@@ -12,10 +12,11 @@ React 19 frontend with a Hungarian-first interface, and Claude through a provide
 Bedrock in an EU region, or an offline demo provider).
 
 > **Status: v0.1.0 showcase build (as of 2026-10-17).** The features below are implemented and covered by
-> automated tests. Three things have **not** been done yet. No live Claude API call was made during development:
-> all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has been no
-> independent security review or penetration test. The Hungarian legal content has not been reviewed by a
-> Hungarian lawyer. See [Status and roadmap](#status-and-roadmap).
+> automated tests. Three important things have **not** been done yet. No live Claude API call was made during
+> development: all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has
+> been no independent security review or penetration test. The Hungarian legal content has not been reviewed by
+> a Hungarian lawyer. Smaller open items (demo seed module, browser end-to-end tests and screenshots, e-mail
+> delivery, password reset, malware scanning) are listed under [Status and roadmap](#status-and-roadmap).
 
 | | |
 |---|---|
@@ -185,7 +186,7 @@ gaps are in [docs/security.md](docs/security.md). Report vulnerabilities as desc
 | **Tenant isolation** | `firm_id` scoping and case-membership checks on every query, with `404` for anything outside the caller's reach. PostgreSQL RLS (`ENABLE` + `FORCE`) on 13 tenant tables. The API and worker connect as a role with `NOBYPASSRLS` and no DDL rights. RLS is tested as the real database roles in `backend/tests/test_postgres_rls.py`. |
 | **Sign-in** | Argon2id password hashes; at least 12 characters and a common-password list. After 5 consecutive failures the account is locked for 15 minutes, doubling up to 4 hours, with IP and unknown-account limits. TOTP two-step verification with single-use recovery codes; firms can make MFA mandatory. |
 | **Sessions and CSRF** | Opaque 256-bit session tokens, stored only as hashes. The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` (mandatory in production). 30-minute idle and 12-hour absolute expiry. A session-bound CSRF token plus an Origin allow-list on unsafe methods. Users can list and revoke their sessions; admins can revoke a user's sessions. |
-| **Encryption at rest** | Original files and MFA secrets are encrypted with AES-256-GCM, using purpose-specific keys derived with HKDF-SHA256 from `VERDICTUM_MASTER_KEY`. Key ids support rotation (`VERDICTUM_PREVIOUS_MASTER_KEYS`). Production refuses to start with the public development key, insecure cookies, `http://` origins or SQLite. |
+| **Encryption at rest** | Original files and MFA secrets are encrypted with AES-256-GCM, using purpose-specific keys derived with HKDF-SHA256 from `VERDICTUM_MASTER_KEY`. Key ids support rotation (`VERDICTUM_PREVIOUS_MASTER_KEYS`). Extracted text, analyses and drafts are plain database rows behind RLS, so the database volume and backups should be encrypted by the operator. In production the API refuses to start with the public development key, insecure cookies, `http://` origins or SQLite. |
 | **Uploads** | PDF and DOCX only, checked by extension and magic bytes. Encrypted PDFs, macros, remote templates and zip bombs are rejected. Size and page caps (25 MB and 500 pages by default). Downloads are served as attachments with `nosniff`. |
 | **LLM safety** | Documents are passed as escaped evidence with request-local references, and the system prompt treats document text as evidence only. The model has no tools. Output must match a JSON schema. Quotes are verified on the server, and unverified statements are flagged in the UI and in the exported Word file. |
 | **Web and edge** | Strict CSP (`default-src 'self'`, `frame-ancestors 'none'`), Host validation in Caddy, body limits at the edge and in the app, and error envelopes that leak no internals. |
@@ -202,11 +203,11 @@ independent penetration test. Before production use, work through the
 | Suite | Scope | Result (2026-10-17) |
 |---|---|---|
 | Backend, `backend/tests/` (58 test modules, 1,215 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, DOCX export, migrations | **1,179 passed, 36 skipped, 0 failed** on SQLite. Of the skips, 35 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | The 41 migration and RLS tests (13 + 28) pass on PostgreSQL 17. The last full PostgreSQL run of all 1,215 tests gave 1,211 passed, 1 skipped and 3 failed. The 3 failures were PostgreSQL-specific test-data issues (NUL bytes in fixtures, a JSONB key-order assertion); those tests were fixed and pass on PostgreSQL 17. Run it with `make test-pg`. |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | The 41 migration and RLS tests (13 + 28) pass on PostgreSQL 17. The last full local PostgreSQL run of all 1,215 tests gave 1,211 passed, 1 skipped and 3 failed. The 3 failures were PostgreSQL-specific test-data issues (NUL bytes in fixtures, a JSONB key-order assertion); those tests were fixed, and the full suite now passes on PostgreSQL 17 in CI. Run it locally with `make test-pg`. |
 | Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity (Vitest and Testing Library) | **493 tests in 40 files**, all passing |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five sample files | 39 tests, passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
-| Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. Backup and restore were also verified. |
+| Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. |
 
 The CI workflow (`.github/workflows/ci.yml`) has five jobs:
 
@@ -218,7 +219,11 @@ The CI workflow (`.github/workflows/ci.yml`) has five jobs:
 - `docker`: builds both images, scans them with Trivy, and runs a production-mode compose smoke test that checks
   the CSP and other security headers through Caddy.
 
-The results above come from local runs. The first CI run on GitHub has not been checked yet.
+The results above come from local runs. On GitHub Actions all five CI jobs pass (2026-10-18): `backend`
+(reporting 95% backend coverage, statements and branches), `backend-postgres`, `frontend`, `samples` and
+`docker` (image builds, Trivy scan, compose smoke test). The first runs there surfaced two issues, both fixed:
+day bucketing in the usage report on the runner's SQLite version, and Trivy secret-scan false positives inside
+installed third-party Python packages (allow-listed in `.github/trivy-secret.yaml`).
 
 **Gap:** browser end-to-end tests are not written yet. Only `frontend/playwright.config.ts` and
 `frontend/e2e/README.md` exist. Details and run commands: [docs/testing.md](docs/testing.md).
@@ -233,7 +238,8 @@ make lint typecheck security
 
 ### Prerequisites
 
-- **Python 3.12** and **Node.js ≥ 22.12** for local development;
+- **Python ≥ 3.12** and **Node.js ≥ 22.12** for local development (the images and CI use Python 3.12 and
+  Node 24);
 - **Docker** with Compose v2 for the containerised stack;
 - optional: **GNU make** (on Windows: `winget install ezwinports.make`; run the targets from Git Bash) and
   **Tesseract** with the `hun` language pack, to OCR scanned PDFs outside Docker. Without Tesseract, scanned pages

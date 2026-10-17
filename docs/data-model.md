@@ -6,7 +6,7 @@ what the JSON columns contain, and what happens to data when it is deleted.
 | | |
 |---|---|
 | **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the single Alembic migration `backend/alembic/versions/0001_initial.py` (revision `0001`) |
-| **Databases** | PostgreSQL 16+ in production (the compose stack runs `postgres:17-alpine`); SQLite for local development and most tests |
+| **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested); SQLite for local development and most tests |
 | **Tables** | 19 application tables, plus Alembic's own `alembic_version` |
 | **Status** | Describes the code as of 2026-10-17 |
 
@@ -113,7 +113,7 @@ erDiagram
         string role "admin, lawyer or assistant"
         string password_hash "Argon2id"
         bytes mfa_secret_enc "AES-256-GCM"
-        json mfa_recovery_hashes "keyed SHA-256"
+        json mfa_recovery_hashes "HMAC-SHA256"
         int failed_login_count
         timestamp locked_until
     }
@@ -337,7 +337,7 @@ application always filters by `firm_id`.
 | `mfa_enabled` | boolean | |
 | `mfa_secret_enc` | bytea, null | TOTP secret, AES-256-GCM with HKDF purpose `mfa-secrets` and AAD `mfa:<user id>` |
 | `mfa_pending_secret_enc` | bytea, null | Secret of an enrolment that has not been confirmed yet |
-| `mfa_recovery_hashes` | JSON, null | List of keyed SHA-256 hashes of the 10 recovery codes. A used code is removed from the list |
+| `mfa_recovery_hashes` | JSON, null | List of HMAC-SHA256 hashes (HKDF `tokens` key) of the 10 recovery codes. A used code is removed from the list |
 | `mfa_last_step` | integer, null | Last accepted TOTP time step (stops a code from being replayed) |
 | `failed_login_count` | integer | Lockout counter: 5 failures lock the account for 15 min, doubling up to 4 h (`api/auth.py`) |
 | `locked_until` | timestamptz, null | |

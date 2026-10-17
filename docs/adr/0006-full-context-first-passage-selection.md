@@ -39,7 +39,8 @@ section title and instructions.
 
 The rendered bundle is **deterministic** for a given selection, so it can be cached: the system prompt and the
 bundle carry `cache_control` and come before the step instruction. Drafting reuses one selection for all
-sections when the case fits, so every section call reads the bundle from the cache. With the default model,
+sections when the case fits, so from the second AI section on, a section call can read the bundle from the cache
+(as long as it starts within the 5-minute cache lifetime of the previous call). With the default model,
 cache reads are priced at $0.20 per million tokens against $4.00 for uncached input
 (`backend/verdictum/ai/pricing.py`).
 

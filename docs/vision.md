@@ -1037,7 +1037,7 @@ reach. The page then shows only the setup card.
 
 | Capability | v1, built in this repository | Full product, proposed roadmap |
 |---|---|---|
-| Tenancy and access | Firm workspaces; firm roles and case roles; app-level scoping plus PostgreSQL RLS; invite-only onboarding; MFA (TOTP) and recovery codes; sessions, lockout, audit log. | SSO (e.g. Microsoft Entra ID or SAML) and SCIM provisioning; IP allow-lists; e-mail delivery of invitations. |
+| Tenancy and access | Firm workspaces; firm roles and case roles; app-level scoping plus PostgreSQL RLS; invite-only onboarding; MFA (TOTP) and recovery codes; sessions, lockout, audit log. | SSO (e.g. Microsoft Entra ID or SAML) and SCIM provisioning; IP allow-lists; e-mail delivery of invitations; a password-reset flow; WebAuthn/passkeys. |
 | Documents | PDF and DOCX; validation hardening; Tesseract OCR `hun+eng`; optional Claude vision OCR; page and paragraph labels; Hungarian search. | Malware scanning; `.doc`, images, `.eml`/`.msg`; rendered page previews; re-processing a document from the UI; integration with a document-management system. |
 | Analysis | Three guided steps; structured outputs; server-side quote verification; lawyer guidance; run history; truncation is disclosed. | Retrieval for very large files (embeddings or hybrid), when full-context selection is no longer enough; legal-source linking (statutes, case law), so that the legal basis is grounded too; cross-case insights. |
 | Q&A | Native Claude citations resolved to passages; uncited-content flag; answer history. | Streaming answers; saving answers into analyses or drafts; firm-wide search. |
@@ -1095,6 +1095,8 @@ Verdictum deliberately does **not**:
   binary (1 test). They run when a PostgreSQL database or Tesseract is available, e.g. in CI.
 - 493 frontend tests in 40 files, and 39 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
+- On GitHub Actions all five CI jobs pass: backend (SQLite, 95% coverage), backend on PostgreSQL, frontend,
+  sample documents, and container images (builds, Trivy scan, compose smoke test).
 - A production-mode Docker stack brought up locally, including Tesseract OCR of the scanned sample
   invoice (89.6% confidence).
 
@@ -1107,7 +1109,7 @@ Verdictum deliberately does **not**:
 - No demo seed module, so `make seed` and the compose `seed` service fail today.
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
-- No e-mail sending and no malware scanning.
+- No e-mail sending, no password-reset flow and no malware scanning.
 - No independent security review or penetration test.
 - No lawyer review of the Hungarian legal content.
 

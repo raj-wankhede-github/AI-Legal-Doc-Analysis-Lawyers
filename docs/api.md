@@ -153,6 +153,8 @@ Case content is governed by case roles. Any firm role can hold any case role.
 | The uploaded file itself | `VERDICTUM_MAX_UPLOAD_MB` (default 25 MB), exact byte cap while spooling | `413 file_too_large` (`details.max_bytes`) |
 | Malformed `Content-Length` | n/a | `400 bad_request` |
 
+In the Docker deployment Caddy enforces its own limits first: uploads up to `VERDICTUM_PROXY_MAX_UPLOAD` (default 30 MB) and other `/api` bodies up to 2 MB. Caddy answers in the same error envelope (`413 file_too_large` or `413 payload_too_large`), and it reports an unreachable API (upstream 502–504) as `503 service_unavailable`. These edge errors carry Caddy's own UUID as `request_id` ([Deployment §6](deployment.md#6-tls-and-the-caddy-edge)).
+
 Field limits for each endpoint are listed in its details below.
 
 ### 1.6 Pagination and lists
@@ -559,7 +561,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 
 - **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
 - **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score}]}`. Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
-- **Engine:** PostgreSQL uses Hungarian full-text search (`websearch_to_tsquery('hungarian', …)` with a GIN index). SQLite uses a Python fallback with prefix matching.
+- **Engine:** PostgreSQL uses Hungarian full-text search (`websearch_to_tsquery('hungarian', …)`). The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
 - **Errors:** `422` for an empty query.
 
 ### 2.7 Guided analysis
@@ -937,7 +939,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `rate_limited` | 429 | Rate limit reached; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
 | `too_many_attempts` | 429 | Brute-force protection (login, MFA, password, invite accept); `details.retry_after` and `Retry-After` | auth, invitations |
 | `internal_error` | 500 | Unexpected error, or a stored file that fails its integrity check; internals are never exposed | error handlers, document download, Q&A |
-| `service_unavailable` | 503 | Database unavailable (readiness probe) | `GET /ready` |
+| `service_unavailable` | 503 | Database unavailable (readiness probe), or the API is unreachable behind Caddy (upstream 502–504) | `GET /ready`; Caddy edge |
 
 ### 3.2 Account and MFA
 

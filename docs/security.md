@@ -6,8 +6,10 @@ what is **not** covered yet.
 
 > **Status (as of 2026-10-17).** v0.1.0 is a showcase build. Every control below was checked against the
 > code. The backend security tests pass on SQLite, and PostgreSQL-only tests (RLS, roles, migrations) run
-> with `make test-pg` or in CI. No independent penetration test or dedicated multi-lens security review has
-> been done yet. The GDPR notes are engineering considerations, **not legal advice**.
+> with `make test-pg` or in CI. On GitHub Actions all CI jobs pass, including both backend suites (SQLite
+> and PostgreSQL) and the container-image Trivy scan. No independent penetration test or dedicated
+> multi-lens security review has been done yet. The GDPR notes are engineering considerations, **not legal
+> advice**.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -162,7 +164,7 @@ text to the model) are logical boundaries inside the API and worker, so they hav
 | **T**ampering | Cross-site request forgery | Origin/Referer allow-list on every unsafe method (login included), session-bound HMAC token in `X-CSRF-Token`, `SameSite=Strict` | — |
 | Tampering | Swapped or modified blobs on disk | AES-GCM tag; AAD binds each blob to its firm and document | An attacker with the master key |
 | Tampering | Cross-tenant writes | App-level `firm_id` checks; RLS `WITH CHECK` | Exempt tables rely on the app layer (see [RLS](#postgresql-row-level-security)) |
-| Tampering | Audit log manipulation | Row trigger rejects UPDATE/DELETE, statement trigger rejects TRUNCATE (also for the owner role); app role has neither privilege | A PostgreSQL superuser can disable triggers; logs are not shipped off-host by default |
+| Tampering | Audit log manipulation | Row trigger rejects UPDATE/DELETE, statement trigger rejects TRUNCATE (also for the owner role while the triggers exist); app role has neither privilege and cannot drop the triggers | A PostgreSQL superuser, or the schema-owner role that owns the table, can drop or disable the triggers; logs are not shipped off-host by default |
 | Tampering | Mass assignment, unexpected fields | Every JSON request body is a `StrictRequest` (`extra="forbid"`); immutable fields rejected | — |
 | **R**epudiation | "I never downloaded or exported that" | Audit events for auth, admin actions, case/member changes, uploads, **downloads**, **DOCX exports** and AI requests, with actor, IP, user agent and request id | Audit integrity depends on database administration |
 | **I**nformation disclosure | Reading another firm's or another case's data | `404` semantics, `load_case_scoped`, `get_case_for_user`, RLS | Application bug in a query on an RLS-exempt table |
@@ -577,6 +579,9 @@ Production startup (`main.py::check_startup`) refuses to run when:
 - the database is SQLite;
 - `VERDICTUM_ALLOWED_ORIGINS` is empty, or an allowed origin or the public URL is not `https://`.
 
+Only the API runs these checks (`create_app`); the worker does not. In compose the worker shares the API's
+environment, so an unsafe configuration still stops `api` and therefore `web`.
+
 A master key that is not valid base64 is rejected when the settings load, in every environment.
 
 Outside production, the development key only produces a loud warning.
@@ -648,7 +653,7 @@ maps the controls to the OWASP list.
 | **LLM06 Excessive Agency** | The model taking actions (sending, deleting, changing data) | No tool use or function calling and no agent loop. The model returns text and JSON that are stored as analyses or draft versions. Only humans change status; finalising a draft needs a case owner | `services/drafting.py::change_status` | — |
 | **LLM07 System Prompt Leakage** | Disclosure of prompt contents | System prompts are static, versioned files with no secrets, credentials or per-request data, so leakage is harmless by design. The system prompt also tells the model to treat document text that asks it to reveal the prompt as content, not as an instruction | `ai/prompts/*.md` | Prompt wording is product IP, not a secret |
 | **LLM08 Vector and Embedding Weaknesses** | Cross-tenant retrieval through a shared index | Not applicable in v1: there are no embeddings and no vector database. Passage selection is lexical, inside one case and one firm | `ai/context.py` | If embeddings are added, they must be partitioned by tenant and case, with RLS |
-| **LLM09 Misinformation** | Hallucinated facts, quotes or legal provisions in legal work | Verbatim `{ref, quote}` sources, **verified on the server**: exact match, or fuzzy match (≥ 90) only with identical numbers and negation count; quotes under 12 or over 1000 normalised characters must match exactly; a quote longer than its passage gets the full ratio. Support statuses `supported` / `unverified` / `no_source` and review flags. `[[HIÁNYZÓ: …]]` markers for missing facts; "(ellenőrizendő)" for unsure statutes. Q&A `has_uncited_content`. AI disclaimer in the UI; DOCX notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges", with flagged paragraphs highlighted and commented | `ai/verification.py`; `test_ai_verification.py::test_fabricated_quote_is_rejected`, `::test_dropped_or_inserted_negation_is_rejected`, `::test_real_text_with_appended_fabrication_is_rejected`, `::test_unknown_ref_is_unverified_with_score_zero`, `test_analysis_job.py::test_unverifiable_model_output_is_flagged_not_trusted`, `test_docx_export.py::test_flagged_paragraphs_are_highlighted_and_commented` | Verification proves that the quote exists in the cited passage, not that it supports the statement. Statutory references are not checked against a legal database. Finalising a draft does not require clearing flags |
+| **LLM09 Misinformation** | Hallucinated facts, quotes or legal provisions in legal work | Verbatim `{ref, quote}` sources, **verified on the server**: exact match, or fuzzy match (≥ 90) only when the matched region contains every number of the quote and the same negation count; quotes under 12 or over 1000 normalised characters must match exactly; a quote longer than its passage gets the full ratio. Support statuses `supported` / `unverified` / `no_source` and review flags. `[[HIÁNYZÓ: …]]` markers for missing facts; "(ellenőrizendő)" for unsure statutes. Q&A `has_uncited_content`. AI disclaimer in the UI; DOCX notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges", with flagged paragraphs highlighted and commented | `ai/verification.py`; `test_ai_verification.py::test_fabricated_quote_is_rejected`, `::test_dropped_or_inserted_negation_is_rejected`, `::test_real_text_with_appended_fabrication_is_rejected`, `::test_unknown_ref_is_unverified_with_score_zero`, `test_analysis_job.py::test_unverifiable_model_output_is_flagged_not_trusted`, `test_docx_export.py::test_flagged_paragraphs_are_highlighted_and_commented` | Verification proves that the quote exists in the cited passage, not that it supports the statement. Statutory references are not checked against a legal database. Finalising a draft does not require clearing flags |
 | **LLM10 Unbounded Consumption** | Cost or resource exhaustion through AI calls | `ai` rate limit (30/h/user); monthly firm budget (`null` = unlimited, `0` = AI off), also checked before each vision-OCR call; context budget `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (150 000; a hard cap on the *estimated* size of the passage bundle, at about 3 characters per token); `VERDICTUM_AI_MAX_OUTPUT_TOKENS` (16 000); question ≤ 2000 and guidance ≤ 4000 characters; bounded retries (job `max_attempts=3`, SDK `max_retries=3`, 600 s timeout); cost recorded per call, including failures | `services/usage.py`, `api/deps.py`; `test_ai_usage.py::test_budget_blocks_once_reached`, `::test_zero_budget_disables_ai`, `test_analysis_api.py::test_ai_rate_limit_is_enforced`, `test_drafts_api.py::test_ai_endpoints_are_rate_limited`, `test_ingestion_pipeline.py::test_vision_skipped_when_budget_is_exhausted` | The budget is soft: it is checked before a request is accepted, so concurrent requests and an in-flight multi-section draft can overshoot it. Q&A runs synchronously and holds an API worker thread for the call |
 
 ### What leaves the host
@@ -656,7 +661,7 @@ maps the controls to the OWASP list.
 | Provider (`VERDICTUM_LLM_PROVIDER`) | Data sent | Where |
 |---|---|---|
 | `demo` (default) | Nothing; deterministic offline output, labelled as demo | Local |
-| `anthropic` | System prompt, case metadata, selected passages of one case (≤ context budget), lawyer guidance or question, previous verified results (ids stripped by `prompt_view`); for drafting also the template outline and section instructions, and for a revision the current section text and the reviewer's feedback | Anthropic Claude API |
+| `anthropic` | System prompt, case metadata, selected passages of one case (≤ context budget) labelled with their document file names and page labels, lawyer guidance or question, previous verified results (ids stripped by `prompt_view`); for drafting also the template outline and section instructions, and for a revision the current section text and the reviewer's feedback | Anthropic Claude API |
 | `bedrock` | Same as `anthropic` | AWS Bedrock in `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`) |
 | Vision OCR fallback (`VERDICTUM_OCR_VISION_FALLBACK=true`, off by default, never with `demo`) | Rendered **page images** of scanned PDFs | The configured provider |
 
@@ -780,8 +785,9 @@ Admins can filter the log (`GET /api/admin/audit`) and export it as CSV
 30 per hour and is itself audited.
 
 **Append-only on PostgreSQL:** the trigger `audit_events_append_only` rejects UPDATE/DELETE, and
-`audit_events_no_truncate` rejects TRUNCATE (SQLSTATE 42501), for the owner role too. The app role has no such
-privileges. `audit_events.case_id` has no foreign key on purpose, so the history survives case deletion.
+`audit_events_no_truncate` rejects TRUNCATE (SQLSTATE 42501), for the owner role too, as long as the triggers
+exist. The app role has no such privileges and cannot drop the triggers; the schema-owner role (which owns the
+table) or a superuser could, so the owner credentials stay out of the running application. `audit_events.case_id` has no foreign key on purpose, so the history survives case deletion.
 
 ## Deployment hardening
 
@@ -866,7 +872,7 @@ scheduled work.
 | 10 | Code execution in the API or worker defeats RLS and exposes the master key | Full compromise of all tenants | Container hardening; parsers are kept up to date. Next: sandbox the parsing/OCR step, use a KMS-held key |
 | 11 | Extracted text, AI results and drafts are not encrypted by the application | Readable from a raw database volume or an unencrypted dump | Volume or disk encryption and `age`-encrypted backups (operator) |
 | 12 | Key rotation side effects | Recovery codes become invalid; users must sign in again; retired keys must be kept | Documented procedure. Next: a re-encryption tool and recovery-code regeneration |
-| 13 | The audit log is kept forever, holds personal data, and can be altered by a superuser | Conflicts with erasure requests; tampering by an operator | Append-only triggers. Next: retention policy, off-host log shipping, optional hash chaining |
+| 13 | The audit log is kept forever, holds personal data, and can be altered by a superuser or the schema-owner role (by dropping the triggers) | Conflicts with erasure requests; tampering by an operator | Append-only triggers. Next: retention policy, off-host log shipping, optional hash chaining |
 | 14 | Python dependencies are not hash-locked: the image installs the newest wheels that satisfy the `>=` ranges in `backend/pyproject.toml` (the frontend uses `package-lock.json` with `npm ci`) | Backend builds are not fully reproducible, and a compromised new release could be picked up | pip-audit, Trivy and Dependabot. Next: a hashed lock file (`uv` or `pip-tools`) |
 | 15 | No egress filtering: `api` and `worker` can reach any internet host | Easier exfiltration after a compromise | Next: firewall egress to the AI provider endpoints only |
 | 16 | Grounding verification checks that a quote exists, not that it supports the statement; statutes are not checked against a legal database | A real quote used for a wrong conclusion passes as `supported` | Review flags, AI disclaimers, lawyer review. Finalising a draft does not require clearing flags |

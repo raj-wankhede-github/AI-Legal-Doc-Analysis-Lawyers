@@ -71,6 +71,9 @@ under-count.
   adapter for citations and structured outputs.
 - Bedrock has no refusal fallback in this implementation, and Bedrock pricing can differ from first-party
   prices; the price table must then be adjusted (`set_price`, currently in code only).
+- The Bedrock path is not usable out of the box: SigV4 signing needs `boto3`/`botocore`, which are not in the
+  backend dependencies or the image, and the path has only been tested with a fake client, never against AWS
+  ([ai-pipeline.md §2](../ai-pipeline.md#2-provider-abstraction)).
 - Calls are non-streaming; output above roughly 21k tokens would require switching to streaming first.
 - Q&A runs synchronously in the API process, so the API container needs outbound HTTPS as well as the worker.
 

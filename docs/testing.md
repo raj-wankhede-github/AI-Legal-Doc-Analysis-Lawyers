@@ -4,9 +4,9 @@
 > verified locally after all merges. The CI workflow in `.github/workflows/ci.yml` is configured as described in
 > [§10](#10-ci-pipeline). Its first run on GitHub found two problems: a date-bucketing bug in the usage report
 > on the runner's SQLite version (fixed in the backend) and Trivy secret-scanning false positives in installed
-> third-party Python packages (allow-listed in `.github/trivy-secret.yaml`). A fully green CI run had not been
-> confirmed when this was written, so this document does not claim one. End-to-end browser tests are **not
-> written yet**.
+> third-party Python packages (allow-listed in `.github/trivy-secret.yaml`). After those fixes all five jobs
+> (`backend`, `backend-postgres`, `frontend`, `samples` and `docker` with image builds, Trivy and the compose
+> smoke test) passed on GitHub Actions (2026-10-18). End-to-end browser tests are **not written yet**.
 
 This document explains how Verdictum is tested: the strategy, what each suite covers, the security tests, how to
 run everything locally (on SQLite and on PostgreSQL), what CI runs, the test data, coverage, and the known gaps.
@@ -36,8 +36,8 @@ run everything locally (on SQLite and on PostgreSQL), what CI runs, the test dat
 |---|---|---|---|
 | Backend on SQLite (default) | pytest | 58 test modules, **1,215 tests** collected | **1,179 passed, 36 skipped, 0 failed**. The 36 skips are environment-gated: 35 need PostgreSQL, 1 needs a local Tesseract binary |
 | Backend migration and RLS tests on PostgreSQL 17 | pytest (`test_migrations.py`, `test_postgres_rls.py`) | 41 tests | **41 passed** (13 migration + 28 RLS) |
-| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` | 1,215 tests | Last complete run: 1,211 passed, 1 skipped (no Tesseract on that host), 3 failed. The 3 failures were PostgreSQL-only test-data issues (NUL bytes in two test fixtures, a JSON key-order assertion that JSONB does not preserve); they were fixed and re-verified on PostgreSQL 17 |
-| Backend coverage | pytest-cov, branch coverage | `verdictum` package | **94 %** (statements and branches, SQLite run; [§12](#12-coverage)) |
+| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 1,215 tests | Last complete local run: 1,211 passed, 1 skipped (no Tesseract on that host), 3 failed. The 3 failures were PostgreSQL-only test-data issues (NUL bytes in two test fixtures, a JSON key-order assertion that JSONB does not preserve); they were fixed and re-verified on PostgreSQL 17, and the `backend-postgres` CI job passes |
+| Backend coverage | pytest-cov, branch coverage | `verdictum` package | **94 %** in the local SQLite run, **95 %** in the CI `backend` job (statements and branches; [§12](#12-coverage)) |
 | Frontend | Vitest + Testing Library (jsdom) | **40 test files, 493 tests** | **All passing** (one routing test is timing-sensitive under heavy load, see [§6](#6-frontend-tests)) |
 | Lint and types | ruff, mypy `--strict`, ESLint, `tsc -b --noEmit` | – | Clean; the frontend production build succeeds |
 | Security scanners | bandit `-ll -ii`, pip-audit | – | bandit: no findings; pip-audit: no known vulnerabilities |
@@ -346,7 +346,9 @@ cd backend
 ```
 
 CI produces `coverage.xml` on every run of the `backend` job and uploads it as the `backend-coverage` artifact.
-No minimum coverage threshold is enforced. Frontend coverage is not measured.
+The CI run on GitHub Actions (Ubuntu, with Tesseract installed) reports **95 %** total coverage for
+`--cov=verdictum`, slightly above the local Windows measurement above. No minimum coverage threshold is enforced.
+Frontend coverage is not measured.
 
 ## 13. Gaps and next steps
 
@@ -362,7 +364,6 @@ No minimum coverage threshold is enforced. Frontend coverage is not measured.
 | No load or performance tests | Throughput and limits of a single host are unknown | Load test uploads, ingestion and concurrent AI jobs |
 | Frontend coverage not measured | Unknown blind spots in the UI | Add a coverage provider to Vitest |
 | One timing-sensitive frontend test ([§6](#6-frontend-tests)) | Can fail a CI run on a slow runner | Raise the `findBy` timeout for lazily loaded routes |
-| Green CI not yet confirmed | The first GitHub run surfaced two issues (both addressed, see the status note at the top) | Confirm a fully green run on `main` |
 | Full suite on PostgreSQL runs as the URL's role | RLS is covered only by the dedicated tests | Optional conftest mode that migrates and connects as an application role |
 | Automatic TLS on a real domain and the backup restore of files not exercised in tests | Verified manually only (local TLS, database restore) | Restore drills in operations ([Deployment §11](deployment.md#11-backup-and-restore)) |
 

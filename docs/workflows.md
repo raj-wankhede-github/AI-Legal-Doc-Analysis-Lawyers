@@ -398,8 +398,11 @@ stateDiagram-v2
 
 | State | Allowed |
 |---|---|
-| `mfa_pending` | Only `GET /auth/me`, `POST /auth/mfa/verify` and `POST /auth/logout`. The SPA shows `/login/mfa`. |
-| `enrolment_required` | Additionally MFA setup and enable. The SPA allows only `/account/security`. |
+| `mfa_pending` | Only `GET /auth/me`, `POST /auth/mfa/verify` and `POST /auth/logout`. Other endpoints answer `403 mfa_required`. The SPA shows `/login/mfa`. |
+| `enrolment_required` | Additionally MFA setup and enable. Other endpoints answer `403 mfa_enrollment_required`. The SPA allows only `/account/security`. |
+
+The state names in the diagram are descriptive labels, not values stored in the database: the server derives them
+from `auth_sessions.mfa_verified`, `users.mfa_enabled` and `firms.mfa_required` (`backend/verdictum/api/deps.py`).
 
 **Timeouts:** 30 minutes idle and 12 hours absolute by default (`VERDICTUM_SESSION_IDLE_MINUTES`, `VERDICTUM_SESSION_ABSOLUTE_HOURS`).
 

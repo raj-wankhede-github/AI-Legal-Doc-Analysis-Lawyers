@@ -149,7 +149,7 @@ The full threat model and the control catalogue are in [security.md](security.md
 |---|---|---|---|---|
 | NF-11 | A **Hungarian user interface**, plus English. | i18next with 11 namespaces in `frontend/src/i18n/locales/{hu,en}/`; Hungarian is the default and fallback language. Hungarian date and number formats come from `frontend/src/i18n/format.ts`. The backend returns machine-readable error codes, which the frontend translates. The prompts ask for answers in Hungarian. Page labels look like *3. oldal* and *¶ 12–18*. | `i18n/__tests__/parity.test.ts` (the hu and en keys and placeholders are identical); `components/__tests__/ErrorAlert.test.tsx`; `test_templates_render.py::test_hungarian_dates_follow_the_budapest_calendar`. | Done |
 | NF-12 | The **Hungarian legal content** (templates, prompts, demo fixtures, glossary) is reviewed by a Hungarian lawyer. | Not done. The content was drafted carefully, and uncertain provisions in the demo fixtures are tagged "(ellenőrizendő)". | None. | Planned |
-| NF-13 | **Strong automated testing.** | Backend: about 1,180 pytest tests pass on SQLite. The PostgreSQL-only tests (RLS, migrations, full-text search) and the local-Tesseract test are skipped there; the suite also runs in a PostgreSQL mode. Frontend: 493 Vitest tests in 40 files. Samples: 39 tests. The CI workflow has the jobs `backend`, `backend-postgres`, `samples`, `frontend` and `docker`. | See [testing.md](testing.md). | Done |
+| NF-13 | **Strong automated testing.** | Backend: about 1,180 pytest tests pass on SQLite. The PostgreSQL-only tests (RLS, migrations, full-text search) and the local-Tesseract test are skipped there; the suite also runs in a PostgreSQL mode. Frontend: 493 Vitest tests in 40 files. Samples: 39 tests. The CI workflow has the jobs `backend`, `backend-postgres`, `samples`, `frontend` and `docker`. On GitHub Actions all five jobs pass (2026-10-18), including `backend` (95% backend coverage) and `docker` (image builds, Trivy, compose smoke test). | See [testing.md](testing.md). | Done |
 | NF-14 | **End-to-end browser tests.** | Only `frontend/playwright.config.ts` and `frontend/e2e/README.md` exist. **No `*.spec.ts` files have been written.** | None. | Planned |
 | NF-15 | **Code-quality gates.** | ruff and `mypy --strict` (`backend/pyproject.toml`); eslint and strict `tsc` (`frontend/eslint.config.js`, `tsconfig*.json`). | As of 2026-10-17 all of them are clean (see [testing.md](testing.md)). | Done |
 | NF-16 | **Deployable on the firm's own infrastructure**, with TLS. | `docker-compose.yml` with the services `db` (PostgreSQL 17), `migrate`, `api`, `worker` and `web`, plus a `seed` service in the `demo` profile. `backend/Dockerfile`, `frontend/Dockerfile`, `deploy/Caddyfile`, `deploy/postgres/init/01-roles.sh`. Containers run read-only, with `cap_drop: ALL` and as non-root users. | The CI `docker` job runs a compose smoke test in production mode. The stack was also brought up locally in production mode. | Done. The ACME/Let's Encrypt flow with a real public domain was not exercised. The `seed` service depends on FR-31. See [deployment.md](deployment.md). |
@@ -182,10 +182,10 @@ These changes from the original build specification are intentional. Each one ma
 safer or more correct:
 
 - **Stricter quote verification.** A fuzzy match is accepted only if the matched region contains
-  exactly the same numbers and the same number of negation words as the quote. Quotes shorter than
-  12 characters must match exactly. A quote longer than its passage is scored against the whole
-  passage, so that "real sentence plus invented tail" is rejected.
-  (`backend/verdictum/ai/verification.py`)
+  every number of the quote (digit-group separators ignored) and the same number of negation words.
+  Quotes shorter than 12 or longer than 1,000 normalised characters must match exactly. A quote longer
+  than its passage is scored against the whole passage, so that "real sentence plus invented tail" is
+  rejected. (`backend/verdictum/ai/verification.py`)
 - **Keyed recovery-code hashes.** MFA recovery codes are stored as HMAC-SHA256 hashes rather than
   plain SHA-256, which resists offline brute force.
 - **Per-user MFA attempt budget.** The MFA attempt limit applies per user as well as per session.
@@ -251,6 +251,7 @@ A screen-by-screen description is in [vision.md](vision.md#8-screen-by-screen-wa
 |---|---|---|
 | Demo seed module (`python -m verdictum.seed`) | FR-31 | Referenced by `make seed`, `make stack-seed` and the compose `seed` service, but missing. Until it exists: create the first administrator with `python -m verdictum.cli create-admin`, create the categories in *Beállítások → Kategóriák* (required before the first case), then build templates in *Sablonok* or install the defaults from code with `install_default_templates`. |
 | E-mail delivery of invitations | FR-32 | The administrator copies the link instead. |
+| Password reset (self-service, or by an administrator or the CLI) | (product backlog) | A user who forgets their password has no supported recovery path: re-inviting fails with `409 email_in_use`, and users cannot be deleted. Today only a manual database change by the operator helps (see [security.md](security.md#known-gaps-and-residual-risks), gap 4). |
 | Live evaluation with the real Claude API | AI-06 | All AI behaviour so far was exercised offline. |
 | Bedrock verified against AWS | AI-02 | Needs the AWS SDK extras and credentials. |
 | Automatic TLS certificates (ACME / Let's Encrypt) with a real public domain | NF-16 | Only the local and internal-CA TLS paths were exercised. |

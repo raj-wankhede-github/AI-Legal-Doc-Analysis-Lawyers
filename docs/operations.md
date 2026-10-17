@@ -195,8 +195,9 @@ stateDiagram-v2
 
 ### 6.3 Monitoring and retrying
 
-- **Admin → Feladatok (Jobs)** lists the firm's jobs (newest first), filterable by status and kind, with the
-  attempt count and the last error code. `GET /api/admin/jobs?status=failed` is the API equivalent.
+- **Admin → Feladatok (Jobs)** lists the firm's jobs (newest first), filterable by status, with the attempt
+  count and the last error code. `GET /api/admin/jobs?status=failed` is the API equivalent; the API also
+  accepts a `kind` filter, which the page does not offer.
 - **Retry** a failed job with the button on that page or `POST /api/admin/jobs/{job_id}/retry`. It resets the
   attempts, puts the domain object back into a pending state (table above) and is audited as `job.retried`.
   It is refused with `409 job_not_retryable` and a `reason`:
@@ -251,8 +252,10 @@ Other protections an operator may see in support requests (all answer `429` with
 `user.`), actor and date range. **CSV export** (`GET /api/admin/audit/export.csv`): UTF-8 with BOM (opens
 correctly in Excel), at most 100 000 rows (`X-Export-Truncated: true` when capped), cells that a spreadsheet
 would treat as formulas are prefixed with `'`, limited to 30 exports per admin per hour, and each export is
-itself audited (`audit.exported`). The `audit_events` table is append-only at the database level: nobody, not
-even the schema owner, can update or delete entries. The list of audit actions is in
+itself audited (`audit.exported`). The `audit_events` table is append-only at the database level: while its
+triggers exist, `UPDATE`, `DELETE` and `TRUNCATE` are rejected for every role, the schema owner included. The
+application role cannot remove the triggers; the schema-owner role (which owns the table) or the superuser could,
+so keep those credentials out of the running application. The list of audit actions is in
 [API reference §5](api.md#5-audit-actions).
 
 ## 8. Key rotation

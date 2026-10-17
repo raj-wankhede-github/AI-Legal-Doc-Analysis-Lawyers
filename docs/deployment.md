@@ -2,8 +2,9 @@
 
 > **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build). The Docker Compose stack was
 > brought up end to end in production mode on a local machine (migrations, API, worker, Caddy, CLI bootstrap,
-> login, upload, OCR, search, demo analysis, backup and restore). **Not yet exercised:** automatic Let's Encrypt
-> certificates on a real public domain, and the Amazon Bedrock provider against a real AWS account. The
+> login, upload, OCR, search, demo analysis, a backup, and a restore of the database dump into a scratch
+> database). **Not yet exercised:** automatic Let's Encrypt certificates on a real public domain, a restore of the
+> document store ([§11.3](#113-restoring)), and the Amazon Bedrock provider against a real AWS account. The
 > rationale for the single-host design is in [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md).
 
 This guide is for the person who installs and runs Verdictum on a server. It covers the Docker Compose
@@ -288,6 +289,12 @@ With `VERDICTUM_ENV=production`, `create_app` calls `Settings.production_problem
 
 In any mode, a master key that is not valid base64 is rejected when the settings are loaded. Outside production,
 using the development key only logs a warning.
+
+Only the API runs these checks; `python -m verdictum.worker` does not. In compose the worker shares the API's
+environment, so an unsafe configuration still keeps `api` (and therefore `web`) from starting. A worker started
+on its own with an unsafe configuration would not be stopped (see
+[architecture.md §12](architecture.md#12-risks-and-technical-debt), risk 18). Nothing blocks the `demo` provider
+in production either: check `GET /api/meta` or the *DEMÓ MÓD* badge after go-live.
 
 ## 6. TLS and the Caddy edge
 

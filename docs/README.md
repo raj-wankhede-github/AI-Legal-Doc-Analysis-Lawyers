@@ -144,10 +144,12 @@ flowchart TB
   implemented with a stated limitation. *Planned* or *[Roadmap]* means not implemented yet. Most documents end
   with a "not yet implemented", "known gaps" or "risks" section. The consolidated list is
   [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list).
-- **Numbers** (test counts, the number of API operations, dependency versions) are as of 2026-10-17 and were
-  checked against the code and local test runs. If the code changes, update the numbers in
-  [../README.md](../README.md), [testing.md](testing.md), [requirements-traceability.md](requirements-traceability.md),
-  [vision.md](vision.md) and [api.md](api.md) together.
+- **Numbers** (test counts, coverage, the number of API operations, dependency versions) are as of
+  2026-10-17/18 and were checked against the code, local test runs and the first GitHub Actions runs. If the
+  code changes, update the numbers in [../README.md](../README.md), [testing.md](testing.md),
+  [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [api.md](api.md),
+  [architecture.md](architecture.md), [building-blocks.md](building-blocks.md), [security.md](security.md) and
+  [ADR 0009](adr/0009-frontend-react-mantine-tanstack-i18next.md) together.
 - **Diagrams** are Mermaid code blocks, which GitHub renders. Keep them small and use conservative syntax.
 - **The client's job post** is paraphrased, never quoted. The sample data in `samples/` is entirely fictional.
 - **Legal content.** Hungarian legal terms and statutory references are explained to help readers, not to give

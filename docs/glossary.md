@@ -246,7 +246,7 @@ defects.
 | Effort | Claude's reasoning-effort setting per task (`VERDICTUM_AI_EFFORT_ANALYSIS`, `…_DRAFT`, `…_QA`) |
 | Prompt caching | Reuse of the unchanged system prompt and passage bundle across calls, to cut cost and latency |
 | Provider | The AI backend: `anthropic` (Claude API), `bedrock` (AWS, EU region by default) or `demo` (offline, deterministic) |
-| Demo mode | The `demo` provider. Grounded deterministic output for the sample case, generic heuristics otherwise; zero cost. |
+| Demo mode | The `demo` provider. Offline and deterministic, with verbatim (verifiable) quotes and zero cost: hand-written analysis results for the fictional sample case, keyword-based Q&A, pattern-based drafting, and generic heuristics for other documents. |
 | Job, worker | Background tasks (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`) stored in the `jobs` table of the database (PostgreSQL in production, claimed with `FOR UPDATE SKIP LOCKED`) and run by `python -m verdictum.worker`. Failed jobs can be retried in *Feladatok*. |
 | CSRF token, Origin check | Protections against cross-site request forgery on state-changing requests |
 | TOTP | Time-based one-time password, used for two-step verification |
