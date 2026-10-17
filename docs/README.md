@@ -1,0 +1,167 @@
+# Verdictum documentation
+
+This folder is the handover documentation for Verdictum v0.1.0. Verdictum is a secure, multi-tenant platform
+for analysing and drafting legal documents, built for Hungarian law firms. The documents describe the code in
+this repository as of **2026-10-17**. Where something is not implemented, they say so plainly.
+
+New here? Read the [project README](../README.md) first. It covers the overview, a quickstart and the status.
+
+## Documents
+
+### Product
+
+| Document | What it covers |
+|---|---|
+| [vision.md](vision.md) | The product vision, personas, problems and principles. It walks through the finished product screen by screen with ASCII wireframes and a user journey. It also compares v1 with the full roadmap, and lists success metrics and non-goals. |
+| [requirements-traceability.md](requirements-traceability.md) | Every client requirement (paraphrased), traced to the module that implements it, the tests that verify it, and its status (done, partial or planned). Ends with a consolidated "not yet implemented" list. |
+| [workflows.md](workflows.md) | End-to-end user workflows, from creating a case to exporting a draft. State machines for documents, analysis runs, draft generation, review status, jobs, invitations, sessions and cases. Who may do what. Administrator routines. |
+| [glossary.md](glossary.md) | The Hungarian legal and UI terms used in the product and the docs (for example *ügy*, *keresetlevél*, *ellenkérelem*, *Ptk.*, *tervezet*), with English explanations. |
+
+### Architecture and design
+
+| Document | What it covers |
+|---|---|
+| [architecture.md](architecture.md) | arc42 and C4 overview: quality goals, constraints, system context, containers, and sequence diagrams for login with MFA, ingestion and OCR, analysis, Q&A, drafting, revision and DOCX export. Also deployment, cross-cutting concepts, **why this architecture fits Verdictum** (with the alternatives considered), and risks and technical debt. |
+| [building-blocks.md](building-blocks.md) | The building-block view at three levels: containers; backend and frontend packages; and the ingestion pipeline, AI layer, drafting and auth/security in detail. For each block: its responsibility, key files, interfaces, dependencies and owning tests. |
+| [data-model.md](data-model.md) | ER diagrams for all 19 tables, a catalogue of every table, tenant scoping and Row-Level Security, the shapes of the JSON columns (analysis results, draft versions and more), and retention and deletion behaviour. |
+| [adr/README.md](adr/README.md) | 14 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
+
+### AI
+
+| Document | What it covers |
+|---|---|
+| [ai-pipeline.md](ai-pipeline.md) | The provider abstraction (Claude API, Amazon Bedrock, offline demo), models and effort, structured outputs, native citations, prompt caching, context selection and the token budget, prompt-injection defences, the quote-verification algorithm, review flags, cost tracking and budgets, error handling, and how demo mode behaves. |
+| [prompts.md](prompts.md) | Every prompt file: its id, version, purpose, placeholders, where it is used and its output schema. Also prompt design rules, how to change and version a prompt, and evaluation guidance. |
+
+### Building, running and operating
+
+| Document | What it covers |
+|---|---|
+| [development.md](development.md) | Local setup on Windows, macOS and Linux; running the API, worker and web app; demo mode; creating the first firm and admin with the real CLI; project structure; coding conventions; i18n rules; checklists for common changes. |
+| [api.md](api.md) | The HTTP API reference (71 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
+| [testing.md](testing.md) | Test strategy, what each suite covers, the catalogue of security tests, and how to run everything (SQLite, PostgreSQL with RLS and migrations, frontend, linters and scanners). Also the CI pipeline, test data, coverage and known gaps. |
+| [deployment.md](deployment.md) | Production deployment with Docker Compose: every environment variable, TLS with Caddy, database roles and migrations, choosing the Claude API or Bedrock, bootstrapping the first admin, scaling, and backup and restore. |
+| [operations.md](operations.md) | The maintenance runbook: health and readiness, logs and request ids, the job monitor, usage and budgets, user administration, key rotation, dependency updates, upgrades, data deletion requests, troubleshooting and incident response basics. |
+| [third-party.md](third-party.md) | Every runtime and build dependency with its version and licence, the system packages in the Docker images, fonts, and external services with their data flows and cost notes. Includes the results of the copyleft check. |
+
+### Security
+
+| Document | What it covers |
+|---|---|
+| [security.md](security.md) | Security principles, assets, actors and trust boundaries, a STRIDE threat model, and a control catalogue that names the code and test for each control. Also tenant isolation, authentication, the authorization matrix, upload hardening, encryption and key management, OWASP Top 10 for LLM Applications (2025), GDPR considerations, audit, known gaps and a production hardening checklist. |
+| [../SECURITY.md](../SECURITY.md) | How to report a vulnerability, with a summary of the controls. |
+
+### Other READMEs in the repository
+
+| File | What it covers |
+|---|---|
+| [../frontend/README.md](../frontend/README.md) | Frontend commands, source layout and security rules for contributors. |
+| [../frontend/e2e/README.md](../frontend/e2e/README.md) | How the planned Playwright end-to-end tests will run. **No specs exist yet**, and the demo accounts it lists depend on a seed module that has not been written. |
+| [../samples/README.md](../samples/README.md) | The fictional Hungarian sample case (five documents), in Hungarian and English. Covers its built-in evidence gaps and how to regenerate it. |
+
+## Reading order by audience
+
+### Client and product owner
+
+You are evaluating whether the build meets the brief and how the finished product will work.
+
+1. [../README.md](../README.md): the pitch, highlights, requirement coverage and status.
+2. [vision.md](vision.md): what the product looks like, screen by screen, and what v1 delivers compared with the
+   full product.
+3. [requirements-traceability.md](requirements-traceability.md): each requirement, with its evidence and its
+   honest status.
+4. [workflows.md](workflows.md): how lawyers and administrators work in it day to day.
+5. [architecture.md §10](architecture.md#10-why-this-architecture-fits-verdictum): why the technical choices fit
+   a law firm.
+6. [security.md, "At a glance"](security.md#at-a-glance) and
+   [Privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations).
+7. [glossary.md](glossary.md), whenever a Hungarian term needs explaining.
+
+### Developer joining the project
+
+1. [development.md](development.md): get the app running locally in demo mode.
+2. [architecture.md](architecture.md), then [building-blocks.md](building-blocks.md): the big picture, then where
+   each piece of code lives.
+3. [adr/README.md](adr/README.md): the reasoning behind the main decisions. Read these before you change them.
+4. [data-model.md](data-model.md) and [api.md](api.md): the contracts.
+5. [ai-pipeline.md](ai-pipeline.md) and [prompts.md](prompts.md): before you touch anything under
+   `backend/verdictum/ai/`.
+6. [testing.md](testing.md): how to run and extend the suites.
+7. [security.md](security.md): the controls your change must not weaken.
+
+### Operator deploying and running it
+
+1. [deployment.md](deployment.md): install, configure, enable TLS, bootstrap the first admin, back up.
+2. [security.md, Production hardening checklist](security.md#production-hardening-checklist): work through it
+   before go-live.
+3. [operations.md](operations.md): the day-to-day runbook and troubleshooting.
+4. [third-party.md](third-party.md): what runs in the images and which external services receive data.
+5. [architecture.md §7](architecture.md#7-deployment-view): the deployment view.
+
+### Security reviewer
+
+1. [security.md](security.md): the threat model, controls (each with code and test), known gaps and residual
+   risks.
+2. [adr/0004](adr/0004-tenant-isolation-app-level-and-rls.md), [adr/0003](adr/0003-server-side-sessions-and-csrf.md),
+   [adr/0008](adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md) and
+   [adr/0005](adr/0005-grounding-structured-outputs-quote-verification-citations.md): the security-relevant
+   decisions.
+3. [data-model.md §5](data-model.md#5-tenant-isolation-and-row-level-security): RLS coverage and exemptions.
+4. [api.md](api.md): the access level and error behaviour of every endpoint.
+5. [ai-pipeline.md §7](ai-pipeline.md#7-prompt-injection-defences) and [§9](ai-pipeline.md#9-grounding-verification):
+   prompt-injection defences and grounding verification.
+6. [testing.md](testing.md): the security test catalogue and how to reproduce it, including the PostgreSQL RLS tests.
+7. [third-party.md](third-party.md): dependencies, licences and supply-chain controls.
+8. [../SECURITY.md](../SECURITY.md): how to report findings.
+
+## How the documents relate
+
+```mermaid
+flowchart TB
+    readme["README.md<br/>overview and quickstart"] --> vision["vision.md<br/>product"]
+    readme --> arch["architecture.md<br/>why and how"]
+    readme --> sec["security.md<br/>controls and gaps"]
+    vision --> trace["requirements-traceability.md"]
+    vision --> wf["workflows.md"]
+    arch --> bb["building-blocks.md"]
+    arch --> dm["data-model.md"]
+    arch --> adr["adr/"]
+    arch --> aip["ai-pipeline.md"]
+    aip --> prompts["prompts.md"]
+    bb --> dev["development.md"]
+    dev --> api["api.md"]
+    dev --> test["testing.md"]
+    sec --> dep["deployment.md"]
+    dep --> ops["operations.md"]
+    dep --> tp["third-party.md"]
+```
+
+## Conventions used in these documents
+
+- **Paths** are relative to the repository root (for example `backend/verdictum/api/deps.py`), unless a document
+  says otherwise. Links between documents are relative, so they also work in a local checkout.
+- **Status labels.** *Done* or *[Built]* means implemented and covered by automated tests. *Partial* means
+  implemented with a stated limitation. *Planned* or *[Roadmap]* means not implemented yet. Most documents end
+  with a "not yet implemented", "known gaps" or "risks" section. The consolidated list is
+  [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list).
+- **Numbers** (test counts, the number of API operations, dependency versions) are as of 2026-10-17 and were
+  checked against the code and local test runs. If the code changes, update the numbers in
+  [../README.md](../README.md), [testing.md](testing.md), [requirements-traceability.md](requirements-traceability.md),
+  [vision.md](vision.md) and [api.md](api.md) together.
+- **Diagrams** are Mermaid code blocks, which GitHub renders. Keep them small and use conservative syntax.
+- **The client's job post** is paraphrased, never quoted. The sample data in `samples/` is entirely fictional.
+- **Legal content.** Hungarian legal terms and statutory references are explained to help readers, not to give
+  legal advice. The bundled legal content has not yet been reviewed by a Hungarian lawyer.
+
+## Keeping the documentation current
+
+| When you change… | Also update… |
+|---|---|
+| an endpoint, a role check or an error code | [api.md](api.md), [security.md](security.md) (authorization matrix), [workflows.md](workflows.md) |
+| a table, column or JSON shape | [data-model.md](data-model.md) |
+| a setting in `backend/verdictum/config.py` or `docker-compose.yml` | `.env.example`, [deployment.md](deployment.md) |
+| a prompt file | [prompts.md](prompts.md) (version, placeholders), [ai-pipeline.md](ai-pipeline.md) if the request shape changes |
+| a significant architectural choice | a new ADR in [adr/](adr/README.md); never rewrite an accepted one |
+| a dependency in `backend/pyproject.toml` or `frontend/package.json` | [third-party.md](third-party.md), including the licence check |
+| a security control or a known gap | [security.md](security.md), [../SECURITY.md](../SECURITY.md) if the summary changes |
+| a feature's status | [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [../README.md](../README.md) (status and roadmap) |

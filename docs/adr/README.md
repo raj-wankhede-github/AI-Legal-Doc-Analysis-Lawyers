@@ -1,0 +1,65 @@
+# Architecture Decision Records
+
+An Architecture Decision Record (ADR) captures one significant decision: the situation that forced it, what was
+decided, what it costs, and which alternatives were rejected and why. Together they explain *why* Verdictum is
+built the way it is; [architecture.md](../architecture.md) explains *what* it looks like.
+
+All records below describe decisions that are implemented in this repository as of 2026-10-17.
+
+## Index
+
+| # | Title | Status | Area |
+|---|---|---|---|
+| [0001](0001-modular-monolith.md) | Modular monolith with an API process and a worker process | Accepted | Structure |
+| [0002](0002-postgresql-system-of-record-fts-and-job-queue.md) | PostgreSQL as system of record, full-text search and job queue (no Redis or Celery) | Accepted | Persistence, jobs |
+| [0003](0003-server-side-sessions-and-csrf.md) | Server-side opaque sessions with signed CSRF tokens instead of JWTs | Accepted | Security |
+| [0004](0004-tenant-isolation-app-level-and-rls.md) | Tenant isolation in the application plus PostgreSQL Row-Level Security | Accepted | Security, data |
+| [0005](0005-grounding-structured-outputs-quote-verification-citations.md) | Grounding through structured outputs and server-side quote verification; native citations for Q&A | Accepted | AI |
+| [0006](0006-full-context-first-passage-selection.md) | Full-context-first passage selection without embeddings in v1 | Accepted | AI |
+| [0007](0007-tesseract-ocr-with-vision-fallback.md) | Local Tesseract OCR with an optional Claude vision fallback | Accepted | Ingestion |
+| [0008](0008-aes-gcm-encryption-at-rest-hkdf-keys.md) | AES-256-GCM ciphertext envelope with HKDF-derived keys and key ids | Accepted | Security |
+| [0009](0009-frontend-react-mantine-tanstack-i18next.md) | React, Mantine, TanStack Query and i18next, Hungarian first | Accepted | Frontend |
+| [0010](0010-pypdfium2-instead-of-pymupdf.md) | pypdfium2 instead of the AGPL-licensed PyMuPDF | Accepted | Ingestion, licensing |
+| [0011](0011-claude-provider-abstraction-bedrock-eu.md) | Claude through a provider abstraction, with an Amazon Bedrock EU option | Accepted | AI |
+| [0012](0012-offline-demo-provider.md) | Offline, deterministic demo provider | Accepted | AI, development |
+| [0013](0013-single-host-docker-compose-behind-caddy.md) | Single-host Docker Compose deployment behind Caddy | Accepted | Deployment |
+| [0014](0014-section-based-drafting-with-immutable-versions.md) | Section-based drafting with immutable versions and optimistic concurrency | Accepted | Drafting |
+
+## How the decisions fit together
+
+```mermaid
+flowchart TB
+    a1["0001 Modular monolith"] --> a2["0002 PostgreSQL for data,<br/>search and jobs"]
+    a2 --> a4["0004 App filters plus RLS"]
+    a3["0003 Cookie sessions and CSRF"] --> a4
+    a4 --> a8["0008 AES-GCM with AAD<br/>bound to firm and document"]
+    a11["0011 Provider abstraction"] --> a5["0005 Verified quotes and<br/>native citations"]
+    a11 --> a12["0012 Demo provider"]
+    a6["0006 Full-context-first selection"] --> a5
+    a10["0010 pypdfium2"] --> a7["0007 Tesseract plus vision fallback"]
+    a7 --> a6
+    a5 --> a14["0014 Section-based drafting"]
+    a1 --> a13["0013 Compose behind Caddy"]
+    a9["0009 React, Mantine, TanStack, i18next"] --> a3
+```
+
+## Format
+
+Each record uses the same sections:
+
+- **Status** and date
+- **Context**: the forces at play, including client needs and technical constraints
+- **Decision**: what was decided, with pointers to the code that implements it
+- **Consequences**: what becomes easier and what becomes harder
+- **Alternatives considered**: options that were weighed, and why they lost
+- **Revisit when**: observable triggers that would justify changing the decision
+- **References**: code, tests and related documents
+
+## Adding a record
+
+1. Copy the structure of an existing record into `NNNN-short-title.md` with the next free number.
+2. Start with status **Proposed**; change it to **Accepted** when the code implements it.
+3. Never rewrite an accepted record to say something else. If a decision changes, add a new record and set the
+   old one to **Superseded by NNNN**, so the history of the reasoning stays readable.
+4. Add the record to the index above and, if it changes the big picture, to section 9 of
+   [architecture.md](../architecture.md).

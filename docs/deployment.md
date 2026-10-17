@@ -1,0 +1,553 @@
+# Deployment guide
+
+> **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build). The Docker Compose stack was
+> brought up end to end in production mode on a local machine (migrations, API, worker, Caddy, CLI bootstrap,
+> login, upload, OCR, search, demo analysis, backup and restore). **Not yet exercised:** automatic Let's Encrypt
+> certificates on a real public domain, and the Amazon Bedrock provider against a real AWS account. The
+> rationale for the single-host design is in [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md).
+
+This guide is for the person who installs and runs Verdictum on a server. It covers the Docker Compose
+deployment, every environment variable, TLS with Caddy, the database roles and migrations, the choice of AI
+provider, bootstrapping the first administrator, scaling, and backup and restore. Day-to-day maintenance
+(monitoring, jobs, key rotation, upgrades, troubleshooting) is in [Operations](operations.md); local development
+without Docker is in [Development](development.md).
+
+**Contents**
+
+1. [What gets deployed](#1-what-gets-deployed)
+2. [Host requirements](#2-host-requirements)
+3. [Deployment profiles](#3-deployment-profiles)
+4. [Step by step: production deployment](#4-step-by-step-production-deployment)
+5. [Environment variable reference](#5-environment-variable-reference)
+6. [TLS and the Caddy edge](#6-tls-and-the-caddy-edge)
+7. [Database roles and migrations](#7-database-roles-and-migrations)
+8. [Choosing the AI provider: Claude API or Amazon Bedrock](#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)
+9. [Bootstrapping the first administrator](#9-bootstrapping-the-first-administrator)
+10. [Scaling](#10-scaling)
+11. [Backup and restore](#11-backup-and-restore)
+12. [Production readiness checklist](#12-production-readiness-checklist)
+13. [Known gaps](#13-known-gaps)
+
+---
+
+## 1. What gets deployed
+
+`docker-compose.yml` defines one project (`name: verdictum`) with six services, built from two images: five run
+by default (four long-running, plus the one-shot `migrate`), and `seed` exists only in the opt-in `demo`
+profile:
+
+```mermaid
+flowchart LR
+    U["Browser"] -->|"HTTPS 443<br/>or HTTP 8080 locally"| WEB["web<br/>Caddy + SPA"]
+    WEB -->|"/api proxy"| API["api<br/>uvicorn FastAPI"]
+    API --> DB[("db<br/>PostgreSQL 17")]
+    WK["worker<br/>python -m verdictum.worker"] --> DB
+    MG["migrate<br/>alembic upgrade head"] --> DB
+    API --> ST[("storage volume<br/>encrypted files")]
+    WK --> ST
+    API -->|"outbound HTTPS<br/>questions and answers"| LLM["Claude API<br/>or Amazon Bedrock"]
+    WK -->|"outbound HTTPS<br/>analysis, drafting, OCR fallback"| LLM
+```
+
+| Service | Image | Role | Networks | Volumes |
+|---|---|---|---|---|
+| `db` | `postgres:17-alpine` | System of record, job queue, rate-limit counters, full-text search, Row-Level Security | `data` | `pgdata`, init scripts from `deploy/postgres/init` (read-only) |
+| `migrate` | backend image (`${VERDICTUM_IMAGE_PREFIX}/api:${VERDICTUM_IMAGE_TAG}`) | One-shot: `alembic upgrade head` as the schema-owner role, then exits | `data` | – |
+| `api` | backend image (built from `backend/Dockerfile`) | HTTP API on port 8000, internal only | `data`, `edge` | `storage` |
+| `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs, housekeeping | `data`, `egress` | `storage` |
+| `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
+| `seed` | backend image, profile `demo` | Intended to load demo data. **Not functional:** it runs `python -m verdictum.seed`, which does not exist yet | `data` | `storage`, `./samples` (read-only) |
+
+Start order: `db` healthy → `migrate` completed successfully → `api` and `worker` start → `web` starts once `api`
+is healthy on `/api/ready`.
+
+Security properties of the stack (all from `docker-compose.yml`):
+
+- Only `web` publishes ports, bound to `VERDICTUM_BIND_ADDRESS` (default `127.0.0.1`).
+- The `data` network is `internal: true` (no route to the outside); PostgreSQL has no published port.
+- `api` and `worker` connect as the least-privilege application role, which is subject to Row-Level Security;
+  only `migrate` uses the schema-owner role; the superuser is used only by the postgres bootstrap and backups.
+- Every container except `db` uses the shared `x-hardening` block (read-only root filesystem, `cap_drop: [ALL]`,
+  `no-new-privileges`, rotated `json-file` logs of 10 MB × 5) and adds its own size-limited `tmpfs` for `/tmp`,
+  a memory limit and (all except `seed`) a PID limit. `db` sets the same restrictions individually, runs as
+  uid 70 and keeps its socket directory and `/tmp` on `tmpfs`.
+- The backend image runs as uid 10001 with the application code owned by root and read-only; the web image runs
+  Caddy as uid 10002.
+
+## 2. Host requirements
+
+| Item | Requirement |
+|---|---|
+| OS | A Linux server with Docker Engine and the Compose v2 plugin (`docker compose`). Docker Desktop works for local evaluation on Windows and macOS |
+| Memory | The memory limits of the long-running containers add up to about 4.8 GB (`db` 1 GB, `api` 1.5 GB, `worker` 2 GB, `web` 256 MB); `migrate` (512 MB) runs only briefly. Size the host with headroom above that |
+| Disk | PostgreSQL data (extracted text, chunks, results), the encrypted originals in the `storage` volume, Docker images, and local backups |
+| Network (production) | A DNS `A`/`AAAA` record for the chosen domain pointing at the host; inbound TCP 80 and 443 (and UDP 443 for HTTP/3) open; outbound HTTPS for certificate issuance and, unless the demo provider is used, for the Claude API or Bedrock |
+| Tools for backups | `bash`, `docker` (Compose v2), `tar`, `find`, `sha256sum`; optionally [`age`](https://age-encryption.org) for encrypted backups |
+
+## 3. Deployment profiles
+
+The same compose file serves three purposes. `.env.example` is pre-filled for the first one.
+
+| Profile | Key settings | Open in the browser | Use |
+|---|---|---|---|
+| **Local evaluation** (the `.env.example` defaults) | `VERDICTUM_ENV=development`, `VERDICTUM_SITE_ADDRESS=http://localhost`, ports 8080/8443 on `127.0.0.1`, origins and public URL `http://localhost:8080`, `VERDICTUM_COOKIE_SECURE=false` | `http://localhost:8080` | Trying the full stack on one machine. Development mode only relaxes the startup checks and serves `/api/docs`; it must never face a network |
+| **Local TLS dry run** | `VERDICTUM_ENV=production`, `VERDICTUM_SITE_ADDRESS=localhost` (Caddy's internal CA, browser warning), origins and public URL `https://localhost:8443`, `VERDICTUM_COOKIE_SECURE=true` | `https://localhost:8443` directly (Caddy's automatic redirect assumes the public HTTPS port is 443) | Testing production mode before going live |
+| **Production** | `VERDICTUM_ENV=production`, `VERDICTUM_SITE_ADDRESS=your.domain.tld`, `VERDICTUM_BIND_ADDRESS=0.0.0.0`, `VERDICTUM_HTTP_PORT=80`, `VERDICTUM_HTTPS_PORT=443`, origins and public URL `https://your.domain.tld`, `VERDICTUM_COOKIE_SECURE=true` | `https://your.domain.tld` | Real use |
+
+Why development mode for the local profile: in production mode the API refuses to start with `http://` origins
+or insecure cookies, so a plain-HTTP local login is only possible in development mode. Note that
+`docker-compose.yml` itself defaults `VERDICTUM_ENV` to `production` when the variable is not set at all.
+
+## 4. Step by step: production deployment
+
+1. **Get the code** onto the server (a clone of this repository, or an export of a tagged release).
+2. **Create the environment file** and keep it private (`.env` is git-ignored):
+
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   ```
+
+3. **Generate secrets** and replace every `CHANGE_ME` value:
+
+   ```bash
+   openssl rand -base64 32    # VERDICTUM_MASTER_KEY (base64, decodes to 32 bytes)
+   openssl rand -hex 32       # POSTGRES_PASSWORD, POSTGRES_OWNER_PASSWORD, POSTGRES_APP_PASSWORD (one each)
+   ```
+
+   Without `openssl`, any Python 3 works:
+   `python -c "import secrets,base64;print(base64.b64encode(secrets.token_bytes(32)).decode())"` and
+   `python -c "import secrets;print(secrets.token_hex(32))"`. Use hex for the database passwords: they are
+   embedded in database URLs. Use a different value for each of the three. The owner and application passwords
+   must differ and be at least 16 characters, otherwise `deploy/postgres/init/01-roles.sh` aborts the
+   database initialisation.
+4. **Work through the PRODUCTION CHECKLIST** at the top of `.env.example`:
+   - `VERDICTUM_ENV=production`;
+   - `VERDICTUM_SITE_ADDRESS=your.domain.tld`;
+   - `VERDICTUM_BIND_ADDRESS=0.0.0.0`, `VERDICTUM_HTTP_PORT=80`, `VERDICTUM_HTTPS_PORT=443`;
+   - `VERDICTUM_PUBLIC_URL` and `VERDICTUM_ALLOWED_ORIGINS` = `https://your.domain.tld`;
+   - `VERDICTUM_COOKIE_SECURE=true`;
+   - fresh random values for every secret; DNS points at the host; ports 80 and 443 open;
+   - backups scheduled and the master key stored in a password manager or vault.
+5. **Choose the AI provider** ([§8](#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)). The default
+   `VERDICTUM_LLM_PROVIDER=demo` makes no external AI calls.
+6. **Build and start:**
+
+   ```bash
+   docker compose up -d --build      # or: make up (refuses to run without .env)
+   docker compose ps -a              # migrate: exited (0); api, web: healthy; db: healthy; worker: running
+   ```
+
+7. **Verify:**
+
+   ```bash
+   curl -fsS https://your.domain.tld/api/ready     # {"status":"ok","db":"ok"}
+   curl -sSI https://your.domain.tld/ | grep -i -E "strict-transport|content-security"
+   ```
+
+8. **Create the firm and its first administrator** ([§9](#9-bootstrapping-the-first-administrator)), sign in,
+   enrol MFA, create the taxonomy (at least one case type and one procedural stage) and templates
+   ([Workflows §6.1](workflows.md#61-first-time-setup)), and set a monthly AI budget.
+9. **Schedule backups** ([§11](#11-backup-and-restore)) and record where the master key is kept.
+
+If the API refuses to start, `docker compose logs api` shows `Refusing to start in production: …` with the list
+of problems ([§5.8](#58-startup-checks-production-mode)).
+
+## 5. Environment variable reference
+
+`backend/verdictum/config.py` (`Settings`) is the source of truth for the application settings; everything else
+is read by `docker-compose.yml`, the Caddyfile, the PostgreSQL init script, Alembic or the backup script. Values
+are set in `.env` next to `docker-compose.yml`. Compose fails fast with a clear message when a required secret
+(`:?` in the compose file) is missing.
+
+### 5.1 Application settings (`Settings`, prefix `VERDICTUM_`)
+
+"Default" is the value in `Settings` (used when running from source without compose); "Compose" is what
+`docker-compose.yml` passes to `api`, `worker` and `seed` when the variable is not set in `.env`. Note that the
+backend image itself (`backend/Dockerfile`) already sets `VERDICTUM_ENV=production`,
+`VERDICTUM_STORAGE_DIR=/data/storage`, `VERDICTUM_OCR_ENGINE=tesseract` and `VERDICTUM_OCR_LANGUAGES=hun+eng`,
+so a container started from the image without compose is in production mode too.
+
+| Variable | Default | Compose | Purpose | Allowed values / production requirement |
+|---|---|---|---|---|
+| `VERDICTUM_ENV` | `development` | `production` | Runtime mode | `development`, `test`, `production`. **Must be `production` on a server.** Production enables the startup checks ([§5.8](#58-startup-checks-production-mode)), disables `/api/docs` and `/api/openapi.json`, and never creates tables outside Alembic |
+| `VERDICTUM_DATABASE_URL` | `sqlite:///./data/verdictum.db` | `postgresql+psycopg://${POSTGRES_APP_USER}:${POSTGRES_APP_PASSWORD}@db:5432/${POSTGRES_DB}` | Database used by API, worker and CLI | Production refuses SQLite. Compose builds the URL from the PostgreSQL variables ([§5.3](#53-postgresql-bootstrap)) |
+| `VERDICTUM_MASTER_KEY` | public development key | **required** | Root key; HKDF-SHA256 derives the purpose keys (`csrf`, `file-encryption`, `mfa-secrets`, `tokens`) | Base64 (standard or URL-safe). Must decode to ≥ 32 bytes and must not be the development key in production. Back it up **separately** from data backups |
+| `VERDICTUM_MASTER_KEY_ID` | `1` | `1` | Key id written into every new ciphertext | 1–255. Change it when rotating the key ([Operations](operations.md#8-key-rotation)) |
+| `VERDICTUM_PREVIOUS_MASTER_KEYS` | unset | empty | Retired keys, used for decryption only | `id:base64key[,id:base64key…]`. A malformed value blocks start-up in production |
+| `VERDICTUM_STORAGE_DIR` | `./data/storage` | `/data/storage` (fixed; `storage` volume) | Root of the encrypted file store | Not configurable through compose |
+| `VERDICTUM_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` | **required** | Browser origins allowed to send unsafe requests (Origin/Referer check) | Comma separated `scheme://host[:port]`, no path. Must match the address bar exactly. **Production: non-empty, all `https://`** |
+| `VERDICTUM_PUBLIC_URL` | `http://localhost:5173` | **required** | Base URL of invitation links | **Production: `https://`** |
+| `VERDICTUM_COOKIE_SECURE` | `false` | `true` | `Secure` flag on the session and CSRF cookies; when true the API also sends HSTS | **Production: `true`** |
+| `VERDICTUM_SESSION_IDLE_MINUTES` | `30` | `30` | Session idle timeout | 1–1440 |
+| `VERDICTUM_SESSION_ABSOLUTE_HOURS` | `12` | `12` | Absolute session lifetime | 1–168 |
+| `VERDICTUM_MAX_UPLOAD_MB` | `25` | `25` | Maximum upload size; multipart bodies may be this plus 1 MiB | 1–500. Keep it below `VERDICTUM_PROXY_MAX_UPLOAD` and within the API's 512 MB `/tmp` tmpfs |
+| `VERDICTUM_MAX_PAGES` | `500` | `500` | Maximum pages per PDF | 1–10000 |
+| `VERDICTUM_MAX_JSON_BODY_BYTES` | `1048576` | `1048576` | Maximum non-multipart request body | ≥ 1024. Caddy additionally caps non-upload `/api` bodies at 2 MB |
+| `VERDICTUM_LLM_PROVIDER` | `demo` | `demo` | AI provider | `demo` (offline), `anthropic` (Claude API), `bedrock` (Amazon Bedrock) |
+| `VERDICTUM_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` | unset | `ANTHROPIC_API_KEY` passed through | Claude API key for `anthropic` | Either name is accepted (`VERDICTUM_ANTHROPIC_API_KEY` wins if both are set); compose passes only `ANTHROPIC_API_KEY` |
+| `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | `claude-opus-5-5` | Model id | On Bedrock the `anthropic.` prefix is added ([AI pipeline §3](ai-pipeline.md#3-models-effort-and-other-settings)) |
+| `VERDICTUM_AI_EFFORT_ANALYSIS` | `high` | `high` | Effort for guided analysis | `low`, `medium`, `high`, `xhigh`, `max` |
+| `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `high` | Effort for drafting and revision | same |
+| `VERDICTUM_AI_EFFORT_QA` | `medium` | `medium` | Effort for Q&A | same |
+| `VERDICTUM_AI_FALLBACKS` | `true` | `true` | Server-side refusal fallback | Claude API only; ignored on Bedrock |
+| `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` | `150000` | Maximum estimated tokens of document passages per AI call | ≥ 1000 |
+| `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |
+| `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
+| `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun` and `eng` |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng` | `hun+eng` | Tesseract language string | Validated; an invalid value falls back to the default with a warning |
+| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider. Sends page images to the AI provider |
+| `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
+| `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
+| `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
+| `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | `true` | All request rate limits: login per IP and per unknown e-mail, MFA, password change, invitation view/accept/create, uploads, AI requests, audit export. The per-account login lockout is separate and always on | Keep `true` in production |
+| `VERDICTUM_TRUST_PROXY_HEADERS` | `false` | `"true"` (fixed) | Use `X-Forwarded-For` for the client IP | Enable only behind a proxy you control. Caddy replaces any client-supplied value, and nothing else can reach the API |
+| `VERDICTUM_TRUSTED_PROXY_COUNT` | `1` | `"1"` (fixed) | Number of trusted proxy hops (client IP = n-th entry from the right) | 1–10 |
+
+### 5.2 Edge, ports and images (compose and Caddy)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VERDICTUM_SITE_ADDRESS` | `http://localhost` | Caddy site address. `http://localhost`: plain HTTP for local evaluation. `localhost`: HTTPS with Caddy's local CA. `your.domain.tld`: automatic certificate (Let's Encrypt / ZeroSSL) plus HTTP→HTTPS redirect |
+| `VERDICTUM_BIND_ADDRESS` | `127.0.0.1` | Host interface the `web` ports are published on. `0.0.0.0` in production |
+| `VERDICTUM_HTTP_PORT` | `8080` | Caddy HTTP port, identical inside and outside the container. `80` in production |
+| `VERDICTUM_HTTPS_PORT` | `8443` | Caddy HTTPS port (TCP and UDP), identical inside and outside. `443` in production |
+| `VERDICTUM_PROXY_MAX_UPLOAD` | `30MB` | Caddy body limit for `POST /api/cases/{id}/documents`. The API enforces `VERDICTUM_MAX_UPLOAD_MB` precisely |
+| `VERDICTUM_API_WORKERS` | `2` | Number of uvicorn worker processes in `api` (passed as `WEB_CONCURRENCY`) |
+| `VERDICTUM_IMAGE_PREFIX` | `verdictum` | Image name prefix (e.g. a registry path such as `ghcr.io/your-org/verdictum`) |
+| `VERDICTUM_IMAGE_TAG` | `local` | Image tag |
+
+### 5.3 PostgreSQL bootstrap
+
+These are read by the postgres image and `deploy/postgres/init/01-roles.sh` **only when the data volume is
+empty** (first start). Changing them later does not change the roles; see
+[§7.1](#71-roles).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `POSTGRES_DB` | `verdictum` | Database name |
+| `POSTGRES_USER` | `postgres` | Bootstrap superuser (used only by the image and by backups) |
+| `POSTGRES_PASSWORD` | **required** | Superuser password |
+| `POSTGRES_OWNER_USER` | `verdictum_owner` | Schema owner; runs migrations |
+| `POSTGRES_OWNER_PASSWORD` | **required** | ≥ 16 characters, different from the app password |
+| `POSTGRES_APP_USER` | `verdictum_app` | Application role used by `api` and `worker` |
+| `POSTGRES_APP_PASSWORD` | **required** | ≥ 16 characters |
+| `POSTGRES_APP_CONNECTION_LIMIT` | `80` | Connection limit of the application role |
+
+### 5.4 Migrations (Alembic)
+
+Set by compose for the `migrate` service; needed by hand only when running Alembic outside compose.
+
+| Variable | Purpose |
+|---|---|
+| `VERDICTUM_MIGRATION_DATABASE_URL` | URL of the schema-owner role. Alembic uses, in order: an explicit URL passed programmatically, this variable, `VERDICTUM_DATABASE_URL`, then the SQLite default (`backend/alembic/env.py`) |
+| `VERDICTUM_DB_APP_ROLE` | Role that receives the table grants (default `verdictum_app`; per run `alembic -x app_role=NAME`). Names such as `public` or `pg_*` are rejected; a missing role makes the migration skip the grants with a warning |
+
+### 5.5 AI provider credentials
+
+| Variable | Used by | Notes |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | `anthropic` provider | Passed to `api` and `worker` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | `bedrock` provider | Leave empty to use an instance or task role. See the caveat in [§8](#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock) |
+
+### 5.6 Backups (`deploy/scripts/backup.sh`)
+
+The script reads these from `.env` as data (it never executes the file).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VERDICTUM_BACKUP_DIR` | `./backups` (relative to the repository) | Target directory, created with mode 700. Prefer a path outside the repository: `backups/` is not listed in `.gitignore` |
+| `VERDICTUM_BACKUP_RETENTION_DAYS` | `14` | Older `verdictum-*` files are deleted; `0` keeps everything |
+| `VERDICTUM_BACKUP_AGE_RECIPIENT` | empty | `age` public key; when set, backup files are encrypted and the plaintext copies removed. Strongly recommended |
+| `VERDICTUM_COMPOSE_ENV_FILE` | `<repo>/.env` | Environment file to read (shell environment, not `.env`) |
+| `VERDICTUM_COMPOSE_PROJECT` | compose default | Compose project name override (shell environment) |
+
+### 5.7 Development and test only
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `VERDICTUM_TEST_DATABASE_URL` | `backend/tests/conftest.py` | Run the backend tests on PostgreSQL ([Testing](testing.md#5-postgresql-tests)) |
+| `VITE_API_PROXY_TARGET` | `frontend/vite.config.ts` | Backend origin of the Vite dev/preview proxy (default `http://localhost:8000`) |
+| `E2E_BASE_URL` | `frontend/playwright.config.ts` | Target of Playwright runs (default `http://localhost:5173`) |
+| `VERDICTUM_SAMPLES_DIR` | compose `seed` service | Mount point of `samples/` for the future seed script |
+
+### 5.8 Startup checks (production mode)
+
+With `VERDICTUM_ENV=production`, `create_app` calls `Settings.production_problems()` and refuses to start
+(`StartupConfigurationError: Refusing to start in production: …`) if any of these is true:
+
+| Check | Fix |
+|---|---|
+| `VERDICTUM_MASTER_KEY` is the public development key | Generate a key (`openssl rand -base64 32`) |
+| The master key decodes to fewer than 32 bytes | Use a 32-byte key |
+| `VERDICTUM_PREVIOUS_MASTER_KEYS` cannot be parsed | Use `id:base64key` entries, ids 1–255 |
+| `VERDICTUM_COOKIE_SECURE` is not `true` | Set it to `true` (requires HTTPS) |
+| The database URL is SQLite | Use PostgreSQL |
+| `VERDICTUM_ALLOWED_ORIGINS` is empty or contains a non-`https://` origin | List the public `https://` origin(s) |
+| `VERDICTUM_PUBLIC_URL` is not `https://` | Set the public `https://` URL |
+
+In any mode, a master key that is not valid base64 is rejected when the settings are loaded. Outside production,
+using the development key only logs a warning.
+
+## 6. TLS and the Caddy edge
+
+The `web` container runs Caddy 2 with `deploy/Caddyfile`. Its behaviour, verified with `curl` against the local
+stack:
+
+| Concern | Behaviour |
+|---|---|
+| Certificates | A real domain in `VERDICTUM_SITE_ADDRESS` gets an automatic certificate and an HTTP→HTTPS redirect. Certificates and the ACME account live in the `caddy_data` volume; keep it across restarts to avoid CA rate limits. `localhost` uses Caddy's internal CA |
+| Host validation | Plain-HTTP requests whose `Host` does not match the site address are refused: the `http://` catch-all aborts them (direct IP access such as `http://127.0.0.1:8080` is refused too; use the host name). For a real domain, Caddy's automatic HTTP→HTTPS redirect takes precedence over the catch-all. The API has no Host check of its own by design |
+| Routing | `POST /api/cases/{id}/documents` → `api:8000` with the upload limit (`VERDICTUM_PROXY_MAX_UPLOAD`, default 30 MB); other `/api/*` → `api:8000` with a 2 MB limit; the bare path `/api` → a JSON `404 not_found`; everything else → the SPA from `/srv` with `index.html` fallback |
+| Errors at the edge | Over-limit bodies return `413` in the API's JSON error envelope (`file_too_large` / `payload_too_large`); an unreachable API (upstream 502/503/504) returns `503 service_unavailable`. Edge errors carry a UUID `request_id` and the security headers |
+| Security headers | Same CSP as the API (`default-src 'self'`, `frame-ancestors 'none'`, …), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP, CORP, `X-Frame-Options: DENY`; set only when the API has not already set them. `Server`, `X-Powered-By` and `Via` are removed. HSTS (2 years, `includeSubDomains`) only over HTTPS and never for localhost |
+| Caching | `/assets/*` (content-hashed): `public, max-age=31536000, immutable`, and a missing asset is a real 404. Everything else: `no-cache` |
+| Compression | zstd/gzip for static files only. **`/api` responses are never compressed** (BREACH) |
+| Access log | JSON on stdout; invitation tokens in the path are replaced by `[redacted]`; `Referer`, `X-CSRF-Token`, `Cookie`, `Authorization` and `Set-Cookie` are dropped. The API's own access log is a separate JSON line per request |
+| Timeouts | `read_header 10s`, `read_body 5m`, `idle 2m` |
+| Admin API | `admin off`, `persist_config off` |
+| Proxy trust | Caddy has no `trusted_proxies`, so a client-supplied `X-Forwarded-For` is replaced with the real peer before proxying (a spoofed value was verified not to be recorded) |
+| Health probe | `http://127.0.0.1:9180/healthz`, loopback only, used by the image `HEALTHCHECK` |
+
+Putting another proxy or load balancer in front of Caddy is not covered by this configuration: Caddy would then
+see the load balancer as the client. That needs `trusted_proxies` in the Caddyfile and a review of
+`VERDICTUM_TRUSTED_PROXY_COUNT`.
+
+## 7. Database roles and migrations
+
+### 7.1 Roles
+
+`deploy/postgres/init/01-roles.sh` runs once, when the postgres image initialises an empty data volume:
+
+| Role | Attributes | Used by |
+|---|---|---|
+| `POSTGRES_USER` (`postgres`) | Superuser | The image itself and `deploy/scripts/backup.sh` |
+| `POSTGRES_OWNER_USER` (`verdictum_owner`) | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`; owns the database and the `public` schema | `migrate` |
+| `POSTGRES_APP_USER` (`verdictum_app`) | `LOGIN NOSUPERUSER … NOBYPASSRLS NOINHERIT`, `CONNECTION LIMIT` from `POSTGRES_APP_CONNECTION_LIMIT`, `idle_in_transaction_session_timeout = 5min`; owns nothing | `api`, `worker`, CLI |
+
+The script also revokes all database privileges from `PUBLIC` and `CREATE` on `public`. Passwords are read by
+`psql` from the environment (`\getenv`), never from the command line, and stored as SCRAM-SHA-256. The
+application role also gets `search_path = public`. Network logins to PostgreSQL use SCRAM
+(`--auth-host=scram-sha-256`); the data directory is initialised with checksums. Connections over the Unix
+socket **inside** the `db` container keep the image default (`trust`), which is why
+`docker compose exec db psql -U postgres` works without a password: anyone who can run `docker` commands on the
+host effectively has superuser access to the database, so restrict access to the Docker host accordingly.
+
+**Changing a database password later.** Editing `.env` alone is not enough, because the roles already exist.
+Set the new password inside PostgreSQL first, then update `.env` and recreate the services:
+
+```bash
+docker compose exec db psql -U postgres -d verdictum     # inside psql:  \password verdictum_app
+# edit POSTGRES_APP_PASSWORD in .env, then:
+docker compose up -d                                     # recreates api and worker with the new URL
+```
+
+(`docker compose down -v` would also re-run the init script, but it **deletes all data**.)
+
+### 7.2 Migrations
+
+- The `migrate` service runs `alembic upgrade head` as the owner role on every `docker compose up`, before
+  `api` and `worker` start. A failed migration keeps `api` and `worker` from starting.
+- On PostgreSQL all pending migrations run in **one transaction** under a transaction-level advisory lock, so
+  concurrent runs serialise and a failed upgrade leaves the schema unchanged (`backend/alembic/env.py`; tested
+  in `test_postgres_concurrent_upgrades_serialise`).
+- The single revision `backend/alembic/versions/0001_initial.py` creates all tables plus PostgreSQL hardening:
+  - Row-Level Security (`ENABLE` + `FORCE`, policy `tenant_isolation`) on 13 tenant tables. `firms`, `users`,
+    `auth_sessions`, `invitations`, `rate_limit_buckets` and `jobs` are exempt because they are read before the
+    tenant is known; the application filters them by firm explicitly;
+  - an extra insert policy on `audit_events` (`audit_insert_untenanted`) for events written before a tenant is
+    set (login, invitation acceptance, CLI bootstrap): it accepts rows without a firm, and rows of any firm
+    while no tenant is set; once a tenant is set, rows for another firm are rejected. Rows without a firm are
+    never readable;
+  - append-only `audit_events` (triggers reject `UPDATE`, `DELETE` and `TRUNCATE` for every role, the owner
+    included);
+  - grants for the application role: DML on the application tables, only `SELECT`/`INSERT` on `audit_events`,
+    nothing on `alembic_version`, no `TRUNCATE`;
+  - the Hungarian full-text index `ix_chunks_fts`.
+- Details of every table, policy and grant: [Data model §5–6](data-model.md#5-tenant-isolation-and-row-level-security).
+
+Useful commands (the `migrate` service already has the owner URL):
+
+```bash
+docker compose run --rm migrate                      # re-run "alembic upgrade head"
+docker compose run --rm migrate alembic current      # show the applied revision
+docker compose run --rm migrate alembic history      # list revisions
+```
+
+> **Full-text search under RLS.** PostgreSQL does not use the `ix_chunks_fts` GIN index for the application
+> role, because the `@@` operator is not `LEAKPROOF` and may not be evaluated ahead of the RLS policy. Case-scoped
+> search therefore uses `ix_chunks_case_id` (no sequential scan), which is fine for per-case search. Fast
+> cross-case search at scale would need a DBA decision (for example reviewing and marking the function
+> `LEAKPROOF` as a superuser). This behaviour is asserted in `backend/tests/test_postgres_rls.py`.
+
+Downgrading (`alembic downgrade base`) removes **all** tables and data; it exists for tests. To roll back a
+release, restore a backup ([§11](#11-backup-and-restore)).
+
+## 8. Choosing the AI provider: Claude API or Amazon Bedrock
+
+| | `demo` (default) | `anthropic` (Claude API) | `bedrock` (Amazon Bedrock) |
+|---|---|---|---|
+| What it is | Offline, deterministic generator; clearly labelled "demo" in the UI | Claude through Anthropic's API (`anthropic.Anthropic`) | The same Claude models through AWS (`anthropic.AnthropicBedrockMantle`) |
+| Credentials | none | `ANTHROPIC_API_KEY` | AWS credentials in the environment or an instance/task role; `VERDICTUM_BEDROCK_REGION` |
+| Where document content goes | Nowhere | Anthropic's API | The chosen AWS region (default `eu-central-1`, Frankfurt) |
+| Refusal fallback | – | Yes (`VERDICTUM_AI_FALLBACKS`) | No |
+| Cost | 0 (usage rows still recorded) | Per token, see [AI pipeline §13](ai-pipeline.md#13-cost-tracking-and-budgets) | Billed by AWS. Verdictum estimates it with the Anthropic list prices of the same model in `backend/verdictum/ai/pricing.py`; Bedrock regional prices are not modelled |
+| Verification status | Used for all development and tests | Unit-tested with fake SDK clients; **no real API call was made during development** | Unit-tested; **not run against AWS** |
+
+Considerations for a Hungarian law firm (not legal advice):
+
+- **Data flow.** With a non-demo provider, the passages selected for a request (and, with the vision fallback,
+  page images) leave the host. The API sends Q&A requests; the worker sends analysis, drafting and OCR fallback
+  requests. Both need outbound HTTPS (`edge` and `egress` networks).
+- **Residency.** Bedrock lets the operator choose an EU region for model calls. For the Claude API, review
+  Anthropic's current commercial terms, data-processing terms and retention options with the firm.
+- **Sub-processors and contracts.** The AI provider (and the hosting provider) are sub-processors of the firm's
+  client data; see [Security: privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations).
+- **Budgets.** Set a monthly AI budget per firm in Admin → Settings before enabling a paid provider
+  ([Operations §5](operations.md#5-ai-usage-costs-and-budgets)).
+
+> **Bedrock caveat (verified by reading the installed SDK, not by a live call):** with AWS access keys or an
+> instance role, the Bedrock client signs requests with SigV4, which needs `boto3`/`botocore`. These packages
+> are **not** among the backend dependencies (`backend/pyproject.toml` depends on `anthropic`, not
+> `anthropic[bedrock]`), so they are not in the image. Before using Bedrock, add them to the image (for
+> example by depending on `anthropic[bedrock]`) and run a test call against the chosen region.
+
+Switching the provider is a configuration change: set `VERDICTUM_LLM_PROVIDER` and the credentials in `.env`,
+then `docker compose up -d` to recreate `api` and `worker`. `GET /api/meta` (any signed-in user) reports the
+active provider, model and whether demo mode is on.
+
+## 9. Bootstrapping the first administrator
+
+Run the CLI inside the backend image; it uses the same database settings as the API:
+
+```bash
+docker compose run --rm api python -m verdictum.cli create-admin \
+    --firm-name "Példa Ügyvédi Iroda" --firm-slug pelda-iroda \
+    --email admin@example.com --full-name "Teszt Admin" --mfa-required
+```
+
+The password is prompted twice. For automation, pipe it on standard input with `-T` (no TTY) and
+`--password-stdin`; do not put it on the command line:
+
+```bash
+printf '%s\n' "$ADMIN_PASSWORD" | docker compose run --rm -T api \
+    python -m verdictum.cli create-admin --firm-name "…" --firm-slug … --email … --full-name "…" --password-stdin
+```
+
+All options and the password policy are listed in [Development §7](development.md#7-creating-the-first-firm-and-administrator).
+`--use-existing-firm` adds another administrator to an existing firm (also the recovery path if every
+administrator of a firm has lost access).
+
+After signing in, the administrator must create at least one case type and one procedural stage before the
+first case can be created; the CLI creates no taxonomy and no templates.
+
+## 10. Scaling
+
+Verdictum v1 is designed for a single host serving small and mid-sized firms.
+
+| Lever | How | Notes |
+|---|---|---|
+| API processes | `VERDICTUM_API_WORKERS` (default 2) | Sessions, rate limits and jobs live in PostgreSQL, so API processes are stateless. Raise the `api` memory limit accordingly |
+| Worker replicas | `docker compose up -d --scale worker=2` | Jobs are claimed with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers do not take the same job. Not load-tested |
+| Database connections | `POSTGRES_APP_CONNECTION_LIMIT` (default 80) | Each backend process has a pool of up to 20 connections (10 + 10 overflow). Keep `20 × (API processes + worker replicas)` plus a margin for CLI runs below the limit: the defaults (2 API processes + 1 worker) need up to 60; two worker replicas would reach 80. The variable is read only when the database is first initialised; on an existing database change it with `ALTER ROLE verdictum_app CONNECTION LIMIT <n>` as the superuser |
+| Database | Raise the `db` memory limit, tune PostgreSQL | Managed PostgreSQL is possible but not part of this compose file |
+| Throughput of AI work | Worker replicas; provider rate limits | Long analyses and drafts run in the worker; Q&A runs synchronously in the API |
+
+Limits of the single-host design:
+
+- The encrypted file store is a local Docker volume shared by `api` and `worker`. Running them on several hosts
+  needs shared storage or another implementation of the `StorageBackend` protocol
+  (`backend/verdictum/services/storage.py`); none exists yet.
+- No load or performance tests have been run.
+
+## 11. Backup and restore
+
+### 11.1 What to back up
+
+| Item | Contains | How |
+|---|---|---|
+| PostgreSQL | All metadata, **extracted document text** (pages, chunks), analysis results, drafts, users, audit log | `deploy/scripts/backup.sh` (`pg_dump`, custom format) |
+| `storage` volume | Original files, already AES-256-GCM encrypted by the application | `deploy/scripts/backup.sh` (tar) |
+| `VERDICTUM_MASTER_KEY` (and retired keys) | The root of all encryption | **Separately**, in a password manager or vault. Without it the files and MFA secrets cannot be decrypted; anyone with the key **and** a backup can read everything |
+| `.env` | All secrets and configuration | Separately and securely, with the master key |
+| `caddy_data` volume | Certificates and ACME account | Optional; Caddy can re-issue certificates (subject to CA rate limits) |
+
+### 11.2 Running a backup
+
+```bash
+deploy/scripts/backup.sh      # or: make backup   (Linux, macOS or Git Bash; the db service must be running)
+```
+
+The script:
+
+1. dumps the database as the superuser (the owner and app roles are subject to `FORCE ROW LEVEL SECURITY` and
+   would see nothing) with `pg_dump --format=custom --compress=6`, and verifies it with `pg_restore --list`;
+2. archives the document store from the running `api` container (or a one-off `worker` container) and verifies
+   the tar;
+3. optionally encrypts both files with `age` for `VERDICTUM_BACKUP_AGE_RECIPIENT` and removes the plaintext;
+4. writes SHA-256 checksums;
+5. deletes `verdictum-*` files older than `VERDICTUM_BACKUP_RETENTION_DAYS`.
+
+Output in `VERDICTUM_BACKUP_DIR`: `verdictum-<UTC timestamp>-db.dump`, `verdictum-<UTC timestamp>-storage.tar`
+(each with `.age` when encrypted) and `verdictum-<UTC timestamp>.sha256`.
+
+Schedule it, for example with cron on the host (adjust the path):
+
+```cron
+30 2 * * *  cd /opt/verdictum && deploy/scripts/backup.sh >> /var/log/verdictum-backup.log 2>&1
+```
+
+Copy the backup files off the host. Use `age` encryption: the database dump contains document text and
+personal data in plain form.
+
+### 11.3 Restoring
+
+From the header of `deploy/scripts/backup.sh`, into a **fresh** stack with the same `.env` (the init script
+recreates the roles):
+
+```bash
+# decrypt first if needed:  age -d -i key.txt -o file file.age
+docker compose up -d db
+docker compose exec -T db pg_restore -U postgres -d verdictum --clean --if-exists --exit-on-error \
+    < backups/verdictum-<ts>-db.dump
+docker compose run --rm --no-deps -T --entrypoint tar worker -C /data -xf - \
+    < backups/verdictum-<ts>-storage.tar
+docker compose up -d
+```
+
+Then check `/api/ready`, sign in, and open a document (this proves that the master key matches the files).
+
+During the local stack test, a backup was taken and the database dump was restored into a scratch database with
+all policies and triggers intact. The document-store restore command above was **not** exercised in that test.
+Run your own full restore drill (database **and** files, on a separate host) before go-live and periodically
+afterwards.
+
+## 12. Production readiness checklist
+
+Deployment-specific items; the security checklist is in
+[Security: production hardening checklist](security.md#production-hardening-checklist).
+
+- [ ] `VERDICTUM_ENV=production`; the API starts without `Refusing to start` errors.
+- [ ] Real domain in `VERDICTUM_SITE_ADDRESS`; certificate issued; HTTP redirects to HTTPS; ports 80/443 only.
+- [ ] `VERDICTUM_ALLOWED_ORIGINS` and `VERDICTUM_PUBLIC_URL` are the exact `https://` origin.
+- [ ] All secrets freshly generated; `.env` has mode 600; the master key is stored in a vault, separately from
+      backups.
+- [ ] AI provider chosen deliberately; for Bedrock, `boto3`/`botocore` added and a test call made; firm AI
+      budget set.
+- [ ] Backups scheduled, encrypted with `age`, copied off the host, and a restore drill done.
+- [ ] Log collection and monitoring of `/api/ready` and of job failures in place ([Operations](operations.md)).
+- [ ] Firm bootstrapped with `--mfa-required`; taxonomy and templates created; demo provider switched off if real
+      analysis is expected.
+- [ ] Hungarian templates and AI prompts reviewed by a Hungarian lawyer before real use.
+
+## 13. Known gaps
+
+| Gap | Impact | Next step |
+|---|---|---|
+| ACME on a real public domain not exercised | Automatic certificates are expected to work (standard Caddy behaviour) but were not observed | Test on the target host before go-live |
+| Bedrock dependencies missing from the image | `bedrock` with AWS credentials will fail at the first call | Add `anthropic[bedrock]` (or `boto3`/`botocore`) and test |
+| No hashed lock file for Python dependencies | The backend image resolves the `pyproject.toml` lower bounds at build time (wheels only), so rebuilds can pick up newer versions | Add a hashed lock file (for example `uv` or `pip-tools`) |
+| `seed` service and `make stack-seed` | Fail: `verdictum.seed` does not exist | Implement the seed script |
+| Single host only | No shared file storage, no high availability | Object-storage `StorageBackend`, managed PostgreSQL |
+| `backups/` not in `.gitignore` | Backups written into the repository folder could be committed by mistake | Use a `VERDICTUM_BACKUP_DIR` outside the repository; add `backups/` to `.gitignore` |
+| Trivy image scanning runs only in CI | New critical CVEs in base images can appear between builds | Rebuild regularly; Dependabot proposes base-image updates |

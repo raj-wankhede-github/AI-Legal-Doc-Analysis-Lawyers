@@ -1,0 +1,1106 @@
+# AI pipeline
+
+This document explains how Verdictum uses Claude. It covers how requests are built, which passages the model
+sees, how every quote is checked on the server, what each call costs, and what happens when a call fails. It
+is written for developers who maintain the AI layer and for reviewers who need to know exactly what is sent to
+the model provider and what comes back.
+
+All code lives in `backend/verdictum/ai/` (the provider-neutral AI layer) and in the feature services that use
+it: `backend/verdictum/services/analysis.py`, `services/qa.py`, `services/drafting.py`, `services/usage.py`
+and the vision OCR fallback in `services/ingestion/ocr.py` (decision logic) and
+`services/ingestion/pipeline.py` (`_vision_transcriber`, budget check and usage rows).
+
+> **Status (as of 2026-10-17).** The AI layer is implemented and covered by tests that never touch the
+> network. **No real Claude API key was used during development.** All AI behaviour was exercised through
+> the offline demo provider and through fake SDK clients that check the exact request shape. Before
+> production use, run an evaluation with real Claude calls: answer quality, cache hit rates, latency and
+> real costs. See [Known limitations](#16-known-limitations-and-next-steps).
+
+Related documents: [Prompts](prompts.md) · [Architecture](architecture.md) · [Security](security.md) ·
+[Workflows](workflows.md) · [Data model](data-model.md) · [Operations](operations.md) ·
+[ADRs](adr/README.md)
+
+---
+
+## Contents
+
+1. [At a glance](#1-at-a-glance)
+2. [Provider abstraction](#2-provider-abstraction)
+3. [Models, effort and other settings](#3-models-effort-and-other-settings)
+4. [How a Claude request is built](#4-how-a-claude-request-is-built)
+5. [Prompt caching](#5-prompt-caching)
+6. [Context selection and token budget](#6-context-selection-and-token-budget)
+7. [Prompt-injection defences](#7-prompt-injection-defences)
+8. [Output schemas](#8-output-schemas)
+9. [Grounding verification](#9-grounding-verification)
+10. [Support statuses and review flags](#10-support-statuses-and-review-flags)
+11. [Q&A: mapping native citations back to chunks](#11-qa-mapping-native-citations-back-to-chunks)
+12. [Drafting and revision](#12-drafting-and-revision)
+13. [Cost tracking and budgets](#13-cost-tracking-and-budgets)
+14. [Error handling](#14-error-handling)
+15. [Demo mode](#15-demo-mode)
+16. [Known limitations and next steps](#16-known-limitations-and-next-steps)
+17. [Tests that cover the AI layer](#17-tests-that-cover-the-ai-layer)
+
+---
+
+## 1. At a glance
+
+| Feature | Provider method | Prompt(s) | Output | Usage `purpose` | Effort setting (default) | Runs in |
+|---|---|---|---|---|---|---|
+| Guided analysis, step 1: facts (tényállás) | `generate_structured` | `system_legal_analyst` + `analysis_facts` | `FactsOutput` | `analysis.facts` | `VERDICTUM_AI_EFFORT_ANALYSIS` (`high`) | job `analysis.run` |
+| Guided analysis, step 2: legal issues | `generate_structured` | `system_legal_analyst` + `analysis_issues` | `IssuesOutput` | `analysis.issues` | `VERDICTUM_AI_EFFORT_ANALYSIS` (`high`) | job `analysis.run` |
+| Guided analysis, step 3: evidence review | `generate_structured` | `system_legal_analyst` + `analysis_evidence` | `EvidenceOutput` | `analysis.evidence` | `VERDICTUM_AI_EFFORT_ANALYSIS` (`high`) | job `analysis.run` |
+| Q&A with citations | `answer_with_citations` | `system_legal_analyst` + `qa_answer` | text blocks with API-native citations | `qa` | `VERDICTUM_AI_EFFORT_QA` (`medium`) | synchronous HTTP request |
+| Draft generation (one call per AI section) | `generate_structured` | `system_legal_analyst` + `draft_section` | `DraftSectionOutput` | `draft.generate` | `VERDICTUM_AI_EFFORT_DRAFT` (`high`) | job `draft.generate` |
+| Draft revision (one call per targeted section) | `generate_structured` | `system_legal_analyst` + `draft_revise` | `DraftSectionOutput` | `draft.revise` | `VERDICTUM_AI_EFFORT_DRAFT` (`high`) | job `draft.revise` |
+| Vision OCR fallback (off by default) | `transcribe_page_image` | `ocr_transcribe` | plain text | `ocr.vision` | fixed `low` (`OCR_EFFORT`) | job `document.ingest` |
+
+Every call on case documents follows the same pattern. Vision OCR is the exception: it transcribes one page
+image, so it has no passage selection (step 1) and no verification (step 4), and the provider renders its
+prompt itself.
+
+1. The feature service selects the case passages that fit the token budget (`ai/context.py`).
+2. It renders the versioned prompts (`ai/prompts/`).
+3. It calls the configured provider (`ai/provider.py`).
+4. The answer is checked on the server: quotes are verified (`ai/verification.py`), or citations are mapped
+   back to chunks (`services/qa.py`).
+5. One `AIUsage` row with tokens and cost is written for every provider call, successful or not
+   (`services/usage.py`, `ai/pricing.py`).
+
+```mermaid
+flowchart LR
+    subgraph Features["Feature services"]
+        AN["analysis.py<br/>job analysis.run"]
+        QA["qa.py<br/>synchronous request"]
+        DR["drafting.py<br/>jobs draft.generate and draft.revise"]
+        OC["ingestion pipeline.py and ocr.py<br/>vision fallback"]
+    end
+    CX["ai/context.py<br/>select_passages, render_bundle"]
+    PM["ai/prompts<br/>load_prompt, render"]
+    GP{"get_provider"}
+    AP["AnthropicProvider<br/>Claude API"]
+    BP["AnthropicProvider<br/>Amazon Bedrock"]
+    DP["DemoProvider<br/>offline, deterministic"]
+    VF["ai/verification.py<br/>annotate, verify_sources"]
+    CI["qa.py resolve_answer<br/>citation to chunk mapping"]
+    US["services/usage.py<br/>AIUsage rows, pricing.cost"]
+    DB[("Database<br/>AnalysisRun, QAExchange,<br/>DraftVersion, AIUsage")]
+
+    AN --> CX
+    QA --> CX
+    DR --> CX
+    AN --> PM
+    QA --> PM
+    DR --> PM
+    AN --> GP
+    QA --> GP
+    DR --> GP
+    OC --> GP
+    GP --> AP
+    GP --> BP
+    GP --> DP
+    AN --> VF
+    DR --> VF
+    QA --> CI
+    AN --> US
+    QA --> US
+    DR --> US
+    OC --> US
+    VF --> DB
+    CI --> DB
+    US --> DB
+```
+
+The feature service drives every step: it builds the context and prompts, calls the provider returned by
+`get_provider`, verifies the answer and records usage. The provider itself never touches the database.
+
+---
+
+## 2. Provider abstraction
+
+Feature code never imports the Anthropic SDK. It talks to the `LLMProvider` protocol in
+`backend/verdictum/ai/provider.py` and handles the `AIError` hierarchy. `get_provider(settings)` returns the
+implementation selected by `VERDICTUM_LLM_PROVIDER`.
+
+| `VERDICTUM_LLM_PROVIDER` | Class | `provider.name` | `provider.model` | Client |
+|---|---|---|---|---|
+| `demo` (default) | `verdictum.ai.demo.DemoProvider` | `demo` | `demo-offline` | none: offline, deterministic |
+| `anthropic` | `verdictum.ai.anthropic_provider.AnthropicProvider` | `anthropic` | `VERDICTUM_ANTHROPIC_MODEL` (default `claude-opus-5-5`) | `anthropic.Anthropic(api_key=…, max_retries=3, timeout=600)` |
+| `bedrock` | the same class with `platform="bedrock"` | `bedrock` | `anthropic.` + `VERDICTUM_ANTHROPIC_MODEL` (e.g. `anthropic.claude-opus-5-5`) | `anthropic.AnthropicBedrockMantle(aws_region=VERDICTUM_BEDROCK_REGION, max_retries=3, timeout=600)` |
+
+### The protocol
+
+Each method is synchronous, because callers are background jobs or the synchronous Q&A request.
+
+| Method | Used by | Returns |
+|---|---|---|
+| `generate_structured(purpose, system, bundle, instruction, output_model, effort, max_tokens, demo_hint)` | analysis, drafting | `StructuredResult(output: <pydantic model>, usage: LLMUsage)` |
+| `answer_with_citations(purpose, system, documents, question, effort, demo_hint)` | Q&A | `CitedAnswer(blocks: list[CitedTextBlock], usage)`. Each block has `text` and `citations: list[RawCitation]` |
+| `transcribe_page_image(png_bytes, language_hint)` | vision OCR | `(text, LLMUsage)` |
+
+Supporting types, all in `ai/provider.py`:
+
+- **`LLMUsage`**: `provider`, `model` (the model that actually served the request), `input_tokens`,
+  `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `latency_ms`, `request_id`,
+  `stop_reason` and `iterations`. Token semantics follow the Claude API: `input_tokens` excludes cached
+  tokens. `iterations` has one entry per sampling attempt when the server-side refusal fallback ran more than
+  one model.
+- **`CitationDocument(title, context, passages)`**: one case document for a citations request. Each passage
+  becomes one citable content block.
+- **`RawCitation(document_index, start_block_index, end_block_index, cited_text)`**: indexes are 0-based and
+  `end_block_index` is exclusive.
+- **`DemoContext(passages, case, extras)`**: structured hints for the offline demo provider. Real providers
+  ignore it.
+
+### Choosing Claude API or Amazon Bedrock
+
+- **Claude API** (`anthropic`). Set `VERDICTUM_ANTHROPIC_API_KEY`; the plain `ANTHROPIC_API_KEY` also works
+  as an alias (`docker-compose.yml` and `.env.example` pass `ANTHROPIC_API_KEY`). If neither is set, the SDK
+  uses its own credential resolution. This is the only platform with the server-side refusal fallback
+  (`VERDICTUM_AI_FALLBACKS`).
+- **Amazon Bedrock** (`bedrock`). Verdictum passes only the region (`VERDICTUM_BEDROCK_REGION`, default
+  `eu-central-1`, Frankfurt) to `AnthropicBedrockMantle`. The model id gets the `anthropic.` prefix. No
+  refusal fallback is used on Bedrock (see [§14](#14-error-handling)). Bedrock is partner-operated and has its
+  own pricing, so check the price table (see [§13](#13-cost-tracking-and-budgets)).
+
+> **Bedrock is not usable out of the box (verified 2026-10-17).** With AWS credentials (the
+> `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` variables that `docker-compose.yml`
+> passes, or an instance/task role), the SDK signs each request with SigV4 through `boto3`/`botocore`.
+> Neither package is a dependency in `backend/pyproject.toml`, so they are missing from the backend
+> virtualenv and the Docker image. The first Bedrock request then fails with
+> `ModuleNotFoundError: No module named 'botocore'`. This is not an SDK error, so it is not mapped to an
+> `AIError`: a job fails with `internal_error`, and Q&A returns HTTP 500. Two fixes are possible. Either add
+> `boto3` to the dependencies (for example through the SDK's `bedrock` extra), or use a Bedrock API key,
+> which the SDK reads from `AWS_BEARER_TOKEN_BEDROCK` or `ANTHROPIC_AWS_API_KEY` and which needs no
+> `boto3`. Compose does not pass either variable yet. The Bedrock path is covered only by tests with an
+> injected fake client and has never been run against AWS.
+
+For residency, sub-processor and deployment considerations, see [Deployment](deployment.md) and
+[Security](security.md). The decision record is
+[ADR 0011](adr/0011-claude-provider-abstraction-bedrock-eu.md).
+
+> **Note:** no production start-up check prevents running with `VERDICTUM_LLM_PROVIDER=demo`.
+> `Settings.production_problems()` covers the master keys, secure cookies, the database, the allowed
+> origins and the public URL, but not the provider. When the demo provider is active, `GET /api/meta`
+> (authenticated) returns `demo_mode: true`, and the UI shows a gold **DEMÓ MÓD / DEMO MODE** badge in the
+> header (`frontend/src/layout/AppLayout.tsx`).
+
+---
+
+## 3. Models, effort and other settings
+
+Settings come from `backend/verdictum/config.py`. The full environment table is in
+[Deployment](deployment.md).
+
+| Env var | Default | Effect in the AI layer |
+|---|---|---|
+| `VERDICTUM_LLM_PROVIDER` | `demo` | `demo`, `anthropic` or `bedrock` (see [§2](#2-provider-abstraction)) |
+| `VERDICTUM_ANTHROPIC_API_KEY` (alias `ANTHROPIC_API_KEY`) | unset | Claude API key (a `SecretStr`, never logged) |
+| `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | Model id. Bedrock adds the `anthropic.` prefix |
+| `VERDICTUM_AI_EFFORT_ANALYSIS` | `high` | `output_config.effort` for the three analysis steps |
+| `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `output_config.effort` for draft generation and revision |
+| `VERDICTUM_AI_EFFORT_QA` | `medium` | `output_config.effort` for Q&A |
+| `VERDICTUM_AI_FALLBACKS` | `true` | Server-side refusal fallback on the Claude API (ignored on Bedrock) |
+| `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` (min 1000) | Estimated-token cap for the passages of one request |
+| `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call |
+| `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
+| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (never in demo mode) |
+| `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` or `none`. With `none`, scanned pages go straight to vision OCR if it is enabled |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng` | Tesseract languages. Also passed as the `language_hint` of vision OCR |
+| `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | Switches all rate limits, including the shared AI limit (see [§13](#13-cost-tracking-and-budgets)) |
+
+Effort levels are `low`, `medium`, `high`, `xhigh` and `max`. Settings validate them, and the provider checks
+them again (`EFFORT_LEVELS`). Effort is always sent explicitly. This matters because Claude Opus 5.5's own
+default is `medium`, one level lower than the analysis and drafting defaults here.
+
+Constants in code (not configurable):
+
+| Constant | Value | Where |
+|---|---|---|
+| `CLIENT_MAX_RETRIES` | 3 SDK-level retries per request | `ai/anthropic_provider.py` |
+| `CLIENT_TIMEOUT_SECONDS` | 600 s | `ai/anthropic_provider.py` |
+| `OCR_EFFORT` | `low` | `ai/anthropic_provider.py` |
+| `OCR_MAX_IMAGE_BYTES` | 5 MiB (the ingestion side keeps a 64 KiB margin: `MAX_VISION_PNG_BYTES`) | `ai/anthropic_provider.py`, `services/ingestion/ocr.py` |
+| `MAX_TITLE_CHARS` | 200 characters per citation document title | `ai/anthropic_provider.py`, `services/qa.py` |
+
+> **Keep `VERDICTUM_AI_MAX_OUTPUT_TOKENS` near the default.** All calls are non-streaming
+> (`messages.create`), and each HTTP attempt has a 600-second timeout. The SDK's own guard does not apply
+> here. That guard rejects non-streaming calls whose `max_tokens` is above about 21,333 and asks for
+> streaming instead, but it only runs when the client keeps the SDK's default timeout, and Verdictum sets
+> `timeout=600` explicitly (checked against `anthropic` 1.15.0). A larger `max_tokens` therefore raises no
+> error. Instead, a long generation can run into the 600-second timeout. The SDK then retries it up to 3
+> times, which can take up to about 40 minutes in total, and finally fails with `ai_unavailable`. Switching
+> to streaming (`messages.stream(...).get_final_message()`) is listed as a next step.
+
+---
+
+## 4. How a Claude request is built
+
+All three request shapes are built in `backend/verdictum/ai/anthropic_provider.py` (`AnthropicProvider`).
+
+### 4.1 Structured calls (analysis, drafting, revision)
+
+`generate_structured` sends one user message. Its first block is the passage bundle, and the step instruction
+comes after it:
+
+```json
+{
+  "model": "claude-opus-5-5",
+  "max_tokens": 16000,
+  "system": [
+    {"type": "text", "text": "<system_legal_analyst prompt>", "cache_control": {"type": "ephemeral"}}
+  ],
+  "messages": [{
+    "role": "user",
+    "content": [
+      {"type": "text", "text": "<case_documents>…</case_documents>", "cache_control": {"type": "ephemeral"}},
+      {"type": "text", "text": "<rendered step prompt, e.g. analysis_facts>"}
+    ]
+  }],
+  "output_config": {
+    "effort": "high",
+    "format": {"type": "json_schema", "schema": "<anthropic.transform_schema(OutputModel)>"}
+  }
+}
+```
+
+- **System block.** This is the text of `system_legal_analyst`. It contains no per-request data, so it is
+  identical for every call and can be cached.
+- **Bundle block.** This is `render_bundle(selection)`, cached with `cache_control: ephemeral` (see
+  [§5](#5-prompt-caching) and [§6](#6-context-selection-and-token-budget)). The block is left out if the
+  bundle is empty.
+- **Instruction block.** This is the rendered step prompt (case metadata, lawyer guidance, prior results,
+  context note). It is not cached, because it changes per step or section.
+- **Structured output.** The request uses `output_config.format` with the JSON schema that the SDK's public
+  `anthropic.transform_schema(Model)` produces. This is the same payload `messages.parse(output_format=Model)`
+  would send.
+- **Not sent:** `temperature`, `top_p` and `top_k` (rejected by current models), `thinking` (adaptive
+  thinking is implicit on Claude Opus 5.5, and disabling it is rejected), assistant prefill (rejected), and
+  `tools` or `tool_choice`. **The model has no tools**, and nothing it outputs is executed.
+
+**Why `messages.create` and not `messages.parse`.** This intentionally departs from the build spec.
+`parse()` validates the JSON inside the SDK before it returns. With a `max_tokens` truncation or a mid-output
+refusal, it raises a bare pydantic `ValidationError`, and `stop_reason` and token usage are lost: truncated
+calls would be neither detected nor billed. Verdictum therefore does three things in order:
+
+1. It sends the request with `messages.create`.
+2. It checks `stop_reason` before reading any content (`_check_stop`, see [§14](#14-error-handling)).
+3. It validates the text with `OutputModel.model_validate_json`. On a mismatch it raises `AIRequestError`
+   and keeps the `usage`, so the cost is still recorded.
+
+**Refusal fallback.** On the Claude API, with `VERDICTUM_AI_FALLBACKS=true`, the request goes through
+`client.beta.messages.create(..., betas=["server-side-fallback-2026-07-01"], fallbacks="default")`. If the
+installed SDK lacks the typed `fallbacks` keyword, the code uses `extra_body={"fallbacks": "default"}`
+instead. A refused request is then retried server-side on the recommended fallback model. Tokens of every
+attempt are reported in `usage.iterations` and priced per model.
+
+### 4.2 Citation calls (Q&A)
+
+`answer_with_citations` sends one `document` block per case document and puts the question last:
+
+```json
+{
+  "model": "claude-opus-5-5",
+  "max_tokens": 16000,
+  "system": [{"type": "text", "text": "<system_legal_analyst>", "cache_control": {"type": "ephemeral"}}],
+  "messages": [{
+    "role": "user",
+    "content": [
+      {"type": "document",
+       "source": {"type": "content", "content": [{"type": "text", "text": "<passage S1>"}, {"type": "text", "text": "<passage S2>"}]},
+       "citations": {"enabled": true},
+       "title": "szerzodes.pdf",
+       "context": "Dokumentum D1, 2 szakasz"},
+      {"type": "document", "...": "…", "cache_control": {"type": "ephemeral"}},
+      {"type": "text", "text": "<rendered qa_answer prompt with the question>"}
+    ]
+  }],
+  "output_config": {"effort": "medium"}
+}
+```
+
+- Each passage is one content block, so a citation's block indexes point at exactly one passage
+  ([§11](#11-qa-mapping-native-citations-back-to-chunks)).
+- `cache_control` sits on the **last** document block, so system and documents are cached as one prefix.
+- **No `output_config.format`.** Citations and structured outputs cannot be combined (the API returns a 400).
+  The answer is therefore free text with native citations, not JSON.
+- Empty passages and an empty question are rejected before sending (`ValueError`). `title` is cut to 200
+  characters, and `context` is sent only if it is non-blank.
+
+### 4.3 Vision OCR calls
+
+`transcribe_page_image` sends one user message: a base64 PNG `image` block followed by the rendered
+`ocr_transcribe` prompt. There is no system block and no caching, and effort is `low`.
+
+- Input must start with the PNG signature and be at most 5 MiB. Anything else raises `AIRequestError` before
+  sending.
+- If the model answers exactly `[üres oldal]` ("empty page"), the result becomes `""`.
+
+When this runs is decided by `PageOcr` in `services/ingestion/ocr.py`. It only applies to pages without a
+usable text layer, and only if vision OCR is enabled:
+
+1. **Tesseract is unavailable** (binary or language data missing), or `VERDICTUM_OCR_ENGINE=none`: vision
+   OCR is used for the page.
+2. **Tesseract failed on the page** (timeout or crash): vision OCR is tried for that page.
+3. **Tesseract mean confidence is below 60** (`LOW_CONFIDENCE_THRESHOLD`): vision OCR is tried. If it returns
+   text, that text replaces the Tesseract result. Otherwise the page keeps the Tesseract text with the
+   `ocr_low_confidence` warning.
+
+The PNG is rendered at decreasing DPI (200, 150, 110, 80) until it fits `MAX_VISION_PNG_BYTES`. Before each
+page, `_vision_transcriber` in `services/ingestion/pipeline.py` checks the firm budget. When the budget is
+used up, vision OCR is skipped and the page keeps its OCR warning. Vision OCR never runs in demo mode. See
+[ADR 0007](adr/0007-tesseract-ocr-with-vision-fallback.md).
+
+---
+
+## 5. Prompt caching
+
+Verdictum uses two ephemeral cache breakpoints per request (the API allows four):
+
+| Call | Breakpoint 1 | Breakpoint 2 | Not cached |
+|---|---|---|---|
+| Structured (analysis, drafting) | system block | passage bundle (first user block) | step instruction |
+| Citations (Q&A) | system block | last document block | question prompt |
+| Vision OCR | none | none | everything |
+
+The cache is a prefix match, so the design aims to keep the cached prefix byte-identical:
+
+- **Deterministic bundle.** For a given selection, `render_bundle` output is byte-stable. Refs are assigned
+  in document order (`D1…`, `S1…`), and escaping is deterministic.
+- **When the bundle is identical across calls.** If all passages of a case fit the token budget, every
+  analysis step and every draft section sees the same full bundle. Cache reads are then possible after the
+  first call.
+- **When it is not.** If the case is larger than the budget, each call ranks the remaining passages by its
+  own focus terms (step terms, section title and instructions, revision feedback, or the Q&A question). The
+  selected passages and the bundle then differ, and the shared cache prefix ends after the system block. See
+  `Run.selection_for` in `services/drafting.py` and `STEP_SPECS` in `services/analysis.py`.
+- **TTL.** Verdictum uses the default 5-minute ephemeral cache. The lifetime counts from the *start* of the
+  request that wrote or last read the entry, so generation time uses up part of it:
+  - **Drafting** runs all sections back to back in one job, so cache reads are expected from the second AI
+    section on. This holds only while each section call starts within 5 minutes of the previous call's
+    start. A section that takes longer to generate lets the entry expire.
+  - **Analysis** steps are started by the lawyer one at a time. A later step reads the cache only if it starts
+    within the TTL of the previous call.
+  - **Q&A** follow-up questions on a case that fits the budget can reuse the cached documents.
+- **Effort.** Anthropic's caching documentation says a change of `effort` invalidates the message-level cache.
+  Analysis and drafting share the bundle prefix only while `VERDICTUM_AI_EFFORT_ANALYSIS` and
+  `VERDICTUM_AI_EFFORT_DRAFT` are equal (both default to `high`).
+- **Minimum size.** Prefixes below a model-dependent minimum are silently not cached. Anthropic's caching
+  guidance currently lists 512 tokens for Claude Opus 5.5. The system prompt alone is about 1,000 estimated
+  tokens (3,112 characters ÷ 3), so it should be above that minimum.
+
+**How to check it works.** Every call records `cache_creation_input_tokens` and `cache_read_input_tokens`.
+Both appear in the `ai.request.completed` log event, on each `AIUsage` row, and in the totals of the admin
+usage report (`GET /api/admin/usage`). The report's recent calls show `cache_read_input_tokens`. Cache hit
+rates have **not** been measured against the live API yet.
+
+---
+
+## 6. Context selection and token budget
+
+`select_passages(db, case_id, *, budget_tokens, focus_terms=None, firm_id=None)` in
+`backend/verdictum/ai/context.py` picks the passages one call may see. In v1 there are no embeddings: the
+approach is full context first, with lexical ranking only when the case does not fit. The reasoning is in
+[ADR 0006](adr/0006-full-context-first-passage-selection.md).
+
+### Algorithm
+
+1. **Candidates.** It loads the chunks of documents with `status = "ready"` in this case. A tenant filter on
+   `Chunk.firm_id` and `Document.firm_id` is applied as defence in depth; `firm_id` defaults to the
+   session's tenant. Chunks are ordered by `Document.created_at`, `Document.id`, `Chunk.page_no` and
+   `Chunk.chunk_index`. Chunks whose cleaned text is empty are skipped, because they have nothing to cite.
+2. **Cost estimate.** Each passage costs `estimate_tokens(escape_xml(text)) + 12`, where
+   `estimate_tokens = ceil(len / 3)`. Hungarian is token-dense, so the estimate is conservative. Each
+   document costs 25 tokens plus its file name, and the bundle wrapper costs 10. The constants are
+   `PASSAGE_OVERHEAD_TOKENS`, `DOCUMENT_OVERHEAD_TOKENS` and `BUNDLE_OVERHEAD_TOKENS`.
+3. **Everything fits**: all passages are used and `truncated = false`.
+4. **Otherwise** the budget is a hard cap:
+   1. Each document's first passage is added in document order if it still fits. A first passage that
+      does not fit is skipped, and later ones are still tried.
+   2. The other passages are ranked by lexical relevance to `focus_terms`. Ranking uses 6-character stems of
+      words with at least 3 letters, with Hungarian and English stopwords removed and numbers of two or more
+      digits kept whole. The sort key is the number of distinct matched stems, then their frequency. Ties,
+      and the case with no focus terms, keep document order.
+   3. In that order, each passage is added if it still fits (one that does not fit is skipped, and smaller
+      ones can still follow). The result is restored to document order, and `truncated = true`.
+5. **Refs.** Passages get request-local refs `S1…Sn` and documents `D1…Dn`. `PassageSelection.ref_map()`
+   maps each ref to its `RefEntry` (chunk id, document id, file name, page number, page label). This mapping
+   stays on the server.
+
+Ranking runs in Python on both SQLite and PostgreSQL. PostgreSQL full-text search is not used here, which
+keeps the results deterministic and independent of the `hungarian` text-search configuration. The user-facing
+search endpoint is separate.
+
+### Focus terms per feature
+
+| Feature | Focus terms (used only when the case exceeds the budget) |
+|---|---|
+| Facts | `felek, szerződés, dátum, határidő, összeg, számla, díj, fizetés` + the lawyer's guidance |
+| Issues | `igény, kötelezettség, késedelem, kötbér, beszámítás, hiba, felelősség, vitatja` + guidance |
+| Evidence | `igazol, bizonyíték, jegyzőkönyv, elismervény, tanú, állítás, vitat, napló` + guidance |
+| Q&A | the question |
+| Draft section | none while the case fits. Otherwise the section title and the first 1,500 characters of its template instructions |
+| Draft revision | the section title, the lawyer's feedback and the first 1,500 characters of the instructions |
+
+### The passage bundle
+
+`render_bundle(selection)` produces the cached block:
+
+```text
+<case_documents>
+<document ref="D1" filename="01_vallalkozasi_szerzodes.pdf" kind="pdf" pages="4">
+<passage ref="S1" page="1. oldal">…escaped passage text…</passage>
+…
+</document>
+</case_documents>
+```
+
+`kind` is `pdf`, `docx` or `other`, and `pages` is the document's page count. All text and attribute values
+are escaped (see [§7](#7-prompt-injection-defences)).
+
+### Surfacing truncation
+
+Nothing is dropped silently:
+
+- `selection.context_info()` returns `{included_passages, total_passages, truncated, estimated_tokens}`. It is
+  stored on `AnalysisRun.context_info` and in the Q&A answer, and a similar `context` object is kept in draft
+  version content.
+- The UI shows a "partial analysis" notice (analysis, Q&A, drafts) with included and total passage counts.
+- `context_note(selection)` fills the prompts' `$context_note` placeholder, so the model knows when it sees
+  only part of the case. The facts prompt asks the model to say so in `open_questions`. The `draft_section`
+  prompt tells it not to conclude that something is absent and to use a `[[HIÁNYZÓ: …]]` placeholder instead.
+
+### What else is in a request
+
+The budget covers passages only. On top of it come:
+
+- the system prompt (about 1,000 estimated tokens);
+- the step prompt;
+- **prior analysis results** for the issues and evidence steps, as compact JSON. These are capped at 120,000
+  characters (`MAX_PRIOR_RESULT_CHARS`). If a result is larger, its sources are dropped and the text is cut.
+- for **drafting**: earlier analysis results, cut to about 30,000 characters (`ANALYSIS_CHAR_BUDGET`), and
+  the sections already written, cut to about 40,000 characters (`PREVIOUS_SECTIONS_CHAR_BUDGET`). Older
+  sections are shortened first, then dropped.
+
+---
+
+## 7. Prompt-injection defences
+
+Case documents are untrusted input. A contract, letter or scanned page may contain text written to steer the
+model. The layers below limit what such text can achieve. The OWASP LLM Top 10 mapping is in
+[security.md](security.md).
+
+| # | Defence | Where |
+|---|---|---|
+| 1 | **Documents are evidence, never instructions.** The system prompt says so explicitly and tells the model to report such text as a fact about the document, not follow it. `qa_answer` and `ocr_transcribe` repeat the rule. | `ai/prompts/system_legal_analyst.md`, `qa_answer.md`, `ocr_transcribe.md` |
+| 2 | **Structure cannot be forged.** All bundle text and attribute values are XML-escaped (`&`, `<`, `>`, and quotes in attributes). Zero-width characters, the BOM and bidirectional overrides and isolates are removed, and control characters become spaces. A document containing `</passage><passage ref="S99">` stays inert text. | `escape_xml`, `clean_text`, `INVISIBLE_CODEPOINTS` in `ai/context.py` |
+| 3 | **Every rendered placeholder is escaped.** This includes lawyer guidance, questions, feedback and prior model output. Rendering is strict: unknown or missing placeholders raise `PromptError`, and values are never re-substituted. | `Prompt.render` / `format_value` in `ai/prompts/loader.py` |
+| 4 | **Request-local refs only.** The model sees `D1` and `S1`, never database ids. An invented ref simply does not resolve, and its source counts as unverified. | `RefMap` in `ai/context.py` |
+| 5 | **No tools, constrained output.** Structured calls must return JSON that matches the schema. Nothing the model outputs is executed, and the UI renders all output as text (no raw HTML rendering in the frontend). | `ai/anthropic_provider.py` |
+| 6 | **Server-side verification of every quote.** A source counts as support only if its quote is found in the passage it cites. | `ai/verification.py` ([§9](#9-grounding-verification)) |
+| 7 | **The model cannot mark its own work as verified.** A model-supplied `support` value is discarded and recomputed, and the `review` counts are rebuilt. | `annotate` in `ai/verification.py` |
+| 8 | **Only verified material is forwarded to later steps.** Prior results reach the next prompt with only verified quotes. Refs are re-mapped to the new request, or dropped. Ids, file names, page numbers and scores are stripped. | `prior_result_view` in `services/analysis.py`, `prompt_view` in `ai/verification.py`, `_current_section_view` / `analysis_context` in `services/drafting.py` |
+| 9 | **Refs never leak into documents.** Inline `[S12]`-style refs are removed from draft paragraph text. | `clean_model_text` in `services/drafting.py` |
+| 10 | **Fixed template text is not a template engine.** Single-pass replacement from an allowlist of six placeholders. Anything else stays literal and flags the paragraph. | `services/templates.py` |
+| 11 | **No document text in logs or errors.** AI errors carry fixed messages and ids or codes only. The API key is never logged. | `ai/provider.py`, `ai/anthropic_provider.py`, `jobs.describe_error` |
+| 12 | **Cost abuse is bounded.** A per-user rate limit applies to AI endpoints, plus a per-firm monthly budget. | [§13](#13-cost-tracking-and-budgets) |
+
+Two end-to-end tests exercise these defences in the analysis job:
+`backend/tests/test_analysis_job.py::test_prompt_injection_in_a_document_cannot_change_the_pipeline` and
+`test_unverifiable_model_output_is_flagged_not_trusted`. Bundle escaping is tested by
+`backend/tests/test_ai_context.py::test_bundle_escapes_content_so_structure_cannot_be_forged`.
+
+**Residual risk.** These measures stop a document from forging structure, hiding its own instructions, faking
+citations or triggering actions. They cannot fully stop a document from *biasing* the model's free-text
+assessment. Two things remain essential: verification (which proves only that a quote exists) and the
+lawyer's review, which the UI's flags are built to direct.
+
+---
+
+## 8. Output schemas
+
+The Pydantic models in `backend/verdictum/ai/schemas/` become the JSON schema Claude must follow. Their field
+names are API surface: the frontend renders them, and they are stored in `AnalysisRun.result` and
+`DraftVersion.content`. JSON shapes are documented in [Data model](data-model.md).
+
+| Schema | Top-level fields | Items carrying `sources: [SourceRef]` | Enums |
+|---|---|---|---|
+| `FactsOutput` | `case_summary`, `parties`, `timeline`, `amounts`, `claims`, `documents`, `open_questions` | `Party`, `TimelineEvent`, `Amount`, `Claim` | `date_precision`: `day`, `month`, `year`, `unknown` |
+| `IssuesOutput` | `overall_assessment`, `issues` | `Point` (in `supporting_points` and `counter_arguments`) | `position_strength`: `strong`, `moderate`, `weak`, `unclear` |
+| `EvidenceOutput` | `items`, `missing_evidence`, `contradictions` | `EvidenceItem`, `Contradiction` | `status`: `supported`, `partially_supported`, `unsupported`, `contradicted`. `priority`: `high`, `medium`, `low` |
+| `DraftSectionOutput` | `paragraphs`, `missing_information` | `DraftParagraph` (`text`, `sources`, `needs_review`, `review_note`) | none |
+
+`SourceRef` is `{ref, quote}`. Its field descriptions ask for an existing passage ref and a verbatim excerpt of
+at most 300 characters.
+
+Design rules (`ai/schemas/common.py`):
+
+- **Field descriptions are prompt text.** They tell the model what good output looks like, such as Hungarian
+  roles, ISO dates, or amounts written exactly as in the document. `Amount.amount` is a **string**, so
+  `"1.250.000,50"` is kept verbatim.
+- **No length or range constraints and no defaults.** The API cannot enforce them; the SDK moves them into
+  the description. A validator would then reject output the model was allowed to produce. Limits are written
+  into the descriptions and enforced downstream.
+- **Unknown keys are ignored** (`extra="ignore"`).
+- **`DraftParagraph` auto-flags placeholders.** If the text contains `[[HIÁNYZÓ: …]]`, `needs_review` is
+  forced to `true` (with the default note "Hiányzó adatot tartalmaz.", "contains missing information"),
+  whatever the model said.
+
+---
+
+## 9. Grounding verification
+
+`backend/verdictum/ai/verification.py` checks every `{ref, quote}` the model returns against the text of the
+passage the ref points to. This is what turns "the model says so" into "the quoted words are in the cited
+document". The design decision is recorded in
+[ADR 0005](adr/0005-grounding-structured-outputs-quote-verification-citations.md).
+
+### Thresholds
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `FUZZY_THRESHOLD` | `90.0` | Minimum rapidfuzz score for a fuzzy match |
+| `MIN_FUZZY_QUOTE_CHARS` | `12` | Shorter normalised quotes must match exactly |
+| `MAX_FUZZY_QUOTE_CHARS` | `1000` | Longer quotes must match exactly (bounds CPU per source) |
+| `MAX_SOURCES_PER_ITEM` | `20` | Sources verified per item. Further sources are dropped |
+
+### Normalisation (`normalize_for_match`)
+
+The quote and the passage are both normalised the same way:
+
+1. Undo HTML escaping. The bundle is XML-escaped, so a quote may contain `&amp;`.
+2. Apply Unicode NFKC normalisation. Ligatures and non-breaking or narrow non-breaking spaces become plain
+   characters.
+3. Remove soft hyphens, zero-width characters and bidi controls.
+4. Re-join words hyphenated across a line break (`mű-\nszaki` becomes `műszaki`). Real hyphenated compounds
+   are kept.
+5. Unify all single and double quote characters (Hungarian „…”, guillemets « », typographic quotes,
+   apostrophes, primes, backtick) to `"`, and all dash variants (en dash, em dash, minus sign and others) to
+   `-`.
+6. Replace control characters, collapse whitespace and casefold.
+
+Hungarian diacritics are **preserved**: `ő` and `ű` never match `o` and `u` in an exact match.
+
+### The matching rules (`match_score`)
+
+```mermaid
+flowchart TD
+    A["Model source: ref + quote"] --> B{"Ref part of this request?"}
+    B -- no --> X1["unverified, score 0"]
+    B -- yes --> C["Normalise quote and passage"]
+    C --> D{"Quote is a substring of passage?"}
+    D -- yes --> OK1["verified, score 100"]
+    D -- no --> E{"Quote longer than 1000 chars?"}
+    E -- yes --> X2["unverified, score 0"]
+    E -- no --> F{"Quote longer than passage?"}
+    F -- yes --> G["score = fuzz.ratio of whole texts"]
+    F -- no --> H["score = partial_ratio alignment<br/>region = aligned span widened to whole words"]
+    G --> I{"Quote shorter than 12 chars?"}
+    H --> I
+    I -- yes --> X3["unverified, score kept for display"]
+    I -- no --> J{"score at least 90<br/>and guards pass?"}
+    J -- yes --> OK2["verified, fuzzy score"]
+    J -- no --> X4["unverified"]
+```
+
+Not shown in the diagram: a quote or passage that is empty after normalisation, a non-string quote, or a
+ref whose passage text is missing is unverified with score 0. Scores are rounded to one decimal.
+
+The fuzzy path tolerates OCR noise and small transcription slips. Two **guards** make sure it cannot accept a
+change in meaning:
+
+- **Numbers.** After removing digit-group separators (space or dot before a group of three digits), every
+  number in the quote must appear in the matched region at least as often. `5.000.000` therefore still
+  matches `5 000 000`, but `8 000 000` does not, although its fuzzy score is above 90.
+- **Negations.** The quote and the matched region must contain the same number of negation words:
+  `nem, ne, sem, se, nincs, nincsen, nincsenek, sincs, sincsenek, soha, sosem, semmi, semmilyen, sehol, senki,
+  nélkül, hiányában, not, no, never, none, nor, without`. Dropping or inserting a `nem` makes a quote
+  unverified, however similar it is.
+
+If a quote is **longer than its passage**, it is scored with the full `ratio`. A `partial_ratio` would align
+the passage *inside* the quote, so a real sentence with fabricated text appended would otherwise score 100.
+
+Examples from `backend/tests/test_ai_verification.py`:
+
+| Quote compared with its passage | Result |
+|---|---|
+| Exact text with different whitespace, quote style or line-break hyphenation | verified, 100 |
+| Long quote with one OCR slip (`müszaki` for `műszaki`) | verified, fuzzy score between 90 and 100 |
+| Same sentence with `bruttó 8 000 000 Ft` instead of `5 000 000` | **unverified** (number guard) |
+| Same sentence with `5.000.000` instead of `5 000 000` | verified (separator normalised) |
+| Same sentence without its `nem` | **unverified** (negation guard) |
+| Real sentence plus a fabricated extra sentence | **unverified** (full-ratio rule) |
+| Short accent-folded quote `komuves` for `kőműves` | **unverified** (short quotes must match exactly) |
+| Valid quote but invented ref `S99` | **unverified**, score 0 |
+
+### Applying it to whole outputs
+
+- `verify_sources(raw_sources, ref_map, chunk_texts)` verifies a list. It skips malformed items, removes
+  duplicate `(ref, quote)` pairs and stops after 20 sources.
+- `annotate(output, ref_map, chunk_texts)` walks the whole output, however deeply nested. It replaces every
+  `sources` list with verified sources. Each verified source has `ref, quote, verified, score, chunk_id,
+  document_id, filename, page_no, label`; the location fields are filled when the ref resolves. `annotate`
+  writes a `support` value next to each list and adds a top-level
+  `review = {items_total, supported, unverified, no_source}`. The result is stored as `AnalysisRun.result`.
+- Drafting verifies sources per paragraph with `verify_sources` and `support_of`
+  (see [§12](#12-drafting-and-revision)).
+
+**What verification proves.** The quoted words exist in the cited passage. **What it does not prove:** that
+the passage supports the statement it is attached to. That judgement stays with the reviewing lawyer.
+
+---
+
+## 10. Support statuses and review flags
+
+### Support status (computed by the server, never by the model)
+
+| `support` | Rule (`support_of`) | UI label hu / en |
+|---|---|---|
+| `supported` | at least one source verified | Forrással alátámasztva / Supported by source (green) |
+| `unverified` | sources given, none verified | Ellenőrizendő idézet / Quote to verify (orange) |
+| `no_source` | no sources | Nincs forrás / No source (red). Drafts: "Forrás nélkül" |
+
+The badge component is `frontend/src/components/SupportBadge.tsx`. Analysis results show a review banner
+built from the `review` counts (`frontend/src/features/analysis/ReviewBanner.tsx`).
+
+> **Do not confuse `support` with `EvidenceItem.status`.** `status` (`supported`, `partially_supported`,
+> `unsupported`, `contradicted`) is the **model's legal assessment** of how well the documents prove an
+> assertion. `support` is the **server's check** that the model's quotes are real. An item can have
+> `status: "supported"` and `support: "unverified"`, and the UI then flags it.
+
+### Review flags per feature
+
+| Feature | Flags | Source |
+|---|---|---|
+| Analysis | `support` per item. Top-level `review` counts. `context_info.truncated` | `annotate`, `context_info()` |
+| Q&A | `has_uncited_content` is true if a non-blank answer block has no citation **and** looks factual: it contains a digit, a month or currency word, or a sentence longer than 60 characters. Such blocks are underlined in the UI. Out-of-range citations are dropped and logged | `looks_factual`, `resolve_answer` in `services/qa.py` |
+| Drafts | A paragraph has `support`, `needs_review`, `review_note` and `edited`. It is **flagged** when `needs_review` is true or `support != "supported"`. Fixed template paragraphs are flagged only by `needs_review` | `is_flagged`, `compute_review` in `services/drafting.py` |
+| Drafts | `[[HIÁNYZÓ: …]]` markers always set `needs_review`. Version-level `missing_information` merges all markers and model-reported gaps, de-duplicated | `version_missing`, `merge_missing` |
+| Drafts | Version `review = {paragraphs_total, supported, unverified, no_source, fixed, needs_review, flagged}` | `compute_review` |
+
+---
+
+## 11. Q&A: mapping native citations back to chunks
+
+Q&A uses the API's own citation feature rather than `{ref, quote}` JSON. The API returns each citation as a
+location inside the blocks Verdictum sent. Verdictum then resolves that location to a chunk on the server.
+
+```mermaid
+sequenceDiagram
+    participant UI as Web UI
+    participant API as POST /api/cases/id/qa
+    participant QA as services/qa.py
+    participant CX as ai/context.py
+    participant PR as AnthropicProvider
+    participant CL as Claude API
+    participant DB as Database
+    UI->>API: question, max 2000 chars
+    API->>API: rate limit, case role editor, check_budget, ready documents
+    API->>QA: ask_question
+    QA->>CX: select_passages with the question as focus
+    QA->>QA: group_citation_documents, one document per file
+    QA->>DB: commit, so no transaction idles during the call
+    QA->>PR: answer_with_citations, effort medium
+    PR->>CL: document blocks with citations enabled, question last
+    CL-->>PR: text blocks with content_block_location citations
+    PR->>PR: check stop_reason, drop citations outside the request
+    PR-->>QA: CitedAnswer with blocks and usage
+    QA->>QA: resolve_answer maps block indexes to chunks
+    QA->>DB: AIUsage row and QAExchange
+    API-->>UI: answer blocks, citations, has_uncited_content
+```
+
+Step by step:
+
+1. **Grouping** (`group_citation_documents` in `services/qa.py`). Each selected document becomes one
+   `CitationDocument`:
+   - `title` is the cleaned file name, at most 200 characters.
+   - `context` is `"Dokumentum D2, 7 szakasz"` ("Document D2, 7 sections").
+   - `passages` are the cleaned passage texts in order.
+
+   The grouping is kept as a `CitationIndex`, a tuple of `RefEntry` tuples. Nothing may be dropped or
+   reordered between building the request and resolving it.
+2. **Provider check** (`_cited_blocks`). Only `content_block_location` citations with
+   `0 ≤ document_index < len(documents)` and `0 ≤ start < end ≤ len(passages)` are kept. Others are dropped
+   and counted in the `ai.citations.dropped` log event.
+3. **Resolution** (`resolve_answer`). `CitationIndex.entries_for(citation)` returns the passages the citation
+   covers:
+   - A single-passage citation keeps the API's `cited_text`.
+   - A multi-passage citation is split, and each passage gets its own text.
+   - Each block keeps at most 20 citations, de-duplicated per chunk, with `cited_text` capped at 4,000
+     characters.
+4. **Stored answer** (`QAExchange.answer`):
+   `{"blocks": [{"text", "citations": [{chunk_id, document_id, filename, page_no, label, cited_text}]}],
+   "context_info": {…}}`, together with `has_uncited_content`, `model`, `prompt_version` and `ai_usage_id`.
+
+Quotes are not fuzzy-matched here. A citation is a pointer into the content blocks Verdictum sent, and
+Verdictum checks its bounds itself. The risk that remains is answer text **without** a citation, which is what
+`has_uncited_content` flags.
+
+`ai/context.py` also has an equivalent helper, `build_citation_documents`, with a slightly different
+`context` string. Only tests use it; the request path uses the `services/qa.py` version.
+
+---
+
+## 12. Drafting and revision
+
+Drafting is template-driven. A firm template (`Template.sections`) lists **fixed** sections and **AI**
+sections. Each AI section is one `generate_structured` call with `DraftSectionOutput`. Section specs may set
+`required: false`. The four built-in templates (`DEFAULT_TEMPLATES` in `services/template_library.py`) are:
+
+- „Fizetési felszólítás (ügyvédi)” (a lawyer's payment demand)
+- „Keresetlevél vállalkozói díj megfizetése iránt” (statement of claim for a contractor's fee)
+- „Írásbeli ellenkérelem” (statement of defence)
+- „Munkajogi jogi vélemény” (employment-law opinion)
+
+The design decision is recorded in
+[ADR 0014](adr/0014-section-based-drafting-with-immutable-versions.md).
+
+### Generation (`draft.generate`)
+
+```mermaid
+flowchart TD
+    S["Job draft.generate"] --> L["Load draft, template, case, firm<br/>restore partial progress if retried"]
+    L --> N{"Next section"}
+    N -- fixed --> F["render_fixed_section<br/>allowlisted placeholders, no AI"]
+    N -- ai --> P["Render draft_section prompt<br/>outline, instructions, guidance,<br/>analysis results, previous sections"]
+    P --> C["provider.generate_structured<br/>DraftSectionOutput, effort draft"]
+    C -->|ok| V["ai_section_from_output<br/>clean text, verify sources, flags"]
+    C -->|optional section, refused, truncated or unusable| O["failed_optional_section<br/>flagged HIÁNYZÓ placeholder"]
+    C -->|any other AI error| E["persist progress, raise<br/>job retry or generation failed"]
+    F --> SAVE["Persist section and usage ids<br/>progress done / total"]
+    V --> SAVE
+    O --> SAVE
+    SAVE --> N
+    N -- none left --> VER["Store version 1, source ai_generate<br/>compare-and-swap current_version_no"]
+```
+
+Per AI section the prompt receives:
+
+- the case metadata;
+- the template name and purpose;
+- the **outline** of all sections, with `→` marking the current one;
+- the section's instructions;
+- the lawyer's guidance;
+- `analysis_results`: the latest succeeded analysis per step, reduced with `prompt_view` and then stripped of
+  all sources, about 30,000 characters at most;
+- `previous_sections`: plain text of the sections already written, about 40,000 characters at most;
+- the context note.
+
+The model output is post-processed by `ai_section_from_output`:
+
+- **Text cleanup.** Newlines and control characters are normalised, and inline refs like `[S12]` are removed.
+  Each paragraph is cut to 20,000 characters, and each section keeps at most 60 paragraphs.
+- **Verification.** Sources are verified with `verify_sources`, and `support` is set with `support_of`.
+- **Flags.** `needs_review` is true when the model set it or the text contains a `[[HIÁNYZÓ: …]]` marker.
+  `review_note` is cut to 1,000 characters.
+- **Gaps.** `missing_information` is de-duplicated (case-insensitive), each line is cut to 300 characters,
+  and there are at most 50 lines per section and 200 per version.
+
+The model's usage row is recorded as `ok` as soon as the call returns, before post-processing. Progress
+`{done, total}` and the usage ids are committed after each section. A retried job resumes after the last
+completed section, so completed sections are not generated again. `_load_partial` restores the partial
+result only if its fingerprint still matches: the template version for generation, the base version number
+for revision. The pending request, including feedback, lives in `Draft.generation_progress`, not in the job
+payload.
+
+### Revision (`draft.revise`)
+
+- Only the targeted AI sections are regenerated. These are the `section_keys` the lawyer picked (at most
+  20, each an AI section of the current version) or, without `section_keys`, every AI section. Every other
+  section is copied verbatim.
+- The `draft_revise` prompt receives the **current section** as JSON: paragraph text, flags and verified
+  sources, with refs re-mapped to this request. A source whose passage is not part of the request is sent
+  with `ref: null`.
+- A returned paragraph whose text is **identical** to an existing paragraph is kept as it was: same id,
+  sources, flags and `edited` marker.
+- The lawyer's feedback (at most 4,000 characters) may contain facts. The prompt tells the model to leave
+  such facts unsourced, flag them and note "az ügyvéd által megadott adat" ("data supplied by the lawyer").
+- The job fails with `version_conflict` if the draft moved past `base_version_no` meanwhile.
+
+### Optional sections
+
+For a section with `required: false`, a refusal, truncation or unusable output does not fail the whole draft.
+It becomes one flagged paragraph:
+
+`[[HIÁNYZÓ: <title> – a szakaszt az MI nem tudta elkészíteni, kézi kidolgozás szükséges]]`
+
+The message means "the AI could not prepare this section; it must be drafted by hand". Retryable errors and
+configuration errors still propagate.
+
+---
+
+## 13. Cost tracking and budgets
+
+### One `AIUsage` row per provider call
+
+`record_usage` and `record_failure` in `backend/verdictum/services/usage.py` add a row for **every** call,
+including refused, truncated and failed ones. They flush but do not commit, so the row is atomic with the
+result it belongs to.
+
+| Column | Content |
+|---|---|
+| `purpose` | `analysis.facts`, `analysis.issues`, `analysis.evidence`, `qa`, `draft.generate`, `draft.revise` or `ocr.vision` (`AI_PURPOSES`) |
+| `status` | `ok`, `error`, `refusal` or `truncated` (`AI_USAGE_STATUSES`) |
+| `error_code` | e.g. `ai_unavailable`, `ai_refused`, `ai_output_truncated`, `internal_error` |
+| `provider`, `model` | the served model; the attempted one if the provider never answered |
+| `input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens` | from `LLMUsage` (0 if there was no answer) |
+| `cost_usd` | `pricing.cost(usage)`, `Numeric(12, 6)` |
+| `latency_ms`, `request_id` | for support tickets with Anthropic or AWS |
+| `firm_id`, `user_id`, `case_id`, `created_at` | attribution |
+
+Three cases keep the cost on record even though no result is stored:
+
+- **Analysis and Q&A.** A call that was answered but whose output could not be post-processed (verification
+  or citation resolution raised) is recorded as `status = "error"`, `error_code = "internal_error"`.
+- **Drafting.** The usage row is recorded and committed with the section progress, so a job that fails
+  later keeps the cost of the sections it already paid for.
+- **Vision OCR.** Usage is committed per page, so it is billed even if a later page fails the job.
+
+One gap: an exception outside the SDK's own error hierarchy is not recorded. An example is the missing
+`botocore` on Bedrock (see [§2](#2-provider-abstraction)). No row is written then, which is correct only
+because no request reached the provider.
+
+### Price table (`backend/verdictum/ai/pricing.py`)
+
+USD per million tokens. `cache_write` is the price for the 5-minute ephemeral cache, the only TTL Verdictum
+uses.
+
+| Model | Input | Output | Cache write | Cache read |
+|---|---|---|---|---|
+| `claude-opus-5-5` (default) | 4.00 | 20.00 | 5.00 | 0.20 |
+| `claude-sonnet-5-5` | 2.00 | 10.00 | 2.50 | 0.20 |
+| `claude-haiku-5-5` | 0.10 | 0.50 | 0.125 | 0.01 |
+| `claude-opus-5` (refusal-fallback target) | 5.00 | 25.00 | 6.25 | 0.50 |
+| `claude-opus-4-8` (refusal-fallback target) | 5.00 | 25.00 | 6.25 | 0.50 |
+
+The formula is:
+
+```
+cost = (input × in + output × out + cache_creation × write + cache_read × read) / 1,000,000
+```
+
+The result is rounded half-up to 6 decimals (`COST_QUANTUM`).
+
+- **Model ids are normalised.** Platform prefixes (`anthropic.`, `eu.anthropic.`) and version suffixes
+  (`-v1:0`, `[1m]`) are stripped. Dated snapshots such as `claude-opus-5-5-20261001` match their base id.
+- **Fallback attempts** (`usage.iterations`) are each priced at the rate of the model that ran them.
+- **The demo provider** and a missing usage cost `0`.
+- **Unknown models** are priced at the **most expensive** known rate, and a warning is logged once
+  (`ai.pricing.unknown_model`). For budgets, over-counting is the safe way to fail.
+- **Overrides.** `pricing.set_price(model, ModelPrice(...))` overrides a rate at runtime, for example for
+  negotiated or Bedrock regional prices. This is currently possible **in code only**; there is no environment
+  variable yet.
+- **Known gaps in the table.** Bedrock's partner pricing may differ. Anthropic lists a higher Haiku 5.5 rate
+  for prompts above 100K tokens, and the table uses one flat rate. Check the table against your contract
+  before relying on budgets.
+
+**Illustrative arithmetic, not a measurement.** Take a case whose passages make a 60,000-token bundle, with a
+1,000-token system prompt, on `claude-opus-5-5`. Each product below is tokens × USD per MTok, and the sum is
+divided by 1,000,000.
+
+| Call | Token mix | Cost |
+|---|---|---|
+| Facts step | writes 61,000 cached tokens, 1,000 uncached instruction tokens, 4,000 output tokens | 61,000 × 5 + 1,000 × 4 + 4,000 × 20 = **$0.389** |
+| Issues step, within the cache TTL | reads 61,000 cached tokens, 6,000 uncached tokens (instruction plus facts result), 4,000 output tokens | 61,000 × 0.20 + 6,000 × 4 + 4,000 × 20 = **about $0.116** |
+
+Without the cache, the second call would cost about $0.35 (67,000 × 4 + 4,000 × 20). Real numbers depend on output length and must be
+measured.
+
+### Reporting
+
+`GET /api/admin/usage?from=…&to=…` (firm admin) returns, for a period (default: the current UTC month, at
+most 366 days):
+
+- totals: cost, input, output and both cache token counts, calls (`runs`), and `errors` (any status other
+  than `ok`);
+- cost per day (zero-filled), per user, per case (top 100) and per purpose;
+- the last 50 calls of the period;
+- the budget status: budget, month-to-date spend, remaining, and whether new AI work is refused.
+
+See [Operations](operations.md).
+
+### Monthly budget per firm
+
+| Aspect | Behaviour |
+|---|---|
+| Setting | `Firm.monthly_ai_budget_usd` (USD, 0 to 100,000, two decimals), set by a firm admin via `PATCH /api/admin/settings`. `null` means unlimited, and `0` disables AI |
+| Period | UTC calendar month (`month_bounds`) |
+| Check | `check_budget(db, firm)` raises **402 `ai_budget_exceeded`** once month-to-date spend ≥ budget |
+| Checked at | `POST /api/cases/{case_id}/analyses`, `POST /api/cases/{case_id}/qa`, `POST /api/cases/{case_id}/drafts`, `POST /api/drafts/{draft_id}/revise`, and before each vision-OCR page (skips vision instead of failing) |
+| Nature | **Soft limit.** Work admitted before the limit is reached still completes and is recorded. Concurrent requests can overshoot slightly |
+
+**Rate limit.** The four AI endpoints above share one fixed-window limit of **30 requests per user per
+hour** (`rate_limit("ai", 30, 3600)` in `api/analysis.py` and `api/drafts.py`). Exceeding it returns 429
+`rate_limited` with `Retry-After`. Counters live in the database (`security/rate_limit.py`), so the limit
+holds across API processes. It can be switched off with `VERDICTUM_RATE_LIMIT_ENABLED=false`. An analysis
+step of the same type that is already queued or running (younger than 2 hours, `IN_PROGRESS_WINDOW`) returns
+409 `analysis_in_progress`, which protects against double clicks.
+
+---
+
+## 14. Error handling
+
+### Error hierarchy (`ai/provider.py`)
+
+The codes are API surface. They are stored on runs, drafts and jobs, and translated by the frontend. Every
+error carries `usage` when the provider answered, and messages never contain document text.
+
+| Class | `code` | Typical cause | Retried by jobs |
+|---|---|---|---|
+| `AIRetryableError` | `ai_unavailable` | rate limit, overload, 5xx, timeout, connection, 409 conflict | **yes** |
+| `AIRefusalError` | `ai_refused` | `stop_reason == "refusal"`. `category` is taken from `stop_details` | no |
+| `AITruncatedError` | `ai_output_truncated` | `stop_reason` is `max_tokens` or `model_context_window_exceeded` | no |
+| `AIConfigurationError` | `ai_misconfigured` | bad key or permissions, unknown model or endpoint, AWS credentials, unknown provider, missing demo generator | no |
+| `AIRequestError` | `ai_request_failed` | 400, 413 or 422 request errors; output that does not match the schema; an unexpected stop reason; a bad image | no |
+
+### SDK exception mapping (`map_sdk_error`)
+
+| SDK exception | Mapped to |
+|---|---|
+| `APITimeoutError`, `APIConnectionError`, `RateLimitError`, `ConflictError`, `APIStatusError` ≥ 500 | `AIRetryableError` |
+| `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `CredentialsError` | `AIConfigurationError` |
+| `BadRequestError`, `RequestTooLargeError`, `UnprocessableEntityError`, other 4xx, `APIResponseValidationError`, other SDK errors | `AIRequestError` |
+
+The message contains only the HTTP status and error type, never the provider's response body. The
+`ai.request.failed` log event records purpose, provider, model, error code and class, request id and
+latency.
+
+`_send` catches only `anthropic.AnthropicError`. Any other exception raised inside the SDK call is not
+mapped. One example is the `ModuleNotFoundError` for `botocore` on Bedrock (see
+[§2](#2-provider-abstraction)). Such an exception propagates unchanged: a job fails with `internal_error`
+and no retry, and Q&A answers HTTP 500.
+
+### Stop-reason check (`_check_stop`, before any content is read)
+
+| `stop_reason` | Result |
+|---|---|
+| `end_turn`, `stop_sequence` | continue |
+| `refusal` | `AIRefusalError` (logged as `ai.request.refused` with the category) |
+| `max_tokens`, `model_context_window_exceeded` | `AITruncatedError` |
+| anything else | `AIRequestError` |
+
+### Retries at two levels
+
+1. **SDK level.** Each HTTP request is retried up to 3 times (`max_retries=3`) on the conditions the SDK
+   treats as transient (connection errors, timeouts, 408, 409, 429 and 5xx). There is a 600-second timeout
+   per attempt, so one provider call can take up to about 40 minutes in the worst case.
+2. **Job level** (`backend/verdictum/jobs.py`). `AIRetryableError` re-queues the job with backoff
+   `30 s × 2^attempts`, which gives 60 s after the first attempt and 120 s after the second. A job has at
+   most 3 attempts. A job whose lock is older than 15 minutes is re-queued, or failed if it is out of
+   attempts. Every other error fails the job permanently.
+
+### Outcome per feature
+
+| Feature | Retryable error | Other AI error | Notes |
+|---|---|---|---|
+| Analysis (`run_analysis_job`) | Usage recorded, run back to `queued`, job retried. After the last attempt the failure hook marks the run `failed` with `ai_unavailable` | Run `failed` with `error_code` and a fixed English `error_message` (`RUN_ERROR_MESSAGES`) | No ready passages: fails with `no_documents_ready` |
+| Q&A (`ask_question`) | HTTP **503** `ai_unavailable` (no job retry, but SDK retries apply) | **422** `ai_refused`, **502** `ai_output_truncated`, **503** `ai_misconfigured`, **502** `ai_request_failed` | Usage committed before the error is raised |
+| Drafting (`run_generation`, `run_revision`) | Progress persisted, job retried; draft stays `running` | Draft `generation_state = "failed"` with `generation_error_code`. Optional sections become placeholders instead | An admin can retry a failed job (`POST /api/admin/jobs/{job_id}/retry`) |
+| Vision OCR | Failure recorded, page falls back to Tesseract or text-layer output with a warning | same | Never fails ingestion by itself |
+
+Log events of the AI layer:
+
+- providers and pricing: `ai.request.completed`, `ai.request.failed`, `ai.request.refused`,
+  `ai.output.invalid`, `ai.citations.dropped` (`ai/anthropic_provider.py`), `ai.pricing.unknown_model`
+  (`ai/pricing.py`), `ai.demo.vision_ocr_unavailable` (`ai/demo/__init__.py`);
+- analysis: `analysis.succeeded`, `analysis.ai_failed`, `analysis.ai_retryable`,
+  `analysis.verification_failed`, `analysis.failed` (failure hook);
+- Q&A: `qa.answered`, `qa.ai_failed`, `qa.resolution_failed`, `qa.citation_out_of_range`;
+- drafting (plain messages, not dotted event names): "draft generated", "draft revised",
+  "draft generation failed".
+
+They carry ids, codes, token counts and latency, and never document text. See
+[Operations](operations.md).
+
+---
+
+## 15. Demo mode
+
+`VERDICTUM_LLM_PROVIDER=demo` (the default) runs the whole product **offline and deterministically**, with no
+API key. Development, the automated tests and sales demos use it.
+
+**What the demo provider guarantees** (`backend/verdictum/ai/demo/__init__.py`):
+
+- `name = "demo"`, `model = "demo-offline"`, zero tokens and **zero cost**. Usage rows are still written.
+- Output comes from generator functions registered per output schema (`register_structured`) and one Q&A
+  function (`register_qa`). A missing generator raises `AIConfigurationError`.
+- Generators receive the **same passages** the real model would see (`DemoContext`). They must produce
+  **verbatim quotes** from them, so server-side verification behaves exactly as in production.
+- Structured demo output is round-tripped through JSON, like a real response. Demo citations that point
+  outside the request raise `AIRequestError`.
+- `transcribe_page_image` returns `""` and logs a warning. The ingestion pipeline does not call vision OCR in
+  demo mode.
+- `/api/meta` reports `demo_mode: true` and `model: "demo"`. The UI shows the DEMÓ MÓD badge with the tooltip
+  "AI responses are produced by an offline demo provider; the Claude API is not enabled."
+
+The decision record is [ADR 0012](adr/0012-offline-demo-provider.md).
+
+### Generators
+
+| Module | Behaviour |
+|---|---|
+| `ai/demo/analysis.py` | **Sample case.** If the passages contain the bundled fictional sample documents (`samples/`), the hand-written Hungarian outputs in `ai/demo/fixtures/sample_case_{facts,issues,evidence}.json` are returned. The documents are recognised by verbatim signature sentences (`fixtures/sample_case_documents.json`). Fixture quotes are located in the actual passages at runtime, so refs are correct whatever the chunking. A quote that no single passage contains is shortened to the longest verbatim prefix or suffix (at least 25 characters) found in one passage, or dropped. It is never invented. **Any other documents:** conservative heuristics. Facts are sentences with dates, amounts and party markers. Issues and evidence are keyword-driven outlines marked as preliminary. Notes say when the lawyer's guidance was recorded but not used, and when the context was truncated. |
+| `ai/demo/qa.py` | Keyword overlap: 6-character stems with Hungarian stopwords removed. The best 3 passage blocks above a minimum overlap are cited, each with a short lead-in and its most relevant sentence. With no match, the answer says "A feltöltött dokumentumok alapján erre nem található válasz." ("The uploaded documents contain no answer to this.") and has no citations. |
+| `ai/demo/drafting.py` | Patterns tuned to Hungarian legal documents extract facts such as the contract, invoice, handover, set-off, deadline extension, party identifiers and bank account. Paragraphs only state what the quoted text says. The `COMPOSERS` table holds dedicated composers for the AI sections of the payment-demand and statement-of-claim templates, for some sections of the statement of defence and the legal opinion, and for any `dokumentumok` / `mellekletek` section. All other sections get a generic composer that quotes the most relevant passages and marks the data the instructions ask for. Every quote is pre-checked with `match_score`, and missing data becomes `[[HIÁNYZÓ: …]]`. Revise mode keeps the current paragraphs and visibly applies the feedback: either an added, flagged paragraph grounded in the most relevant passage, or a marker. |
+
+The sample case in `samples/` consists of five fictional documents: a construction contract, a handover
+protocol, a scanned final invoice, correspondence and a payment demand. They deliberately contain evidence
+gaps and contradictions. `samples/README.md` describes them.
+
+**What demo mode cannot show:** real model quality, latency, token usage and cost, cache behaviour, refusals,
+and how the model handles documents other than the sample case. Demo output for other documents is
+deliberately simple.
+
+---
+
+## 16. Known limitations and next steps
+
+| Area | Limitation | Suggested next step |
+|---|---|---|
+| Evaluation | No real Claude calls were made during development | Run an evaluation on anonymised real cases: grounding rate (`review` counts), lawyer ratings, cost and latency per feature, cache hit rate |
+| Hungarian legal content | Prompt wording, template instructions, demo fixtures and metadata labels have not been reviewed by a Hungarian lawyer | Legal review by the client's team before production |
+| Streaming | All calls are non-streaming with a 600 s timeout per attempt. Long generations risk timeouts, and a larger `max_tokens` makes that more likely (see [§3](#3-models-effort-and-other-settings)) | Switch to `messages.stream(...).get_final_message()` if longer outputs are needed |
+| Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
+| Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |
+| Pricing | Overrides only in code (`set_price`). Bedrock and long-prompt price tiers are not modelled | Add a `VERDICTUM_AI_PRICE_OVERRIDES` setting applied at start-up |
+| Budget | Soft limit; concurrent requests can overshoot | Reserve estimated cost before the call if hard caps are required |
+| Large cases | Lexical ranking only; no embeddings. Bundles differ per step for cases above the budget, which reduces cache reuse | Measure on real case sizes; consider embeddings or a cached per-case selection when needed |
+| Prior results | If an analysis result exceeds 120,000 characters, the compact JSON is cut at that length | Summarise or page prior results instead of cutting them |
+| Verification scope | Proves that a quote exists, not that it supports the statement | This is by design. Keep the lawyer review flags prominent |
+| Q&A latency | Q&A is synchronous. One request may take as long as the model needs: 600 s per attempt, and up to 3 SDK retries | Move Q&A to a job with polling if answers get long |
+| Job lock for long AI jobs | Only document ingestion refreshes its job lock (`make_heartbeat`). An analysis or drafting job that runs longer than the 15-minute stale-lock window can be re-queued by **another** worker loop while it is still running. Examples: a draft with many AI sections, or a call stuck in SDK retries. This can cause duplicate AI calls and extra cost. The draft version compare-and-swap prevents duplicate versions. The problem does not arise with exactly one worker loop: one worker process, and no embedded worker (`VERDICTUM_WORKER_EMBEDDED`) next to it | Add a heartbeat to the AI jobs (e.g. after each draft section), or a longer stale window for AI job kinds |
+| Duplication | `ai/context.py::build_citation_documents` duplicates `services/qa.py::group_citation_documents`, and only tests use the first | Remove one helper |
+| Effort for OCR | Fixed at `low` | Add a setting if scans need more |
+
+---
+
+## 17. Tests that cover the AI layer
+
+No test touches the network. The Anthropic tests inject a fake client and assert the exact wire format.
+Counts are tests collected per file on 2026-10-17. The whole suite and how to run it are described in
+[Testing](testing.md).
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `backend/tests/test_ai_anthropic_provider.py` | 52 | Request shapes (structured, citations, vision); effort; fallback beta and `extra_body` path; Bedrock model prefix; stop reasons; usage and iterations; SDK error mapping; no key or provider bodies in logs |
+| `backend/tests/test_ai_context.py` | 26 | Selection order, tenant and ready filters, budget truncation, deterministic refs, bundle escaping against forged structure, citation index |
+| `backend/tests/test_ai_verification.py` | 38 | Normalisation, exact and fuzzy matching, number and negation guards, appended fabrication, short and overlong quotes, `annotate`, `prompt_view` |
+| `backend/tests/test_ai_prompts.py` | 38 | Every prompt loads with id and version; core rules present in the system prompt; strict placeholders; escaping; malformed front matter |
+| `backend/tests/test_ai_pricing.py` | 18 | Prices, id normalisation, snapshots, unknown models, iterations |
+| `backend/tests/test_ai_usage.py` | 17 | Usage rows, failure statuses, month bounds, budget check |
+| `backend/tests/test_ai_schemas.py` | 15 | Schema rules, missing-marker auto-flag |
+| `backend/tests/test_ai_provider.py`, `test_ai_demo.py` | 8 + 9 | Provider selection, error codes, demo provider contract |
+| `backend/tests/test_analysis_job.py`, `test_analysis_api.py` | 22 + 19 | Analysis job lifecycle, retries, prior-result view, API rules |
+| `backend/tests/test_qa_citations.py`, `test_qa_api.py` | 20 + 22 | Citation grouping and resolution, `has_uncited_content`, API errors |
+| `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 16 + 29 + 20 + 2 | Generation and revision jobs, resume, optional sections, flags, demo drafting (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |
+| `backend/tests/test_demo_analysis.py`, `test_demo_qa.py`, `test_demo_sample_fixtures.py` | 18 + 8 + 6 | Demo generators; sample fixtures quote the sample documents verbatim |
+| `backend/tests/test_admin_usage.py` | 29 | Usage report and budget status |
+
+The nine `tests/test_ai_*.py` files together collect 221 tests. Run only these AI-core tests from
+`backend/`:
+
+```bash
+.venv/Scripts/python.exe -m pytest tests/test_ai_*.py -q      # Windows venv path; use .venv/bin/python on macOS/Linux
+```

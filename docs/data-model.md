@@ -1,0 +1,1093 @@
+# Data model
+
+This is the reference for every table Verdictum stores, how the tables relate, how tenants are kept apart,
+what the JSON columns contain, and what happens to data when it is deleted.
+
+| | |
+|---|---|
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the single Alembic migration `backend/alembic/versions/0001_initial.py` (revision `0001`) |
+| **Databases** | PostgreSQL 16+ in production (the compose stack runs `postgres:17-alpine`); SQLite for local development and most tests |
+| **Tables** | 19 application tables, plus Alembic's own `alembic_version` |
+| **Status** | Describes the code as of 2026-10-17 |
+
+Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
+[Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
+[Operations](operations.md)
+
+---
+
+## Contents
+
+1. [Conventions](#1-conventions)
+2. [Entity-relationship overview](#2-entity-relationship-overview)
+3. [Detailed diagrams](#3-detailed-diagrams)
+4. [Table catalogue](#4-table-catalogue)
+5. [Tenant isolation and Row-Level Security](#5-tenant-isolation-and-row-level-security)
+6. [PostgreSQL-only objects created by the migration](#6-postgresql-only-objects-created-by-the-migration)
+7. [JSON column shapes](#7-json-column-shapes)
+8. [Enumerations (CHECK constraints)](#8-enumerations-check-constraints)
+9. [Sensitive data at rest](#9-sensitive-data-at-rest)
+10. [Retention and deletion](#10-retention-and-deletion)
+11. [Known gaps and discrepancies](#11-known-gaps-and-discrepancies)
+
+---
+
+## 1. Conventions
+
+| Convention | Detail | Where |
+|---|---|---|
+| Primary keys | `UUID`. The application generates them with `uuid.uuid4()` (not the database). `rate_limit_buckets` is the exception: its key is a string. | `models/*.py` |
+| Timestamps | Always timezone-aware UTC. The `UTCDateTime` type stores `timestamptz` on PostgreSQL. On SQLite it stores naive UTC values and re-attaches the UTC zone on read. Defaults come from `verdictum.timeutils.utcnow()`, so tests can freeze the clock. | `verdictum/db.py` |
+| JSON | `JSONType` = `JSON` on SQLite and `JSONB` on PostgreSQL. | `verdictum/db.py` |
+| Enumerations | Plain `varchar` columns guarded by named `CHECK` constraints (for example `ck_users_role`). The allowed values are also exported as Python tuples (`FIRM_ROLES`, `DOCUMENT_STATUSES`, …). | `models/__init__.py` |
+| Constraint names | Fixed by a naming convention: `pk_<table>`, `fk_<table>_<column>_<referred>`, `uq_<table>_<columns>`, `ck_<table>_<name>`, and `ix_<table>_<column>` for single-column indexes. Composite indexes have explicit names (for example `ix_cases_firm_updated`). | `verdictum/db.py` (`NAMING_CONVENTION`) |
+| Tenant column | Every table except `firms` and `rate_limit_buckets` has a `firm_id` column. Child tables repeat `firm_id` instead of inheriting it through a join, so both the application filters and the RLS policies stay simple. | all models |
+| Schema management | **Production:** Alembic only (`alembic upgrade head`, run by the one-shot `migrate` container). **Development and tests:** `create_dev_schema()` creates the tables straight from the ORM metadata when `VERDICTUM_ENV` is not `production`. That path creates no RLS, no triggers and no full-text index (see §6). | `verdictum/db.py`, `backend/alembic/` |
+| Migration safety | On PostgreSQL every pending migration runs in **one transaction** behind a transaction-level advisory lock (`pg_advisory_xact_lock(7265100418001)`). Concurrent upgrades therefore run one after another, and a failed upgrade leaves the schema untouched. | `backend/alembic/env.py` |
+
+---
+
+## 2. Entity-relationship overview
+
+All 19 tables. Most `firm_id` links and every "created by" link to `users` are left out to keep the diagram
+readable; §3 and §4 show them.
+
+```mermaid
+erDiagram
+    firms ||--o{ users : "employs"
+    firms ||--o{ taxonomy_items : "defines"
+    firms ||--o{ invitations : "issues"
+    firms ||--o{ cases : "owns"
+    firms ||--o{ templates : "maintains"
+    firms ||--o{ jobs : "queues"
+    firms ||--o{ ai_usage : "is billed for"
+    firms |o--o{ audit_events : "is audited in"
+    users ||--o{ auth_sessions : "signs in with"
+    users ||--o{ case_members : "is member through"
+    cases ||--o{ case_members : "grants access through"
+    cases ||--o{ documents : "contains"
+    documents ||--o{ document_pages : "has"
+    document_pages ||--o{ chunks : "is split into"
+    cases ||--o{ analysis_runs : "is analysed in"
+    cases ||--o{ qa_exchanges : "is questioned in"
+    cases ||--o{ drafts : "has"
+    templates ||--o{ drafts : "shapes"
+    drafts ||--o{ draft_versions : "is versioned as"
+    cases |o--o{ jobs : "case_id"
+    cases |o--o{ ai_usage : "case_id"
+    ai_usage |o--o{ analysis_runs : "costs"
+    ai_usage |o--o{ qa_exchanges : "costs"
+    rate_limit_buckets {
+        string key PK
+    }
+```
+
+`rate_limit_buckets` has no relationships. It holds fixed-window counters keyed by strings that contain an
+IP address, a user id or a hash of an e-mail address.
+
+---
+
+## 3. Detailed diagrams
+
+### 3.1 Tenancy and identity
+
+```mermaid
+erDiagram
+    firms ||--o{ users : "firm_id"
+    firms ||--o{ taxonomy_items : "firm_id"
+    firms ||--o{ invitations : "firm_id"
+    firms ||--o{ auth_sessions : "firm_id"
+    users ||--o{ auth_sessions : "user_id"
+    users |o--o{ invitations : "invited_by_id"
+    firms {
+        uuid id PK
+        string slug UK
+        string name
+        bool mfa_required
+        numeric monthly_ai_budget_usd "null means unlimited"
+    }
+    users {
+        uuid id PK
+        uuid firm_id FK
+        string email UK "lowercase, unique across all firms"
+        string role "admin, lawyer or assistant"
+        string password_hash "Argon2id"
+        bytes mfa_secret_enc "AES-256-GCM"
+        json mfa_recovery_hashes "keyed SHA-256"
+        int failed_login_count
+        timestamp locked_until
+    }
+    auth_sessions {
+        uuid id PK
+        uuid user_id FK
+        uuid firm_id FK
+        string token_hash UK "SHA-256 of the cookie token"
+        timestamp expires_at
+        bool mfa_verified
+        timestamp revoked_at
+    }
+    invitations {
+        uuid id PK
+        uuid firm_id FK
+        string email
+        string role
+        string token_hash UK
+        timestamp expires_at
+    }
+    taxonomy_items {
+        uuid id PK
+        uuid firm_id FK
+        string kind "case_type, procedural_stage or objective"
+        string key "unique per firm and kind"
+        string label_hu
+        string label_en
+    }
+```
+
+### 3.2 Cases and documents
+
+```mermaid
+erDiagram
+    cases ||--o{ case_members : "case_id"
+    users ||--o{ case_members : "user_id"
+    cases ||--o{ documents : "case_id"
+    documents ||--o{ document_pages : "document_id"
+    document_pages ||--o{ chunks : "page_id"
+    documents ||--o{ chunks : "document_id"
+    cases ||--o{ chunks : "case_id"
+    cases {
+        uuid id PK
+        uuid firm_id FK
+        string title
+        string reference_no
+        string case_type "taxonomy key"
+        string procedural_stage "taxonomy key"
+        string status "open, closed or archived"
+        uuid created_by_id FK
+    }
+    case_members {
+        uuid id PK
+        uuid firm_id FK
+        uuid case_id FK
+        uuid user_id FK
+        string role "owner, editor or viewer"
+    }
+    documents {
+        uuid id PK
+        uuid firm_id FK
+        uuid case_id FK
+        string filename "sanitised display name"
+        string sha256
+        string storage_key "encrypted blob name"
+        string status "uploaded, processing, ready or failed"
+        json warnings
+        bool ocr_used
+    }
+    document_pages {
+        uuid id PK
+        uuid firm_id FK
+        uuid document_id FK
+        int page_no "unique per document"
+        string label
+        text text "normalised page text"
+        string method "text, ocr, vision or docx"
+        float ocr_confidence
+    }
+    chunks {
+        uuid id PK
+        uuid firm_id FK
+        uuid case_id FK
+        uuid document_id FK
+        uuid page_id FK
+        int chunk_index
+        text text "exact slice of the page text"
+        int char_start
+        int char_end
+    }
+```
+
+### 3.3 AI results, drafting and operations
+
+```mermaid
+erDiagram
+    cases ||--o{ analysis_runs : "case_id"
+    cases ||--o{ qa_exchanges : "case_id"
+    cases ||--o{ drafts : "case_id"
+    templates ||--o{ drafts : "template_id"
+    drafts ||--o{ draft_versions : "draft_id"
+    ai_usage |o--o{ analysis_runs : "ai_usage_id"
+    ai_usage |o--o{ qa_exchanges : "ai_usage_id"
+    cases |o--o{ ai_usage : "case_id"
+    cases |o--o{ jobs : "case_id"
+    draft_versions }o..o{ ai_usage : "ai_usage_ids JSON, no FK"
+    cases |o..o{ audit_events : "case_id, no FK"
+    analysis_runs {
+        uuid id PK
+        uuid case_id FK
+        string step "facts, issues or evidence"
+        string status "queued, running, succeeded or failed"
+        json result "verified model output"
+        json context_info
+        string prompt_version
+    }
+    qa_exchanges {
+        uuid id PK
+        uuid case_id FK
+        text question
+        json answer "blocks with citations"
+        bool has_uncited_content
+    }
+    templates {
+        uuid id PK
+        uuid firm_id FK
+        string name
+        json sections
+        int version
+        bool is_active
+    }
+    drafts {
+        uuid id PK
+        uuid case_id FK
+        uuid template_id FK
+        int template_version
+        string status "draft, in_review or final"
+        int current_version_no
+        string generation_state "idle, running or failed"
+        json generation_progress
+    }
+    draft_versions {
+        uuid id PK
+        uuid draft_id FK
+        int version_no "unique per draft"
+        json content
+        string source "ai_generate, ai_revise or manual_edit"
+        text feedback
+    }
+    ai_usage {
+        uuid id PK
+        uuid firm_id FK
+        string purpose
+        string model
+        int input_tokens
+        int output_tokens
+        numeric cost_usd
+        string status "ok, error, refusal or truncated"
+    }
+    jobs {
+        uuid id PK
+        uuid firm_id FK
+        string kind
+        json payload "ids only"
+        string status "queued, running, succeeded or failed"
+        int attempts
+        timestamp run_after
+    }
+    audit_events {
+        uuid id PK
+        uuid firm_id FK "nullable"
+        uuid actor_user_id FK "nullable"
+        string action
+        uuid case_id "no FK"
+        json details
+    }
+```
+
+---
+
+## 4. Table catalogue
+
+Notation:
+
+* **FK** = foreign key, with its `ON DELETE` behaviour in brackets. "NO ACTION" means the referenced row
+  cannot be deleted while it is still referenced.
+* **RLS** = PostgreSQL Row-Level Security. See §5 for the policy.
+* `timestamptz` columns are UTC.
+
+### 4.1 Tenancy and identity
+
+#### `firms`: tenants (law firms)
+
+`backend/verdictum/models/tenancy.py` · `Firm` · **RLS: no** (resolved during login and session lookup,
+before a tenant is known)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `name` | varchar(200) | Display name; appears in DOCX headers and the `{{firm.name}}` template placeholder |
+| `slug` | varchar(100) | Unique (`uq_firms_slug`). Set by `python -m verdictum.cli create-admin --firm-slug` |
+| `mfa_required` | boolean | Firm-wide MFA enforcement. Users without MFA are sent to enrolment (`mfa_enrollment_required`) |
+| `monthly_ai_budget_usd` | numeric(10,2), null | `NULL` = unlimited, `0` = AI disabled. Checked by `services/usage.check_budget` (HTTP 402 `ai_budget_exceeded`) |
+| `created_at` | timestamptz | |
+
+#### `users`: firm members
+
+`models/tenancy.py` · `User` · **RLS: no** (login looks users up by e-mail before a tenant exists). The
+application always filters by `firm_id`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `email` | varchar(254) | **Unique across all firms**: one e-mail address belongs to exactly one firm. Stored lowercase |
+| `full_name` | varchar(200) | |
+| `password_hash` | varchar(255) | Argon2id (`security/passwords.py`) |
+| `role` | varchar(20) | `admin` · `lawyer` · `assistant` (`ck_users_role`) |
+| `locale` | varchar(5) | `hu` (default) · `en` (`ck_users_locale`) |
+| `is_active` | boolean | Deactivation replaces deletion (see §10) |
+| `mfa_enabled` | boolean | |
+| `mfa_secret_enc` | bytea, null | TOTP secret, AES-256-GCM with HKDF purpose `mfa-secrets` and AAD `mfa:<user id>` |
+| `mfa_pending_secret_enc` | bytea, null | Secret of an enrolment that has not been confirmed yet |
+| `mfa_recovery_hashes` | JSON, null | List of keyed SHA-256 hashes of the 10 recovery codes. A used code is removed from the list |
+| `mfa_last_step` | integer, null | Last accepted TOTP time step (stops a code from being replayed) |
+| `failed_login_count` | integer | Lockout counter: 5 failures lock the account for 15 min, doubling up to 4 h (`api/auth.py`) |
+| `locked_until` | timestamptz, null | |
+| `last_login_at`, `password_changed_at`, `created_at` | timestamptz | |
+
+#### `taxonomy_items`: per-firm case types, procedural stages and drafting objectives
+
+`models/tenancy.py` · `TaxonomyItem` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `kind` | varchar(30) | `case_type` · `procedural_stage` · `objective` (`ck_taxonomy_items_kind`) |
+| `key` | varchar(64) | Slug that cases and templates refer to. Unique per `(firm_id, kind, key)`. The admin API accepts 2–40 characters of `a-z`, `0-9` and `_`, starting with a letter or digit. Kind and key cannot be changed after creation |
+| `label_hu`, `label_en` | varchar(200) | UI labels. The admin API accepts 1–100 characters |
+| `sort_order` | integer | |
+| `is_active` | boolean | Inactive keys are rejected for new cases and templates |
+
+`cases.case_type`, `cases.procedural_stage` and the `case_type` / `procedural_stage` / `objective` columns of
+`templates` hold these keys as **plain strings, without a foreign key**. `services/taxonomy.is_valid_key`
+validates them when a row is written.
+
+#### `auth_sessions`: server-side login sessions
+
+`models/auth.py` · `AuthSession` (alias `Session`) · **RLS: no** (the session cookie is resolved before the
+tenant is known)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK. Also the input to the CSRF token HMAC (`security/csrf.py`) |
+| `user_id` | uuid | FK → `users` (CASCADE), indexed |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `token_hash` | varchar(64) | Unique. SHA-256 of the 256-bit token in the `vd_session` cookie. The token itself is never stored |
+| `created_at`, `last_seen_at` | timestamptz | `last_seen_at` is refreshed at most once a minute (idle timeout) |
+| `expires_at` | timestamptz | Absolute expiry. Rotating the session never extends it |
+| `mfa_verified` | boolean | Second factor completed for this session |
+| `revoked_at` | timestamptz, null | Set on logout, revocation, password change and other events |
+| `ip` | varchar(64), null | Client IP (after proxy handling in `security/request_info.py`) |
+| `user_agent` | varchar(300), null | Sanitised |
+
+Index `ix_auth_sessions_user_active (user_id, revoked_at)` serves "list my active sessions" and "revoke all
+sessions".
+
+#### `invitations`: one-time links for new users
+
+`models/auth.py` · `Invitation` · **RLS: no** (the public link is resolved by token hash)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `email` | varchar(254) | Indexed |
+| `role` | varchar(20) | `admin` · `lawyer` · `assistant` |
+| `token_hash` | varchar(64) | Unique. SHA-256 of the 256-bit token, which is shown to the admin once |
+| `invited_by_id` | uuid, null | FK → `users` (SET NULL) |
+| `expires_at` | timestamptz | Creation time + 72 h (`services/admin.py`, `INVITATION_TTL`) |
+| `accepted_at`, `revoked_at` | timestamptz, null | Acceptance claims the row with a conditional UPDATE, so each link works only once |
+| `created_at` | timestamptz | |
+
+#### `rate_limit_buckets`: fixed-window counters
+
+`models/auth.py` · `RateLimitBucket` · **RLS: no** (no `firm_id`)
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | varchar(200) | PK, for example `login:ip:<address>`, `login:unknown:<e-mail hash>` or `ai:user:<id>`. Keys longer than 200 characters are shortened with a hash suffix |
+| `window_start` | timestamptz | |
+| `count` | integer | Incremented atomically with `INSERT … ON CONFLICT DO UPDATE … RETURNING` (`security/rate_limit.py`) |
+
+### 4.2 Cases and documents
+
+#### `cases`: the unit of access control for client matters
+
+`models/cases.py` · `Case` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed. Also indexed together with `updated_at` (`ix_cases_firm_updated`) |
+| `title` | varchar(300) | |
+| `reference_no` | varchar(100), null | Firm's case number (ügyszám) |
+| `case_type`, `procedural_stage` | varchar(64) | Taxonomy keys (validated, no FK) |
+| `client_name`, `opposing_party` | varchar(300), null | Used by the template placeholders `{{case.client_name}}` and `{{case.opposing_party}}` |
+| `description` | text, null | |
+| `status` | varchar(20) | `open` (default) · `closed` · `archived` |
+| `created_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at`, `updated_at` | timestamptz | `updated_at` is set on every ORM update |
+
+#### `case_members`: who may see a case, and with which role
+
+`models/cases.py` · `CaseMember` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `case_id` | uuid | FK → `cases` (CASCADE), indexed |
+| `user_id` | uuid | FK → `users` (CASCADE), indexed. Unique together with `case_id` |
+| `role` | varchar(20) | `viewer` < `editor` < `owner` (`api/deps.py`, `CASE_ROLE_RANK`) |
+| `added_by_id` | uuid, null | FK → `users` (SET NULL) |
+| `created_at` | timestamptz | |
+
+Firm admins are **not** implicit members. They get case metadata and member management only
+(`get_case_for_user(..., allow_admin_metadata=True)`), never case content. A non-member gets `404 not_found`,
+and a member whose role is too low gets `403 forbidden`.
+
+#### `documents`: uploaded files
+
+`models/documents.py` · `Document` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK. Part of the blob's encryption AAD (`<firm_id>:<document_id>`) |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `case_id` | uuid | FK → `cases` (CASCADE). Indexed together with `created_at` (`ix_documents_case_created`) |
+| `filename` | varchar(255) | Sanitised display name (`ingestion/validate.sanitize_filename`, at most 200 characters) |
+| `mime_type` | varchar(127) | `application/pdf` or the DOCX MIME type, decided by magic bytes plus extension |
+| `size_bytes` | integer | |
+| `sha256` | varchar(64) | Digest of the original file. A digest that is already present in the same case adds the `duplicate_document` warning |
+| `storage_key` | varchar(64) | Random 32-hex name of the encrypted blob, stored as `<storage_dir>/<firm_id>/<key[:2]>/<key>.vde` |
+| `status` | varchar(20) | `uploaded` → `processing` → `ready` \| `failed` |
+| `error_code` | varchar(64), null | For example `pdf_encrypted`, `pdf_unreadable`, `docx_unreadable`, `too_many_pages`, `macro_not_allowed`, `archive_suspicious` |
+| `warnings` | JSON | List of warning codes (§7.9) |
+| `page_count` | integer | |
+| `ocr_used` | boolean | |
+| `language` | varchar(10), null | `hu` or `en`, a heuristic from function-word counts (`pipeline.detect_language`). Not exposed by the API |
+| `uploaded_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at` | timestamptz | |
+| `processed_at` | timestamptz, null | |
+
+#### `document_pages`: extracted text per PDF page or DOCX block
+
+`models/documents.py` · `DocumentPage` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `document_id` | uuid | FK → `documents` (CASCADE), indexed. Unique together with `page_no` |
+| `page_no` | integer | PDF page number, or the DOCX block number |
+| `label` | varchar(100) | `"{n}. oldal"` for PDF pages. `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks |
+| `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text |
+| `method` | varchar(20) | `text` (PDF text layer) · `ocr` (Tesseract) · `vision` (Claude vision fallback) · `docx` |
+| `ocr_confidence` | float, null | Mean Tesseract word confidence. Below 60 the document gets the `ocr_low_confidence` warning |
+
+A DOCX has no stable pages, so its paragraphs and table rows are grouped into blocks of at most 12 units or
+about 3,000 characters (`ingestion/extract_docx.py`).
+
+#### `chunks`: retrieval and citation units
+
+`models/documents.py` · `Chunk` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK. This id is what analysis sources, Q&A citations and `GET /api/chunks/{chunk_id}` point to |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `case_id` | uuid | FK → `cases` (CASCADE), indexed (`ix_chunks_case_id`). Repeated here so case-scoped selection and search need no join |
+| `document_id` | uuid | FK → `documents` (CASCADE). Indexed together with `chunk_index` (`ix_chunks_document_order`) |
+| `page_id` | uuid | FK → `document_pages` (CASCADE), indexed |
+| `page_no` | integer | Copy of the page number |
+| `chunk_index` | integer | Order within the document |
+| `text` | text | Always equal to `page.text[char_start:char_end]`. At most 1,200 characters, never crosses a page boundary (`ingestion/chunking.py`) |
+| `char_start`, `char_end` | integer | Offsets into `document_pages.text`. The frontend uses them to highlight passages |
+| `token_estimate` | integer | `ceil(len / 3)`, a deliberately conservative estimate for Hungarian text |
+
+On PostgreSQL the migration also creates the expression GIN index `ix_chunks_fts` on
+`to_tsvector('hungarian', text)` (§6).
+
+### 4.3 AI results
+
+#### `analysis_runs`: one guided-analysis step for a case
+
+`models/analysis.py` · `AnalysisRun` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `case_id` | uuid | FK → `cases` (CASCADE). Indexed together with `created_at` |
+| `step` | varchar(20) | `facts` · `issues` · `evidence` |
+| `status` | varchar(20) | `queued` → `running` → `succeeded` \| `failed`. A retryable AI error puts the run back to `queued` |
+| `instructions` | text, null | Optional guidance from the lawyer (at most 4,000 characters) |
+| `result` | JSON, null | **Verified** model output (§7.1) |
+| `context_info` | JSON, null | Which passages fitted the token budget (§7.2) |
+| `model` | varchar(100), null | Model id that the provider reported |
+| `prompt_version` | varchar(100), null | `Prompt.ref`, i.e. `"<prompt id>@<version>"` |
+| `error_code` | varchar(64), null | `ai_refused`, `ai_output_truncated`, `ai_misconfigured`, `ai_request_failed`, `no_documents_ready`, `internal_error`, … |
+| `error_message` | varchar(500), null | Fixed English message for the code. It never contains document text |
+| `ai_usage_id` | uuid, null | FK → `ai_usage` (SET NULL) |
+| `created_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at`, `started_at`, `completed_at` | timestamptz | |
+
+A queued or running run of the same step that is younger than 2 hours blocks a new request for that step
+(`services/analysis.IN_PROGRESS_WINDOW`). Later steps read the latest *succeeded* run of the earlier steps.
+
+#### `qa_exchanges`: questions and cited answers
+
+`models/analysis.py` · `QAExchange` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `case_id` | uuid | FK → `cases` (CASCADE). Indexed together with `created_at` |
+| `question` | text | |
+| `answer` | JSON | Answer blocks with resolved native citations (§7.3) |
+| `has_uncited_content` | boolean | True if some answer block has no citation but looks factual (digits, dates, amounts, or longer than 60 characters). The UI flags such answers |
+| `model`, `prompt_version` | varchar(100), null | |
+| `ai_usage_id` | uuid, null | FK → `ai_usage` (SET NULL) |
+| `created_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at` | timestamptz | |
+
+Only successful answers are stored. When the AI call fails, an `ai_usage` row is still committed, but no
+`qa_exchanges` row is written.
+
+### 4.4 Drafting
+
+#### `templates`: firm-owned drafting templates
+
+`models/drafting.py` · `Template` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed. Also indexed together with `is_active` |
+| `name` | varchar(200) | |
+| `description` | text, null | |
+| `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
+| `language` | varchar(5) | Always `hu` in v1. The API schema accepts only `"hu"` |
+| `sections` | JSON | Ordered section definitions (§7.4) |
+| `is_active` | boolean | `DELETE /api/templates/{id}` only deactivates a template |
+| `version` | integer | Increased by 1 on every full replacement (`PUT`) |
+| `created_by_id` | uuid, null | FK → `users` (SET NULL) |
+| `created_at`, `updated_at` | timestamptz | |
+
+#### `drafts`: a document being drafted for a case
+
+`models/drafting.py` · `Draft` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `case_id` | uuid | FK → `cases` (CASCADE). Indexed together with `created_at` |
+| `template_id` | uuid | FK → `templates` (**NO ACTION**). A template that drafts use cannot be hard-deleted |
+| `template_version` | integer | Template version that the generation job used |
+| `title` | varchar(300) | Defaults to the template name |
+| `status` | varchar(20) | `draft` · `in_review` · `final`. Only a case owner can finalise a draft or reopen a final one |
+| `current_version_no` | integer | `0` until the first version exists. Updated with a compare-and-swap (`services/drafting._store_version`) |
+| `generation_state` | varchar(20) | `idle` · `running` · `failed` |
+| `generation_progress` | JSON, null | Progress plus the pending job request (§7.5). The API exposes only `{done, total}` |
+| `generation_error_code` | varchar(64), null | |
+| `instructions` | text, null | Guidance from the lawyer for generation |
+| `created_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at`, `updated_at` | timestamptz | |
+
+#### `draft_versions`: immutable snapshots of a draft
+
+`models/drafting.py` · `DraftVersion` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `draft_id` | uuid | FK → `drafts` (CASCADE), indexed. Unique together with `version_no` |
+| `version_no` | integer | 1, 2, 3, … |
+| `content` | JSON | Sections, paragraphs, verified sources and review summary (§7.6) |
+| `source` | varchar(20) | `ai_generate` · `ai_revise` · `manual_edit` |
+| `feedback` | text, null | The lawyer's revision feedback (`ai_revise` only) |
+| `ai_usage_ids` | JSON | List of `ai_usage.id` strings for every provider call of the job. **No FK** |
+| `created_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at` | timestamptz | |
+
+The application never updates a version after it is written. Every change, whether an AI revision or a manual
+edit, creates a new version.
+
+### 4.5 Operations
+
+#### `jobs`: the background job queue (no Redis)
+
+`models/ops.py` · `Job` · **RLS: no** (the worker claims due jobs of all firms, then scopes the handler's
+session to `job.firm_id`)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
+| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` |
+| `payload` | JSON | Ids only, never document text. At most 4 KB (`jobs.MAX_PAYLOAD_BYTES`). See §7.8 |
+| `status` | varchar(20) | `queued` · `running` · `succeeded` · `failed` |
+| `attempts`, `max_attempts` | integer | `max_attempts` defaults to 3. Retries back off `30 s × 2^attempts` |
+| `run_after` | timestamptz | Indexed together with `status` (`ix_jobs_status_run_after`) for claiming |
+| `locked_at`, `locked_by` | timestamptz / varchar(100) | A `running` job whose lock is older than 15 min is re-queued, or failed if it has no attempts left |
+| `last_error` | varchar(500), null | `"<code>: <short message>"`. Only Verdictum's own exception messages are stored |
+| `case_id` | uuid, null | FK → `cases` (SET NULL), indexed |
+| `created_at`, `finished_at` | timestamptz | |
+
+PostgreSQL claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`. SQLite uses a conditional UPDATE
+(`verdictum/jobs.py`, `claim_next`).
+
+#### `ai_usage`: one row per AI provider call, successful or not
+
+`models/ops.py` · `AIUsage` · **RLS: yes**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed. Also indexed together with `created_at` (monthly budget and usage reports) |
+| `user_id` | uuid, null | FK → `users` (SET NULL) |
+| `case_id` | uuid, null | FK → `cases` (SET NULL). The cost record outlives the case |
+| `purpose` | varchar(50) | `analysis.facts` · `analysis.issues` · `analysis.evidence` · `qa` · `draft.generate` · `draft.revise` · `ocr.vision` (`services/usage.AI_PURPOSES`) |
+| `provider` | varchar(30) | `anthropic` · `bedrock` · `demo` |
+| `model` | varchar(100) | The demo provider reports `demo-offline` |
+| `input_tokens`, `output_tokens` | integer | `input_tokens` excludes cached tokens (Claude API semantics) |
+| `cache_creation_input_tokens`, `cache_read_input_tokens` | integer | Prompt-cache accounting |
+| `cost_usd` | numeric(12,6) | Computed by `ai/pricing.cost`. Unknown models are priced at the most expensive known rate |
+| `latency_ms` | integer | |
+| `status` | varchar(20) | `ok` · `error` · `refusal` · `truncated` |
+| `error_code` | varchar(64), null | |
+| `request_id` | varchar(200), null | The provider's request id, for support cases |
+| `created_at` | timestamptz | |
+
+#### `audit_events`: append-only security and audit log
+
+`models/ops.py` · `AuditEvent` · **RLS: yes**, with special INSERT rules (§5). On PostgreSQL the table is
+**append-only** (§6).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid, null | FK → `firms` (NO ACTION). `NULL` for events without a known firm, for example a failed login for an unknown e-mail |
+| `actor_user_id` | uuid, null | FK → `users` (NO ACTION), indexed. `NULL` for system and CLI actions |
+| `action` | varchar(100) | Indexed. Dotted name, for example `auth.login.success` or `case.deleted` (list below) |
+| `target_type`, `target_id` | varchar(50) / varchar(100), null | |
+| `case_id` | uuid, null | Indexed, **deliberately without an FK**, so the history survives case deletion |
+| `ip` | varchar(64), null | |
+| `user_agent` | varchar(300), null | |
+| `details` | JSON, null | Sanitised (§7.10) |
+| `created_at` | timestamptz | Indexed together with `firm_id` |
+
+Action names written by the code (2026-10-17): `analysis.requested`, `audit.exported`, `auth.login.failure`,
+`auth.login.locked`, `auth.login.success`, `auth.logout`, `auth.mfa.disabled`, `auth.mfa.enabled`,
+`auth.mfa.failure`, `auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`,
+`auth.session.revoked`, `case.created`, `case.deleted`, `case.member.added`, `case.member.removed`,
+`case.member.updated`, `case.updated`, `document.deleted`, `document.downloaded`, `document.uploaded`,
+`draft.created`, `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`,
+`draft.updated`, `invitation.accepted`, `invitation.revoked`, `job.retried`, `qa.asked`, `settings.updated`,
+`taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,
+`user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`, `user.unlocked`, `user.updated`.
+
+The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
+in the same transaction as the change it describes.
+
+---
+
+## 5. Tenant isolation and Row-Level Security
+
+Isolation works in two layers:
+
+1. **Application filters (primary control, every database).** Every query filters on
+   `firm_id == auth.firm_id`. Case content is loaded through `api/deps.get_case_for_user` or
+   `load_case_scoped`, which also check case membership.
+2. **PostgreSQL RLS (defence in depth).** `api/deps._resolve_auth` calls `verdictum.db.set_tenant(db,
+   user.firm_id)`. It stores the firm in `session.info["firm_id"]`, and an `after_begin` hook runs
+   `SELECT set_config('app.firm_id', :fid, true)` at the start of **every transaction**. The setting is
+   transaction-local, so it cannot leak through the connection pool. The worker does the same with
+   `job.firm_id`.
+
+Policy `tenant_isolation`, created on every RLS table with `ENABLE` **and** `FORCE ROW LEVEL SECURITY` (so the
+table owner is bound by it too):
+
+```sql
+USING      (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid)
+WITH CHECK (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid)
+```
+
+Without a tenant, these tables return zero rows and reject writes (fail closed).
+
+| Table | `firm_id` | RLS | Why |
+|---|---|---|---|
+| `firms` | (is the tenant) | no | Read during login and session resolution |
+| `users` | yes | no | Login looks users up by e-mail before a tenant exists |
+| `auth_sessions` | yes | no | The cookie is resolved before a tenant exists |
+| `invitations` | yes | no | The public link is resolved by token hash |
+| `rate_limit_buckets` | no | no | Keyed by IP address, user id or e-mail hash |
+| `jobs` | yes | no | The worker claims jobs across firms, then scopes the handler session |
+| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage` | yes | **yes** | `tenant_isolation` |
+| `audit_events` | yes (nullable) | **yes** | `tenant_isolation`, plus `audit_insert_untenanted` (below) |
+
+`audit_events` also has the INSERT-only policy `audit_insert_untenanted`:
+`WITH CHECK (firm_id IS NULL OR <tenant> IS NULL)`. It allows:
+
+* rows with `firm_id IS NULL`, which the application role can never read back;
+* rows for any firm **while no tenant is set**. Login, lockout, invitation acceptance and the CLI bootstrap
+  record events before a tenant exists. Once a tenant is set, writing an audit row for another firm is
+  rejected.
+
+**Database roles.** The application connects as a least-privilege role (`VERDICTUM_DB_APP_ROLE`, default
+`verdictum_app`, created by `deploy/postgres/init/01-roles.sh`). It gets SELECT, INSERT, UPDATE and DELETE on
+every application table except `audit_events`, where it gets SELECT and INSERT only. It also gets USAGE and
+SELECT on sequences. It has no rights on `alembic_version`, no TRUNCATE and no DDL. Only the one-shot `migrate`
+container uses the schema-owner role. If the app role does not exist, as in single-role development databases,
+the migration skips the grants with a warning. The role name can be overridden per run with
+`alembic -x app_role=NAME`; it must be a plain lowercase identifier. See [Deployment](deployment.md) for the
+role setup.
+
+Verified by `backend/tests/test_postgres_rls.py` (every test marked `postgres`) and the `postgres`-marked tests
+in `backend/tests/test_migrations.py`. They need `VERDICTUM_TEST_DATABASE_URL` and are skipped without it.
+They cover: tenant-only visibility, zero rows without a tenant, a malformed tenant failing closed, rejected
+cross-tenant writes, the owner being bound by RLS, append-only audit rows (also for the owner), no DDL or
+BYPASSRLS for the app role, no leak through the connection pool, a full API-plus-worker flow on an RLS
+database, index use for case search under RLS, no drift between the migrated schema and the ORM, a complete
+downgrade, and concurrent upgrades that run one after another.
+
+---
+
+## 6. PostgreSQL-only objects created by the migration
+
+`backend/alembic/versions/0001_initial.py` creates these objects only on PostgreSQL (guarded by dialect).
+They are not part of the ORM metadata, so SQLite development databases do not have them.
+
+| Object | Purpose |
+|---|---|
+| Index `ix_chunks_fts`: `GIN (to_tsvector('hungarian', text))` on `chunks` | Full-text search. `services/search.py` uses exactly this expression. **Caveat from the migration and the tests:** under RLS PostgreSQL does not use this index, because the `@@` operator is not LEAKPROOF. Case-scoped search under the application role uses `ix_chunks_case_id` instead. The GIN index serves sessions that are not subject to RLS (maintenance, reporting). `alembic/env.py` hides it from autogenerate (`MIGRATION_ONLY_INDEXES`) |
+| Policies `tenant_isolation` (13 tables) and `audit_insert_untenanted` | §5 |
+| Function `audit_events_reject_change()` (plpgsql, `search_path = pg_catalog`) | Raises `insufficient_privilege` |
+| Row trigger `audit_events_append_only` (`BEFORE UPDATE OR DELETE`) | Rejects changes to audit rows for **every** role, the table owner included, as long as the trigger exists. The application role cannot remove it (it does not own the table and has no DDL rights). The schema-owner role that `migrate` uses owns the table, so it (or a superuser) could drop or disable the trigger: keep the owner credentials out of the running application |
+| Statement trigger `audit_events_no_truncate` (`BEFORE TRUNCATE`) | Rejects TRUNCATE |
+| Grants to the app role | §5 |
+
+`downgrade()` reverses all of these and then drops the tables.
+
+---
+
+## 7. JSON column shapes
+
+The shapes below come from `backend/verdictum/ai/schemas/*`, `ai/verification.py`, `ai/context.py`,
+`services/qa.py`, `services/drafting.py` and `services/templates.py`. Treat field names as **API surface**:
+the frontend renders them, and its normalisers (`frontend/src/features/*/normalize.ts`) parse them defensively.
+
+### 7.1 `analysis_runs.result`: verified analysis output
+
+The step's output schema (`ai/schemas/analysis.py`: `FactsOutput`, `IssuesOutput`, `EvidenceOutput`)
+after `ai/verification.annotate` has run. Annotation changes the raw output in three ways:
+
+* every `sources` list is replaced by **verified sources** (shape below; duplicates dropped, at most 20 per
+  item);
+* the object that owns a `sources` list gets a server-computed `support`: `supported` (at least one quote
+  verified), `unverified` (sources given, none verified) or `no_source`. A `support` value supplied by the
+  model or the client is ignored;
+* a top-level `review` summary is added: `{items_total, supported, unverified, no_source}`.
+
+**Verified source** (`ai/verification.VerifiedSource.to_dict`):
+
+```json
+{
+  "ref": "S12",
+  "quote": "verbatim text the model quoted",
+  "verified": true,
+  "score": 100.0,
+  "chunk_id": "uuid or null",
+  "document_id": "uuid or null",
+  "filename": "string or null",
+  "page_no": 1,
+  "label": "1. oldal"
+}
+```
+
+`ref` is request-local (`S1`, `S2`, … are numbered per AI call) and means nothing after the request. The
+frontend follows `chunk_id`. A ref the model invented resolves to nothing: `verified=false`, `score=0`, and
+the location fields are `null`.
+
+**Facts step** (example abbreviated, values elided):
+
+```json
+{
+  "case_summary": "…",
+  "parties":   [{"name": "…", "role": "megrendelő", "details": "…", "sources": [], "support": "no_source"}],
+  "timeline":  [{"date": "YYYY-MM-DD", "date_precision": "day", "description": "…", "sources": [], "support": "…"}],
+  "amounts":   [{"amount": "…", "currency": "HUF", "description": "…", "sources": [], "support": "…"}],
+  "claims":    [{"description": "…", "claimant": "…", "sources": [], "support": "…"}],
+  "documents": [{"document_ref": "D1", "doc_type": "vállalkozási szerződés", "summary": "…"}],
+  "open_questions": ["…"],
+  "review": {"items_total": 0, "supported": 0, "unverified": 0, "no_source": 0}
+}
+```
+
+| Step | Top-level keys | Objects that carry `sources` + `support` | Enumerations |
+|---|---|---|---|
+| `facts` | `case_summary`, `parties[]`, `timeline[]`, `amounts[]`, `claims[]`, `documents[]`, `open_questions[]`, `review` | party, timeline event, amount, claim (`documents[]` entries have no sources) | `date_precision`: `day` · `month` · `year` · `unknown` |
+| `issues` | `overall_assessment`, `issues[]`, `review` | each entry of `issues[].supporting_points[]` and `issues[].counter_arguments[]` (`{text, sources, support}`) | `position_strength`: `strong` · `moderate` · `weak` · `unclear` |
+| `evidence` | `items[]`, `missing_evidence[]`, `contradictions[]`, `review` | evidence item, contradiction | `items[].status`: `supported` · `partially_supported` · `unsupported` · `contradicted`; `missing_evidence[].priority`: `high` · `medium` · `low` |
+
+An issue also has `title`, `description`, `legal_basis[]` (strings such as `"Ptk. 6:238. §"`; provisions the
+model is unsure of carry `" (ellenőrizendő)"`) and `evidence_needed[]`. An evidence item also has `claim`,
+`gap` and `recommended_evidence`.
+
+> `evidence.items[].status` is the model's legal assessment. `support` is the server's check that the quotes
+> exist in the cited passages. They are separate fields.
+
+### 7.2 `analysis_runs.context_info` (also `qa_exchanges.answer.context_info`)
+
+`ai/context.PassageSelection.context_info()`:
+
+```json
+{"included_passages": 42, "total_passages": 57, "truncated": true, "estimated_tokens": 148500}
+```
+
+`truncated: true` means not every passage fitted `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (default 150,000
+estimated tokens). The UI must show this. Nothing is dropped silently.
+
+### 7.3 `qa_exchanges.answer`
+
+Built by `services/qa.resolve_answer` from the provider's native citations:
+
+```json
+{
+  "blocks": [
+    {
+      "text": "answer text block",
+      "citations": [
+        {"chunk_id": "uuid", "document_id": "uuid", "filename": "…", "page_no": 3,
+         "label": "3. oldal", "cited_text": "…"}
+      ]
+    }
+  ],
+  "context_info": {"included_passages": 0, "total_passages": 0, "truncated": false, "estimated_tokens": 0}
+}
+```
+
+Each block has at most 20 citations, and `cited_text` is cut at 4,000 characters. Citations that point
+outside the request are dropped and logged, with ids and indexes only.
+
+### 7.4 `templates.sections`
+
+An ordered list of 1–20 sections (`schemas/templates.py`, normalised by `services/templates.template_sections`):
+
+```json
+[
+  {"key": "fejlec", "title": "Fejléc", "kind": "fixed", "instructions": "",
+   "fixed_text": "{{firm.name}}\n\n…", "required": true},
+  {"key": "tenyallas", "title": "Tényállás", "kind": "ai",
+   "instructions": "…grounding rules…", "fixed_text": "", "required": true}
+]
+```
+
+| Field | Rule |
+|---|---|
+| `key` | `^[a-z0-9_]{2,40}$`, unique within the template |
+| `title` | 1–200 characters |
+| `kind` | `ai` (written by the model) or `fixed` (firm boilerplate) |
+| `instructions` | Up to 4,000 characters. Required for `ai` sections |
+| `fixed_text` | Up to 8,000 characters. Required for `fixed` sections. Only the allowlisted placeholders `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}` are replaced, by plain single-pass string replacement (no template engine). An unknown placeholder stays verbatim and flags its paragraph; a placeholder whose case field is empty becomes a flagged `[[HIÁNYZÓ: …]]` marker |
+| `required` | Default `true`. When an AI call for an optional section (`false`) fails, the section gets one flagged `[[HIÁNYZÓ: …]]` paragraph and generation continues |
+
+### 7.5 `drafts.generation_progress`
+
+The API exposes only `{done, total}`. Internally the column also holds the pending job request and partial
+results. This lets a retried or resumed job continue after the last completed section, and keeps lawyer
+feedback out of the 4 KB job payload.
+
+```json
+{
+  "done": 3,
+  "total": 10,
+  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid"},
+  "partial": {
+    "fingerprint": {"template_version": 2},
+    "sections": {"fejlec": {"key": "fejlec", "title": "…", "kind": "fixed", "paragraphs": [], "missing_information": []}},
+    "usage_ids": ["uuid"],
+    "truncated": true
+  }
+}
+```
+
+* A **revision** request is `{"id", "kind": "revise", "user_id", "base_version_no", "section_keys": [...],
+  "feedback": "…"}`, and its fingerprint is `{"base_version_no": n}`.
+* A job whose `request_id` no longer matches `request.id` is obsolete (superseded) and does nothing.
+* **On success** the column is reset to `{"done": total, "total": total}`.
+* **On failure** the request and partial results are kept so an administrator can retry the job
+  (`POST /api/admin/jobs/{job_id}/retry`).
+
+### 7.6 `draft_versions.content`
+
+Built by `services/drafting.build_content` (also documented in `schemas/drafts.py`):
+
+```json
+{
+  "sections": [
+    {
+      "key": "tenyallas", "title": "Tényállás", "kind": "ai",
+      "paragraphs": [
+        {"id": "p-1a2b3c4d", "text": "…", "sources": [],
+         "support": "unverified", "needs_review": true,
+         "review_note": "…", "edited": false}
+      ],
+      "missing_information": ["…"]
+    }
+  ],
+  "missing_information": ["…"],
+  "review": {"paragraphs_total": 0, "supported": 0, "unverified": 0, "no_source": 0,
+             "fixed": 0, "needs_review": 0, "flagged": 0},
+  "context": {"included_passages": 0, "total_passages": 0, "truncated": false},
+  "generation": {"model": "…", "prompt_version": "draft_section@…", "template_version": 1}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `paragraphs[].id` | `"p-"` + 8 hex characters, unique within the draft. Manual edits address paragraphs by this id |
+| `paragraphs[].sources` | Verified sources (§7.1). Always empty for `fixed` sections |
+| `paragraphs[].support` | Same rule as §7.1. Fixed paragraphs are always `no_source` |
+| `paragraphs[].needs_review` | Forced to `true` while the text contains a `[[HIÁNYZÓ: …]]` placeholder |
+| `paragraphs[].edited` | `true` once a lawyer has changed the paragraph manually |
+| `missing_information` | Per section: the items the model reported. At top level: every `[[HIÁNYZÓ: …]]` marker in the paragraphs plus all per-section items, deduplicated case-insensitively (at most 200) |
+| `review.flagged` | Paragraphs the UI highlights: AI paragraphs with `needs_review` or a `support` other than `supported`, and fixed paragraphs with `needs_review` |
+| `review.supported` + `unverified` + `no_source` + `fixed` | Add up to `paragraphs_total` |
+| `context` | Passage coverage of the generation (no `estimated_tokens`, unlike §7.2) |
+| `generation` | `model`, `prompt_version`, `template_version`. After an AI revision it also has `revise_prompt_version` |
+
+Manual edits (`POST /api/drafts/{draft_id}/versions`) copy `context` and `generation` from the base version
+unchanged.
+
+### 7.7 `draft_versions.ai_usage_ids`
+
+A list of `ai_usage.id` strings for every provider call made by the job that produced the version, failed
+calls included. Manual edits store `[]`. There is no foreign key: deleting usage rows would not cascade here.
+
+### 7.8 `jobs.payload`
+
+| `kind` | Payload | Handler |
+|---|---|---|
+| `document.ingest` | `{"document_id": "uuid"}` | `services/ingestion/pipeline.handle_ingest_job` |
+| `analysis.run` | `{"analysis_id": "uuid"}` | `services/analysis.run_analysis_job` |
+| `draft.generate` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_generation` |
+| `draft.revise` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_revision` |
+
+`jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
+
+### 7.9 `documents.warnings`
+
+A list of machine-readable codes (`services/ingestion/__init__.py`). The frontend translates them.
+
+| Code | Meaning |
+|---|---|
+| `duplicate_document` | A file with the same SHA-256 already exists in this case |
+| `pdf_active_content` | The PDF contains JavaScript or embedded files. Accepted, but flagged |
+| `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (disabled, or the demo provider is active) |
+| `ocr_low_confidence` | Mean Tesseract confidence below 60 on at least one page |
+| `ocr_failed` | OCR failed on a page |
+| `no_text` | No usable text could be extracted |
+
+### 7.10 `audit_events.details`
+
+Free-form, but sanitised by `services/audit.sanitize_details`: at most 50 items per level, nesting depth 4,
+strings cut at 500 characters. Keys that look sensitive are replaced by a redaction marker
+(`verdictum.logging.is_sensitive_key`). The exact matches are `code`, `text`, `content`, `document_text`,
+`recovery_codes` and `otpauth_uri`. A regular expression also catches name parts such as `password`,
+`secret`, `token`, `api_key`, `authorization`, `cookie`, `otp`, `credentials` and `private_key`.
+Examples of what is stored: `{"role": "admin", "via": "cli"}` (`user.created`), `{"filename": "…", "sha256":
+"…"}` (`document.deleted`), `{"title": "…", "documents_purged": 3}` (`case.deleted`).
+
+### 7.11 `users.mfa_recovery_hashes`
+
+A list of hex strings, one HMAC-SHA256 (HKDF-derived key) per unused recovery code. Codes are shown to the
+user once and never stored in plaintext.
+
+---
+
+## 8. Enumerations (CHECK constraints)
+
+| Table.column | Allowed values | Constraint |
+|---|---|---|
+| `users.role`, `invitations.role` | `admin`, `lawyer`, `assistant` | `ck_users_role`, `ck_invitations_role` |
+| `users.locale` | `hu`, `en` | `ck_users_locale` |
+| `taxonomy_items.kind` | `case_type`, `procedural_stage`, `objective` | `ck_taxonomy_items_kind` |
+| `cases.status` | `open`, `closed`, `archived` | `ck_cases_status` |
+| `case_members.role` | `owner`, `editor`, `viewer` | `ck_case_members_role` |
+| `documents.status` | `uploaded`, `processing`, `ready`, `failed` | `ck_documents_status` |
+| `document_pages.method` | `text`, `ocr`, `vision`, `docx` | `ck_document_pages_method` |
+| `analysis_runs.step` | `facts`, `issues`, `evidence` | `ck_analysis_runs_step` |
+| `analysis_runs.status` | `queued`, `running`, `succeeded`, `failed` | `ck_analysis_runs_status` |
+| `drafts.status` | `draft`, `in_review`, `final` | `ck_drafts_status` |
+| `drafts.generation_state` | `idle`, `running`, `failed` | `ck_drafts_generation_state` |
+| `draft_versions.source` | `ai_generate`, `ai_revise`, `manual_edit` | `ck_draft_versions_source` |
+| `jobs.status` | `queued`, `running`, `succeeded`, `failed` | `ck_jobs_status` |
+| `ai_usage.status` | `ok`, `error`, `refusal`, `truncated` | `ck_ai_usage_status` |
+
+`jobs.kind` and `ai_usage.purpose` have no CHECK constraint. They are validated in code
+(`jobs._CODE_RE`, `services/usage.AI_PURPOSES`).
+
+Adding a value, for example a new analysis step, therefore needs **both** a code change and a new Alembic
+migration that replaces the constraint.
+
+---
+
+## 9. Sensitive data at rest
+
+| Data | Where | Protection |
+|---|---|---|
+| Original uploaded files | Storage volume (`VERDICTUM_STORAGE_DIR`) | AES-256-GCM. The key is derived with HKDF purpose `file-encryption` from `VERDICTUM_MASTER_KEY`, and the AAD is `<firm_id>:<document_id>`. The blob header carries the key id, so keys can be rotated (`VERDICTUM_PREVIOUS_MASTER_KEYS`) |
+| Passwords | `users.password_hash` | Argon2id |
+| Session and invitation tokens | `auth_sessions.token_hash`, `invitations.token_hash` | SHA-256. The raw tokens are never stored |
+| TOTP secrets | `users.mfa_secret_enc`, `mfa_pending_secret_enc` | AES-256-GCM (purpose `mfa-secrets`, AAD bound to the user) |
+| Recovery codes | `users.mfa_recovery_hashes` | Keyed HMAC-SHA256 |
+| **Extracted document text and AI output** | `document_pages.text`, `chunks.text`, `analysis_runs.result`, `qa_exchanges.question` and `answer`, `draft_versions.content` and `feedback`, `drafts.instructions` and `generation_progress` | **Plaintext in the database.** Protect them with database-level controls: disk or volume encryption, restricted access, encrypted backups. See [Security](security.md) |
+| Personal data in operational tables | `users` (name, e-mail), `invitations.email`, `auth_sessions.ip` and `user_agent`, `audit_events.ip`, `user_agent` and `details` (for example the case title in `case.deleted`), `rate_limit_buckets.key` (may contain an IP address), `cases.title`, `client_name` and `opposing_party` | Plaintext. Retention is described in §10 |
+
+---
+
+## 10. Retention and deletion
+
+What the code deletes, when, and what it keeps.
+
+| Event | What is removed | What remains | Code |
+|---|---|---|---|
+| **Case deleted** (`DELETE /api/cases/{case_id}`, case owner only) | In one transaction: `chunks`, `document_pages`, `documents`, `qa_exchanges`, `analysis_runs`, `draft_versions`, `drafts`, `jobs` of the case, `case_members`, the case. Then, **after the commit**, the encrypted blobs. A blob that fails to delete is logged with its storage key and stays on the volume, still AES-256-GCM encrypted, until an operator removes it | `ai_usage` rows (`case_id` becomes `NULL` through the FK), `audit_events` (including the new `case.deleted` event, which stores the case title and the number of purged documents) | `services/cases.purge_case_rows`, `delete_case` |
+| **Document deleted** (`DELETE /api/documents/{document_id}`, case owner only) | Its `chunks` and `document_pages`, its queued or failed `document.ingest` jobs, the row. The blob is removed after the commit | `audit_events` (`document.deleted` with file name and SHA-256). Stored analysis results, Q&A answers and draft versions are **not rewritten**: their sources keep the quote text and file name, but the `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404) | `services/ingestion/pipeline.delete_document`, `api/documents.py` |
+| **Document re-ingested** (admin retry of a failed `document.ingest` job) | The retry is refused for a `ready` document (409 `job_not_retryable`, reason `already_completed`). A document that never became ready has no chunks, so no stored AI result can point to it. `replace_pages` is idempotent: if the same document were ever ingested again (for example after a stale-lock re-queue), its pages and chunks would be replaced with new ids | Any earlier AI results would then point to the old chunk ids, as above | `services/admin.retry_job`, `pipeline.replace_pages` |
+| **Draft deleted** (case owner) | All its versions, then the draft | `ai_usage`, the `draft.deleted` audit event. A queued or running job for the draft stays in `jobs` and does nothing when it runs | `services/drafting.delete_draft` |
+| **Template "deleted"** | Nothing. `is_active` is set to false | Everything (`drafts.template_id` is NO ACTION) | `services/templates.deactivate_template` |
+| **User deactivated** (`PATCH /api/admin/users/{user_id}`) | Sessions are revoked | The user row and everything it created. Users are never hard-deleted (the `created_by_id` FKs are NO ACTION) | `services/admin.update_user` |
+| **Session housekeeping** (worker, every 600 s) | `auth_sessions` that expired or were revoked more than 30 days ago | | `verdictum/worker.run_maintenance` |
+| **Rate-limit housekeeping** (worker, every 600 s) | `rate_limit_buckets` whose window started more than 1 day ago | | `security/rate_limit.purge_expired` |
+
+**Not implemented in v1 (decide before production):**
+
+* No retention period for `audit_events`, `ai_usage`, finished `jobs` or old `invitations`. They grow without
+  limit. `audit_events` cannot be pruned through the application role at all. Even the table owner's
+  `DELETE` is rejected while the append-only trigger exists, so pruning would need a deliberate, audited
+  procedure with the schema-owner role or a superuser (temporarily removing the trigger).
+* No firm deletion or offboarding. `audit_events.firm_id` is NO ACTION and the table is append-only, so a
+  firm with audit history cannot be deleted through normal means.
+* No erasure or anonymisation workflow for one person's data. A user's name and e-mail remain on the `users`
+  row and in audit history. Case content that names a person is removed only by deleting the case or the
+  document.
+* Deleted data remains in database and volume backups until they rotate (see [Operations](operations.md)).
+
+These are listed as considerations for the firm's data-protection assessment, not as legal advice. See
+[Security](security.md) for GDPR considerations.
+
+---
+
+## 11. Known gaps and discrepancies
+
+| Item | Detail |
+|---|---|
+| Trigger wording in `0001_initial.py` | The migration docstring says only a superuser could disable the audit triggers. In PostgreSQL the owner of a table may also drop or disable its (non-internal) triggers, and the schema-owner role owns `audit_events`. This document follows PostgreSQL semantics (§6). The application role is not affected either way |
+| No seed data path | `python -m verdictum.seed` does **not exist**, although `Makefile` (`seed`, `stack-seed`), the compose `seed` service and `frontend/e2e/README.md` refer to it. A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates**. An administrator must create taxonomy items (Admin → Settings) before cases can be created. The four default Hungarian templates in `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény) can be installed with `services/templates.install_default_templates` once the taxonomy keys in `REQUIRED_TAXONOMY` exist (otherwise it fails with 422 `invalid_template`), but no command or endpoint calls it yet |
+| Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
+| Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
+| Single migration | The whole schema is revision `0001`. Every later change must be a new revision. Do not edit `0001`, which may already be applied |

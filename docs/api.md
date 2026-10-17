@@ -1,0 +1,1089 @@
+# HTTP API reference
+
+This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
+
+- **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
+- **Size:** 71 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-17.
+- **Interactive docs:** Swagger UI at `/api/docs` and the schema at `/api/openapi.json`. Both exist only when `VERDICTUM_ENV` is not `production` (`backend/verdictum/main.py`).
+- **Clients:** the React SPA is the only client. Its typed wrappers live in `frontend/src/api/*.ts`, and its request helper (cookies, CSRF header, error parsing) is `frontend/src/api/client.ts`.
+- **Same origin only:** the API sends no CORS headers. In development the Vite dev server proxies `/api` to the backend (`frontend/vite.config.ts`); in the Docker deployment Caddy serves the SPA and forwards `/api/*` to the API container (`deploy/Caddyfile`).
+
+Related documents: [Security](security.md) (threat model and controls), [Workflows](workflows.md) (how the endpoints fit together), [Data model](data-model.md) (the JSON shapes behind analysis results and draft versions), [AI pipeline](ai-pipeline.md) (what happens inside the AI endpoints).
+
+---
+
+## Contents
+
+1. [Conventions](#1-conventions)
+   - [Authentication and sessions](#11-authentication-and-sessions)
+   - [Access levels](#12-access-levels)
+   - [CSRF and Origin checks](#13-csrf-and-origin-checks)
+   - [Authorization and tenant isolation](#14-authorization-and-tenant-isolation)
+   - [Request bodies and size limits](#15-request-bodies-and-size-limits)
+   - [Pagination and lists](#16-pagination-and-lists)
+   - [Rate limits](#17-rate-limits)
+   - [Error envelope](#18-error-envelope)
+   - [Response headers](#19-response-headers)
+   - [Asynchronous operations](#110-asynchronous-operations)
+2. [Endpoint reference](#2-endpoint-reference)
+   - [Health](#21-health)
+   - [Authentication and account](#22-authentication-and-account-apiauth)
+   - [Invitations (public)](#23-invitations-public-apiinvitations)
+   - [Directory, taxonomy and metadata](#24-directory-taxonomy-and-metadata)
+   - [Cases and members](#25-cases-and-members)
+   - [Documents and search](#26-documents-and-search)
+   - [Guided analysis](#27-guided-analysis)
+   - [Questions and answers](#28-questions-and-answers)
+   - [Templates](#29-templates)
+   - [Drafts](#210-drafts)
+   - [Administration](#211-administration-apiadmin)
+3. [Error code catalogue](#3-error-code-catalogue)
+4. [Background error and warning codes](#4-background-error-and-warning-codes)
+5. [Audit actions](#5-audit-actions)
+6. [Where the API is tested](#6-where-the-api-is-tested)
+
+---
+
+## 1. Conventions
+
+### 1.1 Authentication and sessions
+
+Authentication uses **server-side opaque sessions** carried in cookies. There are no bearer tokens and no JWTs (see `backend/verdictum/security/sessions.py`).
+
+| Cookie | Content | Flags | Purpose |
+|---|---|---|---|
+| `vd_session` | 256-bit random token. The database stores only `sha256(token)`. | `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` when `VERDICTUM_COOKIE_SECURE=true`, browser-session lifetime | Identifies the session |
+| `vd_csrf` | `base64url(HMAC-SHA256(csrf_key, session_id))` | readable by JavaScript, `SameSite=Strict`, `Path=/`, `Secure` as above | Echoed in the `X-CSRF-Token` header |
+
+Session lifetime:
+
+| Rule | Default | Setting |
+|---|---|---|
+| Idle timeout. `last_seen_at` is refreshed at most once a minute. | 30 minutes | `VERDICTUM_SESSION_IDLE_MINUTES` |
+| Absolute lifetime, counted from login. Rotation keeps the original expiry. | 12 hours | `VERDICTUM_SESSION_ABSOLUTE_HOURS` |
+
+- **Rotation:** the session token is rotated after MFA verification, after MFA enrolment and after a password change.
+- **Other sessions:** MFA enrolment and a password change also revoke every *other* session of the user.
+- **Expiry response:** an expired session gets `401 session_expired` and is revoked. A missing or unknown session gets `401 not_authenticated`.
+
+### 1.2 Access levels
+
+The *Access* column of the endpoint tables uses these levels. They correspond to the dependencies in `backend/verdictum/api/deps.py`.
+
+| Level | Dependency | Meaning |
+|---|---|---|
+| **Public** | none | No session needed. |
+| **Session (pending ok)** | `get_auth_allow_pending` | Any valid session, even if MFA verification or firm-mandated MFA enrolment is still pending. |
+| **Session (enrolment ok)** | `get_auth_allow_enrollment` | Valid session with MFA verified (if the user has MFA). Firm-mandated enrolment may still be pending. |
+| **Full** | `get_auth` | Fully authenticated: MFA verified, and enrolled if the firm requires MFA. |
+
+How a **Full** endpoint fails before it runs:
+
+- `401 not_authenticated` / `401 session_expired`: no valid session.
+- `403 mfa_required`: the session still needs its second factor.
+- `403 mfa_enrollment_required`: the firm requires MFA and the user has not enrolled.
+
+The SPA reacts to these codes: the request helper broadcasts them (`frontend/src/api/client.ts`), the auth provider reloads `GET /api/auth/me`, and `RequireAuth` redirects to `/login`, `/login/mfa` or `/account/security` (`frontend/src/auth/RequireAuth.tsx`).
+
+Each authenticated request also does three more things:
+
+- Scopes the database session to the caller's firm through `set_tenant`, which feeds PostgreSQL row-level security (see [Security](security.md)).
+- Records the user id for the access log.
+- Checks CSRF on unsafe methods (next section).
+
+### 1.3 CSRF and Origin checks
+
+Two independent layers protect state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`):
+
+1. **Origin check (every unsafe request, including public ones such as login).** This runs in `backend/verdictum/security/middleware.py`.
+   - The `Origin` header must be in `VERDICTUM_ALLOWED_ORIGINS`.
+   - If there is no `Origin`, the `Referer`'s origin must be in the list.
+   - Otherwise the request fails with `403 origin_rejected` before it reaches a router.
+2. **CSRF token (every unsafe request on an authenticated endpoint).** This runs in `backend/verdictum/api/deps.py` and `backend/verdictum/security/csrf.py`.
+   - The `X-CSRF-Token` header must equal the HMAC of the *server-side* session id.
+   - Otherwise the request fails with `403 csrf_failed`.
+   - A token planted by an attacker, or copied from another session, never validates.
+
+The two public unsafe endpoints, `POST /api/auth/login` and `POST /api/invitations/{token}/accept`, have no session yet. They rely on the Origin check and on `SameSite=Strict` cookies. In the tables below, **CSRF = yes** means the `X-CSRF-Token` header is required.
+
+### 1.4 Authorization and tenant isolation
+
+**Firm roles** (`users.role`, checked with `require_firm_role`):
+
+| Role | What the role itself allows |
+|---|---|
+| `admin` | Everything under `/api/admin/*`, template writes, case creation |
+| `lawyer` | Case creation |
+| `assistant` | Neither of the above |
+
+Case content is governed by case roles. Any firm role can hold any case role.
+
+**Case roles** (`case_members.role`, checked with `get_case_for_user` and `load_case_scoped`) rank `viewer < editor < owner`. "editor+" means editor or owner.
+
+**404 versus 403.** The API never reveals whether an object exists to someone who may not see it:
+
+| Situation | Response |
+|---|---|
+| Object belongs to another firm | `404 not_found` |
+| Object does not exist | `404 not_found` |
+| Case content requested without case membership | `404 not_found` |
+| Case is visible to the caller but the role is too low | `403 forbidden` |
+
+**Firm admins without membership.** A firm admin sees every case's *metadata*: `GET /api/cases`, `GET /api/cases/{id}`, and member management. They get `404` on case *content* (documents, analyses, Q&A, drafts) until they add themselves as a member. That addition is audited.
+
+**Tenant scope.** Every query filters on `firm_id`. On PostgreSQL, row-level security enforces the same boundary a second time on the tenant tables (cases, members, documents, pages, chunks, analysis runs, Q&A, templates, drafts, versions, taxonomy, AI usage, audit events). The tables that must be read before the tenant is known (`firms`, `users`, `auth_sessions`, `invitations`, `rate_limit_buckets`, `jobs`) are exempt from RLS and rely on the application filter alone (`backend/alembic/versions/`). See [Security](security.md) and the [ADR index](adr/README.md).
+
+### 1.5 Request bodies and size limits
+
+**Request bodies:**
+
+- **Strict bodies.** Request models derive from `StrictRequest` (`backend/verdictum/schemas/common.py`), so unknown fields are rejected with `422 validation_error`. Single-line text fields are cleaned by per-field validators (control characters removed, whitespace trimmed). Multi-line fields keep their newlines.
+- **Partial updates.** `PATCH` bodies change only the fields that are present. The meaning of `null` differs per endpoint:
+  - `PATCH /api/cases/{id}`: `null` clears an optional field; `null` on `title`, `case_type`, `procedural_stage` or `status` returns `422` with `"must not be null"`.
+  - `PATCH /api/admin/settings`: `monthly_ai_budget_usd: null` removes the budget (unlimited); `null` on `name` or `mfa_required` returns `422`.
+  - `PATCH /api/auth/me` and `PATCH /api/drafts/{id}`: `null` means "leave unchanged"; a body that changes nothing is rejected only by the drafts endpoint (`empty_update`).
+  - `PATCH /api/admin/users/{id}` needs `role` and/or `is_active` (`null` = unchanged); `PATCH /api/admin/taxonomy/{id}` needs at least one field and rejects `null` values (`422`).
+
+**Size limits**, enforced on both the declared `Content-Length` and the bytes actually streamed (chunked bodies cannot bypass them):
+
+| Body | Limit | Error |
+|---|---|---|
+| JSON and any non-multipart body | `VERDICTUM_MAX_JSON_BODY_BYTES` (default 1 MiB) | `413 payload_too_large` |
+| `multipart/form-data` (upload) | `VERDICTUM_MAX_UPLOAD_MB` + 1 MiB at the middleware | `413 file_too_large` |
+| The uploaded file itself | `VERDICTUM_MAX_UPLOAD_MB` (default 25 MB), exact byte cap while spooling | `413 file_too_large` (`details.max_bytes`) |
+| Malformed `Content-Length` | n/a | `400 bad_request` |
+
+Field limits for each endpoint are listed in its details below.
+
+### 1.6 Pagination and lists
+
+- **Offset pagination.** Three lists use `?limit=&offset=` (`limit` 1–200, default 50; `offset` ≥ 0) and return `{"items": [...], "total": n}`:
+  - `GET /api/cases`
+  - `GET /api/admin/audit`
+  - `GET /api/admin/jobs`
+- **Limit only.** `GET /api/cases/{id}/analyses` and `GET /api/cases/{id}/qa` take `?limit=` (1–200, default 100) without an offset and return a plain array, newest first.
+- **Search.** `GET /api/cases/{id}/search` takes `?limit=` (1–50, default 20) and returns `{"items": [...]}` without a total.
+- **Plain arrays.** All other list endpoints return a plain JSON array without paging.
+
+### 1.7 Rate limits
+
+Rate limits use fixed windows stored in the database (`backend/verdictum/security/rate_limit.py`), so they need no Redis.
+
+- **When counted:** the route-level limits (`ai`, `upload`) are counted right after authentication, before the handler runs, so a request that is later rejected (for example with `403` or `409`) still uses up one unit. The other limits are counted inside the handler; the login limits count failed attempts only.
+- **When exceeded:** the response is `429` with a `Retry-After` header and `details.retry_after` in seconds.
+- **Switch:** `VERDICTUM_RATE_LIMIT_ENABLED=false` disables these counters. The per-account login lockout keeps working, because it is stored on the user row.
+
+| Bucket | Limit | Keyed on | Endpoints | Code |
+|---|---|---|---|---|
+| `ai` (shared) | 30 per hour | user | `POST /cases/{id}/analyses`, `POST /cases/{id}/qa`, `POST /cases/{id}/drafts`, `POST /drafts/{id}/revise` | `rate_limited` |
+| `upload` | 100 per hour | user | `POST /cases/{id}/documents` | `rate_limited` |
+| `login:ip` | 20 failed attempts per 15 min | client IP | `POST /auth/login` | `too_many_attempts` |
+| `login:unknown` | 5 attempts per 15 min | hash of an e-mail with no active account | `POST /auth/login` | `too_many_attempts` |
+| Account lockout (user row) | 5 consecutive failures lock the account for 15 min. Each further failure doubles the lock, up to 4 h. | account | `POST /auth/login` | `too_many_attempts` |
+| `mfa:session` | 10 per 15 min | session | `POST /auth/mfa/verify` | `too_many_attempts` |
+| `mfa:user` | 20 per 15 min | user | `POST /auth/mfa/verify`, `/mfa/enable`, `/mfa/disable` | `too_many_attempts` |
+| `mfa-setup:user` | 10 per 15 min | user | `POST /auth/mfa/setup` | `too_many_attempts` |
+| `password:user` | 5 per 15 min | user | `POST /auth/password` | `too_many_attempts` |
+| `invite-view:ip` | 30 per 15 min | client IP | `GET /invitations/{token}` | `rate_limited` |
+| `invite-accept:ip` | 10 per 15 min | client IP | `POST /invitations/{token}/accept` | `too_many_attempts` |
+| `invite-create:user` | 30 per hour | admin | `POST /admin/invitations` | `rate_limited` |
+| `audit-export:user` | 30 per hour | admin | `GET /admin/audit/export.csv` | `rate_limited` |
+
+The client IP is the socket peer. `X-Forwarded-For` is honoured only when `VERDICTUM_TRUST_PROXY_HEADERS=true`; the client address is then the `VERDICTUM_TRUSTED_PROXY_COUNT`-th entry from the right, because entries further left are supplied by the client (`backend/verdictum/security/request_info.py`).
+
+### 1.8 Error envelope
+
+Every non-2xx response has the same shape (`backend/verdictum/errors.py`):
+
+```json
+{
+  "error": {
+    "code": "version_conflict",
+    "message": "The draft has a newer version; reload it and apply your changes again",
+    "details": { "current_version_no": 3 }
+  },
+  "request_id": "9f0c2d4e7a1b4c3d8e5f6a7b8c9d0e1f"
+}
+```
+
+**Fields:**
+
+- `code` is a stable snake_case identifier. Clients branch on it.
+- `message` is English and safe to display. The SPA shows a translated text per `code` instead (`frontend/src/i18n/locales/{hu,en}/errors.json`).
+- `details` is either `null` or an object whose shape depends on the code (see the [catalogue](#3-error-code-catalogue)).
+- `request_id` matches the `X-Request-ID` response header and the server's log lines.
+
+**Validation errors** (`422 validation_error`) from request parsing carry two keys:
+
+- `details.fields`: field path mapped to a list of messages.
+- `details.errors`: a list of `{field, type, msg}` entries.
+
+Service-level validation errors carry only `details.fields`, often with short machine codes such as `["invalid_key"]` or `["no_changes"]`. Input values are never echoed back, because they may contain passwords or document text.
+
+**Unexpected errors** become `500 internal_error` with a generic message. No stack trace, SQL or document text is ever returned.
+
+**Starlette fallbacks.** Errors raised by Starlette itself are mapped to codes as well: `404 not_found` for unknown paths, `405 method_not_allowed`, `415 unsupported_media_type`, and so on.
+
+### 1.9 Response headers
+
+`SecurityMiddleware` adds these headers to every response:
+
+| Header | Value / behaviour |
+|---|---|
+| `X-Request-ID` | Echoes a well-formed incoming `X-Request-ID` (8–64 characters from `[A-Za-z0-9._-]`), otherwise a new id |
+| `Content-Security-Policy` | `default-src 'self'; …; frame-ancestors 'none'; object-src 'none'`. A relaxed policy applies to the dev-only Swagger UI. |
+| `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | Hardened static values |
+| `Strict-Transport-Security` | Only when `VERDICTUM_COOKIE_SECURE=true` |
+| `Cache-Control: no-store`, `Pragma: no-cache` | On every `/api` response |
+
+### 1.10 Asynchronous operations
+
+Long-running work runs in the background worker, using PostgreSQL (or SQLite in development) as the job queue. See [Workflows](workflows.md#3-state-machines) for the state machines.
+
+| Operation | HTTP answer | How to follow progress |
+|---|---|---|
+| Document upload | `201`, document `status: "uploaded"` | Poll `GET /cases/{id}/documents` or `GET /documents/{id}`. The SPA polls every 2 s until `ready` or `failed`. |
+| Guided analysis step | `202`, run `status: "queued"` | Poll `GET /cases/{id}/analyses` or `GET /analyses/{id}` (SPA: every 2 s while active) |
+| Draft generation / revision | `202`, `generation_state: "running"` | Poll `GET /drafts/{id}` for `generation_progress {done,total}` (SPA: every 2 s) |
+| Q&A | `200` with the answer | Synchronous: the request waits for the model |
+
+Jobs run only when a worker is running. That can be `python -m verdictum.worker`, the `worker` service in `docker-compose.yml`, or `VERDICTUM_WORKER_EMBEDDED=true` for development.
+
+---
+
+## 2. Endpoint reference
+
+**Columns of the summary tables:**
+
+- **Access:** the level from [1.2](#12-access-levels), plus any firm or case role requirement.
+- **CSRF:** whether `X-CSRF-Token` is required.
+- **Limit:** the rate-limit bucket from [1.7](#17-rate-limits).
+- **OK:** the success status.
+
+Each table is followed by per-endpoint details: key request fields, the response, notable errors, and the audit action. The auth-level errors from [1.2](#12-access-levels) (`401`, `403 mfa_*`, `403 csrf_failed`, `403 origin_rejected`) and `422 validation_error` can occur on every authenticated endpoint and are not repeated.
+
+### 2.1 Health
+
+Router: `backend/verdictum/api/health.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| GET | `/api/health` | Public | — | — | 200 |
+| GET | `/api/ready` | Public | — | — | 200 |
+
+- **`GET /api/health`** is the liveness probe. It returns `{"status": "ok"}` without touching the database.
+- **`GET /api/ready`** is the readiness probe. It runs `SELECT 1` and returns `{"status": "ok", "db": "ok"}`, or `503 service_unavailable` when the database is unreachable. It reveals nothing internal.
+
+### 2.2 Authentication and account (`/api/auth`)
+
+Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/auth.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| POST | `/api/auth/login` | Public | no (Origin only) | `login:ip`, `login:unknown`, lockout | 200 |
+| POST | `/api/auth/mfa/verify` | Session (pending ok) | yes | `mfa:session`, `mfa:user` | 200 |
+| POST | `/api/auth/logout` | Session (pending ok) | yes | — | 204 |
+| GET | `/api/auth/me` | Session (pending ok) | — | — | 200 |
+| PATCH | `/api/auth/me` | Full | yes | — | 200 |
+| POST | `/api/auth/password` | Full | yes | `password:user` | 204 |
+| POST | `/api/auth/mfa/setup` | Session (enrolment ok) | yes | `mfa-setup:user` | 200 |
+| POST | `/api/auth/mfa/enable` | Session (enrolment ok) | yes | `mfa:user` | 200 |
+| POST | `/api/auth/mfa/disable` | Full | yes | `mfa:user` | 204 |
+| GET | `/api/auth/sessions` | Full | — | — | 200 |
+| DELETE | `/api/auth/sessions/{session_id}` | Full | yes | — | 204 |
+
+**`POST /api/auth/login`**
+
+- **Body:** `{email, password}`.
+- **Returns:** `{mfa_required: bool, user: Me | null}` and sets `vd_session` and `vd_csrf`. Any session the browser already held is revoked.
+- **MFA users:** when the user has MFA, `mfa_required` is `true`, `user` is `null`, and the new session can only call the "pending ok" endpoints until `POST /mfa/verify`.
+- **Errors:**
+  - `401 invalid_credentials`: unknown e-mail, inactive account or wrong password. The three cases give the same answer, and an Argon2 verification always runs so timing does not reveal accounts.
+  - `429 too_many_attempts` with `Retry-After`: account locked, IP limit reached, or unknown-address limit reached.
+- **Audit:** `auth.login.success`, `auth.login.failure`, `auth.login.locked`.
+
+**`POST /api/auth/mfa/verify`**
+
+- **Body:** `{code}`. Either a 6-digit TOTP or a recovery code (`xxxx-xxxx`); 6–32 characters.
+- **Behaviour:** TOTP steps and recovery codes are single use.
+- **Returns:** `{user: Me}` after rotating the session.
+- **Errors:** `409 mfa_not_pending`, `400 invalid_mfa_code`, `429 too_many_attempts`.
+- **Audit:** `auth.mfa.verified` (with the method and the number of recovery codes left), `auth.mfa.failure`.
+
+**`POST /api/auth/logout`**
+
+- **Behaviour:** revokes the current session and clears both cookies.
+- **Audit:** `auth.logout`.
+
+**`GET /api/auth/me`**
+
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm: {id, name, mfa_required}}`.
+- **Use:** the SPA calls it to decide where to route.
+
+**`PATCH /api/auth/me`**
+
+- **Body:** `{full_name?, locale?: "hu" | "en"}`.
+- **Audit:** `user.updated` (`self_service: true`).
+
+**`POST /api/auth/password`**
+
+- **Body:** `{current_password, new_password}`.
+- **Password policy** (`backend/verdictum/security/passwords.py`, NIST SP 800-63B style, no composition rules): 12–128 characters after NFKC normalisation; must not equal the e-mail address or contain its local part (local parts of 4+ characters); must not be on the bundled common-password list; must not be one repeated character; and must differ from the current password.
+- **Effects:** every other session is revoked and the current one is rotated.
+- **Errors:**
+  - `400 invalid_current_password`.
+  - `422 weak_password` with `details = {field, reasons}`. The possible `reasons` are `password_too_short`, `password_too_long`, `password_contains_email`, `password_too_common`, `password_repetitive` and `password_unchanged`.
+  - `429 too_many_attempts`.
+- **Audit:** `auth.password.changed`, `auth.password.failure`.
+
+**`POST /api/auth/mfa/setup`**
+
+- **Behaviour:** generates a TOTP secret and stores it encrypted as *pending*.
+- **Returns:** `{secret, otpauth_uri}`. The SPA renders the QR code locally.
+- **Errors:** `409 mfa_already_enabled`, `429 too_many_attempts`.
+
+**`POST /api/auth/mfa/enable`**
+
+- **Body:** `{code}`. The code is checked against the pending secret.
+- **Returns:** `{recovery_codes: [10 codes]}`. The codes are shown once; only their hashes are stored.
+- **Effects:** every other session is revoked and the current one is rotated.
+- **Errors:** `409 mfa_already_enabled`, `409 mfa_setup_required`, `400 invalid_mfa_code`, `429 too_many_attempts`.
+- **Audit:** `auth.mfa.enabled`.
+
+**`POST /api/auth/mfa/disable`**
+
+- **Body:** `{password, code}`. `code` is a current TOTP or an unused recovery code.
+- **Effects:** clears the secret and the recovery codes. Sessions are not revoked.
+- **Errors:**
+  - `400 mfa_required_by_firm`: the firm enforces MFA.
+  - `409 mfa_not_enabled`.
+  - `400 invalid_password`.
+  - `400 invalid_mfa_code`.
+  - `429 too_many_attempts`.
+- **Audit:** `auth.mfa.disabled`, `auth.mfa.failure`.
+
+**`GET /api/auth/sessions`**
+
+- **Returns:** the caller's active sessions as `[{id, created_at, last_seen_at, ip, user_agent, current}]`. A session counts as active when it is not revoked, not expired and not idle.
+
+**`DELETE /api/auth/sessions/{session_id}`**
+
+- **Behaviour:** revokes one of the caller's own sessions. Revoking the current session also clears the cookies.
+- **Errors:** `404 not_found` for sessions of other users or already revoked ones.
+- **Audit:** `auth.session.revoked`.
+
+> Wrong MFA codes and wrong current passwords deliberately return **400**, not 401, so the SPA does not mistake them for an expired session.
+
+### 2.3 Invitations (public, `/api/invitations`)
+
+Router: `backend/verdictum/api/invitations.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| GET | `/api/invitations/{token}` | Public | — | `invite-view:ip` | 200 |
+| POST | `/api/invitations/{token}/accept` | Public | no (Origin only) | `invite-accept:ip` | 200 |
+
+The token is the 256-bit random value from the invite link `{VERDICTUM_PUBLIC_URL}/invite/{token}`. Only its SHA-256 hash is stored. Unknown, malformed, expired (after 72 h), revoked and already-used tokens all answer `404 not_found`, so the endpoint cannot be used to probe tokens. The access log redacts the token from the path.
+
+**`GET /api/invitations/{token}`**
+
+- **Returns:** `{email, firm_name, role, expires_at}` for the acceptance page.
+
+**`POST /api/invitations/{token}/accept`**
+
+- **Body:** `{full_name, password}`. The password policy is the same as in [2.2](#22-authentication-and-account-apiauth).
+- **Effects:**
+  - Creates the user, with locale `hu` and MFA off.
+  - Claims the invitation with a conditional `UPDATE`, so the token works exactly once even under concurrent requests.
+  - Signs the new user in by setting the cookies.
+- **Returns:** `{user: Me}`. If the firm requires MFA, the next Full request answers `403 mfa_enrollment_required` and the SPA sends the user to enrolment.
+- **Errors:** `404 not_found`, `409 email_taken`, `422 weak_password`, `429 too_many_attempts`.
+- **Audit:** `invitation.accepted`.
+
+### 2.4 Directory, taxonomy and metadata
+
+Router: `backend/verdictum/api/users.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| GET | `/api/users/directory` | Full, any firm role | — | — | 200 |
+| GET | `/api/taxonomy` | Full, any firm role | — | — | 200 |
+| GET | `/api/meta` | Full, any firm role | — | — | 200 |
+
+- **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
+- **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en}`.
+- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb}`. The SPA uses it for the demo-mode badge in the header and for the upload size limit.
+
+### 2.5 Cases and members
+
+Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services/cases.py` · Schemas: `backend/verdictum/schemas/cases.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| GET | `/api/cases` | Full; members see their cases, firm admins see all | — | — | 200 |
+| POST | `/api/cases` | Full; firm `admin` or `lawyer` | yes | — | 201 |
+| GET | `/api/cases/{case_id}` | Full; any case role, or firm admin | — | — | 200 |
+| PATCH | `/api/cases/{case_id}` | Full; case `owner` | yes | — | 200 |
+| DELETE | `/api/cases/{case_id}` | Full; case `owner` | yes | — | 204 |
+| POST | `/api/cases/{case_id}/members` | Full; case `owner` or firm admin | yes | — | 201 |
+| PATCH | `/api/cases/{case_id}/members/{user_id}` | Full; case `owner` or firm admin | yes | — | 200 |
+| DELETE | `/api/cases/{case_id}/members/{user_id}` | Full; case `owner`, firm admin, or the member themselves | yes | — | 204 |
+
+**`GET /api/cases`**
+
+- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `limit`, `offset`.
+- **Search:** `q` is a case-insensitive substring match on title, reference number (`ügyszám`), client and opposing party.
+- **Order:** most recently updated first.
+- **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, my_role, document_count, created_at, updated_at}`. `my_role` is `null` for an admin who is not a member.
+
+**`POST /api/cases`**
+
+- **Body:**
+
+  | Field | Rule |
+  |---|---|
+  | `title` | Required, ≤ 300 characters |
+  | `case_type`, `procedural_stage` | Required; must be **active** taxonomy keys of the firm |
+  | `reference_no` | Optional, ≤ 100 characters |
+  | `client_name`, `opposing_party` | Optional, ≤ 300 characters each |
+  | `description` | Optional, ≤ 20,000 characters |
+
+- **Effects:** the creator becomes `owner`.
+- **Returns:** `CaseDetail` (the summary plus `opposing_party`, `description`, `created_by`, `members`, and `counts {documents, analyses, drafts, questions}`).
+- **Errors:** `403 forbidden` for assistants, `422 validation_error` (`fields.case_type: ["invalid_key"]`).
+- **Audit:** `case.created`.
+
+**`GET /api/cases/{case_id}`**
+
+- **Returns:** `CaseDetail`. This is metadata only and contains no document content, which is why firm admins may read it without membership.
+
+**`PATCH /api/cases/{case_id}`**
+
+- **Body:** a partial `CaseDetail` field set, including `status`.
+- **Rules:** `title`, `case_type`, `procedural_stage` and `status` cannot be set to `null`. A *changed* `case_type` or `procedural_stage` must be an active taxonomy key; an unchanged key stays valid even if its taxonomy item was deactivated later.
+- **Errors:** `403 forbidden` for editors, viewers and non-owner admins.
+- **Audit:** `case.updated`.
+
+**`DELETE /api/cases/{case_id}`**
+
+- **Effects:** permanently purges the case together with its members, documents, pages, chunks, Q&A, analysis runs, drafts, versions and jobs. The encrypted blobs are removed *after* the commit.
+- **Kept:** the audit trail and the AI-usage records.
+- **Audit:** `case.deleted`.
+
+**`POST /api/cases/{case_id}/members`**
+
+- **Body:** `{user_id, role: owner | editor | viewer}`.
+- **Self-adding:** an admin may add themselves. The audit event then records `self_added: true`.
+- **Errors:** `422 validation_error` (`fields.user_id: ["unknown_user"]`), `409 user_inactive`, `409 already_member`.
+- **Audit:** `case.member.added`.
+
+**`PATCH /api/cases/{case_id}/members/{user_id}`**
+
+- **Body:** `{role}`.
+- **Errors:** `404` if the user is not a member, `409 last_owner` when demoting the only owner.
+- **Audit:** `case.member.updated`.
+
+**`DELETE /api/cases/{case_id}/members/{user_id}`**
+
+- **Errors:** `409 last_owner`.
+- **Audit:** `case.member.removed`.
+
+> Case `status` (`open` / `closed` / `archived`) is informational in v1. It filters the case list but does not block uploads, analysis or drafting.
+
+### 2.6 Documents and search
+
+Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/services/ingestion/` · Search: `backend/verdictum/services/search.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| POST | `/api/cases/{case_id}/documents` | Full; case `editor+` | yes | `upload` | 201 |
+| GET | `/api/cases/{case_id}/documents` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/documents/{document_id}` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/documents/{document_id}/pages/{page_no}` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/documents/{document_id}/file` | Full; case `viewer+` | — | — | 200 |
+| DELETE | `/api/documents/{document_id}` | Full; case `owner` | yes | — | 204 |
+| GET | `/api/chunks/{chunk_id}` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/cases/{case_id}/search` | Full; case `viewer+` | — | — | 200 |
+
+**`POST /api/cases/{case_id}/documents`**
+
+- **Body:** `multipart/form-data` with exactly one `file` field, PDF or DOCX. The body is parsed only after authentication, CSRF, the rate limit and the case-role check have passed, so unauthorised clients never make the server spool a file.
+- **Validation:** the file is checked by magic bytes, extension, PDF structure (pypdfium2) and DOCX ZIP safety rules (`backend/verdictum/services/ingestion/validate.py`).
+- **Storage:** the file is encrypted at rest. The `document.ingest` job is enqueued in the same transaction.
+- **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by}`.
+- **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`.
+- **Errors:**
+
+  | Code | Status | Cause |
+  |---|---|---|
+  | `file_too_large` | 413 | File exceeds the upload limit |
+  | `unsupported_file_type` | 415 | `details.reason`: `filename`, `extension`, `empty_file`, `content_mismatch`, `pdf_unreadable`, `pdf_no_pages`, `docx_unreadable` or `not_docx` |
+  | `pdf_encrypted` | 422 | Password-protected PDF |
+  | `too_many_pages` | 422 | More than `VERDICTUM_MAX_PAGES` (default 500); `details.page_count`, `details.max_pages` |
+  | `macro_not_allowed` | 422 | Macro-enabled extension (`.docm`, `.dotm`), VBA project, macro content type or remote template in a DOCX. (JavaScript or embedded files in a PDF only add the warning `pdf_active_content`.) |
+  | `archive_suspicious` | 422 | DOCX ZIP fails the safety rules (ratios, sizes, entry names, encrypted entries) |
+  | `validation_error` | 422 | Not multipart, or no `file` field |
+
+- **Audit:** `document.uploaded` (with the SHA-256 and `duplicate_of`).
+
+**`GET /api/cases/{case_id}/documents`**
+
+- **Returns:** `[DocumentOut]`, oldest first.
+
+**`GET /api/documents/{document_id}`**
+
+- **Returns:** `DocumentOut` plus `pages: [{page_no, label, method, ocr_confidence, char_count}]`. `method` is `text`, `ocr`, `vision` or `docx`.
+
+**`GET /api/documents/{document_id}/pages/{page_no}`**
+
+- **Path:** `page_no` ≥ 1.
+- **Returns:** `{page_no, label, method, ocr_confidence, text, chunks: [{id, chunk_index, char_start, char_end}]}`.
+- **Errors:** `404 not_found` ("Page not found").
+
+**`GET /api/documents/{document_id}/file`**
+
+- **Returns:** the original bytes, decrypted, as an attachment with a safe `Content-Disposition` header (ASCII fallback plus RFC 5987 UTF-8 name).
+- **Errors:** `404` if the blob is missing, `500 internal_error` if the integrity check (AES-GCM) fails.
+- **Audit:** every download is recorded as `document.downloaded`.
+
+**`DELETE /api/documents/{document_id}`**
+
+- **Effects:** deletes the pages, the chunks, any queued or failed ingest job for the document, and the row. The blob is removed after the commit.
+- **Audit:** `document.deleted`.
+
+**`GET /api/chunks/{chunk_id}`**
+
+- **Returns:** `{id, document_id, filename, page_no, label, text, char_start, char_end}`. The source drawer behind every citation chip uses it.
+
+**`GET /api/cases/{case_id}/search`**
+
+- **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
+- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score}]}`. Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
+- **Engine:** PostgreSQL uses Hungarian full-text search (`websearch_to_tsquery('hungarian', …)` with a GIN index). SQLite uses a Python fallback with prefix matching.
+- **Errors:** `422` for an empty query.
+
+### 2.7 Guided analysis
+
+Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdictum/services/analysis.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| POST | `/api/cases/{case_id}/analyses` | Full; case `editor+` | yes | `ai` | 202 |
+| GET | `/api/cases/{case_id}/analyses` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/analyses/{analysis_id}` | Full; case `viewer+` | — | — | 200 |
+
+**`POST /api/cases/{case_id}/analyses`**
+
+- **Body:** `{step: "facts" | "issues" | "evidence", instructions?: string ≤ 4000}`. `instructions` is optional guidance from the lawyer.
+- **Effects:** creates an `AnalysisRun` (`queued`) and its `analysis.run` job in one transaction.
+- **Order of steps:** steps are *soft* prerequisites. The API does not require earlier steps, but later steps include the latest *succeeded* results of earlier ones, and the SPA suggests running them in order.
+- **Returns:** `AnalysisRunDetail`.
+- **Errors:**
+  - `402 ai_budget_exceeded`: the firm's monthly AI budget is used up.
+  - `409 no_documents_ready`: the case has no `ready` document with extracted text (chunks).
+  - `409 analysis_in_progress`: a run of the same step, created within the last 2 hours, is still queued or running. Older stuck runs no longer block a new request (`IN_PROGRESS_WINDOW` in `backend/verdictum/services/analysis.py`).
+- **Audit:** `analysis.requested`. Only the step and the length of the instructions are recorded.
+
+**`GET /api/cases/{case_id}/analyses`**
+
+- **Query:** `step?`, `limit` (1–200, default 100).
+- **Returns:** `[{id, step, status, created_at, completed_at, created_by, error_code}]`, newest first.
+
+**`GET /api/analyses/{analysis_id}`**
+
+- **Returns:** the summary plus:
+  - `case_id`, `instructions`
+  - `result`: the *verified* model output, whose shape depends on the step (see [Data model](data-model.md) and [AI pipeline](ai-pipeline.md))
+  - `context_info {included_passages, total_passages, truncated, estimated_tokens}`
+  - `model`, `prompt_version`
+  - `usage {input_tokens, output_tokens, cost_usd}`
+  - `error_message`, `started_at`
+
+### 2.8 Questions and answers
+
+Router: `backend/verdictum/api/qa.py` · Service: `backend/verdictum/services/qa.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| POST | `/api/cases/{case_id}/qa` | Full; case `editor+` | yes | `ai` | 200 |
+| GET | `/api/cases/{case_id}/qa` | Full; case `viewer+` | — | — | 200 |
+
+**`POST /api/cases/{case_id}/qa`** (synchronous)
+
+- **Body:** `{question: 1–2000 characters}`.
+- **Returns:** `QAExchangeOut` = `{id, question, answer: {blocks: [{text, citations: [{chunk_id, document_id, filename, page_no, label, cited_text}]}], context_info}, has_uncited_content, created_at, created_by, model}`.
+- **Citations:** they come from the Claude citations API and are mapped back to chunks on the server. The model never sees database ids.
+- **Uncited content:** `has_uncited_content` flags answers that contain factual-looking text without a citation.
+- **Errors:**
+
+  | Code | Status | Cause |
+  |---|---|---|
+  | `ai_budget_exceeded` | 402 | Monthly AI budget used up |
+  | `no_documents_ready` | 409 | No `ready` document with extracted text in the case |
+  | `ai_unavailable` | 503 | Transient provider error |
+  | `ai_refused` | 422 | The model declined to answer |
+  | `ai_output_truncated` | 502 | The answer hit the output limit |
+  | `ai_misconfigured` | 503 | Wrong credentials, model or provider setup |
+  | `ai_request_failed` | 502 | The provider rejected the request, or the response was unusable |
+  | `internal_error` | 500 | The answer could not be processed |
+
+- **Usage records:** a usage row is stored for failed calls too.
+- **Timeout:** the SPA waits up to 300 s for the answer (`QA_REQUEST_TIMEOUT_MS` in `frontend/src/api/qa.ts`).
+- **Audit:** `qa.asked`. Only the length of the question, the citation count and the `has_uncited_content` flag are recorded.
+
+**`GET /api/cases/{case_id}/qa`**
+
+- **Query:** `limit` (1–200, default 100).
+- **Returns:** the exchanges, newest first.
+
+### 2.9 Templates
+
+Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/services/templates.py` · Schemas: `backend/verdictum/schemas/templates.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| GET | `/api/templates` | Full, any firm role | — | — | 200 |
+| GET | `/api/templates/{template_id}` | Full, any firm role | — | — | 200 |
+| POST | `/api/templates` | Full; firm `admin` | yes | — | 201 |
+| PUT | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 200 |
+| DELETE | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 204 |
+
+**`GET /api/templates`**
+
+- **Query:** `case_type?`, `procedural_stage?`, `objective?`, `include_inactive` (honoured for firm admins only).
+- **Filters:** a filter also matches templates that leave that field unrestricted (`null`).
+- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at}`.
+
+**`GET /api/templates/{template_id}`**
+
+- **Returns:** one `TemplateOut`, active or not, for any firm role. Only the list endpoint hides inactive templates from non-admins.
+
+**`POST /api/templates`**
+
+- **Body:**
+
+  | Field | Rule |
+  |---|---|
+  | `name` | Required, non-blank, ≤ 200 characters |
+  | `description` | Optional, ≤ 2000 characters |
+  | `case_type`, `procedural_stage`, `objective` | Active taxonomy keys of the firm, or `null` (= not restricted) |
+  | `language` | `"hu"` (the only value; default) |
+  | `is_active` | Boolean, default `true` |
+  | `sections` | 1–20 items |
+  | `sections[].key` | Unique; lowercase letters, digits and `_`; 2–40 characters |
+  | `sections[].title` | Non-blank, ≤ 200 characters |
+  | `sections[].kind` | `ai` or `fixed` |
+  | `sections[].instructions` | ≤ 4000 characters; required for `ai` sections |
+  | `sections[].fixed_text` | ≤ 8000 characters; required for `fixed` sections |
+  | `sections[].required` | Boolean, default `true`. An `ai` section with `required: false` becomes a flagged `[[HIÁNYZÓ: …]]` paragraph instead of failing the draft when the model refuses, truncates or returns unusable output. |
+
+- **Placeholders in `fixed_text`:** only `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}` are replaced, by single-pass string replacement (no template engine). Other `{{…}}` text is **not rejected** when the template is saved; it is kept verbatim in the draft and the paragraph is flagged for review. A placeholder whose case field is empty becomes a `[[HIÁNYZÓ: …]]` marker (`backend/verdictum/services/templates.py`).
+- **Errors:** `422 duplicate_section_key`, `422 invalid_template` (`fields.<field>: ["unknown_taxonomy_key"]`), `422 validation_error` (`required_for_ai_section`, `required_for_fixed_section`).
+- **Audit:** `template.created`.
+
+**`PUT /api/templates/{template_id}`**
+
+- **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved.
+- **Existing drafts:** stored draft versions never change. `drafts.template_version` records the template version a draft was generated from. A later AI revision of a section reads that section's *current* template instructions.
+- **Audit:** `template.updated`.
+
+**`DELETE /api/templates/{template_id}`**
+
+- **Behaviour:** *deactivates* the template (soft delete, idempotent), so existing drafts keep it. Deactivated templates cannot start new drafts (`409 template_inactive`). There is no hard delete.
+- **Audit:** `template.updated` (`change: "deactivated"`), only when the template was active.
+
+### 2.10 Drafts
+
+Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictum/services/drafting.py` · Export: `backend/verdictum/services/docx_export.py`
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| POST | `/api/cases/{case_id}/drafts` | Full; case `editor+` | yes | `ai` | 202 |
+| GET | `/api/cases/{case_id}/drafts` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/drafts/{draft_id}` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/drafts/{draft_id}/versions/{version_no}` | Full; case `viewer+` | — | — | 200 |
+| POST | `/api/drafts/{draft_id}/revise` | Full; case `editor+` | yes | `ai` | 202 |
+| POST | `/api/drafts/{draft_id}/versions` | Full; case `editor+` | yes | — | 201 |
+| PATCH | `/api/drafts/{draft_id}` | Full; case `editor+`; finalising or reopening needs `owner` | yes | — | 200 |
+| DELETE | `/api/drafts/{draft_id}` | Full; case `owner` | yes | — | 204 |
+| GET | `/api/drafts/{draft_id}/versions/{version_no}/export.docx` | Full; case `editor+` | — | — | 200 |
+
+**`POST /api/cases/{case_id}/drafts`**
+
+- **Body:** `{template_id, title?: ≤ 300 (defaults to the template name), instructions?: ≤ 4000}`.
+- **Effects:** creates the draft with `status: "draft"`, `current_version_no: 0` and `generation_state: "running"`, and enqueues `draft.generate`.
+- **Returns:** `DraftSummary` = `{id, case_id, title, template {id, name}, status, current_version_no, generation_state, generation_progress {done, total}, generation_error_code, created_at, updated_at}`.
+- **Errors:** `402 ai_budget_exceeded`, `422 invalid_template` (`fields.template_id: ["unknown_template"]`: unknown template or no sections), `409 template_inactive`, `409 no_documents_ready`.
+- **Note:** the drafting endpoints check for at least one `ready` document (`drafting.ensure_documents_ready`), while analysis and Q&A require a ready document *with extracted text*. If the only ready documents have no text, the request is accepted and the job then fails with `no_documents_ready`.
+- **Audit:** `draft.created` (template id and version, whether instructions were given).
+
+**`GET /api/cases/{case_id}/drafts`**
+
+- **Returns:** `[DraftSummary]`, newest first.
+
+**`GET /api/drafts/{draft_id}`**
+
+- **Returns:** `DraftSummary` plus `versions: [{version_no, source, feedback, created_at, created_by}]` (newest first) and `current: DraftVersionOut | null`.
+- **Version content:** see [Data model](data-model.md) for the shape of `content` (sections → paragraphs with `sources`, `support`, `needs_review`, plus a `review` summary).
+
+**`GET /api/drafts/{draft_id}/versions/{version_no}`**
+
+- **Returns:** one version with its `content`. `source` is `ai_generate`, `ai_revise` or `manual_edit`.
+
+**`POST /api/drafts/{draft_id}/revise`**
+
+- **Body:** `{feedback: 1–4000, section_keys?: [≤ 20 keys]}`. When `section_keys` is omitted, every AI section is revised.
+- **Effects:** enqueues `draft.revise`. The job regenerates only the targeted AI sections of the current version and copies every other section verbatim.
+- **Errors:**
+  - `402 ai_budget_exceeded`.
+  - `409 generation_in_progress`, `409 draft_final`, `409 no_documents_ready`.
+  - `409 conflict`: the draft has no version yet.
+  - `422 validation_error`: `unknown_section`, `not_ai_section` or `no_ai_sections`.
+- **Audit:** `draft.revised`.
+
+**`POST /api/drafts/{draft_id}/versions`** (manual edit)
+
+- **Body:**
+  - `base_version_no` (≥ 1).
+  - `sections`: 1–50 items, each `{key, paragraphs}`.
+  - `paragraphs`: up to 500 items, each `{id: "p-xxxxxxxx", text: ≤ 20,000, needs_review?: bool}`.
+- **Rules:**
+  - Listed paragraphs get the new text. Empty text removes the paragraph. Unlisted paragraphs are copied unchanged.
+  - `needs_review: false` marks a paragraph as reviewed. It has no effect while a `[[HIÁNYZÓ: …]]` marker is still in the text.
+- **Concurrency:** optimistic. `base_version_no` must equal `current_version_no`.
+- **Returns:** the new `manual_edit` version.
+- **Errors:**
+  - `409 version_conflict` (`details.current_version_no`), `409 generation_in_progress`, `409 draft_final`.
+  - `422 unknown_paragraph` (`details.section_key`, `details.paragraph_id`).
+  - `422 validation_error`: `no_changes` or `duplicate_paragraph_id`.
+- **Audit:** `draft.edited`.
+
+**`PATCH /api/drafts/{draft_id}`**
+
+- **Body:** `{title?, status?: "draft" | "in_review" | "final"}`. A body without `title` and `status` returns `422` (`body: ["empty_update"]`).
+- **Status rules** (`drafting.change_status`):
+  - Editors may switch between `draft` and `in_review`.
+  - Only an `owner` may set `final` or move a draft out of `final` (`403 forbidden` otherwise).
+  - Moving to `in_review` or `final` requires at least one version and no running generation (`409 invalid_status_transition`).
+  - Setting the current status again is a no-op (not audited).
+- **Title:** an editor can rename a draft in any status, including `final` (there is no `draft_final` check on the title).
+- **Audit:** `draft.updated` (title), `draft.status_changed`.
+
+**`DELETE /api/drafts/{draft_id}`**
+
+- **Effects:** deletes the draft and all of its versions, in any status. A job still queued or running for it becomes a no-op.
+- **Audit:** `draft.deleted`.
+
+**`GET /api/drafts/{draft_id}/versions/{version_no}/export.docx`**
+
+- **Returns:** an editable A4 Word document (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) of any version, whatever the draft's status, as an attachment.
+- **Content:** the firm name in the page header, the review notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges", superscript citation markers with a closing "Források" (sources) list (quote plus verified or not), yellow-highlighted flagged paragraphs with a Word comment explaining the flag, and bold red `[[HIÁNYZÓ: …]]` (missing information) placeholders (`backend/verdictum/services/docx_export.py`).
+- **Audit:** `draft.exported`.
+
+### 2.11 Administration (`/api/admin`)
+
+Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services/admin.py` · Schemas: `backend/verdictum/schemas/admin.py`
+
+**Access:** every route needs **Full** access with firm role `admin`. The router enforces this with a router-level dependency, so a new route cannot forget it. Other roles get `403 forbidden`, and objects of other firms answer `404`.
+
+| Method | Path | CSRF | Limit | OK |
+|---|---|---|---|---|
+| GET | `/api/admin/users` | — | — | 200 |
+| PATCH | `/api/admin/users/{user_id}` | yes | — | 200 |
+| POST | `/api/admin/users/{user_id}/reset-mfa` | yes | — | 200 |
+| POST | `/api/admin/users/{user_id}/revoke-sessions` | yes | — | 200 |
+| POST | `/api/admin/users/{user_id}/unlock` | yes | — | 200 |
+| POST | `/api/admin/invitations` | yes | `invite-create:user` | 201 |
+| GET | `/api/admin/invitations` | — | — | 200 |
+| DELETE | `/api/admin/invitations/{invitation_id}` | yes | — | 204 |
+| GET | `/api/admin/settings` | — | — | 200 |
+| PATCH | `/api/admin/settings` | yes | — | 200 |
+| GET | `/api/admin/usage` | — | — | 200 |
+| GET | `/api/admin/audit` | — | — | 200 |
+| GET | `/api/admin/audit/export.csv` | — | `audit-export:user` | 200 |
+| GET | `/api/admin/jobs` | — | — | 200 |
+| POST | `/api/admin/jobs/{job_id}/retry` | yes | — | 202 |
+| GET | `/api/admin/taxonomy` | — | — | 200 |
+| POST | `/api/admin/taxonomy` | yes | — | 201 |
+| PATCH | `/api/admin/taxonomy/{item_id}` | yes | — | 200 |
+
+**Users**
+
+- **`GET /admin/users`**
+  - **Returns:** `[{id, email, full_name, role, locale, is_active, mfa_enabled, locked_until, failed_login_count, active_sessions, last_login_at, created_at}]`, covering active and inactive users.
+- **`PATCH /admin/users/{id}`**
+  - **Body:** `{role?, is_active?}`, at least one of them.
+  - **Effects:** deactivating a user revokes all of their sessions. Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains.
+  - **Errors:** `409 cannot_modify_self` (deactivating yourself), `409 last_admin` (the change would leave the firm without an active admin).
+  - **Audit:** `user.updated`, `user.deactivated`, `user.reactivated`.
+- **`POST /admin/users/{id}/reset-mfa`**
+  - **Effects:** clears the user's MFA secret, pending secret and recovery codes, and revokes their sessions.
+  - **Errors:** `409 cannot_modify_self`.
+  - **Audit:** `user.mfa_reset`.
+- **`POST /admin/users/{id}/revoke-sessions`**
+  - **Effects:** signs the user out everywhere. For your own account, the current session is kept.
+  - **Audit:** `auth.session.revoked`.
+- **`POST /admin/users/{id}/unlock`**
+  - **Effects:** clears `locked_until` and the failed-login counter.
+  - **Audit:** `user.unlocked`.
+
+**Invitations**
+
+- **`POST /admin/invitations`**
+  - **Body:** `{email, role}`.
+  - **Returns:** `{id, email, role, expires_at, invite_url}`. This response is the **only** place the token appears; the admin copies the link to the invitee (e-mail delivery is not implemented).
+  - **Effects:** the invitation expires after 72 hours. Re-inviting the same address revokes the firm's earlier pending invitations for it.
+  - **Errors:** `409 email_in_use` (the address already has an account in *any* firm; the firm is not disclosed).
+  - **Audit:** `user.invited`.
+- **`GET /admin/invitations`**
+  - **Returns:** pending invitations only. Tokens are never returned.
+- **`DELETE /admin/invitations/{id}`**
+  - **Behaviour:** idempotent for already revoked or expired invitations.
+  - **Errors:** `409 invitation_invalid` once the invitation has been accepted.
+  - **Audit:** `invitation.revoked`.
+
+**Firm settings**
+
+- **`GET /admin/settings`**
+  - **Returns:** `{name, mfa_required, monthly_ai_budget_usd}`.
+- **`PATCH /admin/settings`**
+  - **Body:** a partial update.
+    - `monthly_ai_budget_usd`: 0–100,000 with 2 decimal places. `null` means unlimited; `0` disables AI.
+    - `mfa_required`: enabling it does not end any session. Users without MFA are limited to enrolment from their next request on.
+  - **Audit:** `settings.updated`, with before and after values.
+
+**Usage and costs**
+
+- **`GET /admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD`**
+  - **Period:** inclusive UTC days. The default is the current UTC month. With only `from`, the period runs to the end of that month; with only `to`, it starts on the first of that month. The maximum is 366 days.
+  - **Returns:** `{period, totals, budget {monthly_usd, spent_this_month_usd, remaining_usd, exceeded}, by_day, by_user, by_case (top 100), by_purpose, recent (last 50 calls)}`.
+  - **Errors:** `422 invalid_period`.
+
+**Audit log**
+
+- **`GET /admin/audit`**
+  - **Query:** `action` (a prefix such as `auth.`), `actor_id`, `from`, `to`, `limit`, `offset`.
+  - **Returns:** `{items: [{id, created_at, action, actor, target_type, target_id, case_id, ip, details}], total}`.
+  - **Errors:** `422 invalid_period`, `422 validation_error` (`invalid_action`).
+- **`GET /admin/audit/export.csv`**
+  - **Query:** the same filters as above.
+  - **Returns:** a streamed UTF-8 CSV (with BOM, CRLF line ends), newest first, of at most 100,000 rows, as of the moment of the request. Columns: `created_at, action, actor_email, target_type, target_id, case_id, ip, details_json`. Headers: `X-Total-Count` (all matching rows) and `X-Export-Truncated` (`true` when more than 100,000 rows matched).
+  - **Safety:** cells a spreadsheet would evaluate as a formula are prefixed with `'`.
+  - **Audit:** `audit.exported`. The export itself does not contain its own event.
+
+**Jobs**
+
+- **`GET /admin/jobs`**
+  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (e.g. `document.ingest`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
+  - **Returns:** `{items: [{id, kind, status, attempts, max_attempts, last_error, case_id, run_after, created_at, finished_at}], total}`. `last_error` is a code plus a short message that never contains document text.
+- **`POST /admin/jobs/{id}/retry`**
+  - **Effects:** re-queues a *failed* job (attempts reset, due now) and resets its domain object:
+    - document → `processing`
+    - analysis run → `queued`
+    - draft → `generation_state: running`, resuming after the last finished section
+  - **Errors:** `409 job_not_retryable` with `details.reason`:
+
+    | Reason | Meaning |
+    |---|---|
+    | `not_failed` | Only failed jobs can be retried |
+    | `target_missing` | The job's document, run or draft no longer exists |
+    | `already_completed` | The object has already been processed |
+    | `busy` | Another job is already working on the object |
+    | `stale` | The draft request was superseded, or the revision base is outdated |
+
+  - **Audit:** `job.retried`.
+
+**Taxonomy** (case types, procedural stages, objectives)
+
+- **`GET /admin/taxonomy?kind=`**
+  - **Returns:** all items, inactive ones included, as `[{id, kind, key, label_hu, label_en, sort_order, is_active}]`, ordered by kind, sort order and key.
+- **`POST /admin/taxonomy`**
+  - **Body:** `{kind: "case_type" | "procedural_stage" | "objective", key, label_hu, label_en, sort_order?: 0–100,000}`.
+  - **Key rule:** 2–40 characters of lowercase letters, digits and `_`, starting with a letter or digit (`TAXONOMY_KEY_RE` in `backend/verdictum/services/admin.py`, plus `KEY_RE` in `backend/verdictum/services/taxonomy.py`).
+  - **Labels:** 1–100 characters after trimming.
+  - **Errors:** `409 taxonomy_key_exists`, `422 validation_error` (`fields.key: ["invalid_key"]`, `fields.label_hu` / `fields.label_en: ["invalid_label"]`; an unknown `kind` fails schema validation).
+  - **Audit:** `taxonomy.created`.
+- **`PATCH /admin/taxonomy/{id}`**
+  - **Body:** `{label_hu?, label_en?, sort_order?, is_active?}`. `kind` and `key` cannot be changed.
+  - **Effects:** an inactive item disappears from `GET /api/taxonomy` and cannot be used for new cases or templates. Existing cases and templates keep their key.
+  - **Audit:** `taxonomy.updated` (before and after values).
+
+---
+
+## 3. Error code catalogue
+
+Every code that the backend raises in an HTTP response, grouped by area. Unless stated otherwise, `details` is `null`.
+
+### 3.1 Transport, authentication and generic
+
+| Code | HTTP | Meaning | Raised by |
+|---|---|---|---|
+| `bad_request` | 400 | Malformed request, e.g. an invalid `Content-Length` | middleware |
+| `not_authenticated` | 401 | No session, unknown token, revoked session or deactivated user | `deps._resolve_auth` |
+| `session_expired` | 401 | Idle timeout or absolute lifetime reached; the session is revoked | `deps._resolve_auth` |
+| `invalid_credentials` | 401 | Login failed. The same answer covers unknown accounts, inactive accounts and wrong passwords. | `POST /auth/login` |
+| `forbidden` | 403 | Accessible object, but the firm or case role is too low | `require_firm_role`, `get_case_for_user`, draft finalisation |
+| `csrf_failed` | 403 | `X-CSRF-Token` missing or wrong | `deps._resolve_auth` |
+| `origin_rejected` | 403 | Unsafe request from an origin outside `VERDICTUM_ALLOWED_ORIGINS` | middleware |
+| `mfa_required` | 403 | Session still needs the second factor | `deps._resolve_auth` |
+| `mfa_enrollment_required` | 403 | The firm requires MFA and the user has not enrolled | `deps._resolve_auth` |
+| `not_found` | 404 | Missing object, object of another firm, case content without membership, invalid invitation token or unknown route | everywhere |
+| `method_not_allowed` | 405 | Unsupported HTTP method | framework |
+| `conflict` | 409 | Generic conflict, e.g. revising a draft that has no version yet | drafting |
+| `payload_too_large` | 413 | JSON or other body over `VERDICTUM_MAX_JSON_BODY_BYTES` | middleware |
+| `unsupported_media_type` | 415 | Framework-level media type rejection | framework |
+| `validation_error` | 422 | Request or field validation failed; `details.fields` (and `details.errors` from request parsing) | framework, services |
+| `weak_password` | 422 | Password policy failed; `details = {field, reasons}` | password change, invitation accept |
+| `rate_limited` | 429 | Rate limit reached; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
+| `too_many_attempts` | 429 | Brute-force protection (login, MFA, password, invite accept); `details.retry_after` and `Retry-After` | auth, invitations |
+| `internal_error` | 500 | Unexpected error, or a stored file that fails its integrity check; internals are never exposed | error handlers, document download, Q&A |
+| `service_unavailable` | 503 | Database unavailable (readiness probe) | `GET /ready` |
+
+### 3.2 Account and MFA
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `invalid_mfa_code` | 400 | Wrong, reused or malformed TOTP or recovery code |
+| `invalid_current_password` | 400 | Current password wrong (password change) |
+| `invalid_password` | 400 | Password wrong (MFA disable) |
+| `mfa_required_by_firm` | 400 | MFA cannot be disabled because the firm enforces it |
+| `mfa_already_enabled` | 409 | Setup or enable called while MFA is already active |
+| `mfa_not_enabled` | 409 | Disable called without MFA |
+| `mfa_not_pending` | 409 | Verify called on a session that does not need it |
+| `mfa_setup_required` | 409 | Enable called without a (valid) pending secret; start setup again |
+
+### 3.3 Users, invitations and cases
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `email_taken` | 409 | An account with the invited e-mail already exists (invitation accept) |
+| `email_in_use` | 409 | The address cannot be invited; it already has an account |
+| `invitation_invalid` | 409 | The invitation was already accepted (revoke) |
+| `cannot_modify_self` | 409 | Admin tried to deactivate themselves or reset their own MFA |
+| `last_admin` | 409 | The change would leave the firm without an active admin |
+| `already_member` | 409 | The user is already a member of the case |
+| `user_inactive` | 409 | A deactivated user cannot be added to a case |
+| `last_owner` | 409 | A case must keep at least one owner |
+| `taxonomy_key_exists` | 409 | Duplicate `(firm, kind, key)` |
+| `invalid_period` | 422 | Bad `from` / `to` date, `from` after `to`, or a period longer than 366 days |
+| `job_not_retryable` | 409 | Job retry refused; `details.reason` is `not_failed`, `target_missing`, `already_completed`, `busy` or `stale` |
+
+### 3.4 Upload validation
+
+| Code | HTTP | Meaning / `details` |
+|---|---|---|
+| `file_too_large` | 413 | Over `VERDICTUM_MAX_UPLOAD_MB`; `details.max_bytes` when raised while spooling |
+| `unsupported_file_type` | 415 | Not a valid PDF or DOCX; `details.reason` is `filename`, `extension`, `empty_file`, `content_mismatch`, `pdf_unreadable`, `pdf_no_pages`, `docx_unreadable` or `not_docx` |
+| `pdf_encrypted` | 422 | Password-protected PDF |
+| `too_many_pages` | 422 | More than `VERDICTUM_MAX_PAGES`; `details.page_count`, `details.max_pages` |
+| `macro_not_allowed` | 422 | Macro-enabled extension, VBA project, macro content type or remote template; `details.reason` |
+| `archive_suspicious` | 422 | DOCX ZIP fails the safety rules (too many entries, unsafe or duplicate names, encrypted entries, compression ratio, sizes); `details.reason` |
+
+### 3.5 AI features (analysis, Q&A, drafting)
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `ai_budget_exceeded` | 402 | The firm's monthly AI budget is used up. A firm admin can raise it under Settings. |
+| `no_documents_ready` | 409 | Analysis and Q&A: no `ready` document with extracted text. Drafting: no `ready` document at all. |
+| `analysis_in_progress` | 409 | A run of this step, created in the last 2 hours, is still queued or running |
+| `ai_unavailable` | 503 | Provider temporarily unavailable (rate limit, overload, timeout). Q&A only; background jobs retry instead. |
+| `ai_refused` | 422 | The model declined the request |
+| `ai_output_truncated` | 502 | Output exceeded the maximum length and was discarded |
+| `ai_misconfigured` | 503 | Provider credentials, permissions or model id are wrong |
+| `ai_request_failed` | 502 | The provider rejected the request, or the response was unusable |
+
+### 3.6 Templates and drafts
+
+| Code | HTTP | Meaning / `details` |
+|---|---|---|
+| `invalid_template` | 422 | Unknown template, template without sections, or a taxonomy key that does not exist |
+| `duplicate_section_key` | 422 | Section keys must be unique; `details.fields` and `details.key` |
+| `template_inactive` | 409 | The chosen template has been deactivated |
+| `generation_in_progress` | 409 | The draft is being generated or revised; try again later |
+| `draft_final` | 409 | Final drafts cannot be edited or revised; an owner must reopen the draft first |
+| `version_conflict` | 409 | `base_version_no` is stale; `details.current_version_no` |
+| `invalid_status_transition` | 409 | Unknown status, or no version yet, or generation running |
+| `unknown_paragraph` | 422 | Paragraph or section id not in the base version; `details.section_key`, `details.paragraph_id` |
+
+---
+
+## 4. Background error and warning codes
+
+Background jobs do not answer HTTP requests. Their outcome is stored on the domain row and surfaced in the UI and the admin job list:
+
+- `documents.error_code`
+- `analysis_runs.error_code` and `error_message`
+- `drafts.generation_error_code`
+- `jobs.last_error`, formatted as `code: short message`
+
+| Code | Where | Meaning |
+|---|---|---|
+| `pdf_encrypted`, `pdf_unreadable`, `docx_unreadable`, `too_many_pages`, `unsupported_file_type`, `archive_suspicious`, `macro_not_allowed` | document | Re-validation or extraction of the stored file failed |
+| `file_missing`, `file_corrupted` | document | The encrypted blob is missing or fails its integrity check |
+| `storage_unavailable`, `database_unavailable` | document (retryable) | Transient I/O problem; the job is retried with backoff |
+| `no_documents_ready` | analysis, draft | No passages to work from |
+| `ai_unavailable` | analysis, draft (retryable) | Retried with backoff; when the retries run out, the job fails with this code |
+| `ai_refused`, `ai_output_truncated`, `ai_misconfigured`, `ai_request_failed` | analysis, draft | Permanent AI failure. Optional (`required: false`) template sections tolerate refusals, truncation and unusable output: they get a flagged `[[HIÁNYZÓ: …]]` paragraph instead of failing the draft. |
+| `invalid_template` | draft | The draft's template is missing or has no sections |
+| `version_conflict` | draft revision | A newer version exists than the revision's base |
+| `stale_lock` | any job | A worker held the job for more than 15 minutes without finishing and no attempts are left. Documents and drafts store this code; analysis runs store `internal_error`. |
+| `invalid_payload`, `unknown_job_kind`, `not_found`, `internal_error` | any job | Defensive codes; they should not occur in normal operation |
+
+Analysis runs map any code they do not know to `internal_error`, with a fixed English `error_message` (`backend/verdictum/services/analysis.py`).
+
+**Document warnings** (`documents.warnings`, non-fatal):
+
+| Warning | Meaning |
+|---|---|
+| `duplicate_document` | A byte-identical file already exists in the case |
+| `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off, not available in demo mode, out of budget, or failed |
+| `ocr_low_confidence` | The Tesseract confidence was below 60 and no vision fallback replaced it |
+| `ocr_failed` | Tesseract raised an error on a page and no vision fallback replaced it |
+| `no_text` | No text could be extracted at all |
+| `pdf_active_content` | The PDF contains JavaScript actions or embedded files. They are never executed or extracted; only the text is used. |
+
+---
+
+## 5. Audit actions
+
+State-changing requests that actually change something write an `audit_events` row, in the same transaction as the change (`backend/verdictum/services/audit.py`). So do every download of an original document and every DOCX or audit export. Exceptions: `POST /auth/mfa/setup` (it only stores a pending secret) and updates that change nothing are not audited.
+
+Details hold ids, counts, lengths and short metadata such as file names, case titles, invited e-mail addresses and roles. They never hold document text, questions, analysis instructions or drafting feedback; sensitive-looking keys are redacted and long strings truncated as a safety net.
+
+The audit log is append-only. The API has no update or delete endpoint, and on PostgreSQL a trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on `audit_events`. Deleting a case keeps its audit events.
+
+| Area | Actions |
+|---|---|
+| Authentication | `auth.login.success`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
+| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
+| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
+| Documents | `document.uploaded`, `document.downloaded`, `document.deleted` |
+| AI features | `analysis.requested`, `qa.asked` |
+| Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
+| Administration | `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
+
+---
+
+## 6. Where the API is tested
+
+All tests live in `backend/tests/`. See [Testing](testing.md) for how to run them and for the current counts.
+
+| Area | Test files |
+|---|---|
+| Middleware (Origin, body limits, headers, request id) | `test_middleware.py` |
+| Sessions, CSRF, auth dependencies | `test_sessions_csrf.py`, `test_deps.py` |
+| Login, lockout, MFA, account | `test_auth_login.py`, `test_mfa.py`, `test_account.py`, `test_passwords.py` |
+| Invitations | `test_invitations.py`, `test_admin_invitations.py` |
+| Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
+| Cases and members | `test_cases_api.py` |
+| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py` |
+| Analysis | `test_analysis_api.py`, `test_analysis_job.py` |
+| Q&A | `test_qa_api.py`, `test_qa_citations.py` |
+| Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
+| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
+| Job queue (claim, retry with backoff, stale locks) | `test_jobs.py` |
+| Audit log records and redaction | `test_audit.py` |
+| Fixed-text placeholders and the default template library | `test_templates_render.py` |
+| Bootstrap CLI and worker | `test_cli_worker.py` |
+| Tenant isolation on PostgreSQL (RLS) | `test_postgres_rls.py` (marked `postgres`; skipped without `VERDICTUM_TEST_DATABASE_URL`) |
+| Migrations | `test_migrations.py` (SQLite and offline-SQL tests always run; the `postgres`-marked ones need PostgreSQL) |

@@ -1,0 +1,450 @@
+# Operations runbook
+
+> **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build). Everything here uses what
+> the code and the compose stack actually provide. Verdictum v1 ships **no** metrics endpoint, alerting,
+> e-mail notifications or central log shipping; where an operator needs them, this runbook says so and suggests
+> how to add them outside the application.
+
+This runbook is for the person who keeps a Verdictum installation healthy after it has been deployed with
+[Deployment](deployment.md). It covers health checks, logs, background jobs, AI costs, user administration,
+key rotation, updates and upgrades, data deletion requests, troubleshooting and incident response.
+
+**Contents**
+
+1. [At a glance](#1-at-a-glance)
+2. [Routine checks](#2-routine-checks)
+3. [Health and readiness](#3-health-and-readiness)
+4. [Logs and request ids](#4-logs-and-request-ids)
+5. [AI usage, costs and budgets](#5-ai-usage-costs-and-budgets)
+6. [Background jobs](#6-background-jobs)
+7. [User administration and the audit log](#7-user-administration-and-the-audit-log)
+8. [Key rotation](#8-key-rotation)
+9. [Dependency and image updates](#9-dependency-and-image-updates)
+10. [Upgrades and migrations](#10-upgrades-and-migrations)
+11. [Data deletion requests](#11-data-deletion-requests)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Incident response basics](#13-incident-response-basics)
+14. [Known operational gaps](#14-known-operational-gaps)
+
+---
+
+## 1. At a glance
+
+| Service | What to watch | Where |
+|---|---|---|
+| `web` (Caddy) | Container healthy; certificate renewals; edge `4xx/5xx` | `docker compose ps`, `docker compose logs web` |
+| `api` | `/api/ready` returns 200; error rate; latency (`duration_ms` in the access log) | Compose healthcheck, `docker compose logs api` |
+| `worker` | Running; queued jobs do not age; failed jobs | `docker compose ps`, Admin → Feladatok (Jobs), `docker compose logs worker` |
+| `db` | Healthy; disk usage; connection count | `docker compose ps`, `docker compose exec db psql -U postgres` |
+| `migrate` | Exited with code 0 after each deploy | `docker compose ps -a` |
+| Backups | New files every night; restore drill done | `VERDICTUM_BACKUP_DIR`, backup log |
+| AI spend | Month-to-date spend against the firm budget | Admin → Használat és költségek (Usage and costs) |
+
+Useful commands (from the repository directory on the host; `make` equivalents in brackets):
+
+```bash
+docker compose ps -a                 # (make ps)    service status, including the one-shot migrate
+docker compose logs -f --tail=200    # (make logs)  follow all logs
+docker compose logs -f api worker    # only the backend
+docker compose up -d                 # apply .env changes / restart changed services
+docker compose restart api worker    # restart without recreating
+```
+
+## 2. Routine checks
+
+| When | Check |
+|---|---|
+| Daily | `docker compose ps -a` shows `db`, `api`, `web` healthy and `worker` running. The nightly backup produced three files (or `.age` files) and the log shows `backup.sh: done`. No failed jobs in Admin → Jobs |
+| Weekly | Review Dependabot pull requests ([§9](#9-dependency-and-image-updates)). Look at `ERROR` lines in the logs. Check disk usage of the Docker volumes (`docker system df -v`) |
+| Monthly | AI spend against the budget per firm. Audit log review of administrative actions (`user.*`, `settings.updated`, `job.retried`, `audit.exported`). Rebuild the images to pick up base-image security fixes |
+| Quarterly | Restore drill from backup on a separate host. Review user accounts (leavers deactivated, MFA enrolled). Review the master-key custody |
+
+## 3. Health and readiness
+
+| Probe | Checks | Used by |
+|---|---|---|
+| `GET /api/health` | The API process answers (`{"status":"ok"}`); does not touch the database | Backend image `HEALTHCHECK` (every 30 s). In the compose stack it is not used: `api` overrides the image check with `/api/ready`, and `worker` and `migrate` disable it. Useful as a liveness probe elsewhere |
+| `GET /api/ready` | The API can run `SELECT 1` (`{"status":"ok","db":"ok"}`); otherwise `503 service_unavailable` | Compose healthcheck of `api` (every 15 s); `web` starts only after it passes |
+| `http://127.0.0.1:9180/healthz` (inside `web`) | Caddy is running | Web image `HEALTHCHECK` |
+| `pg_isready` | PostgreSQL accepts connections | Compose healthcheck of `db` |
+| `worker` | **No healthcheck** | Watch the container state, its `worker started` log line and whether queued jobs are picked up ([§6](#6-background-jobs)) |
+
+Both API probes are unauthenticated and reveal nothing internal. For external monitoring, probe
+`https://your.domain.tld/api/ready` from outside the host and alert on anything but HTTP 200. Through Caddy, an
+unreachable API is reported as `503` with the error code `service_unavailable`.
+
+`GET /api/meta` (any signed-in user) returns the version, the AI provider and model, whether demo mode is on,
+the OCR engine and the upload limit; it is a quick way to confirm the running configuration.
+
+## 4. Logs and request ids
+
+### 4.1 Format
+
+The API and the worker write **one JSON object per line** to stderr (`backend/verdictum/logging.py`):
+
+| Field | Meaning |
+|---|---|
+| `ts` | UTC timestamp (ISO 8601, `Z`) |
+| `level`, `logger`, `msg` | Level, logger name (e.g. `verdictum.access`, `verdictum.jobs`, `verdictum.worker`), message |
+| `request_id` | Present for log lines written while handling an HTTP request |
+| extra fields | Context such as `job_id`, `kind`, `error_code`, `status`, `duration_ms`, `user_id` |
+| `exc_type`, `exc` | Exception type and (truncated) traceback, when an exception is logged |
+
+Every HTTP request produces one access line from `verdictum.access` with `method`, `path` (invitation tokens
+redacted), `status`, `duration_ms` and `user_id`. Query strings are never logged, and uvicorn's own access log is
+disabled. Caddy writes its own JSON access log (redacted, see [Deployment §6](deployment.md#6-tls-and-the-caddy-edge)).
+
+**What is never logged:** document text, passwords, session or CSRF tokens, invitation tokens, MFA secrets and
+recovery codes, API keys. As a safety net, `extra` fields whose names look sensitive (`password`, `token`,
+`secret`, `api_key`, `cookie`, `text`, `content`, …) are replaced by `[redacted]`. Background-job errors stored
+in the database (`jobs.last_error`, shown in Admin → Jobs) contain only an error code and, for Verdictum's own
+exceptions, a short message; third-party exception messages (which could echo document text) are reduced to the
+exception type.
+
+One caveat: for **unexpected** errors (an `unhandled exception` in the API, a `job failed` caused by a
+non-Verdictum exception, `worker iteration failed`) the log line carries the Python traceback in `exc`
+(truncated to 8,000 characters). A traceback includes the exception message, whose content third-party
+libraries control. Treat the logs as confidential and keep their retention short.
+
+### 4.2 Following a problem with the request id
+
+1. Every API response carries an `X-Request-ID` header, and every error body contains `request_id`. The web
+   client shows the request id in its error messages, so users can quote it.
+2. Search the logs for it:
+
+   ```bash
+   docker compose logs --no-log-prefix api | grep '"request_id": "<id>"'
+   # or, with jq installed:
+   docker compose logs --no-log-prefix api | jq -c 'select(.request_id == "<id>")'
+   ```
+
+3. Errors generated by Caddy itself (`413` over the proxy limit, `503` when the API is down) carry Caddy's own
+   UUID and appear only in the `web` logs.
+4. Background work has no request id; search the worker logs by `job_id` or `kind` (the job id is shown on the
+   Admin → Jobs page).
+
+A well-formed incoming `X-Request-ID` (8–64 characters of `A–Z a–z 0–9 . _ -`) is reused; anything else is
+replaced by a new random id.
+
+### 4.3 Retention
+
+Docker keeps each container's logs in `json-file` format, rotated at 10 MB with 5 files. That is a short
+window. For longer retention or alerting, ship the container logs to a central system (for example via a
+Docker logging driver or an agent reading the JSON files). No such shipping is configured in this repository.
+
+Useful log messages: `worker started` / `worker stopped`, `job succeeded`, `job failed, will retry`,
+`job failed`, `stale job recovered`, `maintenance finished`, `worker iteration failed`,
+`readiness check failed`, `unhandled exception`.
+
+## 5. AI usage, costs and budgets
+
+Every provider call, successful or not, writes one `ai_usage` row: purpose, provider, model, input/output and
+cache tokens, cost in USD, latency, status (`ok`, `error`, `refusal`, `truncated`), error code and the
+provider's request id (useful in a support ticket with the provider). Details: [AI pipeline §13](ai-pipeline.md#13-cost-tracking-and-budgets).
+
+| Task | How |
+|---|---|
+| See costs | Admin → Használat és költségek (Usage and costs): totals, a daily chart, breakdowns by user, case and purpose (`analysis.facts`, `analysis.issues`, `analysis.evidence`, `qa`, `draft.generate`, `draft.revise`, `ocr.vision`) and the latest calls. API: `GET /api/admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: current UTC month; at most 366 days) |
+| Set a budget | Admin → Beállítások (Settings): monthly AI budget in USD. Empty = unlimited, `0` = AI disabled. API: `PATCH /api/admin/settings` with `monthly_ai_budget_usd` |
+| When the budget is used up | New AI work (analysis, Q&A, drafting, revision) is refused with `402 ai_budget_exceeded` when it is requested; the OCR vision fallback is skipped during ingestion. The check is a **soft limit**: requests already admitted still complete and are recorded. Budget months are calendar months in UTC |
+| Per-user throttle | Each user may start at most 30 AI requests per hour (shared `ai` limit for analysis, Q&A and drafting); beyond that `429 rate_limited` with `Retry-After` |
+| Error spikes | The usage report's `errors` total counts calls with status `error`, `refusal` or `truncated`. Many `ai_misconfigured` errors mean a bad key or model; `ai_unavailable` means the provider was unreachable or rate-limited (retried automatically) |
+
+Prices are maintained in code (`backend/verdictum/ai/pricing.py`); check them against the provider's current
+price list before relying on the cost figures for billing. Bedrock calls are estimated with the Anthropic list
+prices of the same model, and an unknown model is priced at the most expensive known rate (with a warning in the
+log), so budgets err on the safe side. In demo mode every call costs 0.
+
+## 6. Background jobs
+
+### 6.1 Job kinds
+
+| Kind | Started by | Payload | Effect of an admin retry |
+|---|---|---|---|
+| `document.ingest` | Document upload | `document_id` | Document back to `processing`, error cleared |
+| `analysis.run` | Guided analysis step | `analysis_id` | Analysis run back to `queued`, errors and timestamps cleared |
+| `draft.generate` | New draft from a template | `draft_id`, `request_id` | Draft `generation_state` back to `running`; finished sections are kept and generation resumes |
+| `draft.revise` | Revision request | `draft_id`, `request_id` | As above; refused if the draft changed since the revision was requested |
+
+### 6.2 Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: enqueued with the domain change
+    queued --> running: claimed by a worker
+    running --> succeeded: handler finished
+    running --> queued: transient error, retried after a backoff
+    running --> queued: lock older than 15 minutes
+    running --> failed: permanent error or attempts used up
+    failed --> queued: admin retry
+    succeeded --> [*]
+```
+
+- Each job has 3 attempts. A transient failure (`RetryableJobError`, or an AI provider timeout, connection error,
+  rate limit or 5xx) is retried after `30 s × 2^attempts`, i.e. 60 s and then 120 s. The Claude SDK itself also
+  retries a request up to 3 times before Verdictum sees an error.
+- Permanent failures (for example `pdf_encrypted`, `file_corrupted`, `too_many_pages`, `ai_refused`,
+  `ai_misconfigured`) fail the job at once, and the document, analysis or draft is marked failed with the error
+  code, which the UI translates.
+- A worker that dies mid-job leaves the job `running`; after 15 minutes the next worker loop re-queues it
+  (`stale_lock: re-queued`) or fails it when no attempts are left. Handlers are idempotent for this reason.
+- Every 10 minutes the worker also deletes rate-limit buckets whose window started more than a day ago, and sessions that expired or were revoked more than 30 days ago (`maintenance finished` log line).
+- On `docker compose stop` the worker stops after the jobs of its current loop pass (at most 10). Docker
+  allows it 120 seconds (`stop_grace_period`) before killing it; a job cut off this way is recovered as a stale
+  job.
+
+### 6.3 Monitoring and retrying
+
+- **Admin → Feladatok (Jobs)** lists the firm's jobs (newest first), filterable by status and kind, with the
+  attempt count and the last error code. `GET /api/admin/jobs?status=failed` is the API equivalent.
+- **Retry** a failed job with the button on that page or `POST /api/admin/jobs/{job_id}/retry`. It resets the
+  attempts, puts the domain object back into a pending state (table above) and is audited as `job.retried`.
+  It is refused with `409 job_not_retryable` and a `reason`:
+
+  | `reason` | Meaning |
+  |---|---|
+  | `not_failed` | Only failed jobs can be retried |
+  | `target_missing` | The document, analysis or draft no longer exists |
+  | `already_completed` | The object was processed successfully in the meantime |
+  | `busy` | Another job is already working on the same object |
+  | `stale` | The draft request was superseded, or the draft changed since the revision was requested |
+
+- Retrying makes sense for transient causes (provider outage, budget raised again, worker crash). For permanent
+  input problems (encrypted PDF, too many pages) the user must upload a fixed file instead.
+- The admin page is per firm. For a cross-firm view, query the database as the superuser (the `jobs` table has
+  no RLS; this is read-only and shows ids, kinds and error codes only):
+
+  ```bash
+  docker compose exec db psql -U postgres -d verdictum -c \
+    "SELECT status, kind, count(*), min(created_at) AS oldest FROM jobs GROUP BY status, kind ORDER BY 1, 2;"
+  ```
+
+  Queued jobs whose `oldest` keeps growing mean that no worker is processing them.
+
+## 7. User administration and the audit log
+
+All of the following are firm-admin actions in the web client (Admin → Felhasználók / Users, Beállítások /
+Settings, Naplózás / Audit log) with the matching `/api/admin/*` endpoint. Each is written to the audit log.
+
+| Task | How | Notes |
+|---|---|---|
+| Invite a user | Users → invite with e-mail and role (`admin`, `lawyer`, `assistant`) | Returns a one-time link valid for 72 hours. **Verdictum does not send e-mail**: copy the link to the person through the firm's own channel. Re-inviting the same address revokes the earlier pending invitation. An address that already has an account in any firm is refused (`409 email_in_use`). Limit: 30 invitations per admin per hour |
+| Change a role | Users → role | The firm must keep at least one active admin (`409 last_admin`) |
+| Deactivate / reactivate | Users → active flag | Deactivation revokes all sessions immediately. Admins cannot deactivate themselves (`409 cannot_modify_self`). Users are never hard-deleted |
+| Unlock a locked account | Users → unlock | After 5 consecutive failed logins an account is locked for 15 minutes, doubling with each further lockout up to 4 hours. Unlock clears the lock and the failure counter (`user.unlocked`) |
+| Reset MFA | Users → reset MFA | Removes the TOTP secret and recovery codes and revokes the user's sessions (`user.mfa_reset`); the user enrols again at the next login if MFA is required. Admins cannot reset their own MFA |
+| Sign a user out everywhere | Users → revoke sessions | `auth.session.revoked` with `by_admin: true`. Used on the admin's own account, it keeps the admin's current session |
+| Require MFA for everyone | Settings → MFA required | Users without MFA must enrol before they can do anything else |
+| Lost all admin access | On the host: `docker compose run --rm api python -m verdictum.cli create-admin --use-existing-firm --firm-slug <slug> …` | Creates an additional admin in the existing firm ([Deployment §9](deployment.md#9-bootstrapping-the-first-administrator)) |
+
+Other protections an operator may see in support requests (all answer `429` with a `Retry-After` header):
+
+- more than 20 failed logins from one IP address in 15 minutes, or 5 for an unknown e-mail address, are
+  throttled (`too_many_attempts`);
+- MFA verification (10 attempts per session and 20 per user in 15 minutes) and password changes (5 per user in
+  15 minutes) answer `too_many_attempts`;
+- invitation links: 30 views (`rate_limited`) and 10 acceptance attempts (`too_many_attempts`) per IP address
+  in 15 minutes;
+- uploads: 100 per user per hour; AI requests: 30 per user per hour (`rate_limited`).
+
+**Audit log.** Naplózás (Audit log) lists events newest first, filterable by action prefix (e.g. `auth.`,
+`user.`), actor and date range. **CSV export** (`GET /api/admin/audit/export.csv`): UTF-8 with BOM (opens
+correctly in Excel), at most 100 000 rows (`X-Export-Truncated: true` when capped), cells that a spreadsheet
+would treat as formulas are prefixed with `'`, limited to 30 exports per admin per hour, and each export is
+itself audited (`audit.exported`). The `audit_events` table is append-only at the database level: nobody, not
+even the schema owner, can update or delete entries. The list of audit actions is in
+[API reference §5](api.md#5-audit-actions).
+
+## 8. Key rotation
+
+### 8.1 Master key (`VERDICTUM_MASTER_KEY`)
+
+Rotate on a schedule agreed with the firm, and immediately if the key may have been exposed.
+
+1. **Back up first** ([Deployment §11](deployment.md#11-backup-and-restore)), including the current `.env`.
+2. Generate a new key: `openssl rand -base64 32`.
+3. In `.env`:
+   - move the current key into `VERDICTUM_PREVIOUS_MASTER_KEYS` as `<current id>:<current key>` (append with a
+     comma if there are already retired keys);
+   - set `VERDICTUM_MASTER_KEY` to the new key and **increase** `VERDICTUM_MASTER_KEY_ID` (1–255, never reuse an
+     id).
+
+   ```dotenv
+   VERDICTUM_MASTER_KEY=<new base64 key>
+   VERDICTUM_MASTER_KEY_ID=2
+   VERDICTUM_PREVIOUS_MASTER_KEYS=1:<old base64 key>
+   ```
+
+4. Recreate the services: `docker compose up -d` (this restarts `api` and `worker` with the new environment).
+5. Store the new key in the vault next to the retired one.
+6. Check: sign in, open an older document (decrypted with the retired key) and upload a new one (encrypted with
+   the new key id).
+
+**Side effects (from the code; plan for them):**
+
+- **Users must sign in again.** CSRF tokens are derived from the active key, so existing sessions can no longer
+  make changes (`403 csrf_failed`) until the user signs in again. Doing the rotation in a quiet period and
+  asking users to sign out first avoids confusion.
+- **MFA recovery codes stop working.** They are stored as HMACs under the active key only. TOTP codes keep
+  working. Users regain recovery codes by disabling and re-enabling MFA (needs password and a TOTP code; not
+  possible when the firm requires MFA) or after an admin **Reset MFA** followed by re-enrolment.
+- **Old data keeps the old key id.** There is no re-encryption tool yet: documents and MFA secrets encrypted
+  under a retired key stay readable only while that key remains in `VERDICTUM_PREVIOUS_MASTER_KEYS`. Never
+  remove a retired key while data encrypted with it may exist (including in backups you may restore).
+- Invitation links and session tokens are stored as plain SHA-256 hashes and are not affected.
+
+### 8.2 Other secrets
+
+| Secret | How to rotate |
+|---|---|
+| Database role passwords | `\password <role>` in `docker compose exec db psql -U postgres -d verdictum`, then update `.env` and `docker compose up -d` ([Deployment §7.1](deployment.md#71-roles)) |
+| `ANTHROPIC_API_KEY` / AWS credentials | Create the new credential at the provider, update `.env`, `docker compose up -d`, then revoke the old one |
+| `age` backup key | Generate a new recipient, update `VERDICTUM_BACKUP_AGE_RECIPIENT`; keep the old private key as long as old backups are kept |
+| User sessions (suspected theft) | Admin → Users → revoke sessions (per user). An admin MFA reset revokes all of the user's sessions; a password change by the user revokes their other sessions |
+
+## 9. Dependency and image updates
+
+**Dependabot** (`.github/dependabot.yml`) opens pull requests every Monday:
+
+| Ecosystem | Directory | Grouping |
+|---|---|---|
+| pip | `/backend` | Minor and patch grouped (`python-minor`); majors individually |
+| npm | `/frontend` | Minor and patch grouped (`npm-minor`); majors individually |
+| GitHub Actions | `/` | All in one group (`actions`); actions are pinned to commit SHAs |
+| Docker base images | `/backend`, `/frontend` | Individually |
+| Docker Compose images (`postgres`) | `/` | Individually |
+
+Process for each update PR:
+
+1. Let CI run (lint, type checks, both backend suites, frontend tests, `pip-audit`, `npm audit`, image build,
+   Trivy, compose smoke test; see [Testing §10](testing.md#10-ci-pipeline)).
+2. Read the changelog for major updates, especially FastAPI, SQLAlchemy, Pydantic, the Anthropic SDK, PDF
+   libraries, React, Mantine and the PostgreSQL major version (a PostgreSQL major upgrade needs a dump and
+   restore, not just a new image).
+3. Merge, then deploy as an upgrade ([§10](#10-upgrades-and-migrations)).
+
+Two things to know:
+
+- The backend image installs the **newest versions allowed by the lower bounds** in `backend/pyproject.toml` at
+  build time (wheels only); there is no lock file. A rebuild can therefore pull newer libraries even without a
+  Dependabot PR. The frontend uses the exact `package-lock.json`.
+- Security fixes in the base images (`python:3.12-slim-bookworm`, `node:24-alpine`, `caddy:2-alpine`,
+  `postgres:17-alpine`) arrive only when the images are rebuilt or pulled: `docker compose build --pull` then
+  `docker compose up -d`.
+
+Locally, `make security` runs bandit, pip-audit and `npm audit --audit-level=high --omit=dev`.
+
+## 10. Upgrades and migrations
+
+```bash
+deploy/scripts/backup.sh                 # 1. back up (database + files)
+git pull                                 # 2. get the new version (or check out a release tag)
+docker compose build --pull              # 3. build images with fresh base images
+docker compose up -d                     # 4. migrate runs first, then api/worker are recreated, then web
+docker compose ps -a                     # 5. migrate exited (0); api/web healthy; worker running
+curl -fsS https://your.domain.tld/api/ready
+```
+
+- Migrations run automatically in the one-shot `migrate` container before `api` and `worker` start. All pending
+  migrations run in one transaction under an advisory lock; if one fails, the schema stays as it was and `api`
+  and `worker` do not start. Check `docker compose logs migrate`.
+- Read the release notes for changes to `.env.example` (new or renamed variables) before step 4.
+- **Rolling back:** check out the previous version and **restore the backup taken in step 1**. Do not rely on
+  `alembic downgrade`; the initial revision's downgrade drops every table.
+- Jobs that were running during the restart are re-queued automatically after 15 minutes (stale lock) if the
+  worker did not finish them within its 120-second stop grace period.
+
+## 11. Data deletion requests
+
+Verdictum is used by the law firm, which decides about deletion as the data controller. The table shows what
+the software can do today; [Data model §10](data-model.md#10-retention-and-deletion) has the exact row-level
+behaviour and [Security: privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations) the wider
+context (this is not legal advice).
+
+| Request | How | What remains |
+|---|---|---|
+| Delete a whole matter | The **case owner** deletes the case (Case → delete; `DELETE /api/cases/{id}`). A firm admin who is not the owner can first add themselves as owner under Members (audited) | All documents, pages, chunks, analyses, Q&A, drafts, jobs and memberships of the case are deleted in one transaction; the encrypted files are deleted after the commit. Kept: `ai_usage` rows (case reference set to null) and the audit trail, including a `case.deleted` event with the case title and number of purged documents |
+| Delete one document | Case owner deletes it (`DELETE /api/documents/{id}`) | Pages, chunks and the document's queued or failed ingest jobs are deleted, then (after the commit) the file. Kept: the `document.deleted` audit event (file name and SHA-256); analysis results, answers and draft versions keep the quotes they contained |
+| Remove a user | Admin deactivates the user | Users are never hard-deleted (their name and e-mail remain linked to what they created and to the audit trail) |
+| Delete a firm | Not supported | The append-only audit log references the firm; firm offboarding needs a manual, superuser-level procedure that does not exist yet |
+
+Also consider:
+
+- **Backups** still contain deleted data until they age out (`VERDICTUM_BACKUP_RETENTION_DAYS`, default 14) or
+  are deleted; copies held elsewhere follow their own retention.
+- **The AI provider**: content sent for analysis, Q&A or drafting is subject to the provider's retention terms.
+- **Logs** are designed to contain ids and codes, not document text (see the traceback caveat in
+  [§4.1](#41-format)); they rotate quickly ([§4.3](#43-retention)).
+- There is no automatic retention period for audit events, AI usage rows, finished jobs or old invitations.
+
+## 12. Troubleshooting
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| `docker compose up` stops with `POSTGRES_APP_PASSWORD is not set` (or another `… is not set`) | `.env` missing or incomplete | `cp .env.example .env` and fill in every `CHANGE_ME` value |
+| `api` keeps restarting; log shows `Refusing to start in production: …` | Unsafe production configuration | Fix each listed item ([Deployment §5.8](deployment.md#58-startup-checks-production-mode)) |
+| `migrate` exits non-zero | Database not reachable, wrong owner password, or a failing migration | `docker compose logs migrate`; for password problems see the next row |
+| Authentication errors after changing `POSTGRES_*_PASSWORD` in `.env` | The roles were created on first start with the old passwords | Set the new password with `\password` in psql ([Deployment §7.1](deployment.md#71-roles)), or revert `.env` |
+| Browser cannot connect / connection closed on `http://<server-ip>` | Caddy refuses hosts other than the site address | Use the configured host name (`localhost` locally) |
+| In the local TLS profile, `http://localhost:8080` redirects to `https://localhost/` (port 443) and fails | Caddy's HTTP→HTTPS redirect assumes the standard HTTPS port | Open `https://localhost:8443` directly, or use ports 80/443 |
+| Login fails with `403 origin_rejected` | The address in the browser is not in `VERDICTUM_ALLOWED_ORIGINS` (scheme, host and port must match) | Correct `VERDICTUM_ALLOWED_ORIGINS`, then `docker compose up -d` |
+| Login appears to work but the user is immediately signed out on plain HTTP | `VERDICTUM_COOKIE_SECURE=true` without HTTPS: the browser drops the `Secure` cookies (most browsers make an exception for `localhost`, so this shows up on other host names) | Use HTTPS, or the local evaluation profile |
+| Changes fail with `403 csrf_failed` for everyone | Master key rotated (or the session cookie and CSRF cookie are out of sync) | Users sign out and in again ([§8.1](#81-master-key-verdictum_master_key)) |
+| `401 session_expired` | Idle (30 min) or absolute (12 h) session limit reached | Expected; sign in again. Limits are configurable |
+| `429 rate_limited` / `too_many_attempts` | Rate limit reached | Wait for `Retry-After`; for a locked account an admin can unlock it |
+| Uploads stay "processing" | Worker stopped or crashed; or the job is waiting for a retry | `docker compose ps worker`, `docker compose logs worker`; restart the worker; check Admin → Jobs |
+| Upload rejected with `413 file_too_large` | File larger than `VERDICTUM_MAX_UPLOAD_MB` (API) or `VERDICTUM_PROXY_MAX_UPLOAD` (Caddy) | Raise both together if larger files are needed |
+| Upload rejected or document failed with `pdf_encrypted`, `pdf_unreadable`, `docx_unreadable`, `too_many_pages`, `macro_not_allowed`, … | The file itself is the problem | Ask the user to upload an unprotected, macro-free version; `too_many_pages` is bounded by `VERDICTUM_MAX_PAGES` |
+| Scanned PDF has no text; warning `ocr_unavailable` or `ocr_low_confidence` | OCR disabled, Tesseract missing (outside the image) or a poor scan | Check `VERDICTUM_OCR_ENGINE`; consider `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider |
+| AI requests fail with `402 ai_budget_exceeded` | The firm's monthly budget is used up (the check runs when the request is made, so no job is created) | Admin → Settings: raise or remove the budget, then the user starts the request again |
+| AI jobs fail with `ai_misconfigured` | Missing or invalid API key, unknown model, or AWS credentials/permissions; for Bedrock also the missing `boto3`/`botocore` | Fix `.env`, `docker compose up -d`, then retry the failed jobs |
+| AI jobs end with `ai_unavailable` after retries | Provider outage, timeouts or rate limits | Check the provider status; retry later from Admin → Jobs |
+| `ai_refused` / `ai_output_truncated` | The model declined, or the output hit the token limit | See [AI pipeline §14](ai-pipeline.md#14-error-handling); a narrower question or fewer documents can help |
+| `ai_request_failed` | The provider rejected the request, or its response was unusable; retrying the same request does not help | Check the `ai_usage` error code and the provider request id in Admin → Usage (latest calls), and the API/worker logs |
+| Answers look generic or "canned"; a "DEMÓ MÓD" badge is shown | `VERDICTUM_LLM_PROVIDER=demo` | Expected in demo mode; configure a real provider ([Deployment §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) |
+| Cannot create a case (`validation_error` on case type or stage) | The firm has no active taxonomy | Admin → Settings: create at least one case type and one procedural stage |
+| `docker compose --profile demo run --rm seed` fails with `No module named verdictum.seed` | The seed script is not implemented | Bootstrap with `create-admin` instead |
+| `backup.sh: the db service is not running` | Backup started while the stack is down | `docker compose up -d db`, then rerun |
+| CI's container job fails on Trivy | A new fixable CRITICAL CVE in a base image or package, or a CRITICAL secret-scan finding | Rebuild with updated base images / merge the Dependabot PR. For a secret finding, check whether a real secret was baked into the image; a false positive in installed third-party packages belongs in `.github/trivy-secret.yaml` |
+
+## 13. Incident response basics
+
+This is a starting point, not a full incident-response plan; agree roles and contacts with the firm before
+go-live.
+
+1. **Detect and record.** Note the time, what was observed, request ids, affected firm, users and cases.
+2. **Contain.**
+   - A compromised account: Admin → Users → deactivate (revokes all sessions) or revoke sessions; reset MFA.
+   - A leaked API key or database password: rotate it ([§8.2](#82-other-secrets)).
+   - A leaked master key: rotate it ([§8.1](#81-master-key-verdictum_master_key)). Note that rotation protects
+     new data only; data encrypted under the leaked key remains decryptable by anyone holding that key and a copy
+     of the data.
+   - Suspected server compromise: take the stack off the network (`VERDICTUM_BIND_ADDRESS=127.0.0.1` and
+     `docker compose up -d web`, or a firewall rule) while preserving evidence.
+3. **Preserve evidence.** Export the audit log as CSV for the relevant period, save the container logs
+   (`docker compose logs --no-color > incident-logs.txt`; they rotate quickly), take a backup, and keep copies
+   read-only.
+4. **Assess.** Use the audit log filters (`auth.login.failure`, `auth.login.locked`, `document.downloaded`,
+   `draft.exported`, `user.*`, `audit.exported`) and the request ids to establish what was accessed.
+5. **Notify.** The firm, as data controller, may have legal notification duties (for example under the GDPR
+   towards the supervisory authority and affected clients) with short deadlines. Escalate to the firm's
+   responsible person immediately; this runbook does not give legal advice.
+6. **Recover.** Fix the root cause, restore from backup if data was damaged, and verify with
+   [Deployment §12](deployment.md#12-production-readiness-checklist).
+7. **Learn.** Write a short post-incident review and update this runbook.
+
+Vulnerability reports from third parties follow [SECURITY.md](../SECURITY.md).
+
+## 14. Known operational gaps
+
+| Gap | Workaround today | Possible next step |
+|---|---|---|
+| No metrics endpoint, dashboards or alerting | External probe of `/api/ready`; log-based alerts on `ERROR` lines and failed jobs | Prometheus metrics, alert rules |
+| No worker healthcheck | Watch container state, logs and queued-job age | Heartbeat row or file checked by a healthcheck |
+| Short local log retention (10 MB × 5 per container) | Ship logs to a central system | Logging driver or agent configuration |
+| No e-mail (invitations, notifications) | Admins copy invitation links | SMTP integration |
+| No re-encryption tool after key rotation | Keep retired keys in `VERDICTUM_PREVIOUS_MASTER_KEYS` | Re-encryption command |
+| No retention periods for audit events, AI usage, finished jobs, invitations | Tables grow; monitor database size | Configurable retention jobs (audit retention needs a superuser-level design, because the table is append-only) |
+| No firm offboarding or deletion | – | Documented superuser procedure |
+| Admin job view is per firm | Superuser SQL query ([§6.3](#63-monitoring-and-retrying)) | Operator console |
+| No malware scanning of uploads | Uploads are restricted to validated PDF/DOCX, macros rejected | AV scanning step in ingestion |
