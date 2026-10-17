@@ -1,0 +1,16 @@
+{
+  "title": "Dokumentumok",
+  "document_title": "Dokumentum",
+  "upload": "Dokumentum feltöltése",
+  "upload_hint": "PDF vagy DOCX fájl; a szkennelt dokumentumokat a rendszer szövegfelismeréssel (OCR) dolgozza fel.",
+  "fields": {
+    "filename": "Fájlnév",
+    "status": "Állapot",
+    "pages": "Oldalak",
+    "size": "Méret",
+    "uploaded_by": "Feltöltötte",
+    "uploaded_at": "Feltöltve",
+    "ocr": "Szövegfelismerés (OCR)"
+  },
+  "empty": "Ehhez az ügyhöz még nem töltöttek fel dokumentumot."
+}

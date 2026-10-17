@@ -1,0 +1,84 @@
+/**
+ * Application routes (spec §9). Every page is code-split with `React.lazy`; page modules must
+ * keep a **default export**. Guards:
+ * - `RequireAuth` wraps the whole authenticated shell (login / MFA / enrollment redirects),
+ * - `RequireRole(['admin'])` wraps templates and administration pages.
+ */
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react';
+import { createBrowserRouter, type RouteObject } from 'react-router';
+import { RequireAuth } from './auth/RequireAuth';
+import { RequireRole } from './auth/RequireRole';
+import { LoadingState } from './components/LoadingState';
+import { AppLayout } from './layout/AppLayout';
+import RouteErrorPage from './pages/RouteErrorPage';
+
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const MfaPage = lazy(() => import('./pages/MfaPage'));
+const InviteAcceptPage = lazy(() => import('./pages/InviteAcceptPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CasesPage = lazy(() => import('./pages/CasesPage'));
+const CaseDetailPage = lazy(() => import('./pages/CaseDetailPage'));
+const DocumentPage = lazy(() => import('./pages/DocumentPage'));
+const DraftEditorPage = lazy(() => import('./pages/DraftEditorPage'));
+const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
+const TemplateEditorPage = lazy(() => import('./pages/TemplateEditorPage'));
+const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage'));
+const AdminUsagePage = lazy(() => import('./pages/AdminUsagePage'));
+const AdminAuditPage = lazy(() => import('./pages/AdminAuditPage'));
+const AdminJobsPage = lazy(() => import('./pages/AdminJobsPage'));
+const AdminSettingsPage = lazy(() => import('./pages/AdminSettingsPage'));
+const AccountSecurityPage = lazy(() => import('./pages/AccountSecurityPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+
+function page(Component: LazyExoticComponent<ComponentType>, fullScreen = false) {
+  return (
+    <Suspense fallback={<LoadingState fullScreen={fullScreen} />}>
+      <Component />
+    </Suspense>
+  );
+}
+
+/** Tab segment values accepted by `/cases/:caseId/:tab`. */
+export const CASE_TABS = ['overview', 'documents', 'analysis', 'qa', 'drafts', 'members'] as const;
+
+export const routes: RouteObject[] = [
+  { path: '/login', element: page(LoginPage, true), errorElement: <RouteErrorPage /> },
+  { path: '/login/mfa', element: page(MfaPage, true), errorElement: <RouteErrorPage /> },
+  { path: '/invite/:token', element: page(InviteAcceptPage, true), errorElement: <RouteErrorPage /> },
+  {
+    path: '/',
+    element: (
+      <RequireAuth>
+        <AppLayout />
+      </RequireAuth>
+    ),
+    errorElement: <RouteErrorPage />,
+    children: [
+      { index: true, element: page(DashboardPage) },
+      { path: 'cases', element: page(CasesPage) },
+      { path: 'cases/:caseId/documents/:documentId', element: page(DocumentPage) },
+      { path: 'cases/:caseId/drafts/:draftId', element: page(DraftEditorPage) },
+      // One route object for `/cases/:caseId` and `/cases/:caseId/:tab` so switching tabs keeps
+      // the page mounted.
+      { path: 'cases/:caseId/:tab?', element: page(CaseDetailPage) },
+      {
+        element: <RequireRole roles={['admin']} />,
+        children: [
+          { path: 'templates', element: page(TemplatesPage) },
+          { path: 'templates/:templateId', element: page(TemplateEditorPage) },
+          { path: 'admin/users', element: page(AdminUsersPage) },
+          { path: 'admin/usage', element: page(AdminUsagePage) },
+          { path: 'admin/audit', element: page(AdminAuditPage) },
+          { path: 'admin/jobs', element: page(AdminJobsPage) },
+          { path: 'admin/settings', element: page(AdminSettingsPage) },
+        ],
+      },
+      { path: 'account/security', element: page(AccountSecurityPage) },
+      { path: '*', element: page(NotFoundPage) },
+    ],
+  },
+];
+
+export function createAppRouter() {
+  return createBrowserRouter(routes);
+}

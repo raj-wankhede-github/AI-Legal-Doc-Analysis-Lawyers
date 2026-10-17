@@ -1,0 +1,14 @@
+{
+  "title": "Sablonok",
+  "subtitle": "Irodai beadványsablonok ügytípus, eljárási szakasz és cél szerint",
+  "editor_title": "Sablon szerkesztése",
+  "new_template": "Új sablon",
+  "fields": {
+    "name": "Sablon neve",
+    "case_type": "Ügytípus",
+    "procedural_stage": "Eljárási szakasz",
+    "objective": "Cél",
+    "version": "Verzió"
+  },
+  "empty": "Még nincs sablon."
+}

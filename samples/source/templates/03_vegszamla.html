@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Végszámla – {{invoice.no}}</title>
+<style>
+/* @@BASE_CSS@@ */
+@page { size: A4; margin: 14mm 15mm 14mm 15mm; }
+body {
+  font-family: Arial, "Liberation Sans", Arimo, "DejaVu Sans", sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.35;
+  color: #000;
+}
+.head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2pt solid #000; padding-bottom: 6pt; }
+.head h1 { font-size: 26pt; letter-spacing: 3pt; margin: 0; }
+.head .sub { font-size: 13pt; font-weight: bold; margin: 2pt 0 0; }
+.head .ids { text-align: right; font-size: 11pt; }
+.head .ids p { margin: 0 0 2pt; }
+.head .ids .no { font-size: 13pt; font-weight: bold; }
+.parties { display: flex; gap: 6mm; margin: 8pt 0; }
+.box { flex: 1; border: 1pt solid #000; padding: 5pt 7pt; }
+.box h2 { font-size: 10pt; margin: 0 0 3pt; text-transform: uppercase; letter-spacing: 0.5pt; }
+.box p { margin: 0 0 1.5pt; }
+.box .name { font-weight: bold; font-size: 11.5pt; }
+table.dates { width: 100%; margin: 6pt 0; }
+table.dates td { border: 1pt solid #000; padding: 4pt 6pt; width: 25%; vertical-align: top; }
+table.dates .lbl { display: block; font-size: 8.5pt; text-transform: uppercase; }
+table.dates .val { display: block; font-weight: bold; font-size: 11pt; }
+.ref { margin: 6pt 0 8pt; }
+.ref p { margin: 0 0 2pt; }
+table.items { width: 100%; font-size: 9.5pt; }
+table.items th, table.items td { border: 1pt solid #000; padding: 4pt 4pt; vertical-align: top; }
+table.items th { background: #e6e6e6; font-weight: bold; text-align: center; }
+table.items td.num { text-align: right; white-space: nowrap; }
+table.items td.c { text-align: center; }
+.totals { display: flex; justify-content: space-between; margin-top: 8pt; gap: 6mm; }
+table.vat { font-size: 9.5pt; align-self: flex-start; }
+table.vat th, table.vat td { border: 1pt solid #000; padding: 3pt 5pt; }
+table.vat th { background: #e6e6e6; }
+table.vat td.num { text-align: right; }
+table.sum { font-size: 11pt; min-width: 88mm; }
+table.sum td { padding: 3pt 6pt; }
+table.sum td.num { text-align: right; font-weight: bold; white-space: nowrap; }
+table.sum tr.pay td { border-top: 2pt solid #000; font-size: 13pt; font-weight: bold; padding-top: 5pt; }
+.words { margin: 8pt 0 0; font-size: 11pt; }
+.notes { margin-top: 12pt; border-top: 1pt solid #000; padding-top: 6pt; font-size: 9.5pt; }
+.notes p { margin: 0 0 3pt; }
+.issuer { margin-top: 18pt; display: flex; justify-content: space-between; align-items: flex-end; }
+.issuer .line { border-top: 1pt solid #000; width: 62mm; text-align: center; padding-top: 2pt; font-size: 9.5pt; }
+.fiction { margin-top: 14pt; font-size: 8.5pt; color: #333; text-align: center; }
+</style>
+</head>
+<body>
+<div class="head">
+  <div>
+    <h1>SZÁMLA</h1>
+    <p class="sub">Végszámla</p>
+  </div>
+  <div class="ids">
+    <p>Számla sorszáma: <span class="no">{{invoice.no}}</span></p>
+    <p>Eredeti példány</p>
+    <p>1. oldal / 1</p>
+  </div>
+</div>
+
+<div class="parties">
+  <div class="box">
+    <h2>Eladó (szállító)</h2>
+    <p class="name">{{vallalkozo.name}}</p>
+    <p>{{vallalkozo.seat}}</p>
+    <p>Adószám: {{vallalkozo.tax_no}}</p>
+    <p>Cégjegyzékszám: {{vallalkozo.reg_no}}</p>
+    <p>Bankszámlaszám: {{vallalkozo.bank_account}}</p>
+    <p>Számlavezető bank: {{vallalkozo.bank}}</p>
+  </div>
+  <div class="box">
+    <h2>Vevő</h2>
+    <p class="name">{{megrendelo.name}}</p>
+    <p>{{megrendelo.seat}}</p>
+    <p>Adószám: {{megrendelo.tax_no}}</p>
+    <p>Cégjegyzékszám: {{megrendelo.reg_no}}</p>
+  </div>
+</div>
+
+<table class="dates">
+  <tr>
+    <td><span class="lbl">Számla kelte</span><span class="val">{{invoice.issue_date}}</span></td>
+    <td><span class="lbl">Teljesítés dátuma</span><span class="val">{{invoice.performance_date}}</span></td>
+    <td><span class="lbl">Fizetési határidő</span><span class="val">{{invoice.due_date}}</span></td>
+    <td><span class="lbl">Fizetési mód</span><span class="val">átutalás</span></td>
+  </tr>
+</table>
+
+<div class="ref">
+  <p>Hivatkozás: {{contract.no}} számú vállalkozási szerződés (kelt: {{contract.date}}), 4.4. pont</p>
+  <p>Műszaki átadás-átvételi jegyzőkönyv kelte: {{handover.date}}</p>
+  <p>Pénznem: HUF</p>
+</div>
+
+<table class="items">
+  <thead>
+    <tr>
+      <th>Ssz.</th>
+      <th>Megnevezés</th>
+      <th>Menny.</th>
+      <th>Nettó egységár</th>
+      <th>Nettó érték</th>
+      <th>ÁFA</th>
+      <th>ÁFA összeg</th>
+      <th>Bruttó érték</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="c">1.</td>
+      <td>{{project.name}}, {{project.building}} ({{project.address}}, hrsz. {{project.hrsz}}) szerkezetkész állapotának kivitelezése – vállalkozói díj teljes összege</td>
+      <td class="c">1 tétel</td>
+      <td class="num">{{price.net_number}}</td>
+      <td class="num">{{price.net_number}}</td>
+      <td class="c">{{vat.rate}}</td>
+      <td class="num">{{price.vat_number}}</td>
+      <td class="num">{{price.gross_number}}</td>
+    </tr>
+    <tr>
+      <td class="c">2.</td>
+      <td>Levonás: {{advance.invoice_no}} számú előlegszámla (kelt: {{advance.invoice_date}}), pénzügyileg rendezve</td>
+      <td class="c">1 tétel</td>
+      <td class="num">-{{advance.net_number}}</td>
+      <td class="num">-{{advance.net_number}}</td>
+      <td class="c">{{vat.rate}}</td>
+      <td class="num">-{{advance.vat_number}}</td>
+      <td class="num">-{{advance.gross_number}}</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="totals">
+  <table class="vat">
+    <thead><tr><th>ÁFA-kulcs</th><th>Nettó</th><th>ÁFA</th><th>Bruttó</th></tr></thead>
+    <tbody><tr><td>{{vat.rate}}</td><td class="num">{{final.net_number}}</td><td class="num">{{final.vat_number}}</td><td class="num">{{final.gross_number}}</td></tr></tbody>
+  </table>
+  <table class="sum">
+    <tr><td>Nettó összesen:</td><td class="num">{{final.net}}</td></tr>
+    <tr><td>ÁFA ({{vat.rate}}) összesen:</td><td class="num">{{final.vat}}</td></tr>
+    <tr><td>Bruttó összesen:</td><td class="num">{{final.gross}}</td></tr>
+    <tr class="pay"><td>Fizetendő:</td><td class="num">{{final.gross}}</td></tr>
+  </table>
+</div>
+<p class="words">Azaz: {{final.gross_words}}.</p>
+
+<div class="notes">
+  <p>A számla a vállalkozási szerződés 4.4. pontja alapján, a sikeres műszaki átadás-átvételt követően került kiállításra.</p>
+  <p>Kérjük, hogy átutaláskor a közleményben a számla sorszámát ({{invoice.no}}) tüntessék fel.</p>
+  <p>Késedelmes fizetés esetén a Ptk. 6:155. §-a szerinti késedelmi kamatot és behajtási költségátalányt számítunk fel.</p>
+</div>
+
+<div class="issuer">
+  <div>Budapest, {{invoice.issue_date}}</div>
+  <div class="line">Kiállította: {{people.vallalkozo_finance.name}}<br>{{people.vallalkozo_finance.title}}</div>
+</div>
+
+<p class="fiction">{{fiction.notice}} A valós személyekkel, cégekkel való bármilyen egyezés a véletlen műve.</p>
+</body>
+</html>

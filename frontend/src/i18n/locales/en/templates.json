@@ -1,0 +1,14 @@
+{
+  "title": "Templates",
+  "subtitle": "Firm drafting templates by case type, procedural stage and objective",
+  "editor_title": "Edit template",
+  "new_template": "New template",
+  "fields": {
+    "name": "Template name",
+    "case_type": "Case type",
+    "procedural_stage": "Procedural stage",
+    "objective": "Objective",
+    "version": "Version"
+  },
+  "empty": "No templates yet."
+}

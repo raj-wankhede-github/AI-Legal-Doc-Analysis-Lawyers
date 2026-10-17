@@ -1,0 +1,108 @@
+"""Profile updates and password change."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+
+from tests.factories import DEFAULT_PASSWORD, login, make_firm, make_user
+from verdictum.models import AuditEvent, User
+
+NEW_PASSWORD = "Uj-Biztonsagos-Jelmondat-2026"
+
+
+def test_update_profile(client, db):
+    firm = make_firm(db)
+    user = make_user(db, firm, full_name="Régi Név")
+    login(client, user)
+
+    response = client.patch("/api/auth/me", json={"full_name": "  Dr. Új Név\x07 ", "locale": "en"})
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Dr. Új Név"
+    assert response.json()["locale"] == "en"
+
+    for bad in (
+        {"locale": "de"},
+        {"full_name": ""},
+        {"full_name": "x" * 201},
+        {"role": "admin"},
+        {"email": "a@b.hu"},
+    ):
+        assert client.patch("/api/auth/me", json=bad).status_code == 422, bad
+
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert stored.role == "lawyer"
+    event = db.scalars(select(AuditEvent).where(AuditEvent.action == "user.updated")).one()
+    assert event.details["fields"] == ["full_name", "locale"]
+
+
+def test_password_change_rotates_session_and_revokes_others(make_client, db):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    a, b = make_client(), make_client()
+    login(a, user)
+    login(b, user)
+    old_token = a.session_token
+
+    response = a.post(
+        "/api/auth/password", json={"current_password": DEFAULT_PASSWORD, "new_password": NEW_PASSWORD}
+    )
+    assert response.status_code == 204, response.text
+    assert a.session_token != old_token
+    assert a.get("/api/auth/me").status_code == 200
+    assert b.get("/api/auth/me").status_code == 401
+
+    a.set_cookie("vd_session", old_token)
+    assert a.get("/api/auth/me").status_code == 401
+
+    fresh = make_client()
+    login(fresh, user, DEFAULT_PASSWORD, expect_status=401)
+    login(fresh, user, NEW_PASSWORD)
+
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert stored.password_changed_at is not None
+    event = db.scalars(select(AuditEvent).where(AuditEvent.action == "auth.password.changed")).one()
+    assert event.details == {"other_sessions_revoked": 1}
+
+
+def test_password_change_errors(client, db):
+    firm = make_firm(db)
+    user = make_user(db, firm, email="peter@example.hu")
+    login(client, user)
+
+    wrong = client.post(
+        "/api/auth/password", json={"current_password": "Wrong-Password-1", "new_password": NEW_PASSWORD}
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["error"]["code"] == "invalid_current_password"
+
+    weak = client.post(
+        "/api/auth/password", json={"current_password": DEFAULT_PASSWORD, "new_password": "jelszo123"}
+    )
+    assert weak.status_code == 422
+    assert weak.json()["error"]["code"] == "weak_password"
+    assert weak.json()["error"]["details"]["field"] == "new_password"
+    assert "password_too_common" in weak.json()["error"]["details"]["reasons"]
+
+    with_email = client.post(
+        "/api/auth/password",
+        json={"current_password": DEFAULT_PASSWORD, "new_password": "peter-titkos-jelszava"},
+    )
+    assert with_email.json()["error"]["details"]["reasons"] == ["password_contains_email"]
+
+    same = client.post(
+        "/api/auth/password", json={"current_password": DEFAULT_PASSWORD, "new_password": DEFAULT_PASSWORD}
+    )
+    assert same.status_code == 422
+    assert same.json()["error"]["details"]["reasons"] == ["password_unchanged"]
+
+    # 4 attempts so far; the 5th is allowed, the 6th is rate limited
+    client.post(
+        "/api/auth/password", json={"current_password": "Wrong-Password-1", "new_password": NEW_PASSWORD}
+    )
+    limited = client.post(
+        "/api/auth/password", json={"current_password": DEFAULT_PASSWORD, "new_password": NEW_PASSWORD}
+    )
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "too_many_attempts"

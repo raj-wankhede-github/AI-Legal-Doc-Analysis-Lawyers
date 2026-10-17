@@ -1,0 +1,105 @@
+"""Directory, taxonomy and meta endpoints (all tenant scoped)."""
+
+from __future__ import annotations
+
+import uuid
+
+from tests.factories import login, make_firm, make_user
+from verdictum import __version__
+from verdictum.models import TaxonomyItem
+
+
+def test_directory_lists_only_active_users_of_own_firm(client, db):
+    firm = make_firm(db)
+    other_firm = make_firm(db)
+    me = make_user(db, firm, full_name="B Felhasználó", role="lawyer")
+    make_user(db, firm, full_name="A Felhasználó", role="assistant")
+    make_user(db, firm, full_name="C Inaktív", is_active=False)
+    make_user(db, other_firm, full_name="Idegen Iroda Tagja")
+    login(client, me)
+
+    response = client.get("/api/users/directory")
+    assert response.status_code == 200
+    users = response.json()
+    assert [u["full_name"] for u in users] == ["A Felhasználó", "B Felhasználó"]
+    assert set(users[0]) == {"id", "full_name", "email", "role"}  # no hashes or MFA data
+
+
+def test_directory_requires_auth(client):
+    assert client.get("/api/users/directory").status_code == 401
+
+
+def test_taxonomy_is_grouped_sorted_and_firm_scoped(client, db):
+    firm = make_firm(db)
+    other = make_firm(db, with_taxonomy=False)
+    db.add(
+        TaxonomyItem(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            kind="case_type",
+            key="regi",
+            label_hu="Régi",
+            label_en="Old",
+            sort_order=0,
+            is_active=False,
+        )
+    )
+    db.add(
+        TaxonomyItem(
+            id=uuid.uuid4(),
+            firm_id=other.id,
+            kind="case_type",
+            key="idegen",
+            label_hu="Idegen",
+            label_en="Foreign",
+            sort_order=0,
+            is_active=True,
+        )
+    )
+    db.commit()
+    login(client, make_user(db, firm))
+
+    body = client.get("/api/taxonomy").json()
+    assert set(body) == {"case_types", "procedural_stages", "objectives"}
+    assert [t["key"] for t in body["case_types"]] == ["polgari", "munkajog"]
+    assert body["procedural_stages"][0] == {
+        "key": "peren_kivuli",
+        "label_hu": "Peren kívüli szakasz",
+        "label_en": "Pre-litigation",
+    }
+    assert [t["key"] for t in body["objectives"]] == ["fizetesi_felszolitas", "keresetlevel"]
+
+
+def test_meta_in_demo_mode(client, db):
+    login(client, make_user(db, make_firm(db)))
+    assert client.get("/api/meta").json() == {
+        "version": __version__,
+        "llm_provider": "demo",
+        "model": "demo",
+        "demo_mode": True,
+        "ocr_engine": "none",
+    }
+
+
+def test_meta_reports_configured_model(make_settings):
+    from tests.conftest import ApiClient
+    from tests.factories import make_firm as mf
+    from tests.factories import make_user as mu
+    from verdictum.main import create_app
+
+    app = create_app(make_settings(llm_provider="anthropic", anthropic_model="claude-opus-5-5"))
+    session = app.state.session_factory()
+    c = ApiClient(app)
+    try:
+        login(c, mu(session, mf(session)))
+        meta = c.get("/api/meta").json()
+        assert meta["model"] == "claude-opus-5-5"
+        assert meta["demo_mode"] is False
+    finally:
+        session.close()
+        c.close()
+        app.state.engine.dispose()
+
+
+def test_meta_requires_auth(client):
+    assert client.get("/api/meta").status_code == 401

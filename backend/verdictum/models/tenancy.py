@@ -1,0 +1,92 @@
+"""Tenancy models: firms (tenants), users and per-firm taxonomy."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from verdictum.db import Base, JSONType, utcnow_default
+
+FIRM_ROLES = ("admin", "lawyer", "assistant")
+LOCALES = ("hu", "en")
+TAXONOMY_KINDS = ("case_type", "procedural_stage", "objective")
+
+
+class Firm(Base):
+    __tablename__ = "firms"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(100), unique=True)
+    mfa_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    monthly_ai_budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
+
+    def __repr__(self) -> str:
+        return f"Firm(id={self.id}, slug={self.slug!r})"
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'lawyer', 'assistant')", name="role"),
+        CheckConstraint("locale IN ('hu', 'en')", name="locale"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    firm_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # always stored lowercase
+    full_name: Mapped[str] = mapped_column(String(200))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20))
+    locale: Mapped[str] = mapped_column(String(5), default="hu")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    mfa_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    mfa_pending_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    mfa_recovery_hashes: Mapped[list[str] | None] = mapped_column(JSONType, default=None)
+    mfa_last_step: Mapped[int | None] = mapped_column(Integer, default=None)
+    failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(default=None)
+    last_login_at: Mapped[datetime | None] = mapped_column(default=None)
+    password_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
+
+    firm: Mapped[Firm] = relationship(lazy="select")
+
+    def __repr__(self) -> str:  # never include hashes/secrets
+        return f"User(id={self.id}, role={self.role!r})"
+
+
+class TaxonomyItem(Base):
+    __tablename__ = "taxonomy_items"
+    __table_args__ = (
+        UniqueConstraint("firm_id", "kind", "key"),
+        CheckConstraint("kind IN ('case_type', 'procedural_stage', 'objective')", name="kind"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    firm_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    key: Mapped[str] = mapped_column(String(64))
+    label_hu: Mapped[str] = mapped_column(String(200))
+    label_en: Mapped[str] = mapped_column(String(200))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"key": self.key, "label_hu": self.label_hu, "label_en": self.label_en}

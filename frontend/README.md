@@ -1,0 +1,47 @@
+# Verdictum – web client
+
+React 19 + TypeScript (strict) + Vite 8 single-page app for Verdictum. UI kit: Mantine 9;
+data fetching: TanStack Query 5; routing: React Router 7 (library mode); i18n: i18next
+(Hungarian default, English).
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `npm install` | install dependencies (Node ≥ 22.12) |
+| `npm run dev` | dev server on http://localhost:5173, proxies `/api` → `http://localhost:8000` (`VITE_API_PROXY_TARGET` overrides) |
+| `npm run build` | type-check (`tsc -b`) + production build to `dist/` |
+| `npm run preview` | serve `dist/` on port 5173 with the same `/api` proxy |
+| `npm test` / `npm run test:watch` | Vitest + Testing Library (jsdom) |
+| `npm run lint` | ESLint (typescript-eslint, react-hooks, react-refresh, security rules) |
+| `npm run typecheck` | TypeScript only |
+| `npm run e2e` / `npm run screenshots` | Playwright, see `e2e/README.md` |
+
+## Layout
+
+```
+src/
+  main.tsx, App.tsx          entry + providers (i18n → Mantine → Query → modals/notifications → auth → router)
+  router.tsx                 all routes, lazy pages, RequireAuth / RequireRole guards
+  theme.ts                   navy (#1B2A4A) + gold (#B8964E) Mantine theme, Inter font
+  api/                       client.ts (fetch wrapper), types.ts, auth.ts, sources.ts, queryClient.ts, <feature>.ts
+  auth/                      AuthProvider, context (useAuth), RequireAuth, RequireRole, redirect/codes/password helpers
+  components/                shared UI (PageHeader, EmptyState, StatusBadge, SupportBadge, SourceChip, SourceDrawer, …)
+  i18n/                      i18next setup, format helpers, locales/{hu,en}/<namespace>.json
+  layout/AppLayout.tsx       authenticated shell
+  pages/                     route components (default exports)
+  features/<feature>/        feature-specific components
+  test/                      setup, renderWithProviders, fetch mock, fixtures
+```
+
+## Security rules for contributors
+
+- Never use `dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, `eval` — ESLint fails the
+  build. Document text and AI output are rendered as plain React text; quote highlighting is done
+  with string slices (`components/highlight.ts`).
+- All requests go through `src/api/client.ts` (cookies, CSRF header, error normalisation). Build
+  paths with ``apiPath`/api/cases/${id}` `` so ids are percent-encoded.
+- Show errors via `ErrorAlert` / `useNotifyError` — they translate backend error codes; never show
+  raw server messages.
+- Role-based hiding (`RoleGate`, `RequireRole`) is UX only; the API is the authority.
+- Every user-visible string goes through i18n, in both `hu` and `en` (the parity test enforces it).

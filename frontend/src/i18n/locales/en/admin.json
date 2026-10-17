@@ -1,0 +1,23 @@
+{
+  "title": "Administration",
+  "users": {
+    "title": "Users",
+    "subtitle": "Firm users, roles and invitations"
+  },
+  "usage": {
+    "title": "Usage and costs",
+    "subtitle": "Overview of AI usage, tokens and costs"
+  },
+  "audit": {
+    "title": "Audit log",
+    "subtitle": "Security and activity log"
+  },
+  "jobs": {
+    "title": "Jobs",
+    "subtitle": "Background jobs (document processing, analysis, drafting)"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Firm settings and security policies"
+  }
+}

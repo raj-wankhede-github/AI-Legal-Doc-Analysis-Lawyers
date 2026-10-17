@@ -1,0 +1,12 @@
+{
+  "title": "AI-elemzés",
+  "subtitle": "Irányított, többlépéses elemzés a feltöltött iratok alapján",
+  "steps": {
+    "facts": "Tényállás",
+    "issues": "Jogi kérdések",
+    "evidence": "Bizonyítékok értékelése"
+  },
+  "run": "Elemzés indítása",
+  "instructions": "További utasítások (nem kötelező)",
+  "empty": "Ehhez a lépéshez még nem készült elemzés."
+}

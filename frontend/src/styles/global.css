@@ -1,0 +1,73 @@
+/*
+ * Global styles. Inter is self-hosted via @fontsource (no external font CDN: CSP font-src 'self').
+ * Only the latin + latin-ext subsets are bundled; latin-ext covers Hungarian ő/ű.
+ */
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-ext-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-ext-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-ext-600.css';
+@import '@fontsource/inter/latin-700.css';
+@import '@fontsource/inter/latin-ext-700.css';
+
+:root {
+  --vd-brand-navy: #1b2a4a;
+  --vd-brand-gold: #b8964e;
+  --vd-page-bg: #f6f7fa;
+  --vd-highlight-bg: #f6e7b8;
+}
+
+[data-mantine-color-scheme='dark'] {
+  --vd-page-bg: var(--mantine-color-dark-8);
+  --vd-highlight-bg: rgba(184, 150, 78, 0.45);
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background-color: var(--vd-page-bg);
+  font-feature-settings: 'cv11', 'ss01';
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Quote highlight inside source passages (SourceDrawer). */
+mark.vd-quote-highlight {
+  background-color: var(--vd-highlight-bg);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  box-shadow: 0 0 0 1px rgba(184, 150, 78, 0.35);
+}
+
+/* Passage text keeps the document's line breaks but wraps long lines. */
+.vd-passage-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+
+/* Visible only to keyboard users until focused. */
+.vd-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 1000;
+}
+
+.vd-skip-link:focus {
+  left: 16px;
+}
+
+@media (max-width: $mantine-breakpoint-sm) {
+  .vd-hide-mobile {
+    display: none !important;
+  }
+}

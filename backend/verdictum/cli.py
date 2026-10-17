@@ -1,0 +1,181 @@
+"""Administrative command line: ``python -m verdictum.cli create-admin ...``.
+
+``create-admin`` bootstraps a firm and its first administrator. The password is never accepted as a
+command-line argument (it would end up in shell history and the process list): it is read with ``getpass``
+(typed twice) or, for automation, from the first line of standard input with ``--password-stdin``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import re
+import sys
+import uuid
+from collections.abc import Sequence
+from typing import TextIO
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from verdictum.config import Settings, get_settings
+from verdictum.db import create_dev_schema, make_engine, make_session_factory
+from verdictum.logging import configure_logging
+from verdictum.models import Firm, User
+from verdictum.schemas.common import clean_text, normalize_email
+from verdictum.security.passwords import hash_password, password_policy_violations
+from verdictum.services import audit
+from verdictum.timeutils import utcnow
+
+SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$")
+
+
+class CLIError(Exception):
+    """A user-facing command error (printed without a traceback)."""
+
+
+def create_admin(
+    session_factory: sessionmaker[Session],
+    *,
+    firm_name: str,
+    firm_slug: str,
+    email: str,
+    full_name: str,
+    password: str,
+    mfa_required: bool = False,
+    use_existing_firm: bool = False,
+) -> tuple[Firm, User]:
+    """Create (or reuse, with ``use_existing_firm``) a firm and add an ``admin`` user to it."""
+    name = clean_text(firm_name)
+    if not name or len(name) > 200:
+        raise CLIError("firm name must be 1-200 characters")
+    if not SLUG_RE.fullmatch(firm_slug):
+        raise CLIError("firm slug must be lowercase letters, digits and hyphens (max 100)")
+    try:
+        normalized_email = normalize_email(email)
+    except ValueError as exc:
+        raise CLIError("invalid e-mail address") from exc
+    person = clean_text(full_name)
+    if not person or len(person) > 200:
+        raise CLIError("full name must be 1-200 characters")
+    violations = password_policy_violations(password, email=normalized_email)
+    if violations:
+        raise CLIError("password rejected by policy: " + ", ".join(violations))
+
+    with session_factory() as db:
+        if db.scalar(select(User.id).where(User.email == normalized_email)) is not None:
+            raise CLIError("a user with this e-mail already exists")
+        firm = db.scalar(select(Firm).where(Firm.slug == firm_slug))
+        if firm is not None and not use_existing_firm:
+            raise CLIError(
+                "a firm with this slug already exists (use --use-existing-firm to add an admin to it)"
+            )
+        if firm is None:
+            firm = Firm(id=uuid.uuid4(), name=name, slug=firm_slug, mfa_required=mfa_required)
+            db.add(firm)
+            db.flush()
+        now = utcnow()
+        user = User(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            email=normalized_email,
+            full_name=person,
+            password_hash=hash_password(password),
+            role="admin",
+            locale="hu",
+            is_active=True,
+            mfa_enabled=False,
+            failed_login_count=0,
+            password_changed_at=now,
+        )
+        db.add(user)
+        db.flush()
+        audit.record(
+            db,
+            action="user.created",
+            actor=None,
+            firm_id=firm.id,
+            target_type="user",
+            target_id=user.id,
+            details={"role": "admin", "via": "cli"},
+        )
+        db.commit()
+        return firm, user
+
+
+def _read_password(from_stdin: bool, stdin: TextIO) -> str:
+    if from_stdin:
+        line = stdin.readline()
+        password = line.rstrip("\r\n")
+        if not password:
+            raise CLIError("no password received on standard input")
+        return password
+    first = getpass.getpass("Password: ")
+    second = getpass.getpass("Repeat password: ")
+    if first != second:
+        raise CLIError("passwords do not match")
+    return first
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m verdictum.cli", description="Verdictum administration")
+    sub = parser.add_subparsers(dest="command", required=True)
+    admin = sub.add_parser("create-admin", help="create a firm and its first administrator")
+    admin.add_argument("--firm-name", required=True)
+    admin.add_argument("--firm-slug", required=True, help="unique lowercase identifier, e.g. kovacs-tarsai")
+    admin.add_argument("--email", required=True)
+    admin.add_argument("--full-name", required=True)
+    admin.add_argument(
+        "--password-stdin", action="store_true", help="read the password from stdin (first line)"
+    )
+    admin.add_argument(
+        "--mfa-required", action="store_true", help="require MFA for every user of the new firm"
+    )
+    admin.add_argument("--use-existing-firm", action="store_true", help="add the admin to an existing firm")
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    settings: Settings | None = None,
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> int:
+    args = build_parser().parse_args(argv)
+    out = stdout or sys.stdout
+    err = stderr or sys.stderr
+    s = settings or get_settings()
+    configure_logging(s.log_level)
+    engine = make_engine(s)
+    try:
+        create_dev_schema(engine, s)
+        factory = make_session_factory(engine)
+        if args.command == "create-admin":
+            password = _read_password(args.password_stdin, stdin or sys.stdin)
+            firm, user = create_admin(
+                factory,
+                firm_name=args.firm_name,
+                firm_slug=args.firm_slug,
+                email=args.email,
+                full_name=args.full_name,
+                password=password,
+                mfa_required=args.mfa_required,
+                use_existing_firm=args.use_existing_firm,
+            )
+            print(
+                f"Created admin {user.email} (user id {user.id}) in firm {firm.slug} (firm id {firm.id})",
+                file=out,
+            )
+            return 0
+    except CLIError as exc:
+        print(f"error: {exc}", file=err)
+        return 2
+    finally:
+        engine.dispose()
+    return 1  # pragma: no cover - argparse enforces a known command
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

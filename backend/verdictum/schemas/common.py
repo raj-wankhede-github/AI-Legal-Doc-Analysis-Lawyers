@@ -1,0 +1,96 @@
+"""Shared API schemas (response shapes reused across feature routers)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_EMAIL_RE = re.compile(r"^[^@\s<>\"'(),;:\\\[\]]{1,64}@" + _LABEL + r"(?:\." + _LABEL + r")+$")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def normalize_email(value: str) -> str:
+    """Trim + lowercase + syntax check (deliberately strict; no quoted local parts, no IP literals)."""
+    email = value.strip().lower()
+    if len(email) > 254 or not _EMAIL_RE.fullmatch(email):
+        raise ValueError("invalid_email")
+    return email
+
+
+def clean_text(value: str) -> str:
+    """Strip surrounding whitespace and remove ASCII control characters (keeps newlines out of names)."""
+    return _CONTROL_RE.sub("", value).strip()
+
+
+class APIModel(BaseModel):
+    """Base for response models built from ORM objects."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserRef(APIModel):
+    id: uuid.UUID
+    full_name: str
+    email: str
+
+
+class Paginated[T](BaseModel):
+    items: list[T]
+    total: int
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    details: dict[str, Any] | None = None
+
+
+class ErrorBody(BaseModel):
+    error: ErrorDetail
+    request_id: str | None = None
+
+
+class TaxItem(APIModel):
+    key: str
+    label_hu: str
+    label_en: str
+
+
+class TaxonomyResponse(BaseModel):
+    case_types: list[TaxItem]
+    procedural_stages: list[TaxItem]
+    objectives: list[TaxItem]
+
+
+class DirectoryUser(APIModel):
+    id: uuid.UUID
+    full_name: str
+    email: str
+    role: Literal["admin", "lawyer", "assistant"]
+
+
+class MetaResponse(BaseModel):
+    version: str
+    llm_provider: str
+    model: str
+    demo_mode: bool
+    ocr_engine: str
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+
+
+class ReadyResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+    db: Literal["ok"] = "ok"
+
+
+class StrictRequest(BaseModel):
+    """Base for request bodies: unknown fields are rejected (no mass assignment surprises)."""
+
+    model_config = ConfigDict(extra="forbid", str_max_length=100_000)

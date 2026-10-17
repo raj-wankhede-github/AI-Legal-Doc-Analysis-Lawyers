@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Fizetési felszólítás – {{invoice.no}}</title>
+<style>
+/* @@BASE_CSS@@ */
+@page {
+  size: A4;
+  margin: 16mm 20mm 20mm 22mm;
+  @bottom-center {
+    content: "{{law_firm.file_no}} | {{fiction.notice}} | " counter(page) ". oldal / " counter(pages);
+    font-family: "Times New Roman", "Liberation Serif", serif;
+    font-size: 8.5pt;
+    color: #555;
+  }
+}
+body { text-align: justify; font-size: 11pt; }
+.letterhead { border-bottom: 1.6pt solid #b8964e; padding-bottom: 5pt; margin-bottom: 14pt; text-align: center; }
+.letterhead .firm { font-size: 16pt; letter-spacing: 1.5pt; color: #1b2a4a; font-weight: bold; margin: 0; }
+.letterhead .addr { font-size: 9.5pt; color: #333; margin: 2pt 0 0; }
+.meta { display: flex; justify-content: space-between; gap: 10mm; margin-bottom: 12pt; }
+.meta .to p, .meta .ours p { margin: 0 0 1pt; text-align: left; }
+.meta .ours { font-size: 10pt; flex: none; white-space: nowrap; }
+.delivery { font-size: 9.5pt; font-style: italic; margin: 4pt 0 0; }
+.subject { font-weight: bold; margin: 10pt 0 10pt; text-align: left; }
+.salutation { margin: 0 0 8pt; }
+ol.demand { margin: 4pt 0 8pt 6mm; padding-left: 6mm; list-style: none; }
+ol.demand li { margin: 0 0 4pt; text-align: left; }
+.sign { margin-top: 18pt; width: 75mm; margin-left: auto; text-align: center; }
+.sign p { margin: 0; text-align: center; }
+.sign svg.sig { margin-bottom: 0; }
+.annex { margin-top: 14pt; font-size: 10pt; }
+.annex p { margin: 0 0 1pt; text-align: left; }
+</style>
+</head>
+<body>
+<div class="letterhead">
+  <p class="firm">KOVÁCS &amp; TÁRSAI ÜGYVÉDI IRODA</p>
+  <p class="addr">{{law_firm.address}} | {{law_firm.email}} | {{law_firm.web}}</p>
+</div>
+
+<div class="meta">
+  <div class="to">
+    <p><b>{{megrendelo.name}}</b></p>
+    <p>{{people.megrendelo_ceo.name_cap}} {{people.megrendelo_ceo.title}} részére</p>
+    <p>{{megrendelo.seat}}</p>
+    <p class="delivery">Tértivevényes ajánlott küldeményként, valamint e-mailben ({{people.megrendelo_ceo.email}})</p>
+  </div>
+  <div class="ours">
+    <p>Ügyszámunk: {{law_firm.file_no}}</p>
+    <p>Ügyintéző: {{people.lawyer.name}} {{people.lawyer.title}}</p>
+    <p>Budapest, {{demand.date}}</p>
+  </div>
+</div>
+
+<p class="subject">Tárgy: Fizetési felszólítás – az {{invoice.no}} számú végszámla kiegyenlítése</p>
+
+<p class="salutation">Tisztelt Vezérigazgató Asszony!</p>
+
+<p>Alulírott {{people.lawyer.name}} ügyvéd ({{law_firm.name}}) az {{vallalkozo.name}} (székhely: {{vallalkozo.seat}}; cégjegyzékszám: {{vallalkozo.reg_no}}; a továbbiakban: Ügyfelem) meghatalmazott jogi képviselőjeként, mellékelt meghatalmazásom alapján az alábbiakról tájékoztatom.</p>
+
+<p>Ügyfelem és a {{megrendelo.name}} (a továbbiakban: Társaság) között 2026. február 10-én {{contract.no}} számon vállalkozási szerződés (a továbbiakban: Szerződés) jött létre a {{project.name}} {{project.building}}ának ({{project.address}}) szerkezetkész állapotú kivitelezésére, nettó {{price.net}} + ÁFA átalánydíj ellenében.</p>
+
+<p>Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A Társaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak teljesítésének feltételével átvette. Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő hiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.</p>
+
+<p>Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az {{invoice.no}} számú végszámlát bruttó {{final.gross}} összegről, 2026. augusztus 14-i fizetési határidővel. A Társaság a végszámla ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.</p>
+
+<p>A Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva {{penalty.claimed}} összegű késedelmi kötbért számított be a végszámla összegébe. A beszámítást Ügyfelem nevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn. A Szerződés 3.1. pontja szerint a Társaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban csak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez. A Szerződés 3.3. pontja alapján a teljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július 14-i átadás-átvétel határidőben történt.</p>
+
+<p>Ügyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.</p>
+
+<p>Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére</p>
+<ol class="demand">
+  <li>a) az {{invoice.no}} számú végszámla szerinti {{final.gross}}, azaz {{final.gross_words}} tőkeösszeget;</li>
+  <li>b) a tőkeösszeg után {{demand.interest_from}} napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes jegybanki alapkamat nyolc százalékponttal növelt értéke;</li>
+  <li>c) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő forintösszegű behajtási költségátalányt.</li>
+</ol>
+
+<p>A fenti összegeket Ügyfelem {{vallalkozo.bank}}-nél vezetett {{vallalkozo.bank_account}} számú bankszámlájára kérem átutalni, a közleményben az {{invoice.no}} számlaszám feltüntetésével.</p>
+
+<p>Felhívom figyelmét, hogy amennyiben a fenti határidő eredménytelenül telik el, Ügyfelem követelését további felszólítás nélkül bírósági úton érvényesíti, amelynek valamennyi költsége – ideértve az eljárási illetéket és az ügyvédi munkadíjat is – a Társaságot terheli.</p>
+
+<p>Amennyiben a követelést időközben kiegyenlítették, kérem, levelemet tekintsék tárgytalannak. Egyeztetés céljából a fenti elérhetőségeken állok rendelkezésükre.</p>
+
+<div class="keep">
+<p>Tisztelettel:</p>
+<div class="sign">
+  <svg class="sig" viewBox="0 0 220 60" aria-hidden="true"><path d="M16 44 C 20 18, 30 10, 32 24 C 34 36, 26 46, 22 46 C 34 34, 44 26, 52 34 C 58 40, 64 40, 70 30 C 74 22, 82 22, 84 32 C 86 42, 96 40, 104 30 C 110 22, 118 24, 120 34 C 122 42, 136 38, 150 30 C 160 24, 176 22, 206 26 M 54 52 C 100 48, 150 46, 198 42" fill="none" stroke="#22306b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <p>{{people.lawyer.name}}</p>
+  <p>ügyvéd, {{law_firm.name}}</p>
+  <p>az {{vallalkozo.name}} jogi képviselője</p>
+</div>
+
+<div class="annex">
+  <p><b>Mellékletek:</b></p>
+  <p>1. ügyvédi meghatalmazás (másolat)</p>
+  <p>2. {{invoice.no}} számú végszámla (másolat)</p>
+  <p>3. műszaki átadás-átvételi jegyzőkönyv (másolat)</p>
+  <p><b>Másolatot kap:</b> {{vallalkozo.name}}</p>
+</div>
+</div>
+</body>
+</html>

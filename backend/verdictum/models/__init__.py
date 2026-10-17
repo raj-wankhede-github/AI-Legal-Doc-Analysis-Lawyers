@@ -1,0 +1,57 @@
+"""All ORM models. Importing this package registers every table on ``Base.metadata``."""
+
+from __future__ import annotations
+
+from verdictum.db import Base
+from verdictum.models.analysis import ANALYSIS_STATUSES, ANALYSIS_STEPS, AnalysisRun, QAExchange
+from verdictum.models.auth import AuthSession, Invitation, RateLimitBucket, Session
+from verdictum.models.cases import CASE_ROLES, CASE_STATUSES, Case, CaseMember
+from verdictum.models.documents import DOCUMENT_STATUSES, PAGE_METHODS, Chunk, Document, DocumentPage
+from verdictum.models.drafting import (
+    DRAFT_STATUSES,
+    GENERATION_STATES,
+    VERSION_SOURCES,
+    Draft,
+    DraftVersion,
+    Template,
+)
+from verdictum.models.ops import AI_USAGE_STATUSES, JOB_STATUSES, AIUsage, AuditEvent, Job
+from verdictum.models.tenancy import FIRM_ROLES, LOCALES, TAXONOMY_KINDS, Firm, TaxonomyItem, User
+
+__all__ = [
+    "AI_USAGE_STATUSES",
+    "ANALYSIS_STATUSES",
+    "ANALYSIS_STEPS",
+    "CASE_ROLES",
+    "CASE_STATUSES",
+    "DOCUMENT_STATUSES",
+    "DRAFT_STATUSES",
+    "FIRM_ROLES",
+    "GENERATION_STATES",
+    "JOB_STATUSES",
+    "LOCALES",
+    "PAGE_METHODS",
+    "TAXONOMY_KINDS",
+    "VERSION_SOURCES",
+    "AIUsage",
+    "AnalysisRun",
+    "AuditEvent",
+    "AuthSession",
+    "Base",
+    "Case",
+    "CaseMember",
+    "Chunk",
+    "Document",
+    "DocumentPage",
+    "Draft",
+    "DraftVersion",
+    "Firm",
+    "Invitation",
+    "Job",
+    "QAExchange",
+    "RateLimitBucket",
+    "Session",
+    "TaxonomyItem",
+    "Template",
+    "User",
+]

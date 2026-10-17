@@ -1,0 +1,142 @@
+"""Settings parsing, key derivation and production startup checks."""
+
+from __future__ import annotations
+
+import base64
+import os
+
+import pytest
+from pydantic import ValidationError
+
+from verdictum.config import DEV_MASTER_KEY, Settings, get_settings, override_settings
+from verdictum.main import StartupConfigurationError, create_app
+
+
+def _strong_key() -> str:
+    return base64.b64encode(os.urandom(32)).decode()
+
+
+def _production_values(**overrides):
+    values = {
+        "env": "production",
+        "database_url": "postgresql+psycopg://verdictum:pw@127.0.0.1:1/verdictum",
+        "master_key": _strong_key(),
+        "cookie_secure": True,
+        "allowed_origins": ["https://verdictum.example.hu"],
+        "public_url": "https://verdictum.example.hu",
+    }
+    values.update(overrides)
+    return values
+
+
+def test_defaults_are_development_with_dev_key():
+    s = Settings(_env_file=None)
+    assert s.env == "development"
+    assert s.uses_dev_master_key
+    assert s.is_sqlite
+    assert not s.is_production
+    assert s.max_upload_bytes == 25 * 1024 * 1024
+
+
+def test_env_parsing_of_origins_and_flags(monkeypatch):
+    monkeypatch.setenv("VERDICTUM_ALLOWED_ORIGINS", "https://A.example.hu/, https://b.example.hu:8443 ,")
+    monkeypatch.setenv("VERDICTUM_COOKIE_SECURE", "true")
+    monkeypatch.setenv("VERDICTUM_LOG_LEVEL", "debug")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
+    s = Settings(_env_file=None)
+    assert s.allowed_origins == ["https://a.example.hu", "https://b.example.hu:8443"]
+    assert s.cookie_secure is True
+    assert s.log_level == "DEBUG"
+    assert s.anthropic_api_key is not None
+    assert "sk-test" not in repr(s)  # secrets never appear in reprs
+
+
+@pytest.mark.parametrize("origin", ["ftp://x.hu", "https://x.hu/path", "x.hu", "https://x.hu?q=1"])
+def test_invalid_origins_are_rejected(origin):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, allowed_origins=[origin])
+
+
+def test_master_key_must_be_base64():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, master_key="not base64 !!!")
+
+
+def test_derived_keys_are_deterministic_and_purpose_separated():
+    key = _strong_key()
+    a = Settings(_env_file=None, master_key=key)
+    b = Settings(_env_file=None, master_key=key)
+    assert a.derived_key("csrf") == b.derived_key("csrf")
+    assert len(a.derived_key("csrf")) == 32
+    purposes = ["csrf", "file-encryption", "mfa-secrets", "tokens"]
+    assert len({a.derived_key(p) for p in purposes}) == 4
+    assert a.derived_key("csrf") != Settings(_env_file=None, master_key=_strong_key()).derived_key("csrf")
+    with pytest.raises(ValueError):
+        a.derived_key("Bad Purpose")
+
+
+def test_previous_master_keys_parsing():
+    old = _strong_key()
+    s = Settings(_env_file=None, master_key=_strong_key(), master_key_id=3, previous_master_keys=f"1:{old}")
+    assert set(s.master_keys()) == {1, 3}
+    assert set(s.derived_keys("file-encryption")) == {1, 3}
+    with pytest.raises(KeyError):
+        s.derived_key("csrf", key_id=9)
+    broken = Settings(_env_file=None, previous_master_keys="garbage")
+    with pytest.raises(ValueError):
+        broken.master_keys()
+
+
+def test_production_problems_for_insecure_defaults():
+    s = Settings(_env_file=None, env="production", allowed_origins=[])
+    problems = " | ".join(s.production_problems())
+    assert "development key" in problems
+    assert "COOKIE_SECURE" in problems
+    assert "SQLite" in problems
+    assert "ALLOWED_ORIGINS" in problems
+    assert "PUBLIC_URL" in problems
+
+
+def test_short_master_key_is_a_production_problem():
+    s = Settings(_env_file=None, **_production_values(master_key=base64.b64encode(b"x" * 16).decode()))
+    assert any("at least 32 bytes" in p for p in s.production_problems())
+
+
+def test_http_origins_are_a_production_problem():
+    s = Settings(_env_file=None, **_production_values(allowed_origins=["http://verdictum.example.hu"]))
+    assert any("https" in p for p in s.production_problems())
+
+
+def test_create_app_refuses_unsafe_production_config():
+    with pytest.raises(StartupConfigurationError) as excinfo:
+        create_app(Settings(_env_file=None, env="production"))
+    assert "development key" in str(excinfo.value)
+    for field, value in [
+        ("cookie_secure", False),
+        ("database_url", "sqlite:///./x.db"),
+        ("allowed_origins", []),
+        ("master_key", DEV_MASTER_KEY),
+    ]:
+        with pytest.raises(StartupConfigurationError):
+            create_app(Settings(_env_file=None, **_production_values(**{field: value})))
+
+
+def test_production_app_starts_with_safe_config_and_hides_docs():
+    from starlette.testclient import TestClient
+
+    app = create_app(Settings(_env_file=None, **_production_values()))
+    try:
+        c = TestClient(app, base_url="https://verdictum.example.hu")
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/docs").status_code == 404
+        assert c.get("/api/openapi.json").status_code == 404
+        assert "max-age=63072000" in c.get("/api/health").headers["strict-transport-security"]
+        c.close()
+    finally:
+        app.state.engine.dispose()
+
+
+def test_override_settings_controls_get_settings(settings):
+    assert get_settings() is settings
+    override_settings(None)
+    assert get_settings() is not settings

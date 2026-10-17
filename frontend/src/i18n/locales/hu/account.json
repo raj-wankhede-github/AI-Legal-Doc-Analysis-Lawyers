@@ -1,0 +1,16 @@
+{
+  "security": {
+    "title": "Fiók biztonsága",
+    "subtitle": "Jelszó, kétlépcsős azonosítás és aktív munkamenetek"
+  },
+  "password": {
+    "title": "Jelszó módosítása"
+  },
+  "mfa": {
+    "title": "Kétlépcsős azonosítás"
+  },
+  "sessions": {
+    "title": "Aktív munkamenetek"
+  },
+  "enrollment_required": "Az irodája kötelezővé tette a kétlépcsős azonosítást. A folytatáshoz állítsa be most."
+}

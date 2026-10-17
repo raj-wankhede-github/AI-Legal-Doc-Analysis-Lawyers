@@ -1,0 +1,16 @@
+{
+  "security": {
+    "title": "Account security",
+    "subtitle": "Password, two-step verification and active sessions"
+  },
+  "password": {
+    "title": "Change password"
+  },
+  "mfa": {
+    "title": "Two-step verification"
+  },
+  "sessions": {
+    "title": "Active sessions"
+  },
+  "enrollment_required": "Your firm requires two-step verification. Please set it up now to continue."
+}

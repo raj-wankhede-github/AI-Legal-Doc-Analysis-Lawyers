@@ -1,0 +1,125 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "verdictum"
+version = "0.1.0"
+description = "Verdictum — legal document analysis and drafting platform for Hungarian law firms"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "fastapi>=0.143",
+    "uvicorn[standard]>=0.54",
+    "sqlalchemy>=2.1",
+    "alembic>=1.20",
+    "psycopg[binary]>=3.3",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "python-multipart>=0.0.32",
+    "argon2-cffi>=25.1",
+    "pyotp>=2.10",
+    "cryptography>=50.0",
+    "anthropic>=1,<2",
+    "pypdfium2>=5.14",
+    "pillow>=13.0",
+    "pytesseract>=0.3.13",
+    "python-docx>=1.2",
+    "rapidfuzz>=3.14",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.1",
+    "pytest-cov>=7.1",
+    "httpx>=0.28",
+    "ruff>=0.17",
+    "mypy>=2.4",
+    "bandit>=1.9",
+    "pip-audit>=2.10",
+    "reportlab>=5.0",
+]
+
+[project.scripts]
+verdictum-worker = "verdictum.worker:main"
+verdictum-cli = "verdictum.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["verdictum*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.md", "*.txt"]
+
+# --------------------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = [".venv", "alembic/versions"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = [
+    "RUF001", # Hungarian text legitimately contains characters ruff considers ambiguous (e.g. „ ” –)
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S107", "S108", "S311"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["verdictum"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body", "fastapi.File", "fastapi.Form",
+    "fastapi.Header", "fastapi.Cookie",
+    "verdictum.api.deps.require_firm_role", "verdictum.api.deps.rate_limit",
+]
+
+# --------------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+packages = ["verdictum"]
+plugins = ["pydantic.mypy"]
+strict = true
+warn_unused_ignores = true
+disallow_untyped_decorators = false
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+# --------------------------------------------------------------------------- pytest / coverage
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "postgres: requires PostgreSQL (VERDICTUM_TEST_DATABASE_URL)",
+]
+filterwarnings = [
+    # Numeric columns on SQLite: precision is handled by the application (Decimal quantization).
+    "ignore:Dialect sqlite\\+pysqlite does \\*not\\* support Decimal objects natively:sqlalchemy.exc.SAWarning",
+]
+
+[tool.coverage.run]
+source = ["verdictum"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "\\.\\.\\.",
+]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]

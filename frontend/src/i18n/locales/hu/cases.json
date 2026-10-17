@@ -1,0 +1,26 @@
+{
+  "title": "Ügyek",
+  "subtitle": "Az Ön által elérhető ügyek",
+  "new_case": "Új ügy",
+  "detail_title": "Ügy részletei",
+  "tabs": {
+    "overview": "Áttekintés",
+    "documents": "Dokumentumok",
+    "analysis": "Elemzés",
+    "qa": "Kérdések és válaszok",
+    "drafts": "Tervezetek",
+    "members": "Tagok"
+  },
+  "fields": {
+    "title": "Ügy megnevezése",
+    "reference_no": "Ügyszám",
+    "client_name": "Ügyfél",
+    "opposing_party": "Ellenérdekű fél",
+    "case_type": "Ügytípus",
+    "procedural_stage": "Eljárási szakasz",
+    "description": "Az ügy rövid leírása",
+    "status": "Állapot",
+    "my_role": "Saját szerepkör"
+  },
+  "empty": "Még nincs ügy. Hozzon létre egy új ügyet a kezdéshez."
+}

@@ -1,0 +1,333 @@
+/**
+ * Auth, account, invitation, meta, taxonomy and directory endpoints (spec §5) plus React Query hooks.
+ *
+ * Conventions every feature module follows (see handoff notes):
+ * - Endpoint functions are plain async functions grouped in an `xxxApi` object; hooks wrap them.
+ * - Query keys are hierarchical arrays starting with the resource family, e.g. `['auth', 'me']`,
+ *   `['cases', caseId, 'documents']`. Export them from a `xxxKeys` object for invalidation.
+ * - Paths are built with `apiPath` so ids are percent-encoded.
+ */
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import { api, apiPath, apiRequest, isApiError } from './client';
+import type {
+  ChangePasswordRequest,
+  DirectoryUser,
+  InvitationAcceptRequest,
+  InvitationInfo,
+  LoginRequest,
+  LoginResponse,
+  Me,
+  Meta,
+  MfaDisableRequest,
+  MfaEnableResponse,
+  MfaSetupResponse,
+  MfaVerifyRequest,
+  SessionInfo,
+  Tax,
+  Taxonomy,
+  TaxonomyKind,
+  UpdateMeRequest,
+  UserResponse,
+} from './types';
+
+// ---------------------------------------------------------------------------------------------
+// Query keys
+// ---------------------------------------------------------------------------------------------
+
+export const authKeys = {
+  me: ['auth', 'me'] as const,
+  sessions: ['auth', 'sessions'] as const,
+  invitation: (token: string) => ['invitations', token] as const,
+};
+
+export const metaKeys = {
+  meta: ['meta'] as const,
+  taxonomy: ['taxonomy'] as const,
+  directory: ['directory'] as const,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Endpoint functions
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * `GET /api/auth/me`. Resolves to `null` when there is no session (401) instead of throwing,
+ * so "logged out" is a normal data state for the auth query.
+ */
+export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
+  try {
+    return await apiRequest<Me>('/api/auth/me', { signal, skipAuthEvents: true });
+  } catch (error) {
+    if (isApiError(error) && error.status === 401) return null;
+    throw error;
+  }
+}
+
+export const authApi = {
+  login: (body: LoginRequest) => api.post<LoginResponse>('/api/auth/login', body),
+  verifyMfa: (body: MfaVerifyRequest) => api.post<UserResponse>('/api/auth/mfa/verify', body),
+  logout: () => api.post<void>('/api/auth/logout'),
+  me: fetchMe,
+  updateMe: (body: UpdateMeRequest) => api.patch<Me>('/api/auth/me', body),
+  changePassword: (body: ChangePasswordRequest) => api.post<void>('/api/auth/password', body),
+  mfaSetup: () => api.post<MfaSetupResponse>('/api/auth/mfa/setup'),
+  mfaEnable: (body: MfaVerifyRequest) => api.post<MfaEnableResponse>('/api/auth/mfa/enable', body),
+  mfaDisable: (body: MfaDisableRequest) => api.post<void>('/api/auth/mfa/disable', body),
+  listSessions: (signal?: AbortSignal) => api.get<SessionInfo[]>('/api/auth/sessions', { signal }),
+  revokeSession: (sessionId: string) => api.delete<void>(apiPath`/api/auth/sessions/${sessionId}`),
+  getInvitation: (token: string, signal?: AbortSignal) =>
+    api.get<InvitationInfo>(apiPath`/api/invitations/${token}`, { signal }),
+  acceptInvitation: (token: string, body: InvitationAcceptRequest) =>
+    api.post<UserResponse>(apiPath`/api/invitations/${token}/accept`, body),
+};
+
+export const metaApi = {
+  meta: (signal?: AbortSignal) => api.get<Meta>('/api/meta', { signal }),
+  taxonomy: (signal?: AbortSignal) => api.get<Taxonomy>('/api/taxonomy', { signal }),
+  directory: (signal?: AbortSignal) => api.get<DirectoryUser[]>('/api/users/directory', { signal }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Auth state helpers
+// ---------------------------------------------------------------------------------------------
+
+export type AuthStatus =
+  | 'loading'
+  | 'anonymous'
+  | 'mfa_pending'
+  | 'enrollment_required'
+  | 'authenticated';
+
+/** Derives the coarse auth state used by route guards. */
+export function deriveAuthStatus(me: Me | null | undefined): AuthStatus {
+  if (me === undefined) return 'loading';
+  if (me === null) return 'anonymous';
+  if (me.mfa_enabled && !me.mfa_verified) return 'mfa_pending';
+  if (me.mfa_enrollment_required) return 'enrollment_required';
+  return 'authenticated';
+}
+
+/** True when the session may call regular (non-auth) endpoints. */
+export function isFullySignedIn(me: Me | null | undefined): me is Me {
+  return deriveAuthStatus(me) === 'authenticated';
+}
+
+/**
+ * Removes every cached query except the `me` probe. Called on login, logout, invitation accept
+ * and session invalidation so one user's data can never be shown to the next user of a browser.
+ */
+export async function resetUserScopedCache(queryClient: QueryClient): Promise<void> {
+  const notMe = (query: { queryKey: readonly unknown[] }): boolean =>
+    !(query.queryKey[0] === authKeys.me[0] && query.queryKey[1] === authKeys.me[1]);
+  await queryClient.cancelQueries({ predicate: notMe });
+  queryClient.removeQueries({ predicate: notMe });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------------------------
+
+/** Current user (`null` when logged out, `undefined` while the first probe is in flight). */
+export function useMe() {
+  return useQuery({
+    queryKey: authKeys.me,
+    queryFn: ({ signal }) => fetchMe(signal),
+    staleTime: 60_000,
+  });
+}
+
+export function useLogin() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LoginRequest) => authApi.login(body),
+    onSuccess: async (data) => {
+      await resetUserScopedCache(queryClient);
+      if (data.user) {
+        queryClient.setQueryData(authKeys.me, data.user);
+      } else {
+        // MFA pending: load the partially authenticated `me` so the MFA screen can render.
+        await queryClient.fetchQuery({
+          queryKey: authKeys.me,
+          queryFn: ({ signal }) => fetchMe(signal),
+          staleTime: 0,
+        });
+      }
+    },
+  });
+}
+
+export function useVerifyMfa() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MfaVerifyRequest) => authApi.verifyMfa(body),
+    onSuccess: (data) => {
+      queryClient.setQueryData(authKeys.me, data.user);
+    },
+  });
+}
+
+export function useLogout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => authApi.logout(),
+    // Clear local state even if the request fails (e.g. session already expired or offline).
+    onSettled: async () => {
+      await resetUserScopedCache(queryClient);
+      queryClient.setQueryData(authKeys.me, null);
+    },
+  });
+}
+
+export function useUpdateMe() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateMeRequest) => authApi.updateMe(body),
+    onSuccess: (me) => {
+      queryClient.setQueryData(authKeys.me, me);
+    },
+  });
+}
+
+export function useChangePassword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ChangePasswordRequest) => authApi.changePassword(body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.sessions }),
+  });
+}
+
+export function useMfaSetup() {
+  return useMutation({ mutationFn: () => authApi.mfaSetup() });
+}
+
+export function useMfaEnable() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MfaVerifyRequest) => authApi.mfaEnable(body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me }),
+  });
+}
+
+export function useMfaDisable() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MfaDisableRequest) => authApi.mfaDisable(body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me }),
+  });
+}
+
+export function useSessions() {
+  const { data: me } = useMe();
+  return useQuery({
+    queryKey: authKeys.sessions,
+    queryFn: ({ signal }) => authApi.listSessions(signal),
+    enabled: isFullySignedIn(me),
+  });
+}
+
+export function useRevokeSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => authApi.revokeSession(sessionId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.sessions }),
+  });
+}
+
+/** Public invitation lookup; never retried (invalid tokens are a normal outcome). */
+export function useInvitation(token: string | undefined) {
+  return useQuery({
+    queryKey: authKeys.invitation(token ?? ''),
+    queryFn: ({ signal }) => authApi.getInvitation(token ?? '', signal),
+    enabled: !!token,
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+export function useAcceptInvitation(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: InvitationAcceptRequest) => authApi.acceptInvitation(token, body),
+    onSuccess: async (data) => {
+      await resetUserScopedCache(queryClient);
+      queryClient.setQueryData(authKeys.me, data.user);
+    },
+  });
+}
+
+export function useMeta() {
+  const { data: me } = useMe();
+  return useQuery({
+    queryKey: metaKeys.meta,
+    queryFn: ({ signal }) => metaApi.meta(signal),
+    enabled: isFullySignedIn(me),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useTaxonomy() {
+  const { data: me } = useMe();
+  return useQuery({
+    queryKey: metaKeys.taxonomy,
+    queryFn: ({ signal }) => metaApi.taxonomy(signal),
+    enabled: isFullySignedIn(me),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useDirectory() {
+  const { data: me } = useMe();
+  return useQuery({
+    queryKey: metaKeys.directory,
+    queryFn: ({ signal }) => metaApi.directory(signal),
+    enabled: isFullySignedIn(me),
+    staleTime: 60_000,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Taxonomy labels
+// ---------------------------------------------------------------------------------------------
+
+const TAXONOMY_FIELD: Record<TaxonomyKind, keyof Taxonomy> = {
+  case_type: 'case_types',
+  procedural_stage: 'procedural_stages',
+  objective: 'objectives',
+};
+
+/** Localised label of a taxonomy item (English falls back to Hungarian when missing). */
+export function taxonomyLabel(item: Tax | undefined, language: string): string | undefined {
+  if (!item) return undefined;
+  return language.startsWith('en') ? item.label_en || item.label_hu : item.label_hu || item.label_en;
+}
+
+/** Finds a taxonomy item by kind and key. */
+export function findTaxonomyItem(
+  taxonomy: Taxonomy | undefined,
+  kind: TaxonomyKind,
+  key: string | null | undefined,
+): Tax | undefined {
+  if (!taxonomy || !key) return undefined;
+  return taxonomy[TAXONOMY_FIELD[kind]].find((item) => item.key === key);
+}
+
+/**
+ * Returns `(kind, key) => label` in the current UI language. Unknown keys are returned as-is
+ * (they are slugs from our own API, rendered as text).
+ */
+export function useTaxonomyLabel(): (kind: TaxonomyKind, key: string | null | undefined) => string {
+  const { data: taxonomy } = useTaxonomy();
+  const { i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  return useCallback(
+    (kind, key) => taxonomyLabel(findTaxonomyItem(taxonomy, kind, key), language) ?? key ?? '',
+    [taxonomy, language],
+  );
+}

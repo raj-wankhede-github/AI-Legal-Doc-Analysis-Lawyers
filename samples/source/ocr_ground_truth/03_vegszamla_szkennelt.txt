@@ -1,0 +1,60 @@
+SZÁMLA
+Végszámla
+Számla sorszáma: EM-2026/0147
+Eredeti példány
+1. oldal / 1
+ELADÓ (SZÁLLÍTÓ)
+Építő-Mester Kft.
+1158 Budapest, Habarcs utca 14.
+Adószám: 29876543-2-42
+Cégjegyzékszám: 01-09-987654
+Bankszámlaszám:
+19900017-20045617-00000000
+Számlavezető bank: Minta Bank Zrt.
+VEVŐ
+Lakóház Beruházó Zrt.
+1123 Budapest, Képzelet utca 8.
+Adószám: 28765431-2-43
+Cégjegyzékszám: 01-10-998877
+SZÁMLA KELTE
+2026. július 15.
+TELJESÍTÉS DÁTUMA
+2026. július 14.
+FIZETÉSI HATÁRIDŐ
+2026. augusztus 14.
+FIZETÉSI MÓD
+átutalás
+Hivatkozás: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: 2026. február 10.), 4.4. pont
+Műszaki átadás-átvételi jegyzőkönyv kelte: 2026. július 14.
+Pénznem: HUF
+Ssz. Megnevezés Menny. Nettó
+egységár
+Nettó érték ÁFA ÁFA
+összeg
+Bruttó
+érték
+1. Mintakert Lakópark, 12 lakásos
+társasház (1117 Budapest, Mintakert
+utca 21., hrsz. 4321/17) szerkezetkész
+állapotának kivitelezése – vállalkozói
+díj teljes összege
+1 tétel 48 500 000 48 500 000 27% 13 095 000 61 595 000
+2. Levonás: EM-2026/0031 számú
+előlegszámla (kelt: 2026. február 11.),
+pénzügyileg rendezve
+1 tétel -14 550 000 -14 550 000 27% -3 928 500 -18 478 500
+ÁFA-kulcs Nettó ÁFA Bruttó
+27% 33 950 000 9 166 500 43 116 500
+Nettó összesen: 33 950 000 Ft
+ÁFA (27%) összesen: 9 166 500 Ft
+Bruttó összesen: 43 116 500 Ft
+Fizetendő: 43 116 500 Ft
+Azaz: negyvenhárommillió-száztizenhatezer-ötszáz forint.
+A számla a vállalkozási szerződés 4.4. pontja alapján, a sikeres műszaki átadás-átvételt követően került kiállításra.
+Kérjük, hogy átutaláskor a közleményben a számla sorszámát (EM-2026/0147) tüntessék fel.
+Késedelmes fizetés esetén a Ptk. 6:155. §-a szerinti késedelmi kamatot és behajtási költségátalányt számítunk fel.
+Budapest, 2026. július 15.
+Kiállította: Szalai Judit
+pénzügyi ügyintéző
+Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. A valós személyekkel, cégekkel való bármilyen egyezés a véletlen
+műve.

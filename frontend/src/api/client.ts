@@ -1,0 +1,464 @@
+/**
+ * Verdictum HTTP client.
+ *
+ * Security properties (spec §4/§5):
+ * - Cookie-based auth only (`vd_session` is HttpOnly, never readable here); `credentials: 'include'`.
+ * - CSRF double-submit: the non-HttpOnly `vd_csrf` cookie is echoed in `X-CSRF-Token` on every
+ *   unsafe method (POST/PUT/PATCH/DELETE) and never on safe ones.
+ * - `referrerPolicy: 'same-origin'` on every request: the document itself uses `no-referrer`
+ *   (protects invite tokens in URLs), but with that policy browsers send `Origin: null` on POST,
+ *   which the backend Origin check would rightly reject.
+ * - Paths are restricted to `/api/...` and must be built with {@link apiPath}, which
+ *   percent-encodes every interpolated value and rejects `.`/`..` segments (no path traversal
+ *   via crafted ids).
+ * - Errors are normalised into {@link ApiError} carrying only the machine-readable `code`;
+ *   the UI translates codes through the `errors` i18n namespace.
+ */
+import type { ApiErrorBody } from './types';
+
+export const CSRF_COOKIE_NAME = 'vd_csrf';
+export const CSRF_HEADER_NAME = 'X-CSRF-Token';
+export const REQUEST_ID_HEADER = 'X-Request-ID';
+
+/** Dispatched on `window` when the session is gone (401 not_authenticated / session_expired). */
+export const AUTH_INVALID_EVENT = 'verdictum:auth-invalid';
+/** Dispatched on `window` when the server says the auth state changed (MFA pending / enrollment). */
+export const AUTH_REFRESH_EVENT = 'verdictum:auth-refresh';
+
+export interface AuthEventDetail {
+  code: string;
+  path: string;
+}
+
+export const DEFAULT_TIMEOUT_MS = 60_000;
+
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const SESSION_INVALID_CODES = new Set(['not_authenticated', 'session_expired']);
+const AUTH_REFRESH_CODES = new Set(['mfa_required', 'mfa_enrollment_required']);
+const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const MAX_MESSAGE_LENGTH = 500;
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface ApiErrorInit {
+  status: number;
+  code: string;
+  message?: string;
+  details?: Record<string, unknown> | null;
+  requestId?: string | null;
+  retryAfterSeconds?: number | null;
+}
+
+/** Normalised API failure. `status` is 0 for network errors and timeouts. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown> | null;
+  readonly requestId: string | null;
+  readonly retryAfterSeconds: number | null;
+
+  constructor(init: ApiErrorInit) {
+    super(init.message || init.code);
+    this.name = 'ApiError';
+    this.status = init.status;
+    this.code = init.code;
+    this.details = init.details ?? null;
+    this.requestId = init.requestId ?? null;
+    this.retryAfterSeconds = init.retryAfterSeconds ?? null;
+  }
+
+  /** True for 4xx responses (client errors that retrying will not fix). */
+  get isClientError(): boolean {
+    return this.status >= 400 && this.status < 500;
+  }
+
+  /**
+   * Field names reported by a 422 `validation_error` (`details.fields`). The backend may send
+   * either an object keyed by field or a list of `{field|loc}` entries; both are supported.
+   */
+  get fieldNames(): string[] {
+    const fields = this.details?.['fields'];
+    if (Array.isArray(fields)) {
+      return fields
+        .map((entry: unknown) => {
+          if (typeof entry === 'string') return entry;
+          if (entry && typeof entry === 'object') {
+            const record = entry as Record<string, unknown>;
+            if (typeof record['field'] === 'string') return record['field'];
+            if (Array.isArray(record['loc'])) return record['loc'].map(String).join('.');
+          }
+          return null;
+        })
+        .filter((name): name is string => typeof name === 'string' && name.length > 0);
+    }
+    if (fields && typeof fields === 'object') return Object.keys(fields);
+    return [];
+  }
+}
+
+export function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError;
+}
+
+/** True when `error` is an {@link ApiError} with one of the given codes. */
+export function hasErrorCode(error: unknown, ...codes: string[]): error is ApiError {
+  return isApiError(error) && codes.includes(error.code);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Paths and query strings
+// ---------------------------------------------------------------------------------------------
+
+export type PathValue = string | number;
+
+/**
+ * Tagged template that builds an API path, percent-encoding every interpolated value:
+ * ``apiPath`/api/cases/${caseId}/documents` ``. Rejects empty, `.` and `..` values.
+ */
+export function apiPath(strings: TemplateStringsArray, ...values: PathValue[]): string {
+  let result = strings[0] ?? '';
+  values.forEach((value, index) => {
+    const raw = String(value);
+    if (raw === '' || raw === '.' || raw === '..') {
+      throw new Error(`apiPath: invalid path segment ${JSON.stringify(raw)}`);
+    }
+    result += encodeURIComponent(raw) + (strings[index + 1] ?? '');
+  });
+  return result;
+}
+
+function assertApiPath(path: string): void {
+  if (!path.startsWith('/api/') || path.startsWith('//') || /[?#]/.test(path)) {
+    throw new Error(`Invalid API path: ${path}`);
+  }
+  if (/(^|\/)\.{1,2}(\/|$)/.test(path) || path.includes('\\')) {
+    throw new Error(`Invalid API path (dot segment): ${path}`);
+  }
+}
+
+export type QueryValue = string | number | boolean | null | undefined;
+export type QueryParams = Record<string, QueryValue | readonly QueryValue[]>;
+
+/** Serialises query params, skipping `undefined`/`null`/empty strings; arrays repeat the key. */
+export function buildQuery(params?: QueryParams): string {
+  if (!params) return '';
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    const values = Array.isArray(value) ? value : [value];
+    for (const item of values) {
+      if (item === undefined || item === null || item === '') continue;
+      search.append(key, String(item));
+    }
+  }
+  const serialised = search.toString();
+  return serialised ? `?${serialised}` : '';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cookies
+// ---------------------------------------------------------------------------------------------
+
+/** Reads a (non-HttpOnly) cookie value from `document.cookie`. */
+export function readCookie(name: string): string | null {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+  for (const part of document.cookie.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator === -1) continue;
+    if (part.slice(0, separator).trim() !== name) continue;
+    const value = part.slice(separator + 1).trim();
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request execution
+// ---------------------------------------------------------------------------------------------
+
+export interface RequestOptions {
+  method?: HttpMethod;
+  query?: QueryParams;
+  /** JSON request body (serialised with `JSON.stringify`). */
+  json?: unknown;
+  /** Multipart body; mutually exclusive with `json`. Content-Type is set by the browser. */
+  formData?: FormData;
+  signal?: AbortSignal;
+  /** Client-side timeout in ms (default 60 s); `0` disables it (large uploads). */
+  timeoutMs?: number;
+  /** Do not broadcast auth events for this request (used by the `me` probe). */
+  skipAuthEvents?: boolean;
+  /** Extra request headers (CSRF/Accept/Content-Type are managed by the client). */
+  headers?: Record<string, string>;
+}
+
+function dispatchAuthEvent(type: string, detail: AuthEventDetail): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<AuthEventDetail>(type, { detail }));
+}
+
+function fallbackCodeForStatus(status: number): string {
+  switch (status) {
+    case 400:
+      return 'bad_request';
+    case 422:
+      return 'validation_error';
+    case 401:
+      return 'not_authenticated';
+    case 402:
+      return 'ai_budget_exceeded';
+    case 403:
+      return 'forbidden';
+    case 404:
+      return 'not_found';
+    case 409:
+      return 'conflict';
+    case 413:
+      return 'file_too_large';
+    case 415:
+      return 'unsupported_file_type';
+    case 429:
+      return 'rate_limited';
+    case 502:
+    case 503:
+    case 504:
+      return 'service_unavailable';
+    default:
+      return status >= 500 ? 'internal_error' : 'unknown';
+  }
+}
+
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+}
+
+function isErrorBody(value: unknown): value is ApiErrorBody {
+  if (!value || typeof value !== 'object') return false;
+  const error = (value as { error?: unknown }).error;
+  return !!error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string';
+}
+
+async function readBodyText(response: Response): Promise<string> {
+  try {
+    return await response.text();
+  } catch {
+    return '';
+  }
+}
+
+/** Converts a non-2xx response into an {@link ApiError}. Never throws itself. */
+export async function parseErrorResponse(response: Response): Promise<ApiError> {
+  const headerRequestId = response.headers.get(REQUEST_ID_HEADER);
+  const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'));
+  const text = await readBodyText(response);
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+  if (isErrorBody(body)) {
+    const { code, message, details } = body.error;
+    return new ApiError({
+      status: response.status,
+      code: ERROR_CODE_PATTERN.test(code) ? code : fallbackCodeForStatus(response.status),
+      message: typeof message === 'string' ? message.slice(0, MAX_MESSAGE_LENGTH) : undefined,
+      details: details && typeof details === 'object' && !Array.isArray(details) ? details : null,
+      requestId: typeof body.request_id === 'string' ? body.request_id : headerRequestId,
+      retryAfterSeconds,
+    });
+  }
+  return new ApiError({
+    status: response.status,
+    code: fallbackCodeForStatus(response.status),
+    message: `HTTP ${response.status}`,
+    requestId: headerRequestId,
+    retryAfterSeconds,
+  });
+}
+
+/**
+ * Performs a request and returns the raw `Response` for 2xx statuses.
+ * Throws {@link ApiError} for HTTP errors, network failures (`network_error`) and timeouts
+ * (`timeout`). Caller-initiated aborts are re-thrown unchanged so React Query can cancel.
+ */
+export async function apiFetch(path: string, options: RequestOptions = {}): Promise<Response> {
+  assertApiPath(path);
+  const method: HttpMethod = options.method ?? 'GET';
+  if (options.json !== undefined && options.formData !== undefined) {
+    throw new Error('apiFetch: pass either json or formData, not both');
+  }
+
+  const headers = new Headers(options.headers);
+  headers.set('Accept', 'application/json');
+  let body: BodyInit | undefined;
+  if (options.formData !== undefined) {
+    body = options.formData;
+  } else if (options.json !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    body = JSON.stringify(options.json);
+  }
+  if (UNSAFE_METHODS.has(method)) {
+    const csrfToken = readCookie(CSRF_COOKIE_NAME);
+    if (csrfToken) headers.set(CSRF_HEADER_NAME, csrfToken);
+  } else {
+    headers.delete(CSRF_HEADER_NAME);
+  }
+
+  const controller = new AbortController();
+  const callerSignal = options.signal;
+  const forwardAbort = (): void => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort(callerSignal.reason);
+    else callerSignal.addEventListener('abort', forwardAbort, { once: true });
+  }
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  let timedOut = false;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
+  let response: Response;
+  try {
+    response = await fetch(path + buildQuery(options.query), {
+      method,
+      headers,
+      body,
+      credentials: 'include',
+      cache: 'no-store',
+      referrerPolicy: 'same-origin',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (timedOut) throw new ApiError({ status: 0, code: 'timeout', message: 'Request timed out' });
+    if (callerSignal?.aborted) throw error;
+    throw new ApiError({ status: 0, code: 'network_error', message: 'Network request failed' });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', forwardAbort);
+  }
+
+  if (response.ok) return response;
+
+  const apiError = await parseErrorResponse(response);
+  if (!options.skipAuthEvents) {
+    if (apiError.status === 401 && SESSION_INVALID_CODES.has(apiError.code)) {
+      dispatchAuthEvent(AUTH_INVALID_EVENT, { code: apiError.code, path });
+    } else if (apiError.status === 403 && AUTH_REFRESH_CODES.has(apiError.code)) {
+      dispatchAuthEvent(AUTH_REFRESH_EVENT, { code: apiError.code, path });
+    }
+  }
+  throw apiError;
+}
+
+/** Performs a request and parses the JSON body. 204/empty bodies resolve to `undefined`. */
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await apiFetch(path, options);
+  if (response.status === 204) return undefined as T;
+  const text = await readBodyText(response);
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError({
+      status: response.status,
+      code: 'unknown',
+      message: 'Malformed JSON response',
+      requestId: response.headers.get(REQUEST_ID_HEADER),
+    });
+  }
+}
+
+type MethodOptions = Omit<RequestOptions, 'method' | 'json' | 'formData'>;
+
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string;
+}
+
+/** Thin, typed helpers around {@link apiRequest}. */
+export const api = {
+  get: <T>(path: string, options?: MethodOptions): Promise<T> =>
+    apiRequest<T>(path, { ...options, method: 'GET' }),
+  post: <T>(path: string, json?: unknown, options?: MethodOptions): Promise<T> =>
+    apiRequest<T>(path, { ...options, method: 'POST', json }),
+  put: <T>(path: string, json?: unknown, options?: MethodOptions): Promise<T> =>
+    apiRequest<T>(path, { ...options, method: 'PUT', json }),
+  patch: <T>(path: string, json?: unknown, options?: MethodOptions): Promise<T> =>
+    apiRequest<T>(path, { ...options, method: 'PATCH', json }),
+  delete: <T = void>(path: string, options?: MethodOptions): Promise<T> =>
+    apiRequest<T>(path, { ...options, method: 'DELETE' }),
+  /** Multipart POST (no client timeout by default — large scans may upload slowly). */
+  upload: <T>(path: string, formData: FormData, options?: MethodOptions): Promise<T> =>
+    apiRequest<T>(path, { timeoutMs: 0, ...options, method: 'POST', formData }),
+  /** GET a binary attachment (DOCX/CSV/original file). */
+  download: async (path: string, options?: MethodOptions): Promise<DownloadedFile> => {
+    const response = await apiFetch(path, { timeoutMs: 0, ...options, method: 'GET' });
+    const blob = await response.blob();
+    const filename =
+      parseContentDispositionFilename(response.headers.get('Content-Disposition')) ?? 'download';
+    return { blob, filename };
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Downloads
+// ---------------------------------------------------------------------------------------------
+
+/** Strips path components and control/reserved characters from a server-provided filename. */
+export function sanitizeFilename(name: string): string {
+  const base = name.split(/[/\\]/).pop() ?? '';
+  // eslint-disable-next-line no-control-regex
+  const cleaned = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^\.+/, '').trim();
+  return cleaned.slice(0, 200) || 'download';
+}
+
+/** Extracts the filename from a `Content-Disposition` header (RFC 6266 / RFC 5987 aware). */
+export function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const extended = /filename\*\s*=\s*([^']*)'[^']*'([^;]+)/i.exec(header);
+  if (extended?.[2]) {
+    try {
+      return sanitizeFilename(decodeURIComponent(extended[2].trim().replace(/^"|"$/g, '')));
+    } catch {
+      // fall through to the plain parameter
+    }
+  }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
+  const value = plain?.[2] ?? plain?.[1];
+  return value ? sanitizeFilename(value.trim()) : null;
+}
+
+/** Triggers a browser download for an in-memory blob. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = sanitizeFilename(filename);
+  anchor.rel = 'noopener';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+/** Convenience: download an API attachment and save it with its server-provided name. */
+export async function downloadAndSave(path: string, fallbackName?: string): Promise<void> {
+  const { blob, filename } = await api.download(path);
+  saveBlob(blob, filename === 'download' && fallbackName ? fallbackName : filename);
+}

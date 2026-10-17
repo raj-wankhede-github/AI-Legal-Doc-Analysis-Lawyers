@@ -1,0 +1,23 @@
+{
+  "title": "Adminisztráció",
+  "users": {
+    "title": "Felhasználók",
+    "subtitle": "Az iroda felhasználói, szerepkörei és meghívói"
+  },
+  "usage": {
+    "title": "Használat és költségek",
+    "subtitle": "AI-használat, tokenek és költségek áttekintése"
+  },
+  "audit": {
+    "title": "Naplózás",
+    "subtitle": "Biztonsági és tevékenységi napló"
+  },
+  "jobs": {
+    "title": "Feladatok",
+    "subtitle": "Háttérfeladatok (dokumentumfeldolgozás, elemzés, tervezés)"
+  },
+  "settings": {
+    "title": "Beállítások",
+    "subtitle": "Irodai beállítások és biztonsági előírások"
+  }
+}

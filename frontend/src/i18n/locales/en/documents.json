@@ -1,0 +1,16 @@
+{
+  "title": "Documents",
+  "document_title": "Document",
+  "upload": "Upload document",
+  "upload_hint": "PDF or DOCX file; scanned documents are processed with optical character recognition (OCR).",
+  "fields": {
+    "filename": "File name",
+    "status": "Status",
+    "pages": "Pages",
+    "size": "Size",
+    "uploaded_by": "Uploaded by",
+    "uploaded_at": "Uploaded",
+    "ocr": "Text recognition (OCR)"
+  },
+  "empty": "No documents have been uploaded to this case yet."
+}

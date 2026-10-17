@@ -1,0 +1,306 @@
+"""TOTP MFA: enrolment, verification, recovery codes, replay protection and enforcement gating."""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import parse_qs, urlparse
+
+import pyotp
+import pytest
+from sqlalchemy import select
+
+from tests.factories import (
+    DEFAULT_PASSWORD,
+    enable_mfa,
+    login,
+    login_with_mfa,
+    make_firm,
+    make_user,
+    totp_code,
+)
+from verdictum.models import AuditEvent, AuthSession, User
+from verdictum.security import mfa
+
+
+# --------------------------------------------------------------------------- unit level
+def test_verify_totp_window_and_replay(frozen_time):
+    secret = mfa.generate_secret()
+    now = frozen_time.now
+    totp = pyotp.TOTP(secret)
+    step = mfa.time_step(now)
+
+    assert mfa.verify_totp(secret, totp.at(now), now=now, last_step=None) == step
+    assert mfa.verify_totp(secret, totp.at(now.timestamp() - 30), now=now, last_step=None) == step - 1
+    assert mfa.verify_totp(secret, totp.at(now.timestamp() + 30), now=now, last_step=None) == step + 1
+    assert mfa.verify_totp(secret, totp.at(now.timestamp() - 90), now=now, last_step=None) is None
+    # replay of the same or an older step is refused
+    assert mfa.verify_totp(secret, totp.at(now), now=now, last_step=step) is None
+    assert mfa.verify_totp(secret, totp.at(now.timestamp() - 30), now=now, last_step=step - 1) is None
+    # malformed input
+    for bad in ("", "12345", "1234567", "abcdef", "12 34 5x"):
+        assert mfa.verify_totp(secret, bad, now=now, last_step=None) is None
+    assert (
+        mfa.verify_totp(secret, " " + totp.at(now)[:3] + " " + totp.at(now)[3:], now=now, last_step=None)
+        == step
+    )
+
+
+def test_recovery_codes_format_hashing_and_single_use(settings):
+    codes = mfa.generate_recovery_codes()
+    assert len(codes) == 10 and len(set(codes)) == 10
+    assert all(re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}", c) for c in codes)
+    hashes = [mfa.hash_recovery_code(c, settings) for c in codes]
+    assert all(len(h) == 64 for h in hashes)
+    assert codes[0] not in "".join(hashes)
+
+    remaining = mfa.consume_recovery_code(hashes, codes[3].upper().replace("-", " "), settings)
+    assert remaining is not None and len(remaining) == 9
+    assert mfa.consume_recovery_code(remaining, codes[3], settings) is None
+    assert mfa.consume_recovery_code(hashes, "zzzz-zzzz", settings) is None
+    assert mfa.consume_recovery_code(hashes, "not a code", settings) is None
+    assert mfa.consume_recovery_code(None, codes[0], settings) is None
+
+
+def test_secret_encryption_is_bound_to_user(settings):
+    import uuid
+
+    from verdictum.security.crypto import DecryptionError
+
+    user_id = uuid.uuid4()
+    blob = mfa.encrypt_secret("JBSWY3DPEHPK3PXP", user_id=user_id, settings=settings)
+    assert mfa.decrypt_secret(blob, user_id=user_id, settings=settings) == "JBSWY3DPEHPK3PXP"
+    with pytest.raises(DecryptionError):
+        mfa.decrypt_secret(blob, user_id=uuid.uuid4(), settings=settings)
+
+
+# --------------------------------------------------------------------------- enrolment via API
+def test_setup_and_enable_flow(make_client, db, settings, frozen_time):
+    firm = make_firm(db)
+    user = make_user(db, firm, email="anna@kovacs.hu")
+    browser, other_device = make_client(), make_client()
+    login(browser, user)
+    login(other_device, user)
+
+    setup = browser.post("/api/auth/mfa/setup")
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+    uri = urlparse(setup.json()["otpauth_uri"])
+    assert uri.scheme == "otpauth" and "anna%40kovacs.hu" in uri.path
+    assert parse_qs(uri.query)["issuer"] == ["Verdictum"]
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert stored.mfa_pending_secret_enc is not None
+    assert secret.encode() not in stored.mfa_pending_secret_enc
+    assert stored.mfa_enabled is False
+
+    wrong = browser.post("/api/auth/mfa/enable", json={"code": "000000"})
+    assert wrong.status_code == 400
+    assert wrong.json()["error"]["code"] == "invalid_mfa_code"
+
+    old_token = browser.session_token
+    enabled = browser.post("/api/auth/mfa/enable", json={"code": totp_code(secret)})
+    assert enabled.status_code == 200, enabled.text
+    codes = enabled.json()["recovery_codes"]
+    assert len(codes) == 10
+    assert browser.session_token != old_token  # rotated
+    assert browser.get("/api/auth/me").json()["mfa_enabled"] is True
+    assert other_device.get("/api/auth/me").status_code == 401  # other sessions revoked
+
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert stored.mfa_enabled and stored.mfa_pending_secret_enc is None
+    assert stored.mfa_secret_enc is not None and len(stored.mfa_recovery_hashes) == 10
+    actions = {e.action for e in db.scalars(select(AuditEvent))}
+    assert {"auth.mfa.enabled", "auth.mfa.failure"} <= actions
+
+    assert browser.post("/api/auth/mfa/setup").json()["error"]["code"] == "mfa_already_enabled"
+
+
+def test_enable_without_setup_is_rejected(client, db):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    login(client, user)
+    response = client.post("/api/auth/mfa/enable", json={"code": "123456"})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "mfa_setup_required"
+
+
+# --------------------------------------------------------------------------- login with MFA
+def test_login_with_mfa_requires_second_factor_and_restricts_pending_session(
+    client, db, settings, frozen_time
+):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enrollment = enable_mfa(db, user, settings)
+
+    body = login(client, user)
+    assert body == {"mfa_required": True, "user": None}
+    pending_token = client.session_token
+
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["mfa_verified"] is False
+    for method, path, payload in [
+        ("get", "/api/users/directory", None),
+        ("get", "/api/auth/sessions", None),
+        ("patch", "/api/auth/me", {"locale": "en"}),
+        ("post", "/api/auth/password", {"current_password": DEFAULT_PASSWORD, "new_password": "x" * 20}),
+        ("post", "/api/auth/mfa/setup", None),
+    ]:
+        response = getattr(client, method)(path, **({"json": payload} if payload is not None else {}))
+        assert response.status_code == 403, path
+        assert response.json()["error"]["code"] == "mfa_required"
+
+    verified = client.post("/api/auth/mfa/verify", json={"code": totp_code(enrollment.secret)})
+    assert verified.status_code == 200
+    assert verified.json()["user"]["mfa_verified"] is True
+    assert client.session_token != pending_token
+    assert client.get("/api/users/directory").status_code == 200
+
+    # the pre-MFA token is dead
+    db.expire_all()
+    old = db.scalars(select(AuthSession).where(AuthSession.revoked_at.is_not(None))).all()
+    assert len(old) == 1
+
+    again = client.post("/api/auth/mfa/verify", json={"code": totp_code(enrollment.secret)})
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "mfa_not_pending"
+
+
+def test_totp_code_cannot_be_replayed(make_client, db, settings, frozen_time):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enrollment = enable_mfa(db, user, settings)
+    first, second = make_client(), make_client()
+    code = totp_code(enrollment.secret)
+
+    login(first, user)
+    assert first.post("/api/auth/mfa/verify", json={"code": code}).status_code == 200
+
+    login(second, user)
+    replay = second.post("/api/auth/mfa/verify", json={"code": code})
+    assert replay.status_code == 400
+    assert replay.json()["error"]["code"] == "invalid_mfa_code"
+
+    frozen_time.advance(seconds=30)
+    assert second.post("/api/auth/mfa/verify", json={"code": totp_code(enrollment.secret)}).status_code == 200
+
+
+def test_recovery_code_is_single_use(make_client, db, settings):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enrollment = enable_mfa(db, user, settings)
+    code = enrollment.recovery_codes[0]
+
+    a = make_client()
+    login(a, user)
+    ok = a.post("/api/auth/mfa/verify", json={"code": code})
+    assert ok.status_code == 200
+    db.expire_all()
+    assert len(db.get(User, user.id).mfa_recovery_hashes) == 9
+    event = db.scalars(select(AuditEvent).where(AuditEvent.action == "auth.mfa.verified")).one()
+    assert event.details == {"method": "recovery_code", "recovery_codes_remaining": 9}
+
+    b = make_client()
+    login(b, user)
+    reuse = b.post("/api/auth/mfa/verify", json={"code": code})
+    assert reuse.status_code == 400
+    assert b.post("/api/auth/mfa/verify", json={"code": enrollment.recovery_codes[1]}).status_code == 200
+
+
+def test_mfa_verify_is_rate_limited_per_session(client, db, settings):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enable_mfa(db, user, settings)
+    login(client, user)
+    for _ in range(10):
+        assert client.post("/api/auth/mfa/verify", json={"code": "000000"}).status_code == 400
+    blocked = client.post("/api/auth/mfa/verify", json={"code": "000000"})
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_attempts"
+    assert "Retry-After" in blocked.headers
+    db.expire_all()
+    failures = db.scalars(select(AuditEvent).where(AuditEvent.action == "auth.mfa.failure")).all()
+    assert len(failures) == 10
+
+
+def test_mfa_attempt_budget_is_per_user_across_new_logins(make_client, db, settings):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enable_mfa(db, user, settings)
+    attempts = 0
+    blocked = None
+    for _ in range(3):  # each fresh login gets a new session, but the per-user budget (20) persists
+        c = make_client()
+        login(c, user)
+        for _ in range(10):
+            response = c.post("/api/auth/mfa/verify", json={"code": "000000"})
+            if response.status_code == 429:
+                blocked = response
+                break
+            attempts += 1
+        if blocked is not None:
+            break
+    assert blocked is not None
+    assert attempts == 20
+
+
+# --------------------------------------------------------------------------- firm enforcement
+def test_firm_mfa_enforcement_gates_everything_until_enrolled(client, db, frozen_time):
+    firm = make_firm(db, mfa_required=True)
+    user = make_user(db, firm)
+
+    body = login(client, user)
+    assert body["mfa_required"] is False
+    assert body["user"]["mfa_enrollment_required"] is True
+
+    blocked = client.get("/api/users/directory")
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "mfa_enrollment_required"
+    assert (
+        client.patch("/api/auth/me", json={"locale": "en"}).json()["error"]["code"]
+        == "mfa_enrollment_required"
+    )
+    assert client.get("/api/auth/me").status_code == 200
+
+    secret = client.post("/api/auth/mfa/setup").json()["secret"]
+    assert client.post("/api/auth/mfa/enable", json={"code": totp_code(secret)}).status_code == 200
+    assert client.get("/api/users/directory").status_code == 200
+    assert client.get("/api/auth/me").json()["mfa_enrollment_required"] is False
+
+    disable = client.post("/api/auth/mfa/disable", json={"password": DEFAULT_PASSWORD, "code": "123456"})
+    assert disable.status_code == 400
+    assert disable.json()["error"]["code"] == "mfa_required_by_firm"
+
+
+def test_disable_mfa_requires_password_and_code(client, db, settings, frozen_time):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enrollment = enable_mfa(db, user, settings)
+    login_with_mfa(client, user, enrollment.secret)
+    frozen_time.advance(seconds=30)
+
+    bad_password = client.post(
+        "/api/auth/mfa/disable", json={"password": "Wrong-Password-1", "code": "123456"}
+    )
+    assert bad_password.status_code == 400
+    assert bad_password.json()["error"]["code"] == "invalid_password"
+
+    bad_code = client.post("/api/auth/mfa/disable", json={"password": DEFAULT_PASSWORD, "code": "000000"})
+    assert bad_code.status_code == 400
+    assert bad_code.json()["error"]["code"] == "invalid_mfa_code"
+
+    ok = client.post(
+        "/api/auth/mfa/disable", json={"password": DEFAULT_PASSWORD, "code": totp_code(enrollment.secret)}
+    )
+    assert ok.status_code == 204
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert not stored.mfa_enabled
+    assert stored.mfa_secret_enc is None and stored.mfa_recovery_hashes is None
+    assert (
+        client.post(
+            "/api/auth/mfa/disable", json={"password": DEFAULT_PASSWORD, "code": "123456"}
+        ).status_code
+        == 409
+    )

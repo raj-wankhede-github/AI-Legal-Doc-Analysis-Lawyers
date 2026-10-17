@@ -1,0 +1,12 @@
+{
+  "title": "AI analysis",
+  "subtitle": "Guided, multi-step analysis based on the uploaded documents",
+  "steps": {
+    "facts": "Facts",
+    "issues": "Legal issues",
+    "evidence": "Evidence assessment"
+  },
+  "run": "Run analysis",
+  "instructions": "Additional instructions (optional)",
+  "empty": "No analysis has been run for this step yet."
+}

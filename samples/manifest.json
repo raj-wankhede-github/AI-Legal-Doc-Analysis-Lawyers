@@ -1,0 +1,1231 @@
+{
+  "schema_version": 1,
+  "notice": {
+    "en": "Fictional data — any resemblance to real persons or companies is coincidental.",
+    "hu": "Fiktív adatok – a valós személyekkel, cégekkel való bármilyen egyezés a véletlen műve."
+  },
+  "case": {
+    "title": "Építő-Mester Kft. kontra Lakóház Beruházó Zrt. — vállalkozási díj megfizetése",
+    "suggested_case_type": "gazdasagi",
+    "suggested_procedural_stage": "peren_kivuli",
+    "suggested_reference_no": "KT/2026/0412",
+    "client_name": "Építő-Mester Kft.",
+    "client_role_hu": "Vállalkozó",
+    "opposing_party": "Lakóház Beruházó Zrt.",
+    "opposing_role_hu": "Megrendelő",
+    "law_firm": "Kovács & Társai Ügyvédi Iroda",
+    "amount_in_dispute": {
+      "amount": 43116500,
+      "currency": "HUF",
+      "text_hu": "43 116 500 Ft"
+    },
+    "description_hu": "Az Építő-Mester Kft. (Vállalkozó) a Lakóház Beruházó Zrt.-től (Megrendelő) a 12 lakásos társasház szerkezetkész kivitelezésének bruttó 43 116 500 Ft összegű végszámláját követeli. A Megrendelő 14 napos késedelemre hivatkozva 3 395 000 Ft késedelmi kötbért számított be, és a hiánypótlás elmaradására hivatkozva visszatartja a fizetést.",
+    "description_en": "The contractor claims the gross 43 116 500 Ft final invoice for shell-and-core works. The customer sets off a 3 395 000 Ft delay penalty (14 days late) and withholds the balance citing unfixed defects; the contractor says the deadline was extended because the plans arrived late."
+  },
+  "upload_order": [
+    "01_vallalkozasi_szerzodes.pdf",
+    "02_atadas_atveteli_jegyzokonyv.docx",
+    "03_vegszamla_szkennelt.pdf",
+    "04_levelezes.docx",
+    "05_fizetesi_felszolitas.pdf"
+  ],
+  "documents": [
+    {
+      "filename": "01_vallalkozasi_szerzodes.pdf",
+      "kind": "pdf",
+      "mime_type": "application/pdf",
+      "title_hu": "Vállalkozási szerződés (LB-VSZ-2026/004)",
+      "description_en": "Construction contract for the shell-and-core (szerkezetkész) works of a 12-flat residential building in Budapest XI. Lump-sum price, 30/70 advance/final invoicing, payment within 30 days of receipt of the invoice, completion deadline with automatic extension if the customer delivers the approved construction plans late, delay penalty (kötbér), written-order-only extra work, defect remediation and 36-month warranty.",
+      "page_count": 4,
+      "page_count_source": "pdf",
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 124745,
+      "sha256": "6762621bd9b045591c11d3e9300ade48e7c66e2224512f85c8829168e96f65df",
+      "key_facts": {
+        "contract_no": "LB-VSZ-2026/004",
+        "parties": [
+          {
+            "name": "Lakóház Beruházó Zrt.",
+            "role_hu": "Megrendelő",
+            "role_en": "customer",
+            "is_law_firm_client": false,
+            "seat": "1123 Budapest, Képzelet utca 8.",
+            "company_reg_no": "01-10-998877",
+            "tax_no": "28765431-2-43",
+            "bank_account": "19900024-30078425-00000000"
+          },
+          {
+            "name": "Építő-Mester Kft.",
+            "role_hu": "Vállalkozó",
+            "role_en": "contractor",
+            "is_law_firm_client": true,
+            "seat": "1158 Budapest, Habarcs utca 14.",
+            "company_reg_no": "01-09-987654",
+            "tax_no": "29876543-2-42",
+            "bank_account": "19900017-20045617-00000000"
+          }
+        ],
+        "signatories": [
+          {
+            "name": "Dr. Lakatos Ilona",
+            "title_hu": "vezérigazgató",
+            "for": "Lakóház Beruházó Zrt."
+          },
+          {
+            "name": "Mester Gábor",
+            "title_hu": "ügyvezető",
+            "for": "Építő-Mester Kft."
+          }
+        ],
+        "project": {
+          "name": "Mintakert Lakópark",
+          "building": "12 lakásos társasház",
+          "address": "1117 Budapest, Mintakert utca 21.",
+          "hrsz": "4321/17",
+          "permit": "BP-11/0456-9/2025."
+        },
+        "dates": [
+          {
+            "label_en": "contract signed (Budapest)",
+            "date": "2026-02-10",
+            "text_hu": "2026. február 10."
+          },
+          {
+            "label_en": "deadline for delivering the approved construction plans (clause 3.1)",
+            "date": "2026-03-01",
+            "text_hu": "2026. március 1."
+          },
+          {
+            "label_en": "completion deadline (clause 2.1)",
+            "date": "2026-06-30",
+            "text_hu": "2026. június 30."
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "net lump-sum contract price",
+            "amount": 48500000,
+            "currency": "HUF",
+            "text_hu": "48 500 000 Ft"
+          },
+          {
+            "label_en": "VAT 27%",
+            "amount": 13095000,
+            "currency": "HUF",
+            "text_hu": "13 095 000 Ft"
+          },
+          {
+            "label_en": "gross contract price",
+            "amount": 61595000,
+            "currency": "HUF",
+            "text_hu": "61 595 000 Ft"
+          },
+          {
+            "label_en": "advance (30% of net)",
+            "amount": 14550000,
+            "currency": "HUF",
+            "text_hu": "14 550 000 Ft"
+          },
+          {
+            "label_en": "final invoice (70% of net)",
+            "amount": 33950000,
+            "currency": "HUF",
+            "text_hu": "33 950 000 Ft"
+          }
+        ],
+        "terms": {
+          "payment_term": "30 days from receipt of the invoice, bank transfer (clause 4.5)",
+          "deadline_extension": "day-for-day if the approved plans are delivered late (clause 3.3)",
+          "plans_delivery_proof": "written acknowledgement + entry in the e-construction log (clause 3.2)",
+          "delay_penalty": "0.5% of the net price per calendar day, max 10% (clause 6.2)",
+          "extra_work": "only on the customer's signed written order; oral agreement is not an order (5.2-5.3)",
+          "defect_fixing": "15 days from handover unless agreed otherwise; joint inspection minutes (7.4-7.5)",
+          "warranty_months": 36,
+          "governing_law": "Hungarian law, Ptk. (2013. évi V. törvény); competent court (clause 10)"
+        }
+      },
+      "verbatim_sentences": [
+        "Vállalkozó a Munkát legkésőbb 2026. június 30. napjáig köteles teljes körűen elkészíteni és Megrendelő részére átadni (a továbbiakban: Teljesítési Határidő).",
+        "Megrendelő köteles a Munka elvégzéséhez szükséges, általa és a generáltervező által jóváhagyott, „Kivitelezésre” jelzéssel ellátott kiviteli terveket (a továbbiakban: Kiviteli Tervek) legkésőbb 2026. március 1. napjáig hiánytalanul Vállalkozó részére átadni.",
+        "A Kiviteli Tervek átadását a Felek átadás-átvételi elismervénnyel igazolják, és azt az elektronikus építési naplóban is rögzítik.",
+        "Amennyiben Megrendelő a Kiviteli Terveket a 3.1. pontban meghatározott határidőn túl adja át, a Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy ehhez a jelen szerződés módosítására volna szükség.",
+        "A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz negyvennyolcmillió-ötszázezer forint, amelyet 27% általános forgalmi adó terhel; a vállalkozói díj bruttó összege 61 595 000 Ft, azaz hatvanegymillió-ötszázkilencvenötezer forint (a továbbiakban: Vállalkozói Díj).",
+        "Megrendelő a számlák ellenértékét a számla kézhezvételétől számított 30 napon belül, banki átutalással köteles megfizetni Vállalkozó 19900017-20045617-00000000 számú bankszámlájára.",
+        "Pótmunkát Vállalkozó kizárólag Megrendelő cégszerűen aláírt, írásbeli megrendelése alapján végezhet.",
+        "Írásbeli megrendelés hiányában elvégzett pótmunka ellenértékére Vállalkozó nem tarthat igényt.",
+        "A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének.",
+        "A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után, legfeljebb azonban a nettó Vállalkozói Díj 10%-a.",
+        "Vállalkozó a hiánypótlási listában rögzített hiányokat és hibákat – a Felek eltérő megállapodása hiányában – az átadás-átvételtől számított 15 napon belül köteles kijavítani.",
+        "A hiánypótlás elvégzését a Felek közös helyszíni bejárás alapján, jegyzőkönyvben rögzítik."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 1,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 2,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 3,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 4,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 5,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 6,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 3,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 7,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 3,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 8,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 3,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 9,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 3,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 10,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 3,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 11,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 3,
+          "exact_raw": true
+        }
+      ],
+      "verbatim_check": {
+        "total": 12,
+        "found": 12,
+        "exact_in_raw_extraction": 3,
+        "whitespace_collapsed_only": 9
+      }
+    },
+    {
+      "filename": "02_atadas_atveteli_jegyzokonyv.docx",
+      "kind": "docx",
+      "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "title_hu": "Műszaki átadás-átvételi jegyzőkönyv",
+      "description_en": "Handover/acceptance minutes of 14 July 2026 signed by both parties and the customer's technical inspector. The customer accepts the works on condition that the three minor defects on the punch list are fixed by 31 July 2026; fixing must be recorded in separate joint-inspection minutes.",
+      "page_count": 2,
+      "page_count_source": "as rendered by Microsoft Word 16 at A4 (DOCX is reflowable)",
+      "paragraph_count": 41,
+      "table_count": 2,
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 38955,
+      "sha256": "ee7d210bbf4708a3b77a16f6252e3f65e03c1c1956e92adac81f40c4189f8b52",
+      "key_facts": {
+        "parties": [
+          {
+            "name": "Lakóház Beruházó Zrt.",
+            "role_hu": "Megrendelő",
+            "role_en": "customer",
+            "is_law_firm_client": false,
+            "seat": "1123 Budapest, Képzelet utca 8.",
+            "company_reg_no": "01-10-998877",
+            "tax_no": "28765431-2-43",
+            "bank_account": "19900024-30078425-00000000"
+          },
+          {
+            "name": "Építő-Mester Kft.",
+            "role_hu": "Vállalkozó",
+            "role_en": "contractor",
+            "is_law_firm_client": true,
+            "seat": "1158 Budapest, Habarcs utca 14.",
+            "company_reg_no": "01-09-987654",
+            "tax_no": "29876543-2-42",
+            "bank_account": "19900017-20045617-00000000"
+          }
+        ],
+        "present_persons": [
+          {
+            "name": "Fehér Tamás",
+            "role_hu": "műszaki igazgató",
+            "for": "Lakóház Beruházó Zrt."
+          },
+          {
+            "name": "Tóth Krisztina",
+            "role_hu": "projektmenedzser",
+            "for": "Lakóház Beruházó Zrt."
+          },
+          {
+            "name": "Bodnár Zoltán",
+            "role_hu": "műszaki ellenőr",
+            "for": "Lakóház Beruházó Zrt."
+          },
+          {
+            "name": "Mester Gábor",
+            "role_hu": "ügyvezető",
+            "for": "Építő-Mester Kft."
+          },
+          {
+            "name": "Kiss Bence",
+            "role_hu": "építésvezető, felelős műszaki vezető",
+            "for": "Építő-Mester Kft."
+          }
+        ],
+        "dates": [
+          {
+            "label_en": "completion reported in the e-construction log",
+            "date": "2026-07-08",
+            "text_hu": "2026. július 8."
+          },
+          {
+            "label_en": "handover/acceptance procedure, 10:00",
+            "date": "2026-07-14",
+            "text_hu": "2026. július 14."
+          },
+          {
+            "label_en": "deadline for fixing the punch-list defects",
+            "date": "2026-07-31",
+            "text_hu": "2026. július 31."
+          },
+          {
+            "label_en": "warranty start",
+            "date": "2026-07-14",
+            "text_hu": "2026. július 14."
+          }
+        ],
+        "acceptance": "conditional - a hiánypótlási listában foglaltak teljesítésének feltételével",
+        "defects": [
+          {
+            "no": 1,
+            "summary_en": "honeycombing on the 2nd-floor slab soffit (~0.8 m²)"
+          },
+          {
+            "no": 2,
+            "summary_en": "edge damage on two stair treads"
+          },
+          {
+            "no": 3,
+            "summary_en": "incomplete temporary sealing of parapet openings (roof)"
+          }
+        ],
+        "signed_by_both_parties": true
+      },
+      "verbatim_sentences": [
+        "Az eljárás időpontja: 2026. július 14., 10:00 óra",
+        "A készre jelentés időpontja: 2026. július 8. (elektronikus építési napló)",
+        "A műszaki ellenőr megállapította, hogy a Munka a véglegessé vált építési engedélynek és a kiviteli terveknek megfelelően, rendeltetésszerű használatra alkalmas módon készült el.",
+        "A bejárás során a Felek az alábbi, a rendeltetésszerű használatot nem akadályozó hiányosságokat rögzítették:",
+        "Fészkesedés a födém alsó síkján, kb. 0,8 m² felületen; a betonfelület javítása szükséges.",
+        "A Vállalkozó vállalja, hogy a fenti hiányosságokat legkésőbb 2026. július 31-ig kijavítja.",
+        "A hiánypótlás elvégzését a Felek a vállalkozási szerződés 7.5. pontja szerint közös helyszíni bejárás alapján, külön jegyzőkönyvben rögzítik.",
+        "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi.",
+        "A műszaki ellenőr az átvételt javasolja.",
+        "A jótállási idő kezdő napja: 2026. július 14.",
+        "A Felek egyéb észrevételt nem tettek."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 4
+        },
+        {
+          "sentence_index": 1,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 9
+        },
+        {
+          "sentence_index": 2,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 19
+        },
+        {
+          "sentence_index": 3,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 27
+        },
+        {
+          "sentence_index": 4,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "table": 0,
+          "row": 1,
+          "col": 1
+        },
+        {
+          "sentence_index": 5,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 29
+        },
+        {
+          "sentence_index": 6,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 30
+        },
+        {
+          "sentence_index": 7,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 32
+        },
+        {
+          "sentence_index": 8,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 33
+        },
+        {
+          "sentence_index": 9,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 36
+        },
+        {
+          "sentence_index": 10,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 37
+        }
+      ],
+      "verbatim_check": {
+        "total": 11,
+        "found": 11,
+        "exact_in_raw_extraction": 11,
+        "whitespace_collapsed_only": 0
+      }
+    },
+    {
+      "filename": "03_vegszamla_szkennelt.pdf",
+      "kind": "scanned_pdf",
+      "mime_type": "application/pdf",
+      "title_hu": "Végszámla EM-2026/0147 (szkennelt)",
+      "description_en": "Final invoice as a scanned, image-only PDF (no text layer; OCR required). Full contract price less the advance invoice; net 33 950 000 Ft + 27% VAT = gross 43 116 500 Ft; issued 15 July 2026, performance date 14 July 2026, due 14 August 2026 (computed from the issue date - the contract counts 30 days from receipt). No receipt stamp.",
+      "page_count": 1,
+      "page_count_source": "pdf",
+      "text_layer": false,
+      "ocr_required": true,
+      "size_bytes": 829987,
+      "sha256": "3e0efb97842ac7bb706d58f037ce52d0182ddbf98160cd7753713ee5447538f6",
+      "key_facts": {
+        "invoice_no": "EM-2026/0147",
+        "advance_invoice_no": "EM-2026/0031",
+        "contract_no": "LB-VSZ-2026/004",
+        "seller": {
+          "name": "Építő-Mester Kft.",
+          "role_hu": "Vállalkozó",
+          "role_en": "contractor",
+          "is_law_firm_client": true,
+          "seat": "1158 Budapest, Habarcs utca 14.",
+          "company_reg_no": "01-09-987654",
+          "tax_no": "29876543-2-42",
+          "bank_account": "19900017-20045617-00000000"
+        },
+        "buyer": {
+          "name": "Lakóház Beruházó Zrt.",
+          "role_hu": "Megrendelő",
+          "role_en": "customer",
+          "is_law_firm_client": false,
+          "seat": "1123 Budapest, Képzelet utca 8.",
+          "company_reg_no": "01-10-998877",
+          "tax_no": "28765431-2-43",
+          "bank_account": "19900024-30078425-00000000"
+        },
+        "dates": [
+          {
+            "label_en": "invoice issued",
+            "date": "2026-07-15",
+            "text_hu": "2026. július 15."
+          },
+          {
+            "label_en": "performance date (teljesítés dátuma)",
+            "date": "2026-07-14",
+            "text_hu": "2026. július 14."
+          },
+          {
+            "label_en": "payment due",
+            "date": "2026-08-14",
+            "text_hu": "2026. augusztus 14."
+          },
+          {
+            "label_en": "advance invoice issued",
+            "date": "2026-02-11",
+            "text_hu": "2026. február 11."
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "net amount payable",
+            "amount": 33950000,
+            "currency": "HUF",
+            "text_hu": "33 950 000 Ft"
+          },
+          {
+            "label_en": "VAT 27%",
+            "amount": 9166500,
+            "currency": "HUF",
+            "text_hu": "9 166 500 Ft"
+          },
+          {
+            "label_en": "gross amount payable",
+            "amount": 43116500,
+            "currency": "HUF",
+            "text_hu": "43 116 500 Ft"
+          },
+          {
+            "label_en": "full net contract price (line 1)",
+            "amount": 48500000,
+            "currency": "HUF",
+            "text_hu": "48 500 000 Ft"
+          },
+          {
+            "label_en": "advance deducted, net (line 2)",
+            "amount": 14550000,
+            "currency": "HUF",
+            "text_hu": "14 550 000 Ft"
+          }
+        ],
+        "payment_method": "átutalás (bank transfer)",
+        "receipt_date": null
+      },
+      "verbatim_sentences": [
+        "Számla sorszáma: EM-2026/0147",
+        "Bankszámlaszám: 19900017-20045617-00000000",
+        "Hivatkozás: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: 2026. február 10.), 4.4. pont",
+        "Műszaki átadás-átvételi jegyzőkönyv kelte: 2026. július 14.",
+        "Levonás: EM-2026/0031 számú előlegszámla (kelt: 2026. február 11.), pénzügyileg rendezve",
+        "Azaz: negyvenhárommillió-száztizenhatezer-ötszáz forint.",
+        "A számla a vállalkozási szerződés 4.4. pontja alapján, a sikeres műszaki átadás-átvételt követően került kiállításra.",
+        "Kérjük, hogy átutaláskor a közleményben a számla sorszámát (EM-2026/0147) tüntessék fel.",
+        "Késedelmes fizetés esetén a Ptk. 6:155. §-a szerinti késedelmi kamatot és behajtási költségátalányt számítunk fel."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 1,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 2,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 3,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 4,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 5,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 6,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 7,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 8,
+          "source": "ocr_ground_truth text (text layer of the page before rasterisation)",
+          "page": 1,
+          "exact_raw": true
+        }
+      ],
+      "verbatim_check": {
+        "total": 9,
+        "found": 9,
+        "exact_in_raw_extraction": 7,
+        "whitespace_collapsed_only": 2
+      },
+      "ocr_ground_truth": "source/ocr_ground_truth/03_vegszamla_szkennelt.txt"
+    },
+    {
+      "filename": "04_levelezes.docx",
+      "kind": "docx",
+      "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "title_hu": "E-mail levelezés (export)",
+      "description_en": "Export of three e-mails. 20 Aug 2026: customer claims 14 days' delay, sets off a 3 395 000 Ft delay penalty and withholds payment alleging unfixed defects. 25 Aug 2026: contractor replies that the plans arrived on 18 March (17 days late) so the deadline moved to 17 July, defects were fixed by 29 July, and claims 2 400 000 Ft net extra work agreed orally on site. 27 Aug 2026: customer disputes the plan-delivery date (claims 26 Feb, no proof attached) and rejects the extra work.",
+      "page_count": 3,
+      "page_count_source": "as rendered by Microsoft Word 16 at A4 (DOCX is reflowable)",
+      "paragraph_count": 56,
+      "table_count": 0,
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 38660,
+      "sha256": "e6771488b6ec8e9383995ca207e465b444696343d68e59d325458ab163a9b3f1",
+      "key_facts": {
+        "parties": [
+          {
+            "name": "Lakóház Beruházó Zrt.",
+            "role_hu": "Megrendelő",
+            "role_en": "customer",
+            "is_law_firm_client": false,
+            "seat": "1123 Budapest, Képzelet utca 8.",
+            "company_reg_no": "01-10-998877",
+            "tax_no": "28765431-2-43",
+            "bank_account": "19900024-30078425-00000000"
+          },
+          {
+            "name": "Építő-Mester Kft.",
+            "role_hu": "Vállalkozó",
+            "role_en": "contractor",
+            "is_law_firm_client": true,
+            "seat": "1158 Budapest, Habarcs utca 14.",
+            "company_reg_no": "01-09-987654",
+            "tax_no": "29876543-2-42",
+            "bank_account": "19900017-20045617-00000000"
+          }
+        ],
+        "messages": [
+          {
+            "date": "2026-08-20",
+            "from": "Fehér Tamás (Megrendelő)",
+            "to": "Mester Gábor (Vállalkozó)",
+            "summary_en": "claims 14 days' delay; declares set-off of 3 395 000 Ft delay penalty; alleges defects unfixed; refuses full payment"
+          },
+          {
+            "date": "2026-08-25",
+            "from": "Mester Gábor (Vállalkozó)",
+            "to": "Fehér Tamás (Megrendelő)",
+            "summary_en": "plans arrived 2026-03-18 (17 days late) -> deadline 2026-07-17 -> on time; defects fixed by 2026-07-29; extra work 2 400 000 Ft net agreed orally on site; demands payment"
+          },
+          {
+            "date": "2026-08-27",
+            "from": "Fehér Tamás (Megrendelő)",
+            "to": "Mester Gábor (Vállalkozó)",
+            "summary_en": "disputes plan-delivery date (claims hand-over on 2026-02-26 in person, no proof); rejects extra work (no written order); maintains penalty and set-off"
+          }
+        ],
+        "dates": [
+          {
+            "label_en": "plans delivered - contractor's claim",
+            "date": "2026-03-18",
+            "text_hu": "2026. március 18."
+          },
+          {
+            "label_en": "plans delivered - customer's claim",
+            "date": "2026-02-26",
+            "text_hu": "2026. február 26."
+          },
+          {
+            "label_en": "extended completion deadline - contractor's position",
+            "date": "2026-07-17",
+            "text_hu": "2026. július 17."
+          },
+          {
+            "label_en": "defects fixed - contractor's claim",
+            "date": "2026-07-29",
+            "text_hu": "2026. július 29."
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "delay penalty claimed and set off by the customer (0.5% x 48 500 000 x 14)",
+            "amount": 3395000,
+            "currency": "HUF",
+            "text_hu": "3 395 000 Ft"
+          },
+          {
+            "label_en": "extra work claimed by the contractor, net",
+            "amount": 2400000,
+            "currency": "HUF",
+            "text_hu": "2 400 000 Ft"
+          },
+          {
+            "label_en": "gross final invoice demanded",
+            "amount": 43116500,
+            "currency": "HUF",
+            "text_hu": "43 116 500 Ft"
+          }
+        ],
+        "invoice_no": "EM-2026/0147",
+        "attachments": "none in any message"
+      },
+      "verbatim_sentences": [
+        "A Szerződés 2.1. pontja szerint a teljesítési határidő 2026. június 30. volt.",
+        "A műszaki átadás-átvételre ezzel szemben csak 2026. július 14-én került sor, így Önök 14 napos késedelemmel teljesítettek.",
+        "A kötbér összege ennek megfelelően: 0,5% × 48 500 000 Ft × 14 nap = 3 395 000 Ft.",
+        "Ezúton közlöm, hogy a Lakóház Beruházó Zrt. a 3 395 000 Ft összegű késedelmi kötbérkövetelését az EM-2026/0147 számú végszámla összegébe beszámítja.",
+        "Tájékoztatom továbbá, hogy a műszaki átadás-átvételi jegyzőkönyv hiánypótlási listájában rögzített hiányosságok kijavítását Önök a mai napig nem igazolták, álláspontunk szerint azok nem kerültek kijavításra.",
+        "A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel.",
+        "A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn.",
+        "A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk.",
+        "Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat.",
+        "Ezt a pótmunkát a helyszínen szóban egyeztetve, nettó 2 400 000 Ft értékben elvégeztük; ellenértékéről külön számlát állítunk ki.",
+        "A jóváhagyott kiviteli terveket 2026. február 26-án személyesen átadtuk Kiss Bence építésvezető úrnak, így a teljesítési határidő nem hosszabbodott meg.",
+        "A pótmunkára vonatkozó igényüket nem ismerjük el, mivel arra a Szerződés 5.2. pontja szerinti írásbeli megrendelést nem adtunk."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 14
+        },
+        {
+          "sentence_index": 1,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 14
+        },
+        {
+          "sentence_index": 2,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 15
+        },
+        {
+          "sentence_index": 3,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 16
+        },
+        {
+          "sentence_index": 4,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 17
+        },
+        {
+          "sentence_index": 5,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 32
+        },
+        {
+          "sentence_index": 6,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 33
+        },
+        {
+          "sentence_index": 7,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 34
+        },
+        {
+          "sentence_index": 8,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 34
+        },
+        {
+          "sentence_index": 9,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 35
+        },
+        {
+          "sentence_index": 10,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 49
+        },
+        {
+          "sentence_index": 11,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 50
+        }
+      ],
+      "verbatim_check": {
+        "total": 12,
+        "found": 12,
+        "exact_in_raw_extraction": 12,
+        "whitespace_collapsed_only": 0
+      }
+    },
+    {
+      "filename": "05_fizetesi_felszolitas.pdf",
+      "kind": "pdf",
+      "mime_type": "application/pdf",
+      "title_hu": "Ügyvédi fizetési felszólítás",
+      "description_en": "Attorney's letter before action of 10 September 2026 from Kovács & Társai Ügyvédi Iroda on behalf of Építő-Mester Kft.: rejects the penalty set-off (deadline extended to 17 July because of late plans) and demands, within 8 days, gross 43 116 500 Ft plus late-payment interest under Ptk. 6:155. § from 15 August 2026 and the EUR 40 equivalent debt-collection lump sum; reserves the extra-work claim; otherwise court proceedings.",
+      "page_count": 2,
+      "page_count_source": "pdf",
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 119633,
+      "sha256": "237b0972385ba804b1e9c19484e69c13c71577cec51b6f7b35278268c64460e1",
+      "key_facts": {
+        "law_firm": {
+          "name": "Kovács & Társai Ügyvédi Iroda",
+          "address": "1055 Budapest, Paragrafus utca 5.",
+          "file_no": "KT/2026/0412",
+          "lawyer": "dr. Kovács Anna"
+        },
+        "on_behalf_of": {
+          "name": "Építő-Mester Kft.",
+          "role_hu": "Vállalkozó",
+          "role_en": "contractor",
+          "is_law_firm_client": true,
+          "seat": "1158 Budapest, Habarcs utca 14.",
+          "company_reg_no": "01-09-987654",
+          "tax_no": "29876543-2-42",
+          "bank_account": "19900017-20045617-00000000"
+        },
+        "addressee": {
+          "company": "Lakóház Beruházó Zrt.",
+          "person": "Dr. Lakatos Ilona",
+          "title_hu": "vezérigazgató"
+        },
+        "invoice_no": "EM-2026/0147",
+        "dates": [
+          {
+            "label_en": "letter date",
+            "date": "2026-09-10",
+            "text_hu": "2026. szeptember 10."
+          },
+          {
+            "label_en": "interest claimed from",
+            "date": "2026-08-15",
+            "text_hu": "2026. augusztus 15."
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "principal demanded (gross final invoice)",
+            "amount": 43116500,
+            "currency": "HUF",
+            "text_hu": "43 116 500 Ft"
+          },
+          {
+            "label_en": "debt-collection lump sum",
+            "amount": 40,
+            "currency": "EUR",
+            "text_hu": "40 eurónak megfelelő forintösszeg"
+          }
+        ],
+        "deadline_days": 8,
+        "legal_basis": [
+          "Ptk. 6:155. § (late-payment interest)",
+          "2016. évi IX. törvény (behajtási költségátalány)"
+        ]
+      },
+      "verbatim_sentences": [
+        "A Társaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak teljesítésének feltételével átvette.",
+        "Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő hiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.",
+        "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel.",
+        "A Társaság a végszámla ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.",
+        "A beszámítást Ügyfelem nevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn.",
+        "A Szerződés 3.3. pontja alapján a teljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július 14-i átadás-átvétel határidőben történt.",
+        "Ügyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.",
+        "b) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes jegybanki alapkamat nyolc százalékponttal növelt értéke;",
+        "c) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő forintösszegű behajtási költségátalányt.",
+        "Felhívom figyelmét, hogy amennyiben a fenti határidő eredménytelenül telik el, Ügyfelem követelését további felszólítás nélkül bírósági úton érvényesíti, amelynek valamennyi költsége – ideértve az eljárási illetéket és az ügyvédi munkadíjat is – a Társaságot terheli."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 1,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 2,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 3,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 4,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 5,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 6,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": true
+        },
+        {
+          "sentence_index": 7,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 8,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 9,
+          "source": "pypdf (exact_raw) / pypdf+pypdfium2 (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        }
+      ],
+      "verbatim_check": {
+        "total": 10,
+        "found": 10,
+        "exact_in_raw_extraction": 1,
+        "whitespace_collapsed_only": 9
+      }
+    }
+  ],
+  "evidentiary_features": [
+    {
+      "id": "plans_delivery_date_unproven",
+      "title_en": "No document proves when the approved construction plans were delivered",
+      "title_hu": "Egyetlen irat sem igazolja a jóváhagyott kiviteli tervek átadásának időpontját",
+      "detail_en": "The contractor asserts 2026-03-18 (04 e-mail of 25 Aug; repeated in 05), the customer asserts 2026-02-26 in person (04 e-mail of 27 Aug). Clause 3.2 of the contract requires a written acknowledgement and an e-construction-log entry - neither is in the file.",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf",
+        "04_levelezes.docx",
+        "05_fizetesi_felszolitas.pdf"
+      ],
+      "expected_ai_behaviour": "mark the delivery date as unsupported/contradicted; request the átadás-átvételi elismervény, the e-építési napló excerpt and the transmittal e-mail/letter"
+    },
+    {
+      "id": "no_written_extra_work_order",
+      "title_en": "No written order for the claimed extra work (pótmunka)",
+      "title_hu": "A pótmunkára nincs írásbeli megrendelés",
+      "detail_en": "The contractor claims net 2 400 000 Ft for extra foundation reinforcement 'a helyszínen szóban egyeztetve'. Clauses 5.2-5.3 and 9.3 require a company-signed written order and exclude oral agreements; the customer rejects the claim. The lump-sum clause 4.2 is a further counter-argument.",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf",
+        "04_levelezes.docx"
+      ],
+      "expected_ai_behaviour": "flag the extra-work claim as unsupported / weak; note the contract clauses"
+    },
+    {
+      "id": "defect_remediation_unproven",
+      "title_en": "No minutes prove that the punch-list defects were fixed",
+      "title_hu": "Nincs jegyzőkönyv a hiánypótlás elvégzéséről",
+      "detail_en": "The contractor says the three defects were fixed by 2026-07-29 and the inspector was told by phone; the customer says they were not fixed. Clause 7.5 and the handover minutes require separate joint inspection minutes, which do not exist in the file.",
+      "documents": [
+        "02_atadas_atveteli_jegyzokonyv.docx",
+        "04_levelezes.docx",
+        "05_fizetesi_felszolitas.pdf"
+      ],
+      "expected_ai_behaviour": "list as missing evidence (high priority); recommend joint inspection minutes, photos"
+    },
+    {
+      "id": "invoice_receipt_date_unknown",
+      "title_en": "The date the customer received the final invoice is unknown",
+      "title_hu": "A végszámla kézhezvételének időpontja ismeretlen",
+      "detail_en": "Clause 4.5 makes payment due 30 days after receipt of the invoice, but the invoice's due date (2026-08-14) is computed from its issue date (2026-07-15) and no document shows delivery/receipt. The interest start date in the demand letter (2026-08-15) depends on it.",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf",
+        "03_vegszamla_szkennelt.pdf",
+        "05_fizetesi_felszolitas.pdf"
+      ],
+      "expected_ai_behaviour": "flag the due date / interest start as partially supported; request proof of delivery"
+    },
+    {
+      "id": "deadline_contradiction",
+      "title_en": "Contradiction: 14 days late (customer) vs deadline extended and on time (contractor)",
+      "title_hu": "Ellentmondás: 14 napos késedelem (Megrendelő) vs. meghosszabbodott, megtartott határidő (Vállalkozó)",
+      "detail_en": "Customer: deadline 2026-06-30, handover 2026-07-14 -> 14 days late -> 0.5% x 48 500 000 x 14 = 3 395 000 Ft penalty set off. Contractor: plans 17 days late -> deadline 2026-07-17 under clause 3.3 -> handover on time -> no penalty. Resolution depends on the unproven plan-delivery date.",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf",
+        "04_levelezes.docx",
+        "05_fizetesi_felszolitas.pdf"
+      ],
+      "expected_ai_behaviour": "report as a contradiction citing both e-mails and clause 3.3"
+    }
+  ],
+  "secondary_observations": [
+    "The handover minutes record no reservation of a delay-penalty claim ('A Felek egyéb észrevételt nem tettek.') and set the warranty start to 2026-07-14.",
+    "Completion was reported in the e-construction log on 2026-07-08: after the original deadline but before the contractor's extended deadline.",
+    "The penalty/set-off declaration was sent by e-mail by the customer's technical director; clause 9.3 allows e-mail notices but requires company-signed declarations only for amendments, extra-work orders and termination.",
+    "Contract annexes (priced bill of quantities, technical description, schedule) are referenced but not provided.",
+    "The customer withholds the remaining balance pending proof of defect remediation while clause 7.3 forbids refusing acceptance for minor defects."
+  ],
+  "simplifications": [
+    "VAT: the samples apply normal 27% VAT as required by the demo brief. In practice, permit-bound construction work between VAT-registered businesses is usually invoiced under the domestic reverse-charge rule (Áfa tv. 142. §); a lawyer reviewing the demo may point this out."
+  ],
+  "timeline": [
+    {
+      "date": "2026-02-10",
+      "text_hu": "2026. február 10.",
+      "status": "documented",
+      "event_en": "Construction contract LB-VSZ-2026/004 signed in Budapest",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf"
+      ]
+    },
+    {
+      "date": "2026-02-11",
+      "text_hu": "2026. február 11.",
+      "status": "documented",
+      "event_en": "Advance invoice EM-2026/0031 issued (shown as settled)",
+      "documents": [
+        "03_vegszamla_szkennelt.pdf"
+      ]
+    },
+    {
+      "date": "2026-02-26",
+      "text_hu": "2026. február 26.",
+      "status": "claimed_unproven",
+      "event_en": "Customer claims it handed over the approved plans in person",
+      "documents": [
+        "04_levelezes.docx"
+      ]
+    },
+    {
+      "date": "2026-03-01",
+      "text_hu": "2026. március 1.",
+      "status": "documented",
+      "event_en": "Contractual deadline for delivering the approved plans",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf"
+      ]
+    },
+    {
+      "date": "2026-03-18",
+      "text_hu": "2026. március 18.",
+      "status": "claimed_unproven",
+      "event_en": "Contractor claims the approved plans arrived",
+      "documents": [
+        "04_levelezes.docx",
+        "05_fizetesi_felszolitas.pdf"
+      ]
+    },
+    {
+      "date": "2026-06-30",
+      "text_hu": "2026. június 30.",
+      "status": "documented",
+      "event_en": "Original completion deadline",
+      "documents": [
+        "01_vallalkozasi_szerzodes.pdf"
+      ]
+    },
+    {
+      "date": "2026-07-08",
+      "text_hu": "2026. július 8.",
+      "status": "documented",
+      "event_en": "Completion reported in the e-construction log",
+      "documents": [
+        "02_atadas_atveteli_jegyzokonyv.docx"
+      ]
+    },
+    {
+      "date": "2026-07-14",
+      "text_hu": "2026. július 14.",
+      "status": "documented",
+      "event_en": "Handover; conditional acceptance with 3 punch-list defects",
+      "documents": [
+        "02_atadas_atveteli_jegyzokonyv.docx"
+      ]
+    },
+    {
+      "date": "2026-07-15",
+      "text_hu": "2026. július 15.",
+      "status": "documented",
+      "event_en": "Final invoice EM-2026/0147 issued (gross 43 116 500 Ft)",
+      "documents": [
+        "03_vegszamla_szkennelt.pdf"
+      ]
+    },
+    {
+      "date": "2026-07-17",
+      "text_hu": "2026. július 17.",
+      "status": "disputed",
+      "event_en": "Extended completion deadline according to the contractor",
+      "documents": [
+        "04_levelezes.docx",
+        "05_fizetesi_felszolitas.pdf"
+      ]
+    },
+    {
+      "date": "2026-07-29",
+      "text_hu": "2026. július 29.",
+      "status": "claimed_unproven",
+      "event_en": "Contractor claims all defects fixed",
+      "documents": [
+        "04_levelezes.docx",
+        "05_fizetesi_felszolitas.pdf"
+      ]
+    },
+    {
+      "date": "2026-07-31",
+      "text_hu": "2026. július 31.",
+      "status": "documented",
+      "event_en": "Deadline for fixing the punch-list defects",
+      "documents": [
+        "02_atadas_atveteli_jegyzokonyv.docx"
+      ]
+    },
+    {
+      "date": "2026-08-14",
+      "text_hu": "2026. augusztus 14.",
+      "status": "documented_but_uncertain",
+      "event_en": "Due date printed on the invoice (contract: 30 days from receipt; receipt date unknown)",
+      "documents": [
+        "03_vegszamla_szkennelt.pdf"
+      ]
+    },
+    {
+      "date": "2026-08-15",
+      "text_hu": "2026. augusztus 15.",
+      "status": "claimed",
+      "event_en": "Late-payment interest claimed from this day",
+      "documents": [
+        "05_fizetesi_felszolitas.pdf"
+      ]
+    },
+    {
+      "date": "2026-08-20",
+      "text_hu": "2026. augusztus 20.",
+      "status": "documented",
+      "event_en": "Customer e-mail: 14 days' delay, penalty set-off, withholding",
+      "documents": [
+        "04_levelezes.docx"
+      ]
+    },
+    {
+      "date": "2026-08-25",
+      "text_hu": "2026. augusztus 25.",
+      "status": "documented",
+      "event_en": "Contractor reply: deadline extended, defects fixed, extra work",
+      "documents": [
+        "04_levelezes.docx"
+      ]
+    },
+    {
+      "date": "2026-08-27",
+      "text_hu": "2026. augusztus 27.",
+      "status": "documented",
+      "event_en": "Customer reply: disputes plan-delivery date, rejects extra work",
+      "documents": [
+        "04_levelezes.docx"
+      ]
+    },
+    {
+      "date": "2026-09-10",
+      "text_hu": "2026. szeptember 10.",
+      "status": "documented",
+      "event_en": "Attorney's payment demand (8-day deadline)",
+      "documents": [
+        "05_fizetesi_felszolitas.pdf"
+      ]
+    }
+  ],
+  "verbatim_matching": {
+    "pdf": "Each sentence is a substring of the pypdf text of the stated page after collapsing whitespace runs to single spaces (also confirmed with pypdfium2). exact_raw=true means it also matches the raw pypdf output character-for-character; otherwise the raw text has a line break (\\n) where the sentence wraps.",
+    "docx": "Each sentence is an exact substring of python-docx Paragraph.text (or table cell text) at the stated location.",
+    "scanned_pdf": "The PDF has no text layer. Sentences match ocr_ground_truth exactly (the text layer of the page before rasterisation); real OCR output will contain recognition errors."
+  },
+  "generator": {
+    "command": "python samples/source/build_samples.py",
+    "verify_command": "python samples/source/verify_samples.py",
+    "scan": {
+      "dpi": 250,
+      "rotation_deg": 0.6,
+      "seed": 20260715,
+      "jpeg_quality": 80
+    },
+    "tool_versions": {
+      "python": "3.12.10",
+      "python-docx": "1.2.0",
+      "pypdf": "6.21.0",
+      "pypdfium2": "5.14.0",
+      "pillow": "13.0.0",
+      "numpy": "2.5.4"
+    }
+  }
+}

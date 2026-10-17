@@ -1,0 +1,143 @@
+{
+  "app_name": "Verdictum",
+  "tagline": "Jogi dokumentumelemzés és beadványtervezés ügyvédi irodák számára",
+  "nav": {
+    "main": "Főmenü",
+    "dashboard": "Irányítópult",
+    "cases": "Ügyek",
+    "templates": "Sablonok",
+    "admin": "Adminisztráció",
+    "admin_users": "Felhasználók",
+    "admin_usage": "Használat és költségek",
+    "admin_audit": "Naplózás",
+    "admin_jobs": "Feladatok",
+    "admin_settings": "Beállítások",
+    "account_security": "Fiók biztonsága",
+    "logout": "Kijelentkezés",
+    "toggle_navigation": "Navigáció megnyitása vagy bezárása",
+    "user_menu": "Felhasználói menü",
+    "language": "Nyelv",
+    "dark_mode": "Sötét mód",
+    "light_mode": "Világos mód",
+    "skip_to_content": "Ugrás a tartalomhoz",
+    "breadcrumbs": "Navigációs útvonal"
+  },
+  "languages": {
+    "hu": "Magyar",
+    "en": "English"
+  },
+  "demo_mode": "DEMÓ MÓD",
+  "demo_mode_hint": "Az AI-válaszokat egy offline demó szolgáltató állítja elő; a Claude API nincs bekapcsolva.",
+  "ai_review_notice": "Minden AI által generált tartalom ügyvédi felülvizsgálatot igényel.",
+  "language_save_failed": "A nyelvi beállítást nem sikerült menteni a fiókjába.",
+  "actions": {
+    "save": "Mentés",
+    "cancel": "Mégse",
+    "confirm": "Megerősítés",
+    "delete": "Törlés",
+    "edit": "Szerkesztés",
+    "create": "Létrehozás",
+    "close": "Bezárás",
+    "back": "Vissza",
+    "retry": "Újrapróbálás",
+    "copy": "Másolás",
+    "copied": "Másolva",
+    "download": "Letöltés",
+    "upload": "Feltöltés",
+    "search": "Keresés",
+    "refresh": "Frissítés",
+    "open": "Megnyitás",
+    "submit": "Küldés",
+    "continue": "Tovább",
+    "show_more": "Több megjelenítése",
+    "show_less": "Kevesebb megjelenítése"
+  },
+  "loading": "Betöltés…",
+  "empty": "Nincs megjeleníthető adat.",
+  "unknown": "Ismeretlen",
+  "yes": "Igen",
+  "no": "Nem",
+  "not_set": "Nincs megadva",
+  "roles": {
+    "admin": "Adminisztrátor",
+    "lawyer": "Ügyvéd",
+    "assistant": "Asszisztens"
+  },
+  "case_roles": {
+    "owner": "Tulajdonos",
+    "editor": "Szerkesztő",
+    "viewer": "Megtekintő"
+  },
+  "status": {
+    "open": "Nyitott",
+    "closed": "Lezárt",
+    "archived": "Archivált",
+    "uploaded": "Feltöltve",
+    "processing": "Feldolgozás alatt",
+    "ready": "Feldolgozva",
+    "failed": "Sikertelen",
+    "queued": "Várakozik",
+    "running": "Folyamatban",
+    "succeeded": "Sikeres",
+    "draft": "Tervezet",
+    "in_review": "Felülvizsgálat alatt",
+    "final": "Végleges",
+    "idle": "Kész",
+    "active": "Aktív",
+    "inactive": "Inaktív",
+    "pending": "Függőben",
+    "accepted": "Elfogadva",
+    "revoked": "Visszavonva",
+    "expired": "Lejárt",
+    "ok": "Rendben",
+    "error": "Hiba",
+    "refusal": "Elutasítva",
+    "truncated": "Csonkolt válasz",
+    "unknown": "Ismeretlen"
+  },
+  "support": {
+    "supported": "Forrással alátámasztva",
+    "unverified": "Ellenőrizendő idézet",
+    "no_source": "Nincs forrás",
+    "supported_hint": "A hivatkozott idézet megtalálható a forrásdokumentumban.",
+    "unverified_hint": "Az idézet nem volt pontosan megtalálható a hivatkozott szakaszban – ellenőrizze kézzel.",
+    "no_source_hint": "Az állításhoz nem tartozik forrás – ügyvédi ellenőrzés szükséges."
+  },
+  "source": {
+    "chip_label": "{{document}} · {{page}}",
+    "open": "Forrás megnyitása",
+    "drawer_title": "Forrásszakasz",
+    "document": "Dokumentum",
+    "page": "Hely",
+    "verified": "Ellenőrzött idézet",
+    "not_verified": "Nem ellenőrzött idézet",
+    "quote": "Hivatkozott idézet",
+    "quote_not_found": "A hivatkozott idézet nem található pontosan ebben a szakaszban. Ellenőrizze a szöveget kézzel.",
+    "unknown_source": "Ismeretlen forrás",
+    "unknown_source_hint": "A modell olyan forrásra hivatkozott, amely nem szerepelt az ügy dokumentumai között.",
+    "open_in_document": "Megnyitás a dokumentumban",
+    "passage_text": "A szakasz szövege"
+  },
+  "confirm": {
+    "title": "Biztosan folytatja?",
+    "irreversible": "Ez a művelet nem vonható vissza."
+  },
+  "dashboard": {
+    "title": "Irányítópult",
+    "welcome": "Üdvözöljük, {{name}}!"
+  },
+  "error_pages": {
+    "not_found_title": "Az oldal nem található",
+    "not_found_text": "A keresett oldal nem létezik, vagy nincs jogosultsága a megtekintéséhez.",
+    "forbidden_title": "Nincs jogosultsága",
+    "forbidden_text": "Az oldal megtekintéséhez magasabb szintű jogosultság szükséges.",
+    "unexpected_title": "Váratlan hiba történt",
+    "unexpected_text": "Az oldalt nem sikerült betölteni. Töltse újra az oldalt, vagy próbálja újra később.",
+    "go_home": "Vissza az irányítópultra",
+    "reload": "Oldal újratöltése"
+  },
+  "pagination": {
+    "total": "Összesen: {{count}}"
+  },
+  "footer": "© {{year}} Verdictum"
+}

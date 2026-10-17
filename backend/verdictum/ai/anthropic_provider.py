@@ -1,0 +1,494 @@
+"""Claude API / Amazon Bedrock implementation of :class:`verdictum.ai.provider.LLMProvider`.
+
+Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
+
+* ``system`` is one text block with ``cache_control: ephemeral``; the passage bundle is the first user content
+  block, also cached, followed by the step instruction — so the prefix (system + bundle) is reused across the
+  analysis steps and drafting sections of a case;
+* effort goes in ``output_config.effort``; no ``temperature``/``top_p``/``top_k``, no ``thinking`` (adaptive
+  thinking is implicit on Claude Opus 5.5), no assistant prefill, no tools;
+* structured output uses ``output_config.format`` with the JSON schema produced by the SDK's own
+  :func:`anthropic.transform_schema` — exactly what ``messages.parse(output_format=Model)`` sends. We call
+  ``messages.create`` and validate ourselves because ``parse()`` validates inside the SDK before returning: a
+  ``max_tokens`` truncation or mid-output refusal then surfaces as a bare pydantic ``ValidationError`` with
+  ``stop_reason`` and token usage lost (truncated calls would go unbilled). Here ``stop_reason`` is checked
+  first, then the text is validated against the model;
+* on the Claude API with ``VERDICTUM_AI_FALLBACKS`` the request goes through ``client.beta.messages`` with
+  the ``server-side-fallback-2026-07-01`` beta and ``fallbacks="default"`` (refusals are retried server-side
+  on the recommended fallback model). Not available on Bedrock.
+
+SDK exceptions are mapped to the :class:`~verdictum.ai.provider.AIError` hierarchy; messages never contain
+document text and the API key is never logged.
+"""
+
+from __future__ import annotations
+
+import base64
+import inspect
+import logging
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
+
+import anthropic
+from pydantic import BaseModel, ValidationError
+
+from verdictum.ai.prompts import load_prompt
+from verdictum.ai.provider import (
+    AIConfigurationError,
+    AIError,
+    AIRefusalError,
+    AIRequestError,
+    AIRetryableError,
+    AITruncatedError,
+    CitationDocument,
+    CitedAnswer,
+    CitedTextBlock,
+    DemoContext,
+    LLMUsage,
+    RawCitation,
+    StructuredResult,
+    UsageIteration,
+)
+
+if TYPE_CHECKING:
+    from verdictum.config import Settings
+
+T = TypeVar("T", bound=BaseModel)
+
+logger = logging.getLogger("verdictum.ai.anthropic")
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+CLIENT_MAX_RETRIES = 3
+CLIENT_TIMEOUT_SECONDS = 600.0
+OCR_EFFORT = "low"
+OCR_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+OCR_EMPTY_PAGE_MARKER = "[üres oldal]"
+MAX_TITLE_CHARS = 200
+EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_NORMAL_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
+_TRUNCATION_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
+_EPHEMERAL: dict[str, str] = {"type": "ephemeral"}
+
+
+# --------------------------------------------------------------------------- client construction
+def make_anthropic_client(settings: Settings) -> Any:
+    """``anthropic.Anthropic`` for the Claude API (key from settings, else the SDK's own resolution)."""
+    key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key is not None else None
+    try:
+        return anthropic.Anthropic(
+            api_key=key, max_retries=CLIENT_MAX_RETRIES, timeout=CLIENT_TIMEOUT_SECONDS
+        )
+    except anthropic.AnthropicError as exc:
+        raise AIConfigurationError(
+            "Claude API client could not be configured (check ANTHROPIC_API_KEY)"
+        ) from exc
+
+
+def make_bedrock_client(settings: Settings) -> Any:
+    """``anthropic.AnthropicBedrockMantle`` (imported lazily: AWS dependencies are optional)."""
+    try:
+        from anthropic import AnthropicBedrockMantle
+    except ImportError as exc:  # pragma: no cover - depends on the installed SDK build
+        raise AIConfigurationError("Amazon Bedrock support is not installed") from exc
+    try:
+        return AnthropicBedrockMantle(
+            aws_region=settings.bedrock_region, max_retries=CLIENT_MAX_RETRIES, timeout=CLIENT_TIMEOUT_SECONDS
+        )
+    except (anthropic.AnthropicError, ImportError, ValueError) as exc:
+        raise AIConfigurationError(
+            "Amazon Bedrock client could not be configured (AWS region/credentials)"
+        ) from exc
+
+
+# --------------------------------------------------------------------------- error mapping
+def _status_detail(exc: anthropic.APIStatusError) -> str:
+    error_type = exc.type or "error"
+    return f"HTTP {exc.status_code} {error_type}"
+
+
+def map_sdk_error(exc: Exception) -> AIError:
+    """Translate an SDK exception into the AI error hierarchy (most specific classes first)."""
+    if isinstance(exc, AIError):
+        return exc
+    if isinstance(exc, anthropic.APITimeoutError):
+        return AIRetryableError("Claude API request timed out")
+    if isinstance(exc, anthropic.APIConnectionError):
+        return AIRetryableError("Could not connect to the Claude API")
+    if isinstance(exc, anthropic.RateLimitError):
+        return AIRetryableError(f"Claude API rate limit reached ({_status_detail(exc)})")
+    if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
+        return AIConfigurationError(f"Claude API rejected the credentials ({_status_detail(exc)})")
+    if isinstance(exc, anthropic.NotFoundError):
+        return AIConfigurationError(f"Claude API model or endpoint not found ({_status_detail(exc)})")
+    if isinstance(exc, anthropic.ConflictError):
+        return AIRetryableError(f"Claude API conflict ({_status_detail(exc)})")
+    if isinstance(
+        exc, anthropic.BadRequestError | anthropic.RequestTooLargeError | anthropic.UnprocessableEntityError
+    ):
+        return AIRequestError(f"Claude API rejected the request ({_status_detail(exc)})")
+    if isinstance(exc, anthropic.APIStatusError):
+        if exc.status_code >= 500:
+            return AIRetryableError(f"Claude API unavailable ({_status_detail(exc)})")
+        return AIRequestError(f"Claude API request failed ({_status_detail(exc)})")
+    if isinstance(exc, anthropic.APIResponseValidationError):
+        return AIRequestError("Claude API returned an unexpected response")
+    if isinstance(exc, anthropic.CredentialsError):
+        return AIConfigurationError("AI provider credentials could not be loaded")
+    if isinstance(exc, anthropic.AnthropicError):
+        return AIRequestError(f"Claude API client error ({type(exc).__name__})")
+    return AIRequestError(f"Unexpected AI client error ({type(exc).__name__})")
+
+
+def _request_id_of(exc: Exception) -> str | None:
+    value = getattr(exc, "request_id", None)
+    return value if isinstance(value, str) else None
+
+
+# --------------------------------------------------------------------------- response helpers
+def _int(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _get(obj: Any, name: str) -> Any:
+    if isinstance(obj, dict):
+        return obj.get(name)
+    return getattr(obj, name, None)
+
+
+def _supports_kwarg(func: Callable[..., Any], name: str) -> bool:
+    try:
+        params = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+def _text_of(content: Any) -> str:
+    parts = [_get(block, "text") for block in content or [] if _get(block, "type") == "text"]
+    return "".join(part for part in parts if isinstance(part, str))
+
+
+class AnthropicProvider:
+    """Claude via the Claude API (``platform="anthropic"``) or Amazon Bedrock (``platform="bedrock"``).
+
+    ``client`` may be injected (tests); otherwise it is created from ``settings``.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        platform: Literal["anthropic", "bedrock"] = "anthropic",
+        client: Any | None = None,
+    ) -> None:
+        if platform not in ("anthropic", "bedrock"):
+            raise AIConfigurationError(f"Unsupported platform {platform!r}")
+        self.settings = settings
+        self.name: str = platform
+        self.model: str = (
+            settings.anthropic_model if platform == "anthropic" else f"anthropic.{settings.anthropic_model}"
+        )
+        self.fallbacks_enabled = platform == "anthropic" and settings.ai_fallbacks
+        if client is None:
+            client = (
+                make_anthropic_client(settings) if platform == "anthropic" else make_bedrock_client(settings)
+            )
+        self._client = client
+
+    # ------------------------------------------------------------------ public API
+    def generate_structured(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        bundle: str,
+        instruction: str,
+        output_model: type[T],
+        effort: str,
+        max_tokens: int,
+        demo_hint: DemoContext | None = None,
+    ) -> StructuredResult[T]:
+        content: list[dict[str, Any]] = []
+        if bundle.strip():
+            content.append({"type": "text", "text": bundle, "cache_control": dict(_EPHEMERAL)})
+        if instruction.strip():
+            content.append({"type": "text", "text": instruction})
+        if not content:
+            raise ValueError("bundle and instruction are both empty")
+        schema = anthropic.transform_schema(output_model)
+        params: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": max_tokens,
+            "system": self._system_blocks(system),
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {
+                "effort": self._effort(effort),
+                "format": {"type": "json_schema", "schema": schema},
+            },
+        }
+        response, usage = self._send(purpose, params)
+        self._check_stop(purpose, response, usage)
+        text = _text_of(_get(response, "content"))
+        try:
+            output = output_model.model_validate_json(text)
+        except ValidationError:
+            logger.warning(
+                "ai.output.invalid",
+                extra={"purpose": purpose, "schema": output_model.__name__, "request_id": usage.request_id},
+            )
+            raise AIRequestError(
+                f"The AI response did not match the expected {output_model.__name__} format", usage=usage
+            ) from None
+        return StructuredResult(output=output, usage=usage)
+
+    def answer_with_citations(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        documents: list[CitationDocument],
+        question: str,
+        effort: str,
+        demo_hint: DemoContext | None = None,
+    ) -> CitedAnswer:
+        if not question.strip():
+            raise ValueError("question is empty")
+        content: list[dict[str, Any]] = []
+        for index, document in enumerate(documents):
+            if not document.passages:
+                raise ValueError(f"citation document {index} has no passages")
+            blocks = []
+            for passage in document.passages:
+                if not passage.strip():
+                    raise ValueError(f"citation document {index} contains an empty passage")
+                blocks.append({"type": "text", "text": passage})
+            block: dict[str, Any] = {
+                "type": "document",
+                "source": {"type": "content", "content": blocks},
+                "citations": {"enabled": True},
+            }
+            title = document.title.strip()[:MAX_TITLE_CHARS]
+            if title:
+                block["title"] = title
+            if document.context.strip():
+                block["context"] = document.context
+            content.append(block)
+        if content:
+            content[-1]["cache_control"] = dict(_EPHEMERAL)
+        content.append({"type": "text", "text": question})
+        params: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.settings.ai_max_output_tokens,
+            "system": self._system_blocks(system),
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {"effort": self._effort(effort)},
+        }
+        response, usage = self._send(purpose, params)
+        self._check_stop(purpose, response, usage)
+        blocks_out = self._cited_blocks(purpose, _get(response, "content"), documents)
+        return CitedAnswer(blocks=blocks_out, usage=usage)
+
+    def transcribe_page_image(self, *, png_bytes: bytes, language_hint: str) -> tuple[str, LLMUsage]:
+        if not png_bytes.startswith(_PNG_MAGIC):
+            raise AIRequestError("Vision OCR expects a PNG image")
+        if len(png_bytes) > OCR_MAX_IMAGE_BYTES:
+            raise AIRequestError("Page image is too large for vision OCR")
+        prompt = load_prompt("ocr_transcribe").render(language_hint=language_hint or "hun")
+        params: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.settings.ai_max_output_tokens,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": base64.standard_b64encode(png_bytes).decode("ascii"),
+                            },
+                        },
+                        {"type": "text", "text": prompt},
+                    ],
+                }
+            ],
+            "output_config": {"effort": OCR_EFFORT},
+        }
+        response, usage = self._send("ocr.vision", params)
+        self._check_stop("ocr.vision", response, usage)
+        text = _text_of(_get(response, "content")).strip()
+        if text == OCR_EMPTY_PAGE_MARKER:
+            text = ""
+        return text, usage
+
+    # ------------------------------------------------------------------ internals
+    @staticmethod
+    def _system_blocks(system: str) -> list[dict[str, Any]]:
+        if not system.strip():
+            raise ValueError("system prompt is empty")
+        return [{"type": "text", "text": system, "cache_control": dict(_EPHEMERAL)}]
+
+    @staticmethod
+    def _effort(effort: str) -> str:
+        if effort not in EFFORT_LEVELS:
+            raise ValueError(f"invalid effort {effort!r}")
+        return effort
+
+    def _send(self, purpose: str, params: dict[str, Any]) -> tuple[Any, LLMUsage]:
+        started = time.perf_counter()
+        try:
+            if self.fallbacks_enabled:
+                create = self._client.beta.messages.create
+                if _supports_kwarg(create, "fallbacks"):
+                    response = create(**params, betas=[FALLBACK_BETA], fallbacks="default")
+                else:
+                    response = create(**params, betas=[FALLBACK_BETA], extra_body={"fallbacks": "default"})
+            else:
+                response = self._client.messages.create(**params)
+        except anthropic.AnthropicError as exc:
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            error = map_sdk_error(exc)
+            logger.warning(
+                "ai.request.failed",
+                extra={
+                    "purpose": purpose,
+                    "provider": self.name,
+                    "model": self.model,
+                    "error_code": error.code,
+                    "error_class": type(exc).__name__,
+                    "request_id": _request_id_of(exc),
+                    "latency_ms": latency_ms,
+                },
+            )
+            raise error from exc
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        usage = self._usage(response, latency_ms)
+        logger.info(
+            "ai.request.completed",
+            extra={
+                "purpose": purpose,
+                "provider": self.name,
+                "model": usage.model,
+                "request_id": usage.request_id,
+                "stop_reason": usage.stop_reason,
+                "latency_ms": usage.latency_ms,
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+                "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+                "cache_read_input_tokens": usage.cache_read_input_tokens,
+                "iterations": len(usage.iterations),
+            },
+        )
+        return response, usage
+
+    def _usage(self, response: Any, latency_ms: int) -> LLMUsage:
+        raw = _get(response, "usage")
+        served_model = _get(response, "model")
+        model = served_model if isinstance(served_model, str) and served_model else self.model
+        request_id = getattr(response, "_request_id", None)
+        stop_reason = _get(response, "stop_reason")
+        iterations: list[UsageIteration] = []
+        for item in _get(raw, "iterations") or []:
+            item_model = _get(item, "model")
+            iterations.append(
+                UsageIteration(
+                    model=item_model if isinstance(item_model, str) and item_model else self.model,
+                    input_tokens=_int(_get(item, "input_tokens")),
+                    output_tokens=_int(_get(item, "output_tokens")),
+                    cache_creation_input_tokens=_int(_get(item, "cache_creation_input_tokens")),
+                    cache_read_input_tokens=_int(_get(item, "cache_read_input_tokens")),
+                )
+            )
+        if iterations:
+            totals = (
+                sum(i.input_tokens for i in iterations),
+                sum(i.output_tokens for i in iterations),
+                sum(i.cache_creation_input_tokens for i in iterations),
+                sum(i.cache_read_input_tokens for i in iterations),
+            )
+        else:
+            totals = (
+                _int(_get(raw, "input_tokens")),
+                _int(_get(raw, "output_tokens")),
+                _int(_get(raw, "cache_creation_input_tokens")),
+                _int(_get(raw, "cache_read_input_tokens")),
+            )
+        return LLMUsage(
+            provider=self.name,
+            model=model,
+            input_tokens=totals[0],
+            output_tokens=totals[1],
+            cache_creation_input_tokens=totals[2],
+            cache_read_input_tokens=totals[3],
+            latency_ms=latency_ms,
+            request_id=request_id if isinstance(request_id, str) else None,
+            stop_reason=stop_reason if isinstance(stop_reason, str) else None,
+            iterations=iterations,
+        )
+
+    def _check_stop(self, purpose: str, response: Any, usage: LLMUsage) -> None:
+        """Raise for refusals/truncation BEFORE any content is read."""
+        stop_reason = usage.stop_reason
+        if stop_reason == "refusal":
+            category = _get(_get(response, "stop_details"), "category")
+            category = category if isinstance(category, str) else None
+            logger.warning(
+                "ai.request.refused",
+                extra={"purpose": purpose, "category": category, "request_id": usage.request_id},
+            )
+            raise AIRefusalError(
+                f"The AI model declined the request (category: {category or 'unspecified'})",
+                category=category,
+                usage=usage,
+            )
+        if stop_reason in _TRUNCATION_STOP_REASONS:
+            raise AITruncatedError(
+                "The AI response was cut off before it was complete (output token limit reached)", usage=usage
+            )
+        if stop_reason is not None and stop_reason not in _NORMAL_STOP_REASONS:
+            raise AIRequestError(f"Unexpected AI stop reason {stop_reason!r}", usage=usage)
+
+    @staticmethod
+    def _cited_blocks(purpose: str, content: Any, documents: list[CitationDocument]) -> list[CitedTextBlock]:
+        blocks: list[CitedTextBlock] = []
+        dropped = 0
+        for block in content or []:
+            if _get(block, "type") != "text":
+                continue
+            text = _get(block, "text")
+            if not isinstance(text, str):
+                continue
+            citations: list[RawCitation] = []
+            for citation in _get(block, "citations") or []:
+                if _get(citation, "type") != "content_block_location":
+                    dropped += 1
+                    continue
+                doc_index = _get(citation, "document_index")
+                start = _get(citation, "start_block_index")
+                end = _get(citation, "end_block_index")
+                cited_text = _get(citation, "cited_text")
+                valid = (
+                    isinstance(doc_index, int)
+                    and isinstance(start, int)
+                    and isinstance(end, int)
+                    and 0 <= doc_index < len(documents)
+                    and 0 <= start < end <= len(documents[doc_index].passages)
+                )
+                if not valid:
+                    dropped += 1
+                    continue
+                citations.append(
+                    RawCitation(
+                        document_index=doc_index,
+                        start_block_index=start,
+                        end_block_index=end,
+                        cited_text=cited_text if isinstance(cited_text, str) else "",
+                    )
+                )
+            blocks.append(CitedTextBlock(text=text, citations=citations))
+        if dropped:
+            logger.warning("ai.citations.dropped", extra={"purpose": purpose, "count": dropped})
+        return blocks

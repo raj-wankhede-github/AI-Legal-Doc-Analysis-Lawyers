@@ -1,0 +1,30 @@
+/* Shared print styles for the Verdictum sample documents (injected by build_samples.py).
+   Fonts are local system fonts only (no network): Times New Roman on Windows/macOS,
+   the metric-compatible Liberation Serif / Tinos on Linux. Ligatures are disabled so
+   that PDF text extraction yields plain letters ("fi", not U+FB01). */
+html {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+body {
+  margin: 0;
+  color: #111;
+  font-family: "Times New Roman", "Liberation Serif", "Tinos", "DejaVu Serif", serif;
+  font-size: 11pt;
+  line-height: 1.42;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "clig" 0, "dlig" 0;
+  hyphens: manual;
+  orphans: 3;
+  widows: 3;
+}
+p { margin: 0 0 6pt; }
+.nw { white-space: nowrap; }
+.center { text-align: center; }
+.right { text-align: right; }
+.muted { color: #555; }
+.small { font-size: 9pt; }
+h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+table { border-collapse: collapse; }
+.keep { break-inside: avoid; page-break-inside: avoid; }
+svg.sig { display: block; width: 52mm; height: 14mm; margin: 0 auto -2mm; }

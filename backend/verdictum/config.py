@@ -1,0 +1,258 @@
+"""Application configuration (environment variables prefixed ``VERDICTUM_``).
+
+``Settings`` is the single source of configuration. ``get_settings()`` returns a cached instance; tests
+install their own instance with :func:`override_settings` so code paths that call ``get_settings()`` see test
+settings.
+
+Key material: ``VERDICTUM_MASTER_KEY`` (base64, >= 32 bytes) never encrypts anything directly.
+Purpose-specific 32-byte keys are derived with HKDF-SHA256 (:meth:`Settings.derived_key`). Key rotation is
+supported for data encrypted at rest: the active key carries ``VERDICTUM_MASTER_KEY_ID`` (stored in every
+ciphertext header) and retired keys can be listed in ``VERDICTUM_PREVIOUS_MASTER_KEYS`` as ``id:base64key``
+pairs so old blobs stay readable.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Publicly known development key. Production refuses to start with it (see ``production_problems``).
+DEV_MASTER_KEY = base64.b64encode(b"verdictum-INSECURE-development-master-key").decode("ascii")
+
+_HKDF_SALT = b"verdictum/hkdf/v1"
+_PURPOSE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+MIN_MASTER_KEY_BYTES = 32
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+def decode_key(value: str) -> bytes:
+    """Decode a base64 (standard or URL-safe, padding optional) key string."""
+    raw = value.strip()
+    if not raw:
+        raise ValueError("empty key")
+    padded = raw + "=" * (-len(raw) % 4)
+    try:
+        if "-" in raw or "_" in raw:
+            return base64.urlsafe_b64decode(padded.encode("ascii"))
+        return base64.b64decode(padded.encode("ascii"), validate=True)
+    except (binascii.Error, UnicodeEncodeError, ValueError) as exc:
+        raise ValueError("key must be base64 encoded") from exc
+
+
+def _normalize_origin(value: str) -> str:
+    origin = value.strip().rstrip("/")
+    parts = urlsplit(origin)
+    if (
+        parts.scheme not in {"http", "https"}
+        or not parts.netloc
+        or parts.path
+        or parts.query
+        or parts.fragment
+    ):
+        raise ValueError(f"invalid origin {value!r}: expected scheme://host[:port]")
+    return f"{parts.scheme}://{parts.netloc}".lower()
+
+
+class Settings(BaseSettings):
+    """Typed runtime configuration. See ``docs/deployment.md`` / ``.env.example`` for the full table."""
+
+    model_config = SettingsConfigDict(env_prefix="VERDICTUM_", extra="ignore", env_file=None)
+
+    env: Literal["development", "test", "production"] = "development"
+    database_url: str = "sqlite:///./data/verdictum.db"
+    master_key: SecretStr = SecretStr(DEV_MASTER_KEY)
+    master_key_id: int = Field(default=1, ge=1, le=255)
+    previous_master_keys: SecretStr | None = None
+    storage_dir: Path = Path("./data/storage")
+    allowed_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"]
+    )
+    public_url: str = "http://localhost:5173"
+    cookie_secure: bool = False
+    session_idle_minutes: int = Field(default=30, ge=1, le=24 * 60)
+    session_absolute_hours: int = Field(default=12, ge=1, le=24 * 7)
+    max_upload_mb: int = Field(default=25, ge=1, le=500)
+    max_pages: int = Field(default=500, ge=1, le=10_000)
+    max_json_body_bytes: int = Field(default=1_048_576, ge=1024)
+
+    llm_provider: Literal["demo", "anthropic", "bedrock"] = "demo"
+    anthropic_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("VERDICTUM_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")
+    )
+    anthropic_model: str = "claude-opus-5-5"
+    ai_effort_analysis: Effort = "high"
+    ai_effort_draft: Effort = "high"
+    ai_effort_qa: Effort = "medium"
+    ai_fallbacks: bool = True
+    ai_context_token_budget: int = Field(default=150_000, ge=1_000)
+    ai_max_output_tokens: int = Field(default=16_000, ge=256)
+    bedrock_region: str = "eu-central-1"
+
+    ocr_engine: Literal["tesseract", "none"] = "tesseract"
+    ocr_languages: str = "hun+eng"
+    ocr_vision_fallback: bool = False
+
+    worker_embedded: bool = False
+    worker_poll_seconds: float = Field(default=2.0, gt=0, le=300)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    rate_limit_enabled: bool = True
+    # Only enable behind a reverse proxy you control (e.g. Caddy). X-Forwarded-For is client controlled
+    # otherwise.
+    trust_proxy_headers: bool = False
+    trusted_proxy_count: int = Field(default=1, ge=1, le=10)
+
+    _key_cache: dict[tuple[str, int], bytes] = PrivateAttr(default_factory=dict)
+
+    # ------------------------------------------------------------------ validators
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = [item for item in value.split(",") if item.strip()]
+        if isinstance(value, list | tuple):
+            return [_normalize_origin(str(item)) for item in value]
+        return value
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
+
+    @field_validator("public_url")
+    @classmethod
+    def _strip_public_url(cls, value: str) -> str:
+        return value.strip().rstrip("/")
+
+    @field_validator("master_key")
+    @classmethod
+    def _validate_master_key(cls, value: SecretStr) -> SecretStr:
+        decode_key(value.get_secret_value())  # raises ValueError on garbage
+        return value
+
+    # ------------------------------------------------------------------ derived properties
+    @property
+    def is_production(self) -> bool:
+        return self.env == "production"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.lower().startswith("sqlite")
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def uses_dev_master_key(self) -> bool:
+        return self.master_key.get_secret_value().strip() == DEV_MASTER_KEY
+
+    def master_key_bytes(self) -> bytes:
+        return decode_key(self.master_key.get_secret_value())
+
+    def master_keys(self) -> dict[int, bytes]:
+        """All master keys by key id: the active key plus any retired keys (for decryption only)."""
+        keys: dict[int, bytes] = {}
+        if self.previous_master_keys is not None:
+            for item in self.previous_master_keys.get_secret_value().split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                key_id_text, sep, key_text = item.partition(":")
+                if not sep or not key_id_text.strip().isdigit():
+                    raise ValueError("VERDICTUM_PREVIOUS_MASTER_KEYS entries must look like 'id:base64key'")
+                key_id = int(key_id_text)
+                if not 1 <= key_id <= 255:
+                    raise ValueError("master key ids must be between 1 and 255")
+                keys[key_id] = decode_key(key_text)
+        keys[self.master_key_id] = self.master_key_bytes()
+        return keys
+
+    def derived_key(self, purpose: str, key_id: int | None = None) -> bytes:
+        """HKDF-SHA256 32-byte key for ``purpose`` (e.g. ``csrf``, ``file-encryption``, ``mfa-secrets``,
+        ``tokens``)."""
+        if not _PURPOSE_RE.fullmatch(purpose):
+            raise ValueError(f"invalid key purpose {purpose!r}")
+        kid = self.master_key_id if key_id is None else key_id
+        cache_key = (purpose, kid)
+        cached = self._key_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        masters = self.master_keys()
+        if kid not in masters:
+            raise KeyError(f"unknown master key id {kid}")
+        derived = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=_HKDF_SALT,
+            info=f"verdictum:{purpose}".encode(),
+        ).derive(masters[kid])
+        self._key_cache[cache_key] = derived
+        return derived
+
+    def derived_keys(self, purpose: str) -> dict[int, bytes]:
+        """Derived keys for ``purpose`` under every known master key id (decryption keyring)."""
+        return {kid: self.derived_key(purpose, kid) for kid in self.master_keys()}
+
+    def production_problems(self) -> list[str]:
+        """Configuration problems that make the app refuse to start in production."""
+        problems: list[str] = []
+        try:
+            key = self.master_key_bytes()
+        except ValueError:
+            key = b""
+        if self.uses_dev_master_key:
+            problems.append("VERDICTUM_MASTER_KEY is the public development key")
+        if len(key) < MIN_MASTER_KEY_BYTES:
+            problems.append(f"VERDICTUM_MASTER_KEY must decode to at least {MIN_MASTER_KEY_BYTES} bytes")
+        try:
+            self.master_keys()
+        except ValueError as exc:
+            problems.append(f"VERDICTUM_PREVIOUS_MASTER_KEYS is invalid: {exc}")
+        if not self.cookie_secure:
+            problems.append("VERDICTUM_COOKIE_SECURE must be true")
+        if self.is_sqlite:
+            problems.append("SQLite is not supported in production; use PostgreSQL")
+        if not self.allowed_origins:
+            problems.append("VERDICTUM_ALLOWED_ORIGINS must list the public origin(s)")
+        insecure = [o for o in self.allowed_origins if not o.startswith("https://")]
+        if insecure:
+            problems.append(f"VERDICTUM_ALLOWED_ORIGINS must use https in production: {', '.join(insecure)}")
+        if not self.public_url.startswith("https://"):
+            problems.append("VERDICTUM_PUBLIC_URL must use https in production")
+        return problems
+
+
+_override: Settings | None = None
+
+
+@lru_cache(maxsize=1)
+def _cached_settings() -> Settings:
+    return Settings()
+
+
+def get_settings() -> Settings:
+    """Process-wide settings (cached). Honours :func:`override_settings` (tests)."""
+    if _override is not None:
+        return _override
+    return _cached_settings()
+
+
+def override_settings(settings: Settings | None) -> None:
+    """Install (or with ``None`` remove) a settings instance returned by :func:`get_settings`. Tests only."""
+    global _override
+    _override = settings
+
+
+def clear_settings_cache() -> None:
+    _cached_settings.cache_clear()

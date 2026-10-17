@@ -1,0 +1,26 @@
+{
+  "title": "Cases",
+  "subtitle": "Cases available to you",
+  "new_case": "New case",
+  "detail_title": "Case details",
+  "tabs": {
+    "overview": "Overview",
+    "documents": "Documents",
+    "analysis": "Analysis",
+    "qa": "Questions and answers",
+    "drafts": "Drafts",
+    "members": "Members"
+  },
+  "fields": {
+    "title": "Case title",
+    "reference_no": "Case number",
+    "client_name": "Client",
+    "opposing_party": "Opposing party",
+    "case_type": "Case type",
+    "procedural_stage": "Procedural stage",
+    "description": "Short case description",
+    "status": "Status",
+    "my_role": "My role"
+  },
+  "empty": "No cases yet. Create a new case to get started."
+}

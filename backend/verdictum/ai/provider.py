@@ -1,0 +1,289 @@
+"""Provider-neutral contracts of the AI layer (spec §8).
+
+Everything above this module (analysis, Q&A, drafting, OCR services) talks to an :class:`LLMProvider` and
+handles the :class:`AIError` hierarchy — never the Anthropic SDK directly. :func:`get_provider` returns the
+configured implementation:
+
+* ``demo``      — :class:`verdictum.ai.demo.DemoProvider`: offline, deterministic (development, tests, demos);
+* ``anthropic`` — :class:`verdictum.ai.anthropic_provider.AnthropicProvider` on the Claude API;
+* ``bedrock``   — the same class on Amazon Bedrock (``AnthropicBedrockMantle``).
+
+Error codes are API surface (stored on analysis runs / jobs and translated by the frontend):
+
+=======================  =======================  =========================================================
+class                    ``code``                 meaning
+=======================  =======================  =========================================================
+AIError                  ``ai_error``             base class
+AIRetryableError         ``ai_unavailable``       rate limit, overload, 5xx, timeout, connection — retried
+AIRefusalError           ``ai_refused``           the model declined (``stop_reason == "refusal"``)
+AITruncatedError         ``ai_output_truncated``  ``max_tokens`` / context window reached before completion
+AIConfigurationError     ``ai_misconfigured``     bad API key, missing permission, unknown model, AWS creds
+AIRequestError           ``ai_request_failed``    invalid request / unusable output (not retried)
+=======================  =======================  =========================================================
+
+Every error carries ``usage`` when the provider answered (so failed calls are still costed) and messages
+never contain document text.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, runtime_checkable
+
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from verdictum.config import Settings
+
+T = TypeVar("T", bound=BaseModel)
+
+
+# --------------------------------------------------------------------------- usage
+@dataclass(frozen=True)
+class UsageIteration:
+    """Token usage of one sampling attempt (server-side refusal fallback can run several models per call)."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_creation_input_tokens: int = 0
+    cache_read_input_tokens: int = 0
+
+
+@dataclass
+class LLMUsage:
+    """Token usage and metadata of one provider call.
+
+    Token counts follow the Claude API semantics: ``input_tokens`` excludes cached tokens, which are reported
+    in ``cache_creation_input_tokens`` (written to the cache) and ``cache_read_input_tokens`` (read from it).
+    When the call ran several attempts (refusal fallback) the counts are the totals over all attempts and
+    ``iterations`` holds the per-attempt breakdown that :func:`verdictum.ai.pricing.cost` prices per model.
+    """
+
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_creation_input_tokens: int
+    cache_read_input_tokens: int
+    latency_ms: int
+    request_id: str | None
+    stop_reason: str | None
+    iterations: list[UsageIteration] = field(default_factory=list)
+
+    @classmethod
+    def empty(
+        cls, provider: str, model: str, *, latency_ms: int = 0, stop_reason: str | None = None
+    ) -> LLMUsage:
+        """A usage record with zero tokens (demo provider, or a call that never reached the model)."""
+        return cls(
+            provider=provider,
+            model=model,
+            input_tokens=0,
+            output_tokens=0,
+            cache_creation_input_tokens=0,
+            cache_read_input_tokens=0,
+            latency_ms=latency_ms,
+            request_id=None,
+            stop_reason=stop_reason,
+        )
+
+    @property
+    def total_input_tokens(self) -> int:
+        """All prompt tokens (uncached + cache writes + cache reads)."""
+        return self.input_tokens + self.cache_creation_input_tokens + self.cache_read_input_tokens
+
+
+@dataclass
+class StructuredResult[OutputT: BaseModel]:
+    """A schema-validated model output plus the usage of the call that produced it."""
+
+    output: OutputT
+    usage: LLMUsage
+
+
+# --------------------------------------------------------------------------- citations (Q&A)
+@dataclass(frozen=True)
+class RawCitation:
+    """A ``content_block_location`` citation as returned by the Claude API.
+
+    ``document_index`` is 0-based over the :class:`CitationDocument` list of the request;
+    ``start_block_index`` (inclusive) / ``end_block_index`` (exclusive) are 0-based over that document's
+    ``passages``. Providers only return citations whose indexes lie inside the request.
+    """
+
+    document_index: int
+    start_block_index: int
+    end_block_index: int
+    cited_text: str
+
+
+@dataclass
+class CitedTextBlock:
+    text: str
+    citations: list[RawCitation] = field(default_factory=list)
+
+
+@dataclass
+class CitedAnswer:
+    blocks: list[CitedTextBlock]
+    usage: LLMUsage
+
+    @property
+    def text(self) -> str:
+        return "".join(block.text for block in self.blocks)
+
+
+@dataclass
+class CitationDocument:
+    """One case document sent with citations enabled; each passage becomes one citable content block.
+
+    ``passages`` must be non-empty strings (block indexes in citations refer to this list, so nothing may be
+    dropped or reordered between building the request and resolving its citations).
+    """
+
+    title: str
+    context: str
+    passages: list[str]
+
+
+# --------------------------------------------------------------------------- demo hint
+@dataclass(frozen=True)
+class Passage:
+    """A passage as the demo generators see it (the same text the real model gets in the bundle)."""
+
+    ref: str
+    document_ref: str
+    filename: str
+    page_label: str
+    text: str
+
+
+@dataclass
+class DemoContext:
+    """Structured context for the offline demo provider. Real providers ignore it.
+
+    ``case``: ``title``, ``case_type``, ``procedural_stage``, ``client_name``, ``opposing_party``.
+    ``extras``: step-specific data — prior step outputs, template section, feedback, the question.
+    """
+
+    passages: list[Passage] = field(default_factory=list)
+    case: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- errors
+class AIError(Exception):
+    """Base class of every AI-layer failure. ``str(exc)`` is safe to log and to store (no document text)."""
+
+    code: ClassVar[str] = "ai_error"
+
+    def __init__(self, message: str = "AI request failed", *, usage: LLMUsage | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.usage = usage
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(code={self.code!r}, message={self.message!r})"
+
+
+class AIRetryableError(AIError):
+    """Transient failure (rate limit, overload, server error, timeout, network). Jobs retry with backoff."""
+
+    code: ClassVar[str] = "ai_unavailable"
+
+
+class AIRefusalError(AIError):
+    """The model declined the request (``stop_reason == "refusal"``). ``category`` is informational."""
+
+    code: ClassVar[str] = "ai_refused"
+
+    def __init__(
+        self,
+        message: str = "The AI model declined the request",
+        *,
+        category: str | None = None,
+        usage: LLMUsage | None = None,
+    ) -> None:
+        super().__init__(message, usage=usage)
+        self.category = category
+
+
+class AITruncatedError(AIError):
+    """The output hit ``max_tokens`` (or the context window) before it was complete."""
+
+    code: ClassVar[str] = "ai_output_truncated"
+
+
+class AIConfigurationError(AIError):
+    """Credentials, permissions, model id or provider setup are wrong. Retrying will not help."""
+
+    code: ClassVar[str] = "ai_misconfigured"
+
+
+class AIRequestError(AIError):
+    """The request was rejected or the response was unusable. Retrying the same request will not help."""
+
+    code: ClassVar[str] = "ai_request_failed"
+
+
+# --------------------------------------------------------------------------- provider protocol
+@runtime_checkable
+class LLMProvider(Protocol):
+    """What every provider implements. All methods are synchronous (called from background jobs)."""
+
+    name: str
+    model: str
+
+    def generate_structured(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        bundle: str,
+        instruction: str,
+        output_model: type[T],
+        effort: str,
+        max_tokens: int,
+        demo_hint: DemoContext | None = None,
+    ) -> StructuredResult[T]:
+        """Return ``output_model`` generated from ``bundle`` (cached passage block) + ``instruction``."""
+        ...
+
+    def answer_with_citations(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        documents: list[CitationDocument],
+        question: str,
+        effort: str,
+        demo_hint: DemoContext | None = None,
+    ) -> CitedAnswer:
+        """Answer ``question`` from ``documents`` with API-native citations."""
+        ...
+
+    def transcribe_page_image(self, *, png_bytes: bytes, language_hint: str) -> tuple[str, LLMUsage]:
+        """Transcribe a rendered page image (vision OCR fallback)."""
+        ...
+
+
+def get_provider(settings: Settings | None = None) -> LLMProvider:
+    """The provider selected by ``settings.llm_provider`` (``demo`` | ``anthropic`` | ``bedrock``).
+
+    Raises :class:`AIConfigurationError` when the provider cannot be constructed (e.g. missing AWS SDK).
+    """
+    if settings is None:
+        from verdictum.config import get_settings
+
+        settings = get_settings()
+    provider = settings.llm_provider
+    if provider == "demo":
+        from verdictum.ai.demo import DemoProvider
+
+        return DemoProvider()
+    if provider in ("anthropic", "bedrock"):
+        from verdictum.ai.anthropic_provider import AnthropicProvider
+
+        return AnthropicProvider(settings, platform=provider)
+    raise AIConfigurationError(f"Unknown LLM provider {provider!r}")

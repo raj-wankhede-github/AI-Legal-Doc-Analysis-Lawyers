@@ -1,0 +1,143 @@
+{
+  "app_name": "Verdictum",
+  "tagline": "Legal document analysis and drafting for law firms",
+  "nav": {
+    "main": "Main menu",
+    "dashboard": "Dashboard",
+    "cases": "Cases",
+    "templates": "Templates",
+    "admin": "Administration",
+    "admin_users": "Users",
+    "admin_usage": "Usage and costs",
+    "admin_audit": "Audit log",
+    "admin_jobs": "Jobs",
+    "admin_settings": "Settings",
+    "account_security": "Account security",
+    "logout": "Sign out",
+    "toggle_navigation": "Open or close navigation",
+    "user_menu": "User menu",
+    "language": "Language",
+    "dark_mode": "Dark mode",
+    "light_mode": "Light mode",
+    "skip_to_content": "Skip to content",
+    "breadcrumbs": "Breadcrumbs"
+  },
+  "languages": {
+    "hu": "Magyar",
+    "en": "English"
+  },
+  "demo_mode": "DEMO MODE",
+  "demo_mode_hint": "AI responses are produced by an offline demo provider; the Claude API is not enabled.",
+  "ai_review_notice": "All AI-generated content is subject to review by a lawyer.",
+  "language_save_failed": "Your language preference could not be saved to your account.",
+  "actions": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "delete": "Delete",
+    "edit": "Edit",
+    "create": "Create",
+    "close": "Close",
+    "back": "Back",
+    "retry": "Retry",
+    "copy": "Copy",
+    "copied": "Copied",
+    "download": "Download",
+    "upload": "Upload",
+    "search": "Search",
+    "refresh": "Refresh",
+    "open": "Open",
+    "submit": "Submit",
+    "continue": "Continue",
+    "show_more": "Show more",
+    "show_less": "Show less"
+  },
+  "loading": "Loading…",
+  "empty": "Nothing to show.",
+  "unknown": "Unknown",
+  "yes": "Yes",
+  "no": "No",
+  "not_set": "Not set",
+  "roles": {
+    "admin": "Administrator",
+    "lawyer": "Lawyer",
+    "assistant": "Assistant"
+  },
+  "case_roles": {
+    "owner": "Owner",
+    "editor": "Editor",
+    "viewer": "Viewer"
+  },
+  "status": {
+    "open": "Open",
+    "closed": "Closed",
+    "archived": "Archived",
+    "uploaded": "Uploaded",
+    "processing": "Processing",
+    "ready": "Processed",
+    "failed": "Failed",
+    "queued": "Queued",
+    "running": "Running",
+    "succeeded": "Succeeded",
+    "draft": "Draft",
+    "in_review": "In review",
+    "final": "Final",
+    "idle": "Ready",
+    "active": "Active",
+    "inactive": "Inactive",
+    "pending": "Pending",
+    "accepted": "Accepted",
+    "revoked": "Revoked",
+    "expired": "Expired",
+    "ok": "OK",
+    "error": "Error",
+    "refusal": "Refused",
+    "truncated": "Truncated response",
+    "unknown": "Unknown"
+  },
+  "support": {
+    "supported": "Supported by source",
+    "unverified": "Quote to verify",
+    "no_source": "No source",
+    "supported_hint": "The cited quote was found in the source document.",
+    "unverified_hint": "The quote could not be matched exactly in the cited passage – check it manually.",
+    "no_source_hint": "This statement has no source – review by a lawyer is required."
+  },
+  "source": {
+    "chip_label": "{{document}} · {{page}}",
+    "open": "Open source",
+    "drawer_title": "Source passage",
+    "document": "Document",
+    "page": "Location",
+    "verified": "Verified quote",
+    "not_verified": "Unverified quote",
+    "quote": "Cited quote",
+    "quote_not_found": "The cited quote could not be found exactly in this passage. Please check the text manually.",
+    "unknown_source": "Unknown source",
+    "unknown_source_hint": "The model referred to a source that is not among the case documents.",
+    "open_in_document": "Open in document",
+    "passage_text": "Passage text"
+  },
+  "confirm": {
+    "title": "Are you sure?",
+    "irreversible": "This action cannot be undone."
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "welcome": "Welcome, {{name}}!"
+  },
+  "error_pages": {
+    "not_found_title": "Page not found",
+    "not_found_text": "The page you are looking for does not exist or you do not have permission to view it.",
+    "forbidden_title": "Access denied",
+    "forbidden_text": "You need a higher permission level to view this page.",
+    "unexpected_title": "Something went wrong",
+    "unexpected_text": "The page could not be loaded. Reload the page or try again later.",
+    "go_home": "Back to dashboard",
+    "reload": "Reload page"
+  },
+  "pagination": {
+    "total": "Total: {{count}}"
+  },
+  "footer": "© {{year}} Verdictum"
+}
