@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "description": "Recognition data for the bundled fictional sample case (samples/manifest.json). A case document is recognised as a sample document when one of its passages contains one of the signatures below (verbatim sentences from the manifest, compared after verification.normalize_for_match). The hand-authored demo outputs are used only when every document listed in 'required' is recognised; the scanned invoice is optional because its text depends on OCR and is never quoted.",
+  "required": [
+    "01_vallalkozasi_szerzodes.pdf",
+    "02_atadas_atveteli_jegyzokonyv.docx",
+    "04_levelezes.docx",
+    "05_fizetesi_felszolitas.pdf"
+  ],
+  "documents": [
+    {
+      "filename": "01_vallalkozasi_szerzodes.pdf",
+      "signatures": [
+        "Írásbeli megrendelés hiányában elvégzett pótmunka ellenértékére Vállalkozó nem tarthat igényt.",
+        "A hiánypótlás elvégzését a Felek közös helyszíni bejárás alapján, jegyzőkönyvben rögzítik.",
+        "Pótmunkát Vállalkozó kizárólag Megrendelő cégszerűen aláírt, írásbeli megrendelése alapján végezhet."
+      ]
+    },
+    {
+      "filename": "02_atadas_atveteli_jegyzokonyv.docx",
+      "signatures": [
+        "A készre jelentés időpontja: 2026. július 8. (elektronikus építési napló)",
+        "A Vállalkozó vállalja, hogy a fenti hiányosságokat legkésőbb 2026. július 31-ig kijavítja.",
+        "A jótállási idő kezdő napja: 2026. július 14."
+      ]
+    },
+    {
+      "filename": "04_levelezes.docx",
+      "signatures": [
+        "Ezt a pótmunkát a helyszínen szóban egyeztetve, nettó 2 400 000 Ft értékben elvégeztük",
+        "A pótmunkára vonatkozó igényüket nem ismerjük el",
+        "A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk"
+      ]
+    },
+    {
+      "filename": "05_fizetesi_felszolitas.pdf",
+      "signatures": [
+        "A beszámítást Ügyfelem nevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn.",
+        "Ügyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja",
+        "A Társaság a végszámla ellenértékét a fizetési határidő lejártáig nem fizette meg"
+      ]
+    },
+    {
+      "filename": "03_vegszamla_szkennelt.pdf",
+      "optional": true,
+      "ocr_markers_all": ["em-2026/0147"],
+      "ocr_markers_any": ["számla sorszáma", "szamla sorszama", "sorszáma", "sorszama", "végszámla", "vegszamla"]
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+import { ActionIcon, Alert, Badge, Group, NavLink, Stack, Text, Tooltip, VisuallyHidden } from '@mantine/core';
+import { IconAlertTriangle, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { DocumentPageInfo, DocumentPageText, PageMethod } from '../../api/documents';
+import { EmptyState } from '../../components/EmptyState';
+import {
+  buildPageSegments,
+  confidencePercent,
+  LOW_CONFIDENCE_THRESHOLD,
+} from './documentUtils';
+import classes from './DocumentViewer.module.css';
+
+const KNOWN_METHODS: ReadonlySet<string> = new Set<PageMethod>(['text', 'ocr', 'vision', 'docx']);
+
+/** Extraction method + OCR confidence of a page. */
+export function PageMeta({ method, confidence }: { method: string; confidence: number | null }) {
+  const { t } = useTranslation('documents');
+  const percent = confidencePercent(confidence);
+  const recognised = method === 'ocr' || method === 'vision';
+  return (
+    <Group gap={4} wrap="wrap">
+      <Text span size="xs" c="dimmed">
+        {KNOWN_METHODS.has(method) ? t(`viewer.method.${method}`) : method}
+      </Text>
+      {recognised && percent !== null && (
+        <Tooltip label={percent < LOW_CONFIDENCE_THRESHOLD ? t('viewer.low_confidence') : t('viewer.confidence_hint')}>
+          <Badge
+            size="xs"
+            variant="light"
+            color={percent < LOW_CONFIDENCE_THRESHOLD ? 'orange' : 'teal'}
+            data-testid="ocr-confidence"
+          >
+            {t('viewer.confidence', { percent })}
+          </Badge>
+        </Tooltip>
+      )}
+    </Group>
+  );
+}
+
+export interface PageListProps {
+  pages: DocumentPageInfo[];
+  selected: number | null;
+  onSelect: (pageNo: number) => void;
+}
+
+/** Vertical page navigation (labels, extraction method, OCR confidence). */
+export function PageList({ pages, selected, onSelect }: PageListProps) {
+  const { t } = useTranslation('documents');
+  return (
+    <nav aria-label={t('viewer.pages_label')}>
+      <Stack gap={2} component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
+        {pages.map((page) => {
+          const active = page.page_no === selected;
+          return (
+            <li key={page.page_no}>
+              <NavLink
+                component="button"
+                type="button"
+                active={active}
+                aria-current={active ? 'page' : undefined}
+                label={page.label}
+                description={<PageMeta method={page.method} confidence={page.ocr_confidence} />}
+                rightSection={
+                  page.char_count === 0 ? (
+                    <Tooltip label={t('viewer.empty_page')}>
+                      <IconAlertTriangle size={14} color="var(--mantine-color-orange-6)" aria-label={t('viewer.empty_page')} />
+                    </Tooltip>
+                  ) : undefined
+                }
+                onClick={() => onSelect(page.page_no)}
+                variant="light"
+                style={{ borderRadius: 'var(--mantine-radius-md)' }}
+              />
+            </li>
+          );
+        })}
+      </Stack>
+    </nav>
+  );
+}
+
+export interface PageNavigatorProps {
+  pageNumbers: readonly number[];
+  selected: number;
+  onSelect: (pageNo: number) => void;
+}
+
+/** Previous / next page buttons with "n / total" position. */
+export function PageNavigator({ pageNumbers, selected, onSelect }: PageNavigatorProps) {
+  const { t } = useTranslation('documents');
+  const index = pageNumbers.indexOf(selected);
+  const previous = index > 0 ? pageNumbers[index - 1] : undefined;
+  const next = index >= 0 && index < pageNumbers.length - 1 ? pageNumbers[index + 1] : undefined;
+  return (
+    <Group gap={4} wrap="nowrap">
+      <ActionIcon
+        variant="default"
+        onClick={() => previous !== undefined && onSelect(previous)}
+        disabled={previous === undefined}
+        aria-label={t('viewer.previous')}
+      >
+        <IconChevronLeft size={16} />
+      </ActionIcon>
+      <Text size="sm" c="dimmed" miw={56} ta="center">
+        {t('viewer.position', { current: index + 1, total: pageNumbers.length })}
+      </Text>
+      <ActionIcon
+        variant="default"
+        onClick={() => next !== undefined && onSelect(next)}
+        disabled={next === undefined}
+        aria-label={t('viewer.next')}
+      >
+        <IconChevronRight size={16} />
+      </ActionIcon>
+    </Group>
+  );
+}
+
+export interface PageTextViewProps {
+  page: DocumentPageText;
+  /** Chunk to highlight and scroll to (`?chunk=`). */
+  highlightChunkId: string | null;
+  /** Document-level `ocr_unavailable` warning, used to explain empty scanned pages. */
+  ocrUnavailable: boolean;
+}
+
+/**
+ * Page text in a serif reading layout with chunk boundaries marked. Untrusted document text is
+ * rendered as plain text nodes only.
+ */
+export function PageTextView({ page, highlightChunkId, ocrUnavailable }: PageTextViewProps) {
+  const { t } = useTranslation('documents');
+  const segments = useMemo(() => buildPageSegments(page.text, page.chunks), [page.text, page.chunks]);
+  const highlightRef = useRef<HTMLDivElement | null>(null);
+  const highlightFound =
+    highlightChunkId !== null &&
+    segments.some((segment) => segment.kind === 'chunk' && segment.chunk.id === highlightChunkId);
+
+  useEffect(() => {
+    if (highlightFound) highlightRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [highlightFound, highlightChunkId, page.page_no]);
+
+  if (!page.text.trim()) {
+    const scanned = page.method === 'ocr' || page.method === 'vision';
+    return (
+      <EmptyState
+        framed={false}
+        title={t('viewer.empty_page')}
+        description={scanned && ocrUnavailable ? t('viewer.empty_page_ocr') : undefined}
+      />
+    );
+  }
+
+  return (
+    <Stack gap="sm">
+      {highlightChunkId !== null && !highlightFound && (
+        <Alert color="orange" variant="light" icon={<IconAlertTriangle size={18} />} data-testid="chunk-not-found">
+          {t('viewer.chunk_not_found')}
+        </Alert>
+      )}
+      <article className={classes.page} aria-label={t('viewer.text_label', { label: page.label })} data-testid="page-text">
+        {segments.map((segment, index) => {
+          if (segment.kind === 'gap') {
+            return (
+              <div key={`gap-${index}`} className={classes.gap}>
+                {segment.text}
+              </div>
+            );
+          }
+          const highlighted = segment.chunk.id === highlightChunkId;
+          return (
+            <div
+              key={segment.chunk.id}
+              ref={highlighted ? highlightRef : undefined}
+              className={highlighted ? `${classes.block} ${classes.highlighted}` : classes.block}
+              data-chunk-id={segment.chunk.id}
+              data-chunk-index={segment.chunk.chunk_index}
+              data-highlighted={highlighted ? 'true' : undefined}
+              tabIndex={highlighted ? -1 : undefined}
+            >
+              {highlighted && <VisuallyHidden>{t('viewer.highlighted')}: </VisuallyHidden>}
+              <span className={classes.chunkLabel} aria-hidden="true">
+                {t('viewer.chunk_label', { index: segment.chunk.chunk_index + 1 })}
+              </span>
+              {segment.text}
+            </div>
+          );
+        })}
+      </article>
+    </Stack>
+  );
+}

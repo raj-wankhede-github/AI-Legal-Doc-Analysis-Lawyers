@@ -143,10 +143,13 @@ export function useMe() {
   });
 }
 
+// Mutations that carry passwords, TOTP secrets or recovery codes use `gcTime: 0` so their
+// variables and results leave the MutationCache as soon as no component observes them.
 export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: LoginRequest) => authApi.login(body),
+    gcTime: 0,
     onSuccess: async (data) => {
       await resetUserScopedCache(queryClient);
       if (data.user) {
@@ -167,6 +170,7 @@ export function useVerifyMfa() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: MfaVerifyRequest) => authApi.verifyMfa(body),
+    gcTime: 0,
     onSuccess: (data) => {
       queryClient.setQueryData(authKeys.me, data.user);
     },
@@ -199,18 +203,20 @@ export function useChangePassword() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ChangePasswordRequest) => authApi.changePassword(body),
+    gcTime: 0,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.sessions }),
   });
 }
 
 export function useMfaSetup() {
-  return useMutation({ mutationFn: () => authApi.mfaSetup() });
+  return useMutation({ mutationFn: () => authApi.mfaSetup(), gcTime: 0 });
 }
 
 export function useMfaEnable() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: MfaVerifyRequest) => authApi.mfaEnable(body),
+    gcTime: 0,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me }),
   });
 }
@@ -219,6 +225,7 @@ export function useMfaDisable() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: MfaDisableRequest) => authApi.mfaDisable(body),
+    gcTime: 0,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me }),
   });
 }
@@ -255,6 +262,7 @@ export function useAcceptInvitation(token: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: InvitationAcceptRequest) => authApi.acceptInvitation(token, body),
+    gcTime: 0,
     onSuccess: async (data) => {
       await resetUserScopedCache(queryClient);
       queryClient.setQueryData(authKeys.me, data.user);

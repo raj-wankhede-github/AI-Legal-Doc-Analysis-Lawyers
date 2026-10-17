@@ -1,0 +1,325 @@
+"""Firm administration API schemas (``/api/admin/*``).
+
+Money values are ``Decimal`` internally and serialize as JSON **numbers**: aggregated usage costs with 4
+decimals, per-call costs with 6 decimals (as stored), budgets with 2 decimals. Responses never contain
+password hashes, MFA secrets, recovery codes, session tokens or invitation tokens (except the one-time
+``invite_url``).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+)
+
+from verdictum.schemas.auth import Email, FirmRole, Locale
+from verdictum.schemas.common import APIModel, StrictRequest, UserRef, clean_text
+
+COST_DECIMALS = Decimal("0.0001")
+CALL_COST_DECIMALS = Decimal("0.000001")
+BUDGET_DECIMALS = Decimal("0.01")
+MAX_BUDGET_USD = Decimal("100000")
+
+JobStatus = Literal["queued", "running", "succeeded", "failed"]
+TaxonomyKind = Literal["case_type", "procedural_stage", "objective"]
+AIUsageStatus = Literal["ok", "error", "refusal", "truncated"]
+
+
+def _money(quantum: Decimal) -> PlainSerializer:
+    def serialize(value: Decimal) -> float:
+        return float(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP))
+
+    return PlainSerializer(serialize, return_type=float, when_used="always")
+
+
+Cost = Annotated[Decimal, _money(COST_DECIMALS)]
+"""Aggregated USD amount, serialized as a number with 4 decimals."""
+CallCost = Annotated[Decimal, _money(CALL_COST_DECIMALS)]
+"""Cost of a single AI call, serialized as a number with 6 decimals (the stored precision)."""
+BudgetAmount = Annotated[Decimal, _money(BUDGET_DECIMALS)]
+"""Budget in USD, serialized as a number with 2 decimals."""
+
+
+def _non_empty(value: str) -> str:
+    if not value:
+        raise ValueError("must not be empty")
+    return value
+
+
+FirmName = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=200),
+    AfterValidator(clean_text),
+    AfterValidator(_non_empty),
+]
+BudgetInput = Annotated[Decimal, Field(ge=0, le=MAX_BUDGET_USD, max_digits=8, decimal_places=2)]
+
+
+# =========================================================================== users
+class AdminUser(BaseModel):
+    """A firm user as seen by an administrator (no hashes, secrets or tokens)."""
+
+    id: uuid.UUID
+    email: str
+    full_name: str
+    role: FirmRole
+    locale: Locale
+    is_active: bool
+    mfa_enabled: bool
+    locked_until: datetime | None = Field(
+        description="Set only while a login lockout is in effect (use POST /admin/users/{id}/unlock)."
+    )
+    failed_login_count: int
+    active_sessions: int = Field(description="Sessions that are neither revoked nor expired.")
+    last_login_at: datetime | None
+    created_at: datetime
+
+
+class AdminUserUpdate(StrictRequest):
+    role: FirmRole | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> AdminUserUpdate:
+        if self.role is None and self.is_active is None:
+            raise ValueError("provide role and/or is_active")
+        return self
+
+
+# =========================================================================== invitations
+class InvitationCreate(StrictRequest):
+    email: Email
+    role: FirmRole
+
+
+class InvitationCreated(BaseModel):
+    """Returned once by ``POST /admin/invitations``; ``invite_url`` (with the token) is never shown again."""
+
+    id: uuid.UUID
+    email: str
+    role: FirmRole
+    expires_at: datetime
+    invite_url: str
+
+
+class AdminInvitation(BaseModel):
+    """A pending invitation (never contains the token)."""
+
+    id: uuid.UUID
+    email: str
+    role: FirmRole
+    expires_at: datetime
+    created_at: datetime
+    invited_by: UserRef | None
+
+
+# =========================================================================== settings
+class FirmSettings(BaseModel):
+    name: str
+    mfa_required: bool
+    monthly_ai_budget_usd: BudgetAmount | None = Field(
+        description="Monthly AI budget in USD; null = unlimited, 0 = AI disabled."
+    )
+
+
+class FirmSettingsUpdate(StrictRequest):
+    """Partial update. ``monthly_ai_budget_usd: null`` explicitly removes the budget (unlimited)."""
+
+    name: FirmName | None = None
+    mfa_required: bool | None = None
+    monthly_ai_budget_usd: BudgetInput | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> FirmSettingsUpdate:
+        if not self.model_fields_set:
+            raise ValueError("provide at least one setting")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name must not be null")
+        if "mfa_required" in self.model_fields_set and self.mfa_required is None:
+            raise ValueError("mfa_required must not be null")
+        return self
+
+
+# =========================================================================== usage
+class UsagePeriod(BaseModel):
+    from_: date = Field(serialization_alias="from")
+    to: date
+    days: int
+
+
+class UsageTotals(BaseModel):
+    cost_usd: Cost
+    input_tokens: int
+    output_tokens: int
+    cache_read_input_tokens: int
+    cache_creation_input_tokens: int
+    runs: int
+    errors: int = Field(description="Calls whose status is not ok (error, refusal, truncated).")
+
+
+class UsageBudget(BaseModel):
+    monthly_usd: BudgetAmount | None = Field(description="null = unlimited")
+    spent_this_month_usd: Cost = Field(description="Current UTC calendar month, independent of the period.")
+    remaining_usd: Cost | None = Field(description="null when unlimited; never negative")
+    exceeded: bool = Field(description="True when new AI work is refused (402 ai_budget_exceeded).")
+
+
+class UsageDay(BaseModel):
+    date: date
+    cost_usd: Cost
+    runs: int
+
+
+class UsageByUser(BaseModel):
+    user: UserRef | None = Field(description="null for calls without a (still existing) user")
+    cost_usd: Cost
+    runs: int
+
+
+class CaseRef(BaseModel):
+    id: uuid.UUID
+    title: str
+
+
+class UsageByCase(BaseModel):
+    case: CaseRef | None = Field(description="null for calls without a (still existing) case")
+    cost_usd: Cost
+    runs: int
+
+
+class UsageByPurpose(BaseModel):
+    purpose: str
+    cost_usd: Cost
+    runs: int
+
+
+class UsageCall(BaseModel):
+    id: uuid.UUID
+    purpose: str
+    model: str
+    status: AIUsageStatus
+    cost_usd: CallCost
+    input_tokens: int
+    output_tokens: int
+    cache_read_input_tokens: int
+    latency_ms: int
+    created_at: datetime
+    user: UserRef | None
+    case: CaseRef | None
+    error_code: str | None
+
+
+class UsageReport(BaseModel):
+    period: UsagePeriod
+    totals: UsageTotals
+    budget: UsageBudget
+    by_day: list[UsageDay] = Field(description="Every day of the period (zero-filled), oldest first.")
+    by_user: list[UsageByUser]
+    by_case: list[UsageByCase] = Field(description="Top cases by cost (max 100).")
+    by_purpose: list[UsageByPurpose]
+    recent: list[UsageCall] = Field(description="The last 50 AI calls of the period, newest first.")
+
+
+# =========================================================================== audit
+class AuditEntry(BaseModel):
+    id: uuid.UUID
+    created_at: datetime
+    action: str
+    actor: UserRef | None
+    target_type: str | None
+    target_id: str | None
+    case_id: uuid.UUID | None
+    ip: str | None
+    details: dict[str, Any] | None
+
+
+# =========================================================================== jobs
+class AdminJob(APIModel):
+    id: uuid.UUID
+    kind: str
+    status: JobStatus
+    attempts: int
+    max_attempts: int
+    last_error: str | None
+    case_id: uuid.UUID | None
+    run_after: datetime
+    created_at: datetime
+    finished_at: datetime | None
+
+
+# =========================================================================== taxonomy
+class AdminTaxonomyItem(APIModel):
+    id: uuid.UUID
+    kind: TaxonomyKind
+    key: str
+    label_hu: str
+    label_en: str
+    sort_order: int
+    is_active: bool
+
+
+SortOrder = Annotated[int, Field(ge=0, le=100_000)]
+# Length caps only bound the input size; the precise rules (key pattern, 1-100 char labels after trimming) are
+# checked by the service so the error details carry the codes ``invalid_key`` / ``invalid_label``.
+KeyInput = Annotated[str, StringConstraints(max_length=200)]
+LabelInput = Annotated[str, StringConstraints(max_length=1000)]
+
+
+class TaxonomyCreate(StrictRequest):
+    kind: TaxonomyKind
+    key: KeyInput
+    label_hu: LabelInput
+    label_en: LabelInput
+    sort_order: SortOrder = 0
+
+
+class TaxonomyUpdate(StrictRequest):
+    label_hu: LabelInput | None = None
+    label_en: LabelInput | None = None
+    sort_order: SortOrder | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> TaxonomyUpdate:
+        if not self.model_fields_set:
+            raise ValueError("provide at least one field")
+        for name in ("label_hu", "label_en", "sort_order", "is_active"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} must not be null")
+        return self
+
+
+__all__ = [
+    "AdminInvitation",
+    "AdminJob",
+    "AdminTaxonomyItem",
+    "AdminUser",
+    "AdminUserUpdate",
+    "AuditEntry",
+    "CaseRef",
+    "FirmSettings",
+    "FirmSettingsUpdate",
+    "InvitationCreate",
+    "InvitationCreated",
+    "TaxonomyCreate",
+    "TaxonomyUpdate",
+    "UsageBudget",
+    "UsageByCase",
+    "UsageByPurpose",
+    "UsageByUser",
+    "UsageCall",
+    "UsageDay",
+    "UsagePeriod",
+    "UsageReport",
+    "UsageTotals",
+]

@@ -1,0 +1,120 @@
+import { Button, Card, Group, NativeSelect, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { IconDeviceFloppy, IconUserCircle } from '@tabler/icons-react';
+import { useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useUpdateMe } from '../../api/auth';
+import { SUPPORTED_LOCALES, type Locale, type Me, type UpdateMeRequest } from '../../api/types';
+import { ErrorAlert } from '../../components/ErrorAlert';
+import { notifySuccess } from '../../components/notify';
+import { isLocale } from '../../i18n';
+import { FULL_NAME_MAX_LENGTH } from './accountUtils';
+
+export interface ProfileCardProps {
+  me: Me;
+}
+
+/**
+ * Display name and interface language (`PATCH /api/auth/me`). The page remounts this card
+ * (via `key`) when the server-side values change, so the form never shows stale data.
+ */
+export function ProfileCard({ me }: ProfileCardProps) {
+  const { t, i18n } = useTranslation('account');
+  const { t: tc } = useTranslation();
+  const updateMe = useUpdateMe();
+  const [fullName, setFullName] = useState(me.full_name);
+  const [locale, setLocale] = useState<Locale>(me.locale);
+  const [submitted, setSubmitted] = useState(false);
+
+  const trimmed = fullName.trim();
+  const nameError =
+    trimmed.length > FULL_NAME_MAX_LENGTH
+      ? t('profile.full_name_too_long')
+      : submitted && trimmed.length === 0
+        ? t('profile.full_name_required')
+        : undefined;
+
+  const changes: UpdateMeRequest = {};
+  if (trimmed !== me.full_name) changes.full_name = trimmed;
+  if (locale !== me.locale) changes.locale = locale;
+  const dirty = Object.keys(changes).length > 0;
+
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    setSubmitted(true);
+    if (trimmed.length === 0 || trimmed.length > FULL_NAME_MAX_LENGTH || !dirty || updateMe.isPending) return;
+    try {
+      // The saved `me` remounts this card (keyed by name + locale), so await instead of
+      // relying on per-call mutate() callbacks.
+      await updateMe.mutateAsync(changes);
+      notifySuccess(i18n.t('account:profile.saved'));
+    } catch {
+      // Translated through `updateMe.error`.
+    }
+  };
+
+  return (
+    <Card data-testid="profile-card">
+      <form onSubmit={(event) => void submit(event)} noValidate aria-labelledby="profile-title">
+        <Stack gap="md">
+          <Group gap="xs" wrap="nowrap">
+            <IconUserCircle size={20} aria-hidden="true" />
+            <Title order={3} size="h4" id="profile-title">
+              {t('profile.title')}
+            </Title>
+          </Group>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" verticalSpacing={4}>
+            <Stack gap={0}>
+              <Text size="xs" c="dimmed">
+                {t('profile.email')}
+              </Text>
+              <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
+                {me.email}
+              </Text>
+            </Stack>
+            <Stack gap={0}>
+              <Text size="xs" c="dimmed">
+                {t('profile.firm')}
+              </Text>
+              <Text size="sm" fw={500}>
+                {me.firm.name} · {tc(`roles.${me.role}`)}
+              </Text>
+            </Stack>
+          </SimpleGrid>
+          <Text size="xs" c="dimmed">
+            {t('profile.email_hint')}
+          </Text>
+          <TextInput
+            label={t('profile.full_name')}
+            name="name"
+            autoComplete="name"
+            required
+            maxLength={FULL_NAME_MAX_LENGTH + 20}
+            value={fullName}
+            onChange={(event) => setFullName(event.currentTarget.value)}
+            error={nameError}
+          />
+          <NativeSelect
+            label={t('profile.language')}
+            value={locale}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (isLocale(value)) setLocale(value);
+            }}
+            data={SUPPORTED_LOCALES.map((value) => ({ value, label: tc(`languages.${value}`) }))}
+          />
+          <ErrorAlert error={updateMe.error} />
+          <Group justify="flex-end">
+            <Button
+              type="submit"
+              loading={updateMe.isPending}
+              disabled={!dirty}
+              leftSection={<IconDeviceFloppy size={16} />}
+            >
+              {t('profile.save')}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Card>
+  );
+}

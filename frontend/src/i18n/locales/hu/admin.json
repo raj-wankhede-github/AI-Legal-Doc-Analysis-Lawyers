@@ -2,22 +2,447 @@
   "title": "Adminisztráció",
   "users": {
     "title": "Felhasználók",
-    "subtitle": "Az iroda felhasználói, szerepkörei és meghívói"
+    "subtitle": "Az iroda felhasználói, szerepkörei és meghívói",
+    "list_title": "Az iroda felhasználói",
+    "table_label": "Az iroda felhasználói",
+    "columns": {
+      "name": "Név",
+      "email": "E-mail-cím",
+      "role": "Szerepkör",
+      "status": "Állapot",
+      "mfa": "Kétlépcsős azonosítás",
+      "last_login": "Utolsó bejelentkezés",
+      "actions": "Műveletek"
+    },
+    "you": "Ön",
+    "active": "Aktív",
+    "inactive": "Inaktív",
+    "locked": "Zárolva",
+    "locked_until": "Sikertelen bejelentkezések miatt zárolva eddig: {{date}}",
+    "mfa_on": "Bekapcsolva",
+    "mfa_off": "Nincs beállítva",
+    "never_logged_in": "Még nem jelentkezett be",
+    "sessions_count": "Aktív munkamenetek: {{count}}",
+    "role_select_label": "{{name}} szerepköre",
+    "actions_menu": "{{name}} – műveletek",
+    "empty": "Az irodában még nincs felhasználó.",
+    "load_error": "A felhasználók listáját nem sikerült betölteni.",
+    "roles_help": "Adminisztrátor: az iroda beállításai, felhasználói, sablonjai és naplója. Ügyvéd: ügyeket hozhat létre. Asszisztens: csak azokban az ügyekben dolgozhat, amelyekhez hozzáadták.",
+    "action": {
+      "role": {
+        "title": "Szerepkör módosítása",
+        "message": "{{name}} szerepköre módosul: {{from}} → {{to}}.",
+        "confirm": "Szerepkör módosítása",
+        "success": "{{name}} szerepköre módosult.",
+        "self_warning": "A saját szerepkörét módosítja: a mentés után elveszíti az adminisztrációs felület elérését.",
+        "admin_warning": "Az adminisztrátor hozzáfér az iroda összes beállításához, felhasználójához, költségadatához és naplójához."
+      },
+      "deactivate": {
+        "menu": "Deaktiválás",
+        "title": "Felhasználó deaktiválása",
+        "message": "{{name}} a továbbiakban nem tud bejelentkezni, és minden aktív munkamenete azonnal megszűnik. A fiókja, a munkája és az ügytagságai megmaradnak.",
+        "confirm": "Deaktiválás",
+        "success": "{{name}} fiókja deaktiválva."
+      },
+      "activate": {
+        "menu": "Újraaktiválás",
+        "title": "Felhasználó újraaktiválása",
+        "message": "{{name}} ismét bejelentkezhet a meglévő jelszavával.",
+        "confirm": "Újraaktiválás",
+        "success": "{{name}} fiókja ismét aktív."
+      },
+      "reset_mfa": {
+        "menu": "Kétlépcsős azonosítás visszaállítása",
+        "title": "Kétlépcsős azonosítás visszaállítása",
+        "message": "{{name}} hitelesítő alkalmazásának kulcsa és helyreállítási kódjai törlődnek, minden munkamenete megszűnik. Ha az iroda előírja a kétlépcsős azonosítást, a következő bejelentkezéskor újra be kell állítania. Csak akkor használja, ha személyazonosságát más csatornán ellenőrizte.",
+        "confirm": "Visszaállítás",
+        "success": "{{name}} kétlépcsős azonosítása visszaállítva."
+      },
+      "revoke_sessions": {
+        "menu": "Munkamenetek visszavonása",
+        "title": "Munkamenetek visszavonása",
+        "message": "{{name}} összes aktív munkamenete ({{count}}) azonnal megszűnik; minden eszközön újra be kell jelentkeznie.",
+        "self_message": "Az összes többi munkamenete megszűnik; a jelenlegi munkamenet megmarad.",
+        "confirm": "Visszavonás",
+        "success": "{{name}} munkamenetei visszavonva."
+      },
+      "unlock": {
+        "menu": "Zárolás feloldása",
+        "title": "Bejelentkezési zárolás feloldása",
+        "message": "{{name}} fiókja túl sok sikertelen bejelentkezési kísérlet miatt ideiglenesen zárolva van. A feloldás után azonnal újra bejelentkezhet.",
+        "confirm": "Feloldás",
+        "success": "{{name}} fiókjának zárolása feloldva."
+      }
+    }
+  },
+  "invitations": {
+    "title": "Meghívók",
+    "subtitle": "Új felhasználó csak meghívóval csatlakozhat. A meghívó link 72 óráig érvényes és egyszer használható.",
+    "form_label": "Új meghívó",
+    "email": "E-mail-cím",
+    "email_placeholder": "kollega@iroda.hu",
+    "role": "Szerepkör",
+    "submit": "Meghívó létrehozása",
+    "email_required": "Adja meg a meghívott e-mail-címét.",
+    "email_invalid": "Érvénytelen e-mail-cím.",
+    "created_title": "Meghívó létrehozva: {{email}}",
+    "link_label": "Egyszer használható meghívó link",
+    "link_once_warning": "Ez a link csak most jelenik meg, később nem kérhető le újra. Másolja ki, és juttassa el biztonságos csatornán a meghívottnak.",
+    "link_expires": "A meghívó érvényes eddig: {{date}}",
+    "copy_link": "Meghívó link másolása",
+    "done": "Kész, a linket elmentettem",
+    "pending_title": "Függő meghívók",
+    "pending_empty": "Nincs függőben lévő meghívó.",
+    "table_label": "Függő meghívók",
+    "columns": {
+      "email": "E-mail-cím",
+      "role": "Szerepkör",
+      "invited_by": "Meghívó",
+      "created": "Létrehozva",
+      "expires": "Lejár",
+      "actions": "Műveletek"
+    },
+    "revoke": "Visszavonás",
+    "revoke_label": "{{email}} meghívójának visszavonása",
+    "revoke_title": "Meghívó visszavonása",
+    "revoke_message": "A(z) {{email}} címre szóló meghívó link azonnal érvénytelenné válik.",
+    "revoked": "A meghívó visszavonva.",
+    "unknown_inviter": "Ismeretlen",
+    "load_error": "A meghívókat nem sikerült betölteni."
   },
   "usage": {
     "title": "Használat és költségek",
-    "subtitle": "AI-használat, tokenek és költségek áttekintése"
+    "subtitle": "AI-használat, tokenek és költségek áttekintése",
+    "load_error": "A használati adatokat nem sikerült betölteni.",
+    "period": {
+      "label": "Időszak",
+      "this_month": "Ez a hónap",
+      "last_month": "Előző hónap",
+      "last_30_days": "Utolsó 30 nap",
+      "last_90_days": "Utolsó 90 nap",
+      "this_year": "Idei év",
+      "custom": "Egyéni időszak",
+      "from": "Kezdőnap",
+      "to": "Záró nap",
+      "apply": "Alkalmaz",
+      "range": "{{from}} – {{to}} (UTC)",
+      "errors": {
+        "invalid_date": "Adjon meg érvényes kezdő- és záró napot.",
+        "after_to": "A kezdőnap nem lehet későbbi a záró napnál.",
+        "period_too_long": "Az időszak legfeljebb 366 nap lehet."
+      }
+    },
+    "kpi": {
+      "region_label": "Fő mutatók",
+      "cost": "Összköltség",
+      "runs": "AI-hívások",
+      "input_tokens": "Bemeneti tokenek",
+      "output_tokens": "Kimeneti tokenek",
+      "cache_read_tokens": "Gyorsítótárból olvasott tokenek",
+      "cache_hint": "A gyorsítótárból olvasott tokenek díja töredéke a normál bemeneti díjnak.",
+      "errors": "Hibás hívások",
+      "errors_hint": "Hiba, elutasítás vagy csonkolt válasz"
+    },
+    "budget": {
+      "title": "Havi AI-keret – aktuális hónap",
+      "progress_label": "A havi AI-keret felhasználása",
+      "spent_of": "{{spent}} / {{limit}}",
+      "percent": "A keret {{percent}}%-a felhasználva",
+      "remaining": "Hátralévő keret: {{amount}}",
+      "unlimited": "Nincs beállítva havi keret (korlátlan).",
+      "disabled": "Az AI-funkciók le vannak tiltva (0 USD-s keret).",
+      "spent_this_month": "Ebben a hónapban felhasználva: {{amount}}",
+      "exceeded": "A keret elfogyott – az új AI-feladatokat a rendszer elutasítja.",
+      "level": {
+        "ok": "Rendben",
+        "warning": "75% felett",
+        "critical": "90% felett"
+      },
+      "manage": "Keret módosítása"
+    },
+    "by_day": {
+      "title": "Napi bontás",
+      "metric_label": "Megjelenített érték",
+      "metric_cost": "Költség",
+      "metric_runs": "Hívások",
+      "chart_label": "Napi bontás diagram, {{days}} nap",
+      "empty": "Ebben az időszakban nem volt AI-használat."
+    },
+    "by_purpose": {
+      "title": "Felhasználás célja szerint",
+      "by_runs_note": "Az időszak költsége nulla (pl. demó mód), ezért a megoszlás a hívások száma szerint látható.",
+      "chart_label": "Megoszlás felhasználási cél szerint",
+      "empty": "Ebben az időszakban nem volt AI-használat."
+    },
+    "by_user": {
+      "title": "Felhasználók szerint",
+      "user": "Felhasználó",
+      "unknown": "Rendszer / törölt felhasználó",
+      "empty": "Nincs felhasználóhoz köthető használat."
+    },
+    "by_case": {
+      "title": "Ügyek szerint",
+      "case": "Ügy",
+      "unknown": "Ügyhöz nem köthető",
+      "empty": "Nincs ügyhöz köthető használat."
+    },
+    "columns": {
+      "runs": "Hívások",
+      "cost": "Költség",
+      "share": "Arány"
+    },
+    "show_all": "Mind a(z) {{count}} megjelenítése",
+    "show_top": "Csak az első 10 megjelenítése",
+    "recent": {
+      "title": "Legutóbbi AI-hívások",
+      "subtitle": "Az időszak legutóbbi 50 hívása, a legújabb elöl",
+      "table_label": "Legutóbbi AI-hívások",
+      "empty": "Ebben az időszakban nem volt AI-hívás.",
+      "system_user": "Rendszer",
+      "columns": {
+        "time": "Időpont",
+        "purpose": "Cél",
+        "user": "Felhasználó",
+        "case": "Ügy",
+        "model": "Modell",
+        "status": "Állapot",
+        "tokens": "Tokenek (be / ki)",
+        "cache": "Gyorsítótár",
+        "cost": "Költség",
+        "latency": "Válaszidő"
+      }
+    },
+    "purposes": {
+      "analysis_facts": "Elemzés – tények és felek",
+      "analysis_issues": "Elemzés – jogi kérdések",
+      "analysis_evidence": "Elemzés – bizonyítékok",
+      "qa": "Kérdés-válasz",
+      "draft_generate": "Tervezet generálása",
+      "draft_revise": "Tervezet átdolgozása",
+      "ocr_vision": "Szkennelt oldal felismerése (AI)"
+    }
   },
   "audit": {
     "title": "Naplózás",
-    "subtitle": "Biztonsági és tevékenységi napló"
+    "subtitle": "Biztonsági és tevékenységi napló",
+    "load_error": "A naplót nem sikerült betölteni.",
+    "filters": {
+      "label": "Naplószűrők",
+      "action": "Művelettípus",
+      "action_placeholder": "Minden művelet",
+      "actor": "Végrehajtó",
+      "actor_placeholder": "Bárki",
+      "from": "Ettől a naptól",
+      "to": "Eddig a napig",
+      "clear": "Szűrők törlése",
+      "inactive_suffix": "(inaktív)",
+      "range_errors": {
+        "invalid_date": "Érvénytelen dátum.",
+        "after_to": "A kezdőnap nem lehet későbbi a záró napnál.",
+        "period_too_long": "Túl hosszú időszak."
+      },
+      "utc_hint": "A napok UTC szerint értendők."
+    },
+    "prefixes": {
+      "auth": "Bejelentkezés és fiókbiztonság",
+      "case": "Ügyek",
+      "document": "Dokumentumok",
+      "draft": "Tervezetek",
+      "user": "Felhasználók",
+      "settings": "Irodai beállítások",
+      "analysis": "Elemzések",
+      "qa": "Kérdés-válasz",
+      "template": "Sablonok",
+      "invitation": "Meghívók",
+      "job": "Háttérfeladatok",
+      "taxonomy": "Kategóriák",
+      "audit": "Naplóexport"
+    },
+    "export": "CSV exportálás",
+    "export_hint": "A szűrt napló letöltése CSV-fájlként (legfeljebb 100 000 sor). Az exportálás is naplózásra kerül.",
+    "export_done": "A napló CSV-fájlja letöltve.",
+    "export_truncated": "Az export elérte a 100 000 soros korlátot, ezért nem tartalmaz minden bejegyzést. Szűkítse a szűrőket.",
+    "export_failed": "A CSV-exportálás nem sikerült",
+    "columns": {
+      "time": "Időpont",
+      "action": "Művelet",
+      "actor": "Végrehajtó",
+      "target": "Érintett elem",
+      "ip": "IP-cím",
+      "details": "Részletek"
+    },
+    "system_actor": "Rendszer / ismeretlen",
+    "show_details": "Részletek",
+    "hide_details": "Részletek elrejtése",
+    "details_label": "A bejegyzés részletei (JSON)",
+    "no_details": "Nincsenek további adatok.",
+    "case": "Ügy",
+    "open_case": "Ügy megnyitása",
+    "empty": "Nincs a szűrőknek megfelelő naplóbejegyzés.",
+    "table_label": "Naplóbejegyzések",
+    "pagination": "Lapozás a naplóban",
+    "actions": {
+      "auth_login_success": "Sikeres bejelentkezés",
+      "auth_login_failure": "Sikertelen bejelentkezés",
+      "auth_login_locked": "Fiók zárolva (sikertelen bejelentkezések)",
+      "auth_logout": "Kijelentkezés",
+      "auth_mfa_enabled": "Kétlépcsős azonosítás bekapcsolva",
+      "auth_mfa_disabled": "Kétlépcsős azonosítás kikapcsolva",
+      "auth_mfa_failure": "Sikertelen kétlépcsős azonosítás",
+      "auth_mfa_verified": "Sikeres kétlépcsős azonosítás",
+      "auth_password_changed": "Jelszó módosítva",
+      "auth_password_failure": "Sikertelen jelszómódosítás",
+      "auth_session_revoked": "Munkamenet visszavonva",
+      "user_invited": "Felhasználó meghívva",
+      "user_created": "Felhasználó létrehozva",
+      "user_updated": "Felhasználó módosítva",
+      "user_deactivated": "Felhasználó deaktiválva",
+      "user_reactivated": "Felhasználó újraaktiválva",
+      "user_mfa_reset": "Kétlépcsős azonosítás visszaállítva",
+      "user_unlocked": "Bejelentkezési zárolás feloldva",
+      "invitation_accepted": "Meghívó elfogadva",
+      "invitation_revoked": "Meghívó visszavonva",
+      "case_created": "Ügy létrehozva",
+      "case_updated": "Ügy módosítva",
+      "case_deleted": "Ügy törölve",
+      "case_member_added": "Ügytag hozzáadva",
+      "case_member_updated": "Ügytag szerepköre módosítva",
+      "case_member_removed": "Ügytag eltávolítva",
+      "document_uploaded": "Dokumentum feltöltve",
+      "document_downloaded": "Dokumentum letöltve",
+      "document_deleted": "Dokumentum törölve",
+      "analysis_requested": "Elemzés indítva",
+      "qa_asked": "Kérdés feltéve",
+      "draft_created": "Tervezet létrehozva",
+      "draft_revised": "Tervezet átdolgozva (AI)",
+      "draft_edited": "Tervezet kézzel szerkesztve",
+      "draft_exported": "Tervezet exportálva (DOCX)",
+      "draft_status_changed": "Tervezet állapota módosítva",
+      "draft_deleted": "Tervezet törölve",
+      "template_created": "Sablon létrehozva",
+      "template_updated": "Sablon módosítva",
+      "template_deactivated": "Sablon inaktiválva",
+      "settings_updated": "Irodai beállítások módosítva",
+      "job_retried": "Háttérfeladat újraindítva",
+      "taxonomy_created": "Kategória létrehozva",
+      "taxonomy_updated": "Kategória módosítva",
+      "audit_exported": "Napló exportálva"
+    }
   },
   "jobs": {
     "title": "Feladatok",
-    "subtitle": "Háttérfeladatok (dokumentumfeldolgozás, elemzés, tervezés)"
+    "subtitle": "Háttérfeladatok (dokumentumfeldolgozás, elemzés, tervezés)",
+    "load_error": "A feladatokat nem sikerült betölteni.",
+    "tabs": {
+      "label": "Szűrés állapot szerint",
+      "all": "Összes",
+      "queued": "Várakozik",
+      "running": "Folyamatban",
+      "failed": "Sikertelen",
+      "succeeded": "Sikeres"
+    },
+    "columns": {
+      "kind": "Típus",
+      "status": "Állapot",
+      "attempts": "Próbálkozás",
+      "created": "Létrehozva",
+      "finished": "Befejezve",
+      "case": "Ügy",
+      "error": "Hibaüzenet",
+      "actions": "Műveletek"
+    },
+    "kinds": {
+      "document_ingest": "Dokumentumfeldolgozás",
+      "analysis_run": "AI-elemzés",
+      "draft_generate": "Tervezet generálása",
+      "draft_revise": "Tervezet átdolgozása"
+    },
+    "attempts": "{{attempts}} / {{max}}",
+    "next_run": "Következő futás: {{date}}",
+    "open_case": "Ügy megnyitása",
+    "retry": "Újraindítás",
+    "retry_label": "{{kind}} feladat újraindítása",
+    "retry_title": "Feladat újraindítása",
+    "retry_message": "A(z) „{{kind}}” feladat újra a várakozási sorba kerül, a próbálkozások száma nullázódik. Az érintett dokumentum, elemzés vagy tervezet állapota ennek megfelelően frissül.",
+    "retried": "A feladat újra a várakozási sorba került.",
+    "not_retryable": {
+      "title": "A feladat nem indítható újra",
+      "not_failed": "Csak sikertelen feladat indítható újra; a feladat állapota időközben megváltozott.",
+      "target_missing": "A feladathoz tartozó dokumentum, elemzés vagy tervezet már nem létezik.",
+      "already_completed": "A feladat célja időközben már sikeresen elkészült.",
+      "busy": "Ugyanezen az elemen már fut vagy várakozik egy másik feladat.",
+      "stale": "A feladat elavult: azóta újabb kérés vagy verzió készült."
+    },
+    "empty": "Nincs a szűrőnek megfelelő feladat.",
+    "table_label": "Háttérfeladatok",
+    "pagination": "Lapozás a feladatok között",
+    "polling": "Amíg van várakozó vagy futó feladat, a lista 5 másodpercenként frissül."
   },
   "settings": {
     "title": "Beállítások",
-    "subtitle": "Irodai beállítások és biztonsági előírások"
+    "subtitle": "Irodai beállítások és biztonsági előírások",
+    "load_error": "A beállításokat nem sikerült betölteni.",
+    "firm": {
+      "title": "Iroda",
+      "name": "Az iroda neve",
+      "name_required": "Adja meg az iroda nevét.",
+      "name_too_long": "Az iroda neve legfeljebb 200 karakter lehet."
+    },
+    "security": {
+      "title": "Biztonság",
+      "mfa_required": "Kétlépcsős azonosítás kötelező minden felhasználónak",
+      "mfa_required_help": "Bekapcsolva minden felhasználónak – Önt is beleértve –, akinek még nincs beállítva, a következő műveleténél be kell állítania a kétlépcsős azonosítást; addig csak a fiókbiztonsági oldalt éri el. A bejelentkezett felhasználókat a rendszer nem jelentkezteti ki, és a felhasználók nem kapcsolhatják ki saját kétlépcsős azonosításukat.",
+      "self_warning": "Önnek még nincs beállítva a kétlépcsős azonosítás. A mentés után azonnal be kell állítania, mielőtt tovább dolgozhatna."
+    },
+    "budget": {
+      "title": "AI-költségkeret",
+      "label": "Havi AI-költségkeret (USD)",
+      "help": "Üresen hagyva korlátlan. 0 esetén minden AI-funkció le van tiltva. A keret elérése után az új AI-feladatokat a rendszer elutasítja; a keret minden hónap elején (UTC) újraindul.",
+      "placeholder": "Korlátlan",
+      "errors": {
+        "budget_invalid": "Érvényes összeget adjon meg.",
+        "budget_range": "A keret 0 és 100 000 USD között lehet.",
+        "budget_decimals": "Legfeljebb két tizedesjegy adható meg."
+      }
+    },
+    "save": "Beállítások mentése",
+    "saved": "A beállítások elmentve.",
+    "unsaved": "Mentetlen módosítások vannak."
+  },
+  "taxonomy": {
+    "title": "Kategóriák",
+    "subtitle": "Ügytípusok, eljárási szakaszok és beadványcélok. Az inaktív elemek nem választhatók új ügyeknél és sablonoknál, de a meglévő adatoknál megmaradnak.",
+    "load_error": "A kategóriákat nem sikerült betölteni.",
+    "kinds": {
+      "case_type": "Ügytípusok",
+      "procedural_stage": "Eljárási szakaszok",
+      "objective": "Célok"
+    },
+    "columns": {
+      "key": "Azonosító",
+      "label_hu": "Magyar megnevezés",
+      "label_en": "Angol megnevezés",
+      "sort_order": "Sorrend",
+      "active": "Aktív",
+      "actions": "Műveletek"
+    },
+    "table_label": "{{kind}} listája",
+    "active_toggle": "{{label}} aktív",
+    "edit": "Szerkesztés",
+    "edit_label": "{{label}} szerkesztése",
+    "edit_title": "Elem szerkesztése: {{key}}",
+    "add_title": "Új elem hozzáadása",
+    "add": "Hozzáadás",
+    "added": "Új elem hozzáadva: {{label}}",
+    "updated": "A módosítás elmentve.",
+    "activated": "{{label}} aktiválva.",
+    "deactivated": "{{label}} inaktiválva.",
+    "key_help": "2–40 karakter: kisbetű, számjegy és aláhúzás. Létrehozás után nem módosítható.",
+    "errors": {
+      "key_invalid": "Az azonosító 2–40 karakteres lehet, kisbetűvel vagy számjeggyel kezdődik, és csak kisbetűt, számjegyet és aláhúzást tartalmazhat.",
+      "label_invalid": "A megnevezés 1–100 karakter lehet.",
+      "sort_invalid": "A sorrend 0 és 100 000 közötti egész szám lehet."
+    },
+    "empty": "Ebben a listában még nincs elem."
   }
 }

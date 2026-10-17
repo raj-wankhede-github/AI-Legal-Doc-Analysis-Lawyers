@@ -1,0 +1,140 @@
+import { Button, Group, NativeSelect, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
+import { CASE_STATUSES, isCaseStatus } from '../../api/cases';
+import { useTaxonomyOptions, type SelectOption } from './caseQueries';
+import { CASE_FIELD_LIMITS, type CaseFormErrors, type CaseFormField, type CaseFormValues } from './caseUtils';
+
+export interface CaseFormFieldsProps {
+  values: CaseFormValues;
+  errors: CaseFormErrors;
+  onChange: <K extends CaseFormField>(field: K, value: CaseFormValues[K]) => void;
+  /** Show the status select (editing an existing case). */
+  showStatus?: boolean;
+  disabled?: boolean;
+}
+
+/** Keeps a currently stored but now inactive taxonomy key selectable and visible. */
+function withCurrent(options: SelectOption[], current: string, inactiveLabel: (key: string) => string): SelectOption[] {
+  if (!current || options.some((option) => option.value === current)) return options;
+  return [...options, { value: current, label: inactiveLabel(current) }];
+}
+
+/** Fields shared by the create and edit case forms. */
+export function CaseFormFields({ values, errors, onChange, showStatus = false, disabled = false }: CaseFormFieldsProps) {
+  const { t } = useTranslation('cases');
+  const taxonomy = useTaxonomyOptions();
+  const errorText = (field: CaseFormField): string | undefined => {
+    const error = errors[field];
+    return error ? t(error.key, error.values) : undefined;
+  };
+  const inactiveLabel = (key: string): string => t('form.inactive_option', { key });
+
+  return (
+    <Stack gap="md">
+      <TextInput
+        label={t('fields.title')}
+        placeholder={t('form.title_placeholder')}
+        value={values.title}
+        onChange={(event) => onChange('title', event.currentTarget.value)}
+        error={errorText('title')}
+        maxLength={CASE_FIELD_LIMITS.title + 50}
+        withAsterisk
+        required
+        disabled={disabled}
+        data-autofocus
+      />
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+        <Select
+          label={t('fields.case_type')}
+          placeholder={t('form.case_type_placeholder')}
+          data={withCurrent(taxonomy.caseTypes, values.case_type, inactiveLabel)}
+          value={values.case_type || null}
+          onChange={(value) => onChange('case_type', value ?? '')}
+          error={errorText('case_type')}
+          searchable
+          nothingFoundMessage={t('form.nothing_found')}
+          withAsterisk
+          required
+          disabled={disabled || taxonomy.isPending}
+          comboboxProps={{ withinPortal: true }}
+        />
+        <Select
+          label={t('fields.procedural_stage')}
+          placeholder={t('form.procedural_stage_placeholder')}
+          data={withCurrent(taxonomy.stages, values.procedural_stage, inactiveLabel)}
+          value={values.procedural_stage || null}
+          onChange={(value) => onChange('procedural_stage', value ?? '')}
+          error={errorText('procedural_stage')}
+          searchable
+          nothingFoundMessage={t('form.nothing_found')}
+          withAsterisk
+          required
+          disabled={disabled || taxonomy.isPending}
+          comboboxProps={{ withinPortal: true }}
+        />
+        <TextInput
+          label={t('fields.reference_no')}
+          placeholder={t('form.reference_no_placeholder')}
+          value={values.reference_no}
+          onChange={(event) => onChange('reference_no', event.currentTarget.value)}
+          error={errorText('reference_no')}
+          maxLength={CASE_FIELD_LIMITS.reference_no + 50}
+          disabled={disabled}
+        />
+        <TextInput
+          label={t('fields.client_name')}
+          placeholder={t('form.client_name_placeholder')}
+          value={values.client_name}
+          onChange={(event) => onChange('client_name', event.currentTarget.value)}
+          error={errorText('client_name')}
+          maxLength={CASE_FIELD_LIMITS.client_name + 50}
+          disabled={disabled}
+        />
+        <TextInput
+          label={t('fields.opposing_party')}
+          placeholder={t('form.opposing_party_placeholder')}
+          value={values.opposing_party}
+          onChange={(event) => onChange('opposing_party', event.currentTarget.value)}
+          error={errorText('opposing_party')}
+          maxLength={CASE_FIELD_LIMITS.opposing_party + 50}
+          disabled={disabled}
+        />
+        {showStatus ? (
+          <NativeSelect
+            label={t('fields.status')}
+            value={values.status}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (isCaseStatus(value)) onChange('status', value);
+            }}
+            data={CASE_STATUSES.map((status) => ({ value: status, label: t(`common:status.${status}`) }))}
+            error={errorText('status')}
+            disabled={disabled}
+          />
+        ) : null}
+      </SimpleGrid>
+      <Textarea
+        label={t('fields.description')}
+        placeholder={t('form.description_placeholder')}
+        value={values.description}
+        onChange={(event) => onChange('description', event.currentTarget.value)}
+        error={errorText('description')}
+        minRows={3}
+        maxRows={10}
+        autosize
+        maxLength={CASE_FIELD_LIMITS.description + 200}
+        disabled={disabled}
+      />
+      {taxonomy.error !== null && (
+        <Group gap="xs">
+          <Text size="sm" c="red.7" role="alert">
+            {t('form.taxonomy_error')}
+          </Text>
+          <Button variant="subtle" size="compact-sm" onClick={() => void taxonomy.refetch()}>
+            {t('common:actions.retry')}
+          </Button>
+        </Group>
+      )}
+    </Stack>
+  );
+}

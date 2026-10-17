@@ -1,0 +1,1308 @@
+"""Template-based drafting: generation and revision jobs, manual edits, versions and the draft lifecycle.
+
+Background jobs (registered on import; :func:`verdictum.jobs.load_handlers` imports this module):
+
+* ``draft.generate {draft_id, request_id}`` — walks the template's sections in order. Fixed sections are
+  rendered from the template (allowlisted placeholders only); AI sections are written one call per section
+  with ``DraftSectionOutput``, their sources verified server-side. Progress ``{done, total}`` and every
+  ``AIUsage`` row are committed after each section, so the UI can poll and no spent tokens go unrecorded. A
+  retried job resumes after the last completed section.
+* ``draft.revise {draft_id, request_id}`` — regenerates only the targeted AI sections of the current version
+  with the lawyer's feedback; every other section is copied verbatim. A stale ``base_version_no`` fails the
+  job with ``version_conflict``.
+
+The pending request (kind, user, base version, section keys, feedback) lives in ``Draft.generation_progress``
+under ``"request"``, next to ``done``/``total`` and the partial results (``"partial"``). The job payload only
+carries ids: lawyer feedback (up to 4000 characters) would exceed the 4 KB payload limit and does not belong
+in the queue. The API exposes nothing but ``done``/``total`` from that column.
+
+Failure handling: :class:`AIRetryableError` → the job is retried with backoff (state stays ``running``);
+other AI errors and permanent problems → ``generation_state = "failed"`` with ``generation_error_code``. AI
+sections marked ``required: false`` tolerate refusals, truncation and unusable output: they get a single
+flagged ``[[HIÁNYZÓ: …]]`` paragraph and generation continues.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import re
+import secrets
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import Session
+
+from verdictum import jobs
+from verdictum.ai.context import (
+    PassageSelection,
+    case_metadata,
+    context_note,
+    demo_context,
+    format_case_metadata,
+    render_bundle,
+    select_passages,
+)
+from verdictum.ai.prompts import load_prompt
+from verdictum.ai.provider import (
+    AIConfigurationError,
+    AIError,
+    AIRetryableError,
+    LLMProvider,
+    get_provider,
+)
+from verdictum.ai.schemas.drafting import DraftSectionOutput, has_missing_marker, missing_markers
+from verdictum.ai.verification import prompt_view, support_of, verify_sources
+from verdictum.config import Settings, get_settings
+from verdictum.errors import AppError, conflict, forbidden, validation_failed
+from verdictum.models import (
+    AnalysisRun,
+    Case,
+    Document,
+    Draft,
+    DraftVersion,
+    Firm,
+    Job,
+    TaxonomyItem,
+    Template,
+)
+from verdictum.schemas.drafts import DraftVersionCreate
+from verdictum.services.templates import placeholder_values, render_fixed_text, template_sections
+from verdictum.services.usage import record_failure, record_usage
+from verdictum.timeutils import utcnow
+
+logger = logging.getLogger("verdictum.drafting")
+
+GENERATE_KIND = "draft.generate"
+REVISE_KIND = "draft.revise"
+DEFAULT_MARKER_NOTE = "Hiányzó adatot tartalmaz."
+LAWYER_FLAG_NOTE = "Az ügyvéd felülvizsgálatra jelölte."
+MAX_PARAGRAPHS_PER_SECTION = 60
+MAX_PARAGRAPH_CHARS = 20_000
+MAX_REVIEW_NOTE = 1000
+MAX_MISSING_ITEM = 300
+MAX_MISSING_PER_SECTION = 50
+MAX_MISSING_TOTAL = 200
+PREVIOUS_SECTIONS_CHAR_BUDGET = 40_000
+ANALYSIS_CHAR_BUDGET = 30_000
+FOCUS_INSTRUCTIONS_CHARS = 1500
+
+Support = Literal["supported", "unverified", "no_source"]
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_INLINE_REF_RE = re.compile(r"\s*\[\s*S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*\s*\]")
+_BLANK_LINES_RE = re.compile(r"\n[ \t]*\n+")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+# =========================================================================== content helpers
+def new_paragraph_id(taken: set[str]) -> str:
+    """``"p-" + 8 hex``, unique within ``taken`` (which is updated)."""
+    while True:
+        candidate = f"p-{secrets.token_hex(4)}"
+        if candidate not in taken:
+            taken.add(candidate)
+            return candidate
+
+
+def paragraph_ids(sections: Iterable[Mapping[str, Any]]) -> set[str]:
+    return {str(p.get("id")) for s in sections for p in s.get("paragraphs", []) if isinstance(p, Mapping)}
+
+
+def clean_model_text(text: str) -> str:
+    """Model paragraph text → stored text: newline/control-character normalisation, no inline ``[S12]`` refs
+    (sources are kept in ``sources``; refs are request-local and meaningless in the document)."""
+    value = text.replace("\r\n", "\n").replace("\r", "\n")
+    value = _CONTROL_RE.sub("", value)
+    value = _INLINE_REF_RE.sub("", value)
+    value = "\n".join(line.rstrip() for line in value.split("\n"))
+    return value.strip()[:MAX_PARAGRAPH_CHARS]
+
+
+def _clip(text: str | None, limit: int) -> str | None:
+    if text is None:
+        return None
+    value = _CONTROL_RE.sub("", text).strip()
+    return value[:limit] if value else None
+
+
+def _norm_key(text: str) -> str:
+    return _WHITESPACE_RE.sub(" ", text).strip().casefold()
+
+
+def merge_missing(*groups: Iterable[str], limit: int = MAX_MISSING_TOTAL) -> list[str]:
+    """Deduplicated (case-insensitive) missing-information lines, in first-seen order."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for item in group:
+            if not isinstance(item, str):
+                continue
+            value = _WHITESPACE_RE.sub(" ", _CONTROL_RE.sub("", item)).strip()[:MAX_MISSING_ITEM]
+            key = value.casefold()
+            if not value or key in seen:
+                continue
+            seen.add(key)
+            result.append(value)
+            if len(result) >= limit:
+                return result
+    return result
+
+
+def _matches_marker(item: str, markers: Sequence[str]) -> bool:
+    key = _norm_key(item)
+    return any(key == m or (m and (m in key or key in m)) for m in (_norm_key(x) for x in markers))
+
+
+def section_markers(section: Mapping[str, Any]) -> list[str]:
+    return [m for p in section.get("paragraphs", []) for m in missing_markers(str(p.get("text", "")))]
+
+
+def version_missing(sections: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Version-level missing information: every ``[[HIÁNYZÓ: …]]`` marker plus model-reported items."""
+    groups: list[Iterable[str]] = []
+    for section in sections:
+        groups.append(section_markers(section))
+        groups.append(section.get("missing_information") or [])
+    return merge_missing(*groups)
+
+
+def is_flagged(kind: str, paragraph: Mapping[str, Any]) -> bool:
+    """Spec §8: flagged when ``needs_review`` or support ≠ supported (fixed paragraphs: needs_review only)."""
+    if paragraph.get("needs_review"):
+        return True
+    return kind != "fixed" and paragraph.get("support") != "supported"
+
+
+def compute_review(sections: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    counts = {
+        "paragraphs_total": 0,
+        "supported": 0,
+        "unverified": 0,
+        "no_source": 0,
+        "fixed": 0,
+        "needs_review": 0,
+        "flagged": 0,
+    }
+    for section in sections:
+        kind = str(section.get("kind", "ai"))
+        for paragraph in section.get("paragraphs", []):
+            counts["paragraphs_total"] += 1
+            if paragraph.get("needs_review"):
+                counts["needs_review"] += 1
+            if is_flagged(kind, paragraph):
+                counts["flagged"] += 1
+            if kind == "fixed":
+                counts["fixed"] += 1
+            else:
+                support = paragraph.get("support")
+                counts[support if support in ("supported", "unverified") else "no_source"] += 1
+    return counts
+
+
+def build_content(
+    sections: list[dict[str, Any]],
+    *,
+    context: Mapping[str, Any] | None,
+    generation: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    return {
+        "sections": sections,
+        "missing_information": version_missing(sections),
+        "review": compute_review(sections),
+        "context": dict(context) if context is not None else None,
+        "generation": dict(generation) if generation is not None else None,
+    }
+
+
+def make_paragraph(
+    pid: str,
+    text: str,
+    *,
+    sources: list[dict[str, Any]] | None = None,
+    support: Support = "no_source",
+    needs_review: bool = False,
+    review_note: str | None = None,
+    edited: bool = False,
+) -> dict[str, Any]:
+    return {
+        "id": pid,
+        "text": text,
+        "sources": sources or [],
+        "support": support,
+        "needs_review": needs_review,
+        "review_note": review_note,
+        "edited": edited,
+    }
+
+
+def render_fixed_section(
+    spec: Mapping[str, Any], values: Mapping[str, str | None], taken: set[str]
+) -> dict[str, Any]:
+    """A fixed template section → paragraphs (support ``no_source``, not flagged unless a placeholder is
+    unknown or a case field it needs is empty)."""
+    paragraphs: list[dict[str, Any]] = []
+    for block in _BLANK_LINES_RE.split(str(spec.get("fixed_text") or "")):
+        raw = block.strip("\n")
+        if not raw.strip():
+            continue
+        rendered = render_fixed_text(raw, values)
+        notes: list[str] = []
+        if rendered.unknown_placeholders:
+            notes.append("Ismeretlen helyőrző a sablonban: " + ", ".join(rendered.unknown_placeholders))
+        if rendered.missing_values:
+            notes.append("Az ügy adataiból hiányzik: " + ", ".join(rendered.missing_values))
+        needs = bool(notes) or has_missing_marker(rendered.text)
+        if needs and not notes:
+            notes.append(DEFAULT_MARKER_NOTE)
+        paragraphs.append(
+            make_paragraph(
+                new_paragraph_id(taken),
+                rendered.text,
+                needs_review=needs,
+                review_note="; ".join(notes) if notes else None,
+            )
+        )
+    return {
+        "key": spec["key"],
+        "title": spec["title"],
+        "kind": "fixed",
+        "paragraphs": paragraphs,
+        "missing_information": [],
+    }
+
+
+def ai_section_from_output(
+    spec: Mapping[str, Any],
+    output: DraftSectionOutput,
+    selection: PassageSelection,
+    taken: set[str],
+    *,
+    keep: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Verified section dict from model output. ``keep``: paragraphs of the base version — a returned
+    paragraph with identical text is kept as it was (id, sources, flags, edited)."""
+    ref_map = selection.ref_map()
+    chunk_texts = selection.chunk_texts()
+    unchanged = {str(p.get("text")): p for p in keep}
+    paragraphs: list[dict[str, Any]] = []
+    for item in output.paragraphs[:MAX_PARAGRAPHS_PER_SECTION]:
+        text = clean_model_text(item.text)
+        if not text:
+            continue
+        previous = unchanged.pop(text, None)
+        if previous is not None and str(previous.get("id")) not in paragraph_ids(
+            [{"paragraphs": paragraphs}]
+        ):
+            paragraphs.append(copy.deepcopy(dict(previous)))
+            continue
+        verified = verify_sources([s.model_dump() for s in item.sources], ref_map, chunk_texts)
+        needs = bool(item.needs_review) or has_missing_marker(text)
+        note = _clip(item.review_note, MAX_REVIEW_NOTE)
+        if needs and not note:
+            note = DEFAULT_MARKER_NOTE if has_missing_marker(text) else None
+        paragraphs.append(
+            make_paragraph(
+                new_paragraph_id(taken),
+                text,
+                sources=[v.to_dict() for v in verified],
+                support=support_of(verified),
+                needs_review=needs,
+                review_note=note,
+            )
+        )
+    reported = merge_missing(output.missing_information, limit=MAX_MISSING_PER_SECTION)
+    return {
+        "key": spec["key"],
+        "title": spec["title"],
+        "kind": "ai",
+        "paragraphs": paragraphs,
+        "missing_information": reported,
+    }
+
+
+def failed_optional_section(spec: Mapping[str, Any], code: str, taken: set[str]) -> dict[str, Any]:
+    """Placeholder for an optional AI section the model could not write (refusal, truncation, bad output)."""
+    title = str(spec.get("title") or spec.get("key"))
+    text = f"[[HIÁNYZÓ: {title} – a szakaszt az MI nem tudta elkészíteni, kézi kidolgozás szükséges]]"
+    return {
+        "key": spec["key"],
+        "title": spec["title"],
+        "kind": "ai",
+        "paragraphs": [
+            make_paragraph(
+                new_paragraph_id(taken),
+                text,
+                needs_review=True,
+                review_note=f"Az MI-generálás sikertelen ({code}); a szakaszt kézzel kell elkészíteni.",
+            )
+        ],
+        "missing_information": [f"{title}: a szakasz kidolgozása"],
+    }
+
+
+# =========================================================================== progress / request state
+def progress_counts(progress: Mapping[str, Any] | None) -> tuple[int, int]:
+    """``(done, total)`` from ``Draft.generation_progress`` (tolerant of malformed values)."""
+    if not isinstance(progress, Mapping):
+        return 0, 0
+
+    def as_int(value: Any) -> int:
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+    return as_int(progress.get("done")), as_int(progress.get("total"))
+
+
+def pending_request(draft: Draft) -> dict[str, Any] | None:
+    progress = draft.generation_progress
+    request = progress.get("request") if isinstance(progress, Mapping) else None
+    return dict(request) if isinstance(request, Mapping) else None
+
+
+def _set_progress(
+    draft: Draft,
+    *,
+    done: int,
+    total: int,
+    request: Mapping[str, Any] | None,
+    partial: Mapping[str, Any] | None,
+) -> None:
+    value: dict[str, Any] = {"done": done, "total": total}
+    if request is not None:
+        value["request"] = copy.deepcopy(dict(request))
+    if partial is not None:
+        value["partial"] = copy.deepcopy(dict(partial))
+    draft.generation_progress = value  # new object: JSON columns do not track in-place mutation
+
+
+# =========================================================================== API-side operations
+def ready_document_count(db: Session, firm_id: uuid.UUID, case_id: uuid.UUID) -> int:
+    return int(
+        db.scalar(
+            select(func.count(Document.id)).where(
+                Document.firm_id == firm_id, Document.case_id == case_id, Document.status == "ready"
+            )
+        )
+        or 0
+    )
+
+
+def ensure_documents_ready(db: Session, firm_id: uuid.UUID, case_id: uuid.UUID) -> None:
+    if ready_document_count(db, firm_id, case_id) < 1:
+        raise conflict("no_documents_ready", "The case has no processed documents yet")
+
+
+def _new_request(kind: str, user_id: uuid.UUID, **extra: Any) -> dict[str, Any]:
+    return {"id": uuid.uuid4().hex, "kind": kind, "user_id": str(user_id), **extra}
+
+
+def create_draft(
+    db: Session,
+    *,
+    firm_id: uuid.UUID,
+    case: Case,
+    template: Template,
+    user_id: uuid.UUID,
+    title: str | None,
+    instructions: str | None,
+) -> Draft:
+    """Create a draft and enqueue its generation (caller commits — the job exists iff the draft does)."""
+    sections = template_sections(template)
+    request = _new_request("generate", user_id)
+    now = utcnow()
+    draft = Draft(
+        id=uuid.uuid4(),
+        firm_id=firm_id,
+        case_id=case.id,
+        template_id=template.id,
+        template_version=template.version,
+        title=(title or template.name)[:300],
+        status="draft",
+        current_version_no=0,
+        generation_state="running",
+        generation_progress={"done": 0, "total": len(sections), "request": request},
+        generation_error_code=None,
+        instructions=instructions or None,
+        created_by_id=user_id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(draft)
+    db.flush()
+    jobs.enqueue(
+        db,
+        firm_id=firm_id,
+        kind=GENERATE_KIND,
+        payload={"draft_id": str(draft.id), "request_id": request["id"]},
+        case_id=case.id,
+    )
+    return draft
+
+
+def ensure_not_running(draft: Draft) -> None:
+    if draft.generation_state == "running":
+        raise conflict("generation_in_progress", "The draft is being generated or revised; try again later")
+
+
+def ensure_not_final(draft: Draft) -> None:
+    if draft.status == "final":
+        raise conflict("draft_final", "The draft is final; reopen it (owner) before changing it")
+
+
+def get_version(db: Session, draft: Draft, version_no: int) -> DraftVersion | None:
+    return db.scalar(
+        select(DraftVersion).where(
+            DraftVersion.draft_id == draft.id,
+            DraftVersion.firm_id == draft.firm_id,
+            DraftVersion.version_no == version_no,
+        )
+    )
+
+
+def request_revision(
+    db: Session,
+    *,
+    draft: Draft,
+    user_id: uuid.UUID,
+    feedback: str,
+    section_keys: Sequence[str] | None,
+) -> list[str]:
+    """Validate a revision request, mark the draft running and enqueue the job. Returns the target keys."""
+    ensure_not_running(draft)
+    ensure_not_final(draft)
+    if draft.current_version_no < 1:
+        raise conflict("conflict", "The draft has no version to revise yet")
+    base = get_version(db, draft, draft.current_version_no)
+    if base is None:
+        raise conflict("conflict", "The current version of the draft is missing")
+    sections = [s for s in (base.content or {}).get("sections", []) if isinstance(s, Mapping)]
+    kinds = {str(s.get("key")): str(s.get("kind")) for s in sections}
+    if section_keys:
+        targets = list(dict.fromkeys(section_keys))
+        fields: dict[str, list[str]] = {}
+        for index, key in enumerate(targets):
+            if key not in kinds:
+                fields[f"section_keys.{index}"] = ["unknown_section"]
+            elif kinds[key] != "ai":
+                fields[f"section_keys.{index}"] = ["not_ai_section"]
+        if fields:
+            raise validation_failed(fields)
+    else:
+        targets = [key for key, kind in kinds.items() if kind == "ai"]
+    if not targets:
+        raise validation_failed({"section_keys": ["no_ai_sections"]})
+
+    request = _new_request(
+        "revise",
+        user_id,
+        base_version_no=draft.current_version_no,
+        section_keys=targets,
+        feedback=feedback,
+    )
+    draft.generation_state = "running"
+    draft.generation_error_code = None
+    _set_progress(draft, done=0, total=len(targets), request=request, partial=None)
+    draft.updated_at = utcnow()
+    jobs.enqueue(
+        db,
+        firm_id=draft.firm_id,
+        kind=REVISE_KIND,
+        payload={"draft_id": str(draft.id), "request_id": request["id"]},
+        case_id=draft.case_id,
+    )
+    return targets
+
+
+@dataclass
+class EditResult:
+    version: DraftVersion
+    changed: int
+    removed: int
+
+
+def _apply_flags(
+    paragraph: dict[str, Any], *, old_text: str, text_changed: bool, requested: bool | None
+) -> None:
+    old_needs = bool(paragraph.get("needs_review"))
+    old_note = paragraph.get("review_note")
+    text = str(paragraph.get("text", ""))
+    if has_missing_marker(text):
+        paragraph["needs_review"] = True
+        paragraph["review_note"] = old_note or DEFAULT_MARKER_NOTE
+    elif requested is False:
+        paragraph["needs_review"] = False
+        paragraph["review_note"] = None
+    elif requested is True:
+        paragraph["needs_review"] = True
+        paragraph["review_note"] = old_note or LAWYER_FLAG_NOTE
+    elif (
+        text_changed
+        and old_needs
+        and has_missing_marker(old_text)
+        and old_note in (None, "", DEFAULT_MARKER_NOTE)
+    ):
+        # The only reason for the flag was a placeholder the lawyer has now filled in.
+        paragraph["needs_review"] = False
+        paragraph["review_note"] = None
+
+
+def apply_manual_edit(
+    db: Session, *, draft: Draft, user_id: uuid.UUID, body: DraftVersionCreate
+) -> EditResult:
+    """Create a ``manual_edit`` version from the base version (optimistic concurrency). Caller commits."""
+    ensure_not_running(draft)
+    ensure_not_final(draft)
+    if body.base_version_no != draft.current_version_no:
+        raise conflict(
+            "version_conflict",
+            "The draft has a newer version; reload it and apply your changes again",
+            {"current_version_no": draft.current_version_no},
+        )
+    base = get_version(db, draft, body.base_version_no)
+    if base is None:
+        raise conflict("version_conflict", "The base version does not exist", {"current_version_no": 0})
+
+    content = copy.deepcopy(base.content or {})
+    sections: list[dict[str, Any]] = [s for s in content.get("sections", []) if isinstance(s, dict)]
+    by_key = {str(s.get("key")): s for s in sections}
+    seen_ids: set[str] = set()
+    changed = removed = 0
+    for edit in body.sections:
+        section = by_key.get(edit.key)
+        if section is None:
+            raise AppError(
+                "unknown_paragraph", 422, "Unknown section in the base version", {"section_key": edit.key}
+            )
+        paragraphs = {str(p.get("id")): p for p in section.get("paragraphs", []) if isinstance(p, dict)}
+        markers_before = section_markers(section)
+        remove: set[str] = set()
+        for item in edit.paragraphs:
+            if item.id in seen_ids:
+                raise validation_failed({f"sections.{edit.key}.paragraphs": ["duplicate_paragraph_id"]})
+            seen_ids.add(item.id)
+            paragraph = paragraphs.get(item.id)
+            if paragraph is None:
+                raise AppError(
+                    "unknown_paragraph",
+                    422,
+                    "Unknown paragraph in the base version",
+                    {"section_key": edit.key, "paragraph_id": item.id},
+                )
+            if not item.text:
+                remove.add(item.id)
+                removed += 1
+                continue
+            old_text = str(paragraph.get("text", ""))
+            before = (old_text, bool(paragraph.get("needs_review")), paragraph.get("review_note"))
+            text_changed = item.text != old_text
+            if text_changed:
+                paragraph["text"] = item.text
+                paragraph["edited"] = True
+            _apply_flags(paragraph, old_text=old_text, text_changed=text_changed, requested=item.needs_review)
+            after = (paragraph["text"], bool(paragraph.get("needs_review")), paragraph.get("review_note"))
+            if before != after:
+                changed += 1
+        if remove:
+            section["paragraphs"] = [
+                p for p in section.get("paragraphs", []) if str(p.get("id")) not in remove
+            ]
+        # Model-reported gaps whose placeholder the lawyer removed are resolved.
+        markers_after = section_markers(section)
+        reported = [str(x) for x in section.get("missing_information") or []]
+        section["missing_information"] = [
+            item
+            for item in reported
+            if not _matches_marker(item, markers_before) or _matches_marker(item, markers_after)
+        ]
+    if changed == 0 and removed == 0:
+        raise validation_failed({"sections": ["no_changes"]})
+
+    new_content = build_content(
+        sections, context=content.get("context"), generation=content.get("generation")
+    )
+    version = _store_version(
+        db,
+        draft,
+        expected_current=body.base_version_no,
+        content=new_content,
+        source="manual_edit",
+        feedback=None,
+        usage_ids=[],
+        created_by_id=user_id,
+        error=conflict(
+            "version_conflict",
+            "The draft has a newer version; reload it and apply your changes again",
+            {"current_version_no": draft.current_version_no},
+        ),
+    )
+    return EditResult(version=version, changed=changed, removed=removed)
+
+
+def _store_version(
+    db: Session,
+    draft: Draft,
+    *,
+    expected_current: int,
+    content: dict[str, Any],
+    source: str,
+    feedback: str | None,
+    usage_ids: Sequence[str],
+    created_by_id: uuid.UUID,
+    error: Exception,
+    total: int | None = None,
+) -> DraftVersion:
+    """Compare-and-swap ``current_version_no`` and add the version (flushed; caller commits)."""
+    db.flush()
+    next_no = int(
+        db.scalar(
+            select(func.coalesce(func.max(DraftVersion.version_no), 0)).where(
+                DraftVersion.draft_id == draft.id
+            )
+        )
+        or 0
+    )
+    next_no = max(next_no, expected_current) + 1
+    values: dict[str, Any] = {"current_version_no": next_no, "updated_at": utcnow()}
+    if total is not None:
+        values.update(
+            generation_state="idle",
+            generation_error_code=None,
+            generation_progress={"done": total, "total": total},
+        )
+    result = db.execute(
+        update(Draft)
+        .where(
+            Draft.id == draft.id,
+            Draft.firm_id == draft.firm_id,
+            Draft.current_version_no == expected_current,
+        )
+        .values(**values)
+        .execution_options(synchronize_session="fetch")
+    )
+    if getattr(result, "rowcount", 0) != 1:
+        db.rollback()
+        raise error
+    version = DraftVersion(
+        id=uuid.uuid4(),
+        firm_id=draft.firm_id,
+        draft_id=draft.id,
+        version_no=next_no,
+        content=content,
+        source=source,
+        feedback=feedback,
+        ai_usage_ids=[str(x) for x in usage_ids],
+        created_by_id=created_by_id,
+        created_at=utcnow(),
+    )
+    db.add(version)
+    db.flush()
+    return version
+
+
+STATUS_ORDER = ("draft", "in_review", "final")
+
+
+def change_status(draft: Draft, new_status: str, *, is_owner: bool) -> str | None:
+    """Apply a status transition. Returns the previous status, or ``None`` if unchanged."""
+    if new_status == draft.status:
+        return None
+    if new_status not in STATUS_ORDER:
+        raise conflict("invalid_status_transition", "Unknown draft status")
+    if (new_status == "final" or draft.status == "final") and not is_owner:
+        raise forbidden("Only a case owner can finalise a draft or reopen a final draft")
+    if new_status != "draft" and (draft.current_version_no < 1 or draft.generation_state == "running"):
+        raise conflict(
+            "invalid_status_transition",
+            "A draft can only be sent to review or finalised when it has a version and is not being "
+            "generated",
+        )
+    previous = draft.status
+    draft.status = new_status
+    draft.updated_at = utcnow()
+    return previous
+
+
+def delete_draft(db: Session, draft: Draft) -> None:
+    """Delete a draft and all of its versions (a running job for it becomes a no-op)."""
+    db.execute(
+        delete(DraftVersion)
+        .where(DraftVersion.draft_id == draft.id, DraftVersion.firm_id == draft.firm_id)
+        .execution_options(synchronize_session=False)
+    )
+    db.delete(draft)
+
+
+# =========================================================================== job engine
+class _Obsolete(Exception):
+    """The job no longer matches the draft's pending request (superseded or already finished)."""
+
+
+def _payload_uuid(job: Job, key: str) -> uuid.UUID:
+    value = job.payload.get(key) if isinstance(job.payload, Mapping) else None
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise jobs.JobFailure("invalid_payload", f"job payload has no valid {key}") from exc
+
+
+def _load_draft(db: Session, job: Job) -> Draft | None:
+    draft_id = _payload_uuid(job, "draft_id")
+    return db.scalar(select(Draft).where(Draft.id == draft_id, Draft.firm_id == job.firm_id))
+
+
+def _job_request(draft: Draft, job: Job, kind: str) -> dict[str, Any]:
+    request = pending_request(draft)
+    request_id = job.payload.get("request_id") if isinstance(job.payload, Mapping) else None
+    if request is None or request.get("id") != request_id or request.get("kind") != kind:
+        raise _Obsolete
+    return request
+
+
+def _taxonomy_label(db: Session, firm_id: uuid.UUID, kind: str, key: str | None) -> str | None:
+    if not key:
+        return None
+    return db.scalar(
+        select(TaxonomyItem.label_hu).where(
+            TaxonomyItem.firm_id == firm_id, TaxonomyItem.kind == kind, TaxonomyItem.key == key
+        )
+    )
+
+
+def _strip_sources(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _strip_sources(v) for k, v in value.items() if k not in ("sources", "document_ref")}
+    if isinstance(value, list):
+        return [_strip_sources(v) for v in value]
+    return value
+
+
+def _shrink(value: Any, max_items: int) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _shrink(v, max_items) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_shrink(v, max_items) for v in value[:max_items]]
+    return value
+
+
+def analysis_context(db: Session, case: Case) -> dict[str, Any]:
+    """Latest succeeded analysis result per step, reduced for prompts (no ids/refs/sources; size-capped)."""
+    result: dict[str, Any] = {}
+    for step in ("facts", "issues", "evidence"):
+        run = db.scalar(
+            select(AnalysisRun)
+            .where(
+                AnalysisRun.firm_id == case.firm_id,
+                AnalysisRun.case_id == case.id,
+                AnalysisRun.step == step,
+                AnalysisRun.status == "succeeded",
+            )
+            .order_by(AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
+            .limit(1)
+        )
+        if run is not None and isinstance(run.result, Mapping):
+            result[step] = _strip_sources(prompt_view(run.result))
+    for max_items in (40, 20, 10, 5, 2):
+        if len(json.dumps(result, ensure_ascii=False)) <= ANALYSIS_CHAR_BUDGET:
+            break
+        result = _shrink(result, max_items)
+    return result
+
+
+def _section_text(section: Mapping[str, Any]) -> list[str]:
+    return [str(p.get("text", "")) for p in section.get("paragraphs", []) if isinstance(p, Mapping)]
+
+
+def _shorten(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def previous_sections_view(sections: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Already written sections for the prompt (plain text only). Over budget, the oldest sections are
+    shortened first and then dropped, so the sections right before the current one stay complete."""
+    items: list[dict[str, Any]] = [
+        {"title": str(s.get("title", "")), "paragraphs": _section_text(s)} for s in sections
+    ]
+
+    def size() -> int:
+        return len(json.dumps(items, ensure_ascii=False))
+
+    for item in items:
+        if size() <= PREVIOUS_SECTIONS_CHAR_BUDGET:
+            break
+        item["paragraphs"] = [_shorten(p, 400) for p in item["paragraphs"]]
+    while items and size() > PREVIOUS_SECTIONS_CHAR_BUDGET:
+        items.pop(0)
+    return items
+
+
+def template_outline(specs: Sequence[Mapping[str, Any]], current_key: str | None) -> str:
+    lines = []
+    for index, spec in enumerate(specs, start=1):
+        kind = "fixed text from the template" if spec.get("kind") == "fixed" else "drafted by AI"
+        marker = "→ " if spec.get("key") == current_key else "  "
+        lines.append(f"{marker}{index}. {spec.get('title')} ({kind})")
+    return "\n".join(lines)
+
+
+@dataclass
+class _Run:
+    """Everything one generation/revision job needs."""
+
+    db: Session
+    settings: Settings
+    provider: LLMProvider
+    draft: Draft
+    case: Case
+    firm: Firm
+    template: Template | None
+    specs: list[dict[str, Any]]
+    user_id: uuid.UUID
+    purpose: str
+    request: dict[str, Any]
+    meta: dict[str, str] = field(default_factory=dict)
+    base_selection: PassageSelection | None = None
+    usage_ids: list[str] = field(default_factory=list)
+    model: str | None = None
+
+    def selection_for(self, focus: Sequence[str]) -> PassageSelection:
+        if self.base_selection is None:
+            self.base_selection = select_passages(
+                self.db,
+                self.case.id,
+                budget_tokens=self.settings.ai_context_token_budget,
+                firm_id=self.case.firm_id,
+            )
+        if not self.base_selection.truncated:
+            return self.base_selection  # identical bundle for every section → prompt cache hits
+        return select_passages(
+            self.db,
+            self.case.id,
+            budget_tokens=self.settings.ai_context_token_budget,
+            focus_terms=[f for f in focus if f],
+            firm_id=self.case.firm_id,
+        )
+
+    def call(
+        self, *, instruction: str, selection: PassageSelection, extras: dict[str, Any]
+    ) -> DraftSectionOutput:
+        """One provider call; usage is recorded and committed whatever the outcome."""
+        system = load_prompt("system_legal_analyst").text
+        effort = self.settings.ai_effort_draft
+        try:
+            result = self.provider.generate_structured(
+                purpose=self.purpose,
+                system=system,
+                bundle=render_bundle(selection),
+                instruction=instruction,
+                output_model=DraftSectionOutput,
+                effort=effort,
+                max_tokens=self.settings.ai_max_output_tokens,
+                demo_hint=demo_context(selection, case=self.meta, extras=extras),
+            )
+        except AIError as exc:
+            row = record_failure(
+                self.db,
+                firm_id=self.case.firm_id,
+                user_id=self.user_id,
+                case_id=self.case.id,
+                purpose=self.purpose,
+                error=exc,
+                provider=self.provider.name,
+                model=self.provider.model,
+            )
+            self.usage_ids.append(str(row.id))
+            raise
+        row = record_usage(
+            self.db,
+            firm_id=self.case.firm_id,
+            user_id=self.user_id,
+            case_id=self.case.id,
+            purpose=self.purpose,
+            usage=result.usage,
+            status="ok",
+        )
+        self.usage_ids.append(str(row.id))
+        self.model = result.usage.model
+        return result.output
+
+
+def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
+    draft = _load_draft(db, job)
+    if draft is None:
+        logger.info("draft job skipped: draft deleted", extra={"job_id": str(job.id)})
+        return None
+    try:
+        request = _job_request(draft, job, kind)
+    except _Obsolete:
+        logger.info("draft job skipped: superseded", extra={"job_id": str(job.id), "draft_id": str(draft.id)})
+        return None
+    case = db.scalar(select(Case).where(Case.id == draft.case_id, Case.firm_id == draft.firm_id))
+    firm = db.get(Firm, draft.firm_id)
+    if case is None or firm is None:
+        return None
+    template = db.scalar(
+        select(Template).where(Template.id == draft.template_id, Template.firm_id == draft.firm_id)
+    )
+    try:
+        user_id = uuid.UUID(str(request.get("user_id")))
+    except ValueError:
+        user_id = draft.created_by_id
+    settings = get_settings()
+    provider = get_provider(settings)
+    meta = case_metadata(
+        case,
+        case_type_label=_taxonomy_label(db, case.firm_id, "case_type", case.case_type),
+        procedural_stage_label=_taxonomy_label(db, case.firm_id, "procedural_stage", case.procedural_stage),
+    )
+    if draft.generation_state != "running" or draft.generation_error_code is not None:
+        draft.generation_state = "running"  # e.g. an administrator retried a failed job
+        draft.generation_error_code = None
+    return _Run(
+        db=db,
+        settings=settings,
+        provider=provider,
+        draft=draft,
+        case=case,
+        firm=firm,
+        template=template,
+        specs=template_sections(template) if template is not None else [],
+        user_id=user_id,
+        purpose=purpose,
+        request=request,
+        meta=meta,
+    )
+
+
+def _optional_failure(spec: Mapping[str, Any], exc: AIError) -> bool:
+    """Whether a failed AI call of this section may become a placeholder instead of failing the job."""
+    return not bool(spec.get("required", True)) and not isinstance(
+        exc, AIRetryableError | AIConfigurationError
+    )
+
+
+def _ensure_passages(run: _Run) -> PassageSelection:
+    selection = run.selection_for(())
+    if selection.total == 0:
+        raise jobs.JobFailure("no_documents_ready", "the case has no processed documents")
+    return selection
+
+
+def _template_meta(run: _Run) -> tuple[str, str]:
+    template = run.template
+    name = template.name if template is not None else run.draft.title
+    objective = (
+        _taxonomy_label(run.db, run.case.firm_id, "objective", template.objective)
+        if template is not None
+        else None
+    )
+    description = (template.description or "") if template is not None else ""
+    purpose = objective or ""
+    if description:
+        purpose = f"{purpose} – {description}" if purpose else description
+    return name, purpose or "(nincs megadva)"
+
+
+def _persist_partial(run: _Run, *, done: int, total: int, partial: dict[str, Any]) -> None:
+    partial["usage_ids"] = list(run.usage_ids)
+    _set_progress(run.draft, done=done, total=total, request=run.request, partial=partial)
+    run.draft.updated_at = utcnow()
+    run.db.commit()
+
+
+def _load_partial(run: _Run, *, fingerprint: Mapping[str, Any]) -> dict[str, Any]:
+    progress = run.draft.generation_progress
+    partial = progress.get("partial") if isinstance(progress, Mapping) else None
+    if isinstance(partial, Mapping) and partial.get("fingerprint") == dict(fingerprint):
+        restored = copy.deepcopy(dict(partial))
+        run.usage_ids = [str(x) for x in restored.get("usage_ids") or []]
+        restored.setdefault("sections", {})
+        return restored
+    return {"fingerprint": dict(fingerprint), "sections": {}, "usage_ids": []}
+
+
+def run_generation(db: Session, job: Job) -> None:
+    run = _start_run(db, job, "generate", "draft.generate")
+    if run is None:
+        return
+    if run.template is None or not run.specs:
+        raise jobs.JobFailure("invalid_template", "the draft's template is missing or has no sections")
+    draft = run.draft
+    if draft.current_version_no > 0:
+        # Already generated (e.g. a stale lock re-queued a finished job): just clear the request.
+        _set_progress(draft, done=len(run.specs), total=len(run.specs), request=None, partial=None)
+        draft.generation_state = "idle"
+        return
+    selection = _ensure_passages(run)
+    total = len(run.specs)
+    partial = _load_partial(run, fingerprint={"template_version": run.template.version})
+    done_sections: dict[str, Any] = partial["sections"]
+    taken = paragraph_ids(done_sections.values())
+    values = placeholder_values(run.case, run.firm)
+    template_name, template_purpose = _template_meta(run)
+    analysis = analysis_context(db, run.case)
+    prompt = load_prompt("draft_section")
+    draft.template_version = run.template.version
+    _persist_partial(run, done=len(done_sections), total=total, partial=partial)
+
+    for index, spec in enumerate(run.specs):
+        key = spec["key"]
+        if key in done_sections:
+            continue
+        if spec["kind"] == "fixed":
+            section = render_fixed_section(spec, values, taken)
+        else:
+            previous = [done_sections[s["key"]] for s in run.specs[:index] if s["key"] in done_sections]
+            selection = run.selection_for([spec["title"], spec["instructions"][:FOCUS_INSTRUCTIONS_CHARS]])
+            previous_view = previous_sections_view(previous)
+            instruction = prompt.render(
+                case_metadata=format_case_metadata(run.meta),
+                template_name=template_name,
+                template_objective=template_purpose,
+                template_outline=template_outline(run.specs, key),
+                section_title=spec["title"],
+                section_instructions=spec["instructions"],
+                lawyer_guidance=draft.instructions or "(nincs)",
+                analysis_results=analysis or "(nincs)",
+                previous_sections=previous_view or "(nincs)",
+                context_note=context_note(selection),
+            )
+            extras = {
+                "mode": "generate",
+                "template": {"name": template_name, "objective": run.template.objective},
+                "section": {"key": key, "title": spec["title"], "instructions": spec["instructions"]},
+                "lawyer_instructions": draft.instructions or "",
+                "previous_sections": previous_view,
+                "analysis": analysis,
+                "firm_name": run.firm.name,
+            }
+            try:
+                output = run.call(instruction=instruction, selection=selection, extras=extras)
+            except AIError as exc:
+                if not _optional_failure(spec, exc):
+                    _persist_partial(run, done=len(done_sections), total=total, partial=partial)
+                    raise
+                section = failed_optional_section(spec, exc.code, taken)
+            else:
+                section = ai_section_from_output(spec, output, selection, taken)
+            if selection.truncated:
+                partial["truncated"] = True
+        done_sections[key] = section
+        _persist_partial(run, done=len(done_sections), total=total, partial=partial)
+
+    base = run.base_selection or selection
+    sections = [done_sections[s["key"]] for s in run.specs]
+    content = build_content(
+        sections,
+        context={
+            "included_passages": len(base.passages),
+            "total_passages": base.total,
+            "truncated": bool(base.truncated or partial.get("truncated")),
+        },
+        generation={
+            "model": run.model or run.provider.model,
+            "prompt_version": prompt.ref,
+            "template_version": run.template.version,
+        },
+    )
+    _store_version(
+        db,
+        draft,
+        expected_current=0,
+        content=content,
+        source="ai_generate",
+        feedback=None,
+        usage_ids=run.usage_ids,
+        created_by_id=draft.created_by_id,
+        error=jobs.JobFailure("version_conflict", "the draft changed while it was being generated"),
+        total=total,
+    )
+    db.commit()
+    logger.info("draft generated", extra={"draft_id": str(draft.id), "sections": total})
+
+
+def _current_section_view(section: Mapping[str, Any], selection: PassageSelection) -> dict[str, Any]:
+    """The base section for the revise prompt: text, flags, verified sources mapped to this request's refs."""
+    ref_by_chunk = {str(p.chunk_id): p.ref for p in selection.passages}
+    paragraphs = []
+    for paragraph in section.get("paragraphs", []):
+        sources = []
+        for source in paragraph.get("sources", []):
+            if not isinstance(source, Mapping) or source.get("verified") is not True:
+                continue
+            ref = ref_by_chunk.get(str(source.get("chunk_id")))
+            sources.append({"ref": ref, "quote": str(source.get("quote", ""))})
+        paragraphs.append(
+            {
+                "text": str(paragraph.get("text", "")),
+                "sources": sources,
+                "needs_review": bool(paragraph.get("needs_review")),
+                "review_note": paragraph.get("review_note"),
+            }
+        )
+    return {"title": str(section.get("title", "")), "paragraphs": paragraphs}
+
+
+def run_revision(db: Session, job: Job) -> None:
+    run = _start_run(db, job, "revise", "draft.revise")
+    if run is None:
+        return
+    draft = run.draft
+    request = run.request
+    base_no = request.get("base_version_no")
+    if not isinstance(base_no, int) or draft.current_version_no != base_no:
+        raise jobs.JobFailure("version_conflict", "the draft has a newer version than the revision request")
+    base = get_version(db, draft, base_no)
+    if base is None:
+        raise jobs.JobFailure("version_conflict", "the base version no longer exists")
+    feedback = str(request.get("feedback") or "")
+    targets = [str(k) for k in request.get("section_keys") or []]
+    base_content = copy.deepcopy(base.content or {})
+    base_sections: list[dict[str, Any]] = [s for s in base_content.get("sections", []) if isinstance(s, dict)]
+    selection = _ensure_passages(run)
+    total = len(targets)
+    partial = _load_partial(run, fingerprint={"base_version_no": base_no})
+    revised: dict[str, Any] = partial["sections"]
+    taken = paragraph_ids(base_sections) | paragraph_ids(revised.values())
+    specs_by_key = {s["key"]: s for s in run.specs}
+    outline_specs = [
+        {"key": s.get("key"), "title": s.get("title"), "kind": s.get("kind")} for s in base_sections
+    ]
+    template_name, _ = _template_meta(run)
+    prompt = load_prompt("draft_revise")
+    _persist_partial(run, done=len(revised), total=total, partial=partial)
+
+    for section in base_sections:
+        key = str(section.get("key"))
+        if key not in targets or key in revised:
+            continue
+        template_spec = specs_by_key.get(key, {})
+        instructions = str(template_spec.get("instructions", ""))
+        spec: dict[str, Any] = {
+            "key": key,
+            "title": str(section.get("title", key)),
+            "kind": "ai",
+            "instructions": instructions,
+            "required": bool(template_spec.get("required", True)),
+        }
+        selection = run.selection_for([spec["title"], feedback, instructions[:FOCUS_INSTRUCTIONS_CHARS]])
+        current = _current_section_view(section, selection)
+        instruction = prompt.render(
+            case_metadata=format_case_metadata(run.meta),
+            template_name=template_name,
+            template_outline=template_outline(outline_specs, key),
+            section_title=str(spec["title"]),
+            section_instructions=spec["instructions"] or "(nincs)",
+            current_section=current,
+            feedback=feedback,
+            context_note=context_note(selection),
+        )
+        extras = {
+            "mode": "revise",
+            "template": {
+                "name": template_name,
+                "objective": run.template.objective if run.template else None,
+            },
+            "section": {"key": key, "title": spec["title"], "instructions": spec["instructions"]},
+            "feedback": feedback,
+            "current_section": current,
+            "firm_name": run.firm.name,
+        }
+        try:
+            output = run.call(instruction=instruction, selection=selection, extras=extras)
+        except AIError as exc:
+            if not _optional_failure(spec, exc):
+                _persist_partial(run, done=len(revised), total=total, partial=partial)
+                raise
+            new_section = failed_optional_section(spec, exc.code, taken)
+        else:
+            new_section = ai_section_from_output(
+                spec, output, selection, taken, keep=section.get("paragraphs", [])
+            )
+        revised[key] = new_section
+        _persist_partial(run, done=len(revised), total=total, partial=partial)
+
+    sections = [revised.get(str(s.get("key")), s) for s in base_sections]
+    base_context = base_content.get("context") if isinstance(base_content.get("context"), Mapping) else None
+    context = {
+        "included_passages": len(selection.passages),
+        "total_passages": selection.total,
+        "truncated": bool(selection.truncated or (base_context or {}).get("truncated")),
+    }
+    generation = dict(base_content.get("generation") or {})
+    generation.update(model=run.model or run.provider.model, revise_prompt_version=prompt.ref)
+    content = build_content(sections, context=context, generation=generation)
+    _store_version(
+        db,
+        draft,
+        expected_current=base_no,
+        content=content,
+        source="ai_revise",
+        feedback=feedback or None,
+        usage_ids=run.usage_ids,
+        created_by_id=run.user_id,
+        error=jobs.JobFailure("version_conflict", "the draft changed while it was being revised"),
+        total=total,
+    )
+    db.commit()
+    logger.info("draft revised", extra={"draft_id": str(draft.id), "sections": total})
+
+
+def _mark_failed(db: Session, job: Job, exc: BaseException) -> None:
+    """``on_failure`` hook (fresh session): mark the draft's generation failed, keep its pending request so an
+    administrator can retry the job."""
+    try:
+        draft = _load_draft(db, job)
+    except jobs.JobFailure:
+        return
+    if draft is None:
+        return
+    request = pending_request(draft)
+    request_id = job.payload.get("request_id") if isinstance(job.payload, Mapping) else None
+    if request is None or request.get("id") != request_id:
+        return  # superseded by a newer request; leave the draft alone
+    draft.generation_state = "failed"
+    draft.generation_error_code = jobs.error_code(exc)
+    draft.updated_at = utcnow()
+    logger.warning(
+        "draft generation failed",
+        extra={"draft_id": str(draft.id), "kind": job.kind, "error_code": draft.generation_error_code},
+    )
+
+
+jobs.register_handler(GENERATE_KIND, on_failure=_mark_failed)(run_generation)
+jobs.register_handler(REVISE_KIND, on_failure=_mark_failed)(run_revision)
+
+
+__all__ = [
+    "DEFAULT_MARKER_NOTE",
+    "GENERATE_KIND",
+    "REVISE_KIND",
+    "EditResult",
+    "ai_section_from_output",
+    "analysis_context",
+    "apply_manual_edit",
+    "build_content",
+    "change_status",
+    "clean_model_text",
+    "compute_review",
+    "create_draft",
+    "delete_draft",
+    "ensure_documents_ready",
+    "ensure_not_final",
+    "ensure_not_running",
+    "get_version",
+    "is_flagged",
+    "merge_missing",
+    "new_paragraph_id",
+    "pending_request",
+    "progress_counts",
+    "ready_document_count",
+    "render_fixed_section",
+    "request_revision",
+    "run_generation",
+    "run_revision",
+    "version_missing",
+]

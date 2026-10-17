@@ -1,0 +1,369 @@
+"""Drafting templates: firm-scoped CRUD, validation and fixed-text placeholder rendering.
+
+Fixed-text placeholders (spec §5) are rendered by **plain, single-pass string replacement from an allowlist**:
+
+* only ``{{case.title}}``, ``{{case.reference_no}}``, ``{{case.client_name}}``, ``{{case.opposing_party}}``,
+  ``{{today}}`` and ``{{firm.name}}`` are replaced (whitespace inside the braces is tolerated);
+* anything else that looks like a placeholder (``{{7*7}}``, ``{{case.__class__}}``) is left verbatim and
+  reported so the paragraph can be flagged; ``{% … %}`` blocks are plain text;
+* replacement values are never re-scanned, so a case title containing ``{{firm.name}}`` stays literal;
+* there is no template engine, no attribute lookup and no evaluation anywhere.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from verdictum.errors import AppError, not_found, validation_failed
+from verdictum.models import Case, Firm, TaxonomyItem, Template
+from verdictum.schemas.templates import TemplateIn
+from verdictum.services import taxonomy
+from verdictum.services.template_library import DEFAULT_TEMPLATES, TemplateSpec
+from verdictum.timeutils import utcnow
+
+ALLOWED_PLACEHOLDERS: tuple[str, ...] = (
+    "case.title",
+    "case.reference_no",
+    "case.client_name",
+    "case.opposing_party",
+    "today",
+    "firm.name",
+)
+# A placeholder candidate: ``{{`` + up to 100 characters without braces + ``}}``. Bounded, linear-time.
+_PLACEHOLDER_RE = re.compile(r"\{\{([^{}\n]{0,100})\}\}")
+MISSING_VALUE_LABELS: dict[str, str] = {
+    "case.title": "az ügy megnevezése",
+    "case.reference_no": "ügyszám",
+    "case.client_name": "az ügyfél neve",
+    "case.opposing_party": "az ellenérdekű fél neve",
+    "firm.name": "az iroda neve",
+    "today": "dátum",
+}
+HU_MONTHS = (
+    "január",
+    "február",
+    "március",
+    "április",
+    "május",
+    "június",
+    "július",
+    "augusztus",
+    "szeptember",
+    "október",
+    "november",
+    "december",
+)
+LOCAL_TIMEZONE = "Europe/Budapest"
+TAXONOMY_FIELDS: tuple[tuple[str, str], ...] = (
+    ("case_type", "case_type"),
+    ("procedural_stage", "procedural_stage"),
+    ("objective", "objective"),
+)
+
+
+# --------------------------------------------------------------------------- dates
+def local_today(now: datetime | None = None) -> date:
+    """Today's date in Hungary (the firm's legal calendar), from the application clock."""
+    current = now or utcnow()
+    try:
+        return current.astimezone(ZoneInfo(LOCAL_TIMEZONE)).date()
+    except ZoneInfoNotFoundError:  # pragma: no cover - tzdata missing on the host
+        return current.date()
+
+
+def hu_date(value: date) -> str:
+    """Hungarian long date: ``2026. október 17.``"""
+    return f"{value.year}. {HU_MONTHS[value.month - 1]} {value.day}."
+
+
+# --------------------------------------------------------------------------- placeholders
+@dataclass(frozen=True)
+class RenderedText:
+    text: str
+    unknown_placeholders: tuple[str, ...]
+    missing_values: tuple[str, ...]
+
+
+def placeholder_values(case: Case, firm: Firm, *, today: date | None = None) -> dict[str, str | None]:
+    """Values of the allowlisted placeholders (``None`` = not set on the case)."""
+
+    def opt(value: str | None) -> str | None:
+        return value.strip() if value and value.strip() else None
+
+    return {
+        "case.title": opt(case.title),
+        "case.reference_no": opt(case.reference_no),
+        "case.client_name": opt(case.client_name),
+        "case.opposing_party": opt(case.opposing_party),
+        "today": hu_date(today or local_today()),
+        "firm.name": opt(firm.name),
+    }
+
+
+def render_fixed_text(text: str, values: Mapping[str, str | None]) -> RenderedText:
+    """Replace allowlisted ``{{placeholders}}`` in one pass (see module docstring).
+
+    A placeholder whose value is missing (e.g. a case without ``reference_no``) becomes a
+    ``[[HIÁNYZÓ: …]]`` marker so the lawyer sees the gap. Unknown placeholders stay verbatim.
+    """
+    unknown: list[str] = []
+    missing: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1).strip()
+        if name not in ALLOWED_PLACEHOLDERS or name not in values:
+            unknown.append(match.group(0))
+            return match.group(0)
+        value = values[name]
+        if value is None:
+            missing.append(name)
+            return f"[[HIÁNYZÓ: {MISSING_VALUE_LABELS.get(name, name)}]]"
+        return value
+
+    rendered = _PLACEHOLDER_RE.sub(replace, text)
+    return RenderedText(
+        text=rendered,
+        unknown_placeholders=tuple(dict.fromkeys(unknown)),
+        missing_values=tuple(dict.fromkeys(missing)),
+    )
+
+
+def unknown_placeholders(text: str) -> list[str]:
+    """Placeholder-looking tokens in ``text`` that are not on the allowlist (for editor warnings/tests)."""
+    found = [
+        m.group(0) for m in _PLACEHOLDER_RE.finditer(text) if m.group(1).strip() not in ALLOWED_PLACEHOLDERS
+    ]
+    return list(dict.fromkeys(found))
+
+
+# --------------------------------------------------------------------------- serialisation
+def section_dicts(data: TemplateIn) -> list[dict[str, Any]]:
+    return [
+        {
+            "key": s.key,
+            "title": s.title,
+            "kind": s.kind,
+            "instructions": s.instructions,
+            "fixed_text": s.fixed_text,
+            "required": s.required,
+        }
+        for s in data.sections
+    ]
+
+
+def template_sections(template: Template) -> list[dict[str, Any]]:
+    """The stored sections, normalised (tolerates rows written by older code or by hand)."""
+    result: list[dict[str, Any]] = []
+    for raw in template.sections or []:
+        if not isinstance(raw, Mapping):
+            continue
+        kind = raw.get("kind")
+        result.append(
+            {
+                "key": str(raw.get("key", "")),
+                "title": str(raw.get("title", "")),
+                "kind": kind if kind in ("ai", "fixed") else "ai",
+                "instructions": str(raw.get("instructions") or ""),
+                "fixed_text": str(raw.get("fixed_text") or ""),
+                "required": bool(raw.get("required", True)),
+            }
+        )
+    return result
+
+
+# --------------------------------------------------------------------------- validation
+def validate_template(db: Session, firm_id: uuid.UUID, data: TemplateIn) -> None:
+    """Rules beyond the request schema. Raises 422 with ``details.fields`` (paths like ``sections.2.key``)."""
+    seen: dict[str, int] = {}
+    for index, section in enumerate(data.sections):
+        if section.key in seen:
+            raise AppError(
+                "duplicate_section_key",
+                422,
+                "Section keys must be unique within a template",
+                {"fields": {f"sections.{index}.key": ["duplicate_section_key"]}, "key": section.key},
+            )
+        seen[section.key] = index
+
+    fields: dict[str, list[str]] = {}
+    for index, section in enumerate(data.sections):
+        if section.kind == "fixed" and not section.fixed_text:
+            fields[f"sections.{index}.fixed_text"] = ["required_for_fixed_section"]
+        if section.kind == "ai" and not section.instructions:
+            fields[f"sections.{index}.instructions"] = ["required_for_ai_section"]
+    if fields:
+        raise validation_failed(fields)
+
+    taxonomy_errors: dict[str, list[str]] = {}
+    for field, kind in TAXONOMY_FIELDS:
+        key = getattr(data, field)
+        if key is not None and not taxonomy.is_valid_key(db, firm_id, kind, key):
+            taxonomy_errors[field] = ["unknown_taxonomy_key"]
+    if taxonomy_errors:
+        raise AppError(
+            "invalid_template",
+            422,
+            "The template refers to a case type, procedural stage or objective that does not exist",
+            {"fields": taxonomy_errors},
+        )
+
+
+# --------------------------------------------------------------------------- CRUD
+def list_templates(
+    db: Session,
+    firm_id: uuid.UUID,
+    *,
+    case_type: str | None = None,
+    procedural_stage: str | None = None,
+    objective: str | None = None,
+    include_inactive: bool = False,
+) -> list[Template]:
+    """Templates of the firm. A filter matches templates with that key **or** with no restriction (NULL)."""
+    stmt = select(Template).where(Template.firm_id == firm_id)
+    if not include_inactive:
+        stmt = stmt.where(Template.is_active.is_(True))
+    for column, value in (
+        (Template.case_type, case_type),
+        (Template.procedural_stage, procedural_stage),
+        (Template.objective, objective),
+    ):
+        if value:
+            stmt = stmt.where(or_(column == value, column.is_(None)))
+    stmt = stmt.order_by(Template.name, Template.created_at, Template.id)
+    return list(db.scalars(stmt))
+
+
+def get_template(db: Session, firm_id: uuid.UUID, template_id: uuid.UUID) -> Template:
+    template = db.scalar(select(Template).where(Template.id == template_id, Template.firm_id == firm_id))
+    if template is None:
+        raise not_found()
+    return template
+
+
+def create_template(
+    db: Session, firm_id: uuid.UUID, data: TemplateIn, *, created_by_id: uuid.UUID | None
+) -> Template:
+    """Validate and add a template (flushed, not committed)."""
+    validate_template(db, firm_id, data)
+    now = utcnow()
+    template = Template(
+        id=uuid.uuid4(),
+        firm_id=firm_id,
+        name=data.name,
+        description=data.description or None,
+        case_type=data.case_type,
+        procedural_stage=data.procedural_stage,
+        objective=data.objective,
+        language=data.language,
+        sections=section_dicts(data),
+        is_active=data.is_active,
+        version=1,
+        created_by_id=created_by_id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(template)
+    db.flush()
+    return template
+
+
+def replace_template(db: Session, template: Template, data: TemplateIn) -> Template:
+    """Full replacement (``PUT``); bumps ``version``. Drafts keep the version they were generated from."""
+    validate_template(db, template.firm_id, data)
+    template.name = data.name
+    template.description = data.description or None
+    template.case_type = data.case_type
+    template.procedural_stage = data.procedural_stage
+    template.objective = data.objective
+    template.language = data.language
+    template.sections = section_dicts(data)
+    template.is_active = data.is_active
+    template.version = (template.version or 0) + 1
+    template.updated_at = utcnow()
+    db.flush()
+    return template
+
+
+def deactivate_template(db: Session, template: Template) -> bool:
+    """Soft delete. Returns ``True`` if the template was active before."""
+    was_active = bool(template.is_active)
+    if was_active:
+        template.is_active = False
+        template.updated_at = utcnow()
+        db.flush()
+    return was_active
+
+
+# --------------------------------------------------------------------------- defaults (seed)
+def missing_taxonomy(
+    db: Session, firm_id: uuid.UUID, specs: Sequence[TemplateSpec] = DEFAULT_TEMPLATES
+) -> list[str]:
+    """``kind:key`` items referenced by ``specs`` that the firm's taxonomy lacks."""
+    wanted: set[tuple[str, str]] = set()
+    for spec in specs:
+        for kind, key in (
+            ("case_type", spec["case_type"]),
+            ("procedural_stage", spec["procedural_stage"]),
+            ("objective", spec["objective"]),
+        ):
+            if key is not None:
+                wanted.add((kind, key))
+    existing = {
+        (item.kind, item.key)
+        for item in db.scalars(select(TaxonomyItem).where(TaxonomyItem.firm_id == firm_id))
+    }
+    return sorted(f"{kind}:{key}" for kind, key in wanted - existing)
+
+
+def install_default_templates(
+    db: Session,
+    firm_id: uuid.UUID,
+    *,
+    created_by_id: uuid.UUID | None = None,
+    specs: Sequence[TemplateSpec] = DEFAULT_TEMPLATES,
+) -> list[Template]:
+    """Create the default templates the firm does not have yet (matched by name). Idempotent; caller commits.
+
+    Every spec goes through the same validation as ``POST /api/templates``; a missing taxonomy item raises
+    422 ``invalid_template`` (seed the taxonomy first).
+    """
+    existing = set(db.scalars(select(Template.name).where(Template.firm_id == firm_id)))
+    created: list[Template] = []
+    for spec in specs:
+        if spec["name"] in existing:
+            continue
+        data = TemplateIn.model_validate(dict(spec))
+        created.append(create_template(db, firm_id, data, created_by_id=created_by_id))
+        existing.add(spec["name"])
+    return created
+
+
+__all__ = [
+    "ALLOWED_PLACEHOLDERS",
+    "HU_MONTHS",
+    "RenderedText",
+    "create_template",
+    "deactivate_template",
+    "get_template",
+    "hu_date",
+    "install_default_templates",
+    "list_templates",
+    "local_today",
+    "missing_taxonomy",
+    "placeholder_values",
+    "render_fixed_text",
+    "replace_template",
+    "section_dicts",
+    "template_sections",
+    "unknown_placeholders",
+    "validate_template",
+]

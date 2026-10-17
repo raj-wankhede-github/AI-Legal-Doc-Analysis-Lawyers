@@ -1,0 +1,340 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Me, SessionInfo } from '../../api/types';
+import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { makeMe } from '../../test/fixtures';
+import { renderWithProviders } from '../../test/utils';
+import AccountSecurityPage from '../AccountSecurityPage';
+
+const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+const OTPAUTH = `otpauth://totp/Verdictum:lawyer%40kovacs-tarsai.hu?secret=${SECRET}&issuer=Verdictum`;
+const RECOVERY_CODES = [
+  'a1b2-c3d4',
+  'e5f6-g7h8',
+  'i9j0-k1l2',
+  'm3n4-o5p6',
+  'q7r8-s9t0',
+  'u1v2-w3x4',
+  'y5z6-a7b8',
+  'c9d0-e1f2',
+  'g3h4-i5j6',
+  'k7l8-m9n0',
+];
+const CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36';
+const SAFARI_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+const SESSIONS: SessionInfo[] = [
+  {
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc02',
+    created_at: '2026-10-10T08:00:00Z',
+    last_seen_at: '2026-10-16T08:00:00Z',
+    ip: '198.51.100.7',
+    user_agent: SAFARI_UA,
+    current: false,
+  },
+  {
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01',
+    created_at: '2026-10-17T07:00:00Z',
+    last_seen_at: '2026-10-17T09:00:00Z',
+    ip: '192.0.2.10',
+    user_agent: CHROME_UA,
+    current: true,
+  },
+];
+
+const enrollingMe = (): Me =>
+  makeMe({
+    mfa_enrollment_required: true,
+    firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+  });
+
+function setup(): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/auth/sessions', SESSIONS)
+    .on('GET', '/api/auth/me', makeMe());
+}
+
+function render(me: Me = makeMe()) {
+  return renderWithProviders(<AccountSecurityPage />, { me, route: '/account/security' });
+}
+
+beforeEach(() => {
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:mock') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+});
+
+describe('AccountSecurityPage — enrolment required', () => {
+  it('explains the firm policy and only offers MFA setup', async () => {
+    const api = setup();
+    render(enrollingMe());
+    expect(screen.getByRole('heading', { level: 2, name: 'Fiók biztonsága' })).toBeInTheDocument();
+    const alert = screen.getByTestId('mfa-enrollment-alert');
+    expect(alert).toHaveTextContent('Kétlépcsős azonosítás szükséges');
+    expect(alert).toHaveTextContent('Az irodája kötelezővé tette a kétlépcsős azonosítást.');
+    expect(screen.getByTestId('mfa-card')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Beállítás indítása' })).toBeInTheDocument();
+    // Endpoints the server refuses during enrolment are not called or offered.
+    expect(screen.queryByTestId('profile-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('password-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sessions-card')).not.toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/auth/sessions')).toHaveLength(0);
+  });
+
+  it('runs the MFA setup flow: QR code, manual key, confirmation, recovery codes shown once', async () => {
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/setup', { secret: SECRET, otpauth_uri: OTPAUTH });
+    api.on('POST', '/api/auth/mfa/enable', () => {
+      // After enrolment the server reports a fully signed-in user.
+      api.on(
+        'GET',
+        '/api/auth/me',
+        makeMe({
+          mfa_enabled: true,
+          mfa_verified: true,
+          mfa_enrollment_required: false,
+          firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+        }),
+      );
+      return jsonResponse({ recovery_codes: RECOVERY_CODES });
+    });
+    const { user, queryClient } = render(enrollingMe());
+
+    await user.click(screen.getByRole('button', { name: 'Beállítás indítása' }));
+    const qr = await screen.findByRole('img', { name: 'QR-kód a hitelesítő alkalmazás beállításához' });
+    expect(qr.getAttribute('src')).toMatch(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/);
+    expect(screen.getByTestId('mfa-secret')).toHaveTextContent('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP');
+
+    const code = screen.getByLabelText('Hitelesítő kód');
+    await user.type(code, '12345');
+    await user.click(screen.getByRole('button', { name: 'Megerősítés és bekapcsolás' }));
+    expect(await screen.findByText('Adja meg mind a 6 számjegyet.')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/mfa/enable')).toHaveLength(0);
+
+    await user.type(code, '6');
+    await user.click(screen.getByRole('button', { name: 'Megerősítés és bekapcsolás' }));
+    const panel = await screen.findByTestId('mfa-recovery-codes');
+    expect(api.callsTo('POST', '/api/auth/mfa/enable')[0]?.body).toEqual({ code: '123456' });
+    expect(within(panel).getByText(/Ezek a kódok csak most jelennek meg/)).toBeInTheDocument();
+    const list = within(panel).getByRole('list', { name: 'Helyreállítási kódok listája' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(list).getByText('a1b2-c3d4')).toBeInTheDocument();
+
+    // Enrolment finished: the rest of the page appears, the codes stay visible.
+    expect(await screen.findByTestId('profile-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('mfa-enrollment-alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mfa-recovery-codes')).toBeInTheDocument();
+    expect(screen.queryByTestId('mfa-qr')).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Kódok másolása' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(RECOVERY_CODES.join('\n'));
+
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await user.click(within(panel).getByRole('button', { name: 'Letöltés (.txt)' }));
+    expect(clickSpy).toHaveBeenCalled();
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]?.[0] as Blob;
+    const text = await blob.text();
+    expect(text).toContain('Verdictum – helyreállítási kódok (lawyer@kovacs-tarsai.hu)');
+    for (const recoveryCode of RECOVERY_CODES) expect(text).toContain(recoveryCode);
+
+    await user.click(within(panel).getByRole('button', { name: 'Elmentettem a kódokat' }));
+    expect(screen.queryByTestId('mfa-recovery-codes')).not.toBeInTheDocument();
+    expect(screen.queryByText('a1b2-c3d4')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mfa-status')).toHaveTextContent('Bekapcsolva');
+    expect(screen.getByTestId('mfa-required-by-firm')).toBeInTheDocument();
+
+    // Neither the secret nor the codes linger in the query / mutation caches.
+    await waitFor(() => {
+      const cached = JSON.stringify([
+        queryClient.getQueryCache().getAll().map((query) => query.state.data),
+        queryClient.getMutationCache().getAll().map((mutation) => mutation.state.data),
+      ]);
+      expect(cached).not.toContain(SECRET);
+      expect(cached).not.toContain('a1b2-c3d4');
+    });
+  });
+
+  it('translates a wrong verification code', async () => {
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/setup', { secret: SECRET, otpauth_uri: OTPAUTH });
+    api.on('POST', '/api/auth/mfa/enable', () => errorResponse(400, 'invalid_mfa_code'));
+    const { user } = render(enrollingMe());
+    await user.click(screen.getByRole('button', { name: 'Beállítás indítása' }));
+    await user.type(await screen.findByLabelText('Hitelesítő kód'), '000000');
+    await user.click(screen.getByRole('button', { name: 'Megerősítés és bekapcsolás' }));
+    expect(await screen.findByText('Érvénytelen vagy lejárt hitelesítési kód. Próbálja újra.')).toBeInTheDocument();
+    expect(screen.queryByTestId('mfa-recovery-codes')).not.toBeInTheDocument();
+  });
+
+  it('refuses malformed setup responses instead of rendering them', async () => {
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/setup', { secret: SECRET, otpauth_uri: ['javascript', 'alert(1)'].join(':') });
+    const { user } = render(enrollingMe());
+    await user.click(screen.getByRole('button', { name: 'Beállítás indítása' }));
+    expect(await screen.findByText('Ismeretlen hiba történt.')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+});
+
+describe('AccountSecurityPage — password', () => {
+  it('validates the confirmation and the policy before sending', async () => {
+    const api = setup();
+    const { user } = render();
+    const card = screen.getByTestId('password-card');
+    await user.type(within(card).getByLabelText(/^Jelenlegi jelszó/), 'Regi-Jelszo-2025!');
+    await user.type(within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'Hosszu-Jelmondat-2026');
+    await user.type(within(card).getByLabelText(/^Új jelszó megerősítése/), 'Hosszu-Jelmondat-2027');
+    await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
+    expect(await within(card).findByText('A két jelszó nem egyezik.')).toBeInTheDocument();
+
+    await user.clear(within(card).getByLabelText(/^Új jelszó\s*\*?$/));
+    await user.type(within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'rovid');
+    await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
+    expect(await within(card).findByText('Az új jelszó nem felel meg a követelményeknek.')).toBeInTheDocument();
+    expect(within(card).getByTestId('password-policy').querySelector('[data-ok="false"]')).not.toBeNull();
+    expect(api.callsTo('POST', '/api/auth/password')).toHaveLength(0);
+  });
+
+  it('changes the password and translates server errors', async () => {
+    const api = setup();
+    api.once('POST', '/api/auth/password', () => errorResponse(400, 'invalid_current_password'));
+    const { user } = render();
+    const card = screen.getByTestId('password-card');
+    await user.type(within(card).getByLabelText(/^Jelenlegi jelszó/), 'rossz-jelszo');
+    await user.type(within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'Hosszu-Jelmondat-2026');
+    await user.type(within(card).getByLabelText(/^Új jelszó megerősítése/), 'Hosszu-Jelmondat-2026');
+    await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
+    expect(await within(card).findByText('A jelenlegi jelszó nem megfelelő.')).toBeInTheDocument();
+
+    api.once('POST', '/api/auth/password', () =>
+      errorResponse(422, 'weak_password', { details: { field: 'new_password', reasons: ['password_too_common'] } }),
+    );
+    await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
+    expect(await within(card).findByText('Ez a jelszó túl gyakori, könnyen kitalálható.')).toBeInTheDocument();
+
+    api.once('POST', '/api/auth/password', () => emptyResponse(204));
+    await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
+    expect(await screen.findByText('A jelszava megváltozott. Minden más eszközön kijelentkeztettük.')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/password')[2]?.body).toEqual({
+      current_password: 'rossz-jelszo',
+      new_password: 'Hosszu-Jelmondat-2026',
+    });
+    expect(within(card).getByLabelText(/^Jelenlegi jelszó/)).toHaveValue('');
+    expect(within(card).getByLabelText(/^Új jelszó\s*\*?$/)).toHaveValue('');
+  });
+});
+
+describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
+  it('disables MFA with password + code and handles mfa_required_by_firm', async () => {
+    const api = setup();
+    const enabledMe = makeMe({ mfa_enabled: true, mfa_verified: true });
+    api.on('POST', '/api/auth/mfa/disable', () => {
+      api.on(
+        'GET',
+        '/api/auth/me',
+        makeMe({
+          mfa_enabled: true,
+          mfa_verified: true,
+          firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+        }),
+      );
+      return errorResponse(400, 'mfa_required_by_firm');
+    });
+    const { user } = render(enabledMe);
+    expect(screen.getByTestId('mfa-status')).toHaveTextContent('Bekapcsolva');
+    await user.click(screen.getByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' }));
+    const form = screen.getByRole('form', { name: 'Kétlépcsős azonosítás kikapcsolása' });
+    await user.click(within(form).getByRole('button', { name: 'Kikapcsolás' }));
+    expect(within(form).getAllByText('Adja meg a jelszavát és a kódot.')).toHaveLength(2);
+    expect(api.callsTo('POST', '/api/auth/mfa/disable')).toHaveLength(0);
+
+    await user.type(within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
+    await user.type(within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), 'AB12-CD34');
+    await user.click(within(form).getByRole('button', { name: 'Kikapcsolás' }));
+    await waitFor(() =>
+      expect(api.callsTo('POST', '/api/auth/mfa/disable')[0]?.body).toEqual({
+        password: 'Correct-Horse-Battery-42',
+        code: 'ab12-cd34',
+      }),
+    );
+    // The policy is re-read: the disable form is replaced by the explanation.
+    const notice = await screen.findByTestId('mfa-required-by-firm');
+    expect(notice).toHaveTextContent('Az irodája kötelezővé tette a kétlépcsős azonosítást, ezért nem kapcsolható ki.');
+  });
+
+  it('disables MFA successfully', async () => {
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/disable', () => {
+      api.on('GET', '/api/auth/me', makeMe({ mfa_enabled: false }));
+      return emptyResponse(204);
+    });
+    const { user } = render(makeMe({ mfa_enabled: true, mfa_verified: true }));
+    await user.click(screen.getByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' }));
+    const form = screen.getByRole('form', { name: 'Kétlépcsős azonosítás kikapcsolása' });
+    await user.type(within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
+    await user.type(within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Kikapcsolás' }));
+    expect(await screen.findByText('A kétlépcsős azonosítás kikapcsolva.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('mfa-status')).toHaveTextContent('Kikapcsolva'));
+    expect(screen.getByRole('button', { name: 'Beállítás indítása' })).toBeInTheDocument();
+  });
+
+  it('does not offer disabling when the firm requires MFA', () => {
+    setup();
+    render(
+      makeMe({
+        mfa_enabled: true,
+        mfa_verified: true,
+        firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+      }),
+    );
+    expect(screen.getByTestId('mfa-required-by-firm')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' })).not.toBeInTheDocument();
+  });
+
+  it('saves the profile (name and language)', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/auth/me', (request) => jsonResponse({ ...makeMe(), ...(request.body as object) }));
+    const { user } = render();
+    const card = screen.getByTestId('profile-card');
+    const save = within(card).getByRole('button', { name: 'Profil mentése' });
+    expect(save).toBeDisabled();
+    const name = within(card).getByLabelText(/^Teljes név/);
+    await user.clear(name);
+    await user.click(save);
+    expect(within(card).getByRole('button', { name: 'Profil mentése' })).toBeEnabled();
+    expect(await within(card).findByText('Adja meg a nevét.')).toBeInTheDocument();
+    await user.type(name, 'Dr. Szabó Péter Pál');
+    await user.selectOptions(within(card).getByLabelText('A felület nyelve'), 'en');
+    await user.click(within(card).getByRole('button', { name: 'Profil mentése' }));
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ full_name: 'Dr. Szabó Péter Pál', locale: 'en' }),
+    );
+    // The saved locale switches the UI language (the notice may appear in either language).
+    expect(await screen.findByRole('heading', { level: 2, name: 'Account security' })).toBeInTheDocument();
+    expect(await screen.findByText(/^(A profil elmentve\.|Your profile was saved\.)$/)).toBeInTheDocument();
+  });
+
+  it('lists sessions with the current one marked and revokes another', async () => {
+    const api = setup();
+    api.on('DELETE', `/api/auth/sessions/${SESSIONS[0]!.id}`, () => {
+      api.on('GET', '/api/auth/sessions', [SESSIONS[1]]);
+      return emptyResponse(204);
+    });
+    const { user } = render();
+    const rows = await screen.findAllByTestId('session-row');
+    expect(rows[0]).toHaveAttribute('data-current', 'true');
+    expect(within(rows[0]!).getByText('Chrome · Windows')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Ez az eszköz')).toBeInTheDocument();
+    expect(within(rows[0]!).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Safari · iOS')).toBeInTheDocument();
+
+    await user.click(within(rows[1]!).getByRole('button', { name: 'Kijelentkeztetés: Safari · iOS' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Kijelentkeztetés' }));
+    await waitFor(() => expect(api.callsTo('DELETE', `/api/auth/sessions/${SESSIONS[0]!.id}`)).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByTestId('session-row')).toHaveLength(1));
+    expect(screen.getByText('Nincs más aktív munkamenet.')).toBeInTheDocument();
+  });
+});

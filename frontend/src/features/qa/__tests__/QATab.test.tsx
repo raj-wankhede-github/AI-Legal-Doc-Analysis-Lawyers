@@ -1,0 +1,283 @@
+import { screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { QAExchange } from '../../../api/qa';
+import type { CaseRole } from '../../../api/types';
+import { errorResponse, installFetchMock, jsonResponse } from '../../../test/fetchMock';
+import { makeChunk, makeMe } from '../../../test/fixtures';
+import { renderWithProviders } from '../../../test/utils';
+import { QATab } from '../QATab';
+import { CASE_ID, feeExchange, handoverCitation, handoverExchange, LAWYER } from './fixtures';
+
+const QA_PATH = `/api/cases/${CASE_ID}/qa`;
+
+function renderTab(role: CaseRole | null = 'editor') {
+  return renderWithProviders(<QATab caseId={CASE_ID} myRole={role} />, {
+    me: makeMe(),
+    route: `/cases/${CASE_ID}/qa`,
+    path: '/cases/:caseId/:tab?',
+  });
+}
+
+/** Fills a textarea quickly (typing long text key by key is slow under CI load). */
+async function fill(user: ReturnType<typeof renderTab>['user'], element: HTMLElement, text: string) {
+  await user.click(element);
+  await user.paste(text);
+}
+
+function exchangeByQuestion(question: string): HTMLElement {
+  const exchange = screen
+    .getAllByTestId('qa-exchange')
+    .find((element) => within(element).queryByTestId('qa-question')?.textContent?.includes(question));
+  if (!exchange) throw new Error(`Exchange not found: ${question}`);
+  return exchange;
+}
+
+describe('QATab – empty state and permissions', () => {
+  it('shows Hungarian example questions; clicking one fills in the question box (editor)', async () => {
+    installFetchMock().on('GET', QA_PATH, []);
+    const { user } = renderTab();
+    expect(await screen.findByText('Még nem tettek fel kérdést ebben az ügyben')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-disclaimer')).toHaveTextContent(
+      'Az MI által generált tartalom ügyvédi felülvizsgálatot igényel.',
+    );
+    const example = screen.getByRole('button', { name: 'Mikor történt a műszaki átadás-átvétel?' });
+    await user.click(example);
+    const input = screen.getByLabelText('Kérdés');
+    expect(input).toHaveValue('Mikor történt a műszaki átadás-átvétel?');
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('maxlength', '2000');
+  });
+
+  it.each<CaseRole | null>(['viewer', null])('role %s can read the history but cannot ask', async (role) => {
+    const api = installFetchMock().on('GET', QA_PATH, []);
+    renderTab(role);
+    expect(await screen.findByTestId('qa-read-only')).toHaveTextContent(
+      'Megtekintő jogosultsággal a korábbi kérdéseket és válaszokat láthatja, de új kérdést nem tehet fel.',
+    );
+    expect(screen.queryByLabelText('Kérdés')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kérdés küldése' })).not.toBeInTheDocument();
+    // Examples are shown as plain text, not as actions.
+    expect((await screen.findByText('Mikor történt a műszaki átadás-átvétel?')).closest('button')).toBeNull();
+    expect(api.callsTo('POST', QA_PATH)).toHaveLength(0);
+  });
+
+  it('shows the translated error when the history cannot be loaded', async () => {
+    installFetchMock().on('GET', QA_PATH, () => errorResponse(404, 'not_found'));
+    renderTab();
+    expect(
+      await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('QATab – history and citations', () => {
+  it('renders the conversation with the newest exchange at the bottom', async () => {
+    installFetchMock().on('GET', QA_PATH, [feeExchange, handoverExchange]); // API: newest first
+    renderTab();
+    await screen.findByTestId('qa-history');
+    const questions = screen.getAllByTestId('qa-question').map((element) => element.textContent ?? '');
+    expect(questions[0]).toContain(handoverExchange.question);
+    expect(questions[1]).toContain(feeExchange.question);
+    expect(questions[0]).toContain('Dr. Szabó Péter');
+  });
+
+  it('renders answer blocks as text with inline numbered citation chips', async () => {
+    installFetchMock().on('GET', QA_PATH, [feeExchange, handoverExchange]);
+    renderTab();
+    await screen.findByTestId('qa-history');
+
+    const handover = exchangeByQuestion(handoverExchange.question);
+    expect(within(handover).getByTestId('qa-answer-text')).toHaveTextContent(
+      'A műszaki átadás-átvétel 2026. július 14-én történt1; a jegyzőkönyv szerint a felek egyéb észrevételt nem tettek.2',
+    );
+    expect(within(handover).getByRole('button', { name: 'Forrás megnyitása: 1' })).toBeInTheDocument();
+    expect(within(handover).getByRole('button', { name: 'Forrás megnyitása: 2' })).toBeInTheDocument();
+    expect(within(handover).getByTestId('qa-sources')).toHaveTextContent(
+      '1. 02_atadas_atveteli_jegyzokonyv.docx · ¶ 1–6',
+    );
+    expect(within(handover).queryByTestId('uncited-notice')).not.toBeInTheDocument();
+    expect(within(handover).queryByTestId('qa-truncated')).not.toBeInTheDocument();
+    expect(within(handover).getByText('Modell: claude-opus-5-5')).toBeInTheDocument();
+
+    // The same source cited twice keeps number 1; there is only one entry in the source list.
+    const fee = exchangeByQuestion(feeExchange.question);
+    expect(within(fee).getAllByRole('button', { name: 'Forrás megnyitása: 1' })).toHaveLength(2);
+    expect(within(fee).queryByRole('button', { name: 'Forrás megnyitása: 2' })).not.toBeInTheDocument();
+    expect(within(within(fee).getByTestId('qa-sources')).getAllByText(/^\d+\./)).toHaveLength(1);
+  });
+
+  it('opens the source drawer with the cited passage when a citation chip is clicked', async () => {
+    const api = installFetchMock().on('GET', QA_PATH, [handoverExchange]);
+    api.on(
+      'GET',
+      `/api/chunks/${handoverCitation.chunk_id}`,
+      makeChunk({
+        id: handoverCitation.chunk_id,
+        document_id: handoverCitation.document_id,
+        filename: handoverCitation.filename,
+        page_no: 1,
+        label: '¶ 1–6',
+        text: `ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV\n${handoverCitation.cited_text}\nJelen vannak: Kiss Bence, Tóth Krisztina.`,
+      }),
+    );
+    const { user } = renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Forrás megnyitása: 1' }));
+    const passage = await screen.findByTestId('passage-text');
+    expect(passage.querySelector('mark')).toHaveTextContent(handoverCitation.cited_text);
+    expect(screen.getByText('Forrásszakasz')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Megnyitás a dokumentumban/ })).toHaveAttribute(
+      'href',
+      `/cases/${CASE_ID}/documents/${handoverCitation.document_id}?page=1&chunk=${handoverCitation.chunk_id}`,
+    );
+  });
+
+  it('shows the amber notice and marks the uncited part when the answer has uncited content', async () => {
+    installFetchMock().on('GET', QA_PATH, [feeExchange]);
+    renderTab();
+    const notice = await screen.findByTestId('uncited-notice');
+    expect(notice).toHaveTextContent('A válasz egyes részei nem hivatkoznak forrásra — ellenőrizze.');
+    const fee = exchangeByQuestion(feeExchange.question);
+    const marked = within(fee)
+      .getByTestId('qa-answer-text')
+      .querySelectorAll('[data-uncited="true"]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toHaveTextContent('A végszámla fizetési határideje 2026. augusztus 14. volt.');
+    // The answer could only consider part of the documents.
+    expect(within(fee).getByTestId('qa-truncated')).toHaveTextContent(
+      'A válasz az ügy 400 iratszakaszából 140 szakasz alapján készült',
+    );
+  });
+
+  it('renders markup in questions and answers as inert text (no HTML injection)', async () => {
+    const hostile: QAExchange = {
+      ...handoverExchange,
+      question: '<img src=x onerror="alert(1)"> kérdés',
+      answer: {
+        blocks: [
+          { text: '<script>window.__qaPwned = true</script> válasz <b>vastag</b>', citations: [] },
+          { text: '<a href="javascript:alert(1)">link</a>', citations: [handoverCitation] },
+        ],
+        context_info: null,
+      },
+      has_uncited_content: true,
+    };
+    installFetchMock().on('GET', QA_PATH, [hostile]);
+    const { container } = renderTab();
+    const answer = await screen.findByTestId('qa-answer-text');
+    expect(answer).toHaveTextContent('<script>window.__qaPwned = true</script> válasz <b>vastag</b>');
+    expect(answer).toHaveTextContent('<a href="javascript:alert(1)">link</a>');
+    expect(screen.getByTestId('qa-question')).toHaveTextContent('<img src=x onerror="alert(1)"> kérdés');
+    expect(container.querySelector('script')).toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('b')).toBeNull();
+    expect(container.querySelector('a[href^="javascript"]')).toBeNull();
+    expect((window as unknown as { __qaPwned?: boolean }).__qaPwned).toBeUndefined();
+  });
+});
+
+describe('QATab – asking questions', () => {
+  it('sends the trimmed question with the CSRF header, shows progress and appends the answer at the bottom', async () => {
+    document.cookie = 'vd_csrf=csrf-qa-token; path=/';
+    const api = installFetchMock();
+    let history: QAExchange[] = [handoverExchange];
+    const answered: QAExchange = {
+      ...feeExchange,
+      id: 'e0000003-0000-4000-8000-000000000003',
+      created_at: '2026-10-17T12:00:00Z',
+      created_by: LAWYER,
+    };
+    let respond: (() => void) | undefined;
+    api.on('GET', QA_PATH, () => jsonResponse(history));
+    api.on(
+      'POST',
+      QA_PATH,
+      () =>
+        new Promise<Response>((resolve) => {
+          respond = () => {
+            history = [answered, ...history];
+            resolve(jsonResponse(answered));
+          };
+        }),
+    );
+
+    const { user } = renderTab();
+    const input = await screen.findByLabelText('Kérdés');
+    await fill(user, input, `   ${feeExchange.question}   `);
+    await user.click(screen.getByRole('button', { name: 'Kérdés küldése' }));
+
+    const pending = await screen.findByTestId('qa-pending');
+    expect(pending).toHaveTextContent(feeExchange.question);
+    expect(pending).toHaveTextContent('Az MI az ügy iratai alapján válaszol…');
+    expect(input).toHaveValue('');
+    expect(input).toBeDisabled();
+
+    const [post] = api.callsTo('POST', QA_PATH);
+    expect(post?.body).toEqual({ question: feeExchange.question });
+    expect(post?.headers.get('X-CSRF-Token')).toBe('csrf-qa-token');
+
+    respond?.();
+    await screen.findByTestId('uncited-notice');
+    expect(screen.queryByTestId('qa-pending')).not.toBeInTheDocument();
+    const exchanges = screen.getAllByTestId('qa-exchange');
+    expect(exchanges).toHaveLength(2);
+    expect(within(exchanges[1]!).getByTestId('qa-question')).toHaveTextContent(feeExchange.question);
+    expect(screen.getByLabelText('Kérdés')).toBeEnabled();
+  });
+
+  it('keeps showing a question that is still being answered after the tab is re-mounted', async () => {
+    const api = installFetchMock().on('GET', QA_PATH, []);
+    api.on('POST', QA_PATH, () => new Promise<Response>(() => {}));
+    const first = renderTab();
+    await fill(first.user, await screen.findByLabelText('Kérdés'), 'Ki a műszaki ellenőr?');
+    await first.user.click(screen.getByRole('button', { name: 'Kérdés küldése' }));
+    expect(await screen.findByTestId('qa-pending')).toHaveTextContent('Ki a műszaki ellenőr?');
+    first.unmount();
+
+    renderWithProviders(<QATab caseId={CASE_ID} myRole="editor" />, {
+      me: makeMe(),
+      queryClient: first.queryClient,
+    });
+    expect(await screen.findByTestId('qa-pending')).toHaveTextContent('Ki a műszaki ellenőr?');
+    expect(screen.getByLabelText('Kérdés')).toBeDisabled();
+    expect(api.callsTo('POST', QA_PATH)).toHaveLength(1);
+  });
+
+  it('submits with Ctrl+Enter', async () => {
+    let asked = false;
+    const api = installFetchMock().on('GET', QA_PATH, () => jsonResponse(asked ? [handoverExchange] : []));
+    api.on('POST', QA_PATH, () => {
+      asked = true;
+      return jsonResponse(handoverExchange);
+    });
+    const { user } = renderTab();
+    await fill(user, await screen.findByLabelText('Kérdés'), 'Ki a műszaki ellenőr?');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(await screen.findByTestId('qa-exchange')).toHaveTextContent(handoverExchange.question);
+    expect(api.callsTo('POST', QA_PATH)[0]?.body).toEqual({ question: 'Ki a műszaki ellenőr?' });
+  });
+
+  it('does not send an empty question', async () => {
+    const api = installFetchMock().on('GET', QA_PATH, []);
+    const { user } = renderTab();
+    await fill(user, await screen.findByLabelText('Kérdés'), '    ');
+    await user.click(screen.getByRole('button', { name: 'Kérdés küldése' }));
+    expect(await screen.findByText('Írja be a kérdést.')).toBeInTheDocument();
+    expect(api.callsTo('POST', QA_PATH)).toHaveLength(0);
+  });
+
+  it.each([
+    [402, 'ai_budget_exceeded', 'Az iroda havi AI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'],
+    [429, 'rate_limited', 'Túl sok kérés rövid időn belül. Kérjük, várjon egy kicsit, majd próbálja újra.'],
+    [503, 'ai_unavailable', 'Az AI-szolgáltatás átmenetileg nem érhető el. Próbálja újra néhány perc múlva.'],
+    [409, 'no_documents_ready', 'Az ügyben még nincs feldolgozott dokumentum.'],
+  ])('translates %s %s and gives the question back', async (status, code, message) => {
+    const api = installFetchMock().on('GET', QA_PATH, []);
+    api.on('POST', QA_PATH, () => errorResponse(status, code));
+    const { user } = renderTab();
+    await fill(user, await screen.findByLabelText('Kérdés'), 'Mikor járt le a fizetési határidő?');
+    await user.click(screen.getByRole('button', { name: 'Kérdés küldése' }));
+    expect(await screen.findByText(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expect(screen.getByLabelText('Kérdés')).toHaveValue('Mikor járt le a fizetési határidő?');
+    expect(screen.queryByTestId('qa-pending')).not.toBeInTheDocument();
+  });
+});

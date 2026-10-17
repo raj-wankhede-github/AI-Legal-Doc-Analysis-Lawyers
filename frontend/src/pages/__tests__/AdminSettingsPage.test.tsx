@@ -1,0 +1,210 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { AdminTaxonomyItem, FirmSettings } from '../../api/admin';
+import { makeSettings, makeTaxonomyItems } from '../../features/admin/__tests__/adminFixtures';
+import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { makeAdmin } from '../../test/fixtures';
+import { renderWithProviders } from '../../test/utils';
+import AdminSettingsPage from '../AdminSettingsPage';
+
+function setup(settings: FirmSettings = makeSettings(), taxonomy: AdminTaxonomyItem[] = makeTaxonomyItems()): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/admin/settings', settings)
+    .on('GET', '/api/admin/taxonomy', taxonomy)
+    .on('GET', '/api/auth/me', makeAdmin())
+    .on('GET', '/api/taxonomy', { case_types: [], procedural_stages: [], objectives: [] });
+}
+
+function render(mfaEnabled = true) {
+  return renderWithProviders(<AdminSettingsPage />, { me: makeAdmin({ mfa_enabled: mfaEnabled, mfa_verified: mfaEnabled }) });
+}
+
+describe('AdminSettingsPage — firm settings', () => {
+  it('loads the settings and saves only the changed fields', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...makeSettings(), ...(request.body as Partial<FirmSettings>) }),
+    );
+    const { user } = render();
+    expect(screen.getByRole('heading', { level: 2, name: 'Beállítások' })).toBeInTheDocument();
+    const name = await screen.findByLabelText(/Az iroda neve/);
+    expect(name).toHaveValue('Kovács & Társai Ügyvédi Iroda');
+    expect(screen.getByRole('switch', { name: /Kétlépcsős azonosítás kötelező/ })).not.toBeChecked();
+    const budget = screen.getByLabelText('Havi AI-költségkeret (USD)');
+    expect(budget).toHaveValue('$ 100');
+    const save = screen.getByRole('button', { name: 'Beállítások mentése' });
+    expect(save).toBeDisabled();
+
+    await user.clear(name);
+    await user.type(name, '  Kovács & Társai Ügyvédi Iroda Kft.  ');
+    await user.clear(budget);
+    expect(save).toBeEnabled();
+    expect(screen.getByText('Mentetlen módosítások vannak.')).toBeInTheDocument();
+    await user.click(save);
+
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(1));
+    expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({
+      name: 'Kovács & Társai Ügyvédi Iroda Kft.',
+      monthly_ai_budget_usd: null,
+    });
+    expect(await screen.findByText('A beállítások elmentve.')).toBeInTheDocument();
+    // `me.firm` carries the firm name / MFA policy: it is re-fetched.
+    await waitFor(() => expect(api.callsTo('GET', '/api/auth/me').length).toBeGreaterThan(0));
+  });
+
+  it('validates the firm name and the budget before saving', async () => {
+    const api = setup();
+    const { user } = render();
+    const name = await screen.findByLabelText(/Az iroda neve/);
+    const budget = screen.getByLabelText('Havi AI-költségkeret (USD)');
+    const save = screen.getByRole('button', { name: 'Beállítások mentése' });
+
+    await user.clear(name);
+    await user.click(save);
+    expect(await screen.findByText('Adja meg az iroda nevét.')).toBeInTheDocument();
+
+    await user.type(name, 'Kovács Iroda');
+    await user.clear(budget);
+    await user.type(budget, '100001');
+    expect(await screen.findByText('A keret 0 és 100 000 USD között lehet.')).toBeInTheDocument();
+    await user.click(save);
+    expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(0);
+
+    // Two decimals at most (the third one cannot be typed); Hungarian UI uses a decimal comma.
+    await user.clear(budget);
+    await user.type(budget, '250.555');
+    expect(budget).toHaveValue('$ 250,55');
+    expect(screen.queryByText('A keret 0 és 100 000 USD között lehet.')).not.toBeInTheDocument();
+  });
+
+  it('warns an admin without MFA before enforcing MFA firm-wide', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...makeSettings(), ...(request.body as Partial<FirmSettings>) }),
+    );
+    const { user } = render(false);
+    const toggle = await screen.findByRole('switch', { name: /Kétlépcsős azonosítás kötelező/ });
+    expect(screen.getByText(/a következő műveleténél be kell állítania/)).toBeInTheDocument();
+    expect(screen.queryByTestId('mfa-self-warning')).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.getByTestId('mfa-self-warning')).toHaveTextContent('Önnek még nincs beállítva a kétlépcsős azonosítás.');
+    await user.click(screen.getByRole('button', { name: 'Beállítások mentése' }));
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ mfa_required: true }));
+  });
+
+  it('translates server errors', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/admin/settings', () =>
+      errorResponse(422, 'validation_error', { details: { fields: { monthly_ai_budget_usd: ['out_of_range'] } } }),
+    );
+    const { user } = render();
+    const budget = await screen.findByLabelText('Havi AI-költségkeret (USD)');
+    await user.clear(budget);
+    await user.type(budget, '500');
+    await user.click(screen.getByRole('button', { name: 'Beállítások mentése' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('A megadott adatok hibásak vagy hiányosak.');
+  });
+});
+
+describe('AdminSettingsPage — taxonomy', () => {
+  it('lists the three taxonomy kinds and toggles items', async () => {
+    const api = setup();
+    api.on('PATCH', /\/api\/admin\/taxonomy\/.+/, (request) => {
+      const id = request.path.split('/').pop();
+      const item = makeTaxonomyItems().find((candidate) => candidate.id === id)!;
+      return jsonResponse({ ...item, ...(request.body as object) });
+    });
+    const { user } = render();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    const rows = within(panel).getAllByTestId('taxonomy-row');
+    expect(rows.map((row) => row.getAttribute('data-key'))).toEqual(['polgari', 'munkajog']);
+    expect(screen.getByRole('tab', { name: /Ügytípusok/ })).toHaveAttribute('aria-selected', 'true');
+
+    const toggle = within(panel).getByRole('switch', { name: 'Munkajog aktív' });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/taxonomy/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02')).toHaveLength(1));
+    expect(api.callsTo('PATCH', /\/api\/admin\/taxonomy\//)[0]?.body).toEqual({ is_active: true });
+    expect(await screen.findByText('Munkajog aktiválva.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Eljárási szakaszok/ }));
+    const stages = await screen.findByTestId('taxonomy-panel-procedural_stage');
+    expect(within(stages).getByText('Elsőfokú eljárás')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Célok/ }));
+    expect(await screen.findByText('Keresetlevél')).toBeInTheDocument();
+  });
+
+  it('adds an item with a suggested key, validating key and labels', async () => {
+    const api = setup();
+    api.on('POST', '/api/admin/taxonomy', (request) =>
+      jsonResponse({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', is_active: true, ...(request.body as object) }, { status: 201 }),
+    );
+    const { user } = render();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    const form = within(panel).getByRole('form', { name: 'Új elem hozzáadása' });
+    const add = within(form).getByRole('button', { name: 'Hozzáadás' });
+
+    await user.click(add);
+    expect(within(form).getAllByText('A megnevezés 1–100 karakter lehet.')).toHaveLength(2);
+    expect(within(form).getByText(/Az azonosító 2–40 karakteres lehet/)).toBeInTheDocument();
+
+    await user.type(within(form).getByLabelText('Magyar megnevezés'), 'Gazdasági jog');
+    expect(within(form).getByLabelText(/^Azonosító/)).toHaveValue('gazdasagi_jog');
+    await user.type(within(form).getByLabelText('Angol megnevezés'), 'Commercial law');
+    await user.click(add);
+
+    await waitFor(() => expect(api.callsTo('POST', '/api/admin/taxonomy')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/admin/taxonomy')[0]?.body).toEqual({
+      kind: 'case_type',
+      key: 'gazdasagi_jog',
+      label_hu: 'Gazdasági jog',
+      label_en: 'Commercial law',
+      sort_order: 30,
+    });
+    expect(await screen.findByText('Új elem hozzáadva: Gazdasági jog')).toBeInTheDocument();
+    expect(within(form).getByLabelText('Magyar megnevezés')).toHaveValue('');
+  });
+
+  it('maps a duplicate key from the server onto the key field', async () => {
+    const api = setup();
+    api.on('POST', '/api/admin/taxonomy', () => errorResponse(409, 'taxonomy_key_exists'));
+    const { user } = render();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    const form = within(panel).getByRole('form', { name: 'Új elem hozzáadása' });
+    await user.type(within(form).getByLabelText('Magyar megnevezés'), 'Polgári');
+    await user.clear(within(form).getByLabelText(/^Azonosító/));
+    await user.type(within(form).getByLabelText(/^Azonosító/), 'polgari');
+    await user.type(within(form).getByLabelText('Angol megnevezés'), 'Civil');
+    await user.click(within(form).getByRole('button', { name: 'Hozzáadás' }));
+    expect(await within(form).findByText('Ilyen azonosítójú elem már létezik.')).toBeInTheDocument();
+  });
+
+  it('edits labels and order, sending only the changes', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/admin/taxonomy/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', (request) =>
+      jsonResponse({ ...makeTaxonomyItems()[0], ...(request.body as object) }),
+    );
+    const { user } = render();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    await user.click(within(panel).getByRole('button', { name: 'Polgári jog szerkesztése' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Elem szerkesztése: polgari')).toBeInTheDocument();
+    const english = within(dialog).getByLabelText('Angol megnevezés');
+    await user.clear(english);
+    await user.click(within(dialog).getByRole('button', { name: 'Mentés' }));
+    expect(await within(dialog).findByText('A megnevezés 1–100 karakter lehet.')).toBeInTheDocument();
+    await user.type(english, 'Civil law (general)');
+    const order = within(dialog).getByLabelText('Sorrend');
+    await user.clear(order);
+    await user.type(order, '5');
+    await user.click(within(dialog).getByRole('button', { name: 'Mentés' }));
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/admin/taxonomy/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01')[0]?.body).toEqual({
+        label_en: 'Civil law (general)',
+        sort_order: 5,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});

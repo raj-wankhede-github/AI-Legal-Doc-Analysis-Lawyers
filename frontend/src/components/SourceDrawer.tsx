@@ -131,7 +131,7 @@ export function SourceDrawer({ opened, onClose, chunkId, quote, verified, caseId
           </Stack>
 
           {caseId && (
-            <Anchor component={Link} to={documentPagePath(caseId, chunk.document_id, chunk.page_no)} size="sm" onClick={onClose}>
+            <Anchor component={Link} to={documentPagePath(caseId, chunk.document_id, chunk.page_no, chunk.id)} size="sm" onClick={onClose}>
               <Group gap={4}>
                 <IconExternalLink size={14} aria-hidden="true" />
                 {t('source.open_in_document')}

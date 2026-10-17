@@ -199,9 +199,7 @@ export function AppLayout() {
               <>
                 <NavItem to="/" end label={t('nav.dashboard')} icon={IconLayoutDashboard} onNavigate={closeNavbar} />
                 <NavItem to="/cases" label={t('nav.cases')} icon={IconBriefcase} onNavigate={closeNavbar} />
-                {isAdmin && (
-                  <NavItem to="/templates" label={t('nav.templates')} icon={IconTemplate} onNavigate={closeNavbar} />
-                )}
+                <NavItem to="/templates" label={t('nav.templates')} icon={IconTemplate} onNavigate={closeNavbar} />
                 {isAdmin && (
                   <>
                     <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="lg" mb={6} px="sm">

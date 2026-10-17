@@ -33,7 +33,8 @@ describe('InviteAcceptPage', () => {
     const policy = screen.getByTestId('password-policy');
     const minLengthItem = () => screen.getByText('Legalább 12 karakter').closest('[data-ok]');
     expect(minLengthItem()).toHaveAttribute('data-ok', 'false');
-    await user.type(screen.getByLabelText(/^Jelszó$|^Jelszó \*/), 'hosszú-jelmondat-2026');
+    await user.click(screen.getByLabelText(/^Jelszó$|^Jelszó \*/));
+    await user.paste('hosszú-jelmondat-2026');
     expect(minLengthItem()).toHaveAttribute('data-ok', 'true');
     expect(policy).toBeInTheDocument();
   });
@@ -51,9 +52,12 @@ describe('InviteAcceptPage', () => {
       .on('GET', INVITE_PATH, invitation)
       .on('POST', `${INVITE_PATH}/accept`, { user: makeMe({ email: invitation.email, full_name: 'Dr. Új Ügyvéd' }) });
     const { user, queryClient } = renderInvite();
-    await user.type(await screen.findByLabelText(/^Teljes név/), 'Dr. Új Ügyvéd');
-    await user.type(screen.getByLabelText(/^Jelszó$|^Jelszó \*/), 'hosszú-jelmondat-2026');
-    await user.type(screen.getByLabelText(/^Jelszó megerősítése/), 'hosszú-jelmondat-2026');
+    await user.click(await screen.findByLabelText(/^Teljes név/));
+    await user.paste('Dr. Új Ügyvéd');
+    await user.click(screen.getByLabelText(/^Jelszó$|^Jelszó \*/));
+    await user.paste('hosszú-jelmondat-2026');
+    await user.click(screen.getByLabelText(/^Jelszó megerősítése/));
+    await user.paste('hosszú-jelmondat-2026');
     await user.click(screen.getByRole('button', { name: 'Fiók létrehozása' }));
     expect(await screen.findByTestId('location')).toHaveTextContent('/');
     expect(api.callsTo('POST', `${INVITE_PATH}/accept`)[0]?.body).toEqual({
@@ -70,9 +74,12 @@ describe('InviteAcceptPage', () => {
         errorResponse(422, 'weak_password', { details: { field: 'password', reasons: ['password_too_common'] } }),
       );
     const { user } = renderInvite();
-    await user.type(await screen.findByLabelText(/^Teljes név/), 'Dr. Új Ügyvéd');
-    await user.type(screen.getByLabelText(/^Jelszó$|^Jelszó \*/), 'jelszo123456');
-    await user.type(screen.getByLabelText(/^Jelszó megerősítése/), 'jelszo123456');
+    await user.click(await screen.findByLabelText(/^Teljes név/));
+    await user.paste('Dr. Új Ügyvéd');
+    await user.click(screen.getByLabelText(/^Jelszó$|^Jelszó \*/));
+    await user.paste('jelszo123456');
+    await user.click(screen.getByLabelText(/^Jelszó megerősítése/));
+    await user.paste('jelszo123456');
     await user.click(screen.getByRole('button', { name: 'Fiók létrehozása' }));
     expect(await screen.findByText('Ez a jelszó túl gyakori, könnyen kitalálható.')).toBeInTheDocument();
   });

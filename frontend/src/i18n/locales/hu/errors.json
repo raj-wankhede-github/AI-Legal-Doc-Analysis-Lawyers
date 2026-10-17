@@ -85,5 +85,13 @@
   "invalid_period": "Érvénytelen időszak.",
   "already_member": "A felhasználó már tagja az ügynek.",
   "user_inactive": "A felhasználó inaktív.",
+  "draft_final": "A tervezet végleges, ezért nem módosítható. Egy tulajdonos visszanyithatja.",
+  "file_missing": "A dokumentum fájlja nem található a tárolóban.",
+  "file_corrupted": "A fájl sérült vagy nem olvasható.",
+  "pdf_unreadable": "A PDF nem olvasható be. Ellenőrizze, hogy a fájl nem sérült-e.",
+  "docx_unreadable": "A Word-dokumentum nem olvasható be. Ellenőrizze, hogy a fájl nem sérült-e.",
+  "storage_unavailable": "A dokumentumtároló átmenetileg nem érhető el. Próbálja újra később.",
+  "database_unavailable": "Az adatbázis átmenetileg nem érhető el. A feldolgozás automatikusan újraindul.",
+  "invalid_payload": "A feldolgozási feladat adatai hibásak.",
   "unknown": "Ismeretlen hiba történt."
 }

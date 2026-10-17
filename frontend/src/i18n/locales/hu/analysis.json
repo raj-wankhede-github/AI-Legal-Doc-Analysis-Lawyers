@@ -1,12 +1,158 @@
 {
   "title": "AI-elemzés",
-  "subtitle": "Irányított, többlépéses elemzés a feltöltött iratok alapján",
+  "subtitle": "Irányított, háromlépéses elemzés az ügy feldolgozott iratai alapján. Minden megállapításhoz ellenőrzött forrásidézet tartozik.",
+  "disclaimer": "Az MI által generált tartalom ügyvédi felülvizsgálatot igényel.",
+  "stepper_label": "Az elemzés lépései",
   "steps": {
-    "facts": "Tényállás",
-    "issues": "Jogi kérdések",
-    "evidence": "Bizonyítékok értékelése"
+    "facts": {
+      "label": "1. Tények és felek",
+      "explanation": "Az MI az ügy irataiból összegyűjti a feleket, az események időrendjét, a releváns összegeket és a felek állításait, valamint jelzi a nyitott kérdéseket. Minden megállapításhoz forrásidézet tartozik, amelyet a rendszer automatikusan összevet az eredeti szöveggel."
+    },
+    "issues": {
+      "label": "2. Jogi kérdések",
+      "explanation": "Az MI a tényállás alapján azonosítja az ügy anyagi és eljárásjogi kérdéseit, megjelöli a vonatkozó jogszabályhelyeket, felméri az ügyfél pozíciójának erősségét, és összegyűjti a mellette és ellene szóló érveket.",
+      "depends": "A jogi kérdések azonosítása a tényállásra épül."
+    },
+    "evidence": {
+      "label": "3. Bizonyítékok és hiányok",
+      "explanation": "Az MI értékeli, hogy az iratok mennyiben támasztják alá az egyes állításokat, feltárja a hiányzó bizonyítékokat és az iratok közötti ellentmondásokat, és javaslatot tesz a beszerzendő bizonyítékokra.",
+      "depends": "A bizonyítékok értékelése a tényállásra és a jogi kérdésekre épül."
+    }
   },
-  "run": "Elemzés indítása",
-  "instructions": "További utasítások (nem kötelező)",
-  "empty": "Ehhez a lépéshez még nem készült elemzés."
+  "step_state": {
+    "none": "Még nem futott",
+    "active": "Folyamatban…",
+    "succeeded": "Elkészült",
+    "failed": "Sikertelen"
+  },
+  "guidance": {
+    "label": "Ügyvédi iránymutatás",
+    "description": "Nem kötelező. Jelölje meg, mire összpontosítson az elemzés (pl. jogcím, vitatott tények, ügyféltől kapott információ). Az iratok tartalmát nem írja felül.",
+    "placeholder": "Pl. Vizsgálja kiemelten a kötbérigény jogalapját és a beszámítás lehetőségét.",
+    "counter": "{{count}} / {{max}} karakter",
+    "too_long": "Az iránymutatás legfeljebb {{max}} karakter lehet."
+  },
+  "actions": {
+    "run": "Elemzés indítása",
+    "rerun": "Újrafuttatás",
+    "run_hint": "Minden futtatás új, külön elmentett eredményt hoz létre, és AI-költséggel jár.",
+    "go_to_step": "Ugrás: {{step}}",
+    "next_step": "Tovább: {{step}}",
+    "go_to_documents": "Ugrás a dokumentumokhoz",
+    "expand_all": "Összes kinyitása",
+    "collapse_all": "Összes becsukása"
+  },
+  "read_only": "Megtekintő jogosultsággal az elemzések eredményét megtekintheti, de új elemzést nem indíthat.",
+  "in_progress_blocked": "Ehhez a lépéshez már fut egy elemzés. Az újabb futtatást a befejezése után indíthatja.",
+  "soft_gate": {
+    "title": "Javasolt sorrend",
+    "missing": "Még nem készült el: {{steps}}. Az elemzést most is elindíthatja, de a megállapítások megalapozottabbak lesznek, ha előbb az előző lépéseket futtatja.",
+    "outdated_title": "Frissült az előző lépés",
+    "outdated": "Az alábbi eredmény elkészülte óta frissült: {{steps}}. Érdemes ezt a lépést is újrafuttatni."
+  },
+  "status": {
+    "queued_title": "Az elemzés sorban áll",
+    "running_title": "Az elemzés folyamatban van",
+    "hint": "Ez néhány percig is eltarthat. Az oldal automatikusan frissül, közben nyugodtan dolgozhat tovább.",
+    "started": "Indította: {{name}}, {{time}}",
+    "pending_result": "Az eredmény a futtatás befejezése után jelenik meg."
+  },
+  "history": {
+    "label": "Futtatási előzmények",
+    "description": "Alapértelmezés szerint a legutóbbi sikeres futtatás eredménye látható.",
+    "option": "{{time}} · {{status}} · {{name}}",
+    "unknown_user": "ismeretlen felhasználó"
+  },
+  "failed": {
+    "title": "Az elemzés nem sikerült"
+  },
+  "empty": {
+    "title": "Ehhez a lépéshez még nem készült elemzés",
+    "editor": "Adjon meg szükség esetén ügyvédi iránymutatást, majd indítsa el az elemzést.",
+    "viewer": "Az elemzést egy szerkesztő vagy tulajdonos jogosultságú kolléga indíthatja el."
+  },
+  "result_unavailable": "Az elemzés eredménye nem jeleníthető meg (hiányzó vagy hibás adat). Futtassa újra a lépést.",
+  "instructions_used": "Ehhez a futtatáshoz megadott ügyvédi iránymutatás",
+  "review": {
+    "title": "Forrásellenőrzés",
+    "summary": "{{total}} állításból {{supported}} forrással alátámasztva, {{unverified}} ellenőrizendő, {{no_source}} forrás nélkül",
+    "empty": "Az eredmény nem tartalmaz forrással alátámasztandó állítást.",
+    "hint": "A rendszer minden idézetet automatikusan összevetett a hivatkozott iratszakasszal. A megjelölt tételeket ellenőrizze kézzel.",
+    "truncated_title": "Részleges elemzés",
+    "truncated": "Az elemzés {{included}}/{{total}} szakaszt vett figyelembe.",
+    "truncated_hint": "Az iratok terjedelme meghaladta az egy elemzésben feldolgozható mennyiséget, ezért a kimaradt szakaszokban szereplő tények hiányozhatnak az eredményből.",
+    "complete": "Az elemzés az ügy mind a(z) {{total}} iratszakaszát figyelembe vette."
+  },
+  "footer": {
+    "model": "Modell: {{model}}",
+    "prompt": "Prompt: {{version}}",
+    "cost": "Költség: {{cost}}",
+    "tokens": "Tokenek: {{input}} bemenet / {{output}} kimenet",
+    "run_by": "Futtatta: {{name}}, {{time}}"
+  },
+  "facts": {
+    "summary": "Az ügy összefoglalása",
+    "parties": "Felek és érintettek",
+    "party_name": "Név",
+    "party_role": "Szerep",
+    "party_details": "Azonosító adatok",
+    "sources": "Források",
+    "timeline": "Események időrendje",
+    "unknown_date": "Ismeretlen időpont",
+    "amounts": "Releváns összegek",
+    "amount": "Összeg",
+    "amount_description": "Megnevezés",
+    "currency_huf": "Ft",
+    "claims": "A felek állításai és követelései",
+    "claims_hint": "A felek előadása – nem megállapított tény.",
+    "unknown_claimant": "Meg nem nevezett fél",
+    "documents": "Iratok áttekintése",
+    "open_questions": "Nyitott kérdések",
+    "open_questions_hint": "Az iratokból meg nem válaszolható, tisztázandó kérdések.",
+    "none": "Az elemzés ebben a részben nem talált adatot."
+  },
+  "issues": {
+    "overall": "Előzetes jogi értékelés",
+    "list": "Jogi kérdések",
+    "strength": {
+      "strong": "Erős pozíció",
+      "moderate": "Közepes pozíció",
+      "weak": "Gyenge pozíció",
+      "unclear": "Bizonytalan"
+    },
+    "legal_basis": "Jogszabályi háttér",
+    "legal_basis_hint": "A megjelölt jogszabályhelyeket minden esetben ellenőrizze.",
+    "supporting": "Az ügyfél pozícióját erősítő érvek",
+    "counter": "Lehetséges ellenérvek",
+    "evidence_needed": "Szükséges bizonyítékok",
+    "none": "Nincs ilyen tétel.",
+    "empty": "Az elemzés nem azonosított jogi kérdést."
+  },
+  "evidence": {
+    "missing": "Hiányzó bizonyítékok",
+    "missing_hint": "Prioritás szerint rendezve",
+    "why_needed": "Miért szükséges: {{reason}}",
+    "priority": {
+      "high": "Magas prioritás",
+      "medium": "Közepes prioritás",
+      "low": "Alacsony prioritás"
+    },
+    "no_missing": "Az elemzés nem jelzett hiányzó bizonyítékot.",
+    "contradictions": "Ellentmondások",
+    "contradictions_hint": "Egymásnak ellentmondó iratrészek",
+    "no_contradictions": "Az elemzés nem talált ellentmondást az iratok között.",
+    "items": "Állítások és bizonyítottságuk",
+    "claim": "Állítás",
+    "status": "Értékelés",
+    "gap": "Hiányosság",
+    "recommended": "Javasolt bizonyíték",
+    "sources": "Források",
+    "statuses": {
+      "supported": "Alátámasztott",
+      "partially_supported": "Részben alátámasztott",
+      "unsupported": "Nem alátámasztott",
+      "contradicted": "Ellentmondásos"
+    },
+    "no_items": "Az elemzés nem értékelt állítást."
+  }
 }

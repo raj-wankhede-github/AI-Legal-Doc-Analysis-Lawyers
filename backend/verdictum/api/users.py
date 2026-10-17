@@ -52,4 +52,5 @@ def get_meta(request: Request, _: AuthContext = Depends(get_auth)) -> MetaRespon
         model=model,
         demo_mode=settings.llm_provider == "demo",
         ocr_engine=settings.ocr_engine,
+        max_upload_mb=settings.max_upload_mb,
     )

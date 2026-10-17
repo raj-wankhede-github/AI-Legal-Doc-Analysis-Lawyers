@@ -2,7 +2,8 @@
  * Application routes (spec §9). Every page is code-split with `React.lazy`; page modules must
  * keep a **default export**. Guards:
  * - `RequireAuth` wraps the whole authenticated shell (login / MFA / enrollment redirects),
- * - `RequireRole(['admin'])` wraps templates and administration pages.
+ * - `RequireRole(['admin'])` wraps the administration pages. Templates are readable by every firm
+ *   user (the pages switch to a read-only mode for non-admins; the API enforces admin-only writes).
  */
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
@@ -61,11 +62,11 @@ export const routes: RouteObject[] = [
       // One route object for `/cases/:caseId` and `/cases/:caseId/:tab` so switching tabs keeps
       // the page mounted.
       { path: 'cases/:caseId/:tab?', element: page(CaseDetailPage) },
+      { path: 'templates', element: page(TemplatesPage) },
+      { path: 'templates/:templateId', element: page(TemplateEditorPage) },
       {
         element: <RequireRole roles={['admin']} />,
         children: [
-          { path: 'templates', element: page(TemplatesPage) },
-          { path: 'templates/:templateId', element: page(TemplateEditorPage) },
           { path: 'admin/users', element: page(AdminUsersPage) },
           { path: 'admin/usage', element: page(AdminUsagePage) },
           { path: 'admin/audit', element: page(AdminAuditPage) },

@@ -1,0 +1,196 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "claim": "A Vállalkozó a Munkát elvégezte, és a Megrendelő azt 2026. július 14-én – a hiánypótlási lista teljesítésének feltételével – átvette.",
+      "status": "supported",
+      "sources": [
+        {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "Az eljárás időpontja: 2026. július 14., 10:00 óra"},
+        {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi."},
+        {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A műszaki ellenőr az átvételt javasolja."}
+      ],
+      "gap": "",
+      "recommended_evidence": ""
+    },
+    {
+      "claim": "A Vállalkozó 2026. július 15-én kiállította és a Megrendelőnek megküldte az EM-2026/0147 számú, bruttó 43 116 500 Ft összegű végszámlát.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "05_fizetesi_felszolitas.pdf", "quote": "2026. július 15-én kiállította az EM-2026/0147 számú végszámlát"},
+        {"doc": "04_levelezes.docx", "quote": "az Önök által 2026. július 15-én kiállított, EM-2026/0147 számú végszámlára"}
+      ],
+      "gap": "A kiállítást a Megrendelő e-mailje is elismeri, de a kézhezvétel napját semmi nem igazolja, pedig a Szerződés 4.5. pontja szerint a fizetési határidő ettől számít. A szkennelt számla szövege OCR-rel készült, adatait az eredeti példányon kell ellenőrizni.",
+      "recommended_evidence": "A számla elküldését igazoló e-mail napló, tértivevény vagy átvételi aláírás; a Megrendelő iktatási adatai; a végszámla eredeti példánya."
+    },
+    {
+      "claim": "A Megrendelő a végszámlát nem fizette meg.",
+      "status": "supported",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "A fentiekre tekintettel a végszámla teljes összegének megfizetését megtagadjuk."},
+        {"doc": "05_fizetesi_felszolitas.pdf", "quote": "A Társaság a végszámla ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki."}
+      ],
+      "gap": "",
+      "recommended_evidence": "Bankszámlakivonat a 2026. augusztus 14. utáni időszakról a perben való bizonyításhoz."
+    },
+    {
+      "claim": "A jóváhagyott kiviteli tervek 2026. március 18-án, 17 napos késéssel érkeztek meg a Vállalkozóhoz (a Vállalkozó állítása).",
+      "status": "unsupported",
+      "sources": [],
+      "gap": "Az időpontot kizárólag a Vállalkozó saját levelei (2026. augusztus 25-i e-mail, fizetési felszólítás) állítják, a Megrendelő vitatja. A Szerződés 3.2. pontja szerinti átadás-átvételi elismervény és építési napló bejegyzés nincs az iratok között.",
+      "recommended_evidence": "A tervek átadás-átvételi elismervénye, az elektronikus építési napló bejegyzése, a tervek megküldését kísérő levél vagy e-mail, Kiss Bence építésvezető tanúvallomása."
+    },
+    {
+      "claim": "A teljesítési határidő a Szerződés 3.3. pontja alapján 2026. július 17-ig meghosszabbodott.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "a Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik"}
+      ],
+      "gap": "A meghosszabbodás szerződéses mechanizmusa egyértelmű, mértéke azonban a tervátadás bizonyítatlan időpontjától függ.",
+      "recommended_evidence": "A tervátadás időpontját igazoló okiratok (lásd az előző tételt)."
+    },
+    {
+      "claim": "A Megrendelő a terveket 2026. február 26-án, határidőben, személyesen átadta Kiss Bence építésvezetőnek (a Megrendelő állítása).",
+      "status": "unsupported",
+      "sources": [],
+      "gap": "A Megrendelő e-mailben állítja a személyes átadást, de elismervényt vagy napló bejegyzést ő sem csatolt; az állítás a Szerződés 3.2. pontja szerinti igazolási módnak nem felel meg.",
+      "recommended_evidence": "A Megrendelőtől az átadást igazoló irat bekérése; Kiss Bence nyilatkozata arról, hogy február 26-án mit vett át."
+    },
+    {
+      "claim": "A Vállalkozó 14 napos késedelemmel teljesített, ezért a Megrendelőt 3 395 000 Ft késedelmi kötbér illeti meg (a Megrendelő állítása).",
+      "status": "contradicted",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek"},
+        {"doc": "05_fizetesi_felszolitas.pdf", "quote": "A Szerződés 3.3. pontja alapján a teljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott"}
+      ],
+      "gap": "A késedelem a határidő meghosszabbodásán múlik, amelyet egyik fél sem bizonyított okirattal.",
+      "recommended_evidence": "A tervátadás időpontjának bizonyítása; az elektronikus építési napló teljes kivonata."
+    },
+    {
+      "claim": "Késedelem esetén a kötbér összegét a Megrendelő a Szerződés 6.2. pontja szerint helyesen számította ki.",
+      "status": "supported",
+      "sources": [
+        {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után, legfeljebb azonban a nettó Vállalkozói Díj 10%-a."},
+        {"doc": "04_levelezes.docx", "quote": "A kötbér összege ennek megfelelően: 0,5% × 48 500 000 Ft × 14 nap = 3 395 000 Ft."}
+      ],
+      "gap": "",
+      "recommended_evidence": ""
+    },
+    {
+      "claim": "A Megrendelő a kötbérigényét és a beszámítást írásban, a Szerződés 6.3. pontjának megfelelő tartalommal közölte.",
+      "status": "supported",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "Ezúton közlöm, hogy a Lakóház Beruházó Zrt. a 3 395 000 Ft összegű késedelmi kötbérkövetelését az EM-2026/0147 számú végszámla összegébe beszámítja."},
+        {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "Megrendelő a kötbérigényét írásban, a késedelem időtartamának és a kötbér összegének megjelölésével"}
+      ],
+      "gap": "",
+      "recommended_evidence": ""
+    },
+    {
+      "claim": "A Megrendelő az átadás-átvételkor nem tett kötbérigényre vonatkozó fenntartást.",
+      "status": "supported",
+      "sources": [
+        {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A Felek egyéb észrevételt nem tettek."}
+      ],
+      "gap": "A tény igazolt; jogi jelentősége (kötbérigény elvesztése vagy csupán érvelési szempont) ellenőrizendő.",
+      "recommended_evidence": ""
+    },
+    {
+      "claim": "A Vállalkozó a hiánypótlási listán szereplő hiányosságokat 2026. július 29-ig kijavította (a Vállalkozó állítása).",
+      "status": "unsupported",
+      "sources": [],
+      "gap": "A javítást csak a Vállalkozó levelei állítják, a műszaki ellenőrt állítólag telefonon tájékoztatták. A Szerződés 7.5. pontja és a jegyzőkönyv szerint szükséges közös bejárási jegyzőkönyv nincs az iratok között; a Megrendelő vitatja a javítást.",
+      "recommended_evidence": "Közös bejárási jegyzőkönyv vagy annak haladéktalan kezdeményezése, dátumozott fotók, építési napló bejegyzések, Kiss Bence és Bodnár Zoltán tanúvallomása."
+    },
+    {
+      "claim": "A pótmunkát (nettó 2 400 000 Ft) a Megrendelő megrendelte (a Vállalkozó állítása).",
+      "status": "unsupported",
+      "sources": [],
+      "gap": "Cégszerűen aláírt írásbeli megrendelés nincs; a Vállalkozó maga is szóbeli helyszíni egyeztetésre hivatkozik, ami a Szerződés 5.3. pontja szerint nem minősül megrendelésnek. A Megrendelő az igényt elutasította.",
+      "recommended_evidence": "Írásbeli megrendelés vagy jóváhagyás, a Szerződés 5.4. pontja szerinti értesítés, talajmechanikai szakvélemény, felmérési napló és tételes költségkimutatás."
+    },
+    {
+      "claim": "A késedelmi kamat 2026. augusztus 15-től jár.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "05_fizetesi_felszolitas.pdf", "quote": "a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó"},
+        {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "a számla kézhezvételétől számított 30 napon belül"}
+      ],
+      "gap": "A kezdőnap a kiállítástól számított határidőn alapul, a Szerződés viszont a kézhezvételtől számít; a kézhezvétel napja ismeretlen.",
+      "recommended_evidence": "A végszámla kézbesítésének igazolása."
+    }
+  ],
+  "missing_evidence": [
+    {
+      "description": "A kiviteli tervek átadás-átvételi elismervénye és az elektronikus építési napló vonatkozó bejegyzése (Szerződés 3.2. pont).",
+      "why_needed": "A teljesítési határidő meghosszabbodása, és ezzel a kötbér és a beszámítás megalapozottsága ezen múlik.",
+      "priority": "high"
+    },
+    {
+      "description": "Közös helyszíni bejárási jegyzőkönyv a hiánypótlás elvégzéséről (Szerződés 7.5. pont), dátumozott fotódokumentáció.",
+      "why_needed": "A fizetés visszatartásának cáfolatához és a hibás teljesítési kifogás elhárításához.",
+      "priority": "high"
+    },
+    {
+      "description": "A végszámla kézbesítésének igazolása (elküldési napló, tértivevény vagy átvételi aláírás).",
+      "why_needed": "A fizetési határidő (Szerződés 4.5. pont) és a késedelmi kamat kezdőnapjának megállapításához.",
+      "priority": "high"
+    },
+    {
+      "description": "Kiss Bence építésvezető és Bodnár Zoltán műszaki ellenőr tanúvallomása.",
+      "why_needed": "A tervátvétel időpontjának és a hiánypótlás telefonos bejelentésének bizonyításához.",
+      "priority": "medium"
+    },
+    {
+      "description": "Az elektronikus építési napló teljes kivonata (munkaterület-átadás, készre jelentés, pótmunkával kapcsolatos bejegyzések).",
+      "why_needed": "Az időrend és a pótmunka szükségességének dokumentálásához.",
+      "priority": "medium"
+    },
+    {
+      "description": "A pótmunkára vonatkozó írásbeli megrendelés vagy jóváhagyás, talajmechanikai szakvélemény, felmérési napló és költségkimutatás.",
+      "why_needed": "A nettó 2 400 000 Ft pótmunkadíj vagy alternatívaként a jogalap nélküli gazdagodás megalapozásához.",
+      "priority": "medium"
+    },
+    {
+      "description": "A Szerződés mellékletei: árazott költségvetés, műszaki leírás, kivitelezési ütemterv.",
+      "why_needed": "Annak megítéléséhez, hogy a megerősítés az átalánydíjas szerződéses munka része vagy pótmunka (Szerződés 5.1. pont).",
+      "priority": "medium"
+    },
+    {
+      "description": "Bankszámlakivonat a végszámla ki nem egyenlítéséről, valamint az előleg kiegyenlítésének igazolása.",
+      "why_needed": "A fennálló tartozás pontos összegének igazolásához.",
+      "priority": "low"
+    }
+  ],
+  "contradictions": [
+    {
+      "description": "A teljesítési határidő és a késedelem: a Megrendelő szerint a 2026. június 30-i határidő irányadó, és a Vállalkozó 14 napot késett; a Vállalkozó szerint a határidő a tervátadás 17 napos késése miatt 2026. július 17-ig meghosszabbodott, így a 2026. július 14-i átadás határidőben történt.",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "A Szerződés 2.1. pontja szerint a teljesítési határidő 2026. június 30. volt."},
+        {"doc": "04_levelezes.docx", "quote": "A műszaki átadás-átvételre ezzel szemben csak 2026. július 14-én került sor, így Önök 14 napos késedelemmel teljesítettek."},
+        {"doc": "04_levelezes.docx", "quote": "A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn."},
+        {"doc": "05_fizetesi_felszolitas.pdf", "quote": "A Szerződés 3.3. pontja alapján a teljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július 14-i átadás-átvétel határidőben történt."}
+      ]
+    },
+    {
+      "description": "A kiviteli tervek átadásának időpontja: a Vállalkozó szerint 2026. március 18., a Megrendelő szerint 2026. február 26. (személyes átadás Kiss Bence részére).",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."},
+        {"doc": "04_levelezes.docx", "quote": "A jóváhagyott kiviteli terveket 2026. február 26-án személyesen átadtuk Kiss Bence építésvezető úrnak, így a teljesítési határidő nem hosszabbodott meg."}
+      ]
+    },
+    {
+      "description": "A hiánypótlás: a Vállalkozó szerint a hiányosságokat 2026. július 29-ig kijavította, a Megrendelő szerint azok nem kerültek kijavításra.",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk."},
+        {"doc": "04_levelezes.docx", "quote": "Tájékoztatom továbbá, hogy a műszaki átadás-átvételi jegyzőkönyv hiánypótlási listájában rögzített hiányosságok kijavítását Önök a mai napig nem igazolták, álláspontunk szerint azok nem kerültek kijavításra."}
+      ]
+    },
+    {
+      "description": "A pótmunka: a Vállalkozó szerint a munkát szóbeli egyeztetés alapján elvégezte és ellenértéke jár; a Megrendelő szerint írásbeli megrendelés hiányában nem jár.",
+      "sources": [
+        {"doc": "04_levelezes.docx", "quote": "Ezt a pótmunkát a helyszínen szóban egyeztetve, nettó 2 400 000 Ft értékben elvégeztük; ellenértékéről külön számlát állítunk ki."},
+        {"doc": "04_levelezes.docx", "quote": "A pótmunkára vonatkozó igényüket nem ismerjük el, mivel arra a Szerződés 5.2. pontja szerinti írásbeli megrendelést nem adtunk."}
+      ]
+    }
+  ]
+}

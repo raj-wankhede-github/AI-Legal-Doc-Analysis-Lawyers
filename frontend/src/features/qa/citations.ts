@@ -1,0 +1,56 @@
+/** Numbering of Q&A citations ([1], [2], …) across one answer. */
+import type { QAAnswerBlock } from '../../api/qa';
+import type { Citation } from '../../api/types';
+
+export interface NumberedCitation {
+  number: number;
+  citation: Citation;
+}
+
+export interface NumberedBlock {
+  text: string;
+  citations: NumberedCitation[];
+}
+
+export interface NumberedAnswer {
+  blocks: NumberedBlock[];
+  /** Distinct sources in order of first appearance. */
+  sources: NumberedCitation[];
+}
+
+function citationKey(citation: Citation): string {
+  return `${citation.chunk_id}\u0000${citation.cited_text}`;
+}
+
+/**
+ * Assigns footnote numbers in order of first appearance. The same passage + quote cited twice
+ * keeps its number; a block never shows the same number twice.
+ */
+export function numberCitations(blocks: readonly QAAnswerBlock[]): NumberedAnswer {
+  const numbers = new Map<string, number>();
+  const sources: NumberedCitation[] = [];
+  const numbered = blocks.map((block) => {
+    const seenInBlock = new Set<number>();
+    const citations: NumberedCitation[] = [];
+    for (const citation of block.citations) {
+      const key = citationKey(citation);
+      let number = numbers.get(key);
+      if (number === undefined) {
+        number = sources.length + 1;
+        numbers.set(key, number);
+        sources.push({ number, citation });
+      }
+      if (!seenInBlock.has(number)) {
+        seenInBlock.add(number);
+        citations.push({ number, citation });
+      }
+    }
+    return { text: block.text, citations };
+  });
+  return { blocks: numbered, sources };
+}
+
+/** A block whose text should be flagged as not backed by a citation. */
+export function isUncitedBlock(block: NumberedBlock): boolean {
+  return block.citations.length === 0 && block.text.trim() !== '';
+}

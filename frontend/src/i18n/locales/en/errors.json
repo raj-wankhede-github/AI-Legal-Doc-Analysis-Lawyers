@@ -85,5 +85,13 @@
   "invalid_period": "Invalid period.",
   "already_member": "The user is already a member of this case.",
   "user_inactive": "The user is inactive.",
+  "draft_final": "The draft is final and cannot be changed. An owner can reopen it.",
+  "file_missing": "The document's file is missing from storage.",
+  "file_corrupted": "The file is damaged or cannot be read.",
+  "pdf_unreadable": "The PDF could not be read. Please check that the file is not damaged.",
+  "docx_unreadable": "The Word document could not be read. Please check that the file is not damaged.",
+  "storage_unavailable": "Document storage is temporarily unavailable. Please try again later.",
+  "database_unavailable": "The database is temporarily unavailable. Processing will be retried automatically.",
+  "invalid_payload": "The processing job data is invalid.",
   "unknown": "An unknown error occurred."
 }

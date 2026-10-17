@@ -64,7 +64,7 @@ describe('SourceDrawer', () => {
       me: makeMe(),
     });
     const link = await screen.findByRole('link', { name: /Megnyitás a dokumentumban/ });
-    expect(link).toHaveAttribute('href', `/cases/case-1/documents/${chunk.document_id}?page=3`);
+    expect(link).toHaveAttribute('href', `/cases/case-1/documents/${chunk.document_id}?page=3&chunk=${chunk.id}`);
   });
 
   it('shows the translated error when the chunk is not accessible', async () => {

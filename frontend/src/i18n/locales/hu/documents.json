@@ -10,7 +10,109 @@
     "size": "Méret",
     "uploaded_by": "Feltöltötte",
     "uploaded_at": "Feltöltve",
-    "ocr": "Szövegfelismerés (OCR)"
+    "ocr": "Szövegfelismerés (OCR)",
+    "actions": "Műveletek"
   },
-  "empty": "Ehhez az ügyhöz még nem töltöttek fel dokumentumot."
+  "empty": "Ehhez az ügyhöz még nem töltöttek fel dokumentumot.",
+  "empty_hint_editor": "Húzza a fájlokat a fenti feltöltési mezőre a kezdéshez.",
+  "empty_hint_viewer": "Dokumentumot az ügy szerkesztői és tulajdonosai tölthetnek fel.",
+  "status": {
+    "uploaded": "Feldolgozásra vár",
+    "processing": "Feldolgozás alatt",
+    "ready": "Kész",
+    "failed": "Hiba"
+  },
+  "ocr_badge": "OCR",
+  "ocr_hint": "A szöveget optikai karakterfelismeréssel nyertük ki. Fontos részleteket vessen össze az eredeti dokumentummal.",
+  "warnings": {
+    "ocr_unavailable": "Szövegfelismerés nem érhető el",
+    "ocr_low_confidence": "Bizonytalan szövegfelismerés",
+    "duplicate_document": "Lehetséges másolat",
+    "unknown": "Figyelmeztetés"
+  },
+  "warning_hints": {
+    "ocr_unavailable": "Egyes szkennelt oldalak szövegét nem sikerült kinyerni, mert a szövegfelismerés nem érhető el. Ezek az oldalak üresek maradnak, és nem szerepelnek az elemzésekben.",
+    "ocr_low_confidence": "A szkennelt oldalak felismerése bizonytalan volt. Az összegeket, dátumokat és neveket ellenőrizze az eredeti dokumentumban.",
+    "duplicate_document": "Ugyanez a fájl már szerepel az ügy dokumentumai között.",
+    "unknown": "A feldolgozás során figyelmeztetés keletkezett ({{code}})."
+  },
+  "error_fallback": "A dokumentum feldolgozása nem sikerült.",
+  "dropzone": {
+    "label": "Dokumentumok feltöltése",
+    "title": "Húzza ide a fájlokat, vagy kattintson a tallózáshoz",
+    "hint": "PDF vagy DOCX, fájlonként legfeljebb {{max}} MB. A szkennelt dokumentumokat a rendszer szövegfelismeréssel dolgozza fel.",
+    "accept": "Engedje el a fájlokat a feltöltéshez",
+    "reject": "Csak PDF és DOCX fájl tölthető fel"
+  },
+  "uploads": {
+    "title": "Feltöltések",
+    "list_label": "Feltöltések állapota",
+    "pending": "Várakozik",
+    "uploading": "Feltöltés… {{percent}}%",
+    "done": "Feltöltve, a feldolgozás elindult",
+    "cancel": "Megszakítás",
+    "cancel_label": "{{name}} feltöltésének megszakítása",
+    "cancelled": "A feltöltés megszakítva.",
+    "clear": "Befejezett feltöltések elrejtése",
+    "max_size": "A megengedett legnagyobb fájlméret {{max}} MB.",
+    "progress_label": "{{name}} feltöltése",
+    "failed_title": "{{name}} feltöltése sikertelen"
+  },
+  "list": {
+    "title": "Az ügy dokumentumai",
+    "table_label": "Dokumentumok listája",
+    "open": "{{name}} megnyitása",
+    "download": "Letöltés",
+    "download_label": "{{name}} letöltése",
+    "delete": "Törlés",
+    "delete_label": "{{name}} törlése",
+    "delete_title": "Dokumentum törlése",
+    "delete_confirm": "Biztosan törli a(z) „{{name}}” dokumentumot? Az elemzésekben és tervezetekben a rá mutató hivatkozások nem lesznek megnyithatók.",
+    "deleted": "A dokumentum törölve.",
+    "polling": "A feldolgozás állapota automatikusan frissül.",
+    "count": "{{count}} dokumentum"
+  },
+  "search": {
+    "title": "Keresés a dokumentumokban",
+    "label": "Keresett kifejezés",
+    "placeholder": "pl. késedelmi kötbér, teljesítésigazolás",
+    "submit": "Keresés",
+    "clear": "Keresés törlése",
+    "min_length": "Legalább {{min}} karaktert adjon meg.",
+    "max_length": "Legfeljebb {{max}} karaktert adhat meg.",
+    "no_results": "Nincs találat erre: „{{query}}”.",
+    "results": "Találatok: {{count}}",
+    "results_label": "Keresési találatok",
+    "open": "Megnyitás a dokumentumban: {{filename}}, {{page}}"
+  },
+  "viewer": {
+    "back": "Vissza a dokumentumokhoz",
+    "pages": "Oldalak",
+    "pages_label": "A dokumentum oldalai",
+    "page_select": "Oldal kiválasztása",
+    "previous": "Előző oldal",
+    "next": "Következő oldal",
+    "position": "{{current}} / {{total}}",
+    "text_label": "Az oldal szövege: {{label}}",
+    "empty_page": "Ezen az oldalon nincs kinyerhető szöveg.",
+    "empty_page_ocr": "A szkennelt oldal szövegét nem sikerült felismerni, ezért ez az oldal nem szerepel az elemzésekben.",
+    "confidence": "OCR {{percent}}%",
+    "confidence_hint": "A szövegfelismerés becsült pontossága",
+    "low_confidence": "Bizonytalan felismerés – ellenőrizze az eredeti dokumentummal.",
+    "method": {
+      "text": "Szövegréteg",
+      "ocr": "OCR",
+      "vision": "AI-átírás",
+      "docx": "Word-bekezdések"
+    },
+    "chunk_label": "{{index}}. szakasz",
+    "highlighted": "Hivatkozott szakasz",
+    "chunk_not_found": "A hivatkozott szakasz ezen az oldalon nem található.",
+    "processing": "A dokumentum feldolgozása folyamatban van. Az oldal automatikusan frissül, amint elkészül.",
+    "failed": "A dokumentum feldolgozása nem sikerült, ezért a szövege nem jeleníthető meg.",
+    "no_pages": "A dokumentumnak nincsenek megjeleníthető oldalai.",
+    "download": "Eredeti letöltése",
+    "page_count": "{{count}} oldal",
+    "uploaded": "Feltöltötte: {{name}}, {{date}}"
+  }
 }

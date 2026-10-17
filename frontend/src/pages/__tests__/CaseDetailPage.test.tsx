@@ -1,0 +1,158 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { CaseDetail } from '../../api/cases';
+import type { Me } from '../../api/types';
+import { CASE_ID, makeCaseDetail } from '../../features/cases/__tests__/caseFixtures';
+import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { makeAdmin, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
+import { renderWithProviders } from '../../test/utils';
+import CaseDetailPage from '../CaseDetailPage';
+
+const CASE_PATH = `/api/cases/${CASE_ID}`;
+
+function setup(detail: CaseDetail | (() => Response) = makeCaseDetail()): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/meta', makeMeta())
+    .on('GET', '/api/taxonomy', makeTaxonomy())
+    .on('GET', '/api/users/directory', [])
+    .on('GET', CASE_PATH, typeof detail === 'function' ? detail : () => jsonResponse(detail))
+    .on('GET', `${CASE_PATH}/documents`, [])
+    .on('GET', `${CASE_PATH}/analyses`, [{ id: 'a1', step: 'facts', status: 'succeeded' }]);
+}
+
+function render(route: string, me: Me = makeMe()) {
+  return renderWithProviders(<CaseDetailPage />, {
+    route,
+    path: '/cases/:caseId/:tab?',
+    me,
+    routes: [{ path: '/cases', element: <div>CASES LIST</div> }],
+  });
+}
+
+function selectedTab(): HTMLElement {
+  const tab = screen.getAllByRole('tab').find((element) => element.getAttribute('aria-selected') === 'true');
+  if (!tab) throw new Error('no selected tab');
+  return tab;
+}
+
+describe('CaseDetailPage', () => {
+  it('renders the header with badges, member avatars and my role', async () => {
+    setup();
+    render(`/cases/${CASE_ID}`);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Építő-Mester Kft\. kontra Lakóház Beruházó Zrt\./ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ügyszám: KT/2026/0412 · Ügyfél: Építő-Mester Kft. · Ellenérdekű fél: Lakóház Beruházó Zrt.')).toBeInTheDocument();
+    expect(screen.getByTestId('my-role')).toHaveTextContent('Saját szerepkör: Tulajdonos');
+    expect(await screen.findByTestId('case-type-badge')).toHaveTextContent('Polgári jog');
+    expect(screen.getByTestId('case-stage-badge')).toHaveTextContent('Peren kívüli szakasz');
+    expect(within(screen.getByRole('group', { name: 'Az ügy tagjai' })).getByLabelText('Nagy Eszter')).toBeInTheDocument();
+    expect(selectedTab()).toHaveTextContent('Áttekintés');
+  });
+
+  it('binds tabs to the URL in both directions', async () => {
+    setup();
+    const { user, router } = render(`/cases/${CASE_ID}/documents`);
+    await screen.findByRole('heading', { level: 2, name: /Építő-Mester/ });
+    expect(selectedTab()).toHaveTextContent('Dokumentumok');
+    expect(await screen.findByText('Ehhez az ügyhöz még nem töltöttek fel dokumentumot.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Tagok/ }));
+    expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}/members`);
+    expect(selectedTab()).toHaveTextContent('Tagok');
+    expect(await screen.findByRole('table', { name: 'Az ügy tagjainak listája' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Áttekintés/ }));
+    expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}`);
+    expect(await screen.findByTestId('case-details')).toBeInTheDocument();
+
+    await router.navigate(`/cases/${CASE_ID}/members`);
+    await waitFor(() => expect(selectedTab()).toHaveTextContent('Tagok'));
+  });
+
+  it('normalises unknown and explicit overview tabs to the canonical case URL', async () => {
+    setup();
+    const { router } = render(`/cases/${CASE_ID}/bogus`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}`));
+    await router.navigate(`/cases/${CASE_ID}/overview`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}`));
+  });
+
+  it('shows a not-found state for inaccessible cases (no existence oracle)', async () => {
+    setup(() => errorResponse(404, 'not_found'));
+    render(`/cases/${CASE_ID}/documents`);
+    expect(await screen.findByText('Az ügy nem található')).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Vissza az ügyekhez' })).toHaveAttribute('href', '/cases');
+  });
+
+  it('shows metadata, a notice and locked content tabs to non-member admins', async () => {
+    const api = setup(makeCaseDetail({ my_role: null }));
+    const { user } = render(`/cases/${CASE_ID}`, makeAdmin());
+    expect(await screen.findByTestId('non-member-notice')).toHaveTextContent('Ön nem tagja ennek az ügynek');
+    expect(screen.getByTestId('my-role')).toHaveTextContent('Nem tag – adminisztrátor');
+    expect(screen.getByTestId('case-details')).toHaveTextContent('KT/2026/0412');
+    expect(screen.queryByTestId('workflow-progress')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Adatok szerkesztése' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Elemzés/ }));
+    expect(await screen.findByText('Ez a tartalom csak az ügy tagjai számára érhető el.')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Dokumentumok/ }));
+    expect(await screen.findByText('Ez a tartalom csak az ügy tagjai számára érhető el.')).toBeInTheDocument();
+    // Content endpoints are never requested without membership.
+    expect(api.callsTo('GET', `${CASE_PATH}/documents`)).toHaveLength(0);
+    expect(api.callsTo('GET', `${CASE_PATH}/analyses`)).toHaveLength(0);
+  });
+
+  it('shows workflow progress and lets the owner edit the case details', async () => {
+    const api = setup();
+    api.on('PATCH', CASE_PATH, () =>
+      jsonResponse(makeCaseDetail({ reference_no: 'KT/2026/9999', status: 'closed' })),
+    );
+    const { user } = render(`/cases/${CASE_ID}`);
+    const workflow = await screen.findByTestId('workflow-progress');
+    await waitFor(() =>
+      expect(within(workflow).getAllByRole('listitem').map((item) => item.getAttribute('data-state'))).toEqual([
+        'done',
+        'done',
+        'next',
+        'pending',
+        'pending',
+      ]),
+    );
+    expect(within(workflow).getByRole('link', { name: 'Folytatás: Jogi kérdések' })).toHaveAttribute(
+      'href',
+      `/cases/${CASE_ID}/analysis`,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Adatok szerkesztése' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Az ügy adatainak szerkesztése' });
+    const reference = within(dialog).getByRole('textbox', { name: 'Ügyszám' });
+    await user.clear(reference);
+    await user.paste('KT/2026/9999');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Állapot' }), 'closed');
+    await user.click(within(dialog).getByRole('button', { name: 'Mentés' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo('PATCH', CASE_PATH)[0]?.body).toEqual({ reference_no: 'KT/2026/9999', status: 'closed' });
+  });
+
+  it('does not offer editing or deletion to editors', async () => {
+    setup(makeCaseDetail({ my_role: 'editor' }));
+    render(`/cases/${CASE_ID}`);
+    await screen.findByTestId('case-details');
+    expect(screen.queryByRole('button', { name: 'Adatok szerkesztése' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ügy törlése' })).not.toBeInTheDocument();
+  });
+
+  it('lets the owner delete the case after confirmation', async () => {
+    const api = setup();
+    api.on('DELETE', CASE_PATH, () => new Response(null, { status: 204 }));
+    const { user } = render(`/cases/${CASE_ID}`);
+    await user.click(await screen.findByRole('button', { name: 'Ügy törlése' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Ez a művelet nem vonható vissza.');
+    await user.click(within(dialog).getByRole('button', { name: 'Ügy törlése' }));
+    expect(await screen.findByText('CASES LIST')).toBeInTheDocument();
+    expect(api.callsTo('DELETE', CASE_PATH)).toHaveLength(1);
+  });
+});

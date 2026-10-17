@@ -1,0 +1,530 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DraftDetail, DraftVersion } from '../../api/drafts';
+import type { CaseRole } from '../../api/types';
+import {
+  CASE_ID,
+  DRAFT_ID,
+  LAWYER_REF,
+  makeCase,
+  makeContent,
+  makeDetail,
+  makeParagraph,
+  makeSection,
+  makeSummary,
+  makeVersion,
+} from '../../features/drafts/__tests__/draftFixtures';
+import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { makeMe, makeMeta } from '../../test/fixtures';
+import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import DraftEditorPage from '../DraftEditorPage';
+
+const DETAIL_PATH = `/api/drafts/${DRAFT_ID}`;
+const VERSIONS_PATH = `/api/drafts/${DRAFT_ID}/versions`;
+const TITLE = 'Fizetési felszólítás – Lakóház Beruházó Zrt.';
+
+function setup(detail: DraftDetail | (() => Response), role: CaseRole | null = 'editor'): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/meta', makeMeta())
+    .on('GET', `/api/cases/${CASE_ID}`, makeCase(role))
+    .on('GET', DETAIL_PATH, typeof detail === 'function' ? detail : () => jsonResponse(detail));
+}
+
+function renderPage(search = '', caseId = CASE_ID) {
+  return renderWithProviders(<DraftEditorPage />, {
+    me: makeMe(),
+    route: `/cases/${caseId}/drafts/${DRAFT_ID}${search}`,
+    path: '/cases/:caseId/drafts/:draftId',
+    routes: [{ path: '/cases/:caseId/:tab?', element: <LocationDisplay /> }],
+  });
+}
+
+async function waitForEditor(): Promise<void> {
+  await screen.findByRole('heading', { level: 2, name: TITLE });
+  // The case role arrives with the case query (its title shows in the breadcrumbs).
+  await screen.findByRole('link', { name: 'Építő-Mester Kft. kontra Lakóház Beruházó Zrt.' });
+  await screen.findByTestId('review-panel');
+}
+
+function paragraphs(): HTMLElement[] {
+  return screen.getAllByTestId('draft-paragraph');
+}
+
+/** v2: the first fact paragraph is changed and the no-source paragraph removed (manual edit). */
+function secondVersion(overrides: Partial<DraftVersion> = {}): DraftVersion {
+  const base = makeContent();
+  const facts = base.sections[1]!;
+  const sections = [
+    base.sections[0]!,
+    makeSection({
+      ...facts,
+      paragraphs: [
+        makeParagraph({
+          id: 'p-00000011',
+          text: 'A felek 2026. február 10-én írásban vállalkozási szerződést kötöttek.',
+          edited: true,
+        }),
+        facts.paragraphs[1]!,
+        facts.paragraphs[3]!,
+      ],
+    }),
+  ];
+  return makeVersion(2, { content: makeContent(sections), ...overrides });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('DraftEditorPage – reading and review flags', () => {
+  it('renders sections with flags by grounding status, sources, review notes and the review summary', async () => {
+    setup(makeDetail());
+    renderPage();
+    await waitForEditor();
+
+    expect(screen.getByRole('heading', { level: 4, name: 'Fejléc' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Tényállás' })).toBeInTheDocument();
+    const items = paragraphs();
+    expect(items.map((item) => item.getAttribute('data-flag'))).toEqual([
+      'none', // fixed template text: no source expected
+      'none', // supported
+      'review', // unverified quote → amber
+      'no_source', // AI text without source → red
+      'review', // needs_review (missing marker) → amber
+    ]);
+    expect(within(items[1]!).getByText('Forrással alátámasztva')).toBeInTheDocument();
+    expect(within(items[1]!).getAllByRole('button', { name: /^Forrás megnyitása/ })).toHaveLength(1);
+    expect(within(items[2]!).getByText('Ellenőrizendő idézet')).toBeInTheDocument();
+    expect(within(items[2]!).getByRole('button', { name: /^Forrás megnyitása/ })).toHaveAttribute('data-verified', 'false');
+    expect(within(items[3]!).getByText('Nincs forrás')).toBeInTheDocument();
+    expect(within(items[4]!).getByTestId('paragraph-review-note')).toHaveTextContent('Hiányzó adatot tartalmaz.');
+    expect(within(items[0]!).queryByText('Nincs forrás')).not.toBeInTheDocument();
+
+    expect(screen.getByTestId('review-flagged')).toHaveTextContent('3');
+    expect(screen.getByTestId('review-supported')).toHaveTextContent('2');
+    expect(screen.getByTestId('review-unverified')).toHaveTextContent('1');
+    expect(screen.getByTestId('review-no_source')).toHaveTextContent('1');
+    expect(screen.getByTestId('review-fixed')).toHaveTextContent('1');
+    expect(screen.getByTestId('review-paragraphs_total')).toHaveTextContent('5');
+    const missing = within(screen.getByTestId('missing-information')).getAllByRole('listitem');
+    expect(missing.map((item) => item.textContent)).toEqual(['a kijavítás határideje', 'a közös bejárási jegyzőkönyv']);
+  });
+
+  it('highlights [[HIÁNYZÓ: …]] markers as text only — markup in AI output is never interpreted', async () => {
+    const hostile = makeContent([
+      makeSection({
+        paragraphs: [
+          makeParagraph({
+            text: '<img src=x onerror="alert(1)"> Az illeték [[HIÁNYZÓ: <b>összeg</b>]] Ft, <script>alert(2)</script>',
+            needs_review: true,
+          }),
+        ],
+      }),
+    ]);
+    setup(makeDetail([makeVersion(1, { content: hostile })]));
+    const { container } = renderPage();
+    await waitForEditor();
+
+    const paragraph = paragraphs()[0]!;
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('script')).toBeNull();
+    expect(paragraph.querySelector('b')).toBeNull();
+    const marks = paragraph.querySelectorAll('mark[data-missing="true"]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.textContent).toBe('[[HIÁNYZÓ: <b>összeg</b>]]');
+    expect(paragraph).toHaveTextContent('<img src=x onerror="alert(1)"> Az illeték');
+    expect(paragraph).toHaveTextContent('<script>alert(2)</script>');
+  });
+
+  it('moves focus through the flagged paragraphs with "Következő megjelölt bekezdés"', async () => {
+    setup(makeDetail());
+    const { user } = renderPage();
+    await waitForEditor();
+    const next = screen.getByRole('button', { name: /Következő megjelölt bekezdés/ });
+
+    await user.click(next);
+    expect(document.getElementById('draft-paragraph-1-1')).toHaveFocus();
+    expect(document.getElementById('draft-paragraph-1-1')).toHaveAttribute('data-active', 'true');
+    expect(next).toHaveTextContent('1 / 3');
+    await user.click(next);
+    expect(document.getElementById('draft-paragraph-1-2')).toHaveFocus();
+    await user.click(next);
+    expect(document.getElementById('draft-paragraph-1-3')).toHaveFocus();
+    expect(next).toHaveTextContent('3 / 3');
+    await user.click(next);
+    expect(document.getElementById('draft-paragraph-1-1')).toHaveFocus();
+  });
+
+  it('shows an older version read-only and links back to the current one', async () => {
+    const v1 = makeVersion(1);
+    const api = setup(makeDetail([v1, secondVersion()]));
+    api.on('GET', `${VERSIONS_PATH}/1`, v1);
+    const { user } = renderPage('?v=1');
+    await screen.findByTestId('older-version-notice');
+    expect(screen.getByTestId('older-version-notice')).toHaveTextContent('Ez a v1 verzió; az aktuális a v2.');
+    await waitFor(() => expect(paragraphs()).toHaveLength(5));
+    expect(api.callsTo('GET', `${VERSIONS_PATH}/1`)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Szerkesztés' })).toBeDisabled();
+    expect(screen.getByTestId('revise-disabled')).toHaveTextContent('Csak az aktuális verzió dolgozható át.');
+
+    await user.click(screen.getByRole('button', { name: 'Ugrás az aktuális verzióhoz' }));
+    await waitFor(() => expect(screen.queryByTestId('older-version-notice')).not.toBeInTheDocument());
+    expect(paragraphs()).toHaveLength(4);
+  });
+
+  it('is read-only for viewers (no editing, revision, status change or export)', async () => {
+    setup(makeDetail(), 'viewer');
+    renderPage();
+    await waitForEditor();
+    expect(await screen.findByTestId('draft-viewer-notice')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Szerkesztés' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('revision-box')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportálás Word-be' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cím szerkesztése' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Állapot')).not.toBeInTheDocument();
+    expect(screen.getByTestId('version-history')).toBeInTheDocument();
+  });
+
+  it('redirects a link naming the wrong case to the draft’s own case', async () => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', /^\/api\/cases\/[^/]+$/, makeCase('editor'))
+      .on('GET', DETAIL_PATH, makeDetail());
+    const { router } = renderPage('?v=1', 'other-case');
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}/drafts/${DRAFT_ID}`));
+    expect(router.state.location.search).toBe('?v=1');
+  });
+
+  it('shows a translated error when the draft is not accessible', async () => {
+    setup(() => errorResponse(404, 'not_found'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('A keresett elem nem található');
+    expect(screen.getByRole('heading', { level: 2, name: 'Tervezet szerkesztése' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Vissza a tervezetekhez' })).toHaveAttribute(
+      'href',
+      `/cases/${CASE_ID}/drafts`,
+    );
+  });
+});
+
+describe('DraftEditorPage – manual edits', () => {
+  it('saves the changed paragraphs as a new version based on the current one', async () => {
+    document.cookie = 'vd_csrf=csrf-edit; path=/';
+    let saved = false;
+    const v2 = secondVersion();
+    const api = setup(() => jsonResponse(saved ? makeDetail([makeVersion(1), v2]) : makeDetail()));
+    api.on('POST', VERSIONS_PATH, () => {
+      saved = true;
+      return jsonResponse(v2, { status: 201 });
+    });
+    const { user } = renderPage();
+    await waitForEditor();
+
+    await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
+    expect(screen.getByTestId('edit-mode-notice')).toBeInTheDocument();
+    const first = screen.getByLabelText('Tényállás – 1. bekezdés');
+    await user.clear(first);
+    await user.click(first);
+    await user.paste('A felek 2026. február 10-én írásban vállalkozási szerződést kötöttek.');
+    const removed = screen.getByLabelText('Tényállás – 3. bekezdés');
+    await user.clear(removed);
+    expect(screen.getByText('Üresen hagyva a bekezdés mentéskor törlődik.')).toBeInTheDocument();
+    expect(screen.getByTestId('edit-summary')).toHaveTextContent('Módosított bekezdések: 1 · törlendő: 1');
+    // Revision is locked while there are manual edits.
+    expect(screen.getByTestId('revise-disabled')).toHaveTextContent('Előbb mentse vagy vesse el a kézi módosításokat.');
+
+    await user.click(screen.getByRole('button', { name: 'Mentés új verzióként' }));
+    await waitFor(() => expect(api.callsTo('POST', VERSIONS_PATH)).toHaveLength(1));
+    const request = api.callsTo('POST', VERSIONS_PATH)[0]!;
+    expect(request.headers.get('X-CSRF-Token')).toBe('csrf-edit');
+    expect(request.body).toEqual({
+      base_version_no: 1,
+      sections: [
+        {
+          key: 'tenyallas',
+          paragraphs: [
+            { id: 'p-00000011', text: 'A felek 2026. február 10-én írásban vállalkozási szerződést kötöttek.' },
+            { id: 'p-00000013', text: '' },
+          ],
+        },
+      ],
+    });
+    expect(await screen.findByText('Mentve új verzióként (v2).')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('edit-bar')).not.toBeInTheDocument());
+    await waitFor(() => expect(paragraphs()).toHaveLength(4));
+    expect(screen.getByText('Kézzel módosítva')).toBeInTheDocument();
+    expect(within(screen.getByTestId('version-history')).getAllByTestId('version-item')).toHaveLength(2);
+  });
+
+  it('handles a 409 version_conflict: keeps the text, then reloads the latest version on request', async () => {
+    let conflicted = false;
+    const newer = makeVersion(2, {
+      source: 'ai_revise',
+      feedback: 'Legyen határozottabb.',
+      content: makeContent([makeSection({ paragraphs: [makeParagraph({ text: 'Valaki más által mentett szöveg.' })] })]),
+    });
+    const api = setup(() => jsonResponse(conflicted ? makeDetail([makeVersion(1), newer]) : makeDetail()));
+    api.on('POST', VERSIONS_PATH, () => {
+      conflicted = true;
+      return errorResponse(409, 'version_conflict', { details: { current_version_no: 2 } });
+    });
+    const { user } = renderPage();
+    await waitForEditor();
+
+    await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
+    const first = screen.getByLabelText('Tényállás – 1. bekezdés');
+    await user.type(first, ' Kiegészítés.');
+    await user.click(screen.getByRole('button', { name: 'Mentés új verzióként' }));
+
+    const alert = await screen.findByTestId('version-conflict');
+    expect(alert).toHaveTextContent('Időközben új verzió készült');
+    // The lawyer's text is still there to copy.
+    expect(screen.getByLabelText('Tényállás – 1. bekezdés')).toHaveValue(
+      'A felek 2026. február 10-én vállalkozási szerződést kötöttek. Kiegészítés.',
+    );
+    expect(screen.getByRole('button', { name: 'Mentés új verzióként' })).toBeDisabled();
+    const detailCalls = api.callsTo('GET', DETAIL_PATH).length;
+
+    await user.click(within(alert).getByRole('button', { name: 'Legfrissebb verzió betöltése' }));
+    await waitFor(() => expect(api.callsTo('GET', DETAIL_PATH).length).toBeGreaterThan(detailCalls));
+    expect(await screen.findByText('Valaki más által mentett szöveg.')).toBeInTheDocument();
+    expect(screen.queryByTestId('edit-bar')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Tényállás – 1. bekezdés')).not.toBeInTheDocument();
+  });
+
+  it('sends needs_review=false when a flagged paragraph is confirmed as reviewed', async () => {
+    const api = setup(makeDetail());
+    api.on('POST', VERSIONS_PATH, () => jsonResponse(secondVersion(), { status: 201 }));
+    const { user } = renderPage();
+    await waitForEditor();
+    await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
+    const flagged = paragraphs()[4]!;
+    await user.click(within(flagged).getByRole('checkbox', { name: 'Ellenőriztem, a jelölés törölhető' }));
+    expect(within(flagged).getByText('A [[HIÁNYZÓ: …]] jelölést tartalmazó bekezdés megjelölve marad.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mentés új verzióként' }));
+    await waitFor(() => expect(api.callsTo('POST', VERSIONS_PATH)).toHaveLength(1));
+    expect(api.callsTo('POST', VERSIONS_PATH)[0]!.body).toEqual({
+      base_version_no: 1,
+      sections: [
+        {
+          key: 'tenyallas',
+          paragraphs: [
+            {
+              id: 'p-00000014',
+              text: 'A kijavítás határideje [[HIÁNYZÓ: a kijavítás határideje]] volt.',
+              needs_review: false,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('asks before leaving the page with unsaved edits', async () => {
+    setup(makeDetail());
+    const { user, router } = renderPage();
+    await waitForEditor();
+    await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
+    await user.type(screen.getByLabelText('Tényállás – 1. bekezdés'), ' X');
+    await user.click(screen.getByRole('link', { name: 'Tervezetek' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nem mentett módosítások' });
+    await user.click(within(dialog).getByRole('button', { name: 'Maradok' }));
+    expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}/drafts/${DRAFT_ID}`);
+    expect(screen.getByLabelText('Tényállás – 1. bekezdés')).toHaveValue(
+      'A felek 2026. február 10-én vállalkozási szerződést kötöttek. X',
+    );
+    await user.click(screen.getByRole('link', { name: 'Tervezetek' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Nem mentett módosítások' })).getByRole('button', { name: 'Elhagyom az oldalt' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}/drafts`));
+  });
+});
+
+describe('DraftEditorPage – AI revision', () => {
+  it('submits feedback for selected sections, shows progress while polling and then the new version', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let revised = false;
+    let pollsAfterRevise = 0;
+    const revisedVersion = secondVersion({
+      source: 'ai_revise',
+      feedback: 'A tényállás legyen tömörebb.',
+    });
+    const running = makeDetail([makeVersion(1)], {
+      generation_state: 'running',
+      generation_progress: { done: 0, total: 1 },
+    });
+    const api = setup(() => {
+      if (!revised) return jsonResponse(makeDetail());
+      pollsAfterRevise += 1;
+      return jsonResponse(pollsAfterRevise < 2 ? running : makeDetail([makeVersion(1), revisedVersion]));
+    });
+    api.on('POST', `${DETAIL_PATH}/revise`, () => {
+      revised = true;
+      return jsonResponse(
+        makeSummary({ generation_state: 'running', generation_progress: { done: 0, total: 1 } }),
+        { status: 202 },
+      );
+    });
+    const { user } = renderPage();
+    await waitForEditor();
+
+    const box = screen.getByTestId('revision-box');
+    await user.click(within(box).getByRole('button', { name: 'Átdolgozás indítása' }));
+    expect(await within(box).findByText('Adja meg, mit módosítson az MI.')).toBeInTheDocument();
+    expect(api.callsTo('POST', `${DETAIL_PATH}/revise`)).toHaveLength(0);
+
+    await user.click(within(box).getByLabelText(/Visszajelzés az MI-nek/));
+    await user.paste('A tényállás legyen tömörebb.');
+    await user.click(within(box).getByRole('checkbox', { name: 'Tényállás' }));
+    await user.click(within(box).getByRole('button', { name: 'Átdolgozás indítása' }));
+
+    await waitFor(() => expect(api.callsTo('POST', `${DETAIL_PATH}/revise`)).toHaveLength(1));
+    expect(api.callsTo('POST', `${DETAIL_PATH}/revise`)[0]!.body).toEqual({
+      feedback: 'A tényállás legyen tömörebb.',
+      section_keys: ['tenyallas'],
+    });
+    const banner = await screen.findByTestId('generation-banner');
+    expect(banner).toHaveTextContent('Átdolgozás folyamatban');
+    expect(banner).toHaveTextContent('0 / 1 szakasz elkészült.');
+    expect(screen.getByTestId('revise-disabled')).toHaveTextContent('Generálás vagy átdolgozás folyamatban.');
+    expect(screen.getByRole('button', { name: 'Szerkesztés' })).toBeDisabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(await screen.findByText('Elkészült az új verzió (v2).')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('generation-banner')).not.toBeInTheDocument());
+    const items = within(screen.getByTestId('version-history')).getAllByTestId('version-item');
+    expect(items).toHaveLength(2);
+    expect(within(items[0]!).getByText('AI átdolgozás')).toBeInTheDocument();
+    expect(within(items[0]!).getByTestId('version-feedback')).toHaveTextContent('A tényállás legyen tömörebb.');
+    expect(within(items[0]!).getByText('Aktuális')).toBeInTheDocument();
+    expect(within(items[0]!).getByText(new RegExp(`^${LAWYER_REF.full_name} · `))).toBeInTheDocument();
+    expect(within(items[1]!).getByText('AI generálás')).toBeInTheDocument();
+    expect(paragraphs()).toHaveLength(4);
+  });
+
+  it('shows the failure of the last revision with the translated error code', async () => {
+    setup(makeDetail([makeVersion(1)], { generation_state: 'failed', generation_error_code: 'ai_refused' }));
+    renderPage();
+    await waitForEditor();
+    const failed = screen.getByTestId('generation-failed');
+    expect(failed).toHaveTextContent('Az AI-modell elutasította a kérés teljesítését.');
+    expect(failed).toHaveTextContent('A korábbi verzió változatlanul megmaradt');
+  });
+});
+
+describe('DraftEditorPage – versions, diff, status and export', () => {
+  it('compares two versions word by word (insertions green, deletions struck through)', async () => {
+    const v1 = makeVersion(1);
+    const api = setup(makeDetail([v1, secondVersion()]));
+    api.on('GET', `${VERSIONS_PATH}/1`, v1);
+    const { user } = renderPage();
+    await waitForEditor();
+
+    await user.click(screen.getByRole('button', { name: 'Összehasonlítás' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Verziók összehasonlítása' });
+    expect(within(dialog).getByLabelText('Régebbi verzió')).toHaveValue('1');
+    expect(within(dialog).getByLabelText('Újabb verzió')).toHaveValue('2');
+    const diff = await within(dialog).findByTestId('version-diff');
+    // Only changed sections are listed by default.
+    const sections = within(diff).getAllByTestId('diff-section');
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toHaveAttribute('data-status', 'changed');
+    expect(within(sections[0]!).getByText('Tényállás')).toBeInTheDocument();
+    const inserted = [...sections[0]!.querySelectorAll('ins[data-diff="added"]')].map((node) => node.textContent ?? '');
+    const deleted = [...sections[0]!.querySelectorAll('del[data-diff="removed"]')].map((node) => node.textContent ?? '');
+    expect(inserted.join('').trim()).toBe('írásban');
+    expect(deleted.join('')).toContain('Az alperes a teljesítést nem vitatta.');
+    expect(within(diff).getByTestId('diff-summary')).toHaveTextContent('1 szó beszúrva');
+
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Csak a módosult szakaszok' }));
+    expect(within(diff).getAllByTestId('diff-section')).toHaveLength(2);
+  });
+
+  it('downloads the Word export of the displayed version from the export endpoint', async () => {
+    const api = setup(makeDetail([makeVersion(1), secondVersion()]));
+    api.on('GET', `${VERSIONS_PATH}/1/export.docx`, () => new Response('should not be requested', { status: 500 }));
+    api.on(
+      'GET',
+      `${VERSIONS_PATH}/2/export.docx`,
+      () =>
+        new Response('PK', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition': 'attachment; filename="fizetesi_felszolitas_v2.docx"',
+          },
+        }),
+    );
+    const urlApi = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+    urlApi.createObjectURL = vi.fn(() => 'blob:verdictum-test');
+    urlApi.revokeObjectURL = vi.fn();
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+
+    const { user } = renderPage();
+    await waitForEditor();
+    await user.click(screen.getByRole('button', { name: 'Exportálás Word-be' }));
+    await waitFor(() => expect(downloads).toEqual(['fizetesi_felszolitas_v2.docx']));
+    expect(api.callsTo('GET', `${VERSIONS_PATH}/2/export.docx`)).toHaveLength(1);
+    expect(api.callsTo('GET', `${VERSIONS_PATH}/1/export.docx`)).toHaveLength(0);
+  });
+
+  it('lets editors move between draft and in review, but only owners finalise', async () => {
+    const api = setup(makeDetail(), 'editor');
+    api.on('PATCH', DETAIL_PATH, () => jsonResponse(makeSummary({ status: 'in_review' })));
+    const { user } = renderPage();
+    await waitForEditor();
+    const select = await screen.findByLabelText('Állapot');
+    expect(within(select).getByRole('option', { name: 'Végleges' })).toBeDisabled();
+    expect(within(select).getByRole('option', { name: 'Felülvizsgálat alatt' })).toBeEnabled();
+    expect(screen.getByText('Véglegesíteni és a végleges tervezetet visszanyitni csak az ügy tulajdonosa tudja.')).toBeInTheDocument();
+    await user.selectOptions(select, 'in_review');
+    await waitFor(() => expect(api.callsTo('PATCH', DETAIL_PATH)).toHaveLength(1));
+    expect(api.callsTo('PATCH', DETAIL_PATH)[0]!.body).toEqual({ status: 'in_review' });
+  });
+
+  it('asks the owner to confirm before finalising', async () => {
+    let detail = makeDetail();
+    const api = setup(() => jsonResponse(detail), 'owner');
+    api.on('PATCH', DETAIL_PATH, () => {
+      detail = { ...detail, status: 'final' };
+      return jsonResponse(makeSummary({ status: 'final' }));
+    });
+    const { user } = renderPage();
+    await waitForEditor();
+    const select = await screen.findByLabelText('Állapot');
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Végleges' })).toBeEnabled());
+    await user.selectOptions(select, 'final');
+    const dialog = await screen.findByRole('dialog', { name: 'Véglegesíti a tervezetet?' });
+    expect(api.callsTo('PATCH', DETAIL_PATH)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Véglegesítés' }));
+    await waitFor(() => expect(api.callsTo('PATCH', DETAIL_PATH)).toHaveLength(1));
+    expect(api.callsTo('PATCH', DETAIL_PATH)[0]!.body).toEqual({ status: 'final' });
+    expect(await screen.findByTestId('draft-final-notice')).toBeInTheDocument();
+  });
+
+  it('renames the draft inline', async () => {
+    let detail = makeDetail();
+    const api = setup(() => jsonResponse(detail));
+    api.on('PATCH', DETAIL_PATH, (request) => {
+      const { title } = request.body as { title: string };
+      detail = { ...detail, title };
+      return jsonResponse(makeSummary({ title }));
+    });
+    const { user } = renderPage();
+    await waitForEditor();
+    await user.click(screen.getByRole('button', { name: 'Cím szerkesztése' }));
+    const input = screen.getByLabelText('A tervezet címe');
+    await user.clear(input);
+    await user.type(input, '  Új cím  {Enter}');
+    await waitFor(() => expect(api.callsTo('PATCH', DETAIL_PATH)).toHaveLength(1));
+    expect(api.callsTo('PATCH', DETAIL_PATH)[0]!.body).toEqual({ title: 'Új cím' });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Új cím' })).toBeInTheDocument();
+  });
+});

@@ -1,0 +1,243 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildEditPlan,
+  cleanMultiline,
+  countDiffWords,
+  diffTexts,
+  diffVersions,
+  draftEditorPath,
+  flaggedParagraphDomIds,
+  paragraphFlag,
+  paragraphKey,
+  parseVersionParam,
+  splitMissingMarkers,
+  type DiffPart,
+  type ParagraphDraftState,
+} from '../draftUtils';
+import { normalizeDraftDetail, normalizeDraftList, parseDraftContent } from '../normalize';
+import { makeContent, makeParagraph, makeSection } from './draftFixtures';
+
+function oldText(parts: DiffPart[]): string {
+  return parts.filter((part) => part.kind !== 'added').map((part) => part.value).join('');
+}
+
+function newText(parts: DiffPart[]): string {
+  return parts.filter((part) => part.kind !== 'removed').map((part) => part.value).join('');
+}
+
+describe('paragraphFlag (spec §8)', () => {
+  it('flags AI paragraphs by grounding and review state', () => {
+    expect(paragraphFlag('ai', { support: 'supported', needs_review: false })).toBe('none');
+    expect(paragraphFlag('ai', { support: 'unverified', needs_review: false })).toBe('review');
+    expect(paragraphFlag('ai', { support: 'supported', needs_review: true })).toBe('review');
+    expect(paragraphFlag('ai', { support: 'no_source', needs_review: false })).toBe('no_source');
+    // Red wins over amber for AI text without a source.
+    expect(paragraphFlag('ai', { support: 'no_source', needs_review: true })).toBe('no_source');
+  });
+
+  it('does not flag fixed template text for missing sources, only for needs_review', () => {
+    expect(paragraphFlag('fixed', { support: 'no_source', needs_review: false })).toBe('none');
+    expect(paragraphFlag('fixed', { support: 'no_source', needs_review: true })).toBe('review');
+  });
+
+  it('lists flagged paragraph DOM ids in document order', () => {
+    expect(flaggedParagraphDomIds(makeContent().sections)).toEqual([
+      'draft-paragraph-1-1',
+      'draft-paragraph-1-2',
+      'draft-paragraph-1-3',
+    ]);
+  });
+});
+
+describe('splitMissingMarkers', () => {
+  it('splits [[HIÁNYZÓ: …]] markers (case-insensitive) from plain text', () => {
+    expect(splitMissingMarkers('Illeték: [[HIÁNYZÓ: összeg]] Ft, bíróság: [[hiányzó:név]].')).toEqual([
+      { text: 'Illeték: ', missing: false },
+      { text: '[[HIÁNYZÓ: összeg]]', missing: true },
+      { text: ' Ft, bíróság: ', missing: false },
+      { text: '[[hiányzó:név]]', missing: true },
+      { text: '.', missing: false },
+    ]);
+  });
+
+  it('keeps markup as plain text segments', () => {
+    const text = '<img src=x onerror=alert(1)> [[HIÁNYZÓ: <b>x</b>]]';
+    const segments = splitMissingMarkers(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(segments.find((segment) => segment.missing)?.text).toBe('[[HIÁNYZÓ: <b>x</b>]]');
+  });
+
+  it('returns an empty list for empty text and a single segment without markers', () => {
+    expect(splitMissingMarkers('')).toEqual([]);
+    expect(splitMissingMarkers('Nincs jelölés.')).toEqual([{ text: 'Nincs jelölés.', missing: false }]);
+  });
+});
+
+describe('buildEditPlan', () => {
+  const content = makeContent();
+
+  function editsWith(changes: Record<string, Partial<ParagraphDraftState>>): Map<string, ParagraphDraftState> {
+    const edits = new Map<string, ParagraphDraftState>();
+    for (const section of content.sections) {
+      for (const paragraph of section.paragraphs) {
+        const key = paragraphKey(section.key, paragraph.id);
+        edits.set(key, { text: paragraph.text, reviewed: false, ...changes[key] });
+      }
+    }
+    return edits;
+  }
+
+  it('sends nothing when only whitespace changed (the server would store the same text)', () => {
+    const plan = buildEditPlan(content, 1, editsWith({ [paragraphKey('tenyallas', 'p-00000011')]: { text: '  A felek 2026. február 10-én vállalkozási szerződést kötöttek.\r\n' } }));
+    expect(plan.request).toBeNull();
+    expect(plan.changed).toBe(0);
+  });
+
+  it('sends changed, removed and confirmed paragraphs only, grouped by section', () => {
+    const plan = buildEditPlan(
+      content,
+      1,
+      editsWith({
+        [paragraphKey('tenyallas', 'p-00000011')]: { text: 'A felek 2026. február 10-én szerződést kötöttek.' },
+        [paragraphKey('tenyallas', 'p-00000013')]: { text: '   ' },
+        [paragraphKey('tenyallas', 'p-00000014')]: { reviewed: true },
+        // Confirming a paragraph that is not flagged sends nothing.
+        [paragraphKey('fejlec', 'p-0f0fc179')]: { reviewed: true },
+      }),
+    );
+    expect(plan.changed).toBe(2);
+    expect(plan.removed).toBe(1);
+    expect(plan.request).toEqual({
+      base_version_no: 1,
+      sections: [
+        {
+          key: 'tenyallas',
+          paragraphs: [
+            { id: 'p-00000011', text: 'A felek 2026. február 10-én szerződést kötöttek.' },
+            { id: 'p-00000013', text: '' },
+            {
+              id: 'p-00000014',
+              text: 'A kijavítás határideje [[HIÁNYZÓ: a kijavítás határideje]] volt.',
+              needs_review: false,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('reports paragraphs over the 20 000 character limit', () => {
+    const key = paragraphKey('tenyallas', 'p-00000011');
+    const plan = buildEditPlan(content, 1, editsWith({ [key]: { text: 'x'.repeat(20_001) } }));
+    expect(plan.tooLong).toEqual([key]);
+  });
+
+  it('cleans text like the backend (CRLF, control characters, surrounding whitespace)', () => {
+    expect(cleanMultiline(' a\r\nb\u0007\tc \n')).toBe('a\nb\tc');
+  });
+});
+
+describe('diffTexts / diffVersions', () => {
+  it('produces a faithful word-level diff for a small example', () => {
+    const before = 'A felperes 100 000 Ft-ot követel.';
+    const after = 'A felperes 120 000 Ft-ot követel késedelmi kamattal.';
+    const parts = diffTexts(before, after);
+    expect(oldText(parts)).toBe(before);
+    expect(newText(parts)).toBe(after);
+    expect(parts.filter((part) => part.kind === 'removed').map((part) => part.value)).toEqual(['100']);
+    expect(parts.filter((part) => part.kind === 'added').map((part) => part.value.trim())).toEqual([
+      '120',
+      'késedelmi kamattal',
+    ]);
+    expect(parts[0]).toEqual({ kind: 'equal', value: 'A felperes ' });
+  });
+
+  it('marks identical text as a single equal part', () => {
+    expect(diffTexts('Változatlan.', 'Változatlan.')).toEqual([{ kind: 'equal', value: 'Változatlan.' }]);
+    expect(diffTexts('', '')).toEqual([]);
+  });
+
+  it('aligns sections by key and reports added, removed, changed and unchanged sections', () => {
+    const older = makeContent([
+      makeSection({ key: 'a', title: 'A', paragraphs: [makeParagraph({ text: 'Első szöveg.' })] }),
+      makeSection({ key: 'b', title: 'B', paragraphs: [makeParagraph({ text: 'Törölt szakasz.' })] }),
+      makeSection({ key: 'c', title: 'C', paragraphs: [makeParagraph({ text: 'Azonos.' })] }),
+    ]);
+    const newer = makeContent([
+      makeSection({ key: 'c', title: 'C', paragraphs: [makeParagraph({ text: 'Azonos.' })] }),
+      makeSection({ key: 'a', title: 'A', paragraphs: [makeParagraph({ text: 'Első módosított szöveg.' })] }),
+      makeSection({ key: 'd', title: 'D', paragraphs: [makeParagraph({ text: 'Új rész.' })] }),
+    ]);
+    const diffs = diffVersions(older, newer);
+    expect(diffs.map((diff) => [diff.key, diff.status])).toEqual([
+      ['c', 'unchanged'],
+      ['a', 'changed'],
+      ['d', 'added'],
+      ['b', 'removed'],
+    ]);
+    expect(diffs[2]?.parts).toEqual([{ kind: 'added', value: 'Új rész.' }]);
+    expect(diffs[3]?.parts).toEqual([{ kind: 'removed', value: 'Törölt szakasz.' }]);
+    expect(countDiffWords(diffs)).toEqual({ added: 3, removed: 2 });
+  });
+});
+
+describe('normalisation of untrusted draft payloads', () => {
+  it('falls back to safe values for unknown enums and malformed items', () => {
+    const content = parseDraftContent({
+      sections: [
+        {
+          key: 'x',
+          title: 'X',
+          kind: 'evil',
+          paragraphs: [
+            { id: 'p-1', text: 'Szöveg', sources: [{ ref: 'S1', quote: 'q', verified: 'yes' }], support: 'trusted' },
+            'not a paragraph',
+          ],
+        },
+        null,
+      ],
+      missing_information: ['egy', 7, ''],
+      review: { flagged: 999 },
+    });
+    expect(content.sections).toHaveLength(1);
+    const section = content.sections[0]!;
+    expect(section.kind).toBe('ai');
+    expect(section.paragraphs).toHaveLength(1);
+    // `verified: "yes"` is not `true`; the unknown support is derived from the sources.
+    expect(section.paragraphs[0]?.sources[0]?.verified).toBe(false);
+    expect(section.paragraphs[0]?.support).toBe('unverified');
+    expect(content.missing_information).toEqual(['egy']);
+    // Review counters are recomputed from what is rendered.
+    expect(content.review.flagged).toBe(1);
+  });
+
+  it('drops list items without an id and sorts versions newest first', () => {
+    expect(normalizeDraftList([{ id: '' }, { title: 'x' }, { id: 'd1', status: 'bogus', generation_state: 'running' }])).toEqual([
+      expect.objectContaining({ id: 'd1', status: 'draft', generation_state: 'running' }),
+    ]);
+    const detail = normalizeDraftDetail({
+      id: 'd1',
+      current_version_no: 2,
+      generation_progress: { done: 9, total: 3 },
+      generation_error_code: 'Bad Code!',
+      versions: [{ version_no: 1, source: 'ai_generate' }, { version_no: 2, source: 'hacked' }, { version_no: 0 }],
+      current: null,
+    });
+    expect(detail?.versions.map((version) => [version.version_no, version.source])).toEqual([
+      [2, 'manual_edit'],
+      [1, 'ai_generate'],
+    ]);
+    expect(detail?.generation_progress).toEqual({ done: 3, total: 3 });
+    expect(detail?.generation_error_code).toBe('unknown');
+  });
+});
+
+describe('paths', () => {
+  it('encodes editor paths and validates the version parameter', () => {
+    expect(draftEditorPath('c 1', 'd/2', 3)).toBe('/cases/c%201/drafts/d%2F2?v=3');
+    expect(parseVersionParam('12')).toBe(12);
+    expect(parseVersionParam('0')).toBeNull();
+    expect(parseVersionParam('1e3')).toBeNull();
+    expect(parseVersionParam(null)).toBeNull();
+  });
+});

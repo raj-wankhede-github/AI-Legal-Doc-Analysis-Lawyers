@@ -1,7 +1,39 @@
 {
   "title": "Kérdések és válaszok",
-  "subtitle": "Kérdezzen az ügy irataiból – a válaszok forrásmegjelöléssel érkeznek",
-  "ask": "Kérdés feltevése",
-  "placeholder": "Tegyen fel kérdést az ügy dokumentumairól…",
-  "empty": "Még nem tettek fel kérdést ebben az ügyben."
+  "subtitle": "Kérdezzen az ügy irataiból – a válaszok forrásmegjelöléssel érkeznek, minden hivatkozás megnyitható.",
+  "disclaimer": "Az MI által generált tartalom ügyvédi felülvizsgálatot igényel.",
+  "history_label": "Korábbi kérdések és válaszok",
+  "question_label": "Kérdés",
+  "placeholder": "Tegyen fel kérdést az ügy irataival kapcsolatban…",
+  "counter": "{{count}} / {{max}} karakter",
+  "submit_hint": "Küldés: Ctrl + Enter",
+  "ask": "Kérdés küldése",
+  "required": "Írja be a kérdést.",
+  "too_long": "A kérdés legfeljebb {{max}} karakter lehet.",
+  "read_only": "Megtekintő jogosultsággal a korábbi kérdéseket és válaszokat láthatja, de új kérdést nem tehet fel.",
+  "asked_by": "{{name}}, {{time}}",
+  "unknown_user": "Ismeretlen felhasználó",
+  "answer_label": "Válasz",
+  "answering": "Az MI az ügy iratai alapján válaszol…",
+  "answering_hint": "Ez akár egy-két percig is eltarthat.",
+  "no_answer_text": "A válasz nem tartalmaz szöveget.",
+  "uncited_notice": "A válasz egyes részei nem hivatkoznak forrásra — ellenőrizze.",
+  "uncited_legend": "A forrásmegjelölés nélküli részeket pontozott aláhúzás jelöli.",
+  "uncited_block": "Forrásmegjelölés nélküli rész",
+  "sources": "Források",
+  "source_line": "{{number}}. {{filename}} · {{page}}",
+  "model": "Modell: {{model}}",
+  "truncated": "A válasz az ügy {{total}} iratszakaszából {{included}} szakasz alapján készült; a többi szakasz nem került a modell elé.",
+  "empty": {
+    "title": "Még nem tettek fel kérdést ebben az ügyben",
+    "description": "Kérdezzen bármit az ügy feldolgozott irataiból. A válasz minden állításánál feltüntetjük, melyik irat melyik részéből származik.",
+    "examples_title": "Példakérdések",
+    "examples_hint": "Kattintson egy példára a kérdés kitöltéséhez."
+  },
+  "examples": {
+    "handover": "Mikor történt a műszaki átadás-átvétel?",
+    "fee": "Mekkora a vállalkozói díj, és mikor volt esedékes a végszámla?",
+    "defects": "Milyen hibákat rögzítettek az átadás-átvételi jegyzőkönyvben?",
+    "penalty": "Mit tartalmaz a szerződés a késedelmi kötbérről?"
+  }
 }

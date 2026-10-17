@@ -32,7 +32,12 @@ describe('application routes', () => {
     expect(await screen.findByRole('heading', { level: 2, name: title })).toBeInTheDocument();
   });
 
-  it.each(['/templates', '/admin/users', '/admin/settings'])('forbids %s for lawyers', async (route) => {
+  it('renders /templates read-only for lawyers', async () => {
+    renderApp('/templates', makeMe({ role: 'lawyer' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sablonok' })).toBeInTheDocument();
+  });
+
+  it.each(['/admin/users', '/admin/settings'])('forbids %s for lawyers', async (route) => {
     renderApp(route, makeMe({ role: 'lawyer' }));
     expect(await screen.findByRole('heading', { name: 'Nincs jogosultsága' })).toBeInTheDocument();
   });

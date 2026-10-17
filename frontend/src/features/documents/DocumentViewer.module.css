@@ -1,0 +1,71 @@
+/*
+ * Reading layout for extracted page text: a calm serif column (documents are read, not coded),
+ * paragraph line breaks preserved, chunk (passage) boundaries marked subtly.
+ */
+.page {
+  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif;
+  font-size: 1.0625rem;
+  line-height: 1.75;
+  max-width: 46rem;
+  margin: 0 auto;
+  color: var(--mantine-color-text);
+  font-feature-settings: normal;
+}
+
+.block {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.4rem 2.75rem 0.4rem 0.85rem;
+  border-left: 2px solid transparent;
+  border-radius: 4px;
+  scroll-margin-top: 6rem;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.block + .block {
+  margin-top: 0.15rem;
+  box-shadow: 0 -1px 0 0 var(--mantine-color-default-border);
+}
+
+.block:hover {
+  border-left-color: var(--mantine-color-gray-4);
+}
+
+.highlighted,
+.highlighted:hover {
+  background-color: var(--vd-highlight-bg);
+  border-left: 3px solid var(--mantine-color-gold-6);
+}
+
+.chunkLabel {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.5rem;
+  font-family: var(--mantine-font-family);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: var(--mantine-color-dimmed);
+  opacity: 0;
+  user-select: none;
+  transition: opacity 150ms ease;
+}
+
+.block:hover .chunkLabel,
+.highlighted .chunkLabel {
+  opacity: 1;
+}
+
+.gap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.4rem 0.85rem;
+  color: var(--mantine-color-dimmed);
+}
+
+.pageList {
+  position: sticky;
+  top: calc(var(--app-shell-header-offset, 0rem) + 1rem);
+}

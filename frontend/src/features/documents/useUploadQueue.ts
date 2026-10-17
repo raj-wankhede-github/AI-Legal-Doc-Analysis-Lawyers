@@ -1,0 +1,173 @@
+/**
+ * Sequential upload queue with per-file progress for the documents tab.
+ *
+ * Files are validated client-side first (extension, size) — rejected files never reach the
+ * network — and then uploaded one at a time so progress is meaningful and the server's upload
+ * rate limit is respected. Uploads keep running if the tab is left; the document list is
+ * invalidated after every successful upload, and failures that complete after the tab was
+ * left are reported as notifications.
+ */
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { invalidateCase } from '../../api/cases';
+import { isApiError } from '../../api/client';
+import { documentKeys, uploadDocument, type CaseDocument } from '../../api/documents';
+import { useNotifyError } from '../../components/notify';
+import { checkUploadFile } from './documentUtils';
+
+export type UploadStatus = 'pending' | 'uploading' | 'done' | 'error' | 'cancelled';
+
+export interface UploadItem {
+  id: string;
+  name: string;
+  size: number;
+  status: UploadStatus;
+  /** 0–100. */
+  percent: number;
+  /** Error code (API code or a client-side check code) when `status === 'error'`. */
+  errorCode: string | null;
+  /** Backend request id for support, when the server answered. */
+  requestId: string | null;
+  /** Upload size limit in MB that applied (for the "too large" hint). */
+  maxMb: number;
+  document: CaseDocument | null;
+}
+
+interface QueueEntry {
+  id: string;
+  /** Case captured when the file was added: a queued file can never go to another case. */
+  caseId: string;
+  file: File;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+export interface UploadQueue {
+  items: UploadItem[];
+  /** True while any file is waiting or uploading. */
+  busy: boolean;
+  add: (files: readonly File[]) => void;
+  cancel: (id: string) => void;
+  clearFinished: () => void;
+}
+
+export function useUploadQueue(caseId: string, maxMb: number): UploadQueue {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation('documents');
+  const notifyError = useNotifyError();
+  const [items, setItems] = useState<UploadItem[]>([]);
+  const queueRef = useRef<QueueEntry[]>([]);
+  const runningRef = useRef(false);
+  const controllersRef = useRef(new Map<string, AbortController>());
+  const counterRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const patch = useCallback((id: string, changes: Partial<UploadItem>) => {
+    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+  }, []);
+
+  const processQueue = useCallback(async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    try {
+      for (let entry = queueRef.current.shift(); entry; entry = queueRef.current.shift()) {
+        const { id, file, caseId: targetCaseId } = entry;
+        const controller = new AbortController();
+        controllersRef.current.set(id, controller);
+        patch(id, { status: 'uploading', percent: 0 });
+        let lastPercent = 0;
+        try {
+          const created = await uploadDocument(targetCaseId, file, {
+            signal: controller.signal,
+            onProgress: (fraction) => {
+              const percent = Math.floor(fraction * 100);
+              if (percent !== lastPercent) {
+                lastPercent = percent;
+                patch(id, { percent });
+              }
+            },
+          });
+          patch(id, { status: 'done', percent: 100, document: created });
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: documentKeys.list(targetCaseId) }),
+            invalidateCase(queryClient, targetCaseId),
+          ]);
+        } catch (error) {
+          if (isAbortError(error)) {
+            patch(id, { status: 'cancelled' });
+          } else {
+            patch(id, {
+              status: 'error',
+              errorCode: isApiError(error) ? error.code : 'unknown',
+              requestId: isApiError(error) ? error.requestId : null,
+            });
+            if (!mountedRef.current) notifyError(error, t('uploads.failed_title', { name: file.name }));
+          }
+        } finally {
+          controllersRef.current.delete(id);
+        }
+      }
+    } finally {
+      runningRef.current = false;
+    }
+  }, [notifyError, patch, queryClient, t]);
+
+  const add = useCallback(
+    (files: readonly File[]) => {
+      const maxBytes = maxMb * 1024 * 1024;
+      const added: UploadItem[] = [];
+      for (const file of files) {
+        counterRef.current += 1;
+        const id = `upload-${counterRef.current}`;
+        const problem = checkUploadFile(file, maxBytes);
+        added.push({
+          id,
+          name: file.name,
+          size: file.size,
+          status: problem ? 'error' : 'pending',
+          percent: 0,
+          errorCode: problem,
+          requestId: null,
+          maxMb,
+          document: null,
+        });
+        if (!problem) queueRef.current.push({ id, caseId, file });
+      }
+      if (added.length === 0) return;
+      setItems((current) => [...current, ...added]);
+      void processQueue();
+    },
+    [caseId, maxMb, processQueue],
+  );
+
+  const cancel = useCallback(
+    (id: string) => {
+      const controller = controllersRef.current.get(id);
+      if (controller) {
+        controller.abort();
+        return;
+      }
+      const before = queueRef.current.length;
+      queueRef.current = queueRef.current.filter((entry) => entry.id !== id);
+      if (queueRef.current.length !== before) patch(id, { status: 'cancelled' });
+    },
+    [patch],
+  );
+
+  const clearFinished = useCallback(() => {
+    setItems((current) => current.filter((item) => item.status === 'pending' || item.status === 'uploading'));
+  }, []);
+
+  const busy = items.some((item) => item.status === 'pending' || item.status === 'uploading');
+  return { items, busy, add, cancel, clearFinished };
+}

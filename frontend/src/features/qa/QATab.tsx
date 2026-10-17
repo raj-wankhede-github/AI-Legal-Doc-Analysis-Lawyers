@@ -1,11 +1,125 @@
+import { Alert, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
+import { IconEye } from '@tabler/icons-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useAskQuestion, usePendingQuestions, useQAHistory } from '../../api/qa';
 import type { CaseRole } from '../../api/types';
+import { caseRoleAtLeast } from '../../auth/context';
+import { ErrorAlert, LoadingState } from '../../components';
+import { AiDisclaimer } from '../analysis/AiDisclaimer';
+import { QAEmptyState } from './QAEmptyState';
+import { QAExchangeView } from './QAExchangeView';
+import { QuestionBubble } from './QuestionBubble';
+import { QuestionForm } from './QuestionForm';
 
 export interface QATabProps {
   caseId: string;
   myRole: CaseRole | null;
 }
 
-/** Placeholder for the case "qa" tab; replaced by the feature implementation. */
-export function QATab(props: QATabProps) {
-  return <div data-testid="qa-tab" data-case-id={props.caseId} data-role={props.myRole ?? ''} />;
+/**
+ * Case "qa" tab: chat-like history (oldest at the top, newest at the bottom) of questions answered
+ * from the case documents with numbered, openable citations. Editors and owners can ask; viewers
+ * read only (the API enforces the same rule).
+ */
+export function QATab({ caseId, myRole }: QATabProps) {
+  const { t } = useTranslation('qa');
+  const history = useQAHistory(caseId);
+  const ask = useAskQuestion(caseId);
+  const pendingQuestions = usePendingQuestions(caseId);
+  const canAsk = caseRoleAtLeast(myRole, 'editor');
+  const [question, setQuestion] = useState('');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const previousCount = useRef<number | null>(null);
+
+  // The API returns newest first; the conversation reads top-down.
+  const exchanges = useMemo(() => [...(history.data ?? [])].reverse(), [history.data]);
+  const busy = pendingQuestions.length > 0;
+  const entryCount = exchanges.length + pendingQuestions.length;
+  const loaded = history.isSuccess;
+
+  // Scroll to the newest entry when a question is sent or answered (not on the initial load).
+  useEffect(() => {
+    if (!loaded) return;
+    if (previousCount.current !== null && entryCount > previousCount.current) {
+      endRef.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' });
+    }
+    previousCount.current = entryCount;
+  }, [entryCount, loaded]);
+
+  const submit = (text: string) => {
+    setQuestion('');
+    ask.mutate(
+      { question: text },
+      {
+        // Give the question back so it can be corrected or re-sent.
+        onError: () => setQuestion((current) => (current.trim() === '' ? text : current)),
+      },
+    );
+  };
+
+  const pickExample = (example: string) => {
+    setQuestion(example);
+    inputRef.current?.focus();
+  };
+
+  return (
+    <Stack gap="lg" data-testid="qa-tab" data-case-id={caseId} data-role={myRole ?? ''}>
+      <Stack gap={4}>
+        <Title order={3}>{t('title')}</Title>
+        <Text size="sm" c="dimmed">
+          {t('subtitle')}
+        </Text>
+        <AiDisclaimer>{t('disclaimer')}</AiDisclaimer>
+      </Stack>
+
+      {/* A failed background refresh keeps showing the last known history below the error. */}
+      {history.isError && <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />}
+      {history.isPending ? (
+        <LoadingState />
+      ) : history.data === undefined ? null : exchanges.length === 0 && !busy ? (
+        <QAEmptyState canAsk={canAsk} onPickExample={pickExample} />
+      ) : (
+        <Stack gap="xl" role="log" aria-label={t('history_label')} data-testid="qa-history">
+          {exchanges.map((exchange) => (
+            <QAExchangeView key={exchange.id} exchange={exchange} caseId={caseId} />
+          ))}
+          {pendingQuestions.map((pendingQuestion, index) => (
+            <Stack key={index} gap="xs" data-testid="qa-pending">
+              <QuestionBubble question={pendingQuestion} />
+              <Paper withBorder p="md" radius="md" maw="94%">
+                <Group gap="sm" wrap="nowrap" role="status" aria-live="polite">
+                  <Loader size="sm" aria-hidden="true" />
+                  <Stack gap={0}>
+                    <Text size="sm">{t('answering')}</Text>
+                    <Text size="xs" c="dimmed">
+                      {t('answering_hint')}
+                    </Text>
+                  </Stack>
+                </Group>
+              </Paper>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <div ref={endRef} />
+
+      {ask.isError && <ErrorAlert error={ask.error} />}
+
+      {canAsk ? (
+        <QuestionForm
+          value={question}
+          onChange={setQuestion}
+          onSubmit={submit}
+          pending={busy}
+          inputRef={inputRef}
+        />
+      ) : (
+        <Alert color="gray" variant="light" icon={<IconEye size={18} />} data-testid="qa-read-only">
+          {t('read_only')}
+        </Alert>
+      )}
+    </Stack>
+  );
 }

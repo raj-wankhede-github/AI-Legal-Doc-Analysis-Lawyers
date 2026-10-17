@@ -1,12 +1,158 @@
 {
   "title": "AI analysis",
-  "subtitle": "Guided, multi-step analysis based on the uploaded documents",
+  "subtitle": "Guided three-step analysis of the case's processed documents. Every finding comes with a verified source quote.",
+  "disclaimer": "AI-generated content must be reviewed by a lawyer.",
+  "stepper_label": "Analysis steps",
   "steps": {
-    "facts": "Facts",
-    "issues": "Legal issues",
-    "evidence": "Evidence assessment"
+    "facts": {
+      "label": "1. Facts and parties",
+      "explanation": "The AI collects the parties, the chronology of events, the relevant amounts and the parties' assertions from the case documents, and flags open questions. Every finding comes with a source quote that the system automatically checks against the original text."
+    },
+    "issues": {
+      "label": "2. Legal issues",
+      "explanation": "Based on the facts, the AI identifies the substantive and procedural legal issues, names the applicable provisions, assesses the strength of the client's position and collects the arguments for and against it.",
+      "depends": "Identifying the legal issues builds on the facts."
+    },
+    "evidence": {
+      "label": "3. Evidence and gaps",
+      "explanation": "The AI assesses how well the documents support each assertion, reveals missing evidence and contradictions between the documents, and recommends evidence to obtain.",
+      "depends": "The evidence review builds on the facts and the legal issues."
+    }
   },
-  "run": "Run analysis",
-  "instructions": "Additional instructions (optional)",
-  "empty": "No analysis has been run for this step yet."
+  "step_state": {
+    "none": "Not run yet",
+    "active": "In progress…",
+    "succeeded": "Completed",
+    "failed": "Failed"
+  },
+  "guidance": {
+    "label": "Lawyer's guidance",
+    "description": "Optional. Tell the analysis what to focus on (e.g. legal basis, disputed facts, information received from the client). It does not override the documents.",
+    "placeholder": "E.g. Focus on the legal basis of the penalty claim and the possibility of set-off.",
+    "counter": "{{count}} / {{max}} characters",
+    "too_long": "The guidance may be at most {{max}} characters long."
+  },
+  "actions": {
+    "run": "Run analysis",
+    "rerun": "Run again",
+    "run_hint": "Every run creates a new, separately stored result and incurs AI costs.",
+    "go_to_step": "Go to: {{step}}",
+    "next_step": "Next: {{step}}",
+    "go_to_documents": "Go to documents",
+    "expand_all": "Expand all",
+    "collapse_all": "Collapse all"
+  },
+  "read_only": "With viewer access you can read the analysis results but cannot start a new analysis.",
+  "in_progress_blocked": "An analysis is already running for this step. You can start another run once it has finished.",
+  "soft_gate": {
+    "title": "Recommended order",
+    "missing": "Not completed yet: {{steps}}. You can start the analysis now, but the findings will be better founded if you run the previous steps first.",
+    "outdated_title": "An earlier step was updated",
+    "outdated": "Updated since the result below was created: {{steps}}. Consider running this step again."
+  },
+  "status": {
+    "queued_title": "The analysis is queued",
+    "running_title": "The analysis is running",
+    "hint": "This may take a few minutes. The page refreshes automatically; feel free to keep working.",
+    "started": "Started by {{name}}, {{time}}",
+    "pending_result": "The result will appear once the run has finished."
+  },
+  "history": {
+    "label": "Run history",
+    "description": "By default the result of the latest successful run is shown.",
+    "option": "{{time}} · {{status}} · {{name}}",
+    "unknown_user": "unknown user"
+  },
+  "failed": {
+    "title": "The analysis failed"
+  },
+  "empty": {
+    "title": "No analysis has been run for this step yet",
+    "editor": "Add lawyer's guidance if needed, then start the analysis.",
+    "viewer": "A colleague with editor or owner access can start the analysis."
+  },
+  "result_unavailable": "The analysis result cannot be displayed (missing or malformed data). Please run the step again.",
+  "instructions_used": "Lawyer's guidance given for this run",
+  "review": {
+    "title": "Source verification",
+    "summary": "Of {{total}} statements: {{supported}} backed by sources, {{unverified}} to be checked, {{no_source}} without a source",
+    "empty": "The result contains no statement that requires a source.",
+    "hint": "Every quote was automatically compared with the cited document passage. Check the flagged items manually.",
+    "truncated_title": "Partial analysis",
+    "truncated": "The analysis took {{included}}/{{total}} passages into account.",
+    "truncated_hint": "The documents exceeded the amount that can be processed in one analysis, so facts contained only in the omitted passages may be missing from the result.",
+    "complete": "The analysis took all {{total}} document passages of the case into account."
+  },
+  "footer": {
+    "model": "Model: {{model}}",
+    "prompt": "Prompt: {{version}}",
+    "cost": "Cost: {{cost}}",
+    "tokens": "Tokens: {{input}} input / {{output}} output",
+    "run_by": "Run by {{name}}, {{time}}"
+  },
+  "facts": {
+    "summary": "Case summary",
+    "parties": "Parties and persons involved",
+    "party_name": "Name",
+    "party_role": "Role",
+    "party_details": "Identifying details",
+    "sources": "Sources",
+    "timeline": "Chronology of events",
+    "unknown_date": "Unknown date",
+    "amounts": "Relevant amounts",
+    "amount": "Amount",
+    "amount_description": "Description",
+    "currency_huf": "HUF",
+    "claims": "Assertions and claims of the parties",
+    "claims_hint": "What the parties assert – not established facts.",
+    "unknown_claimant": "Unnamed party",
+    "documents": "Document overview",
+    "open_questions": "Open questions",
+    "open_questions_hint": "Questions the documents do not answer and that need clarification.",
+    "none": "The analysis found no data for this section."
+  },
+  "issues": {
+    "overall": "Preliminary legal assessment",
+    "list": "Legal issues",
+    "strength": {
+      "strong": "Strong position",
+      "moderate": "Moderate position",
+      "weak": "Weak position",
+      "unclear": "Unclear"
+    },
+    "legal_basis": "Legal basis",
+    "legal_basis_hint": "Always verify the cited provisions.",
+    "supporting": "Arguments supporting the client",
+    "counter": "Possible counter-arguments",
+    "evidence_needed": "Evidence needed",
+    "none": "None.",
+    "empty": "The analysis did not identify any legal issue."
+  },
+  "evidence": {
+    "missing": "Missing evidence",
+    "missing_hint": "Sorted by priority",
+    "why_needed": "Why it is needed: {{reason}}",
+    "priority": {
+      "high": "High priority",
+      "medium": "Medium priority",
+      "low": "Low priority"
+    },
+    "no_missing": "The analysis did not report any missing evidence.",
+    "contradictions": "Contradictions",
+    "contradictions_hint": "Document passages that contradict each other",
+    "no_contradictions": "The analysis found no contradictions between the documents.",
+    "items": "Assertions and their support",
+    "claim": "Assertion",
+    "status": "Assessment",
+    "gap": "Gap",
+    "recommended": "Recommended evidence",
+    "sources": "Sources",
+    "statuses": {
+      "supported": "Supported",
+      "partially_supported": "Partially supported",
+      "unsupported": "Unsupported",
+      "contradicted": "Contradicted"
+    },
+    "no_items": "The analysis did not assess any assertion."
+  }
 }

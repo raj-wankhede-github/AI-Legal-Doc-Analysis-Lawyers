@@ -1,0 +1,346 @@
+"""Templates API: CRUD, validation, permissions, tenant isolation, filtering and audit."""
+
+from __future__ import annotations
+
+import copy
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from tests.factories import login, make_firm, make_user
+from tests.test_drafts_helpers import EXTRA_TAXONOMY, setup_drafting
+from verdictum.models import AuditEvent, TaxonomyItem, Template
+from verdictum.services import taxonomy
+
+
+def body(**overrides: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "name": "Egyszerű felszólítás",
+        "description": "Rövid fizetési felszólítás",
+        "case_type": "polgari",
+        "procedural_stage": "peren_kivuli",
+        "objective": "fizetesi_felszolitas",
+        "sections": [
+            {
+                "key": "fejlec",
+                "title": "Fejléc",
+                "kind": "fixed",
+                "fixed_text": "{{firm.name}}\nÜgyszám: {{case.reference_no}}",
+            },
+            {
+                "key": "tenyallas",
+                "title": "Tényállás",
+                "kind": "ai",
+                "instructions": "Írd le a tényállást forrásokkal.",
+                "required": True,
+            },
+        ],
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.fixture
+def world(db):
+    return setup_drafting(db, sample_case=False)
+
+
+@pytest.fixture
+def admin_client(world, make_client):
+    client = make_client()
+    login(client, world.admin)
+    return client
+
+
+def test_every_firm_user_lists_the_default_templates(world, make_client):
+    for user in (world.admin, world.owner, world.viewer):
+        client = make_client()
+        login(client, user)
+        response = client.get("/api/templates")
+        assert response.status_code == 200, response.text
+        items = response.json()
+        assert len(items) == 4
+        assert [t["name"] for t in items] == sorted(t["name"] for t in items)
+        first = items[0]
+        assert set(first) == {
+            "id",
+            "name",
+            "description",
+            "case_type",
+            "procedural_stage",
+            "objective",
+            "language",
+            "is_active",
+            "version",
+            "sections",
+            "updated_at",
+        }
+        assert set(first["sections"][0]) == {"key", "title", "kind", "instructions", "fixed_text", "required"}
+
+
+def test_list_requires_authentication(client, world):
+    response = client.get("/api/templates")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "not_authenticated"
+
+
+def test_filters_match_key_or_unrestricted_templates(world, admin_client):
+    by_objective = admin_client.get("/api/templates", params={"objective": "keresetlevel"}).json()
+    assert [t["objective"] for t in by_objective] == ["keresetlevel"]
+
+    by_case_type = admin_client.get("/api/templates", params={"case_type": "munkajog"}).json()
+    objectives = {t["objective"] for t in by_case_type}
+    # the opinion template is restricted to munkajog; the other three are not restricted by case type
+    assert objectives == {"jogi_velemeny", "fizetesi_felszolitas", "keresetlevel", "ellenkerelem"}
+
+    by_stage = admin_client.get("/api/templates", params={"procedural_stage": "elsofoku"}).json()
+    assert {t["objective"] for t in by_stage} == {"keresetlevel", "ellenkerelem"}
+
+    combined = admin_client.get(
+        "/api/templates", params={"case_type": "polgari", "procedural_stage": "peren_kivuli"}
+    ).json()
+    assert {t["objective"] for t in combined} == {"fizetesi_felszolitas"}
+
+    too_long = admin_client.get("/api/templates", params={"objective": "x" * 65})
+    assert too_long.status_code == 422
+
+
+def test_get_template_and_cross_firm_isolation(world, admin_client, db, make_client):
+    template = world.template("keresetlevel")
+    response = admin_client.get(f"/api/templates/{template.id}")
+    assert response.status_code == 200
+    assert response.json()["name"] == template.name
+
+    other_firm = make_firm(db)
+    other_admin = make_user(db, other_firm, role="admin")
+    other = make_client()
+    login(other, other_admin)
+    assert other.get(f"/api/templates/{template.id}").status_code == 404
+    assert other.get("/api/templates").json() == []
+    assert other.put(f"/api/templates/{template.id}", json=body()).status_code == 404
+    assert other.delete(f"/api/templates/{template.id}").status_code == 404
+    assert admin_client.get(f"/api/templates/{uuid.uuid4()}").status_code == 404
+
+
+def test_create_template_is_admin_only_and_audited(world, admin_client, make_client, db):
+    for user in (world.owner, world.viewer):
+        client = make_client()
+        login(client, user)
+        response = client.post("/api/templates", json=body())
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "forbidden"
+
+    response = admin_client.post("/api/templates", json=body())
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["version"] == 1 and created["is_active"] is True and created["language"] == "hu"
+    assert created["sections"][1] == {
+        "key": "tenyallas",
+        "title": "Tényállás",
+        "kind": "ai",
+        "instructions": "Írd le a tényállást forrásokkal.",
+        "fixed_text": "",
+        "required": True,
+    }
+    event = db.scalar(select(AuditEvent).where(AuditEvent.action == "template.created"))
+    assert event is not None and event.target_id == created["id"] and event.actor_user_id == world.admin.id
+
+
+def test_template_writes_require_csrf(world, admin_client):
+    admin_client.auto_csrf = False
+    response = admin_client.post("/api/templates", json=body())
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "csrf_failed"
+
+
+def _sections(*items: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(items)
+
+
+AI = {"key": "tenyallas", "title": "Tényállás", "kind": "ai", "instructions": "Utasítás"}
+
+
+@pytest.mark.parametrize(
+    ("override", "field"),
+    [
+        ({"sections": [dict(AI, key="Bad-Key")]}, "sections.0.key"),
+        ({"sections": [dict(AI, key="a")]}, "sections.0.key"),
+        ({"sections": [dict(AI, key="a" * 41)]}, "sections.0.key"),
+        ({"sections": [dict(AI, key="kulcs\n")]}, "sections.0.key"),
+        ({"sections": []}, "sections"),
+        ({"sections": [dict(AI, key=f"s_{i:02d}") for i in range(21)]}, "sections"),
+        ({"sections": [dict(AI, instructions="x" * 4001)]}, "sections.0.instructions"),
+        (
+            {"sections": [{"key": "fix", "title": "F", "kind": "fixed", "fixed_text": "x" * 8001}]},
+            "sections.0.fixed_text",
+        ),
+        ({"sections": [dict(AI, kind="html")]}, "sections.0.kind"),
+        ({"sections": [dict(AI, title="   ")]}, "sections.0.title"),
+        ({"name": ""}, "name"),
+        ({"name": "x" * 201}, "name"),
+        ({"language": "en"}, "language"),
+        ({"unexpected": True}, "unexpected"),
+        ({"sections": [dict(AI, evaluate="{{7*7}}")]}, "sections.0.evaluate"),
+    ],
+)
+def test_schema_validation(world, admin_client, override, field):
+    response = admin_client.post("/api/templates", json=body(**override))
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "validation_error"
+    assert field in error["details"]["fields"]
+
+
+def test_twenty_sections_with_maximum_lengths_are_accepted(world, admin_client):
+    sections = [dict(AI, key=f"s_{i:02d}", instructions="é" * 4000) for i in range(19)]
+    sections.append({"key": "zaras", "title": "Záradék", "kind": "fixed", "fixed_text": "ő" * 8000})
+    response = admin_client.post("/api/templates", json=body(sections=sections))
+    assert response.status_code == 201, response.text
+    assert len(response.json()["sections"]) == 20
+
+
+def test_duplicate_section_keys_are_rejected(world, admin_client):
+    response = admin_client.post("/api/templates", json=body(sections=[AI, dict(AI, title="Másik")]))
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "duplicate_section_key"
+    assert error["details"]["fields"] == {"sections.1.key": ["duplicate_section_key"]}
+    assert error["details"]["key"] == "tenyallas"
+
+
+def test_kind_specific_text_is_required(world, admin_client):
+    response = admin_client.post(
+        "/api/templates",
+        json=body(
+            sections=[
+                {"key": "fejlec", "title": "Fejléc", "kind": "fixed", "instructions": "x"},
+                {"key": "tenyek", "title": "Tények", "kind": "ai", "fixed_text": "x"},
+            ]
+        ),
+    )
+    assert response.status_code == 422
+    fields = response.json()["error"]["details"]["fields"]
+    assert fields == {
+        "sections.0.fixed_text": ["required_for_fixed_section"],
+        "sections.1.instructions": ["required_for_ai_section"],
+    }
+
+
+@pytest.mark.parametrize("field", ["case_type", "procedural_stage", "objective"])
+def test_taxonomy_keys_must_exist_in_the_firm(world, admin_client, field):
+    response = admin_client.post("/api/templates", json=body(**{field: "nincs_ilyen"}))
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "invalid_template"
+    assert error["details"]["fields"] == {field: ["unknown_taxonomy_key"]}
+
+
+def test_inactive_or_foreign_taxonomy_keys_are_rejected(world, admin_client, db):
+    item = db.scalar(
+        select(TaxonomyItem).where(TaxonomyItem.firm_id == world.firm.id, TaxonomyItem.key == "munkajog")
+    )
+    taxonomy.update_item(db, world.firm.id, item.id, is_active=False)
+    other_firm = make_firm(db, with_taxonomy=False)
+    taxonomy.seed_items(db, other_firm.id, [("case_type", "csaladjog", "Családjog", "Family law")])
+    db.commit()
+    for key in ("munkajog", "csaladjog"):
+        response = admin_client.post("/api/templates", json=body(case_type=key))
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "invalid_template"
+
+
+def test_unrestricted_taxonomy_is_allowed(world, admin_client):
+    response = admin_client.post(
+        "/api/templates", json=body(case_type=None, procedural_stage=None, objective=None)
+    )
+    assert response.status_code == 201
+    created = response.json()
+    assert (created["case_type"], created["procedural_stage"], created["objective"]) == (None, None, None)
+
+
+def test_text_is_cleaned_but_placeholders_are_stored_verbatim(world, admin_client):
+    sections = [
+        {
+            "key": "fejlec",
+            "title": "  Fejléc\x00 ",
+            "kind": "fixed",
+            "fixed_text": "{{firm.name}}\r\n{{7*7}}\x07\r\n",
+        }
+    ]
+    response = admin_client.post("/api/templates", json=body(name=" Név\x1b ", sections=sections))
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["name"] == "Név"
+    assert created["sections"][0]["title"] == "Fejléc"
+    assert created["sections"][0]["fixed_text"] == "{{firm.name}}\n{{7*7}}"
+
+
+def test_put_replaces_and_bumps_version(world, admin_client, make_client, db):
+    created = admin_client.post("/api/templates", json=body()).json()
+    replacement = body(
+        name="Átdolgozott felszólítás",
+        sections=[{"key": "egyetlen", "title": "Egyetlen", "kind": "ai", "instructions": "Új utasítás"}],
+    )
+    response = admin_client.put(f"/api/templates/{created['id']}", json=replacement)
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["version"] == 2
+    assert updated["name"] == "Átdolgozott felszólítás"
+    assert [s["key"] for s in updated["sections"]] == ["egyetlen"]
+    assert admin_client.put(f"/api/templates/{created['id']}", json=replacement).json()["version"] == 3
+
+    lawyer = make_client()
+    login(lawyer, world.owner)
+    assert lawyer.put(f"/api/templates/{created['id']}", json=replacement).status_code == 403
+    assert db.scalar(select(AuditEvent).where(AuditEvent.action == "template.updated")) is not None
+
+    invalid = copy.deepcopy(replacement)
+    invalid["sections"].append(dict(invalid["sections"][0]))
+    assert admin_client.put(f"/api/templates/{created['id']}", json=invalid).status_code == 422
+    assert admin_client.get(f"/api/templates/{created['id']}").json()["version"] == 3
+
+
+def test_delete_soft_deactivates(world, admin_client, make_client, db):
+    template = world.template("ellenkerelem")
+    lawyer = make_client()
+    login(lawyer, world.owner)
+    assert lawyer.delete(f"/api/templates/{template.id}").status_code == 403
+
+    assert admin_client.delete(f"/api/templates/{template.id}").status_code == 204
+    db.expire_all()
+    stored = db.get(Template, template.id)
+    assert stored is not None and stored.is_active is False and stored.version == 1
+
+    listed = {t["id"] for t in admin_client.get("/api/templates").json()}
+    assert str(template.id) not in listed
+    with_inactive = {t["id"] for t in admin_client.get("/api/templates?include_inactive=true").json()}
+    assert str(template.id) in with_inactive
+    # non-admins never see inactive templates in lists, but the detail stays readable (drafts reference it)
+    assert str(template.id) not in {
+        t["id"] for t in lawyer.get("/api/templates?include_inactive=true").json()
+    }
+    assert lawyer.get(f"/api/templates/{template.id}").json()["is_active"] is False
+
+    assert admin_client.delete(f"/api/templates/{template.id}").status_code == 204  # idempotent
+    events = db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.action == "template.updated", AuditEvent.target_id == str(template.id)
+        )
+    ).all()
+    assert len(events) == 1 and events[0].details == {"change": "deactivated", "version": 1}
+
+    current = admin_client.get(f"/api/templates/{template.id}").json()
+    payload = {k: v for k, v in current.items() if k not in ("id", "version", "updated_at")}
+    payload["is_active"] = True
+    reactivated = admin_client.put(f"/api/templates/{template.id}", json=payload)
+    assert reactivated.status_code == 200, reactivated.text
+    assert reactivated.json()["is_active"] is True and reactivated.json()["version"] == 2
+
+
+def test_extra_taxonomy_fixture_matches_library(world, db):
+    keys = {
+        (i.kind, i.key) for i in db.scalars(select(TaxonomyItem).where(TaxonomyItem.firm_id == world.firm.id))
+    }
+    assert {(kind, key) for kind, key, _, _ in EXTRA_TAXONOMY} <= keys

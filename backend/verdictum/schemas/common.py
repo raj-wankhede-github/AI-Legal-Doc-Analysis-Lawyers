@@ -79,6 +79,7 @@ class MetaResponse(BaseModel):
     model: str
     demo_mode: bool
     ocr_engine: str
+    max_upload_mb: int
 
 
 class HealthResponse(BaseModel):

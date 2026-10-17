@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../../api/client';
+import { makeTemplate } from '../../drafts/__tests__/draftFixtures';
+import {
+  emptySection,
+  filtersFromSearch,
+  formFromTemplate,
+  isFormDirty,
+  serverFieldErrors,
+  toTemplateInput,
+  unknownPlaceholders,
+  validateTemplateForm,
+  type TemplateFormValues,
+} from '../templateModel';
+
+function form(overrides: Partial<TemplateFormValues> = {}): TemplateFormValues {
+  return { ...formFromTemplate(makeTemplate()), ...overrides };
+}
+
+describe('validateTemplateForm (mirrors backend rules)', () => {
+  it('accepts a valid template', () => {
+    expect(validateTemplateForm(form())).toEqual({});
+  });
+
+  it('rejects duplicate section keys on the later section', () => {
+    const values = form();
+    values.sections[1] = { ...values.sections[1]!, key: 'fejlec' };
+    expect(validateTemplateForm(values)).toEqual({ 'sections.1.key': { code: 'duplicate_key' } });
+  });
+
+  it.each(['A', 'a', 'kulcs-szo', 'ékezetes', 'x'.repeat(41), 'két szó', 'Fejlec'])('rejects the key %j', (key) => {
+    const values = form();
+    values.sections[0] = { ...values.sections[0]!, key };
+    expect(validateTemplateForm(values)['sections.0.key']).toEqual({ code: 'invalid_key' });
+  });
+
+  it.each(['ab', 'tenyallas_2', 'x'.repeat(40), '01'])('accepts the key %j', (key) => {
+    const values = form();
+    values.sections[0] = { ...values.sections[0]!, key };
+    expect(validateTemplateForm(values)['sections.0.key']).toBeUndefined();
+  });
+
+  it('requires name, section titles and kind-specific text, and enforces length limits', () => {
+    const values = form({ name: '   ', description: 'x'.repeat(2001) });
+    values.sections = [
+      { ...emptySection('a'), key: 'ai_resz', kind: 'ai', fixed_text: 'csak rögzített szöveg' },
+      { ...emptySection('b'), key: 'rogzitett', title: 'Rögzített', kind: 'fixed', instructions: 'utasítás' },
+      { ...emptySection('c'), key: 'hosszu', title: 'x'.repeat(201), kind: 'ai', instructions: 'y'.repeat(4001) },
+    ];
+    expect(validateTemplateForm(values)).toEqual({
+      name: { code: 'required' },
+      description: { code: 'too_long', max: 2000 },
+      'sections.0.title': { code: 'required' },
+      'sections.0.instructions': { code: 'required_for_ai' },
+      'sections.1.fixed_text': { code: 'required_for_fixed' },
+      'sections.2.title': { code: 'too_long', max: 200 },
+      'sections.2.instructions': { code: 'too_long', max: 4000 },
+    });
+  });
+
+  it('requires 1–20 sections', () => {
+    expect(validateTemplateForm(form({ sections: [] }))['sections']).toEqual({ code: 'no_sections' });
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...emptySection(`s${index}`),
+      key: `szakasz_${index}`,
+      title: `Szakasz ${index}`,
+      instructions: 'Írja meg.',
+    }));
+    expect(validateTemplateForm(form({ sections: many }))['sections']).toEqual({ code: 'too_many_sections', max: 20 });
+  });
+});
+
+describe('placeholders', () => {
+  it('reports only placeholders outside the allow-list (whitespace inside braces tolerated)', () => {
+    expect(
+      unknownPlaceholders('{{ case.title }} {{today}} {{7*7}} {{case.__class__}} {{firm.name}} {{7*7}} {% if %}'),
+    ).toEqual(['{{7*7}}', '{{case.__class__}}']);
+  });
+});
+
+describe('payload', () => {
+  it('cleans text, maps empty taxonomy to null and sends only the text matching the kind', () => {
+    const values = form({ name: '  Felszólítás\n ', description: '  ', objective: '' });
+    values.sections = [
+      { ...emptySection('a'), key: ' fejlec ', title: ' Fejléc ', kind: 'fixed', fixed_text: '{{firm.name}}\r\n', instructions: 'elhagyandó' },
+      { ...emptySection('b'), key: 'tenyek', title: 'Tények', kind: 'ai', instructions: ' Írja le. ', fixed_text: 'elhagyandó', required: false },
+    ];
+    expect(toTemplateInput(values)).toEqual({
+      name: 'Felszólítás',
+      description: null,
+      case_type: 'polgari',
+      procedural_stage: 'peren_kivuli',
+      objective: null,
+      language: 'hu',
+      is_active: true,
+      sections: [
+        { key: 'fejlec', title: 'Fejléc', kind: 'fixed', instructions: '', fixed_text: '{{firm.name}}', required: true },
+        { key: 'tenyek', title: 'Tények', kind: 'ai', instructions: 'Írja le.', fixed_text: '', required: false },
+      ],
+    });
+  });
+
+  it('detects changes but ignores client-side section ids', () => {
+    const template = makeTemplate();
+    const a = formFromTemplate(template);
+    const b = formFromTemplate(template);
+    expect(a.sections[0]?.uid).not.toBe(b.sections[0]?.uid);
+    expect(isFormDirty(a, b)).toBe(false);
+    expect(isFormDirty({ ...a, name: 'Más' }, b)).toBe(true);
+  });
+});
+
+describe('serverFieldErrors', () => {
+  it('maps backend 422 field errors onto form paths', () => {
+    const duplicate = new ApiError({
+      status: 422,
+      code: 'duplicate_section_key',
+      details: { fields: { 'sections.2.key': ['duplicate_section_key'] }, key: 'fejlec' },
+    });
+    expect(serverFieldErrors(duplicate)).toEqual({ 'sections.2.key': { code: 'duplicate_key' } });
+
+    const validation = new ApiError({
+      status: 422,
+      code: 'validation_error',
+      details: {
+        fields: {
+          'sections.0.fixed_text': ['required_for_fixed_section'],
+          'sections.1.key': ['String should match pattern'],
+          case_type: ['unknown_taxonomy_key'],
+          '__proto__.polluted': ['x'],
+        },
+      },
+    });
+    expect(serverFieldErrors(validation)).toEqual({
+      'sections.0.fixed_text': { code: 'required_for_fixed' },
+      'sections.1.key': { code: 'invalid' },
+      case_type: { code: 'unknown_taxonomy' },
+    });
+    expect(serverFieldErrors(new ApiError({ status: 409, code: 'conflict' }))).toEqual({});
+    expect(serverFieldErrors(new Error('x'))).toEqual({});
+  });
+});
+
+describe('filtersFromSearch', () => {
+  it('reads valid filter keys from the URL and ignores malformed ones', () => {
+    expect(filtersFromSearch(new URLSearchParams('case_type=polgari&objective=%3Cscript%3E&inactive=1'))).toEqual({
+      case_type: 'polgari',
+      procedural_stage: null,
+      objective: null,
+      include_inactive: true,
+    });
+  });
+});

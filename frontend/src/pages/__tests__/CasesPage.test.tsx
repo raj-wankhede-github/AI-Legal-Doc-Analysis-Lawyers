@@ -1,0 +1,180 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { CaseSummary } from '../../api/cases';
+import type { Me } from '../../api/types';
+import { ADMIN, makeCaseDetail, makeCaseSummary } from '../../features/cases/__tests__/caseFixtures';
+import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { makeAdmin, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
+import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import CasesPage from '../CasesPage';
+
+const NEW_CASE_ID = 'c0ffee00-0000-4000-8000-0000000000ff';
+
+function setup(items: CaseSummary[] = [makeCaseSummary()], total = items.length): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/meta', makeMeta())
+    .on('GET', '/api/taxonomy', makeTaxonomy())
+    .on('GET', '/api/cases', () => jsonResponse({ items, total }));
+}
+
+function render(me: Me = makeMe(), route = '/cases') {
+  return renderWithProviders(<CasesPage />, {
+    route,
+    path: '/cases',
+    me,
+    routes: [{ path: '/cases/:caseId', element: <LocationDisplay /> }],
+  });
+}
+
+function lastListQuery(api: FetchMock): URLSearchParams {
+  const calls = api.callsTo('GET', '/api/cases');
+  return calls[calls.length - 1]!.url.searchParams;
+}
+
+/** Enters text with a single input event (per-keystroke typing is needlessly slow under load). */
+async function fill(user: ReturnType<typeof render>['user'], input: HTMLElement, text: string) {
+  await user.click(input);
+  await user.paste(text);
+}
+
+async function chooseOption(user: ReturnType<typeof render>['user'], label: string, option: string) {
+  await user.click(screen.getByRole('combobox', { name: label }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
+describe('CasesPage', () => {
+  it('lists cases with localised taxonomy labels, my role and a link to each case', async () => {
+    const api = setup([
+      makeCaseSummary(),
+      makeCaseSummary({
+        id: 'c2',
+        title: 'Munkaügyi vita',
+        reference_no: null,
+        client_name: null,
+        case_type: 'munkajog',
+        procedural_stage: 'elsofoku',
+        my_role: null,
+        status: 'closed',
+      }),
+    ]);
+    render(makeAdmin());
+    const rows = await screen.findAllByTestId('case-row');
+    expect(rows).toHaveLength(2);
+    const first = within(rows[0]!);
+    expect(first.getByRole('link', { name: /Építő-Mester Kft\. kontra/ })).toHaveAttribute(
+      'href',
+      '/cases/c0ffee00-0000-4000-8000-000000000001',
+    );
+    expect(first.getByText('KT/2026/0412')).toBeInTheDocument();
+    expect(await first.findByText('Polgári jog')).toBeInTheDocument();
+    expect(first.getByText('Peren kívüli szakasz')).toBeInTheDocument();
+    expect(first.getByText('Tulajdonos')).toBeInTheDocument();
+    const second = within(rows[1]!);
+    expect(second.getByText('Munkajog')).toBeInTheDocument();
+    expect(second.getByText('Nem tag')).toBeInTheDocument();
+    expect(second.getByText('Lezárt')).toBeInTheDocument();
+    expect(screen.getByText('Összesen: 2 ügy')).toBeInTheDocument();
+
+    const query = lastListQuery(api);
+    expect(query.get('status')).toBe('open');
+    expect(query.get('limit')).toBe('25');
+    expect(query.get('offset')).toBe('0');
+  });
+
+  it('searches (debounced) and filters by status through the URL', async () => {
+    const api = setup();
+    const { user, router } = render();
+    await screen.findAllByTestId('case-row');
+
+    await fill(user, screen.getByRole('searchbox', { name: 'Keresés az ügyek között' }), 'Mester');
+    await waitFor(() => expect(lastListQuery(api).get('q')).toBe('Mester'));
+    expect(router.state.location.search).toContain('q=Mester');
+
+    await user.click(screen.getByText('Összes'));
+    await waitFor(() => expect(lastListQuery(api).has('status')).toBe(false));
+    expect(lastListQuery(api).get('q')).toBe('Mester');
+    expect(router.state.location.search).toContain('status=all');
+  });
+
+  it('shows an empty state with a clear-filters action when nothing matches', async () => {
+    setup([]);
+    const { user, router } = render(makeMe(), '/cases?q=nincs&status=archived');
+    expect(await screen.findByText('Nincs a szűrésnek megfelelő ügy.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Szűrők törlése' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('hides the create button from assistants', async () => {
+    setup();
+    render(makeMe({ role: 'assistant' }));
+    await screen.findAllByTestId('case-row');
+    expect(screen.queryByRole('button', { name: 'Új ügy' })).not.toBeInTheDocument();
+  });
+
+  it('validates the create form client-side before calling the API', async () => {
+    const api = setup();
+    const { user } = render();
+    await user.click(await screen.findByRole('button', { name: 'Új ügy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Új ügy létrehozása' });
+    await user.click(within(dialog).getByRole('button', { name: 'Ügy létrehozása' }));
+    expect(within(dialog).getByText('Kötelező mező.')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Válasszon a listából.')).toHaveLength(2);
+
+    await fill(user, within(dialog).getByRole('textbox', { name: /Ügy megnevezése/ }), 'x'.repeat(301));
+    await user.click(within(dialog).getByRole('button', { name: 'Ügy létrehozása' }));
+    expect(within(dialog).getByText('Legfeljebb 300 karakter adható meg.')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/cases')).toHaveLength(0);
+  });
+
+  it('creates a case with taxonomy selections and opens it', async () => {
+    const api = setup();
+    api.on('POST', '/api/cases', () =>
+      jsonResponse(makeCaseDetail({ id: NEW_CASE_ID, created_by: ADMIN }), { status: 201 }),
+    );
+    const { user } = render();
+    await user.click(await screen.findByRole('button', { name: 'Új ügy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Új ügy létrehozása' });
+    await fill(user, within(dialog).getByRole('textbox', { name: /Ügy megnevezése/ }), '  Bérleti díj behajtása ');
+    await fill(user, within(dialog).getByRole('textbox', { name: 'Ügyszám' }), 'KT/2026/0500');
+    await chooseOption(user, 'Ügytípus', 'Polgári jog');
+    await chooseOption(user, 'Eljárási szakasz', 'Elsőfokú eljárás');
+    await fill(user, within(dialog).getByRole('textbox', { name: 'Ügyfél' }), 'Minta Kft.');
+    await user.click(within(dialog).getByRole('button', { name: 'Ügy létrehozása' }));
+
+    expect(await screen.findByTestId('location')).toHaveTextContent(`/cases/${NEW_CASE_ID}`);
+    expect(api.callsTo('POST', '/api/cases')[0]?.body).toEqual({
+      title: 'Bérleti díj behajtása',
+      reference_no: 'KT/2026/0500',
+      case_type: 'polgari',
+      procedural_stage: 'elsofoku',
+      client_name: 'Minta Kft.',
+    });
+  });
+
+  it('shows taxonomy labels in English when the UI is English', async () => {
+    setup();
+    const { user } = render(makeMe({ locale: 'en' }));
+    const row = (await screen.findAllByTestId('case-row'))[0]!;
+    expect(await within(row).findByText('Civil law')).toBeInTheDocument();
+    expect(within(row).getByText('Pre-litigation')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New case' }));
+    await user.click(screen.getByRole('combobox', { name: 'Case type' }));
+    expect(await screen.findByRole('option', { name: 'Civil law' })).toBeInTheDocument();
+  });
+
+  it('maps server validation errors back onto the form', async () => {
+    const api = setup();
+    api.on('POST', '/api/cases', () =>
+      errorResponse(422, 'validation_error', { details: { fields: { title: ['too long'] } } }),
+    );
+    const { user } = render();
+    await user.click(await screen.findByRole('button', { name: 'Új ügy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Új ügy létrehozása' });
+    await fill(user, within(dialog).getByRole('textbox', { name: /Ügy megnevezése/ }), 'Ügy');
+    await chooseOption(user, 'Ügytípus', 'Munkajog');
+    await chooseOption(user, 'Eljárási szakasz', 'Peren kívüli szakasz');
+    await user.click(within(dialog).getByRole('button', { name: 'Ügy létrehozása' }));
+    expect(await within(dialog).findByText('Ellenőrizze ezt a mezőt.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('A megadott adatok hibásak vagy hiányosak.');
+  });
+});

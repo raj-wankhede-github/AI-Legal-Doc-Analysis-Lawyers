@@ -1,0 +1,77 @@
+import { Anchor, Stack, Table, Text } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
+import { Link, useNavigate } from 'react-router';
+import { useTaxonomyLabel } from '../../api/auth';
+import type { CaseSummary } from '../../api/cases';
+import { StatusBadge } from '../../components/StatusBadge';
+import { useFormatters } from '../../i18n/format';
+import { CaseRoleBadge } from './CaseBadges';
+import { casePath } from './caseUtils';
+
+export interface CasesTableProps {
+  cases: CaseSummary[];
+}
+
+/** Case list table; the title is a real link, the whole row is also clickable. */
+export function CasesTable({ cases }: CasesTableProps) {
+  const { t } = useTranslation('cases');
+  const format = useFormatters();
+  const label = useTaxonomyLabel();
+  const navigate = useNavigate();
+
+  return (
+    <Table.ScrollContainer minWidth={960}>
+      <Table aria-label={t('list.table_label')} verticalSpacing="sm">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>{t('fields.title')}</Table.Th>
+            <Table.Th>{t('fields.reference_no')}</Table.Th>
+            <Table.Th>{t('fields.client_name')}</Table.Th>
+            <Table.Th>{t('fields.case_type')}</Table.Th>
+            <Table.Th>{t('fields.procedural_stage')}</Table.Th>
+            <Table.Th>{t('fields.my_role')}</Table.Th>
+            <Table.Th ta="right">{t('fields.documents')}</Table.Th>
+            <Table.Th>{t('fields.updated_at')}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {cases.map((item) => (
+            <Table.Tr
+              key={item.id}
+              data-testid="case-row"
+              style={{ cursor: 'pointer' }}
+              onClick={(event) => {
+                // Let real links (and text selection) behave normally.
+                if ((event.target as HTMLElement).closest('a')) return;
+                if (window.getSelection()?.toString()) return;
+                void navigate(casePath(item.id));
+              }}
+            >
+              <Table.Td style={{ minWidth: 240 }}>
+                <Stack gap={4} align="flex-start">
+                  <Anchor component={Link} to={casePath(item.id)} fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                    {item.title}
+                  </Anchor>
+                  {item.status !== 'open' && <StatusBadge status={item.status} size="xs" />}
+                </Stack>
+              </Table.Td>
+              <Table.Td style={{ whiteSpace: 'nowrap' }}>{item.reference_no || '–'}</Table.Td>
+              <Table.Td>{item.client_name || '–'}</Table.Td>
+              <Table.Td>{label('case_type', item.case_type)}</Table.Td>
+              <Table.Td>{label('procedural_stage', item.procedural_stage)}</Table.Td>
+              <Table.Td>
+                <CaseRoleBadge role={item.my_role} size="sm" />
+              </Table.Td>
+              <Table.Td ta="right">{format.number(item.document_count)}</Table.Td>
+              <Table.Td>
+                <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+                  {format.date(item.updated_at)}
+                </Text>
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}

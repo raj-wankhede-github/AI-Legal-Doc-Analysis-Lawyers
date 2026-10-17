@@ -1,0 +1,235 @@
+/**
+ * Pure helpers for the cases feature: tab routing, form validation/serialisation,
+ * workflow progress and greeting selection. Kept free of React so they are easy to test.
+ */
+import type { CaseDetail, CaseStatus, CreateCaseRequest, UpdateCaseRequest } from '../../api/cases';
+import type { CaseRole } from '../../api/types';
+
+// ---------------------------------------------------------------------------------------------
+// Tabs / paths
+// ---------------------------------------------------------------------------------------------
+
+/** Tab segment values accepted by `/cases/:caseId/:tab` (mirrors `CASE_TABS` in router.tsx). */
+export const CASE_TAB_KEYS = ['overview', 'documents', 'analysis', 'qa', 'drafts', 'members'] as const;
+export type CaseTab = (typeof CASE_TAB_KEYS)[number];
+
+/** Tabs whose content requires case membership (firm admins without membership see a notice). */
+export const MEMBER_ONLY_TABS: ReadonlySet<CaseTab> = new Set(['documents', 'analysis', 'qa', 'drafts']);
+
+export function isCaseTab(value: string | undefined | null): value is CaseTab {
+  return typeof value === 'string' && (CASE_TAB_KEYS as readonly string[]).includes(value);
+}
+
+/** In-app path of a case (overview is the canonical `/cases/:caseId`). Segments are encoded. */
+export function casePath(caseId: string, tab: CaseTab = 'overview'): string {
+  const base = `/cases/${encodeURIComponent(caseId)}`;
+  return tab === 'overview' ? base : `${base}/${tab}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Case form
+// ---------------------------------------------------------------------------------------------
+
+export interface CaseFormValues {
+  title: string;
+  reference_no: string;
+  case_type: string;
+  procedural_stage: string;
+  client_name: string;
+  opposing_party: string;
+  description: string;
+  status: CaseStatus;
+}
+
+export type CaseFormField = keyof CaseFormValues;
+
+/** Client-side length limits mirroring the API schema (the API validates again and stays authoritative). */
+export const CASE_FIELD_LIMITS = {
+  title: 300,
+  reference_no: 100,
+  client_name: 300,
+  opposing_party: 300,
+  description: 20_000,
+} as const;
+
+export interface FieldError {
+  /** i18n key in the `cases` namespace. */
+  key: string;
+  values?: Record<string, string | number>;
+}
+
+export type CaseFormErrors = Partial<Record<CaseFormField, FieldError>>;
+
+export const EMPTY_CASE_FORM: CaseFormValues = {
+  title: '',
+  reference_no: '',
+  case_type: '',
+  procedural_stage: '',
+  client_name: '',
+  opposing_party: '',
+  description: '',
+  status: 'open',
+};
+
+export function caseFormFromDetail(detail: CaseDetail): CaseFormValues {
+  return {
+    title: detail.title,
+    reference_no: detail.reference_no ?? '',
+    case_type: detail.case_type,
+    procedural_stage: detail.procedural_stage,
+    client_name: detail.client_name ?? '',
+    opposing_party: detail.opposing_party ?? '',
+    description: detail.description ?? '',
+    status: detail.status,
+  };
+}
+
+/** Validates the case form; returns an empty object when valid. */
+export function validateCaseForm(values: CaseFormValues): CaseFormErrors {
+  const errors: CaseFormErrors = {};
+  if (!values.title.trim()) errors.title = { key: 'validation.required' };
+  if (!values.case_type) errors.case_type = { key: 'validation.select_required' };
+  if (!values.procedural_stage) errors.procedural_stage = { key: 'validation.select_required' };
+  for (const [field, max] of Object.entries(CASE_FIELD_LIMITS) as [keyof typeof CASE_FIELD_LIMITS, number][]) {
+    if (!errors[field] && values[field].trim().length > max) {
+      errors[field] = { key: 'validation.too_long', values: { max } };
+    }
+  }
+  return errors;
+}
+
+/** Body for `POST /api/cases`: trimmed, optional empty fields omitted. */
+export function toCreateCaseRequest(values: CaseFormValues): CreateCaseRequest {
+  const body: CreateCaseRequest = {
+    title: values.title.trim(),
+    case_type: values.case_type,
+    procedural_stage: values.procedural_stage,
+  };
+  const optional = ['reference_no', 'client_name', 'opposing_party', 'description'] as const;
+  for (const field of optional) {
+    const value = values[field].trim();
+    if (value) body[field] = value;
+  }
+  return body;
+}
+
+/** Body for `PATCH /api/cases/{id}` containing only changed fields (`null` clears a field). */
+export function toUpdateCaseRequest(values: CaseFormValues, original: CaseFormValues): UpdateCaseRequest {
+  const body: UpdateCaseRequest = {};
+  const title = values.title.trim();
+  if (title !== original.title.trim()) body.title = title;
+  if (values.case_type !== original.case_type) body.case_type = values.case_type;
+  if (values.procedural_stage !== original.procedural_stage) body.procedural_stage = values.procedural_stage;
+  if (values.status !== original.status) body.status = values.status;
+  const optional = ['reference_no', 'client_name', 'opposing_party', 'description'] as const;
+  for (const field of optional) {
+    const value = values[field].trim();
+    if (value !== original[field].trim()) body[field] = value ? value : null;
+  }
+  return body;
+}
+
+/** Maps API field paths (`details.fields`, e.g. `title` or `body.title`) to form fields. */
+export function serverFieldErrors(fieldNames: readonly string[]): CaseFormField[] {
+  const known = new Set<string>(Object.keys(EMPTY_CASE_FORM));
+  const result: CaseFormField[] = [];
+  for (const name of fieldNames) {
+    const last = name.split('.').pop() ?? '';
+    if (known.has(last) && !result.includes(last as CaseFormField)) result.push(last as CaseFormField);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Workflow progress
+// ---------------------------------------------------------------------------------------------
+
+export const WORKFLOW_STEPS = ['documents', 'facts', 'issues', 'evidence', 'draft'] as const;
+export type WorkflowStepKey = (typeof WORKFLOW_STEPS)[number];
+export type WorkflowStepState = 'done' | 'in_progress' | 'next' | 'pending';
+
+/** Minimal view of `GET /api/cases/{id}/analyses` rows used for progress. */
+export interface AnalysisRunLite {
+  step: string;
+  status: string;
+}
+
+export interface WorkflowStep {
+  key: WorkflowStepKey;
+  state: WorkflowStepState;
+  /** Tab where the step is performed. */
+  tab: CaseTab;
+}
+
+const STEP_TAB: Record<WorkflowStepKey, CaseTab> = {
+  documents: 'documents',
+  facts: 'analysis',
+  issues: 'analysis',
+  evidence: 'analysis',
+  draft: 'drafts',
+};
+
+/**
+ * Computes the five-step workflow (documents → facts → issues → evidence → draft) from the
+ * case counters and, when available, the analysis run list. Without the run list the analysis
+ * steps are never reported as done (no guessing from the aggregate counter).
+ */
+export function computeWorkflow(
+  counts: Pick<CaseDetail['counts'], 'documents' | 'drafts'>,
+  analyses: readonly AnalysisRunLite[] | undefined,
+): WorkflowStep[] {
+  const analysisState = (step: string): 'done' | 'in_progress' | null => {
+    if (!analyses) return null;
+    if (analyses.some((run) => run.step === step && run.status === 'succeeded')) return 'done';
+    if (analyses.some((run) => run.step === step && (run.status === 'queued' || run.status === 'running'))) {
+      return 'in_progress';
+    }
+    return null;
+  };
+  const raw: Record<WorkflowStepKey, 'done' | 'in_progress' | null> = {
+    documents: counts.documents > 0 ? 'done' : null,
+    facts: analysisState('facts'),
+    issues: analysisState('issues'),
+    evidence: analysisState('evidence'),
+    draft: counts.drafts > 0 ? 'done' : null,
+  };
+  let nextAssigned = false;
+  return WORKFLOW_STEPS.map((key) => {
+    const value = raw[key];
+    let state: WorkflowStepState;
+    if (value) {
+      state = value;
+      if (value === 'in_progress') nextAssigned = true;
+    } else if (!nextAssigned) {
+      state = 'next';
+      nextAssigned = true;
+    } else {
+      state = 'pending';
+    }
+    return { key, state, tab: STEP_TAB[key] };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Misc
+// ---------------------------------------------------------------------------------------------
+
+/** Greeting key by local hour: morning (< 10), day (< 18), evening. */
+export function greetingKey(date: Date = new Date()): 'greeting_morning' | 'greeting_day' | 'greeting_evening' {
+  const hour = date.getHours();
+  if (hour >= 4 && hour < 10) return 'greeting_morning';
+  if (hour >= 10 && hour < 18) return 'greeting_day';
+  return 'greeting_evening';
+}
+
+/** Sorts newest-updated first without mutating the input. */
+export function sortByUpdatedDesc<T extends { updated_at: string }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+}
+
+/** Role options in privilege order (viewer first) for role pickers. */
+export const ROLE_OPTIONS: readonly CaseRole[] = ['viewer', 'editor', 'owner'];
+
+export function isCaseRole(value: unknown): value is CaseRole {
+  return value === 'viewer' || value === 'editor' || value === 'owner';
+}

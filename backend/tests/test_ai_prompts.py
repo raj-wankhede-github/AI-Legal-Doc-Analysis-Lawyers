@@ -34,7 +34,6 @@ def test_every_prompt_loads_with_version_and_purpose() -> None:
     for prompt_id, prompt in prompts.items():
         assert prompt.id == prompt_id
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}\.\d+", prompt.version)
-        assert prompt.version == "2026-10-17.1"
         assert prompt.purpose
         assert prompt.ref == f"{prompt_id}@{prompt.version}"
         assert "---" not in prompt.text.splitlines()[0]

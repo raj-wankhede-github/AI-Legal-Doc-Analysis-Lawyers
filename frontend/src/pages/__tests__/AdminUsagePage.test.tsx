@@ -1,0 +1,183 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { UsageBudget, UsageReport } from '../../api/admin';
+import { CASE_ID, makeUsageReport, plain } from '../../features/admin/__tests__/adminFixtures';
+import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { makeAdmin } from '../../test/fixtures';
+import { renderWithProviders } from '../../test/utils';
+import AdminUsagePage from '../AdminUsagePage';
+
+/** ResizeObserver that reports a real size, so recharts' ResponsiveContainer renders the SVG. */
+class SizedResizeObserver implements ResizeObserver {
+  private readonly callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe(target: Element): void {
+    const entry = { target, contentRect: { width: 800, height: 260 } } as unknown as ResizeObserverEntry;
+    queueMicrotask(() => this.callback([entry], this));
+  }
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+function setup(report: UsageReport = makeUsageReport()): FetchMock {
+  return installFetchMock().on('GET', '/api/admin/usage', () => jsonResponse(report));
+}
+
+function render() {
+  return renderWithProviders(<AdminUsagePage />, { me: makeAdmin() });
+}
+
+function lastUsageQuery(api: FetchMock): Record<string, string> {
+  const calls = api.callsTo('GET', '/api/admin/usage');
+  return Object.fromEntries(calls[calls.length - 1]?.url.searchParams ?? []);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-17T10:00:00Z'));
+  vi.stubGlobal('ResizeObserver', SizedResizeObserver);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('AdminUsagePage', () => {
+  it('loads this month by default and renders KPI tiles, budget, charts and tables', async () => {
+    const api = setup();
+    render();
+    expect(screen.getByRole('heading', { level: 2, name: 'Használat és költségek' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Időszak')).toHaveValue('this_month');
+
+    expect(plain((await screen.findByTestId('kpi-cost-value')).textContent)).toBe('12,3456 USD');
+    expect(lastUsageQuery(api)).toEqual({ from: '2026-10-01', to: '2026-10-17' });
+    expect(screen.getByTestId('kpi-runs-value')).toHaveTextContent('42');
+    expect(plain(screen.getByTestId('kpi-input_tokens-value').textContent)).toBe('1 234 567');
+    expect(plain(screen.getByTestId('kpi-output_tokens-value').textContent)).toBe('89 012');
+    expect(plain(screen.getByTestId('kpi-cache_read_tokens-value').textContent)).toBe('456 789');
+    expect(screen.getByTestId('kpi-errors-value')).toHaveTextContent('3');
+    expect(plain(screen.getByTestId('usage-period').textContent)).toBe('2026. okt. 1. – 2026. okt. 17. (UTC)');
+
+    // Budget: 50 of 100 USD.
+    const budget = screen.getByTestId('budget-card');
+    expect(plain(budget.textContent)).toContain('50,00 USD / 100,00 USD');
+    expect(budget).toHaveTextContent('A keret 50%-a felhasználva');
+    expect(within(budget).getByRole('link', { name: 'Keret módosítása' })).toHaveAttribute('href', '/admin/settings');
+
+    // Daily bar chart (recharts renders once the container has a size).
+    const byDay = screen.getByTestId('usage-by-day-chart');
+    expect(byDay).toHaveAccessibleName('Napi bontás diagram, 3 nap');
+    await waitFor(() => expect(byDay.querySelectorAll('.recharts-bar-rectangle').length).toBeGreaterThan(0));
+
+    // Donut by purpose + legend with translated purposes and shares.
+    const donut = screen.getByTestId('usage-by-purpose-chart');
+    await waitFor(() => expect(donut.querySelectorAll('.recharts-pie-sector').length).toBe(3));
+    const legend = screen.getByTestId('usage-by-purpose-legend');
+    const facts = within(legend).getByText('Elemzés – tények és felek').closest('tr');
+    expect(facts).toHaveTextContent('49%');
+    expect(within(legend).getByText('Kérdés-válasz')).toBeInTheDocument();
+    expect(within(legend).getByText('Tervezet generálása')).toBeInTheDocument();
+
+    // By user / by case.
+    const byUser = screen.getByTestId('usage-by-user');
+    expect(within(byUser).getByText('Dr. Szabó Péter')).toBeInTheDocument();
+    expect(within(byUser).getByText('Rendszer / törölt felhasználó')).toBeInTheDocument();
+    const byCase = screen.getByTestId('usage-by-case');
+    expect(within(byCase).getByRole('link', { name: 'Építő-Mester Kft. kontra Lakóház Beruházó Zrt.' })).toHaveAttribute(
+      'href',
+      `/cases/${CASE_ID}`,
+    );
+    expect(within(byCase).getByText('Ügyhöz nem köthető')).toBeInTheDocument();
+
+    // Recent calls with status badges, error codes and small costs.
+    const rows = screen.getAllByTestId('usage-call-row');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText('Rendben')).toBeInTheDocument();
+    expect(plain(rows[0]!.textContent)).toContain('0,1235 USD');
+    expect(plain(rows[0]!.textContent)).toContain('12,4 s');
+    expect(within(rows[1]!).getByText('Elutasítva')).toBeInTheDocument();
+    expect(within(rows[1]!).getByTestId('usage-error-code')).toHaveTextContent('ai_refused');
+    expect(plain(rows[1]!.textContent)).toContain('< 0,0001 USD');
+    expect(within(rows[1]!).getByText('Rendszer')).toBeInTheDocument();
+  });
+
+  it.each([
+    [50, 'ok', 'teal', 'Rendben'],
+    [74.99, 'ok', 'teal', 'Rendben'],
+    [75, 'warning', 'orange', '75% felett'],
+    [89, 'warning', 'orange', '75% felett'],
+    [90, 'critical', 'red', '90% felett'],
+    [99, 'critical', 'red', '90% felett'],
+  ])('colours the budget bar at %s %% as %s', async (spent, level, color, label) => {
+    setup(makeUsageReport({ budget: { monthly_usd: 100, spent_this_month_usd: spent, remaining_usd: 100 - spent, exceeded: false } }));
+    render();
+    const budget = await screen.findByTestId('budget-card');
+    expect(budget).toHaveAttribute('data-level', level);
+    expect(screen.getByTestId('budget-progress')).toHaveAttribute('data-color', color);
+    expect(screen.getByTestId('budget-level')).toHaveTextContent(label);
+    expect(screen.queryByText(/A keret elfogyott/)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, UsageBudget, string]>([
+    ['exceeded', { monthly_usd: 100, spent_this_month_usd: 120, remaining_usd: 0, exceeded: true }, 'A keret elfogyott – az új AI-feladatokat a rendszer elutasítja.'],
+    ['unlimited', { monthly_usd: null, spent_this_month_usd: 3, remaining_usd: null, exceeded: false }, 'Nincs beállítva havi keret (korlátlan).'],
+    ['disabled', { monthly_usd: 0, spent_this_month_usd: 0, remaining_usd: 0, exceeded: true }, 'Az AI-funkciók le vannak tiltva (0 USD-s keret).'],
+  ])('explains the %s budget state', async (_name, budget, text) => {
+    setup(makeUsageReport({ budget }));
+    render();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('switches presets and validates custom periods before querying', async () => {
+    const api = setup();
+    const { user } = render();
+    await screen.findByTestId('kpi-cost-value');
+
+    await user.selectOptions(screen.getByLabelText('Időszak'), 'last_month');
+    await waitFor(() => expect(lastUsageQuery(api)).toEqual({ from: '2026-09-01', to: '2026-09-30' }));
+
+    await user.selectOptions(screen.getByLabelText('Időszak'), 'custom');
+    const form = screen.getByRole('form', { name: 'Egyéni időszak' });
+    const callsBefore = api.callsTo('GET', '/api/admin/usage').length;
+    fireEvent.change(within(form).getByLabelText('Kezdőnap'), { target: { value: '2026-10-10' } });
+    fireEvent.change(within(form).getByLabelText('Záró nap'), { target: { value: '2026-10-05' } });
+    await user.click(within(form).getByRole('button', { name: 'Alkalmaz' }));
+    expect(await screen.findByText('A kezdőnap nem lehet későbbi a záró napnál.')).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText('Kezdőnap'), { target: { value: '2024-01-01' } });
+    await user.click(within(form).getByRole('button', { name: 'Alkalmaz' }));
+    expect(await screen.findByText('Az időszak legfeljebb 366 nap lehet.')).toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/admin/usage')).toHaveLength(callsBefore);
+
+    fireEvent.change(within(form).getByLabelText('Kezdőnap'), { target: { value: '2026-09-15' } });
+    await user.click(within(form).getByRole('button', { name: 'Alkalmaz' }));
+    await waitFor(() => expect(lastUsageQuery(api)).toEqual({ from: '2026-09-15', to: '2026-10-05' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the split by number of calls when the period cost is zero (demo mode)', async () => {
+    setup(
+      makeUsageReport({
+        by_purpose: [
+          { purpose: 'qa', cost_usd: 0, runs: 3 },
+          { purpose: 'analysis.issues', cost_usd: 0, runs: 1 },
+        ],
+      }),
+    );
+    render();
+    expect(await screen.findByText(/a megoszlás a hívások száma szerint látható/)).toBeInTheDocument();
+    const legend = screen.getByTestId('usage-by-purpose-legend');
+    expect(within(legend).getByText('Kérdés-válasz').closest('tr')).toHaveTextContent('75%');
+  });
+
+  it('translates server errors', async () => {
+    installFetchMock().on('GET', '/api/admin/usage', () =>
+      errorResponse(422, 'invalid_period', { details: { fields: { from: ['invalid_date'] } } }),
+    );
+    render();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('A használati adatokat nem sikerült betölteni.');
+    expect(alert).toHaveTextContent('Érvénytelen időszak.');
+  });
+});

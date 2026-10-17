@@ -1,12 +1,138 @@
-"""Drafting templates API.
+"""Drafting templates API (spec §5 "Templates & taxonomy admin").
 
-Mounted by `verdictum.main` with prefix `/api`: declare FULL sub-paths in this router, e.g.
-`/templates/{template_id}`. Use the dependencies in `verdictum.api.deps` (get_auth, get_case_for_user,
-load_case_scoped, rate_limit, …).
+* ``GET /api/templates`` / ``GET /api/templates/{id}`` — every user of the firm (lawyers pick templates when
+  creating drafts). ``include_inactive`` is honoured for firm admins only.
+* ``POST`` / ``PUT`` / ``DELETE`` — firm admins only (403 ``forbidden`` otherwise). ``PUT`` replaces the
+  template and bumps ``version``; ``DELETE`` deactivates (soft delete) so existing drafts keep their template.
+* Templates of another firm are indistinguishable from missing ones (404 ``not_found``).
+
+Mounted by ``verdictum.main`` with prefix ``/api``.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import uuid
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from sqlalchemy.orm import Session
+
+from verdictum.api.deps import AuthContext, get_auth, get_db, require_firm_role
+from verdictum.models import Template
+from verdictum.schemas.templates import MAX_TAXONOMY_KEY, TemplateIn, TemplateOut, TemplateSectionOut
+from verdictum.services import audit
+from verdictum.services import templates as service
 
 router = APIRouter(tags=["templates"])
+
+
+def to_out(template: Template) -> TemplateOut:
+    return TemplateOut(
+        id=template.id,
+        name=template.name,
+        description=template.description,
+        case_type=template.case_type,
+        procedural_stage=template.procedural_stage,
+        objective=template.objective,
+        language=template.language,
+        is_active=template.is_active,
+        version=template.version,
+        sections=[TemplateSectionOut.model_validate(s) for s in service.template_sections(template)],
+        updated_at=template.updated_at,
+    )
+
+
+@router.get("/templates", response_model=list[TemplateOut])
+def list_templates(
+    case_type: str | None = Query(None, max_length=MAX_TAXONOMY_KEY),
+    procedural_stage: str | None = Query(None, max_length=MAX_TAXONOMY_KEY),
+    objective: str | None = Query(None, max_length=MAX_TAXONOMY_KEY),
+    include_inactive: bool = Query(False),
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> list[TemplateOut]:
+    """Templates of the caller's firm; a filter also matches templates that are not restricted (NULL)."""
+    rows = service.list_templates(
+        db,
+        auth.firm_id,
+        case_type=case_type or None,
+        procedural_stage=procedural_stage or None,
+        objective=objective or None,
+        include_inactive=include_inactive and auth.is_admin,
+    )
+    return [to_out(t) for t in rows]
+
+
+@router.get("/templates/{template_id}", response_model=TemplateOut)
+def get_template(
+    template_id: uuid.UUID, auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)
+) -> TemplateOut:
+    return to_out(service.get_template(db, auth.firm_id, template_id))
+
+
+@router.post("/templates", response_model=TemplateOut, status_code=201)
+def create_template(
+    body: TemplateIn,
+    request: Request,
+    auth: AuthContext = Depends(require_firm_role("admin")),
+    db: Session = Depends(get_db),
+) -> TemplateOut:
+    template = service.create_template(db, auth.firm_id, body, created_by_id=auth.user_id)
+    audit.record(
+        db,
+        action="template.created",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="template",
+        target_id=template.id,
+        request=request,
+        details={"version": template.version, "sections": len(body.sections), "is_active": body.is_active},
+    )
+    db.commit()
+    return to_out(template)
+
+
+@router.put("/templates/{template_id}", response_model=TemplateOut)
+def replace_template(
+    template_id: uuid.UUID,
+    body: TemplateIn,
+    request: Request,
+    auth: AuthContext = Depends(require_firm_role("admin")),
+    db: Session = Depends(get_db),
+) -> TemplateOut:
+    template = service.get_template(db, auth.firm_id, template_id)
+    service.replace_template(db, template, body)
+    audit.record(
+        db,
+        action="template.updated",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="template",
+        target_id=template.id,
+        request=request,
+        details={"version": template.version, "sections": len(body.sections), "is_active": body.is_active},
+    )
+    db.commit()
+    return to_out(template)
+
+
+@router.delete("/templates/{template_id}", status_code=204)
+def deactivate_template(
+    template_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_firm_role("admin")),
+    db: Session = Depends(get_db),
+) -> Response:
+    template = service.get_template(db, auth.firm_id, template_id)
+    if service.deactivate_template(db, template):
+        audit.record(
+            db,
+            action="template.updated",
+            actor=auth.user,
+            firm_id=auth.firm_id,
+            target_type="template",
+            target_id=template.id,
+            request=request,
+            details={"change": "deactivated", "version": template.version},
+        )
+        db.commit()
+    return Response(status_code=204)

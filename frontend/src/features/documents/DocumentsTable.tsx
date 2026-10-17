@@ -1,0 +1,157 @@
+import { ActionIcon, Anchor, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { IconDownload, IconFileTypeDocx, IconFileTypePdf, IconTrash } from '@tabler/icons-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import { downloadAndSave } from '../../api/client';
+import { documentsApi, useDeleteDocument, type CaseDocument } from '../../api/documents';
+import { ConfirmButton } from '../../components/ConfirmButton';
+import { notifySuccess, useNotifyError } from '../../components/notify';
+import { useFormatters } from '../../i18n/format';
+import { DocumentStatusBadge, DocumentWarnings, OcrBadge } from './DocumentBadges';
+import { documentViewerPath, fileExtension, isSafeCode } from './documentUtils';
+
+export interface DocumentsTableProps {
+  caseId: string;
+  documents: CaseDocument[];
+  canDelete: boolean;
+}
+
+function FailureReason({ code }: { code: string | null }) {
+  const { t } = useTranslation('documents');
+  const message = isSafeCode(code)
+    ? t(`errors:${code}`, { defaultValue: t('error_fallback') })
+    : t('error_fallback');
+  return (
+    <Text size="xs" c="red.7" data-testid="document-error">
+      {message}
+    </Text>
+  );
+}
+
+function DownloadButton({ document }: { document: CaseDocument }) {
+  const { t } = useTranslation('documents');
+  const notifyError = useNotifyError();
+  const [busy, setBusy] = useState(false);
+  const download = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await downloadAndSave(documentsApi.filePath(document.id), document.filename);
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Tooltip label={t('list.download')}>
+      <ActionIcon
+        variant="subtle"
+        color="navy"
+        loading={busy}
+        onClick={() => void download()}
+        aria-label={t('list.download_label', { name: document.filename })}
+      >
+        <IconDownload size={18} />
+      </ActionIcon>
+    </Tooltip>
+  );
+}
+
+/** Documents of a case with processing status, OCR marker, warnings and actions. */
+export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableProps) {
+  const { t } = useTranslation('documents');
+  const format = useFormatters();
+  const deleteDocument = useDeleteDocument(caseId);
+
+  const rows = documents.map((document) => {
+    const ready = document.status === 'ready';
+    const Icon = fileExtension(document.filename) === '.docx' ? IconFileTypeDocx : IconFileTypePdf;
+    return (
+      <Table.Tr key={document.id} data-testid="document-row" data-document-id={document.id}>
+        <Table.Td style={{ minWidth: 240 }}>
+          <Stack gap={4}>
+            <Group gap={6} wrap="nowrap">
+              <Icon size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+              {ready ? (
+                <Anchor
+                  component={Link}
+                  to={documentViewerPath(caseId, document.id)}
+                  fw={600}
+                  size="sm"
+                  style={{ overflowWrap: 'anywhere' }}
+                  aria-label={t('list.open', { name: document.filename })}
+                >
+                  {document.filename}
+                </Anchor>
+              ) : (
+                <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                  {document.filename}
+                </Text>
+              )}
+            </Group>
+            <DocumentWarnings warnings={document.warnings} />
+          </Stack>
+        </Table.Td>
+        <Table.Td>
+          <Stack gap={4} align="flex-start">
+            <DocumentStatusBadge status={document.status} />
+            {document.status === 'failed' && <FailureReason code={document.error_code} />}
+          </Stack>
+        </Table.Td>
+        <Table.Td>{document.ocr_used ? <OcrBadge /> : <Text c="dimmed">–</Text>}</Table.Td>
+        <Table.Td>{ready && document.page_count !== null ? document.page_count : '–'}</Table.Td>
+        <Table.Td style={{ whiteSpace: 'nowrap' }}>{format.bytes(document.size_bytes)}</Table.Td>
+        <Table.Td>
+          <Text size="sm">{document.uploaded_by?.full_name ?? '–'}</Text>
+          <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+            {format.dateTime(document.created_at)}
+          </Text>
+        </Table.Td>
+        <Table.Td>
+          <Group gap={4} wrap="nowrap" justify="flex-end">
+            <DownloadButton document={document} />
+            {canDelete && (
+              <ConfirmButton
+                variant="subtle"
+                color="red"
+                size="compact-sm"
+                danger
+                leftSection={<IconTrash size={14} aria-hidden="true" />}
+                aria-label={t('list.delete_label', { name: document.filename })}
+                confirmTitle={t('list.delete_title')}
+                confirmMessage={t('list.delete_confirm', { name: document.filename })}
+                confirmLabel={t('list.delete')}
+                onConfirm={async () => {
+                  await deleteDocument.mutateAsync(document.id);
+                  notifySuccess(t('list.deleted'));
+                }}
+              >
+                {t('list.delete')}
+              </ConfirmButton>
+            )}
+          </Group>
+        </Table.Td>
+      </Table.Tr>
+    );
+  });
+
+  return (
+    <Table.ScrollContainer minWidth={860}>
+      <Table aria-label={t('list.table_label')} verticalSpacing="sm">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>{t('fields.filename')}</Table.Th>
+            <Table.Th>{t('fields.status')}</Table.Th>
+            <Table.Th>{t('fields.ocr')}</Table.Th>
+            <Table.Th>{t('fields.pages')}</Table.Th>
+            <Table.Th>{t('fields.size')}</Table.Th>
+            <Table.Th>{t('fields.uploaded_by')}</Table.Th>
+            <Table.Th style={{ textAlign: 'right' }}>{t('fields.actions')}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>{rows}</Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}

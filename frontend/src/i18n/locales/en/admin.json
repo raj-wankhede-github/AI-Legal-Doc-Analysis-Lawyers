@@ -2,22 +2,447 @@
   "title": "Administration",
   "users": {
     "title": "Users",
-    "subtitle": "Firm users, roles and invitations"
+    "subtitle": "Firm users, roles and invitations",
+    "list_title": "Firm users",
+    "table_label": "Firm users",
+    "columns": {
+      "name": "Name",
+      "email": "Email",
+      "role": "Role",
+      "status": "Status",
+      "mfa": "Two-step verification",
+      "last_login": "Last sign-in",
+      "actions": "Actions"
+    },
+    "you": "You",
+    "active": "Active",
+    "inactive": "Inactive",
+    "locked": "Locked",
+    "locked_until": "Locked after failed sign-ins until {{date}}",
+    "mfa_on": "Enabled",
+    "mfa_off": "Not set up",
+    "never_logged_in": "Never signed in",
+    "sessions_count": "Active sessions: {{count}}",
+    "role_select_label": "Role of {{name}}",
+    "actions_menu": "{{name}} – actions",
+    "empty": "The firm has no users yet.",
+    "load_error": "The user list could not be loaded.",
+    "roles_help": "Administrator: firm settings, users, templates and audit log. Lawyer: can create cases. Assistant: works only in the cases they were added to.",
+    "action": {
+      "role": {
+        "title": "Change role",
+        "message": "The role of {{name}} changes: {{from}} → {{to}}.",
+        "confirm": "Change role",
+        "success": "The role of {{name}} was changed.",
+        "self_warning": "You are changing your own role: after saving you will lose access to the administration area.",
+        "admin_warning": "Administrators can access every firm setting, user, cost report and the audit log."
+      },
+      "deactivate": {
+        "menu": "Deactivate",
+        "title": "Deactivate user",
+        "message": "{{name}} will no longer be able to sign in, and all of their active sessions end immediately. The account, their work and case memberships are kept.",
+        "confirm": "Deactivate",
+        "success": "The account of {{name}} was deactivated."
+      },
+      "activate": {
+        "menu": "Reactivate",
+        "title": "Reactivate user",
+        "message": "{{name}} will be able to sign in again with their existing password.",
+        "confirm": "Reactivate",
+        "success": "The account of {{name}} is active again."
+      },
+      "reset_mfa": {
+        "menu": "Reset two-step verification",
+        "title": "Reset two-step verification",
+        "message": "The authenticator key and recovery codes of {{name}} are deleted and all of their sessions end. If the firm requires two-step verification, they must set it up again at their next sign-in. Only do this after verifying their identity through another channel.",
+        "confirm": "Reset",
+        "success": "Two-step verification of {{name}} was reset."
+      },
+      "revoke_sessions": {
+        "menu": "Revoke sessions",
+        "title": "Revoke sessions",
+        "message": "All active sessions of {{name}} ({{count}}) end immediately; they must sign in again on every device.",
+        "self_message": "All your other sessions end; the current session is kept.",
+        "confirm": "Revoke",
+        "success": "The sessions of {{name}} were revoked."
+      },
+      "unlock": {
+        "menu": "Unlock sign-in",
+        "title": "Unlock sign-in",
+        "message": "The account of {{name}} is temporarily locked after too many failed sign-in attempts. After unlocking they can sign in again immediately.",
+        "confirm": "Unlock",
+        "success": "The account of {{name}} was unlocked."
+      }
+    }
+  },
+  "invitations": {
+    "title": "Invitations",
+    "subtitle": "New users can only join by invitation. An invitation link is valid for 72 hours and can be used once.",
+    "form_label": "New invitation",
+    "email": "Email",
+    "email_placeholder": "colleague@firm.com",
+    "role": "Role",
+    "submit": "Create invitation",
+    "email_required": "Enter the email address of the person you invite.",
+    "email_invalid": "Invalid email address.",
+    "created_title": "Invitation created: {{email}}",
+    "link_label": "One-time invitation link",
+    "link_once_warning": "This link is shown only now and cannot be retrieved later. Copy it and send it to the invitee through a secure channel.",
+    "link_expires": "The invitation is valid until {{date}}",
+    "copy_link": "Copy invitation link",
+    "done": "Done, I saved the link",
+    "pending_title": "Pending invitations",
+    "pending_empty": "There are no pending invitations.",
+    "table_label": "Pending invitations",
+    "columns": {
+      "email": "Email",
+      "role": "Role",
+      "invited_by": "Invited by",
+      "created": "Created",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "revoke": "Revoke",
+    "revoke_label": "Revoke the invitation of {{email}}",
+    "revoke_title": "Revoke invitation",
+    "revoke_message": "The invitation link for {{email}} becomes invalid immediately.",
+    "revoked": "The invitation was revoked.",
+    "unknown_inviter": "Unknown",
+    "load_error": "The invitations could not be loaded."
   },
   "usage": {
     "title": "Usage and costs",
-    "subtitle": "Overview of AI usage, tokens and costs"
+    "subtitle": "Overview of AI usage, tokens and costs",
+    "load_error": "The usage data could not be loaded.",
+    "period": {
+      "label": "Period",
+      "this_month": "This month",
+      "last_month": "Last month",
+      "last_30_days": "Last 30 days",
+      "last_90_days": "Last 90 days",
+      "this_year": "This year",
+      "custom": "Custom period",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply",
+      "range": "{{from}} – {{to}} (UTC)",
+      "errors": {
+        "invalid_date": "Enter a valid start and end date.",
+        "after_to": "The start date must not be after the end date.",
+        "period_too_long": "The period may span at most 366 days."
+      }
+    },
+    "kpi": {
+      "region_label": "Key figures",
+      "cost": "Total cost",
+      "runs": "AI calls",
+      "input_tokens": "Input tokens",
+      "output_tokens": "Output tokens",
+      "cache_read_tokens": "Cache read tokens",
+      "cache_hint": "Tokens read from the prompt cache cost a fraction of regular input tokens.",
+      "errors": "Failed calls",
+      "errors_hint": "Error, refusal or truncated response"
+    },
+    "budget": {
+      "title": "Monthly AI budget – current month",
+      "progress_label": "Monthly AI budget used",
+      "spent_of": "{{spent}} / {{limit}}",
+      "percent": "{{percent}}% of the budget used",
+      "remaining": "Remaining budget: {{amount}}",
+      "unlimited": "No monthly budget is set (unlimited).",
+      "disabled": "AI features are disabled (USD 0 budget).",
+      "spent_this_month": "Spent this month: {{amount}}",
+      "exceeded": "The budget is used up – new AI work is refused.",
+      "level": {
+        "ok": "OK",
+        "warning": "Above 75%",
+        "critical": "Above 90%"
+      },
+      "manage": "Change budget"
+    },
+    "by_day": {
+      "title": "Daily breakdown",
+      "metric_label": "Displayed value",
+      "metric_cost": "Cost",
+      "metric_runs": "Calls",
+      "chart_label": "Daily breakdown chart, {{days}} days",
+      "empty": "There was no AI usage in this period."
+    },
+    "by_purpose": {
+      "title": "By purpose",
+      "by_runs_note": "The cost of the period is zero (e.g. demo mode), so the split is shown by number of calls.",
+      "chart_label": "Split by purpose",
+      "empty": "There was no AI usage in this period."
+    },
+    "by_user": {
+      "title": "By user",
+      "user": "User",
+      "unknown": "System / deleted user",
+      "empty": "No usage attributable to users."
+    },
+    "by_case": {
+      "title": "By case",
+      "case": "Case",
+      "unknown": "Not related to a case",
+      "empty": "No usage attributable to cases."
+    },
+    "columns": {
+      "runs": "Calls",
+      "cost": "Cost",
+      "share": "Share"
+    },
+    "show_all": "Show all {{count}}",
+    "show_top": "Show the top 10 only",
+    "recent": {
+      "title": "Recent AI calls",
+      "subtitle": "The last 50 calls of the period, newest first",
+      "table_label": "Recent AI calls",
+      "empty": "There were no AI calls in this period.",
+      "system_user": "System",
+      "columns": {
+        "time": "Time",
+        "purpose": "Purpose",
+        "user": "User",
+        "case": "Case",
+        "model": "Model",
+        "status": "Status",
+        "tokens": "Tokens (in / out)",
+        "cache": "Cache",
+        "cost": "Cost",
+        "latency": "Latency"
+      }
+    },
+    "purposes": {
+      "analysis_facts": "Analysis – facts and parties",
+      "analysis_issues": "Analysis – legal issues",
+      "analysis_evidence": "Analysis – evidence",
+      "qa": "Questions and answers",
+      "draft_generate": "Draft generation",
+      "draft_revise": "Draft revision",
+      "ocr_vision": "Scanned page recognition (AI)"
+    }
   },
   "audit": {
     "title": "Audit log",
-    "subtitle": "Security and activity log"
+    "subtitle": "Security and activity log",
+    "load_error": "The audit log could not be loaded.",
+    "filters": {
+      "label": "Audit log filters",
+      "action": "Action type",
+      "action_placeholder": "All actions",
+      "actor": "Actor",
+      "actor_placeholder": "Anyone",
+      "from": "From day",
+      "to": "To day",
+      "clear": "Clear filters",
+      "inactive_suffix": "(inactive)",
+      "range_errors": {
+        "invalid_date": "Invalid date.",
+        "after_to": "The start date must not be after the end date.",
+        "period_too_long": "The period is too long."
+      },
+      "utc_hint": "Days are UTC days."
+    },
+    "prefixes": {
+      "auth": "Sign-in and account security",
+      "case": "Cases",
+      "document": "Documents",
+      "draft": "Drafts",
+      "user": "Users",
+      "settings": "Firm settings",
+      "analysis": "Analyses",
+      "qa": "Questions and answers",
+      "template": "Templates",
+      "invitation": "Invitations",
+      "job": "Background jobs",
+      "taxonomy": "Categories",
+      "audit": "Log export"
+    },
+    "export": "Export CSV",
+    "export_hint": "Download the filtered log as a CSV file (at most 100,000 rows). Exports are audited too.",
+    "export_done": "The audit log CSV was downloaded.",
+    "export_truncated": "The export reached the 100,000 row limit and does not contain every entry. Narrow the filters.",
+    "export_failed": "The CSV export failed",
+    "columns": {
+      "time": "Time",
+      "action": "Action",
+      "actor": "Actor",
+      "target": "Target",
+      "ip": "IP address",
+      "details": "Details"
+    },
+    "system_actor": "System / unknown",
+    "show_details": "Details",
+    "hide_details": "Hide details",
+    "details_label": "Entry details (JSON)",
+    "no_details": "No additional data.",
+    "case": "Case",
+    "open_case": "Open case",
+    "empty": "No audit entries match the filters.",
+    "table_label": "Audit entries",
+    "pagination": "Audit log pages",
+    "actions": {
+      "auth_login_success": "Successful sign-in",
+      "auth_login_failure": "Failed sign-in",
+      "auth_login_locked": "Account locked (failed sign-ins)",
+      "auth_logout": "Sign-out",
+      "auth_mfa_enabled": "Two-step verification enabled",
+      "auth_mfa_disabled": "Two-step verification disabled",
+      "auth_mfa_failure": "Failed two-step verification",
+      "auth_mfa_verified": "Successful two-step verification",
+      "auth_password_changed": "Password changed",
+      "auth_password_failure": "Failed password change",
+      "auth_session_revoked": "Session revoked",
+      "user_invited": "User invited",
+      "user_created": "User created",
+      "user_updated": "User updated",
+      "user_deactivated": "User deactivated",
+      "user_reactivated": "User reactivated",
+      "user_mfa_reset": "Two-step verification reset",
+      "user_unlocked": "Sign-in lock removed",
+      "invitation_accepted": "Invitation accepted",
+      "invitation_revoked": "Invitation revoked",
+      "case_created": "Case created",
+      "case_updated": "Case updated",
+      "case_deleted": "Case deleted",
+      "case_member_added": "Case member added",
+      "case_member_updated": "Case member role changed",
+      "case_member_removed": "Case member removed",
+      "document_uploaded": "Document uploaded",
+      "document_downloaded": "Document downloaded",
+      "document_deleted": "Document deleted",
+      "analysis_requested": "Analysis started",
+      "qa_asked": "Question asked",
+      "draft_created": "Draft created",
+      "draft_revised": "Draft revised (AI)",
+      "draft_edited": "Draft edited manually",
+      "draft_exported": "Draft exported (DOCX)",
+      "draft_status_changed": "Draft status changed",
+      "draft_deleted": "Draft deleted",
+      "template_created": "Template created",
+      "template_updated": "Template updated",
+      "template_deactivated": "Template deactivated",
+      "settings_updated": "Firm settings changed",
+      "job_retried": "Background job retried",
+      "taxonomy_created": "Category created",
+      "taxonomy_updated": "Category updated",
+      "audit_exported": "Audit log exported"
+    }
   },
   "jobs": {
     "title": "Jobs",
-    "subtitle": "Background jobs (document processing, analysis, drafting)"
+    "subtitle": "Background jobs (document processing, analysis, drafting)",
+    "load_error": "The jobs could not be loaded.",
+    "tabs": {
+      "label": "Filter by status",
+      "all": "All",
+      "queued": "Queued",
+      "running": "Running",
+      "failed": "Failed",
+      "succeeded": "Succeeded"
+    },
+    "columns": {
+      "kind": "Type",
+      "status": "Status",
+      "attempts": "Attempts",
+      "created": "Created",
+      "finished": "Finished",
+      "case": "Case",
+      "error": "Error",
+      "actions": "Actions"
+    },
+    "kinds": {
+      "document_ingest": "Document processing",
+      "analysis_run": "AI analysis",
+      "draft_generate": "Draft generation",
+      "draft_revise": "Draft revision"
+    },
+    "attempts": "{{attempts}} / {{max}}",
+    "next_run": "Next run: {{date}}",
+    "open_case": "Open case",
+    "retry": "Retry",
+    "retry_label": "Retry {{kind}} job",
+    "retry_title": "Retry job",
+    "retry_message": "The “{{kind}}” job is queued again and its attempt counter is reset. The related document, analysis or draft status is updated accordingly.",
+    "retried": "The job was queued again.",
+    "not_retryable": {
+      "title": "The job cannot be retried",
+      "not_failed": "Only failed jobs can be retried; the job status has changed in the meantime.",
+      "target_missing": "The document, analysis or draft of this job no longer exists.",
+      "already_completed": "The job's target has already completed successfully.",
+      "busy": "Another job is already queued or running for the same item.",
+      "stale": "The job is outdated: a newer request or version exists."
+    },
+    "empty": "No jobs match the filter.",
+    "table_label": "Background jobs",
+    "pagination": "Job list pages",
+    "polling": "While jobs are queued or running, the list refreshes every 5 seconds."
   },
   "settings": {
     "title": "Settings",
-    "subtitle": "Firm settings and security policies"
+    "subtitle": "Firm settings and security policies",
+    "load_error": "The settings could not be loaded.",
+    "firm": {
+      "title": "Firm",
+      "name": "Firm name",
+      "name_required": "Enter the firm name.",
+      "name_too_long": "The firm name may be at most 200 characters."
+    },
+    "security": {
+      "title": "Security",
+      "mfa_required": "Require two-step verification for every user",
+      "mfa_required_help": "When enabled, every user without two-step verification – including you – must set it up at their next action; until then only the account security page is available. Signed-in users are not signed out, and users can no longer disable their own two-step verification.",
+      "self_warning": "You have not set up two-step verification yet. After saving you must set it up immediately before you can continue working."
+    },
+    "budget": {
+      "title": "AI budget",
+      "label": "Monthly AI budget (USD)",
+      "help": "Leave empty for unlimited. 0 disables every AI feature. Once the budget is reached, new AI work is refused; the budget restarts at the beginning of every month (UTC).",
+      "placeholder": "Unlimited",
+      "errors": {
+        "budget_invalid": "Enter a valid amount.",
+        "budget_range": "The budget must be between 0 and 100,000 USD.",
+        "budget_decimals": "Use at most two decimal places."
+      }
+    },
+    "save": "Save settings",
+    "saved": "The settings were saved.",
+    "unsaved": "There are unsaved changes."
+  },
+  "taxonomy": {
+    "title": "Categories",
+    "subtitle": "Case types, procedural stages and filing objectives. Inactive items cannot be chosen for new cases and templates but stay on existing data.",
+    "load_error": "The categories could not be loaded.",
+    "kinds": {
+      "case_type": "Case types",
+      "procedural_stage": "Procedural stages",
+      "objective": "Objectives"
+    },
+    "columns": {
+      "key": "Key",
+      "label_hu": "Hungarian label",
+      "label_en": "English label",
+      "sort_order": "Order",
+      "active": "Active",
+      "actions": "Actions"
+    },
+    "table_label": "{{kind}} list",
+    "active_toggle": "{{label}} active",
+    "edit": "Edit",
+    "edit_label": "Edit {{label}}",
+    "edit_title": "Edit item: {{key}}",
+    "add_title": "Add a new item",
+    "add": "Add",
+    "added": "New item added: {{label}}",
+    "updated": "The change was saved.",
+    "activated": "{{label}} activated.",
+    "deactivated": "{{label}} deactivated.",
+    "key_help": "2–40 characters: lowercase letters, digits and underscores. Cannot be changed later.",
+    "errors": {
+      "key_invalid": "The key must be 2–40 characters, start with a lowercase letter or digit and contain only lowercase letters, digits and underscores.",
+      "label_invalid": "The label must be 1–100 characters.",
+      "sort_invalid": "The order must be a whole number between 0 and 100,000."
+    },
+    "empty": "This list has no items yet."
   }
 }

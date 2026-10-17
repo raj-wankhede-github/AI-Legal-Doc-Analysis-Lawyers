@@ -1,0 +1,407 @@
+/**
+ * Pure helpers of the administration console: reporting periods, budget thresholds, cost
+ * formatting, audit filter (de)serialisation and client-side validation. Every value that comes
+ * from the URL or the API is validated before it is used as a query parameter or i18n key.
+ */
+import type { AdminUser, AuditFilters, AuditQuery, JobStatus, UsageBudget, UsagePeriodParams } from '../../api/admin';
+import { JOB_STATUSES } from '../../api/admin';
+import type { FirmRole, TaxonomyKind } from '../../api/types';
+import { formatUsd, intlLocale } from '../../i18n/format';
+
+// ---------------------------------------------------------------------------------------------
+// Generic validation
+// ---------------------------------------------------------------------------------------------
+
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Codes coming from the API that may be used inside i18n keys (no `:`/spaces/key injection). */
+const CODE_PATTERN = /^[a-z][a-z0-9_.]{0,99}$/;
+
+/** True for a real calendar date in strict `YYYY-MM-DD` form between 2000 and 2999 (server range). */
+export function isIsoDate(value: string | null | undefined): value is string {
+  if (!value) return false;
+  const match = ISO_DATE_PATTERN.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2000 || year > 2999) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function isUuid(value: string | null | undefined): value is string {
+  return !!value && UUID_PATTERN.test(value);
+}
+
+/** Converts a dotted API code (`analysis.facts`) into a safe i18n key segment (`analysis_facts`). */
+export function codeKey(code: string | null | undefined): string | null {
+  if (!code || !CODE_PATTERN.test(code)) return null;
+  return code.replace(/\./g, '_');
+}
+
+/** Pragmatic e-mail plausibility check (the server normalises and validates authoritatively). */
+export function isPlausibleEmail(value: string): boolean {
+  const email = value.trim();
+  return email.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+export const FIRM_ROLE_OPTIONS: readonly FirmRole[] = ['admin', 'lawyer', 'assistant'];
+
+export function isFirmRole(value: string): value is FirmRole {
+  return (FIRM_ROLE_OPTIONS as readonly string[]).includes(value);
+}
+
+/** True while a login lockout is in effect. */
+export function isLocked(user: Pick<AdminUser, 'locked_until'>, now: Date = new Date()): boolean {
+  if (!user.locked_until) return false;
+  const until = Date.parse(user.locked_until);
+  return Number.isFinite(until) && until > now.getTime();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dates and periods (UTC — the server buckets usage by UTC day)
+// ---------------------------------------------------------------------------------------------
+
+/** Maximum span accepted by `GET /api/admin/usage`. */
+export const MAX_PERIOD_DAYS = 366;
+
+export const PERIOD_PRESETS = ['this_month', 'last_month', 'last_30_days', 'last_90_days', 'this_year', 'custom'] as const;
+export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
+
+export function isPeriodPreset(value: string | null | undefined): value is PeriodPreset {
+  return !!value && (PERIOD_PRESETS as readonly string[]).includes(value);
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** `YYYY-MM-DD` of a date in UTC. */
+export function toIsoDate(date: Date): string {
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+}
+
+function utcDate(year: number, monthIndex: number, day: number): Date {
+  return new Date(Date.UTC(year, monthIndex, day));
+}
+
+function addDays(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * 86_400_000);
+}
+
+/**
+ * Formats a `YYYY-MM-DD` day without shifting it into the browser time zone (the API's days
+ * are UTC days). `short` gives `10. 07.` / `07/10` style axis labels.
+ */
+export function formatIsoDay(iso: string, language?: string, style: 'long' | 'short' = 'long'): string {
+  if (!isIsoDate(iso)) return iso;
+  const options: Intl.DateTimeFormatOptions =
+    style === 'short'
+      ? { month: '2-digit', day: '2-digit', timeZone: 'UTC' }
+      : { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' };
+  return new Intl.DateTimeFormat(intlLocale(language), options).format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** Inclusive number of days between two ISO dates (`null` when invalid). */
+export function periodDays(from: string, to: string): number | null {
+  if (!isIsoDate(from) || !isIsoDate(to)) return null;
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/** Period of a preset relative to `now` (UTC). `custom` falls back to the current month. */
+export function presetPeriod(preset: PeriodPreset, now: Date = new Date()): UsagePeriodParams {
+  const today = utcDate(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const year = today.getUTCFullYear();
+  const month = today.getUTCMonth();
+  switch (preset) {
+    case 'last_month':
+      return { from: toIsoDate(utcDate(year, month - 1, 1)), to: toIsoDate(utcDate(year, month, 0)) };
+    case 'last_30_days':
+      return { from: toIsoDate(addDays(today, -29)), to: toIsoDate(today) };
+    case 'last_90_days':
+      return { from: toIsoDate(addDays(today, -89)), to: toIsoDate(today) };
+    case 'this_year':
+      return { from: toIsoDate(utcDate(year, 0, 1)), to: toIsoDate(today) };
+    case 'this_month':
+    case 'custom':
+    default:
+      return { from: toIsoDate(utcDate(year, month, 1)), to: toIsoDate(today) };
+  }
+}
+
+export type DateRangeError = 'invalid_date' | 'after_to' | 'period_too_long';
+
+/**
+ * Validates an optional date range. Empty bounds are allowed (open range) unless `required`.
+ * Returns the problem, or `null` when the range is usable.
+ */
+export function validateDateRange(
+  from: string,
+  to: string,
+  options: { required?: boolean; maxDays?: number } = {},
+): DateRangeError | null {
+  if (options.required && (!from || !to)) return 'invalid_date';
+  if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) return 'invalid_date';
+  if (from && to) {
+    if (from > to) return 'after_to';
+    const days = periodDays(from, to);
+    if (options.maxDays !== undefined && days !== null && days > options.maxDays) return 'period_too_long';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Money and budget
+// ---------------------------------------------------------------------------------------------
+
+/** Parses an API amount (number or numeric string); `null` for anything else. */
+export function toAmount(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const amount = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+const SMALLEST_SHOWN_COST = 0.0001;
+
+/**
+ * USD cost with 2–4 decimals (`$12.35`, `$0.0123`). Positive amounts below $0.0001 are shown
+ * as `< $0.0001` instead of a misleading zero.
+ */
+export function formatCost(value: number | string | null | undefined, language?: string): string {
+  const amount = toAmount(value);
+  if (amount === null) return '–';
+  if (amount > 0 && amount < SMALLEST_SHOWN_COST) return `< ${formatUsd(SMALLEST_SHOWN_COST, language, 4)}`;
+  return formatUsd(amount, language, 2);
+}
+
+/** Compact integer formatting for token counts (`1 234 567`). */
+export function formatCount(value: number | null | undefined, language?: string): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '–';
+  return new Intl.NumberFormat(intlLocale(language), { maximumFractionDigits: 0 }).format(value);
+}
+
+/** Latency in ms as `850 ms` / `12,4 s`. */
+export function formatLatency(ms: number | null | undefined, language?: string): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return '–';
+  if (ms < 1000) return `${formatCount(Math.round(ms), language)} ms`;
+  return `${new Intl.NumberFormat(intlLocale(language), { maximumFractionDigits: 1 }).format(ms / 1000)} s`;
+}
+
+/** Percentage thresholds for the budget bar (spec: 75 % warning, 90 % critical). */
+export const BUDGET_WARNING_PERCENT = 75;
+export const BUDGET_CRITICAL_PERCENT = 90;
+
+export type BudgetLevel = 'ok' | 'warning' | 'critical';
+
+export const BUDGET_LEVEL_COLORS: Record<BudgetLevel, string> = {
+  ok: 'teal',
+  warning: 'orange',
+  critical: 'red',
+};
+
+export function budgetLevel(percent: number): BudgetLevel {
+  if (percent >= BUDGET_CRITICAL_PERCENT) return 'critical';
+  if (percent >= BUDGET_WARNING_PERCENT) return 'warning';
+  return 'ok';
+}
+
+export type BudgetState =
+  | { kind: 'unlimited'; spent: number }
+  | { kind: 'disabled'; spent: number }
+  | {
+      kind: 'limited';
+      spent: number;
+      limit: number;
+      /** Unrounded share of the budget used (may exceed 100). */
+      percent: number;
+      level: BudgetLevel;
+      remaining: number;
+      exceeded: boolean;
+    };
+
+/** Interprets the `budget` block of the usage report. */
+export function describeBudget(budget: UsageBudget | null | undefined): BudgetState {
+  const spent = toAmount(budget?.spent_this_month_usd) ?? 0;
+  const limit = toAmount(budget?.monthly_usd);
+  if (limit === null) return { kind: 'unlimited', spent };
+  if (limit <= 0) return { kind: 'disabled', spent };
+  const percent = (spent / limit) * 100;
+  const remaining = Math.max(0, toAmount(budget?.remaining_usd) ?? limit - spent);
+  return {
+    kind: 'limited',
+    spent,
+    limit,
+    percent,
+    level: budgetLevel(percent),
+    remaining,
+    exceeded: budget?.exceeded === true || spent >= limit,
+  };
+}
+
+/** Upper bound of the monthly AI budget accepted by the server. */
+export const MAX_BUDGET_USD = 100_000;
+
+export type BudgetInputResult =
+  | { ok: true; value: number | null }
+  | { ok: false; error: 'budget_invalid' | 'budget_range' | 'budget_decimals' };
+
+/** Validates the NumberInput value of the monthly budget (empty = unlimited). */
+export function parseBudgetInput(raw: number | string): BudgetInputResult {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed === '') return { ok: true, value: null };
+    const normalised = trimmed.replace(',', '.');
+    if (!/^\d+(\.\d*)?$/.test(normalised)) return { ok: false, error: 'budget_invalid' };
+    return parseBudgetInput(Number(normalised));
+  }
+  if (!Number.isFinite(raw)) return { ok: false, error: 'budget_invalid' };
+  if (raw < 0 || raw > MAX_BUDGET_USD) return { ok: false, error: 'budget_range' };
+  if (Math.abs(Math.round(raw * 100) - raw * 100) > 1e-6) return { ok: false, error: 'budget_decimals' };
+  return { ok: true, value: Math.round(raw * 100) / 100 };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Audit filters
+// ---------------------------------------------------------------------------------------------
+
+export const AUDIT_PAGE_SIZE = 50;
+
+/** Action prefixes offered in the filter (the server also accepts any `[a-z0-9_.]` prefix). */
+export const AUDIT_ACTION_PREFIXES = [
+  'auth.',
+  'case.',
+  'document.',
+  'draft.',
+  'user.',
+  'settings.',
+  'analysis.',
+  'qa.',
+  'template.',
+  'invitation.',
+  'job.',
+  'taxonomy.',
+  'audit.',
+] as const;
+
+const AUDIT_ACTION_PATTERN = /^[a-z0-9_.]{1,100}$/;
+
+export interface AuditSearchState {
+  filters: AuditFilters;
+  /** 1-based page number. */
+  page: number;
+}
+
+/** Reads audit filters from the URL, silently dropping anything malformed. */
+export function parseAuditSearchParams(params: URLSearchParams): AuditSearchState {
+  const filters: AuditFilters = {};
+  const action = params.get('action');
+  if (action && AUDIT_ACTION_PATTERN.test(action)) filters.action = action;
+  const actor = params.get('actor');
+  if (isUuid(actor)) filters.actor_id = actor.toLowerCase();
+  const from = params.get('from');
+  if (isIsoDate(from)) filters.from = from;
+  const to = params.get('to');
+  if (isIsoDate(to)) filters.to = to;
+  const rawPage = Number(params.get('page'));
+  const page = Number.isInteger(rawPage) && rawPage > 1 && rawPage < 100_000 ? rawPage : 1;
+  return { filters, page };
+}
+
+/** Serialises audit filters for the URL (`?action=&actor=&from=&to=&page=`). */
+export function auditSearchParams(state: AuditSearchState): URLSearchParams {
+  const params = new URLSearchParams();
+  if (state.filters.action) params.set('action', state.filters.action);
+  if (state.filters.actor_id) params.set('actor', state.filters.actor_id);
+  if (state.filters.from) params.set('from', state.filters.from);
+  if (state.filters.to) params.set('to', state.filters.to);
+  if (state.page > 1) params.set('page', String(state.page));
+  return params;
+}
+
+/** API query for one page of the audit log. */
+export function buildAuditQuery(state: AuditSearchState, pageSize = AUDIT_PAGE_SIZE): AuditQuery {
+  return { ...state.filters, limit: pageSize, offset: (Math.max(1, state.page) - 1) * pageSize };
+}
+
+/** Pretty JSON of audit details (rendered as plain text). */
+export function formatDetails(details: Record<string, unknown> | null | undefined): string {
+  if (!details || Object.keys(details).length === 0) return '';
+  try {
+    return JSON.stringify(details, null, 2);
+  } catch {
+    return '';
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------------------------
+
+export const JOBS_PAGE_SIZE = 50;
+
+export function isJobStatus(value: string | null | undefined): value is JobStatus {
+  return !!value && (JOB_STATUSES as readonly string[]).includes(value);
+}
+
+/** Splits `last_error` (`"code: message"`) into a translatable code and the raw text. */
+export function parseJobError(lastError: string | null | undefined): { code: string | null; text: string } | null {
+  if (!lastError) return null;
+  const match = /^([a-z][a-z0-9_]{0,63}):\s*(.*)$/s.exec(lastError);
+  if (!match) return { code: null, text: lastError };
+  return { code: match[1] ?? null, text: match[2] ?? '' };
+}
+
+export const JOB_RETRY_REASONS = ['not_failed', 'target_missing', 'already_completed', 'busy', 'stale'] as const;
+export type JobRetryReason = (typeof JOB_RETRY_REASONS)[number];
+
+export function jobRetryReason(details: Record<string, unknown> | null | undefined): JobRetryReason | null {
+  const reason = details?.['reason'];
+  return typeof reason === 'string' && (JOB_RETRY_REASONS as readonly string[]).includes(reason)
+    ? (reason as JobRetryReason)
+    : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Taxonomy
+// ---------------------------------------------------------------------------------------------
+
+export const TAXONOMY_KINDS: readonly TaxonomyKind[] = ['case_type', 'procedural_stage', 'objective'];
+/** Mirrors the backend: 2–40 chars of `[a-z0-9_]`, starting with a letter or digit. */
+export const TAXONOMY_KEY_PATTERN = /^[a-z0-9][a-z0-9_]{1,39}$/;
+export const TAXONOMY_LABEL_MAX = 100;
+export const TAXONOMY_SORT_MAX = 100_000;
+
+/** Server-equivalent label cleaning: strip control characters, trim. */
+export function cleanLabel(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+}
+
+export function isValidTaxonomyLabel(value: string): boolean {
+  const cleaned = cleanLabel(value);
+  return cleaned.length >= 1 && cleaned.length <= TAXONOMY_LABEL_MAX;
+}
+
+/** Suggests a key from a Hungarian label (`Polgári jog` → `polgari_jog`). */
+export function suggestTaxonomyKey(label: string): string {
+  return label
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+}
+
+/** Field names reported by a 422 `details.fields`, each with its first reason code. */
+export function fieldErrors(details: Record<string, unknown> | null | undefined): Record<string, string> {
+  const fields = details?.['fields'];
+  const result: Record<string, string> = {};
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return result;
+  for (const [field, reasons] of Object.entries(fields as Record<string, unknown>)) {
+    const first = Array.isArray(reasons) ? reasons[0] : reasons;
+    if (typeof first === 'string') result[field] = first;
+  }
+  return result;
+}

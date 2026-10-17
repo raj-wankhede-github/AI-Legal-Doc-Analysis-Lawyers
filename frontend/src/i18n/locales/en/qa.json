@@ -1,7 +1,39 @@
 {
   "title": "Questions and answers",
-  "subtitle": "Ask about the case documents – answers come with source citations",
-  "ask": "Ask a question",
+  "subtitle": "Ask about the case documents – answers come with source citations, and every citation can be opened.",
+  "disclaimer": "AI-generated content must be reviewed by a lawyer.",
+  "history_label": "Previous questions and answers",
+  "question_label": "Question",
   "placeholder": "Ask a question about the case documents…",
-  "empty": "No questions have been asked in this case yet."
+  "counter": "{{count}} / {{max}} characters",
+  "submit_hint": "Send: Ctrl + Enter",
+  "ask": "Send question",
+  "required": "Please enter a question.",
+  "too_long": "The question may be at most {{max}} characters long.",
+  "read_only": "With viewer access you can read previous questions and answers but cannot ask new ones.",
+  "asked_by": "{{name}}, {{time}}",
+  "unknown_user": "Unknown user",
+  "answer_label": "Answer",
+  "answering": "The AI is answering based on the case documents…",
+  "answering_hint": "This may take a minute or two.",
+  "no_answer_text": "The answer contains no text.",
+  "uncited_notice": "Parts of the answer do not cite a source — please verify.",
+  "uncited_legend": "Parts without a source citation are marked with a dotted underline.",
+  "uncited_block": "Part without a source citation",
+  "sources": "Sources",
+  "source_line": "{{number}}. {{filename}} · {{page}}",
+  "model": "Model: {{model}}",
+  "truncated": "The answer is based on {{included}} of the case's {{total}} document passages; the other passages were not shown to the model.",
+  "empty": {
+    "title": "No questions have been asked in this case yet",
+    "description": "Ask anything about the case's processed documents. For every statement in the answer we show which part of which document it comes from.",
+    "examples_title": "Example questions",
+    "examples_hint": "Click an example to fill in the question."
+  },
+  "examples": {
+    "handover": "When did the technical handover take place?",
+    "fee": "What is the contractor's fee, and when was the final invoice due?",
+    "defects": "Which defects were recorded in the handover minutes?",
+    "penalty": "What does the contract say about the late-completion penalty?"
+  }
 }

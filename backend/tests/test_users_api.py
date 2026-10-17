@@ -78,6 +78,7 @@ def test_meta_in_demo_mode(client, db):
         "model": "demo",
         "demo_mode": True,
         "ocr_engine": "none",
+        "max_upload_mb": 25,
     }
 
 

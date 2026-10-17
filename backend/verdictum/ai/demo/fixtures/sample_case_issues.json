@@ -1,0 +1,325 @@
+{
+  "schema_version": 1,
+  "overall_assessment": "Előzetes értékelés: a Vállalkozó díjkövetelése érdemben megalapozott, mert a Munkát a Megrendelő 2026. július 14-én – feltétellel – átvette, és a végszámlát a Megrendelő maga is elismerten megkapta. A vita kimenetele két, jelenleg bizonyítatlan ténykérdésen múlik: mikor kapta meg a Vállalkozó a jóváhagyott kiviteli terveket (ettől függ a határidő Szerződés 3.3. pontja szerinti meghosszabbodása, és ezzel a 3 395 000 Ft kötbér és beszámítás sorsa), illetve igazolható-e a hiánypótlás elvégzése. A kötbér beszámítása elleni védekezés megfelelő bizonyítékok beszerzése esetén erős, a pótmunkadíj-igény viszont a szerződés írásbeliségi kikötései miatt gyenge, ezért azt célszerű a díjkövetelésről leválasztva kezelni. A késedelmi kamat jár, de kezdőnapja a számla kézhezvételétől függ. Az értékelés kizárólag a feltöltött iratokon alapul, és ügyvédi felülvizsgálatot igényel.",
+  "issues": [
+    {
+      "title": "A végszámla szerinti vállalkozói díj esedékessége",
+      "description": "Esedékessé vált-e és milyen összegben a bruttó 43 116 500 Ft végszámla, ha a Megrendelő a Munkát a hiánypótlási lista teljesítésének feltételével vette át? Ez az ügyfél fő követelése; minden további kérdés ennek összegét érinti.",
+      "legal_basis": [
+        "Ptk. 6:238. §",
+        "Szerződés 4.4–4.5. pont",
+        "Ptk. 6:247. § – átadás-átvétel (ellenőrizendő)"
+      ],
+      "position_strength": "strong",
+      "supporting_points": [
+        {
+          "text": "Az átadás-átvétel megtörtént, a műszaki ellenőr szerint a Munka rendeltetésszerű használatra alkalmas módon készült el.",
+          "sources": [
+            {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A műszaki ellenőr megállapította, hogy a Munka a véglegessé vált építési engedélynek és a kiviteli terveknek megfelelően, rendeltetésszerű használatra alkalmas módon készült el."}
+          ]
+        },
+        {
+          "text": "A Megrendelő képviselője a Munkát átvette; a Szerződés 4.4. pontja a végszámlázást a sikeres átadás-átvételhez köti.",
+          "sources": [
+            {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi."},
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "sikeres műszaki átadás-átvételt követően kiállított végszámlával jogosult számlázni"}
+          ]
+        },
+        {
+          "text": "A Megrendelő 2026. augusztus 20-i e-mailje maga hivatkozik a 2026. július 15-én kiállított végszámlára, így legkésőbb ekkor a birtokában volt.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "az Önök által 2026. július 15-én kiállított, EM-2026/0147 számú végszámlára"}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A Megrendelő az átvételt a hiánypótlás teljesítésének feltételéhez kötötte, és arra hivatkozik, hogy a hiányosságok kijavítását a Vállalkozó nem igazolta.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "hiánypótlási listájában rögzített hiányosságok kijavítását Önök a mai napig nem igazolták"}
+          ]
+        },
+        {
+          "text": "A fizetési határidő a Szerződés szerint a számla kézhezvételétől számít; a kézhezvétel napja nem ismert, így az esedékesség időpontja vitatható.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "a számla kézhezvételétől számított 30 napon belül"}
+          ]
+        }
+      ],
+      "evidence_needed": [
+        "A végszámla kézbesítésének igazolása (e-mail elküldési napló, tértivevény vagy átvételi aláírás).",
+        "A Szerződés 4.4. pontja szerint a végszámlához csatolt, aláírt átadás-átvételi jegyzőkönyv.",
+        "Bankszámlakivonat arról, hogy a végszámla ellenértéke nem érkezett meg."
+      ]
+    },
+    {
+      "title": "Késedelem és a teljesítési határidő meghosszabbodása a Megrendelő tervátadási késedelme miatt",
+      "description": "Meghosszabbodott-e a 2026. június 30-i teljesítési határidő a Szerződés 3.3. pontja alapján, mert a Megrendelő együttműködési kötelezettségét megsértve késve adta át a jóváhagyott kiviteli terveket? Ha igen, a 2026. július 14-i átadás határidőben történt, és a kötbérigény alapja megszűnik.",
+      "legal_basis": [
+        "Szerződés 3.1–3.3. pont",
+        "Ptk. 6:62. § – együttműködési kötelezettség (ellenőrizendő)",
+        "Ptk. 6:156. § – jogosulti késedelem (ellenőrizendő)",
+        "Pp. 265. § – bizonyítási teher (ellenőrizendő)"
+      ],
+      "position_strength": "moderate",
+      "supporting_points": [
+        {
+          "text": "A Szerződés 3.3. pontja kifejezetten rögzíti, hogy késedelmes tervátadás esetén a határidő szerződésmódosítás nélkül, a késedelem napjaival meghosszabbodik.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "a Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy ehhez a jelen szerződés módosítására volna szükség."}
+          ]
+        },
+        {
+          "text": "A Vállalkozó szerint a tervek 17 napos késéssel, 2026. március 18-án érkeztek meg, ami 2026. július 17-ig tolja ki a határidőt.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."},
+            {"doc": "05_fizetesi_felszolitas.pdf", "quote": "17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július 14-i átadás-átvétel határidőben történt."}
+          ]
+        },
+        {
+          "text": "A kötbérre a Megrendelő hivatkozik, ezért neki kell bizonyítania a Vállalkozó késedelmét; a Szerződés 3.2. pontja szerinti elismervény és napló bejegyzés hiánya az ő bizonyítását is gyengíti.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A Kiviteli Tervek átadását a Felek átadás-átvételi elismervénnyel igazolják, és azt az elektronikus építési naplóban is rögzítik."}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A Megrendelő állítja, hogy a terveket 2026. február 26-án, tehát határidőben, személyesen átadta Kiss Bence építésvezetőnek.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "A jóváhagyott kiviteli terveket 2026. február 26-án személyesen átadtuk Kiss Bence építésvezető úrnak, így a teljesítési határidő nem hosszabbodott meg."}
+          ]
+        },
+        {
+          "text": "A március 18-i érkezést kizárólag a Vállalkozó saját levelei állítják; a Szerződés 3.2. pontja szerinti igazolás a Vállalkozó oldalán sem áll rendelkezésre.",
+          "sources": []
+        }
+      ],
+      "evidence_needed": [
+        "A kiviteli tervek átadás-átvételi elismervénye (Szerződés 3.2. pont).",
+        "Az elektronikus építési napló tervátadásra vonatkozó bejegyzése.",
+        "A tervek megküldését kísérő e-mail vagy levél, illetve a generáltervező kiadási jegyzéke.",
+        "Kiss Bence építésvezető tanúvallomása a tervek átvételének időpontjáról."
+      ]
+    },
+    {
+      "title": "Késedelmi kötbér és annak beszámítása a végszámlába",
+      "description": "Jogszerűen számította-e be a Megrendelő a 3 395 000 Ft késedelmi kötbért a végszámlába? A beszámítás csak fennálló és lejárt ellenkövetelés esetén hatályos; a kötbér pedig csak olyan késedelem esetén jár, amelyért a Vállalkozó felelős.",
+      "legal_basis": [
+        "Ptk. 6:186. §",
+        "Ptk. 6:49. §",
+        "Szerződés 6.1–6.3. pont"
+      ],
+      "position_strength": "moderate",
+      "supporting_points": [
+        {
+          "text": "A Szerződés 6.1. pontja szerint kötbér csak felróható késedelem esetén jár, és a határidőn a 3.3. pont szerint meghosszabbodott határidőt kell érteni.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "ideértve a 3.3. pont szerint meghosszabbodott határidőt is"}
+          ]
+        },
+        {
+          "text": "Ha a határidő 2026. július 17-ig meghosszabbodott, kötbérkövetelés nem keletkezett, így a beszámításnak nincs alapja.",
+          "sources": [
+            {"doc": "05_fizetesi_felszolitas.pdf", "quote": "A beszámítást Ügyfelem nevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn."}
+          ]
+        },
+        {
+          "text": "Az átadás-átvételi jegyzőkönyvben a Megrendelő nem tett kötbérigényre vonatkozó fenntartást; ennek jogi jelentősége ellenőrizendő, érvként azonban felhasználható.",
+          "sources": [
+            {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A Felek egyéb észrevételt nem tettek."}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A kötbér összege a Szerződés 6.2. pontja szerinti képlettel számszakilag helyes, és a 10%-os felső korlátot nem éri el.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után, legfeljebb azonban a nettó Vállalkozói Díj 10%-a."},
+            {"doc": "04_levelezes.docx", "quote": "A kötbér összege ennek megfelelően: 0,5% × 48 500 000 Ft × 14 nap = 3 395 000 Ft."}
+          ]
+        },
+        {
+          "text": "A Megrendelő a kötbérigényt írásban, a késedelem időtartamának és összegének megjelölésével közölte, ahogy a Szerződés 6.3. pontja előírja, és a beszámító nyilatkozatot fenntartotta.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "Megrendelő a kötbérigényét írásban, a késedelem időtartamának és a kötbér összegének megjelölésével"},
+            {"doc": "04_levelezes.docx", "quote": "Kötbérigényünket és a beszámításra vonatkozó nyilatkozatunkat fenntartjuk."}
+          ]
+        }
+      ],
+      "evidence_needed": [
+        "A tervátadás időpontját igazoló bizonyítékok (lásd az előző kérdést) – ezen múlik a kötbér jogalapja.",
+        "Az elektronikus építési napló kivonata a munkaterület átadásáról és a készre jelentésről (2026. július 8.)."
+      ]
+    },
+    {
+      "title": "Hibás teljesítés, hiánypótlás és a fizetés visszatartása",
+      "description": "Visszatarthatja-e a Megrendelő a végszámla fennmaradó összegét – sőt megtagadhatja-e a teljes összeg megfizetését – három, a rendeltetésszerű használatot nem akadályozó hiányosságra hivatkozva, és igazolható-e, hogy a Vállalkozó azokat határidőben kijavította?",
+      "legal_basis": [
+        "Ptk. 6:157. §",
+        "Szerződés 7.3–7.5. pont"
+      ],
+      "position_strength": "moderate",
+      "supporting_points": [
+        {
+          "text": "A jegyzőkönyv szerint a hiányosságok nem akadályozzák a rendeltetésszerű használatot, és a Szerződés 7.3. pontja szerint ilyen hiányok miatt az átvétel nem tagadható meg; a teljes díj visszatartása aránytalannak tűnik.",
+          "sources": [
+            {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A bejárás során a Felek az alábbi, a rendeltetésszerű használatot nem akadályozó hiányosságokat rögzítették:"},
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "Megrendelő a Munka átvételét a rendeltetésszerű használatot nem akadályozó, csekély jelentőségű hiányok és hibák miatt nem tagadhatja meg."}
+          ]
+        },
+        {
+          "text": "A Vállalkozó szerint a három hiányosságot 2026. július 29-ig, a jegyzőkönyvi határidőn belül kijavította.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk."}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A hiánypótlás elvégzését a Szerződés és a jegyzőkönyv szerint közös bejárás alapján, külön jegyzőkönyvben kell rögzíteni; ilyen jegyzőkönyv nincs az iratok között.",
+          "sources": [
+            {"doc": "02_atadas_atveteli_jegyzokonyv.docx", "quote": "A hiánypótlás elvégzését a Felek a vállalkozási szerződés 7.5. pontja szerint közös helyszíni bejárás alapján, külön jegyzőkönyvben rögzítik."},
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A hiánypótlás elvégzését a Felek közös helyszíni bejárás alapján, jegyzőkönyvben rögzítik."}
+          ]
+        },
+        {
+          "text": "A javításról a műszaki ellenőrt csak telefonon tájékoztatták; a Megrendelő szerint a hiányosságokat nem javították ki.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat."},
+            {"doc": "04_levelezes.docx", "quote": "álláspontunk szerint azok nem kerültek kijavításra."}
+          ]
+        }
+      ],
+      "evidence_needed": [
+        "Közös helyszíni bejárási jegyzőkönyv a hiánypótlásról, vagy annak hiányában a bejárás haladéktalan kezdeményezése.",
+        "Dátumozott fotódokumentáció és építési napló bejegyzések a három hiányosság kijavításáról.",
+        "Kiss Bence és Bodnár Zoltán tanúvallomása a javításról és annak bejelentéséről."
+      ]
+    },
+    {
+      "title": "Pótmunka ellenértéke írásbeli megrendelés hiányában",
+      "description": "Követelheti-e a Vállalkozó a szóban egyeztetett alaplemez-megerősítés nettó 2 400 000 Ft-os ellenértékét, ha a Szerződés pótmunkát csak cégszerűen aláírt írásbeli megrendelés alapján enged, és a szóbeli egyeztetést kifejezetten kizárja?",
+      "legal_basis": [
+        "Szerződés 4.2. és 5.1–5.4. pont",
+        "Szerződés 9.3. pont",
+        "Ptk. 6:579. § – jogalap nélküli gazdagodás, alternatív jogalapként (ellenőrizendő)"
+      ],
+      "position_strength": "weak",
+      "supporting_points": [
+        {
+          "text": "A munkát a talajmechanikai viszonyok tették szükségessé, és a Vállalkozó elvégezte; ez legfeljebb a Szerződés 5.4. pontja szerinti többletmunkaként vagy jogalap nélküli gazdagodásként érvényesíthető.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "A munkák során a talajmechanikai viszonyok miatt szükségessé vált az alaplemez kiegészítő megerősítése"}
+          ]
+        },
+        {
+          "text": "A Vállalkozó az igényt fenntartja, de azt a fizetési felszólítás helyesen leválasztotta a végszámla-követelésről.",
+          "sources": [
+            {"doc": "05_fizetesi_felszolitas.pdf", "quote": "Ügyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát."}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A Szerződés szerint írásbeli megrendelés hiányában a pótmunka ellenértékére nem lehet igényt tartani, a szóbeli megállapodás pedig nem minősül megrendelésnek.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "Írásbeli megrendelés hiányában elvégzett pótmunka ellenértékére Vállalkozó nem tarthat igényt."},
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének."}
+          ]
+        },
+        {
+          "text": "A Vállalkozó maga is elismeri, hogy a munkát csak szóban egyeztették; a Megrendelő az igényt kifejezetten elutasította.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "Ezt a pótmunkát a helyszínen szóban egyeztetve, nettó 2 400 000 Ft értékben elvégeztük"},
+            {"doc": "04_levelezes.docx", "quote": "A pótmunkára vonatkozó igényüket nem ismerjük el, mivel arra a Szerződés 5.2. pontja szerinti írásbeli megrendelést nem adtunk."}
+          ]
+        },
+        {
+          "text": "Az átalánydíj a szerződésszerű teljesítéshez szükséges valamennyi költséget magában foglalja; a Megrendelő érvelhet azzal, hogy a megerősítés a szerződéses munka része.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A Vállalkozói Díj átalánydíj, amely magában foglalja a Munka szerződésszerű elvégzéséhez szükséges"}
+          ]
+        }
+      ],
+      "evidence_needed": [
+        "Bármilyen írásos megrendelés, jóváhagyás vagy a Szerződés 5.4. pontja szerinti írásbeli értesítés a többletmunkáról.",
+        "Talajmechanikai szakvélemény vagy statikusi utasítás a megerősítés szükségességéről.",
+        "Felmérési napló, építési napló bejegyzések és tételes költségkimutatás a 2 400 000 Ft alátámasztására.",
+        "A Szerződés mellékletei (árazott költségvetés, műszaki leírás) annak megítéléséhez, hogy a munka szerződésen kívüli-e."
+      ]
+    },
+    {
+      "title": "Késedelmi kamat, behajtási költségátalány és a fizetési határidő kezdete",
+      "description": "Jár-e a Ptk. 6:155. §-a szerinti késedelmi kamat 2026. augusztus 15-től és a behajtási költségátalány, ha a Szerződés a fizetési határidőt a számla kézhezvételétől számítja, a kézhezvétel napja pedig ismeretlen?",
+      "legal_basis": [
+        "Ptk. 6:155. §",
+        "2016. évi IX. törvény a behajtási költségátalányról",
+        "Szerződés 4.5–4.6. pont"
+      ],
+      "position_strength": "moderate",
+      "supporting_points": [
+        {
+          "text": "A Szerződés kifejezetten kiköti a Ptk. 6:155. §-a szerinti késedelmi kamatot és a behajtási költségátalányt fizetési késedelem esetére.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási költségátalányt köteles megfizetni."}
+          ]
+        },
+        {
+          "text": "A Megrendelő legkésőbb 2026. augusztus 20-án bizonyosan birtokában volt a számlának, így a 30 napos határidő legkésőbb 2026. szeptember 19-én lejár; a kamat legalább ettől az időponttól biztosan követelhető.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "az Önök által 2026. július 15-én kiállított, EM-2026/0147 számú végszámlára"}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A felszólítás a kiállítástól számított határidővel (2026. augusztus 14.) számol, holott a Szerződés a kézhezvételtől számít; ha a számla később érkezett, a kamat kezdőnapja későbbre tolódik.",
+          "sources": [
+            {"doc": "05_fizetesi_felszolitas.pdf", "quote": "a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó"},
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "a számla kézhezvételétől számított 30 napon belül"}
+          ]
+        },
+        {
+          "text": "Ha a beszámítás hatályos, a kamatalap 3 395 000 Ft-tal csökken.",
+          "sources": []
+        }
+      ],
+      "evidence_needed": [
+        "A végszámla kézbesítésének igazolása (elküldési napló, tértivevény, a Megrendelő iktatási adata).",
+        "A késedelemmel érintett naptári félév első napján érvényes jegybanki alapkamat a kamatszámításhoz."
+      ]
+    },
+    {
+      "title": "A peres út előkészítése: hatáskör és a fizetési meghagyás lehetősége",
+      "description": "Milyen eljárásban és melyik bíróság előtt érvényesíthető a követelés, ha a Megrendelő a felszólításra sem fizet? A Szerződés elsődlegesen tárgyalásos rendezést ír elő.",
+      "legal_basis": [
+        "Szerződés 10.2. pont",
+        "Pp. 20. § – törvényszéki hatáskör 30 millió Ft feletti pertárgyértéknél (ellenőrizendő)",
+        "2009. évi L. törvény a fizetési meghagyásos eljárásról (ellenőrizendő)"
+      ],
+      "position_strength": "strong",
+      "supporting_points": [
+        {
+          "text": "A fizetési felszólítás – a Szerződés 10.2. pontjával összhangban – megkísérelte a peren kívüli rendezést, és előre jelezte a bírósági érvényesítést.",
+          "sources": [
+            {"doc": "01_vallalkozasi_szerzodes.pdf", "quote": "A Felek a jelen szerződésből eredő vitáikat elsősorban tárgyalás útján kísérlik meg rendezni."},
+            {"doc": "05_fizetesi_felszolitas.pdf", "quote": "Ügyfelem követelését további felszólítás nélkül bírósági úton érvényesíti"}
+          ]
+        }
+      ],
+      "counter_arguments": [
+        {
+          "text": "A Megrendelő vitatja a követelést, ezért fizetési meghagyás esetén ellentmondásra és perré alakulásra kell számítani; a pótmunkadíj külön eljárásban bizonytalanabb.",
+          "sources": [
+            {"doc": "04_levelezes.docx", "quote": "Kötbérigényünket és a beszámításra vonatkozó nyilatkozatunkat fenntartjuk."}
+          ]
+        }
+      ],
+      "evidence_needed": [
+        "A fizetési felszólítás kézbesítésének igazolása (tértivevény).",
+        "Cégkivonatok a felek aktuális adatairól és képviseleti jogáról."
+      ]
+    }
+  ]
+}

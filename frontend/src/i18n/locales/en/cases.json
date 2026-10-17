@@ -20,7 +20,171 @@
     "procedural_stage": "Procedural stage",
     "description": "Short case description",
     "status": "Status",
-    "my_role": "My role"
+    "my_role": "My role",
+    "documents": "Documents",
+    "updated_at": "Last updated"
   },
-  "empty": "No cases yet. Create a new case to get started."
+  "empty": "No cases yet. Create a new case to get started.",
+  "list": {
+    "search_label": "Search cases",
+    "search_placeholder": "Title, case number or client",
+    "status_filter": "Filter by status",
+    "status_all": "All",
+    "table_label": "List of cases",
+    "no_results": "No cases match the current filters.",
+    "no_results_hint": "Change the search terms or clear the filters.",
+    "clear_filters": "Clear filters",
+    "not_member": "Not a member",
+    "total": "Total: {{count}} cases",
+    "pagination": "Pages"
+  },
+  "create": {
+    "title": "Create a new case",
+    "intro": "Enter the basic case details. You can upload documents after the case has been created.",
+    "submit": "Create case",
+    "success": "The case has been created."
+  },
+  "form": {
+    "title_placeholder": "e.g. Építő-Mester Kft. v. Lakóház Beruházó Zrt.",
+    "reference_no_placeholder": "e.g. KT/2026/0412",
+    "client_name_placeholder": "Name of the firm's client",
+    "opposing_party_placeholder": "Name of the opposing party",
+    "description_placeholder": "Subject matter, key legal questions, deadlines…",
+    "case_type_placeholder": "Select a case type",
+    "procedural_stage_placeholder": "Select a procedural stage",
+    "nothing_found": "Nothing found",
+    "taxonomy_error": "Case types and procedural stages could not be loaded.",
+    "server_field_error": "Please check this field.",
+    "inactive_option": "{{key}} (inactive)"
+  },
+  "validation": {
+    "required": "This field is required.",
+    "select_required": "Select an option from the list.",
+    "too_long": "At most {{max}} characters are allowed."
+  },
+  "detail": {
+    "not_found_title": "Case not found",
+    "not_found_text": "The case does not exist or you do not have access to it.",
+    "back_to_list": "Back to cases",
+    "my_role": "My role: {{role}}",
+    "not_member_badge": "Not a member – administrator",
+    "members_label": "Case members",
+    "more_members": "+{{count}}",
+    "tabs_label": "Case views",
+    "reference": "Case number: {{value}}",
+    "client": "Client: {{value}}",
+    "opposing": "Opposing party: {{value}}"
+  },
+  "non_member": {
+    "title": "You are not a member of this case",
+    "text": "As an administrator you can see the case details and manage its members, but only case members can access its documents, analyses, questions and drafts.",
+    "content_locked": "This content is available to case members only.",
+    "content_locked_hint": "If you need to work on this case, you can add yourself on the Members tab. The action is recorded in the audit log.",
+    "go_to_members": "Manage members",
+    "add_me": "Add me to the case",
+    "add_me_role": "Role in the case",
+    "add_me_hint": "Adding yourself is recorded in the audit log and is visible to the other case members.",
+    "added": "You have been added to the case."
+  },
+  "overview": {
+    "details_title": "Case details",
+    "edit": "Edit details",
+    "edit_title": "Edit case details",
+    "saved": "The case details have been saved.",
+    "no_changes": "You have not changed anything.",
+    "no_description": "No description.",
+    "created_by": "Created by",
+    "created_at": "Created",
+    "counts_title": "Case content",
+    "counts": {
+      "documents": "Documents",
+      "analyses": "Analyses",
+      "questions": "Questions",
+      "drafts": "Drafts"
+    },
+    "delete_title": "Delete case",
+    "delete_text": "Deleting the case permanently removes all of its documents, analyses, questions and drafts. Audit log entries are kept.",
+    "delete": "Delete case",
+    "delete_confirm": "Are you sure you want to delete the case “{{title}}” together with all of its data?",
+    "deleted": "The case has been deleted."
+  },
+  "workflow": {
+    "title": "Workflow",
+    "subtitle": "The steps from the case documents to a draft submission.",
+    "steps_label": "Workflow steps",
+    "steps": {
+      "documents": "Upload documents",
+      "facts": "Establish the facts",
+      "issues": "Legal issues",
+      "evidence": "Evaluate the evidence",
+      "draft": "Draft submission"
+    },
+    "descriptions": {
+      "documents": "Upload contracts, minutes and correspondence as PDF or DOCX.",
+      "facts": "Parties, timeline, amounts and claims, each with its source.",
+      "issues": "The relevant legal issues and the strength of the client's position.",
+      "evidence": "Which statements the documents support and what is missing.",
+      "draft": "Prepare a template-based draft, review it and export it."
+    },
+    "state": {
+      "done": "Done",
+      "in_progress": "In progress",
+      "next": "Next step",
+      "pending": "To do"
+    },
+    "continue": "Continue: {{step}}",
+    "all_done": "All steps are complete. AI-generated content must be reviewed by a lawyer."
+  },
+  "members": {
+    "title": "Case members",
+    "table_label": "List of case members",
+    "member": "Member",
+    "role": "Role",
+    "actions": "Actions",
+    "you": "You",
+    "role_label": "Role of {{name}}",
+    "role_updated": "The role of {{name}} has been changed.",
+    "remove": "Remove",
+    "remove_label": "Remove {{name}} from the case",
+    "remove_confirm": "Are you sure you want to remove {{name}} from the case? They will lose access to its content.",
+    "removed": "{{name}} has been removed from the case.",
+    "add_title": "Add a member",
+    "user": "User",
+    "user_placeholder": "Search by name or e-mail address",
+    "no_users": "No users available to add",
+    "add": "Add",
+    "added": "{{name}} has been added to the case.",
+    "roles_help": "Viewer: can read the case content. Editor: can upload, run AI analysis and prepare drafts. Owner: can also manage members, edit and delete the case.",
+    "read_only": "Members are managed by the case owners and the firm's administrators.",
+    "empty": "This case has no members yet.",
+    "directory_error": "The list of users could not be loaded.",
+    "leave": "Leave the case",
+    "leave_confirm": "Are you sure you want to leave this case? You will lose access to its content until an owner or administrator adds you again.",
+    "left": "You have left the case."
+  },
+  "dashboard": {
+    "greeting_morning": "Good morning, {{name}}!",
+    "greeting_day": "Good afternoon, {{name}}!",
+    "greeting_evening": "Good evening, {{name}}!",
+    "subtitle": "Your open cases and recent changes.",
+    "my_open_cases": "My open cases",
+    "all_cases": "All cases",
+    "no_open_cases": "You have no open cases at the moment.",
+    "no_open_cases_hint": "Create a new case, or ask a colleague to add you to an existing case.",
+    "stats": {
+      "open_cases": "My open cases",
+      "documents": "Documents in my open cases"
+    },
+    "updated": "Updated: {{date}}",
+    "documents_count": "{{count}} documents",
+    "open_case": "Open {{title}}",
+    "ai_cost": {
+      "title": "AI cost this month",
+      "budget": "Monthly budget: {{amount}}",
+      "no_budget": "No monthly budget set",
+      "used": "{{percent}}% of the budget used",
+      "runs": "AI calls: {{count}}",
+      "details": "Details"
+    }
+  }
 }

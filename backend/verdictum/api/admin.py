@@ -1,11 +1,319 @@
-"""Firm administration API.
+"""Firm administration API (``/api/admin/*``): firm role ``admin`` only, scoped to the admin's firm.
 
-Mounted by `verdictum.main` with prefix `/api`: declare FULL sub-paths in this router, e.g. `/admin/users`.
-Use the dependencies in `verdictum.api.deps` (get_auth, get_case_for_user, load_case_scoped, rate_limit, …).
+Mounted by :mod:`verdictum.main` with prefix ``/api``. Every route requires an authenticated, MFA-complete
+admin (router-level dependency, so a new route cannot forget it); other roles get 403 ``forbidden`` and
+objects of other firms answer 404 ``not_found``. Business rules live in :mod:`verdictum.services.admin`.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import uuid
 
-router = APIRouter(tags=["admin"])
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from verdictum.api.deps import (
+    AuthContext,
+    Pagination,
+    enforce_rate_limit,
+    get_db,
+    get_session_factory,
+    get_settings,
+    pagination,
+    require_firm_role,
+)
+from verdictum.schemas.admin import (
+    AdminInvitation,
+    AdminJob,
+    AdminTaxonomyItem,
+    AdminUser,
+    AdminUserUpdate,
+    AuditEntry,
+    FirmSettings,
+    FirmSettingsUpdate,
+    InvitationCreate,
+    InvitationCreated,
+    JobStatus,
+    TaxonomyCreate,
+    TaxonomyKind,
+    TaxonomyUpdate,
+    UsageReport,
+)
+from verdictum.schemas.common import Paginated
+from verdictum.services import admin as service
+from verdictum.timeutils import utcnow
+
+require_admin = require_firm_role("admin")
+router = APIRouter(tags=["admin"], dependencies=[Depends(require_admin)])
+
+_DATE_HELP = "UTC calendar day, YYYY-MM-DD (inclusive)"
+
+
+# =========================================================================== users
+@router.get("/admin/users", response_model=list[AdminUser])
+def list_users(
+    request: Request, auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)
+) -> list[AdminUser]:
+    """All users of the firm (active and inactive)."""
+    return service.list_users(db, auth.firm_id, get_settings(request))
+
+
+@router.patch("/admin/users/{user_id}", response_model=AdminUser)
+def update_user(
+    user_id: uuid.UUID,
+    body: AdminUserUpdate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminUser:
+    """Change role / active flag. 409 ``last_admin``, 409 ``cannot_modify_self`` (self-deactivation)."""
+    user = service.update_user(db, auth, user_id, role=body.role, is_active=body.is_active, request=request)
+    return service.user_view(db, user, get_settings(request))
+
+
+@router.post("/admin/users/{user_id}/reset-mfa", response_model=AdminUser)
+def reset_mfa(
+    user_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminUser:
+    """Remove the user's MFA enrolment and sign them out everywhere (not allowed for yourself)."""
+    user = service.reset_mfa(db, auth, user_id, request=request)
+    return service.user_view(db, user, get_settings(request))
+
+
+@router.post("/admin/users/{user_id}/revoke-sessions", response_model=AdminUser)
+def revoke_sessions(
+    user_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminUser:
+    """Sign the user out everywhere (for yourself: every session except the current one)."""
+    user = service.revoke_sessions(db, auth, user_id, request=request)
+    return service.user_view(db, user, get_settings(request))
+
+
+@router.post("/admin/users/{user_id}/unlock", response_model=AdminUser)
+def unlock_user(
+    user_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminUser:
+    """Lift a login lockout (``locked_until``) and reset the failed-login counter."""
+    user = service.unlock_user(db, auth, user_id, request=request)
+    return service.user_view(db, user, get_settings(request))
+
+
+# =========================================================================== invitations
+@router.post("/admin/invitations", response_model=InvitationCreated, status_code=201)
+def create_invitation(
+    body: InvitationCreate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> InvitationCreated:
+    """Invite a new user. The ``invite_url`` contains the token and is returned only in this response."""
+    # Rate limit before any write in the request session (SQLite single-writer).
+    enforce_rate_limit(
+        request,
+        f"invite-create:user:{auth.user_id}",
+        service.INVITE_CREATE_LIMIT,
+        service.INVITE_CREATE_WINDOW_S,
+    )
+    invitation, invite_url = service.create_invitation(
+        db,
+        auth,
+        email=body.email,
+        role=body.role,
+        public_url=get_settings(request).public_url,
+        request=request,
+    )
+    return InvitationCreated(
+        id=invitation.id,
+        email=invitation.email,
+        role=body.role,
+        expires_at=invitation.expires_at,
+        invite_url=invite_url,
+    )
+
+
+@router.get("/admin/invitations", response_model=list[AdminInvitation])
+def list_invitations(
+    auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)
+) -> list[AdminInvitation]:
+    """Pending invitations (not accepted, revoked or expired); tokens are never returned."""
+    return service.list_pending_invitations(db, auth.firm_id)
+
+
+@router.delete("/admin/invitations/{invitation_id}", status_code=204, response_class=Response)
+def revoke_invitation(
+    invitation_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Revoke an invitation (idempotent; 409 ``invitation_invalid`` once accepted)."""
+    service.revoke_invitation(db, auth, invitation_id, request=request)
+    return Response(status_code=204)
+
+
+# =========================================================================== settings
+@router.get("/admin/settings", response_model=FirmSettings)
+def get_firm_settings(auth: AuthContext = Depends(require_admin)) -> FirmSettings:
+    return service.firm_settings(auth.firm)
+
+
+@router.patch("/admin/settings", response_model=FirmSettings)
+def update_firm_settings(
+    body: FirmSettingsUpdate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> FirmSettings:
+    """Partial update of ``name``, ``mfa_required`` and ``monthly_ai_budget_usd`` (null = unlimited)."""
+    firm = service.update_settings(db, auth, body, request=request)
+    return service.firm_settings(firm)
+
+
+# =========================================================================== usage
+@router.get("/admin/usage", response_model=UsageReport)
+def usage_report(
+    from_: str | None = Query(None, alias="from", max_length=32, description=_DATE_HELP),
+    to: str | None = Query(None, max_length=32, description=_DATE_HELP),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> UsageReport:
+    """AI usage and cost for a period (default: the current UTC month; at most 366 days)."""
+    start, end = service.resolve_usage_period(from_, to, today=utcnow().date())
+    return service.usage_report(db, auth.firm, start=start, end=end)
+
+
+# =========================================================================== audit log
+def _audit_filters(
+    action: str | None = Query(None, max_length=100, description="Action prefix, e.g. 'auth.' or 'user.'"),
+    actor_id: uuid.UUID | None = Query(None),
+    from_: str | None = Query(None, alias="from", max_length=32, description=_DATE_HELP),
+    to: str | None = Query(None, max_length=32, description=_DATE_HELP),
+) -> service.AuditFilters:
+    return service.parse_audit_filters(action=action, actor_id=actor_id, raw_from=from_, raw_to=to)
+
+
+@router.get("/admin/audit", response_model=Paginated[AuditEntry])
+def list_audit(
+    filters: service.AuditFilters = Depends(_audit_filters),
+    page: Pagination = Depends(pagination),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Paginated[AuditEntry]:
+    items, total = service.list_audit(db, auth.firm_id, filters, page)
+    return Paginated[AuditEntry](items=items, total=total)
+
+
+@router.get(
+    "/admin/audit/export.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}, "description": "UTF-8 (BOM) CSV, newest first"}},
+)
+def export_audit(
+    request: Request,
+    filters: service.AuditFilters = Depends(_audit_filters),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream the (filtered) audit log as CSV (max 100 000 rows; ``X-Export-Truncated`` says if capped).
+
+    Cells that a spreadsheet would evaluate as a formula are prefixed with ``'``.
+    """
+    enforce_rate_limit(
+        request,
+        f"audit-export:user:{auth.user_id}",
+        service.AUDIT_EXPORT_LIMIT,
+        service.AUDIT_EXPORT_WINDOW_S,
+    )
+    # Snapshot: the export contains the log as of this request, without its own ``audit.exported`` event.
+    as_of = utcnow()
+    max_rows = service.EXPORT_MAX_ROWS
+    total = service.count_audit(db, auth.firm_id, filters, until=as_of)
+    export_event_id = service.record_audit_export(
+        db, auth, filters, rows=min(total, max_rows), request=request
+    )
+    filename = f"verdictum-audit-{as_of.strftime('%Y%m%d-%H%M%S')}.csv"
+    return StreamingResponse(
+        service.iter_audit_csv(
+            get_session_factory(request),
+            auth.firm_id,
+            filters,
+            until=as_of,
+            exclude_id=export_event_id,
+            max_rows=max_rows,
+        ),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Total-Count": str(total),
+            "X-Export-Truncated": "true" if total > max_rows else "false",
+        },
+    )
+
+
+# =========================================================================== jobs
+@router.get("/admin/jobs", response_model=Paginated[AdminJob])
+def list_jobs(
+    status: JobStatus | None = Query(None),
+    kind: str | None = Query(None, max_length=64),
+    page: Pagination = Depends(pagination),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Paginated[AdminJob]:
+    jobs, total = service.list_jobs(db, auth.firm_id, status=status, kind=kind, page=page)
+    return Paginated[AdminJob](items=[AdminJob.model_validate(j) for j in jobs], total=total)
+
+
+@router.post("/admin/jobs/{job_id}/retry", response_model=AdminJob, status_code=202)
+def retry_job(
+    job_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminJob:
+    """Re-queue a failed job (409 ``job_not_retryable`` with ``details.reason`` otherwise)."""
+    return AdminJob.model_validate(service.retry_job(db, auth, job_id, request=request))
+
+
+# =========================================================================== taxonomy
+@router.get("/admin/taxonomy", response_model=list[AdminTaxonomyItem])
+def list_taxonomy(
+    kind: TaxonomyKind | None = Query(None),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminTaxonomyItem]:
+    """All taxonomy items of the firm including inactive ones, ordered by kind, sort order and key."""
+    return [AdminTaxonomyItem.model_validate(i) for i in service.list_taxonomy(db, auth.firm_id, kind=kind)]
+
+
+@router.post("/admin/taxonomy", response_model=AdminTaxonomyItem, status_code=201)
+def create_taxonomy_item(
+    body: TaxonomyCreate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminTaxonomyItem:
+    """409 ``taxonomy_key_exists`` for a duplicate (firm, kind, key)."""
+    return AdminTaxonomyItem.model_validate(service.create_taxonomy_item(db, auth, body, request=request))
+
+
+@router.patch("/admin/taxonomy/{item_id}", response_model=AdminTaxonomyItem)
+def update_taxonomy_item(
+    item_id: uuid.UUID,
+    body: TaxonomyUpdate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminTaxonomyItem:
+    """Labels, sort order and active flag; kind and key are immutable."""
+    item = service.update_taxonomy_item(db, auth, item_id, body, request=request)
+    return AdminTaxonomyItem.model_validate(item)

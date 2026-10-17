@@ -10,7 +10,109 @@
     "size": "Size",
     "uploaded_by": "Uploaded by",
     "uploaded_at": "Uploaded",
-    "ocr": "Text recognition (OCR)"
+    "ocr": "Text recognition (OCR)",
+    "actions": "Actions"
   },
-  "empty": "No documents have been uploaded to this case yet."
+  "empty": "No documents have been uploaded to this case yet.",
+  "empty_hint_editor": "Drop files onto the upload area above to get started.",
+  "empty_hint_viewer": "Documents can be uploaded by the case editors and owners.",
+  "status": {
+    "uploaded": "Waiting for processing",
+    "processing": "Processing",
+    "ready": "Ready",
+    "failed": "Error"
+  },
+  "ocr_badge": "OCR",
+  "ocr_hint": "The text was extracted with optical character recognition. Check important details against the original document.",
+  "warnings": {
+    "ocr_unavailable": "Text recognition unavailable",
+    "ocr_low_confidence": "Uncertain text recognition",
+    "duplicate_document": "Possible duplicate",
+    "unknown": "Warning"
+  },
+  "warning_hints": {
+    "ocr_unavailable": "The text of some scanned pages could not be extracted because text recognition is unavailable. These pages stay empty and are not included in analyses.",
+    "ocr_low_confidence": "Text recognition of the scanned pages was uncertain. Check amounts, dates and names against the original document.",
+    "duplicate_document": "The same file is already among the documents of this case.",
+    "unknown": "A warning was raised during processing ({{code}})."
+  },
+  "error_fallback": "The document could not be processed.",
+  "dropzone": {
+    "label": "Upload documents",
+    "title": "Drag files here or click to browse",
+    "hint": "PDF or DOCX, at most {{max}} MB per file. Scanned documents are processed with text recognition.",
+    "accept": "Release the files to upload them",
+    "reject": "Only PDF and DOCX files can be uploaded"
+  },
+  "uploads": {
+    "title": "Uploads",
+    "list_label": "Upload status",
+    "pending": "Waiting",
+    "uploading": "Uploading… {{percent}}%",
+    "done": "Uploaded, processing has started",
+    "cancel": "Cancel",
+    "cancel_label": "Cancel uploading {{name}}",
+    "cancelled": "The upload was cancelled.",
+    "clear": "Hide finished uploads",
+    "max_size": "The maximum file size is {{max}} MB.",
+    "progress_label": "Uploading {{name}}",
+    "failed_title": "Uploading {{name}} failed"
+  },
+  "list": {
+    "title": "Case documents",
+    "table_label": "List of documents",
+    "open": "Open {{name}}",
+    "download": "Download",
+    "download_label": "Download {{name}}",
+    "delete": "Delete",
+    "delete_label": "Delete {{name}}",
+    "delete_title": "Delete document",
+    "delete_confirm": "Are you sure you want to delete “{{name}}”? References to it in analyses and drafts will no longer open.",
+    "deleted": "The document has been deleted.",
+    "polling": "The processing status refreshes automatically.",
+    "count": "{{count}} documents"
+  },
+  "search": {
+    "title": "Search the documents",
+    "label": "Search term",
+    "placeholder": "e.g. late completion penalty, certificate of completion",
+    "submit": "Search",
+    "clear": "Clear search",
+    "min_length": "Enter at least {{min}} characters.",
+    "max_length": "Enter at most {{max}} characters.",
+    "no_results": "No results for “{{query}}”.",
+    "results": "Results: {{count}}",
+    "results_label": "Search results",
+    "open": "Open in document: {{filename}}, {{page}}"
+  },
+  "viewer": {
+    "back": "Back to documents",
+    "pages": "Pages",
+    "pages_label": "Pages of the document",
+    "page_select": "Select a page",
+    "previous": "Previous page",
+    "next": "Next page",
+    "position": "{{current}} / {{total}}",
+    "text_label": "Page text: {{label}}",
+    "empty_page": "This page has no extractable text.",
+    "empty_page_ocr": "The text of this scanned page could not be recognised, so the page is not included in analyses.",
+    "confidence": "OCR {{percent}}%",
+    "confidence_hint": "Estimated accuracy of text recognition",
+    "low_confidence": "Uncertain recognition – check against the original document.",
+    "method": {
+      "text": "Text layer",
+      "ocr": "OCR",
+      "vision": "AI transcription",
+      "docx": "Word paragraphs"
+    },
+    "chunk_label": "Passage {{index}}",
+    "highlighted": "Cited passage",
+    "chunk_not_found": "The cited passage could not be found on this page.",
+    "processing": "The document is being processed. This page refreshes automatically when it is ready.",
+    "failed": "The document could not be processed, so its text cannot be shown.",
+    "no_pages": "The document has no pages to display.",
+    "download": "Download original",
+    "page_count": "{{count}} pages",
+    "uploaded": "Uploaded by {{name}}, {{date}}"
+  }
 }

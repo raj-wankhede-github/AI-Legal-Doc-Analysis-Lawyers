@@ -51,13 +51,13 @@ describe('AppLayout', () => {
     expect(screen.getByText('Minden AI által generált tartalom ügyvédi felülvizsgálatot igényel.')).toBeInTheDocument();
   });
 
-  it('hides templates and administration from lawyers and the badge outside demo mode', async () => {
+  it('shows templates but hides administration from lawyers, and no badge outside demo mode', async () => {
     const api = installFetchMock().on('GET', '/api/meta', makeMeta({ demo_mode: false }));
     renderLayout(makeMe({ role: 'lawyer' }));
     expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
     const nav = within(navigation());
     expect(nav.getByText('Ügyek')).toBeInTheDocument();
-    expect(nav.queryByText('Sablonok')).not.toBeInTheDocument();
+    expect(nav.getByText('Sablonok')).toBeInTheDocument();
     expect(nav.queryByText('Felhasználók')).not.toBeInTheDocument();
     await waitFor(() => expect(api.callsTo('GET', '/api/meta')).toHaveLength(1));
     expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument();

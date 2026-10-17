@@ -37,6 +37,22 @@ Object.defineProperty(window, 'matchMedia', {
     }) as MediaQueryList,
 });
 
+// CSS Font Loading API: Mantine's autosizing Textarea (enabled theme-wide) subscribes to it.
+if (!('fonts' in document)) {
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: { addEventListener: () => {}, removeEventListener: () => {}, ready: Promise.resolve() },
+  });
+}
+
+// Blob URLs for file downloads (jsdom has no implementation).
+if (typeof URL.createObjectURL !== 'function') {
+  URL.createObjectURL = () => 'blob:http://localhost:5173/test';
+}
+if (typeof URL.revokeObjectURL !== 'function') {
+  URL.revokeObjectURL = () => {};
+}
+
 class ResizeObserverStub implements ResizeObserver {
   observe(): void {}
   unobserve(): void {}

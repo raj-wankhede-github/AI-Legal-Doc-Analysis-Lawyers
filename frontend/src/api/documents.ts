@@ -1,0 +1,336 @@
+/**
+ * Documents, pages and case search endpoints (spec §5 "Documents & search") plus hooks.
+ *
+ * Uploads use `XMLHttpRequest` so the UI can show per-file progress (fetch has no upload
+ * progress events). The request follows the same security rules as `client.ts`: the path is
+ * built with `apiPath`, the `vd_csrf` cookie is echoed in `X-CSRF-Token`, errors are
+ * normalised into `ApiError` and session loss raises the same auth events.
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  api,
+  ApiError,
+  apiPath,
+  AUTH_INVALID_EVENT,
+  AUTH_REFRESH_EVENT,
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER_NAME,
+  parseErrorResponse,
+  readCookie,
+  REQUEST_ID_HEADER,
+  type AuthEventDetail,
+} from './client';
+import { caseKeys } from './cases';
+import type { Id, IsoDateTime, UserRef } from './types';
+
+// ---------------------------------------------------------------------------------------------
+// Types (field names mirror the backend JSON)
+// ---------------------------------------------------------------------------------------------
+
+export type DocumentStatus = 'uploaded' | 'processing' | 'ready' | 'failed';
+export type PageMethod = 'text' | 'ocr' | 'vision' | 'docx';
+
+/** Statuses that mean ingestion is still running (the UI polls while any is present). */
+export const DOCUMENT_PENDING_STATUSES: readonly string[] = ['uploaded', 'processing'];
+
+/** `Document` in the API contract (named `CaseDocument` to avoid the DOM `Document` type). */
+export interface CaseDocument {
+  id: Id;
+  case_id: Id;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  status: DocumentStatus;
+  error_code: string | null;
+  warnings: string[];
+  page_count: number | null;
+  ocr_used: boolean;
+  created_at: IsoDateTime;
+  processed_at: IsoDateTime | null;
+  uploaded_by: UserRef | null;
+}
+
+export interface DocumentPageInfo {
+  page_no: number;
+  label: string;
+  method: PageMethod;
+  ocr_confidence: number | null;
+  char_count: number;
+}
+
+/** `GET /api/documents/{id}`. */
+export interface DocumentDetail extends CaseDocument {
+  pages: DocumentPageInfo[];
+}
+
+/** Chunk boundaries within a page (offsets into the page `text`, half-open). */
+export interface PageChunk {
+  id: Id;
+  chunk_index: number;
+  char_start: number;
+  char_end: number;
+}
+
+/** `GET /api/documents/{id}/pages/{page_no}`. */
+export interface DocumentPageText {
+  page_no: number;
+  label: string;
+  method: PageMethod;
+  ocr_confidence: number | null;
+  text: string;
+  chunks: PageChunk[];
+}
+
+export interface SearchHit {
+  chunk_id: Id;
+  document_id: Id;
+  filename: string;
+  page_no: number;
+  label: string;
+  /** Plain text (never HTML). */
+  snippet: string;
+  /** `[start, end)` offsets into `snippet`. */
+  highlights: [number, number][];
+  score: number;
+}
+
+export interface SearchResponse {
+  items: SearchHit[];
+}
+
+/** Server-side limits mirrored for client-side validation (the server stays authoritative). */
+export const SEARCH_MIN_LENGTH = 2;
+export const SEARCH_MAX_LENGTH = 200;
+export const SEARCH_LIMIT = 20;
+export const DOCUMENT_POLL_INTERVAL_MS = 2_000;
+
+// ---------------------------------------------------------------------------------------------
+// Query keys
+// ---------------------------------------------------------------------------------------------
+
+export const documentKeys = {
+  list: (caseId: string) => ['cases', caseId, 'documents'] as const,
+  detail: (documentId: string) => ['documents', documentId] as const,
+  page: (documentId: string, pageNo: number) => ['documents', documentId, 'pages', pageNo] as const,
+  search: (caseId: string, q: string) => ['cases', caseId, 'search', q] as const,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Upload
+// ---------------------------------------------------------------------------------------------
+
+export interface UploadOptions {
+  /** Called with the uploaded fraction (0–1) as the request body is sent. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+}
+
+const SESSION_INVALID_CODES = new Set(['not_authenticated', 'session_expired']);
+const AUTH_REFRESH_CODES = new Set(['mfa_required', 'mfa_enrollment_required']);
+
+function abortError(): DOMException {
+  return new DOMException('Upload aborted', 'AbortError');
+}
+
+function dispatchAuthEvents(error: ApiError, path: string): void {
+  if (typeof window === 'undefined') return;
+  let type: string | null = null;
+  if (error.status === 401 && SESSION_INVALID_CODES.has(error.code)) type = AUTH_INVALID_EVENT;
+  else if (error.status === 403 && AUTH_REFRESH_CODES.has(error.code)) type = AUTH_REFRESH_EVENT;
+  if (type) window.dispatchEvent(new CustomEvent<AuthEventDetail>(type, { detail: { code: error.code, path } }));
+}
+
+/** Converts a finished non-2xx XHR into an `ApiError` using the shared envelope parser. */
+async function xhrError(xhr: XMLHttpRequest): Promise<ApiError> {
+  const status = xhr.status;
+  if (status < 200 || status > 599) {
+    return new ApiError({ status: 0, code: 'network_error', message: 'Network request failed' });
+  }
+  const headers = new Headers();
+  for (const name of ['Content-Type', REQUEST_ID_HEADER, 'Retry-After']) {
+    const value = xhr.getResponseHeader(name);
+    if (value) headers.set(name, value);
+  }
+  const nullBodyStatus = status === 204 || status === 205 || status === 304;
+  const body = !nullBodyStatus && typeof xhr.responseText === 'string' && xhr.responseText ? xhr.responseText : null;
+  return parseErrorResponse(new Response(body, { status, headers }));
+}
+
+function uploadWithXhr<T>(path: string, form: FormData, options: UploadOptions): Promise<T> {
+  const { onProgress, signal } = options;
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    const onAbortSignal = (): void => xhr.abort();
+    const cleanup = (): void => signal?.removeEventListener('abort', onAbortSignal);
+
+    xhr.open('POST', path, true);
+    xhr.withCredentials = true;
+    xhr.responseType = 'text';
+    xhr.setRequestHeader('Accept', 'application/json');
+    const csrfToken = readCookie(CSRF_COOKIE_NAME);
+    if (csrfToken) xhr.setRequestHeader(CSRF_HEADER_NAME, csrfToken);
+
+    xhr.upload.onprogress = (event: ProgressEvent) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(Math.min(1, event.loaded / event.total));
+    };
+    xhr.onload = () => {
+      cleanup();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(1);
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch {
+          reject(
+            new ApiError({
+              status: xhr.status,
+              code: 'unknown',
+              message: 'Malformed JSON response',
+              requestId: xhr.getResponseHeader(REQUEST_ID_HEADER),
+            }),
+          );
+        }
+        return;
+      }
+      void xhrError(xhr).then((error) => {
+        dispatchAuthEvents(error, path);
+        reject(error);
+      });
+    };
+    xhr.onerror = () => {
+      cleanup();
+      reject(new ApiError({ status: 0, code: 'network_error', message: 'Network request failed' }));
+    };
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new ApiError({ status: 0, code: 'timeout', message: 'Request timed out' }));
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(abortError());
+    };
+    signal?.addEventListener('abort', onAbortSignal, { once: true });
+    xhr.send(form);
+  });
+}
+
+/**
+ * `POST /api/cases/{id}/documents` (multipart field `file`) with upload progress.
+ *
+ * Falls back to the fetch-based client when `XMLHttpRequest` is unavailable. If the server's
+ * Origin check rejects the XHR (`origin_rejected` is raised by middleware before the upload is
+ * processed, so nothing was stored), the upload is retried once through the fetch client, which
+ * pins `referrerPolicy: 'same-origin'`.
+ */
+export async function uploadDocument(caseId: string, file: File, options: UploadOptions = {}): Promise<CaseDocument> {
+  const path = apiPath`/api/cases/${caseId}/documents`;
+  const form = new FormData();
+  form.append('file', file, file.name);
+  if (typeof XMLHttpRequest === 'undefined') {
+    const created = await api.upload<CaseDocument>(path, form, { signal: options.signal });
+    options.onProgress?.(1);
+    return created;
+  }
+  try {
+    return await uploadWithXhr<CaseDocument>(path, form, options);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'origin_rejected' && !options.signal?.aborted) {
+      const created = await api.upload<CaseDocument>(path, form, { signal: options.signal });
+      options.onProgress?.(1);
+      return created;
+    }
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Endpoint functions
+// ---------------------------------------------------------------------------------------------
+
+export const documentsApi = {
+  list: (caseId: string, signal?: AbortSignal) =>
+    api.get<CaseDocument[]>(apiPath`/api/cases/${caseId}/documents`, { signal }),
+  get: (documentId: string, signal?: AbortSignal) =>
+    api.get<DocumentDetail>(apiPath`/api/documents/${documentId}`, { signal }),
+  page: (documentId: string, pageNo: number, signal?: AbortSignal) =>
+    api.get<DocumentPageText>(apiPath`/api/documents/${documentId}/pages/${pageNo}`, { signal }),
+  remove: (documentId: string) => api.delete(apiPath`/api/documents/${documentId}`),
+  filePath: (documentId: string) => apiPath`/api/documents/${documentId}/file`,
+  search: (caseId: string, q: string, signal?: AbortSignal) =>
+    api.get<SearchResponse>(apiPath`/api/cases/${caseId}/search`, {
+      query: { q, limit: SEARCH_LIMIT },
+      signal,
+    }),
+  upload: uploadDocument,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------------------------
+
+export function hasPendingDocuments(documents: readonly Pick<CaseDocument, 'status'>[] | undefined): boolean {
+  return !!documents?.some((document) => DOCUMENT_PENDING_STATUSES.includes(document.status));
+}
+
+/** Case documents; polls every 2 s while any document is still being processed. */
+export function useCaseDocuments(caseId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: documentKeys.list(caseId),
+    queryFn: ({ signal }) => documentsApi.list(caseId, signal),
+    enabled: (options.enabled ?? true) && !!caseId,
+    refetchInterval: (query) => (hasPendingDocuments(query.state.data) ? DOCUMENT_POLL_INTERVAL_MS : false),
+  });
+}
+
+/** Document metadata + page list; polls while ingestion is running. */
+export function useDocument(documentId: string | undefined) {
+  return useQuery({
+    queryKey: documentKeys.detail(documentId ?? ''),
+    queryFn: ({ signal }) => documentsApi.get(documentId ?? '', signal),
+    enabled: !!documentId,
+    refetchInterval: (query) =>
+      query.state.data && DOCUMENT_PENDING_STATUSES.includes(query.state.data.status)
+        ? DOCUMENT_POLL_INTERVAL_MS
+        : false,
+  });
+}
+
+/** Text and chunk boundaries of one page. Page text is immutable once the document is ready. */
+export function useDocumentPage(documentId: string | undefined, pageNo: number | null, enabled = true) {
+  return useQuery({
+    queryKey: documentKeys.page(documentId ?? '', pageNo ?? 0),
+    queryFn: ({ signal }) => documentsApi.page(documentId ?? '', pageNo ?? 0, signal),
+    enabled: enabled && !!documentId && pageNo !== null && pageNo > 0,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Full-text search within a case; disabled until the query is long enough. */
+export function useCaseSearch(caseId: string, query: string) {
+  const q = query.trim();
+  return useQuery({
+    queryKey: documentKeys.search(caseId, q),
+    queryFn: ({ signal }) => documentsApi.search(caseId, q, signal),
+    enabled: !!caseId && q.length >= SEARCH_MIN_LENGTH && q.length <= SEARCH_MAX_LENGTH,
+    staleTime: 30_000,
+  });
+}
+
+export function useDeleteDocument(caseId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (documentId: string) => documentsApi.remove(documentId),
+    onSuccess: async (_data, documentId) => {
+      queryClient.removeQueries({ queryKey: documentKeys.detail(documentId) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.list(caseId) }),
+        queryClient.invalidateQueries({ queryKey: ['cases', caseId, 'search'] }),
+        queryClient.invalidateQueries({ queryKey: caseKeys.detail(caseId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: caseKeys.lists() }),
+      ]);
+    },
+  });
+}

@@ -56,7 +56,16 @@ export function truncateText(text: string, max = 280): string {
 }
 
 /** In-app link to a document page; every segment is percent-encoded. */
-export function documentPagePath(caseId: string, documentId: string, pageNo?: number | null): string {
+export function documentPagePath(
+  caseId: string,
+  documentId: string,
+  pageNo?: number | null,
+  chunkId?: string | null,
+): string {
   const base = `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}`;
-  return pageNo ? `${base}?page=${encodeURIComponent(String(pageNo))}` : base;
+  const params = new URLSearchParams();
+  if (pageNo) params.set('page', String(pageNo));
+  if (chunkId) params.set('chunk', chunkId);
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
 }

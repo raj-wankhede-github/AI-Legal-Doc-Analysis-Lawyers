@@ -20,7 +20,171 @@
     "procedural_stage": "Eljárási szakasz",
     "description": "Az ügy rövid leírása",
     "status": "Állapot",
-    "my_role": "Saját szerepkör"
+    "my_role": "Saját szerepkör",
+    "documents": "Dokumentumok",
+    "updated_at": "Utoljára módosítva"
   },
-  "empty": "Még nincs ügy. Hozzon létre egy új ügyet a kezdéshez."
+  "empty": "Még nincs ügy. Hozzon létre egy új ügyet a kezdéshez.",
+  "list": {
+    "search_label": "Keresés az ügyek között",
+    "search_placeholder": "Megnevezés, ügyszám vagy ügyfél",
+    "status_filter": "Állapot szerinti szűrés",
+    "status_all": "Összes",
+    "table_label": "Ügyek listája",
+    "no_results": "Nincs a szűrésnek megfelelő ügy.",
+    "no_results_hint": "Módosítsa a keresési feltételeket, vagy törölje a szűrőket.",
+    "clear_filters": "Szűrők törlése",
+    "not_member": "Nem tag",
+    "total": "Összesen: {{count}} ügy",
+    "pagination": "Oldalak"
+  },
+  "create": {
+    "title": "Új ügy létrehozása",
+    "intro": "Adja meg az ügy alapadatait. A dokumentumokat a létrehozás után töltheti fel.",
+    "submit": "Ügy létrehozása",
+    "success": "Az ügy létrejött."
+  },
+  "form": {
+    "title_placeholder": "pl. Építő-Mester Kft. kontra Lakóház Beruházó Zrt.",
+    "reference_no_placeholder": "pl. KT/2026/0412",
+    "client_name_placeholder": "Az iroda megbízójának neve",
+    "opposing_party_placeholder": "Az ellenérdekű fél neve",
+    "description_placeholder": "Az ügy tárgya, a fő jogi kérdések, határidők…",
+    "case_type_placeholder": "Válasszon ügytípust",
+    "procedural_stage_placeholder": "Válasszon eljárási szakaszt",
+    "nothing_found": "Nincs találat",
+    "taxonomy_error": "Az ügytípusok és eljárási szakaszok nem tölthetők be.",
+    "server_field_error": "Ellenőrizze ezt a mezőt.",
+    "inactive_option": "{{key}} (inaktív)"
+  },
+  "validation": {
+    "required": "Kötelező mező.",
+    "select_required": "Válasszon a listából.",
+    "too_long": "Legfeljebb {{max}} karakter adható meg."
+  },
+  "detail": {
+    "not_found_title": "Az ügy nem található",
+    "not_found_text": "Az ügy nem létezik, vagy nincs hozzáférése a megtekintéséhez.",
+    "back_to_list": "Vissza az ügyekhez",
+    "my_role": "Saját szerepkör: {{role}}",
+    "not_member_badge": "Nem tag – adminisztrátor",
+    "members_label": "Az ügy tagjai",
+    "more_members": "+{{count}}",
+    "tabs_label": "Az ügy nézetei",
+    "reference": "Ügyszám: {{value}}",
+    "client": "Ügyfél: {{value}}",
+    "opposing": "Ellenérdekű fél: {{value}}"
+  },
+  "non_member": {
+    "title": "Ön nem tagja ennek az ügynek",
+    "text": "Adminisztrátorként látja az ügy alapadatait és kezelheti a tagokat, de a dokumentumokhoz, elemzésekhez, kérdésekhez és tervezetekhez csak az ügy tagjai férnek hozzá.",
+    "content_locked": "Ez a tartalom csak az ügy tagjai számára érhető el.",
+    "content_locked_hint": "Ha az ügyön dolgoznia kell, a Tagok fülön hozzáadhatja magát. A műveletet a rendszer naplózza.",
+    "go_to_members": "Tagok kezelése",
+    "add_me": "Hozzáadom magam az ügyhöz",
+    "add_me_role": "Szerepkör az ügyben",
+    "add_me_hint": "A hozzáadás naplózásra kerül, és az ügy többi tagja számára is látható lesz.",
+    "added": "Hozzáadta magát az ügyhöz."
+  },
+  "overview": {
+    "details_title": "Az ügy adatai",
+    "edit": "Adatok szerkesztése",
+    "edit_title": "Az ügy adatainak szerkesztése",
+    "saved": "Az ügy adatai elmentve.",
+    "no_changes": "Nem módosított egyetlen adatot sem.",
+    "no_description": "Nincs leírás.",
+    "created_by": "Létrehozta",
+    "created_at": "Létrehozva",
+    "counts_title": "Az ügy tartalma",
+    "counts": {
+      "documents": "Dokumentum",
+      "analyses": "Elemzés",
+      "questions": "Kérdés",
+      "drafts": "Tervezet"
+    },
+    "delete_title": "Az ügy törlése",
+    "delete_text": "Az ügy törlésével minden hozzá tartozó dokumentum, elemzés, kérdés és tervezet véglegesen törlődik. A naplóbejegyzések megmaradnak.",
+    "delete": "Ügy törlése",
+    "delete_confirm": "Biztosan törli a(z) „{{title}}” ügyet az összes hozzá tartozó adattal együtt?",
+    "deleted": "Az ügy törölve."
+  },
+  "workflow": {
+    "title": "Munkafolyamat",
+    "subtitle": "Az ügy feldolgozásának lépései a dokumentumoktól a beadványtervezetig.",
+    "steps_label": "A munkafolyamat lépései",
+    "steps": {
+      "documents": "Dokumentumok feltöltése",
+      "facts": "Tényállás feltárása",
+      "issues": "Jogi kérdések",
+      "evidence": "Bizonyítékok értékelése",
+      "draft": "Beadványtervezet"
+    },
+    "descriptions": {
+      "documents": "Szerződések, jegyzőkönyvek, levelezés feltöltése PDF vagy DOCX formátumban.",
+      "facts": "Felek, időrend, összegek és követelések kigyűjtése forrásmegjelöléssel.",
+      "issues": "A releváns jogi kérdések és az álláspont erősségének értékelése.",
+      "evidence": "Mely állításokat támasztják alá a dokumentumok, és mi hiányzik.",
+      "draft": "Sablonalapú tervezet készítése, felülvizsgálata és exportálása."
+    },
+    "state": {
+      "done": "Kész",
+      "in_progress": "Folyamatban",
+      "next": "Következő lépés",
+      "pending": "Hátravan"
+    },
+    "continue": "Folytatás: {{step}}",
+    "all_done": "Minden lépés elkészült. Az AI által készített tartalmat ügyvédnek kell felülvizsgálnia."
+  },
+  "members": {
+    "title": "Az ügy tagjai",
+    "table_label": "Az ügy tagjainak listája",
+    "member": "Tag",
+    "role": "Szerepkör",
+    "actions": "Műveletek",
+    "you": "Ön",
+    "role_label": "{{name}} szerepköre",
+    "role_updated": "{{name}} szerepköre módosítva.",
+    "remove": "Eltávolítás",
+    "remove_label": "{{name}} eltávolítása az ügyből",
+    "remove_confirm": "Biztosan eltávolítja {{name}} felhasználót az ügyből? Ezután nem fér hozzá az ügy tartalmához.",
+    "removed": "{{name}} eltávolítva az ügyből.",
+    "add_title": "Tag hozzáadása",
+    "user": "Felhasználó",
+    "user_placeholder": "Keressen név vagy e-mail-cím alapján",
+    "no_users": "Nincs hozzáadható felhasználó",
+    "add": "Hozzáadás",
+    "added": "{{name}} hozzáadva az ügyhöz.",
+    "roles_help": "Megtekintő: olvashatja az ügy tartalmát. Szerkesztő: feltölthet, AI-elemzést futtathat és tervezeteket készíthet. Tulajdonos: ezen felül kezeli a tagokat, módosíthatja és törölheti az ügyet.",
+    "read_only": "A tagokat az ügy tulajdonosai és az iroda adminisztrátorai kezelhetik.",
+    "empty": "Az ügynek még nincs tagja.",
+    "directory_error": "A felhasználók listája nem tölthető be.",
+    "leave": "Kilépés az ügyből",
+    "leave_confirm": "Biztosan kilép az ügyből? Ezután nem fér hozzá az ügy tartalmához, amíg egy tulajdonos vagy adminisztrátor újra fel nem veszi.",
+    "left": "Kilépett az ügyből."
+  },
+  "dashboard": {
+    "greeting_morning": "Jó reggelt, {{name}}!",
+    "greeting_day": "Jó napot, {{name}}!",
+    "greeting_evening": "Jó estét, {{name}}!",
+    "subtitle": "Az Ön nyitott ügyei és a legutóbbi változások.",
+    "my_open_cases": "Nyitott ügyeim",
+    "all_cases": "Összes ügy",
+    "no_open_cases": "Jelenleg nincs nyitott ügye.",
+    "no_open_cases_hint": "Hozzon létre egy új ügyet, vagy kérje meg egy kollégáját, hogy vegye fel egy meglévő ügy tagjai közé.",
+    "stats": {
+      "open_cases": "Nyitott ügyeim",
+      "documents": "Dokumentumok a nyitott ügyeimben"
+    },
+    "updated": "Módosítva: {{date}}",
+    "documents_count": "{{count}} dokumentum",
+    "open_case": "{{title}} megnyitása",
+    "ai_cost": {
+      "title": "AI-költség ebben a hónapban",
+      "budget": "Havi keret: {{amount}}",
+      "no_budget": "Nincs havi keret beállítva",
+      "used": "A keret {{percent}}%-a felhasználva",
+      "runs": "AI-hívások száma: {{count}}",
+      "details": "Részletek"
+    }
+  }
 }

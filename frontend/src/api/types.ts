@@ -165,6 +165,8 @@ export interface Meta {
   model: string;
   demo_mode: boolean;
   ocr_engine: string;
+  /** Upload size limit in MB (server-enforced; used for early client-side checks). */
+  max_upload_mb?: number;
 }
 
 // ---------------------------------------------------------------------------------------------
