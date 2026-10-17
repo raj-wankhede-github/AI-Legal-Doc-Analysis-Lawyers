@@ -74,7 +74,7 @@ x-verdictum-env: &verdictum-env
 services:
   # ------------------------------------------------------------------------ database
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     user: "70:70" # the image's postgres user; no root, no capabilities needed
     read_only: true
