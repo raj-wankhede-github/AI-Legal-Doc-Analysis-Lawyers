@@ -1,0 +1,16 @@
+# Build context for frontend/Dockerfile. Dependencies are installed inside the image from the lockfile;
+# local installs, build output, test artefacts and secrets never enter the context.
+node_modules
+dist
+coverage
+test-results
+playwright-report
+blob-report
+**/*.tsbuildinfo
+**/.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+Dockerfile
+.dockerignore

@@ -46,6 +46,10 @@ def world(db: Session):  # type: ignore[no-untyped-def]
 
 
 def add_doc(db: Session, case, owner, pages: list[str], *, minutes: int, **kwargs):  # type: ignore[no-untyped-def]
+    if db.get_bind().dialect.name == "postgresql":
+        # PostgreSQL text columns cannot hold NUL (ingestion strips it before storage); the bundle's own
+        # NUL stripping is still exercised on SQLite.
+        pages = [page.replace("\x00", "") for page in pages]
     return make_document(
         db, case, owner, pages=pages, created_at=timeutils.utcnow() + timedelta(minutes=minutes), **kwargs
     )
@@ -269,7 +273,8 @@ def test_bundle_escapes_content_so_structure_cannot_be_forged(db: Session, world
     assert [d.get("ref") for d in documents] == ["D1"]
     passages = documents[0].findall("passage")
     assert [(p.get("ref"), p.get("page")) for p in passages] == [("S1", "1. oldal"), ("S2", "2. oldal")]
-    assert passages[0].text == clean_text(INJECTION)  # content survives intact, only as text
+    stored = INJECTION.replace("\x00", "") if db.get_bind().dialect.name == "postgresql" else INJECTION
+    assert passages[0].text == clean_text(stored)  # content survives intact, only as text
 
 
 def test_bundle_matches_spec_layout(db: Session, world) -> None:  # type: ignore[no-untyped-def]

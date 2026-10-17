@@ -1,0 +1,306 @@
+# Verdictum CI: backend (lint, types, security, migrations, tests on SQLite + PostgreSQL), sample-document
+# checks, frontend (lint, types, tests, build, audit) and container images (build, CVE scan, compose smoke).
+#
+# Third-party actions are pinned to full commit SHAs (tag in the trailing comment); Dependabot keeps them
+# current. The workflow token is read-only.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  # --------------------------------------------------------------------------------------------- backend
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres-ci-only
+          POSTGRES_DB: verdictum
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGPASSWORD: postgres-ci-only
+      CI_OWNER_PASSWORD: ci-owner-password-not-secret
+      CI_APP_PASSWORD: ci-app-password-not-secret
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install OCR engine (Tesseract hun + eng, as in the image)
+        working-directory: .
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng
+
+      - name: Install backend
+        run: python -m pip install -e ".[dev]"
+
+      - name: Ruff (lint + format)
+        run: |
+          ruff check verdictum tests alembic
+          ruff format --check verdictum tests alembic
+
+      - name: Mypy (strict)
+        run: mypy
+
+      - name: Bandit
+        run: bandit -q -c pyproject.toml -r verdictum -ll -ii
+
+      - name: pip-audit (known vulnerabilities in installed packages)
+        run: pip-audit --progress-spinner off --skip-editable
+
+      - name: Database roles (deploy/postgres/init/01-roles.sh)
+        working-directory: .
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: verdictum
+          POSTGRES_OWNER_USER: verdictum_owner
+          POSTGRES_OWNER_PASSWORD: ${{ env.CI_OWNER_PASSWORD }}
+          POSTGRES_APP_USER: verdictum_app
+          POSTGRES_APP_PASSWORD: ${{ env.CI_APP_PASSWORD }}
+        run: sh deploy/postgres/init/01-roles.sh
+
+      - name: Alembic upgrade head (owner role) + drift check
+        env:
+          VERDICTUM_MIGRATION_DATABASE_URL: postgresql+psycopg://verdictum_owner:${{ env.CI_OWNER_PASSWORD }}@127.0.0.1:5432/verdictum
+          VERDICTUM_DB_APP_ROLE: verdictum_app
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+          alembic upgrade head
+
+      - name: Pytest (SQLite) with coverage
+        run: python -m pytest -q --cov --cov-report=term --cov-report=xml
+
+      - name: Pytest (PostgreSQL-only tests; migrations, RLS, roles)
+        env:
+          # Superuser of the throwaway service: the RLS/migration tests create temporary roles + databases.
+          VERDICTUM_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-only@127.0.0.1:5432/verdictum_test
+        run: |
+          createdb -U postgres verdictum_test
+          python -m pytest -q -m postgres
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  backend-postgres:
+    name: Backend (full suite on PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres-ci-only
+          POSTGRES_DB: verdictum_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install backend
+        run: python -m pip install -e ".[dev]"
+      - name: Pytest (all tests, PostgreSQL)
+        env:
+          VERDICTUM_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-only@127.0.0.1:5432/verdictum_test
+        run: python -m pytest -q
+
+  # --------------------------------------------------------------------------------------------- samples
+  samples:
+    name: Sample documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: samples/source/requirements.txt
+      - name: Install tooling
+        run: python -m pip install -r samples/source/requirements.txt
+      - name: Verify samples
+        run: python -m pytest samples/source/tests -q
+
+  # --------------------------------------------------------------------------------------------- frontend
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install (lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: npm audit (production dependencies)
+        run: npm audit --audit-level=high --omit=dev
+
+  # --------------------------------------------------------------------------------------------- images
+  docker:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [backend, frontend]
+    env:
+      VERDICTUM_IMAGE_PREFIX: verdictum-ci
+      VERDICTUM_IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Validate docker-compose.yml
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Build backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          load: true
+          push: false
+          tags: ${{ env.VERDICTUM_IMAGE_PREFIX }}/api:${{ env.VERDICTUM_IMAGE_TAG }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          build-contexts: deploy=deploy
+          load: true
+          push: false
+          tags: ${{ env.VERDICTUM_IMAGE_PREFIX }}/web:${{ env.VERDICTUM_IMAGE_TAG }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      - name: Trivy scan (backend image, fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.VERDICTUM_IMAGE_PREFIX }}/api:${{ env.VERDICTUM_IMAGE_TAG }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Trivy scan (web image, fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.VERDICTUM_IMAGE_PREFIX }}/web:${{ env.VERDICTUM_IMAGE_TAG }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Compose smoke test (production mode behind Caddy)
+        run: |
+          set -eu
+          umask 077
+          rnd() { openssl rand -hex 32; }
+          {
+            echo "VERDICTUM_ENV=production"
+            echo "VERDICTUM_SITE_ADDRESS=http://localhost"
+            echo "VERDICTUM_ALLOWED_ORIGINS=https://verdictum.example.com"
+            echo "VERDICTUM_PUBLIC_URL=https://verdictum.example.com"
+            echo "VERDICTUM_COOKIE_SECURE=true"
+            echo "VERDICTUM_MASTER_KEY=$(openssl rand -base64 32)"
+            echo "POSTGRES_PASSWORD=$(rnd)"
+            echo "POSTGRES_OWNER_PASSWORD=$(rnd)"
+            echo "POSTGRES_APP_PASSWORD=$(rnd)"
+            echo "VERDICTUM_IMAGE_PREFIX=${VERDICTUM_IMAGE_PREFIX}"
+            echo "VERDICTUM_IMAGE_TAG=${VERDICTUM_IMAGE_TAG}"
+          } > "$RUNNER_TEMP/ci.env"
+          compose() { docker compose --env-file "$RUNNER_TEMP/ci.env" -p verdictum-ci "$@"; }
+          trap 'compose logs --no-color --tail=100 || true; compose down -v --remove-orphans || true' EXIT
+          compose up -d --no-build
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/ready | grep -q '"db":"ok"'; then break; fi
+            sleep 3
+          done
+          curl -fsS http://localhost:8080/api/ready
+          headers=$(curl -fsS -D - -o /dev/null http://localhost:8080/)
+          echo "$headers"
+          echo "$headers" | grep -qi "^content-security-policy: default-src 'self'"
+          echo "$headers" | grep -qi "frame-ancestors 'none'"
+          echo "$headers" | grep -qi "^x-content-type-options: nosniff"
+          if echo "$headers" | grep -qi "^server:"; then echo "Server header must be removed"; exit 1; fi
+          test "$(compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep '^migrate ')" = "migrate exited 0"

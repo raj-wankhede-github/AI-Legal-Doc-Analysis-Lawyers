@@ -1,0 +1,170 @@
+# Verdictum edge: TLS termination, reverse proxy for /api, static SPA hosting (Caddy 2).
+#
+# Environment (all optional; docker-compose passes them through):
+#   VERDICTUM_SITE_ADDRESS     Site address(es). Default "http://localhost" (plain HTTP, local evaluation).
+#                              A real domain, e.g. "verdictum.example.com", enables automatic HTTPS
+#                              (Let's Encrypt / ZeroSSL) plus an HTTP->HTTPS redirect. "localhost" without a
+#                              scheme serves HTTPS with Caddy's local CA (browser warning; local testing only;
+#                              open https://localhost:<VERDICTUM_HTTPS_PORT> directly: Caddy's automatic
+#                              redirect assumes the public HTTPS port is 443).
+#   VERDICTUM_HTTP_PORT        Listener port for HTTP  (default 8080; 80 in production).
+#   VERDICTUM_HTTPS_PORT       Listener port for HTTPS (default 8443; 443 in production).
+#                              docker-compose publishes the same port numbers on the host, so redirects and
+#                              ACME challenges see consistent ports.
+#   VERDICTUM_PROXY_MAX_UPLOAD Request body limit for document uploads (default 30MB; the API itself caps
+#                              uploads at VERDICTUM_MAX_UPLOAD_MB + 1 MiB of multipart overhead).
+#
+# Requests whose Host header does not match the site address are refused (the API has no TrustedHost
+# middleware by design; Host validation lives here).
+{
+	admin off
+	persist_config off
+	http_port {$VERDICTUM_HTTP_PORT:8080}
+	https_port {$VERDICTUM_HTTPS_PORT:8443}
+	servers {
+		# Slow-client protection; bodies get a generous window for 30 MB uploads on slow links.
+		timeouts {
+			read_header 10s
+			read_body 5m
+			idle 2m
+		}
+		# No trusted_proxies: Caddy is the edge, so client-supplied X-Forwarded-* headers are discarded
+		# and replaced with the real peer address before proxying.
+	}
+}
+
+# --------------------------------------------------------------------------- snippets
+# Same policy the API sends (spec §4). "?" = only set when the response does not already carry the header,
+# so the API's own (identical, or for non-production /api/docs relaxed) headers win on /api responses.
+(security_headers) {
+	header {
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+		?X-Content-Type-Options "nosniff"
+		?Referrer-Policy "no-referrer"
+		?Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Cross-Origin-Resource-Policy "same-origin"
+		?X-Frame-Options "DENY"
+		-Server
+		-X-Powered-By
+		-Via
+	}
+	# HSTS only over HTTPS, and never for localhost (it would pin every localhost port to HTTPS in the browser).
+	# The argument makes the matcher name unique per import (site routes and error routes).
+	@hsts_{args[0]} {
+		protocol https
+		not host localhost 127.0.0.1 ::1
+	}
+	header @hsts_{args[0]} ?Strict-Transport-Security "max-age=63072000; includeSubDomains"
+}
+
+(api_error) {
+	header Content-Type "application/json"
+	header Cache-Control "no-store"
+	respond `{"error":{"code":"{args[0]}","message":"{args[1]}","details":null},"request_id":"{http.request.uuid}"}` {args[2]}
+}
+
+(access_log) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				# Invitation tokens travel in the path; never write them to logs.
+				request>uri regexp "^/(api/invitations|invite)/[^/?#]+" "/$1/[redacted]"
+				# The SPA sends same-origin Referers, e.g. https://host/invite/<token>.
+				request>headers>Referer delete
+				request>headers>X-Csrf-Token delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# --------------------------------------------------------------------------- the application
+{$VERDICTUM_SITE_ADDRESS:http://localhost} {
+	import access_log
+	import security_headers site
+
+	# ---- API: reverse proxy (never compressed: responses can mix secrets with reflected input -> BREACH)
+	@upload {
+		method POST
+		path_regexp ^/api/cases/[^/]+/documents/?$
+	}
+	handle @upload {
+		request_body {
+			max_size {$VERDICTUM_PROXY_MAX_UPLOAD:30MB}
+		}
+		reverse_proxy api:8000
+	}
+	handle /api/* {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy api:8000
+	}
+	handle /api {
+		import api_error not_found "Not found" 404
+	}
+
+	# ---- SPA: content-hashed assets are immutable; everything else revalidates
+	handle /assets/* {
+		root * /srv
+		encode zstd gzip
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle {
+		root * /srv
+		encode zstd gzip
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle_errors {
+		import security_headers errors
+		@api_upload {
+			path_regexp ^/api/cases/[^/]+/documents/?$
+			expression {err.status_code} == 413
+		}
+		handle @api_upload {
+			import api_error file_too_large "The uploaded file is too large" 413
+		}
+		@api_too_large {
+			path /api/*
+			expression {err.status_code} == 413
+		}
+		handle @api_too_large {
+			import api_error payload_too_large "Request body too large" 413
+		}
+		@api_down {
+			path /api/*
+			expression {err.status_code} in [502, 503, 504]
+		}
+		handle @api_down {
+			import api_error service_unavailable "Service temporarily unavailable" 503
+		}
+		handle {
+			header Cache-Control "no-store"
+			respond "{err.status_code} {err.status_text}" {err.status_code}
+		}
+	}
+}
+
+# --------------------------------------------------------------------------- refuse unknown hosts
+# Plain-HTTP requests for any other Host (direct IP access, spoofed Host headers) are dropped. Requests for
+# the configured domain still get the automatic HTTP->HTTPS redirect, which takes precedence.
+http:// {
+	abort
+}
+
+# --------------------------------------------------------------------------- container health probe
+# Loopback only; used by the image's HEALTHCHECK.
+http://127.0.0.1:9180 {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+	respond 404
+}

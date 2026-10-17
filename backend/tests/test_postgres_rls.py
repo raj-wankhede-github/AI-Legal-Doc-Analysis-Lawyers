@@ -1,0 +1,667 @@
+"""PostgreSQL Row-Level Security, grants and the append-only audit log, exercised as the real roles.
+
+Setup (once per module, in a temporary database — never the shared test database):
+
+* a schema-owner role (NOSUPERUSER, NOBYPASSRLS) owns the database and runs ``alembic upgrade head``;
+* an application role (LOGIN, NOSUPERUSER, NOBYPASSRLS, owns nothing) receives the migration's grants;
+* two firms with one row in every tenant table are inserted **through the owner role with the tenant set** —
+  FORCE ROW LEVEL SECURITY applies to the owner too, so this also proves the owner cannot skip the policies.
+
+The tests then connect as the application role (as the API and the worker do in production) and check
+isolation, fail-closed behaviour without a tenant, cross-tenant write rejection, the audit-log rules, the
+``verdictum.db`` ``after_begin`` hook, and finally an end-to-end API + worker flow on the RLS database.
+
+Requires ``VERDICTUM_TEST_DATABASE_URL`` with a role allowed to CREATE DATABASE / CREATE ROLE.
+"""
+
+from __future__ import annotations
+
+import io
+import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import docx
+import pytest
+from alembic import command
+from sqlalchemy import create_engine, func, literal_column, select, text
+from sqlalchemy.engine import URL, Connection, Engine
+from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool, QueuePool
+from sqlalchemy.sql.elements import ColumnElement
+
+from tests.conftest import ApiClient, build_test_settings
+from tests.factories import run_jobs
+from tests.test_migrations import (
+    RLS_EXEMPT_TABLES,
+    RLS_TABLES,
+    PgRole,
+    alembic_config,
+    temporary_database,
+    temporary_roles,
+)
+from verdictum import cli
+from verdictum.config import override_settings
+from verdictum.db import make_engine, make_session_factory, set_tenant
+from verdictum.main import create_app
+from verdictum.models import (
+    AIUsage,
+    AnalysisRun,
+    AuditEvent,
+    Case,
+    CaseMember,
+    Chunk,
+    Document,
+    DocumentPage,
+    Draft,
+    DraftVersion,
+    Firm,
+    Job,
+    QAExchange,
+    TaxonomyItem,
+    Template,
+    User,
+)
+from verdictum.worker import run_maintenance
+
+pytestmark = pytest.mark.postgres
+
+ADMIN_PASSWORD = "Rls-Admin-Passphrase-2026!"
+RLS_VIOLATION = "row-level security"
+
+
+# --------------------------------------------------------------------------- fixtures
+@dataclass(frozen=True)
+class SeededFirm:
+    firm_id: uuid.UUID
+    user_id: uuid.UUID
+    case_id: uuid.UUID
+    rows: dict[str, set[uuid.UUID]]  # table -> ids of this firm's rows
+
+
+@dataclass(frozen=True)
+class RlsEnv:
+    owner: PgRole
+    app: PgRole
+    owner_url: URL
+    app_url: URL
+    admin_engine: Engine
+    owner_engine: Engine
+    app_engine: Engine
+    firm_a: SeededFirm
+    firm_b: SeededFirm
+
+
+def _seed_firm(session: Session, label: str) -> SeededFirm:
+    """One row in every tenant table for a new firm. Tenant tables are written with the tenant set."""
+    firm = Firm(id=uuid.uuid4(), name=f"RLS Iroda {label}", slug=f"rls-{label}-{uuid.uuid4().hex[:8]}")
+    session.add(firm)
+    session.flush()
+    set_tenant(session, firm.id)  # after the firm exists; applies to the current transaction immediately
+    user = User(
+        id=uuid.uuid4(),
+        firm_id=firm.id,
+        email=f"rls-{label}-{uuid.uuid4().hex[:8]}@example.hu",
+        full_name=f"Dr. RLS {label}",
+        password_hash="not-a-real-hash",
+        role="admin",
+    )
+    session.add(user)
+    session.flush()
+    case = Case(
+        id=uuid.uuid4(),
+        firm_id=firm.id,
+        title=f"Ügy {label}",
+        case_type="polgari",
+        procedural_stage="elsofoku",
+        created_by_id=user.id,
+    )
+    session.add(case)
+    session.flush()
+    document = Document(
+        id=uuid.uuid4(),
+        firm_id=firm.id,
+        case_id=case.id,
+        filename="szerzodes.pdf",
+        mime_type="application/pdf",
+        size_bytes=10,
+        sha256="0" * 64,
+        storage_key="0" * 32,
+        status="ready",
+        uploaded_by_id=user.id,
+    )
+    session.add(document)
+    session.flush()
+    page_text = f"A vállalkozási díj megfizetése iránti igény ({label})."
+    page = DocumentPage(
+        id=uuid.uuid4(),
+        firm_id=firm.id,
+        document_id=document.id,
+        page_no=1,
+        label="1. oldal",
+        text=page_text,
+        method="text",
+    )
+    session.add(page)
+    session.flush()
+    usage = AIUsage(id=uuid.uuid4(), firm_id=firm.id, purpose="qa", provider="demo", model="demo-offline")
+    template = Template(id=uuid.uuid4(), firm_id=firm.id, name=f"Sablon {label}")
+    session.add_all([usage, template])
+    session.flush()
+    draft = Draft(
+        id=uuid.uuid4(),
+        firm_id=firm.id,
+        case_id=case.id,
+        template_id=template.id,
+        template_version=1,
+        title=f"Tervezet {label}",
+        created_by_id=user.id,
+    )
+    session.add(draft)
+    session.flush()
+    rows: list[Any] = [
+        TaxonomyItem(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            kind="case_type",
+            key="polgari",
+            label_hu="Polgári",
+            label_en="Civil",
+        ),
+        CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner"),
+        Chunk(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            case_id=case.id,
+            document_id=document.id,
+            page_id=page.id,
+            page_no=1,
+            chunk_index=0,
+            text=page_text,
+            char_start=0,
+            char_end=len(page_text),
+        ),
+        AnalysisRun(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, step="facts", created_by_id=user.id),
+        QAExchange(
+            id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, question="Mennyi?", created_by_id=user.id
+        ),
+        DraftVersion(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            draft_id=draft.id,
+            version_no=1,
+            source="ai_generate",
+            created_by_id=user.id,
+        ),
+        AuditEvent(id=uuid.uuid4(), firm_id=firm.id, action="case.created", case_id=case.id),
+        Job(id=uuid.uuid4(), firm_id=firm.id, kind="noop.test", status="succeeded", case_id=case.id),
+    ]
+    session.add_all(rows)
+    session.flush()
+    by_table: dict[str, set[uuid.UUID]] = {}
+    for obj in [user, case, document, page, usage, template, draft, *rows]:
+        by_table.setdefault(obj.__table__.name, set()).add(obj.id)
+    session.commit()
+    set_tenant(session, None)
+    return SeededFirm(firm_id=firm.id, user_id=user.id, case_id=case.id, rows=by_table)
+
+
+@pytest.fixture(scope="module")
+def rls_env() -> Iterator[RlsEnv]:
+    with (
+        temporary_roles("vd_rls_owner", "vd_rls_app") as (owner, app),
+        temporary_database(owner=owner, connect_roles=(app,)) as admin_db_url,
+    ):
+        owner_url = owner.url_for(admin_db_url)
+        app_url = app.url_for(admin_db_url)
+        command.upgrade(alembic_config(owner_url, app_role=app.name), "head")
+        admin_engine = create_engine(admin_db_url, poolclass=NullPool, hide_parameters=True)
+        owner_engine = create_engine(owner_url, poolclass=NullPool, hide_parameters=True)
+        app_engine = create_engine(app_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            with sessionmaker(bind=owner_engine, expire_on_commit=False)() as session:
+                firm_a = _seed_firm(session, "a")
+                firm_b = _seed_firm(session, "b")
+                # An audit row without firm (e.g. failed login with an unknown e-mail).
+                session.add(AuditEvent(id=uuid.uuid4(), firm_id=None, action="auth.login.failure"))
+                session.commit()
+            yield RlsEnv(
+                owner, app, owner_url, app_url, admin_engine, owner_engine, app_engine, firm_a, firm_b
+            )
+        finally:
+            admin_engine.dispose()
+            owner_engine.dispose()
+            app_engine.dispose()
+
+
+def _set_tenant_sql(conn: Connection, firm_id: uuid.UUID | str) -> None:
+    conn.execute(text("SELECT set_config('app.firm_id', :fid, true)"), {"fid": str(firm_id)})
+
+
+def _ids(conn: Connection, table: str) -> set[uuid.UUID]:
+    # ``table`` comes from the fixed RLS_TABLES constant.
+    return set(conn.execute(text(f"SELECT id FROM {table}")).scalars())  # noqa: S608
+
+
+def _assert_rejected(fn: Callable[[], object], fragment: str) -> None:
+    with pytest.raises(DBAPIError) as info:
+        fn()
+    assert fragment in str(info.value.orig), str(info.value.orig)
+
+
+# --------------------------------------------------------------------------- roles
+def test_roles_are_not_privileged(rls_env: RlsEnv) -> None:
+    with rls_env.app_engine.connect() as conn:
+        flags = conn.execute(
+            text(
+                "SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles "
+                "WHERE rolname IN (:o, :a)"
+            ),
+            {"o": rls_env.owner.name, "a": rls_env.app.name},
+        ).all()
+    assert {row.rolname: tuple(row[1:]) for row in flags} == {
+        rls_env.owner.name: (False, False, False, False),
+        rls_env.app.name: (False, False, False, False),
+    }
+
+
+# --------------------------------------------------------------------------- isolation
+@pytest.mark.parametrize("which", ["firm_a", "firm_b"])
+def test_tenant_sees_only_its_own_rows(rls_env: RlsEnv, which: str) -> None:
+    firm: SeededFirm = getattr(rls_env, which)
+    other: SeededFirm = rls_env.firm_b if which == "firm_a" else rls_env.firm_a
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _set_tenant_sql(conn, firm.firm_id)
+        for table in sorted(RLS_TABLES):
+            visible = _ids(conn, table)
+            assert visible == firm.rows[table], table
+            assert not visible & other.rows[table], table
+        # Spec focus tables, also via a firm filter that names the OTHER firm explicitly: still nothing.
+        for model in (Case, Document, Chunk, AnalysisRun, Draft, AuditEvent):
+            assert conn.execute(select(func.count()).where(model.firm_id == other.firm_id)).scalar_one() == 0
+
+
+def test_no_tenant_means_zero_rows(rls_env: RlsEnv) -> None:
+    with rls_env.app_engine.connect() as conn:
+        for table in sorted(RLS_TABLES):
+            assert _ids(conn, table) == set(), table
+        # The pre-authentication tables stay readable (login, session resolution, job claiming).
+        for table in sorted(RLS_EXEMPT_TABLES - {"rate_limit_buckets", "auth_sessions", "invitations"}):
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() >= 2, table  # noqa: S608
+
+
+def test_empty_or_invalid_tenant_fails_closed(rls_env: RlsEnv) -> None:
+    with rls_env.app_engine.connect() as conn:
+        with conn.begin():
+            _set_tenant_sql(conn, "")
+            assert _ids(conn, "cases") == set()
+        with conn.begin():
+            _set_tenant_sql(conn, "not-a-uuid")
+            _assert_rejected(lambda: _ids(conn, "cases"), "invalid input syntax for type uuid")
+
+
+def test_row_security_cannot_be_switched_off(rls_env: RlsEnv) -> None:
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        conn.execute(text("SET LOCAL row_security = off"))
+        _assert_rejected(lambda: _ids(conn, "cases"), "row-level security")
+
+
+# --------------------------------------------------------------------------- writes
+def test_cross_tenant_writes_are_rejected(rls_env: RlsEnv) -> None:
+    a, b = rls_env.firm_a, rls_env.firm_b
+    insert_case = text(
+        "INSERT INTO cases (id, firm_id, title, case_type, procedural_stage, status, created_by_id, "
+        "created_at, updated_at) VALUES (:id, :firm, 'x', 'polgari', 'elsofoku', 'open', :user, now(), now())"
+    )
+    with rls_env.app_engine.connect() as conn:
+        # tenant A writing a firm-B row
+        with conn.begin():
+            _set_tenant_sql(conn, a.firm_id)
+            _assert_rejected(
+                lambda: conn.execute(insert_case, {"id": uuid.uuid4(), "firm": b.firm_id, "user": b.user_id}),
+                RLS_VIOLATION,
+            )
+        # no tenant at all
+        with conn.begin():
+            _assert_rejected(
+                lambda: conn.execute(insert_case, {"id": uuid.uuid4(), "firm": a.firm_id, "user": a.user_id}),
+                RLS_VIOLATION,
+            )
+        # moving an own row to another firm
+        with conn.begin():
+            _set_tenant_sql(conn, a.firm_id)
+            _assert_rejected(
+                lambda: conn.execute(
+                    text("UPDATE cases SET firm_id = :b WHERE id = :id"), {"b": b.firm_id, "id": a.case_id}
+                ),
+                RLS_VIOLATION,
+            )
+        # touching the other firm's rows silently affects nothing
+        with conn.begin() as tx:
+            _set_tenant_sql(conn, a.firm_id)
+            updated = conn.execute(text("UPDATE cases SET title = 'pwned' WHERE id = :id"), {"id": b.case_id})
+            deleted = conn.execute(text("DELETE FROM documents WHERE firm_id = :b"), {"b": b.firm_id})
+            assert (updated.rowcount, deleted.rowcount) == (0, 0)
+            tx.rollback()
+        # an own-tenant write works (and is rolled back)
+        with conn.begin() as tx:
+            _set_tenant_sql(conn, a.firm_id)
+            conn.execute(insert_case, {"id": uuid.uuid4(), "firm": a.firm_id, "user": a.user_id})
+            tx.rollback()
+
+
+def test_owner_role_is_also_subject_to_rls(rls_env: RlsEnv) -> None:
+    with rls_env.owner_engine.connect() as conn:
+        assert _ids(conn, "cases") == set()
+        conn.rollback()
+        with conn.begin():
+            _set_tenant_sql(conn, rls_env.firm_b.firm_id)
+            assert _ids(conn, "cases") == rls_env.firm_b.rows["cases"]
+
+
+# --------------------------------------------------------------------------- audit log
+def test_audit_events_insert_rules(rls_env: RlsEnv) -> None:
+    a, b = rls_env.firm_a, rls_env.firm_b
+    insert = text(
+        "INSERT INTO audit_events (id, firm_id, action, created_at) VALUES (:id, :firm, 'test.event', now())"
+    )
+    with rls_env.app_engine.connect() as conn:
+        with conn.begin() as tx:
+            _set_tenant_sql(conn, a.firm_id)
+            conn.execute(insert, {"id": uuid.uuid4(), "firm": a.firm_id})  # own firm
+            conn.execute(insert, {"id": uuid.uuid4(), "firm": None})  # unknown firm (failed login)
+            # visible: own firm only, never the NULL-firm rows
+            firms = set(conn.execute(text("SELECT DISTINCT firm_id FROM audit_events")).scalars())
+            assert firms == {a.firm_id}
+            tx.rollback()
+        with conn.begin():
+            _set_tenant_sql(conn, a.firm_id)
+            _assert_rejected(
+                lambda: conn.execute(insert, {"id": uuid.uuid4(), "firm": b.firm_id}), RLS_VIOLATION
+            )
+        # Pre-authentication paths (login, invitation acceptance, CLI) have no tenant yet.
+        with conn.begin() as tx:
+            conn.execute(insert, {"id": uuid.uuid4(), "firm": b.firm_id})
+            conn.execute(insert, {"id": uuid.uuid4(), "firm": None})
+            assert _ids(conn, "audit_events") == set()  # ... but cannot read anything back
+            tx.rollback()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE audit_events SET action = 'tampered'",
+        "DELETE FROM audit_events",
+        "TRUNCATE audit_events",
+    ],
+)
+def test_audit_events_are_append_only_for_the_app_role(rls_env: RlsEnv, statement: str) -> None:
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _set_tenant_sql(conn, rls_env.firm_a.firm_id)
+        _assert_rejected(lambda: conn.execute(text(statement)), "permission denied")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE audit_events SET action = 'tampered'",
+        "DELETE FROM audit_events",
+        "TRUNCATE audit_events",
+    ],
+)
+def test_audit_events_are_append_only_even_for_the_owner(rls_env: RlsEnv, statement: str) -> None:
+    with rls_env.owner_engine.connect() as conn, conn.begin():
+        _set_tenant_sql(conn, rls_env.firm_a.firm_id)
+        _assert_rejected(lambda: conn.execute(text(statement)), "append-only")
+
+
+# --------------------------------------------------------------------------- privileges
+@pytest.mark.parametrize(
+    ("statement", "fragment"),
+    [
+        ("CREATE TABLE evil (id int)", "permission denied"),
+        ("ALTER TABLE cases DISABLE ROW LEVEL SECURITY", "must be owner"),
+        ("DROP POLICY tenant_isolation ON cases", "must be owner"),
+        ("SELECT * FROM alembic_version", "permission denied"),
+        ("TRUNCATE cases", "permission denied"),
+        ("CREATE TEMP TABLE scratch (id int)", "permission denied"),
+    ],
+)
+def test_app_role_has_no_ddl_or_bypass_privileges(rls_env: RlsEnv, statement: str, fragment: str) -> None:
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _assert_rejected(lambda: conn.execute(text(statement)), fragment)
+
+
+def test_app_role_cannot_assume_the_owner_role(rls_env: RlsEnv) -> None:
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _assert_rejected(lambda: conn.execute(text(f'SET ROLE "{rls_env.owner.name}"')), "permission denied")
+
+
+def _fts_query(case_id: uuid.UUID | None) -> Any:
+    config: ColumnElement[Any] = literal_column("'hungarian'::regconfig")  # as in services/search.py
+    vector = func.to_tsvector(config, Chunk.text)
+    query = select(Chunk.id).where(vector.op("@@")(func.websearch_to_tsquery(config, "vállalkozási díj")))
+    return query.where(Chunk.case_id == case_id) if case_id is not None else query
+
+
+def _plan(conn: Connection, query: Any) -> str:
+    compiled = query.compile(conn, compile_kwargs={"literal_binds": True})
+    conn.execute(text("SET LOCAL enable_seqscan = off"))
+    return "\n".join(conn.execute(text(f"EXPLAIN {compiled}")).scalars())
+
+
+def test_fts_search_under_rls_uses_an_index(rls_env: RlsEnv) -> None:
+    """Search works under RLS and never needs a sequential scan.
+
+    The GIN expression index ``ix_chunks_fts`` is usable only where RLS does not apply: ``@@``
+    (``ts_match_vq``) is not LEAKPROOF, so PostgreSQL will not evaluate it inside an index scan ahead of the
+    policy qual. Case-scoped search (the only kind the API offers) is served by ``ix_chunks_case_id``
+    (``uuid_eq`` is leakproof) with the text match as a filter.
+    """
+    a = rls_env.firm_a
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _set_tenant_sql(conn, a.firm_id)
+        assert set(conn.execute(_fts_query(a.case_id)).scalars()) == a.rows["chunks"]
+        assert set(conn.execute(_fts_query(rls_env.firm_b.case_id)).scalars()) == set()
+        plan = _plan(conn, _fts_query(a.case_id))
+    assert "ix_chunks_case_id" in plan and "Seq Scan" not in plan, plan
+
+    leak = rls_env.app_engine.connect()
+    try:
+        assert (
+            leak.execute(text("SELECT proleakproof FROM pg_proc WHERE proname = 'ts_match_vq'")).scalar_one()
+            is False
+        )  # documents WHY the GIN index is bypassed under RLS
+    finally:
+        leak.close()
+
+
+def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv) -> None:
+    with rls_env.admin_engine.connect() as conn, conn.begin():  # superuser: RLS does not apply
+        plan = _plan(conn, _fts_query(None))
+    assert "ix_chunks_fts" in plan, plan
+
+
+# --------------------------------------------------------------------------- the application's hook
+def test_db_after_begin_hook_scopes_every_transaction(rls_env: RlsEnv, tmp_path: Path) -> None:
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    engine = make_engine(settings)
+    factory = make_session_factory(engine)
+    a = rls_env.firm_a
+    try:
+        with factory() as db:
+            db.info["firm_id"] = str(a.firm_id)  # what get_auth()/set_tenant() store
+            assert set(db.scalars(select(Case.id))) == a.rows["cases"]
+            assert db.scalar(text("SELECT current_setting('app.firm_id', true)")) == str(a.firm_id)
+            db.commit()
+            # a NEW transaction on the same session is scoped again by the after_begin hook
+            assert set(db.scalars(select(Document.id))) == a.rows["documents"]
+            db.rollback()
+            set_tenant(db, None)
+            assert list(db.scalars(select(Case.id))) == []
+        with factory() as db:
+            set_tenant(db, rls_env.firm_b.firm_id)
+            assert set(db.scalars(select(AuditEvent.id))) == rls_env.firm_b.rows["audit_events"]
+    finally:
+        engine.dispose()
+
+
+def test_tenant_setting_does_not_leak_through_the_connection_pool(rls_env: RlsEnv) -> None:
+    engine = create_engine(rls_env.app_url, poolclass=QueuePool, pool_size=1, max_overflow=0)
+    factory = make_session_factory(engine)
+    try:
+        with factory() as first:
+            set_tenant(first, rls_env.firm_a.firm_id)
+            assert first.scalars(select(Case.id)).all()
+            first.commit()
+        with factory() as second:  # same physical connection, no tenant
+            backend_pids = {second.scalar(text("SELECT pg_backend_pid()"))}
+            assert second.scalar(text("SELECT NULLIF(current_setting('app.firm_id', true), '')")) is None
+            assert second.scalars(select(Case.id)).all() == []
+        with factory() as third:
+            backend_pids.add(third.scalar(text("SELECT pg_backend_pid()")))
+        assert len(backend_pids) == 1  # the connection really was reused
+    finally:
+        engine.dispose()
+
+
+# --------------------------------------------------------------------------- end to end
+def _docx_bytes(*paragraphs: str) -> bytes:
+    document = docx.Document()
+    for paragraph in paragraphs:
+        document.add_paragraph(paragraph)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _login(client: ApiClient, email: str) -> None:
+    response = client.post("/api/auth/login", json={"email": email, "password": ADMIN_PASSWORD})
+    assert response.status_code == 200, response.text
+
+
+def test_api_and_worker_flow_on_rls_database(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """The real application, connected as the application role, works end to end with RLS enforced."""
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    override_settings(settings)
+    app = create_app(settings)
+    factory: sessionmaker[Session] = app.state.session_factory
+    try:
+        # CLI bootstrap as the app role: firm + user + audit row written before any tenant exists.
+        firm_c, admin_c = cli.create_admin(
+            factory,
+            firm_name="Kovács RLS Iroda",
+            firm_slug=f"kovacs-rls-{uuid.uuid4().hex[:6]}",
+            email=f"admin-{uuid.uuid4().hex[:6]}@kovacs-rls.example.hu",
+            full_name="Dr. Kovács Anna",
+            password=ADMIN_PASSWORD,
+        )
+        firm_d, admin_d = cli.create_admin(
+            factory,
+            firm_name="Horváth RLS Kft.",
+            firm_slug=f"horvath-rls-{uuid.uuid4().hex[:6]}",
+            email=f"admin-{uuid.uuid4().hex[:6]}@horvath-rls.example.hu",
+            full_name="Horváth Béla",
+            password=ADMIN_PASSWORD,
+        )
+
+        client = ApiClient(app)
+        # failed login for an unknown address -> NULL-firm audit row, inserted without a tenant
+        bad = client.post("/api/auth/login", json={"email": "nobody@example.hu", "password": "x" * 12})
+        assert bad.status_code == 401
+        _login(client, admin_c.email)  # success audit row for firm C, inserted without a tenant
+        for kind, key in (("case_type", "polgari"), ("procedural_stage", "elsofoku")):
+            response = client.post(
+                "/api/admin/taxonomy", json={"kind": kind, "key": key, "label_hu": key, "label_en": key}
+            )
+            assert response.status_code == 201, response.text
+        response = client.post(
+            "/api/cases",
+            json={"title": "Vállalkozási díj", "case_type": "polgari", "procedural_stage": "elsofoku"},
+        )
+        assert response.status_code == 201, response.text
+        case_id = response.json()["id"]
+        upload = client.post(
+            f"/api/cases/{case_id}/documents",
+            files={
+                "file": (
+                    "szerzodes.docx",
+                    _docx_bytes(
+                        "A vállalkozási díj összege bruttó 61 595 000 Ft.",
+                        "A Megrendelő a díjat nem fizette meg.",
+                    ),
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        )
+        assert upload.status_code == 201, upload.text
+        document_id = upload.json()["id"]
+
+        # Worker path: claim across firms (jobs has no RLS), run the handler scoped to the job's firm.
+        assert run_jobs(app) >= 1
+        detail = client.get(f"/api/documents/{document_id}")
+        assert detail.status_code == 200
+        assert detail.json()["status"] == "ready", detail.json()
+
+        hits = client.get(f"/api/cases/{case_id}/search", params={"q": "vállalkozási díj"})
+        assert hits.status_code == 200
+        assert hits.json()["items"], hits.json()
+
+        audit = client.get("/api/admin/audit", params={"limit": 200})
+        assert audit.status_code == 200
+        actions = {item["action"] for item in audit.json()["items"]}
+        assert {"user.created", "auth.login.success", "case.created", "document.uploaded"} <= actions
+        assert "auth.login.failure" not in actions  # the NULL-firm row is invisible to every tenant
+
+        # The other firm sees none of it.
+        other = ApiClient(app)
+        _login(other, admin_d.email)
+        assert other.get(f"/api/cases/{case_id}").status_code == 404
+        assert other.get(f"/api/documents/{document_id}").status_code == 404
+        assert other.get("/api/cases").json()["total"] == 0
+        other_actions = {item["action"] for item in other.get("/api/admin/audit").json()["items"]}
+        assert "case.created" not in other_actions
+
+        # Worker housekeeping touches only RLS-exempt tables and works as the app role.
+        assert set(run_maintenance(factory)) == {"rate_limit_buckets", "sessions"}
+
+        # Ground truth from the database, per firm.
+        with factory() as db:
+            set_tenant(db, firm_c.id)
+            assert db.scalar(select(func.count()).select_from(Document)) == 1
+            set_tenant(db, firm_d.id)
+            db.rollback()
+            assert db.scalar(select(func.count()).select_from(Document)) == 0
+        client.close()
+        other.close()
+    finally:
+        app.state.engine.dispose()
+        override_settings(None)
+
+
+def test_api_rejects_cross_tenant_write_even_if_app_filter_were_missing(rls_env: RlsEnv) -> None:
+    """Defence in depth: an ORM write for another firm in a tenant-scoped session fails in the database."""
+    factory = make_session_factory(rls_env.app_engine)
+    with factory() as db:
+        set_tenant(db, rls_env.firm_a.firm_id)
+        db.add(
+            Case(
+                id=uuid.uuid4(),
+                firm_id=rls_env.firm_b.firm_id,
+                title="cross-tenant",
+                case_type="polgari",
+                procedural_stage="elsofoku",
+                created_by_id=rls_env.firm_b.user_id,
+            )
+        )
+        with pytest.raises(ProgrammingError) as info:
+            db.flush()
+        assert RLS_VIOLATION in str(info.value.orig)
+        db.rollback()

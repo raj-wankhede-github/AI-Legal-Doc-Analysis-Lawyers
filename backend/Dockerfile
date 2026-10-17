@@ -1,0 +1,90 @@
+# syntax=docker/dockerfile:1
+#
+# Verdictum backend image: API (default command), background worker and database migrations.
+#
+#   docker build -t verdictum/api backend
+#   api      (default)   uvicorn verdictum.main:app ...      (port 8000, internal network only)
+#   worker               python -m verdictum.worker
+#   migrate              alembic upgrade head                (needs VERDICTUM_MIGRATION_DATABASE_URL)
+#
+# Build stage: resolves and installs wheels only (no compilers, no sdist build scripts).
+# Runtime stage: Python + Tesseract (hun, eng) + the virtualenv + application source; runs as uid 10001.
+
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+
+# --------------------------------------------------------------------------- build
+FROM ${PYTHON_IMAGE} AS build
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_ROOT_USER_ACTION=ignore \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+
+WORKDIR /build
+# Only the dependency list -> this layer is cached until pyproject.toml changes.
+COPY pyproject.toml ./
+RUN python -c "import pathlib, tomllib; deps = tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['dependencies']; pathlib.Path('requirements.txt').write_text(chr(10).join(deps) + chr(10))" \
+ && pip install --retries 5 --timeout 60 --only-binary=:all: --requirement requirements.txt \
+ && pip uninstall --yes pip \
+ && find /opt/venv -type d -name __pycache__ -prune -exec rm -rf {} + \
+ && python -m compileall -q -j 0 /opt/venv/lib
+
+# --------------------------------------------------------------------------- runtime
+FROM ${PYTHON_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.title="verdictum-backend" \
+      org.opencontainers.image.description="Verdictum API, worker and migrations" \
+      org.opencontainers.image.licenses="Proprietary"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/venv/bin:$PATH \
+    PYTHONPATH=/app \
+    HOME=/tmp \
+    VERDICTUM_ENV=production \
+    VERDICTUM_STORAGE_DIR=/data/storage \
+    VERDICTUM_OCR_ENGINE=tesseract \
+    VERDICTUM_OCR_LANGUAGES=hun+eng
+
+# OCR engine + Hungarian/English models. No recommends (keeps compilers, docs and X11 out of the image).
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && tesseract --list-langs | grep -qx hun \
+ && python -m pip uninstall --yes --root-user-action=ignore pip \
+ && groupadd --system --gid 10001 verdictum \
+ && useradd --system --uid 10001 --gid verdictum --home-dir /nonexistent --no-create-home \
+            --shell /usr/sbin/nologin verdictum \
+ && mkdir -p /data/storage \
+ && chown -R verdictum:verdictum /data \
+ && chmod 0700 /data/storage
+
+COPY --from=build /opt/venv /opt/venv
+
+WORKDIR /app
+# Application code is owned by root and read-only for the runtime user.
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY verdictum ./verdictum
+RUN python -m compileall -q -j 0 /app/verdictum /app/alembic \
+ && python -c "import verdictum.main, verdictum.worker, verdictum.models" \
+ && test -f /app/verdictum/ai/demo/fixtures/sample_case_facts.json
+
+USER 10001:10001
+EXPOSE 8000
+
+# Liveness of the API process (the readiness probe /api/ready also checks the database; compose uses it).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"]
+
+# Reachable only on the internal Docker network behind Caddy. Proxy headers are trusted from any peer
+# because nothing but Caddy can reach this port; set VERDICTUM_TRUST_PROXY_HEADERS=true together with it.
+# Access logs are off: request paths can contain invitation tokens (Caddy writes redacted access logs).
+# Worker processes: WEB_CONCURRENCY (uvicorn default 1).
+CMD ["uvicorn", "verdictum.main:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--proxy-headers", "--forwarded-allow-ips=*", "--no-server-header", "--no-access-log", \
+     "--timeout-graceful-shutdown", "30"]

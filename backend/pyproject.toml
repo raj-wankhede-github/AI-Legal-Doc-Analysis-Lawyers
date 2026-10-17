@@ -73,6 +73,8 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["verdictum"]
+# backend/alembic/ exists, so ruff would otherwise treat the alembic package as first-party.
+known-third-party = ["alembic"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [

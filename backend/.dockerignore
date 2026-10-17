@@ -1,0 +1,13 @@
+# Build context for backend/Dockerfile: only pyproject.toml, alembic.ini, alembic/ and verdictum/ are used.
+# Everything else (virtualenvs, caches, local data, secrets, tests) stays out of the context.
+**
+
+!pyproject.toml
+!alembic.ini
+!alembic/
+!verdictum/
+
+**/__pycache__
+**/*.py[cod]
+**/.DS_Store
+alembic/versions/__pycache__

@@ -1,0 +1,265 @@
+# Verdictum deployment: PostgreSQL 17 + migrations + API + worker + Caddy (TLS, SPA, reverse proxy).
+#
+#   cp .env.example .env          # then fill in every secret (see the comments in .env.example)
+#   docker compose up -d --build  # db -> migrate (one-shot) -> api -> worker, web
+#   docker compose --profile demo run --rm seed     # optional demo data (python -m verdictum.seed)
+#   docker compose run --rm api python -m verdictum.cli create-admin --firm-name ... --firm-slug ... \
+#       --email ... --full-name ...                  # bootstrap a real firm + first administrator
+#   docker compose down            # stop (data volumes are kept; add -v to DELETE all data)
+#
+# Security model:
+# * Only the web (Caddy) container publishes ports (bound to VERDICTUM_BIND_ADDRESS, default 127.0.0.1).
+#   PostgreSQL and the API are reachable only on internal networks; the database network has no egress.
+# * The API/worker connect with the least-privilege application role (RLS enforced); only the one-shot
+#   migrate container uses the schema-owner role. Superuser credentials are used by nobody but the
+#   postgres bootstrap and the backup script.
+# * Application containers: read-only root filesystem, tmpfs /tmp, no Linux capabilities,
+#   no-new-privileges, memory/pid limits. Encrypted document blobs live in the `storage` volume, mounted
+#   only into api and worker.
+
+name: verdictum
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+# Settings shared by the API, the worker and the seed job (verdictum/config.py is the source of truth).
+x-verdictum-env: &verdictum-env
+  VERDICTUM_ENV: ${VERDICTUM_ENV:-production}
+  VERDICTUM_DATABASE_URL: postgresql+psycopg://${POSTGRES_APP_USER:-verdictum_app}:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is not set (see .env.example)}@db:5432/${POSTGRES_DB:-verdictum}
+  VERDICTUM_MASTER_KEY: ${VERDICTUM_MASTER_KEY:?VERDICTUM_MASTER_KEY is not set (see .env.example)}
+  VERDICTUM_MASTER_KEY_ID: ${VERDICTUM_MASTER_KEY_ID:-1}
+  VERDICTUM_PREVIOUS_MASTER_KEYS: ${VERDICTUM_PREVIOUS_MASTER_KEYS:-}
+  VERDICTUM_STORAGE_DIR: /data/storage
+  VERDICTUM_ALLOWED_ORIGINS: ${VERDICTUM_ALLOWED_ORIGINS:?VERDICTUM_ALLOWED_ORIGINS is not set (see .env.example)}
+  VERDICTUM_PUBLIC_URL: ${VERDICTUM_PUBLIC_URL:?VERDICTUM_PUBLIC_URL is not set (see .env.example)}
+  VERDICTUM_COOKIE_SECURE: ${VERDICTUM_COOKIE_SECURE:-true}
+  VERDICTUM_SESSION_IDLE_MINUTES: ${VERDICTUM_SESSION_IDLE_MINUTES:-30}
+  VERDICTUM_SESSION_ABSOLUTE_HOURS: ${VERDICTUM_SESSION_ABSOLUTE_HOURS:-12}
+  VERDICTUM_MAX_UPLOAD_MB: ${VERDICTUM_MAX_UPLOAD_MB:-25}
+  VERDICTUM_MAX_PAGES: ${VERDICTUM_MAX_PAGES:-500}
+  VERDICTUM_MAX_JSON_BODY_BYTES: ${VERDICTUM_MAX_JSON_BODY_BYTES:-1048576}
+  VERDICTUM_LLM_PROVIDER: ${VERDICTUM_LLM_PROVIDER:-demo}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  VERDICTUM_ANTHROPIC_MODEL: ${VERDICTUM_ANTHROPIC_MODEL:-claude-opus-5-5}
+  VERDICTUM_AI_EFFORT_ANALYSIS: ${VERDICTUM_AI_EFFORT_ANALYSIS:-high}
+  VERDICTUM_AI_EFFORT_DRAFT: ${VERDICTUM_AI_EFFORT_DRAFT:-high}
+  VERDICTUM_AI_EFFORT_QA: ${VERDICTUM_AI_EFFORT_QA:-medium}
+  VERDICTUM_AI_FALLBACKS: ${VERDICTUM_AI_FALLBACKS:-true}
+  VERDICTUM_AI_CONTEXT_TOKEN_BUDGET: ${VERDICTUM_AI_CONTEXT_TOKEN_BUDGET:-150000}
+  VERDICTUM_AI_MAX_OUTPUT_TOKENS: ${VERDICTUM_AI_MAX_OUTPUT_TOKENS:-16000}
+  VERDICTUM_BEDROCK_REGION: ${VERDICTUM_BEDROCK_REGION:-eu-central-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+  VERDICTUM_OCR_ENGINE: ${VERDICTUM_OCR_ENGINE:-tesseract}
+  VERDICTUM_OCR_LANGUAGES: ${VERDICTUM_OCR_LANGUAGES:-hun+eng}
+  VERDICTUM_OCR_VISION_FALLBACK: ${VERDICTUM_OCR_VISION_FALLBACK:-false}
+  VERDICTUM_WORKER_EMBEDDED: "false"
+  VERDICTUM_WORKER_POLL_SECONDS: ${VERDICTUM_WORKER_POLL_SECONDS:-2}
+  VERDICTUM_LOG_LEVEL: ${VERDICTUM_LOG_LEVEL:-INFO}
+  VERDICTUM_RATE_LIMIT_ENABLED: ${VERDICTUM_RATE_LIMIT_ENABLED:-true}
+  # Caddy is the only peer that can reach the API and it overwrites X-Forwarded-For with the real client.
+  VERDICTUM_TRUST_PROXY_HEADERS: "true"
+  VERDICTUM_TRUSTED_PROXY_COUNT: "1"
+
+services:
+  # ------------------------------------------------------------------------ database
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    user: "70:70" # the image's postgres user; no root, no capabilities needed
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD (superuser) is not set (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-verdictum}
+      # Network logins use SCRAM; the local socket (inside this container only) keeps the image default.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      POSTGRES_OWNER_USER: ${POSTGRES_OWNER_USER:-verdictum_owner}
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD is not set (see .env.example)}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-verdictum_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is not set (see .env.example)}
+      POSTGRES_APP_CONNECTION_LIMIT: ${POSTGRES_APP_CONNECTION_LIMIT:-80}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
+      - /tmp:uid=70,gid=70,mode=0700
+    shm_size: 256m
+    mem_limit: 1g
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1 -q"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks: [data]
+
+  # ------------------------------------------------------------------------ schema migrations (one-shot)
+  migrate:
+    <<: *hardening
+    image: ${VERDICTUM_IMAGE_PREFIX:-verdictum}/api:${VERDICTUM_IMAGE_TAG:-local}
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      VERDICTUM_MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_OWNER_USER:-verdictum_owner}:${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD is not set}@db:5432/${POSTGRES_DB:-verdictum}
+      VERDICTUM_DB_APP_ROLE: ${POSTGRES_APP_USER:-verdictum_app}
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    pids_limit: 100
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+
+  # ------------------------------------------------------------------------ HTTP API
+  api:
+    <<: *hardening
+    # The one backend image (built here) also runs migrate, worker and seed.
+    build:
+      context: ./backend
+    image: ${VERDICTUM_IMAGE_PREFIX:-verdictum}/api:${VERDICTUM_IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      <<: *verdictum-env
+      WEB_CONCURRENCY: ${VERDICTUM_API_WORKERS:-2}
+    volumes:
+      - storage:/data/storage
+    tmpfs:
+      # Starlette spools multipart uploads here (up to VERDICTUM_MAX_UPLOAD_MB per concurrent upload).
+      - /tmp:size=512m,mode=1777
+    mem_limit: 1536m
+    pids_limit: 256
+    stop_grace_period: 40s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4).status == 200 else 1)"
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, edge]
+
+  # ------------------------------------------------------------------------ background worker
+  worker:
+    <<: *hardening
+    image: ${VERDICTUM_IMAGE_PREFIX:-verdictum}/api:${VERDICTUM_IMAGE_TAG:-local}
+    restart: unless-stopped
+    command: ["python", "-m", "verdictum.worker"]
+    environment:
+      <<: *verdictum-env
+    volumes:
+      - storage:/data/storage
+    tmpfs:
+      # PDF page rendering + Tesseract scratch files.
+      - /tmp:size=1g,mode=1777
+    mem_limit: 2g
+    pids_limit: 256
+    # A running job finishes or is re-queued as stale after 15 minutes (verdictum.jobs).
+    stop_grace_period: 120s
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, egress]
+
+  # ------------------------------------------------------------------------ edge: TLS + SPA + /api proxy
+  web:
+    <<: *hardening
+    build:
+      context: ./frontend
+      additional_contexts:
+        deploy: ./deploy
+    image: ${VERDICTUM_IMAGE_PREFIX:-verdictum}/web:${VERDICTUM_IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      VERDICTUM_SITE_ADDRESS: ${VERDICTUM_SITE_ADDRESS:-http://localhost}
+      VERDICTUM_HTTP_PORT: ${VERDICTUM_HTTP_PORT:-8080}
+      VERDICTUM_HTTPS_PORT: ${VERDICTUM_HTTPS_PORT:-8443}
+      VERDICTUM_PROXY_MAX_UPLOAD: ${VERDICTUM_PROXY_MAX_UPLOAD:-30MB}
+    # Container ports equal host ports, so Caddy's HTTP->HTTPS redirects and ACME challenges line up.
+    # Production with a domain: VERDICTUM_BIND_ADDRESS=0.0.0.0, VERDICTUM_HTTP_PORT=80, VERDICTUM_HTTPS_PORT=443.
+    ports:
+      - "${VERDICTUM_BIND_ADDRESS:-127.0.0.1}:${VERDICTUM_HTTP_PORT:-8080}:${VERDICTUM_HTTP_PORT:-8080}"
+      - "${VERDICTUM_BIND_ADDRESS:-127.0.0.1}:${VERDICTUM_HTTPS_PORT:-8443}:${VERDICTUM_HTTPS_PORT:-8443}"
+      - "${VERDICTUM_BIND_ADDRESS:-127.0.0.1}:${VERDICTUM_HTTPS_PORT:-8443}:${VERDICTUM_HTTPS_PORT:-8443}/udp"
+    volumes:
+      - caddy_data:/data # ACME account + certificates (keep across restarts: rate limits)
+      - caddy_config:/config
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    mem_limit: 256m
+    pids_limit: 100
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
+  # ------------------------------------------------------------------------ demo data (opt-in)
+  # docker compose --profile demo run --rm seed
+  # Loads the fictional demo firm/users/templates and the samples/ case (python -m verdictum.seed).
+  # Never run this against a production database.
+  seed:
+    <<: *hardening
+    profiles: ["demo"]
+    image: ${VERDICTUM_IMAGE_PREFIX:-verdictum}/api:${VERDICTUM_IMAGE_TAG:-local}
+    restart: "no"
+    command: ["python", "-m", "verdictum.seed"]
+    environment:
+      <<: *verdictum-env
+      VERDICTUM_SAMPLES_DIR: /samples
+    volumes:
+      - storage:/data/storage
+      - ./samples:/samples:ro
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    mem_limit: 1g
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data]
+
+networks:
+  # Database traffic only; no route to the outside world.
+  data:
+    internal: true
+  # Caddy <-> API (and outbound HTTPS for the API, e.g. the Claude API when VERDICTUM_LLM_PROVIDER != demo).
+  edge: {}
+  # Outbound HTTPS for the worker (Claude API / Bedrock).
+  egress: {}
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
+  caddy_config:

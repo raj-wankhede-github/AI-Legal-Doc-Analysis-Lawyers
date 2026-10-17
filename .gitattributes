@@ -1,0 +1,39 @@
+# Normalise line endings in the repository; files that are executed inside Linux containers MUST be LF
+# (a CRLF shebang or heredoc terminator breaks them), regardless of core.autocrlf on Windows checkouts.
+* text=auto
+
+*.sh            text eol=lf
+*.bash          text eol=lf
+Dockerfile      text eol=lf
+Dockerfile.*    text eol=lf
+*.dockerfile    text eol=lf
+.dockerignore   text eol=lf
+*.py            text eol=lf
+*.mako          text eol=lf
+Caddyfile       text eol=lf
+Makefile        text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.toml          text eol=lf
+*.ini           text eol=lf
+.env.example    text eol=lf
+.editorconfig   text eol=lf
+.gitattributes  text eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+*.ps1           text eol=crlf
+
+# Binary sample documents and assets: never touch.
+*.pdf           binary
+*.docx          binary
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.ico           binary
+*.woff          binary
+*.woff2         binary
+*.dump          binary
+
+package-lock.json  text eol=lf -diff linguist-generated

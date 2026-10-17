@@ -220,7 +220,8 @@ def test_later_steps_get_earlier_results_as_verified_quotes_only(
     sources = iter_sources(view)
     assert sources and all(set(s) <= {"ref", "quote"} for s in sources)
     assert all(re.fullmatch(r"S\d+", s["ref"]) for s in sources if "ref" in s)
-    assert raw.startswith('{"case_summary":"') and '", "' not in raw  # compact JSON
+    # Key order follows the stored JSON (PostgreSQL JSONB reorders keys), so only check content + compactness.
+    assert raw.startswith('{"') and "case_summary" in view and '", "' not in raw  # compact JSON
     assert "Különösen a kötbért vizsgáld." in issues_call["instruction"]
     assert "<issues_result>" in evidence_call["instruction"]
     assert issues_call["demo_hint"].extras["facts"] == view

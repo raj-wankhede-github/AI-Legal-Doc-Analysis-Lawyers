@@ -1,8 +1,8 @@
 """Documents, their pages (PDF page / DOCX block) and retrieval chunks.
 
-On PostgreSQL the Alembic migration adds ``chunks.search_vector`` (generated ``tsvector`` with the
-``hungarian`` configuration) plus a GIN index; it is intentionally not mapped here so the ORM stays portable
-to SQLite.
+On PostgreSQL the Alembic migration adds the expression GIN index ``ix_chunks_fts`` on
+``to_tsvector('hungarian', text)`` for full-text search; it is intentionally not mapped here so the ORM stays
+portable to SQLite.
 """
 
 from __future__ import annotations
