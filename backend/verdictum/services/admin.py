@@ -595,10 +595,14 @@ def _usd(micro: object) -> Decimal:
 
 
 def _utc_day(dialect: str) -> ColumnElement[Any]:
-    """UTC calendar day of ``AIUsage.created_at`` (SQLite stores naive UTC text; PostgreSQL converts)."""
+    """UTC calendar day of ``AIUsage.created_at`` (SQLite stores naive UTC text; PostgreSQL converts).
+
+    On SQLite the day is the ``YYYY-MM-DD`` prefix of the stored text: older SQLite versions (e.g. 3.46)
+    round fractional seconds inside ``date()``, so ``23:59:59.999999`` would land on the next day.
+    """
     if dialect == "postgresql":
         return cast(func.timezone("UTC", AIUsage.created_at), Date)
-    return func.date(AIUsage.created_at)
+    return func.substr(AIUsage.created_at, 1, 10)
 
 
 def _as_date(value: object) -> date:
