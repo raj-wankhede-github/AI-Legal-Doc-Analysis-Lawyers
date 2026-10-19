@@ -61,10 +61,10 @@ describe('DashboardPage', () => {
     api.on('GET', '/api/admin/usage', USAGE);
     render(makeAdmin());
     const tile = await screen.findByTestId('ai-cost-tile');
-    await waitFor(() => expect(tile).toHaveTextContent('AI-költség ebben a hónapban'));
+    await waitFor(() => expect(tile).toHaveTextContent('MI-költség ebben a hónapban'));
     expect(tile).toHaveTextContent('80,50');
     expect(tile).toHaveTextContent('A keret 81%-a felhasználva');
-    expect(tile).toHaveTextContent('AI-hívások száma: 42');
+    expect(tile).toHaveTextContent('MI-hívások száma: 42');
     expect(within(tile).getByRole('link', { name: 'Részletek' })).toHaveAttribute('href', '/admin/usage');
   });
 

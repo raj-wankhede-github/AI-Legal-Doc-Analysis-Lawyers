@@ -192,8 +192,8 @@
     "compare_hint": "Legalább két verzió szükséges az összehasonlításhoz."
   },
   "source": {
-    "ai_generate": "AI generálás",
-    "ai_revise": "AI átdolgozás",
+    "ai_generate": "MI-generálás",
+    "ai_revise": "MI-átdolgozás",
     "manual_edit": "Kézi szerkesztés"
   },
   "diff": {

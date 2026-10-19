@@ -5,7 +5,9 @@ stopwords removed), every passage block of the request is scored by how many dis
 contains, and the best three blocks (above a minimum overlap) are cited — one :class:`CitedTextBlock` per
 cited passage, each with a short Hungarian lead-in and the most relevant sentence of that passage. Citations
 index straight into the ``documents`` of the request (block granularity, like the Claude API's
-``content_block_location`` citations, whose ``cited_text`` is the full block text).
+``content_block_location`` citations, whose ``cited_text`` is the full block text). The paragraph break after
+a cited quote is a separate, uncited block, so the citation stays attached to the quote it supports. Running
+page headers and footers (lines repeated across a document's passages) are never chosen as the quote.
 
 When nothing in the documents matches, the answer says so explicitly and carries no citations.
 """
@@ -28,8 +30,12 @@ CLOSING_TEXT = "A válasz demó módban, kulcsszavas egyezéssel készült."
 MAX_CITED_BLOCKS = 3
 STEM_LENGTH = 6
 MAX_SENTENCE_CHARS = 280
+PARAGRAPH_BREAK = "\n\n"
+MIN_RUNNING_LINE_CHARS = 8
 
 _WORD_RE = re.compile(r"\w+")
+_DIGITS_RE = re.compile(r"\d+")
+_SENTENCE_END = (".", "!", "?", "…", "”", '"', ")")
 _QUESTION_TAG_RE = re.compile(r"<question>\s*(.*?)\s*</question>", re.DOTALL)
 _STOPWORDS = frozenset(
     {
@@ -103,17 +109,38 @@ def rank_blocks(documents: Sequence[CitationDocument], question: str) -> list[_C
     return candidates
 
 
-def best_sentence(text: str, question: str) -> str:
-    """The sentence of ``text`` sharing the most question stems (first one on ties), shortened."""
+def _line_key(line: str) -> str:
+    return _DIGITS_RE.sub("#", line.strip())
+
+
+def running_lines(passages: Sequence[str]) -> frozenset[str]:
+    """Running headers and footers of one document: line keys (digits ignored) that occur in three or more of
+    its passages, or in two with different numbers (``2. oldal / 4``, ``3. oldal / 4``)."""
+    counts: Counter[str] = Counter()
+    variants: dict[str, set[str]] = {}
+    for text in passages:
+        lines = {line.strip() for line in text.splitlines() if len(line.strip()) >= MIN_RUNNING_LINE_CHARS}
+        for key in {_line_key(line) for line in lines}:
+            counts[key] += 1
+        for line in lines:
+            variants.setdefault(_line_key(line), set()).add(line)
+    return frozenset(key for key, n in counts.items() if n >= 3 or (n >= 2 and len(variants[key]) > 1))
+
+
+def best_sentence(text: str, question: str, running: frozenset[str] = frozenset()) -> str:
+    """The sentence of ``text`` sharing the most question stems, shortened. On ties a complete sentence beats
+    a heading, then the first one wins. Lines in ``running`` (see :func:`running_lines`) are ignored."""
+    if running:
+        text = "\n".join(line for line in text.splitlines() if _line_key(line) not in running)
     wanted = terms(question)
     best = ""
-    best_score = -1
+    best_key = (-1, False)
     for start, end in sentence_spans(text):
         sentence = text[start:end]
         found = terms(sentence)
-        score = sum(1 for stem in wanted if stem in found)
-        if score > best_score:
-            best, best_score = sentence, score
+        key = (sum(1 for stem in wanted if stem in found), sentence.rstrip().endswith(_SENTENCE_END))
+        if key > best_key:
+            best, best_key = sentence, key
     return shorten(best or text, MAX_SENTENCE_CHARS)
 
 
@@ -138,15 +165,19 @@ def answer(ctx: DemoContext, documents: list[CitationDocument], question: str) -
     if not ranked:
         return [CitedTextBlock(text=NO_ANSWER_TEXT, citations=[])]
     labels = _labels(ctx, documents)
+    running = {
+        index: running_lines(documents[index].passages) for index in {c.document_index for c in ranked}
+    }
     blocks = [CitedTextBlock(text=INTRO_TEXT, citations=[])]
     for candidate in ranked:
         document = documents[candidate.document_index]
         passage = document.passages[candidate.block_index]
         label = labels[candidate.document_index][candidate.block_index]
         where = f"{document.title}, {label}" if label else document.title
+        quote = best_sentence(passage, query, running[candidate.document_index])
         blocks.append(
             CitedTextBlock(
-                text=f"{where}: „{best_sentence(passage, query)}”\n\n",
+                text=f"{where}: „{quote}”",
                 citations=[
                     RawCitation(
                         document_index=candidate.document_index,
@@ -157,6 +188,7 @@ def answer(ctx: DemoContext, documents: list[CitationDocument], question: str) -
                 ],
             )
         )
+        blocks.append(CitedTextBlock(text=PARAGRAPH_BREAK, citations=[]))
     blocks.append(CitedTextBlock(text=CLOSING_TEXT, citations=[]))
     return blocks
 
@@ -165,9 +197,11 @@ __all__ = [
     "CLOSING_TEXT",
     "INTRO_TEXT",
     "NO_ANSWER_TEXT",
+    "PARAGRAPH_BREAK",
     "answer",
     "best_sentence",
     "rank_blocks",
     "raw_question",
+    "running_lines",
     "terms",
 ]

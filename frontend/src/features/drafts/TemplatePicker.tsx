@@ -58,7 +58,7 @@ export function TemplatePicker({ templates, value, onChange, error }: TemplatePi
                         </Badge>
                       ) : (
                         tags.map((tag) => (
-                          <Badge key={tag} size="xs" variant="light" color="gold">
+                          <Badge key={tag} size="xs" variant="light" color="gold" styles={{ root: { minWidth: 0, maxWidth: '100%' } }}>
                             {tag}
                           </Badge>
                         ))

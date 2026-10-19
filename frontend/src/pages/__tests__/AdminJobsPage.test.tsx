@@ -54,7 +54,7 @@ describe('AdminJobsPage', () => {
     expect(within(failed).getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' })).toBeInTheDocument();
 
     const succeeded = rows[1]!;
-    expect(within(succeeded).getByText('AI-elemzés')).toBeInTheDocument();
+    expect(within(succeeded).getByText('MI-elemzés')).toBeInTheDocument();
     expect(within(succeeded).getByText('Sikeres')).toBeInTheDocument();
     expect(within(succeeded).queryByRole('button', { name: /újraindítása/ })).not.toBeInTheDocument();
   });

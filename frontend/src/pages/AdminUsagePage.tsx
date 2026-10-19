@@ -58,10 +58,10 @@ export default function AdminUsagePage() {
             <BudgetCard budget={report.budget} />
             <UsageKpis totals={report.totals} />
             <Grid gap="lg">
-              <Grid.Col span={{ base: 12, lg: 8 }}>
+              <Grid.Col span={{ base: 12, lg: 7 }}>
                 <CostByDayChart days={report.by_day} />
               </Grid.Col>
-              <Grid.Col span={{ base: 12, lg: 4 }}>
+              <Grid.Col span={{ base: 12, lg: 5 }}>
                 <PurposeBreakdown items={report.by_purpose} />
               </Grid.Col>
             </Grid>

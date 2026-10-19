@@ -55,7 +55,7 @@ function UserRow({ user, isSelf, onAction }: UserRowProps) {
         </Group>
       </Table.Td>
       <Table.Td>
-        <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+        <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
           {user.email}
         </Text>
       </Table.Td>

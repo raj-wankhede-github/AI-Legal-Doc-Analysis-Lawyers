@@ -821,14 +821,14 @@ Details are in [Deployment](deployment.md); the security-relevant parts of `dock
 
 How the suite is organised and how to run it is in [Testing](testing.md). In short:
 
-- **Backend (pytest):** about 1,180 tests, of which a large share are security tests (see the
+- **Backend (pytest):** about 1,250 tests, of which a large share are security tests (see the
   [control catalogue](#control-catalogue)). The exact counts, with the environment-gated skips, are in
   [Testing](testing.md). The security-focused subset passed on SQLite on 2026-10-17. It covers auth,
   sessions/CSRF, middleware, crypto, MFA, dependencies, config, storage, invitations, audit, passwords, upload
   validation, AI verification and context, template rendering, admin access and migrations. PostgreSQL-only
   tests (marked `postgres`: RLS, roles, grants, append-only audit, migrations) are skipped without
   `VERDICTUM_TEST_DATABASE_URL`.
-- **Frontend (Vitest, 40 files and 493 tests passing on 2026-10-17):** XSS-inertness, CSRF header handling,
+- **Frontend (Vitest, 43 files and 500 tests passing on 2026-10-19):** XSS-inertness, CSRF header handling,
   `apiPath`, open-redirect protection, secret hygiene in the query cache, role-gated routes.
 - **Static analysis and dependencies:** ruff (including the `S` bandit rules), mypy `--strict`,
   `bandit -ll -ii`, `pip-audit`, `npm audit --audit-level=high --omit=dev`, ESLint security rules, and Trivy
@@ -849,14 +849,14 @@ make test-pg ARGS="-m postgres"    # RLS / roles / migration tests in a throwawa
 make test-frontend                 # Vitest
 ```
 
-**Not yet done:** an independent penetration test, a dedicated multi-lens security review, Playwright E2E
-specs (only `frontend/e2e/README.md` and `frontend/playwright.config.ts` exist), and evaluation runs against
-the real Claude API.
+**Not yet done:** an independent penetration test, a dedicated multi-lens security review, functional
+Playwright E2E specs (the only spec, `frontend/e2e/screenshots.spec.ts`, signs in through the real login form and
+captures screenshots; it tests no security behaviour), and evaluation runs against the real Claude API.
 
 ## Known gaps and residual risks
 
-Each item was re-checked against the code on 2026-10-17. "Planned" means a recommended next step, not
-scheduled work.
+Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added).
+"Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
 |---|---|---|---|
@@ -883,7 +883,7 @@ scheduled work.
 | 21 | The ACME flow and HTTPS Host-mismatch handling with a real domain were not verified (no public DNS during the build) | Possible differences at go-live | Verify on the target host |
 | 22 | Cookies do not use the `__Host-` prefix; HSTS has no `preload` | Weaker protection against subdomain cookie injection (the CSRF token is HMAC-bound, so tossing does not help) | Optional hardening |
 | 23 | No WebAuthn/passkeys; TOTP can be phished in real time | Account takeover through phishing | Next: WebAuthn |
-| 24 | No default or demo accounts exist in the code. `frontend/e2e/README.md` lists planned seed accounts with a shared password for a seed script (`python -m verdictum.seed`) that does not exist yet; the compose `seed` service and the `make seed` / `make stack-seed` targets call it and currently fail | If a seed is added later, its well-known credentials must never reach production | The compose `seed` service is behind the `demo` profile; never run it against production |
+| 24 | The demo seed (`python -m verdictum.seed`) creates five demo accounts (`…@kovacs-tarsai.example`, `admin@horvath-legal.example`; one with MFA on and a secret that is never shown) that share one password, by default the public `Verdictum-Demo-2026!` | Anyone who knows the public password can sign in to a seeded stack that is reachable from a network | The public password is used only when `VERDICTUM_PUBLIC_URL` is a localhost address; the seed refuses `VERDICTUM_ENV=production`, and a run without `VERDICTUM_ENV` against a non-SQLite database; `--allow-production` also requires a password of its own (`--password-stdin` or `VERDICTUM_SEED_PASSWORD`) and a configuration that passes the production checks; the password must pass the policy and is printed only when it is the public default outside production; the compose `seed` service is opt-in (profile `demo`); existing accounts are never taken over, and the seed runs no other firm's background jobs. Seed only local evaluation stacks bound to `127.0.0.1`, and never a database with client data ([Deployment §12](deployment.md#12-production-readiness-checklist)) |
 
 ## Production hardening checklist
 
@@ -909,7 +909,9 @@ not in v1.
 - [ ] Bootstrap the first admin with `docker compose run --rm api python -m verdictum.cli create-admin
       --firm-name … --firm-slug … --email … --full-name …` (password prompted, or `--password-stdin`; add
       `--mfa-required`), then set a monthly AI budget in the admin settings.
-- [ ] Do not run the `demo` compose profile against the production database.
+- [ ] Do not run the `demo` compose profile (the demo seed) against the production database. The seed refuses
+      `VERDICTUM_ENV=production` unless it is explicitly overridden; check that no `…@….example` demo accounts
+      exist.
 
 **Host and network**
 

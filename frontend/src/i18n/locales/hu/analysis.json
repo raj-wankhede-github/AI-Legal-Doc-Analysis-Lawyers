@@ -1,5 +1,5 @@
 {
-  "title": "AI-elemzés",
+  "title": "MI-elemzés",
   "subtitle": "Irányított, háromlépéses elemzés az ügy feldolgozott iratai alapján. Minden megállapításhoz ellenőrzött forrásidézet tartozik.",
   "disclaimer": "Az MI által generált tartalom ügyvédi felülvizsgálatot igényel.",
   "stepper_label": "Az elemzés lépései",
@@ -35,7 +35,7 @@
   "actions": {
     "run": "Elemzés indítása",
     "rerun": "Újrafuttatás",
-    "run_hint": "Minden futtatás új, külön elmentett eredményt hoz létre, és AI-költséggel jár.",
+    "run_hint": "Minden futtatás új, külön elmentett eredményt hoz létre, és MI-költséggel jár.",
     "go_to_step": "Ugrás: {{step}}",
     "next_step": "Tovább: {{step}}",
     "go_to_documents": "Ugrás a dokumentumokhoz",
@@ -81,7 +81,7 @@
     "truncated_title": "Részleges elemzés",
     "truncated": "Az elemzés {{included}}/{{total}} szakaszt vett figyelembe.",
     "truncated_hint": "Az iratok terjedelme meghaladta az egy elemzésben feldolgozható mennyiséget, ezért a kimaradt szakaszokban szereplő tények hiányozhatnak az eredményből.",
-    "complete": "Az elemzés az ügy mind a(z) {{total}} iratszakaszát figyelembe vette."
+    "complete": "Az elemzés az ügy összes ({{total}}) iratszakaszát figyelembe vette."
   },
   "footer": {
     "model": "Modell: {{model}}",

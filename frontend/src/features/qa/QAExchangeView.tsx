@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { QAExchange } from '../../api/qa';
 import { SourceChip } from '../../components';
 import { useFormatters } from '../../i18n/format';
-import { isUncitedBlock, numberCitations } from './citations';
+import { isUncitedBlock, numberCitations, splitTrailingWhitespace } from './citations';
 import { QuestionBubble } from './QuestionBubble';
 
 export interface QAExchangeViewProps {
@@ -56,22 +56,26 @@ export function QAExchangeView({ exchange, caseId }: QAExchangeViewProps) {
 
           {hasText ? (
             <Text component="div" size="sm" style={ANSWER_TEXT_STYLE} data-testid="qa-answer-text">
-              {numbered.blocks.map((block, index) => (
-                <Fragment key={index}>
-                  {exchange.has_uncited_content && isUncitedBlock(block) ? (
-                    <span data-uncited="true" title={t('uncited_block')} style={UNCITED_STYLE}>
-                      {block.text}
-                    </span>
-                  ) : (
-                    <span>{block.text}</span>
-                  )}
-                  {block.citations.map(({ number, citation }) => (
-                    <span key={number} style={CHIP_WRAPPER_STYLE} data-testid="citation-chip">
-                      <SourceChip source={citation} label={String(number)} caseId={caseId} />
-                    </span>
-                  ))}
-                </Fragment>
-              ))}
+              {numbered.blocks.map((block, index) => {
+                const { body, trailing } = splitTrailingWhitespace(block.text);
+                return (
+                  <Fragment key={index}>
+                    {exchange.has_uncited_content && isUncitedBlock(block) ? (
+                      <span data-uncited="true" title={t('uncited_block')} style={UNCITED_STYLE}>
+                        {body}
+                      </span>
+                    ) : (
+                      <span>{body}</span>
+                    )}
+                    {block.citations.map(({ number, citation }) => (
+                      <span key={number} style={CHIP_WRAPPER_STYLE} data-testid="citation-chip">
+                        <SourceChip source={citation} label={String(number)} caseId={caseId} />
+                      </span>
+                    ))}
+                    {trailing}
+                  </Fragment>
+                );
+              })}
             </Text>
           ) : (
             <Text size="sm" c="dimmed">

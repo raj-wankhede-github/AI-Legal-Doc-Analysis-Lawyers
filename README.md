@@ -11,18 +11,18 @@ cannot verify is flagged for the lawyer instead of being shown as fact. The stac
 React 19 frontend with a Hungarian-first interface, and Claude through a provider abstraction (Claude API, Amazon
 Bedrock in an EU region, or an offline demo provider).
 
-> **Status: v0.1.0 showcase build (as of 2026-10-17).** The features below are implemented and covered by
+> **Status: v0.1.0 showcase build (as of 2026-10-19).** The features below are implemented and covered by
 > automated tests. Three important things have **not** been done yet. No live Claude API call was made during
 > development: all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has
 > been no independent security review or penetration test. The Hungarian legal content has not been reviewed by
-> a Hungarian lawyer. Smaller open items (demo seed module, browser end-to-end tests and screenshots, e-mail
-> delivery, password reset, malware scanning) are listed under [Status and roadmap](#status-and-roadmap).
+> a Hungarian lawyer. Smaller open items (functional browser end-to-end tests, e-mail delivery, password reset,
+> malware scanning) are listed under [Status and roadmap](#status-and-roadmap).
 
 | | |
 |---|---|
 | **API** | 71 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 1,215 pytest tests in 58 modules: on SQLite 1,179 passed and 36 skipped (environment-gated), 0 failed |
-| **Frontend tests** | 493 Vitest tests in 40 files, all passing |
+| **Backend tests** | 1,249 pytest tests in 59 modules: on SQLite 1,213 passed and 36 skipped (environment-gated), 0 failed |
+| **Frontend tests** | 500 Vitest tests in 43 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Hungarian user interface (default) and English |
 | **Decisions** | 14 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
@@ -31,9 +31,9 @@ Bedrock in an EU region, or an offline demo provider).
 
 ## Contents
 
+- [Screenshots](#screenshots)
 - [What it does](#what-it-does)
 - [Requirement coverage](#requirement-coverage)
-- [Product tour](#product-tour)
 - [Architecture](#architecture)
 - [Security highlights](#security-highlights)
 - [Testing and quality](#testing-and-quality)
@@ -46,6 +46,113 @@ Bedrock in an EU region, or an offline demo provider).
 - [License and third-party software](#license-and-third-party-software)
 
 ---
+
+## Screenshots
+
+These screenshots were captured on 2026-10-19 from the **local Docker stack** (`docker compose`, the local
+evaluation profile of `.env.example`, Caddy on `http://localhost:8080`). A browser signed in through the real
+login form as the demo firm's administrator, Dr. Kovács Anna.
+
+- **Offline demo mode.** No live Claude API call was made. Every AI result shown is the deterministic output of
+  the offline [demo provider](#demo-offline-mode) on the fictional sample case. The screenshots show how the
+  product works, not the quality of Claude's answers.
+- **Fictional data.** All firms, people, companies and cases are fictional. The data was loaded by the demo seed
+  (`make stack-seed`; see [Demo data](#demo-data-evaluation-only)). The seed also gives the demo an
+  **illustrative history**: the records are dated over the past weeks, and the AI usage and cost figures in the
+  usage report and on the dashboard are illustrative demo figures (rows labelled *illusztratív*), not real
+  Claude bills.
+- **All 22 screenshots** are in [docs/screenshots.md](docs/screenshots.md), with a caption for each.
+
+### Sign-in
+
+Sign-in is by invitation only; there is no public registration. The interface is Hungarian by default, with
+English one click away (HU/EN).
+
+![Verdictum sign-in page in Hungarian](docs/images/screenshots/01-login.png)
+
+### Dashboard
+
+The lawyer's open cases, the documents in them, and this month's AI cost against the firm's monthly budget
+(illustrative demo figures). The *DEMÓ MÓD* badge marks the offline demo provider.
+
+![Dashboard with open cases, document count and AI cost against the monthly budget](docs/images/screenshots/02-dashboard.png)
+
+### Documents with OCR
+
+The five sample documents of a case, all processed. The scanned final invoice has no text layer, so Tesseract
+recognised its text (*OCR* badge).
+
+![Documents tab with five processed documents, one marked OCR](docs/images/screenshots/05-documents.png)
+
+The document viewer shows the text Tesseract recognised on the scanned invoice: raw OCR output, with the
+occasional recognition error a real scan produces. A source reference opens the document at the cited passage,
+highlighted (here the totals).
+
+![Document viewer with the OCR text of the scanned invoice and the totals passage highlighted](docs/images/screenshots/06-document-viewer.png)
+
+### Guided analysis: facts, legal issues, evidence
+
+Step 1, the facts, below the three-step stepper. The source check confirms that all 38 statements are backed by
+a quote that the server found in the cited passage. Each party, date and amount carries source chips.
+
+![Facts step with the source check and the parties table with source chips](docs/images/screenshots/08-analysis-facts.png)
+
+Step 2, the legal issues, run with the lawyer's guidance ("look especially at the penalty and the set-off"). The
+demo generator moved the issues that match the guidance's keywords to the front and says so in the assessment;
+a real model weighs the guidance itself. Two statements have no verified source and are flagged in red.
+
+![Legal issues step with the lawyer's guidance, the source check and the preliminary assessment](docs/images/screenshots/09-analysis-issues.png)
+
+Step 3, the evidence and its gaps: missing evidence by priority, and contradictions between the documents.
+
+![Evidence step with missing evidence by priority and contradictions between documents](docs/images/screenshots/10-analysis-evidence.png)
+
+### Source drawer
+
+Every source chip opens the cited passage: the document, the page or paragraph, the verification result, the
+quote, and the full passage with the quoted text highlighted.
+
+![Source drawer with the cited passage of the handover protocol highlighted](docs/images/screenshots/11-source-drawer.png)
+
+### Questions and answers with citations
+
+Each answer quotes the documents; the numbered chip after a quote opens its source, and the sources are listed
+below. In demo mode the answers come from keyword matching, and the model is shown as `demo-offline`. The
+question box at the bottom holds a typed, not yet sent, follow-up question.
+
+![Question and answer history with cited answers and source lists](docs/images/screenshots/12-qa.png)
+
+### Draft editor with review flags
+
+A statement of claim (*keresetlevél*) generated from a firm template, at its current version (v3). A
+`[[HIÁNYZÓ: …]]` marker stands in for a fact the documents do not give (the competent court) instead of an
+invented one, and the paragraph carries a review note. The review panel counts the flagged paragraphs and lists
+the missing information.
+
+![Draft editor with a missing-data marker, a review note, source chips and the review panel](docs/images/screenshots/14-draft-editor.png)
+
+### Version comparison
+
+A word diff from version 1 (AI generation) to version 3. Version 2 was an AI revision: on the lawyer's feedback
+the facts section gained a paragraph quoting clause 7.3 of the contract (minor defects are no ground to refuse
+acceptance), named as exhibit A/2. In version 3 the lawyer filled in the fee-payment exhibit by hand.
+
+![Version comparison from version 1 to version 3 with inserted and deleted words](docs/images/screenshots/15-version-diff.png)
+
+### Usage and costs
+
+The administrator's usage report: the monthly budget, AI calls, tokens, the daily cost and a breakdown by
+purpose. The cost figures are **illustrative demo data** written by the seed (Claude token counts priced with
+the app's price table, rows labelled *illusztratív*); the demo provider's own calls cost nothing.
+
+![Usage and costs page with the monthly budget, usage tiles, a daily chart and a breakdown by purpose](docs/images/screenshots/19-admin-usage.png)
+
+More in [docs/screenshots.md](docs/screenshots.md): the case list and overview, full-text search, the drafts
+list, templates and the template editor, users and invitations, the audit log, account security with MFA, and
+the English interface. [docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes every
+screen in detail. The sample case is the fictional Hungarian commercial dispute in [`samples/`](samples/README.md).
+Its five documents are a contract, handover minutes, a **scanned** final invoice, correspondence and a payment
+demand, with deliberate evidence gaps and contradictions.
 
 ## What it does
 
@@ -82,35 +189,13 @@ Every client requirement (paraphrased) is traced to code, tests and an honest st
 
 | Area | Rows | Done | Partial | Planned |
 |---|---:|---:|---:|---:|
-| Functional requirements | 32 | 30 | 0 | 2 |
+| Functional requirements | 32 | 31 | 0 | 1 |
 | AI integration | 6 | 4 | 1 | 1 |
-| Non-functional requirements | 23 | 15 | 4 | 4 |
-| Documentation and handover | 6 | 5 | 1 | 0 |
-| **Total** | **67** | **54** | **6** | **7** |
+| Non-functional requirements | 23 | 15 | 5 | 3 |
+| Documentation and handover | 6 | 6 | 0 | 0 |
+| **Total** | **67** | **56** | **6** | **5** |
 
 The *Planned* rows are listed under [Status and roadmap](#status-and-roadmap).
-
-## Product tour
-
-**Screenshots have not been captured yet.** `frontend/package.json` already defines `npm run screenshots`, but the
-Playwright spec it runs (`frontend/e2e/screenshots.spec.ts`) has not been written. It is on the roadmap, and the
-images will be added here once it exists. Until then, [docs/vision.md](docs/vision.md) gives a
-screen-by-screen walkthrough of the finished product. It has wireframes drawn from the real React components and
-Hungarian UI strings:
-
-| Screen | Walkthrough |
-|---|---|
-| Sign-in, two-step verification, invitations | [vision.md §8.1](docs/vision.md#81-sign-in-two-step-verification-and-invitations-built) |
-| Dashboard and cases | [§8.3](docs/vision.md#83-dashboard-built), [§8.4](docs/vision.md#84-cases-list-and-case-creation-built) |
-| Documents and the document viewer | [§8.6](docs/vision.md#86-documents-tab-and-document-viewer-built) |
-| Guided analysis | [§8.7](docs/vision.md#87-guided-analysis-facts-legal-issues-evidence-built) |
-| Questions and answers with citations | [§8.8](docs/vision.md#88-questions-and-answers-with-citations-and-the-source-drawer-built) |
-| Draft editor, revision, versions and diff | [§8.10](docs/vision.md#810-draft-editor-review-flags-manual-editing-ai-revision-versions-and-diff-built) |
-| Administration | [§8.13](docs/vision.md#813-administration-built) |
-
-The demo case used throughout is the fictional Hungarian commercial dispute in [`samples/`](samples/README.md).
-It has five documents: a contract, handover minutes, a **scanned** final invoice, correspondence and a payment
-demand. They contain deliberate evidence gaps and contradictions.
 
 ## Architecture
 
@@ -200,14 +285,15 @@ independent penetration test. Before production use, work through the
 
 ## Testing and quality
 
-| Suite | Scope | Result (2026-10-17) |
+| Suite | Scope | Result (2026-10-17, updated 2026-10-19) |
 |---|---|---|
-| Backend, `backend/tests/` (58 test modules, 1,215 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, DOCX export, migrations | **1,179 passed, 36 skipped, 0 failed** on SQLite. Of the skips, 35 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | The 41 migration and RLS tests (13 + 28) pass on PostgreSQL 17. The last full local PostgreSQL run of all 1,215 tests gave 1,211 passed, 1 skipped and 3 failed. The 3 failures were PostgreSQL-specific test-data issues (NUL bytes in fixtures, a JSONB key-order assertion); those tests were fixed, and the full suite now passes on PostgreSQL 17 in CI. Run it locally with `make test-pg`. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity (Vitest and Testing Library) | **493 tests in 40 files**, all passing |
+| Backend, `backend/tests/` (59 test modules, 1,249 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations | **1,213 passed, 36 skipped, 0 failed** on SQLite (2026-10-19). Of the skips, 35 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | The 41 migration and RLS tests (13 + 28) pass on PostgreSQL 17. The last full local PostgreSQL run, of the 1,215 tests that existed before the seed tests, gave 1,211 passed, 1 skipped and 3 failed. The 3 failures were PostgreSQL-specific test-data issues (NUL bytes in fixtures, a JSONB key-order assertion); those tests were fixed, and that suite passes on PostgreSQL 17 in CI. The 28 seed tests (`test_seed.py`, 2026-10-19) have not run on PostgreSQL or in CI yet. Run it locally with `make test-pg`. |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity (Vitest and Testing Library) | **500 tests in 43 files**, all passing |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five sample files | 39 tests, passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
-| Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. |
+| Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. |
+| Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 22 screens, soft checks of the seeded content | **22 passed** (2026-10-19, local run). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
 
 The CI workflow (`.github/workflows/ci.yml`) has five jobs:
 
@@ -225,8 +311,10 @@ The results above come from local runs. On GitHub Actions all five CI jobs pass 
 day bucketing in the usage report on the runner's SQLite version, and Trivy secret-scan false positives inside
 installed third-party Python packages (allow-listed in `.github/trivy-secret.yaml`).
 
-**Gap:** browser end-to-end tests are not written yet. Only `frontend/playwright.config.ts` and
-`frontend/e2e/README.md` exist. Details and run commands: [docs/testing.md](docs/testing.md).
+**Gap:** functional browser end-to-end tests are not written yet. The only Playwright spec,
+`frontend/e2e/screenshots.spec.ts`, captures the screenshots; it does not drive uploads, analyses, questions,
+drafting or the Word export through the browser, and Playwright does not run in CI. Details and run commands:
+[docs/testing.md](docs/testing.md) and [frontend/e2e/README.md](frontend/e2e/README.md).
 
 ```bash
 make test          # backend (SQLite) + frontend unit tests
@@ -307,15 +395,43 @@ a real server with a domain and automatic TLS, work through the *PRODUCTION CHEC
 1. **Settings** (*Beállítások*): create at least one case type (*ügytípus*) and one procedural stage (*eljárási
    szakasz*). A case cannot be created without them, and `create-admin` does not seed any. Objectives are optional.
 2. **Templates** (*Sablonok*): create the firm's drafting templates. The four default Hungarian templates exist as
-   data in `backend/verdictum/services/template_library.py`, but no UI button or CLI command installs them yet.
+   data in `backend/verdictum/services/template_library.py`. Only the demo seed installs them (for its fictional
+   demo firms); for a real firm no UI button or CLI command installs them yet.
 3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not send e-mail; the admin copies the one-time
    invitation link, which is valid for 72 hours.
 4. Create a case, upload the five files from `samples/`, and run the guided analysis.
 
-> **Demo data:** `make seed`, `make stack-seed` and the compose `seed` service (profile `demo`) call
-> `python -m verdictum.seed`, **which does not exist yet**. These commands fail until the seed module is added
-> (see the roadmap). No default or demo accounts exist in the code. The accounts listed in `frontend/e2e/README.md`
-> are planned seed data.
+### Demo data (evaluation only)
+
+Instead of setting up a firm by hand, you can load the fictional demo data that the [screenshots](#screenshots)
+show: two firms with users, categories and the four default templates; six cases, among them the sample case
+with its five documents; and, with the offline demo provider, the sample case's analyses, questions and drafts.
+
+```bash
+make stack-seed       # Docker stack: docker compose --profile demo run --rm seed
+make seed             # local development: cd backend && .venv/Scripts/python.exe -m verdictum.seed
+```
+
+| Account | Role | Firm |
+|---|---|---|
+| `admin@kovacs-tarsai.example` | Administrator (Dr. Kovács Anna) | Kovács & Társai Ügyvédi Iroda |
+| `lawyer@kovacs-tarsai.example` | Lawyer (Dr. Szabó Péter) | Kovács & Társai Ügyvédi Iroda |
+| `assistant@kovacs-tarsai.example` | Assistant (Nagy Eszter) | Kovács & Társai Ügyvédi Iroda |
+| `admin@horvath-legal.example` | Administrator (Dr. Horváth Gábor) | Horváth Legal Kft., a second firm for checking tenant isolation |
+
+The seed also creates `toth.marton@kovacs-tarsai.example` (Dr. Tóth Márton, lawyer) with two-factor sign-in
+switched on. Its TOTP secret is random, stored only encrypted and never shown, so that account cannot sign in; it
+shows an MFA-protected colleague in the user list.
+
+All accounts share the password from `--password-stdin` or `VERDICTUM_SEED_PASSWORD`. Without one, outside
+production and only when `VERDICTUM_PUBLIC_URL` is a localhost address, they use the public demo password
+`Verdictum-Demo-2026!`. The seed refuses production (`VERDICTUM_ENV=production`, and also a PostgreSQL database
+without an explicit `VERDICTUM_ENV`) and never writes the public password into a production database. It changes
+nothing when a previous run finished, and reports (exit 1) the data of an interrupted run instead of taking it
+for finished. It generates AI content only with the offline demo provider, so it never makes a paid API call.
+Outside production it adds an illustrative history (past dates, last sign-ins and labelled demo cost figures;
+`--no-history` switches it off). Options, the Docker password hand-over and how to reset are in
+[docs/development.md §7.1](docs/development.md#71-demo-data).
 
 More: [docs/development.md](docs/development.md) (developer setup, conventions, adding features) ·
 [docs/deployment.md](docs/deployment.md) (every environment variable, TLS, database roles, backup and restore) ·
@@ -370,14 +486,14 @@ What each provider receives, and how costs are priced and budgeted:
 │   │   ├── security/             passwords, sessions, CSRF, MFA, crypto, rate limiting, HTTP middleware
 │   │   ├── models/               SQLAlchemy models (19 tables)
 │   │   ├── schemas/              Pydantic request/response models
-│   │   └── main.py, worker.py, jobs.py, cli.py, config.py, db.py, errors.py, logging.py
+│   │   └── main.py, worker.py, jobs.py, cli.py, seed.py (demo data), config.py, db.py, errors.py, logging.py
 │   ├── alembic/                  migration 0001_initial: schema, RLS policies, audit triggers, grants
-│   ├── tests/                    pytest suite (58 test modules plus shared helpers and fixtures)
+│   ├── tests/                    pytest suite (59 test modules plus shared helpers and fixtures)
 │   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun+eng)
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (hu, en), layout/
-│   ├── e2e/                      Playwright instructions (specs not written yet)
+│   ├── e2e/                      Playwright screenshot spec, its helpers and instructions
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
 ├── deploy/
@@ -385,7 +501,7 @@ What each provider receives, and how costs are priced and budgeted:
 │   ├── postgres/init/01-roles.sh owner and application roles (NOSUPERUSER, NOBYPASSRLS)
 │   └── scripts/                  backup.sh (pg_dump + document store), test-pg.sh
 ├── samples/                      five fictional Hungarian case documents, manifest.json, generator and checks
-├── docs/                         documentation; start at docs/README.md
+├── docs/                         documentation (start at docs/README.md); images/screenshots/ holds the screenshots
 ├── .github/                      CI workflow and Dependabot configuration
 ├── docker-compose.yml            db, migrate, api, worker, web (+ seed in the "demo" profile)
 ├── .env.example                  every setting, with a production checklist
@@ -421,15 +537,21 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Delivery.** The Alembic migration with PostgreSQL RLS; Dockerfiles, Docker Compose and Caddy; the backup
   script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised end to end locally.
   The automatic certificate (ACME) flow with a real public domain has not been tried yet.
+- **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
+  `make stack-seed`) loads two fictional firms, their users, categories, default templates and cases, and the
+  sample case with its documents, analyses, questions and drafts, plus an illustrative history outside
+  production. The Playwright spec `frontend/e2e/screenshots.spec.ts` captured the
+  [22 screenshots](docs/screenshots.md) from the Docker stack.
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):
 
 1. **Evaluate with the real Claude API** on representative Hungarian cases, and verify the Bedrock path against
    AWS (EU region).
-2. **Demo seed module** (`python -m verdictum.seed`): a demo firm, users, taxonomy, the default templates and the
-   sample case. Also an install path for the default templates and taxonomy for new firms.
-3. **Playwright end-to-end specs and README screenshots.**
+2. **Install path for the default categories and templates in new firms** (a UI action or a CLI command). Today
+   only the demo seed installs them, and only for its demo firms.
+3. **Functional Playwright end-to-end tests** of the core workflows (sign-in with MFA, upload, analysis, Q&A,
+   drafting, Word export), run in CI.
 4. **Independent security review and penetration test.**
 5. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 6. **E-mail delivery of invitations, and a password-reset flow.**

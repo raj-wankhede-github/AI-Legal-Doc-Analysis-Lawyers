@@ -21,6 +21,11 @@ export interface DiffTextProps {
   parts: DiffPart[];
 }
 
+/** A deletion directly followed by an insertion is shown with a space between the two. */
+function needsSeparator(part: DiffPart, next: DiffPart | undefined): boolean {
+  return part.kind === 'removed' && next?.kind === 'added' && !/\s$/.test(part.value) && !/^\s/.test(next.value);
+}
+
 /**
  * Renders diff parts as React text nodes: insertions in green `<ins>`, deletions in red
  * struck-through `<del>`. Screen readers get a visually hidden "[beszúrva:]" / "[törölve:]" cue.
@@ -47,6 +52,11 @@ export function DiffText({ parts }: DiffTextProps) {
               <del data-diff="removed" style={REMOVED_STYLE}>
                 {part.value}
               </del>
+              {needsSeparator(part, parts[index + 1]) && (
+                <span aria-hidden="true" data-diff="separator">
+                  {' '}
+                </span>
+              )}
             </Fragment>
           );
         }

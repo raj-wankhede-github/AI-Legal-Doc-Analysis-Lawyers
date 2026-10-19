@@ -12,7 +12,10 @@ Deterministic and grounded like the real model is required to be:
   (rich output for the sample case in ``samples/``); every other section gets a generic composer that
   quotes the most relevant passages and marks the data its instructions ask for (court, fee, case number);
 * revise mode keeps the current paragraphs and visibly applies the lawyer's feedback (an added, flagged
-  paragraph grounded in the most relevant passage, or a marker when the documents have nothing to offer).
+  paragraph grounded in the most relevant passage, cited by the document's name and exhibit number, or a
+  marker when the documents have nothing to offer);
+* amounts are written with no-break spaces between the digit groups and before ``Ft`` (Hungarian typography;
+  an amount never wraps in the middle).
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from verdictum.ai.schemas.drafting import DraftParagraph, DraftSectionOutput, mi
 from verdictum.ai.verification import match_score
 
 MAX_QUOTE = 300
+NBSP = "\u00a0"
 MONTHS = (
     "január",
     "február",
@@ -131,12 +135,13 @@ def parse_date(match: re.Match[str] | None) -> date | None:
 
 
 def amount_text(raw: str) -> str:
-    return _WS_RE.sub(" ", raw.replace(" ", " ")).strip() + " Ft"
+    """``43 116 500`` (any spacing) → ``43 116 500 Ft`` with no-break spaces."""
+    return _WS_RE.sub(NBSP, raw.strip()) + NBSP + "Ft"
 
 
 def thousands(value: int) -> str:
-    """``43116500`` → ``43 116 500`` (Hungarian digit grouping)."""
-    return f"{value:,}".replace(",", " ")
+    """``43116500`` → ``43 116 500`` (Hungarian digit grouping, no-break spaces)."""
+    return f"{value:,}".replace(",", NBSP)
 
 
 def sentence_end(text: str) -> str:
@@ -683,6 +688,11 @@ class Facts:
             dated = [d for d in dates if d is not None]
             span = f" ({hu_date(min(dated))} – {hu_date(max(dated))})" if len(dated) >= 2 else ""
             return f"a felek elektronikus levelezése{span}", Hit(mails[0], ((0, len(mails[0].text)),), ())
+        # An invoice names itself in its first lines ("Számla sorszáma: EM-…"; OCR may drop the accents),
+        # before any capitalised block heading such as "ELADÓ (SZÁLLÍTÓ)".
+        own_invoice = find(INVOICE_RE, r"sz[aá]mla", units=units[:6])
+        if own_invoice is not None:
+            return f"{own_invoice.captured()} számú számla", own_invoice
         heading = next((u for u in units if u.kind == "line" and is_heading(u.text)), None)
         if heading is not None:
             label = sentence_case(heading.text)
@@ -1277,8 +1287,8 @@ def soc_jurisdiction(s: Section, w: Writer) -> None:
         level = "a törvényszék" if value > 30_000_000 else "a járásbíróság"
         comparison = "meghaladja" if value > 30_000_000 else "nem haladja meg"
         w.add(
-            f"A pertárgy értéke ({thousands(value)} Ft) {comparison} a harmincmillió forintot, ezért a per "
-            f"{level} hatáskörébe tartozik (Pp. 20. § – ellenőrizendő).",
+            f"A pertárgy értéke ({thousands(value)}{NBSP}Ft) {comparison} a harmincmillió forintot, ezért a "
+            f"per {level} hatáskörébe tartozik (Pp. 20. § – ellenőrizendő).",
             value_hit,
             needs_review=True,
             note="A hatásköri szabály ellenőrizendő.",
@@ -1305,7 +1315,7 @@ def soc_fee(s: Section, w: Writer) -> None:
         note="Az illetéket az ügyvédnek kell kiszámítania.",
     )
     if value is not None:
-        w.add(f"Az illeték alapja a pertárgy értéke: {thousands(value)} Ft.", value_hit)
+        w.add(f"Az illeték alapja a pertárgy értéke: {thousands(value)}{NBSP}Ft.", value_hit)
 
 
 def soc_other(s: Section, w: Writer) -> None:
@@ -1381,6 +1391,21 @@ def document_label(s: Section, passage: Passage) -> str:
     labels = {hit.unit.passage.document_ref: label for label, hit in s.facts.documents}
     label = labels.get(passage.document_ref, passage.filename)
     return label[:1].upper() + label[1:]
+
+
+def revision_source(s: Section, passage: Passage) -> str:
+    """How a revision paragraph names its source inside a sentence: ``a Vállalkozási szerződés
+    (LB-VSZ-2026/004; A/2. melléklet, 2. oldal)`` — the document's name and exhibit, never a file name."""
+    labels = {hit.unit.passage.document_ref: label for label, hit in s.facts.documents}
+    label = labels.get(passage.document_ref)
+    if label is None:
+        return f"{with_article(passage.filename)} ({passage.page_label})"
+    exhibit = _attachment_numbers(s).get(passage.document_ref)
+    where = f"{exhibit} melléklet, {passage.page_label}" if exhibit else passage.page_label
+    named = label if label.casefold().startswith(("a ", "az ")) else with_article(label)
+    if named.endswith(")"):
+        return f"{named[:-1]}; {where})"
+    return f"{named} ({where})"
 
 
 def generic(s: Section, w: Writer) -> None:
@@ -1525,7 +1550,7 @@ def revise(s: Section, w: Writer) -> None:
         hit = hits[0]
         w.add(
             "Az ügyvédi észrevételnek megfelelően kiegészítésként rögzítendő, hogy "
-            f"{hit.unit.passage.filename} ({hit.unit.passage.page_label}) szerint: „{hit.quote()}”",
+            f"{revision_source(s, hit.unit.passage)} szerint: „{hit.quote()}”",
             hit,
             needs_review=True,
             note="Az ügyvédi észrevétel alapján beillesztett kiegészítés – ellenőrizendő.",

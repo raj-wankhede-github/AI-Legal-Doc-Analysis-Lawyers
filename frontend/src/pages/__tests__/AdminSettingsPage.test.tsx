@@ -30,7 +30,7 @@ describe('AdminSettingsPage — firm settings', () => {
     const name = await screen.findByLabelText(/Az iroda neve/);
     expect(name).toHaveValue('Kovács & Társai Ügyvédi Iroda');
     expect(screen.getByRole('switch', { name: /Kétlépcsős azonosítás kötelező/ })).not.toBeChecked();
-    const budget = screen.getByLabelText('Havi AI-költségkeret (USD)');
+    const budget = screen.getByLabelText('Havi MI-költségkeret (USD)');
     expect(budget).toHaveValue('$ 100');
     const save = screen.getByRole('button', { name: 'Beállítások mentése' });
     expect(save).toBeDisabled();
@@ -56,7 +56,7 @@ describe('AdminSettingsPage — firm settings', () => {
     const api = setup();
     const { user } = render();
     const name = await screen.findByLabelText(/Az iroda neve/);
-    const budget = screen.getByLabelText('Havi AI-költségkeret (USD)');
+    const budget = screen.getByLabelText('Havi MI-költségkeret (USD)');
     const save = screen.getByRole('button', { name: 'Beállítások mentése' });
 
     await user.clear(name);
@@ -98,7 +98,7 @@ describe('AdminSettingsPage — firm settings', () => {
       errorResponse(422, 'validation_error', { details: { fields: { monthly_ai_budget_usd: ['out_of_range'] } } }),
     );
     const { user } = render();
-    const budget = await screen.findByLabelText('Havi AI-költségkeret (USD)');
+    const budget = await screen.findByLabelText('Havi MI-költségkeret (USD)');
     await user.clear(budget);
     await user.type(budget, '500');
     await user.click(screen.getByRole('button', { name: 'Beállítások mentése' }));

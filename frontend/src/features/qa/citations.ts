@@ -54,3 +54,13 @@ export function numberCitations(blocks: readonly QAAnswerBlock[]): NumberedAnswe
 export function isUncitedBlock(block: NumberedBlock): boolean {
   return block.citations.length === 0 && block.text.trim() !== '';
 }
+
+/**
+ * A block's text without its trailing whitespace, and that whitespace: the citation chips go
+ * between the two, so a chip stays on the line of the sentence it supports even when the block
+ * ends with a paragraph break (rendered with `pre-wrap`).
+ */
+export function splitTrailingWhitespace(text: string): { body: string; trailing: string } {
+  const body = text.trimEnd();
+  return { body, trailing: text.slice(body.length) };
+}

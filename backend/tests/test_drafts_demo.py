@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from tests.test_drafts_helpers import manifest, sample_pages
-from verdictum.ai.demo.drafting import Corpus, article, draft_section, split_sentences
+from verdictum.ai.demo.drafting import Corpus, Facts, article, draft_section, split_sentences
 from verdictum.ai.provider import DemoContext, Passage
 from verdictum.ai.schemas.drafting import DraftSectionOutput, has_missing_marker
 from verdictum.ai.verification import match_score
@@ -75,7 +75,8 @@ def assert_grounded(output: DraftSectionOutput, passages=PASSAGES) -> None:
 
 
 def joined(output: DraftSectionOutput) -> str:
-    return "\n".join(p.text for p in output.paragraphs)
+    """Paragraph text with no-break spaces as plain spaces (the demo writes amounts with no-break spaces)."""
+    return "\n".join(p.text for p in output.paragraphs).replace("\u00a0", " ")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -120,6 +121,19 @@ def test_corpus_drops_footers_and_keeps_document_order():
     assert not any("Fiktív mintadokumentum" in u.text for u in corpus.units)
     assert [u.order for u in corpus.units] == sorted(u.order for u in corpus.units)
     assert corpus.document_refs() == ["D1", "D2", "D4", "D5"]  # the scanned invoice (D3) has no text
+
+
+def test_an_ocr_invoice_is_labelled_by_its_number_not_by_a_block_heading():
+    ocr_text = (
+        "& Szamla sorszama: EM-2026/0147\nS Z A M L A Eredeti példany\n\nVEVŐ\nLakóház Beruházó Zrt.\n\n"
+        "ELADÓ (SZÁLLÍTÓ)\nÉpítő-Mester Kft.\n\nFizetendő: 43 116 500 Ft"
+    )
+    passages = [
+        Passage("S1", "D1", "03_vegszamla_szkennelt.pdf", "1. oldal", block)
+        for block in ocr_text.split("\n\n")
+    ]
+    labels = [label for label, _ in Facts(Corpus(passages), dict(CASE)).documents]
+    assert labels == ["EM-2026/0147 számú számla"]
 
 
 # --------------------------------------------------------------------------- sample case
@@ -202,6 +216,8 @@ def test_statement_of_claim_marks_court_and_fee_as_missing():
     relief = joined(outputs["kereseti_kerelem"])
     assert relief.startswith("Kérem, hogy a Tisztelt Bíróság kötelezze az alperest")
     assert "43 116 500 Ft tőkét" in relief and "2026. augusztus 15. napjától" in relief
+    raw_relief = outputs["kereseti_kerelem"].paragraphs[0].text
+    assert "43\u00a0116\u00a0500\u00a0Ft" in raw_relief  # no-break spaces: the amount never wraps
     facts = outputs["tenyek"].paragraphs
     assert [p.text.split(".")[0] for p in facts][:3] == ["1", "2", "3"]
     assert all("(Bizonyíték:" in p.text for p in facts)
@@ -251,6 +267,8 @@ def test_revise_keeps_paragraphs_and_applies_feedback_visibly():
     added = output.paragraphs[-1]
     assert len(output.paragraphs) == 2 and added.needs_review
     assert "ügyvédi észrevételnek megfelelően" in added.text and "pótmunk" in added.text.lower()
+    # the source is named like an exhibit in a court filing, never by its file name
+    assert "melléklet" in added.text and ".pdf" not in added.text and ".docx" not in added.text
 
     nothing = generate(
         spec,

@@ -119,7 +119,7 @@ describe('AnalysisTab – results', () => {
     expect(chips.filter((chip) => chip.getAttribute('data-verified') === 'false')).toHaveLength(2);
 
     // Full context, provenance footer, stepper state
-    expect(screen.getByText('Az elemzés az ügy mind a(z) 38 iratszakaszát figyelembe vette.')).toBeInTheDocument();
+    expect(screen.getByText('Az elemzés az ügy összes (38) iratszakaszát figyelembe vette.')).toBeInTheDocument();
     expect(screen.queryByTestId('truncation-warning')).not.toBeInTheDocument();
     const footer = screen.getByTestId('run-footer');
     expect(footer).toHaveTextContent('Modell: claude-opus-5-5');
@@ -292,7 +292,7 @@ describe('AnalysisTab – history', () => {
     await user.click(select);
     await user.click(await screen.findByRole('option', { name: /Sikertelen/ }));
     expect(await screen.findByTestId('run-failed')).toHaveTextContent(
-      'Az AI-válasz túl hosszú lett és csonkolódott. Szűkítse a kérést, majd próbálja újra.',
+      'Az MI-válasz túl hosszú lett és csonkolódott. Szűkítse a kérést, majd próbálja újra.',
     );
     expect(screen.getByText('Az elemzés nem sikerült')).toBeInTheDocument();
     expect(screen.queryByTestId('facts-result')).not.toBeInTheDocument();
@@ -303,7 +303,7 @@ describe('AnalysisTab – history', () => {
     mockRuns(installFetchMock(), [refused]);
     renderTab();
     const failure = await screen.findByTestId('run-failed');
-    expect(failure).toHaveTextContent('Az AI-modell elutasította a kérés teljesítését.');
+    expect(failure).toHaveTextContent('Az MI-modell elutasította a kérés teljesítését.');
     expect(failure).not.toHaveTextContent('refused');
     expect(stepButton('facts')).toHaveAttribute('data-state', 'failed');
   });
@@ -393,7 +393,7 @@ describe('AnalysisTab – running analyses', () => {
     const { user } = renderTab();
     await user.click(await screen.findByRole('button', { name: 'Elemzés indítása' }));
     expect(
-      await screen.findByText('Az iroda havi AI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'),
+      await screen.findByText('Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'),
     ).toBeInTheDocument();
   });
 

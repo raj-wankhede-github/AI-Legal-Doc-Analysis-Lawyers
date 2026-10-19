@@ -29,7 +29,13 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        // `locale` sets navigator.language only; native controls (date inputs: "éééé. hh. nn.")
+        // follow the browser's UI language.
+        launchOptions: { args: ['--lang=hu-HU'] },
+      },
     },
   ],
 });

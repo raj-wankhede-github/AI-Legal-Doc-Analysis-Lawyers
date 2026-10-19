@@ -398,11 +398,11 @@ describe('DraftEditorPage – AI revision', () => {
     await waitFor(() => expect(screen.queryByTestId('generation-banner')).not.toBeInTheDocument());
     const items = within(screen.getByTestId('version-history')).getAllByTestId('version-item');
     expect(items).toHaveLength(2);
-    expect(within(items[0]!).getByText('AI átdolgozás')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('MI-átdolgozás')).toBeInTheDocument();
     expect(within(items[0]!).getByTestId('version-feedback')).toHaveTextContent('A tényállás legyen tömörebb.');
     expect(within(items[0]!).getByText('Aktuális')).toBeInTheDocument();
     expect(within(items[0]!).getByText(new RegExp(`^${LAWYER_REF.full_name} · `))).toBeInTheDocument();
-    expect(within(items[1]!).getByText('AI generálás')).toBeInTheDocument();
+    expect(within(items[1]!).getByText('MI-generálás')).toBeInTheDocument();
     expect(paragraphs()).toHaveLength(4);
   });
 
@@ -411,7 +411,7 @@ describe('DraftEditorPage – AI revision', () => {
     renderPage();
     await waitForEditor();
     const failed = screen.getByTestId('generation-failed');
-    expect(failed).toHaveTextContent('Az AI-modell elutasította a kérés teljesítését.');
+    expect(failed).toHaveTextContent('Az MI-modell elutasította a kérés teljesítését.');
     expect(failed).toHaveTextContent('A korábbi verzió változatlanul megmaradt');
   });
 });

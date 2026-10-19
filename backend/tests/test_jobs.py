@@ -245,3 +245,25 @@ def test_describe_error_truncates_and_strips_control_characters():
     assert "\n" not in message and "\x00" not in message
     assert len(message) <= len("bad_input: ") + 200
     assert jobs.error_code(RuntimeError("x")) == "internal_error"
+
+
+def test_claiming_and_running_can_be_limited_to_some_firms(app, db, frozen_time):
+    mine, other = make_firm(db), make_firm(db)
+    foreign = _enqueue(db, other, "test.ok", run_after=frozen_time.now - timedelta(minutes=1))
+    own = _enqueue(db, mine, "test.ok")
+    stale = _enqueue(db, other, "test.ok")
+    stale.status = "running"
+    stale.attempts = 1
+    stale.locked_at = frozen_time.now - timedelta(minutes=16)
+    db.commit()
+
+    session = app.state.session_factory()
+    try:
+        assert jobs.requeue_stale(session, firm_ids={mine.id}) == 0  # another firm's stale job is left alone
+        assert jobs.claim_next(session, "seed", firm_ids={uuid.uuid4()}) is None
+    finally:
+        session.close()
+    assert jobs.run_pending_jobs(app.state.session_factory, firm_ids={mine.id}) == 1
+    assert _reload(db, own).status == "succeeded"
+    assert _reload(db, foreign).status == "queued" and _reload(db, foreign).attempts == 0
+    assert _reload(db, stale).status == "running"

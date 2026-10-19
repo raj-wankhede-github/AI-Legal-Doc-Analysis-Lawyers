@@ -6,7 +6,8 @@
 > on the runner's SQLite version (fixed in the backend) and Trivy secret-scanning false positives in installed
 > third-party Python packages (allow-listed in `.github/trivy-secret.yaml`). After those fixes all five jobs
 > (`backend`, `backend-postgres`, `frontend`, `samples` and `docker` with image builds, Trivy and the compose
-> smoke test) passed on GitHub Actions (2026-10-18). End-to-end browser tests are **not written yet**.
+> smoke test) passed on GitHub Actions (2026-10-18). On 2026-10-19 the demo seed and its tests (`test_seed.py`)
+> and the Playwright screenshot spec were added. Functional end-to-end browser tests are **not written yet**.
 
 This document explains how Verdictum is tested: the strategy, what each suite covers, the security tests, how to
 run everything locally (on SQLite and on PostgreSQL), what CI runs, the test data, coverage, and the known gaps.
@@ -32,19 +33,19 @@ run everything locally (on SQLite and on PostgreSQL), what CI runs, the test dat
 
 ## 1. Summary
 
-| Suite | Tool | Size | Last verified result (2026-10-17) |
+| Suite | Tool | Size | Last verified result (2026-10-17 unless dated) |
 |---|---|---|---|
-| Backend on SQLite (default) | pytest | 58 test modules, **1,215 tests** collected | **1,179 passed, 36 skipped, 0 failed**. The 36 skips are environment-gated: 35 need PostgreSQL, 1 needs a local Tesseract binary |
+| Backend on SQLite (default) | pytest | 59 test modules, **1,249 tests** collected | **1,213 passed, 36 skipped, 0 failed** (2026-10-19, after adding `test_seed.py`). The 36 skips are environment-gated: 35 need PostgreSQL, 1 needs a local Tesseract binary |
 | Backend migration and RLS tests on PostgreSQL 17 | pytest (`test_migrations.py`, `test_postgres_rls.py`) | 41 tests | **41 passed** (13 migration + 28 RLS) |
-| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 1,215 tests | Last complete local run: 1,211 passed, 1 skipped (no Tesseract on that host), 3 failed. The 3 failures were PostgreSQL-only test-data issues (NUL bytes in two test fixtures, a JSON key-order assertion that JSONB does not preserve); they were fixed and re-verified on PostgreSQL 17, and the `backend-postgres` CI job passes |
+| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 1,215 tests (before `test_seed.py`) | The 28 seed tests have not run in the PostgreSQL test suite yet (the seed itself ran on PostgreSQL 17 in the Docker stack). Last complete local run: 1,211 passed, 1 skipped (no Tesseract on that host), 3 failed. The 3 failures were PostgreSQL-only test-data issues (NUL bytes in two test fixtures, a JSON key-order assertion that JSONB does not preserve); they were fixed and re-verified on PostgreSQL 17, and the `backend-postgres` CI job passes |
 | Backend coverage | pytest-cov, branch coverage | `verdictum` package | **94 %** in the local SQLite run, **95 %** in the CI `backend` job (statements and branches; [§12](#12-coverage)) |
-| Frontend | Vitest + Testing Library (jsdom) | **40 test files, 493 tests** | **All passing** (one routing test is timing-sensitive under heavy load, see [§6](#6-frontend-tests)) |
+| Frontend | Vitest + Testing Library (jsdom) | **43 test files, 500 tests** | **All passing** (one routing test is timing-sensitive under heavy load, see [§6](#6-frontend-tests)) |
 | Lint and types | ruff, mypy `--strict`, ESLint, `tsc -b --noEmit` | – | Clean; the frontend production build succeeds |
 | Security scanners | bandit `-ll -ii`, pip-audit | – | bandit: no findings; pip-audit: no known vulnerabilities |
 | Sample documents | pytest (`samples/source/tests`) | 24 test functions, **39 tests** collected | **39 passed** (local run with the generator tooling, 2026-10-18); also runs in CI's `samples` job ([§8](#8-sample-document-tests)) |
-| End-to-end (browser) | Playwright | **0 specs** | Not implemented; configuration only |
+| Browser (screenshots) | Playwright, Chromium (`frontend/e2e/screenshots.spec.ts`) | 1 spec, **22 tests** (one per screenshot) | **22 passed** against the seeded local Docker stack (2026-10-19). Not in CI. Functional end-to-end tests: not implemented ([§13](#13-gaps-and-next-steps)) |
 
-In prose elsewhere in the documentation the backend suite is referred to as "~1,180 backend tests".
+In prose elsewhere in the documentation the backend suite is referred to as "~1,250 backend tests".
 
 ## 2. Strategy and test pyramid
 
@@ -55,7 +56,7 @@ calls the real Claude API.
 
 ```mermaid
 flowchart TB
-    E2E["Browser end-to-end - Playwright<br/>planned, no specs yet"]
+    E2E["Browser - Playwright<br/>screenshot spec only, functional specs planned"]
     SMOKE["Container smoke test - CI docker job<br/>production-mode stack behind Caddy"]
     PG["PostgreSQL integration - 35 postgres-marked tests<br/>RLS, roles, grants, migrations, FTS"]
     API["API and job integration - pytest + TestClient<br/>real database per test, permission matrices"]
@@ -104,20 +105,22 @@ including hostile and edge-case ones, in memory at test time (reportlab, Pillow,
 
 ### 3.2 What each area covers
 
-Counts are collected test items (parametrized cases count individually) on 2026-10-17.
+Counts are collected test items (parametrized cases count individually) on 2026-10-17; the demo-seed row was
+added on 2026-10-19.
 
 | Area | Test modules | Tests | Highlights |
 |---|---|---|---|
-| Core and infrastructure | `test_core`, `test_config`, `test_middleware`, `test_deps`, `test_cli_worker`, `test_jobs`, `test_migrations` | 104 | Clock, JSON logging, DB types, tenant context; settings parsing and production startup checks; security headers, request ids, body limits (also chunked), error envelope, generic 500; authorization helpers; bootstrap CLI and worker; job queue (claim, retry with backoff, permanent failure, stale locks); migration parity with the ORM and complete downgrade |
+| Core and infrastructure | `test_core`, `test_config`, `test_middleware`, `test_deps`, `test_cli_worker`, `test_jobs`, `test_migrations` | 105 | Clock, JSON logging, DB types, tenant context; settings parsing and production startup checks; security headers, request ids, body limits (also chunked), error envelope, generic 500; authorization helpers; bootstrap CLI and worker; job queue (claim, retry with backoff, permanent failure, stale locks, limiting work to given firms); migration parity with the ORM and complete downgrade |
 | Authentication and security primitives | `test_auth_login`, `test_sessions_csrf`, `test_mfa`, `test_passwords`, `test_crypto`, `test_storage`, `test_audit`, `test_invitations`, `test_account` | 116 | Login, lockout, enumeration resistance; session expiry, rotation, revocation; CSRF and Origin check; TOTP replay and recovery codes; password policy; AES-GCM format, AAD binding, rotation; storage path traversal; audit redaction; invitation lifecycle |
 | Cases, users, taxonomy | `test_cases_api`, `test_users_api`, `test_taxonomy_service` | 51 | Case CRUD and membership with the permission matrix; directory, taxonomy and meta endpoints |
 | Documents, ingestion, search | `test_documents_api`, `test_ingestion_validate`, `test_ingestion_extract`, `test_ingestion_normalize`, `test_ingestion_chunking`, `test_ingestion_pipeline`, `test_search_service` | 186 | Upload validation (magic bytes, macros, ZIP bombs, encrypted PDFs, remote templates), PDF/DOCX extraction, OCR with mocked Tesseract and the vision fallback, Hungarian-aware normalisation and chunking with exact offsets, the ingest job end to end, Hungarian search with snippets |
 | AI layer | `test_ai_provider`, `test_ai_anthropic_provider`, `test_ai_context`, `test_ai_prompts`, `test_ai_schemas`, `test_ai_verification`, `test_ai_pricing`, `test_ai_usage`, `test_ai_demo` | 221 | Provider selection and error hierarchy; Claude/Bedrock request shapes, stop reasons and error mapping with fake clients; passage selection and the injection-proof bundle; prompt files and safe rendering; output schemas; quote verification and fabrication guards; pricing; usage and budget gate; demo provider |
-| Analysis and Q&A | `test_analysis_api`, `test_analysis_job`, `test_demo_analysis`, `test_qa_api`, `test_qa_citations`, `test_demo_qa`, `test_demo_sample_fixtures` | 115 | Analysis permissions, budget, rate limit, in-progress guard; the `analysis.run` job with grounding; Q&A with resolved citations; demo fixtures checked against the real `samples/` documents |
-| Templates, drafting, export | `test_templates_api`, `test_templates_render`, `test_drafts_api`, `test_drafts_jobs`, `test_drafts_demo`, `test_drafts_lifecycle`, `test_docx_export` | 144 | Template CRUD; placeholder rendering and injection safety; the default template library; draft permission matrix, optimistic concurrency and status transitions; generation and revision jobs with retries and resume; a full lifecycle (create → v1 → edit v2 → revise v3 → DOCX); DOCX layout and untrusted-text handling |
+| Analysis and Q&A | `test_analysis_api`, `test_analysis_job`, `test_demo_analysis`, `test_qa_api`, `test_qa_citations`, `test_demo_qa`, `test_demo_sample_fixtures` | 119 | Analysis permissions, budget, rate limit, in-progress guard; the `analysis.run` job with grounding; Q&A with resolved citations; demo fixtures checked against the real `samples/` documents |
+| Templates, drafting, export | `test_templates_api`, `test_templates_render`, `test_drafts_api`, `test_drafts_jobs`, `test_drafts_demo`, `test_drafts_lifecycle`, `test_docx_export` | 145 | Template CRUD; placeholder rendering and injection safety; the default template library; draft permission matrix, optimistic concurrency and status transitions; generation and revision jobs with retries and resume; a full lifecycle (create → v1 → edit v2 → revise v3 → DOCX); DOCX layout and untrusted-text handling |
 | Administration | `test_admin_access`, `test_admin_users`, `test_admin_invitations`, `test_admin_settings`, `test_admin_usage`, `test_admin_audit`, `test_admin_jobs`, `test_admin_taxonomy` | 250 | Every `/api/admin` endpoint admin-only and firm-scoped (66 tests); last-admin protection, MFA reset, unlock; invitations; settings and budget; exact usage aggregation; audit filters and injection-safe CSV; job retry with domain reset; taxonomy |
 | PostgreSQL Row-Level Security | `test_postgres_rls` | 28 | Isolation, fail-closed without a tenant, cross-tenant write rejection, append-only audit, the `after_begin` hook, and an API + worker flow as the real application role ([§5](#5-postgresql-tests)) |
-| **Total** | 58 modules | **1,215** | |
+| Demo seed | `test_seed` | 28 | The full demo data contract (firms, users with the MFA account, invitation, categories, templates, cases, documents, analyses with guidance ranking, questions, drafts v1–v3); the illustrative history (working days, real audit times, labelled usage rows) and `--no-history`; isolation of the two seeded firms through the API; `--skip-ai`, idempotency and interrupted runs; other firms' jobs never run; no AI content and no API calls with another provider; production refused without explicit opt-in and an own password (also with a missing `VERDICTUM_ENV` on PostgreSQL, and without the production configuration checks), which is never printed; the localhost rule for the public password; `--password-stdin`; password policy; configuration and validation errors without secrets; tampered sample files refused before the database opens; existing accounts (users and the invitation) never taken over; `--timeout` bounds; `.example` addresses |
+| **Total** | 59 modules | **1,249** | |
 
 `test_admin_support.py` and `test_drafts_helpers.py` contain shared helpers only.
 
@@ -199,7 +202,7 @@ VERDICTUM_TEST_DATABASE_URL=postgresql+psycopg://postgres:<password>@127.0.0.1:5
 - **Helpers** in `frontend/src/test/`: `renderWithProviders` and `renderWithRouter` (i18n, Mantine, TanStack
   Query, router), `installFetchMock` with `jsonResponse` / `errorResponse` (backend error envelope), and shared
   fixtures.
-- **What is covered (40 files, 493 tests):**
+- **What is covered (43 files, 500 tests):**
 
   | Area | Files |
   |---|---|
@@ -214,8 +217,9 @@ VERDICTUM_TEST_DATABASE_URL=postgresql+psycopg://postgres:<password>@127.0.0.1:5
 - **Known timing sensitivity:** in one of two full local re-runs on 2026-10-18 (Windows, 40 parallel workers on a
   loaded machine), `src/__tests__/router.test.tsx` › "renders /admin/usage for an admin" failed because the
   lazily loaded usage page did not render within Testing Library's default 1-second `findBy` timeout. The file
-  passed when run alone, and the second full run passed 493/493. A longer timeout for the lazy-route assertions
-  would remove the flakiness.
+  passed when run alone, and the second full run passed 493/493. The same happened on 2026-10-19 (two routes of
+  that file in the first full run; alone 21/21, the next full run 500/500). A longer timeout for the lazy-route
+  assertions would remove the flakiness.
 
 ## 7. Static analysis and dependency scanning
 
@@ -263,6 +267,7 @@ against the real files in `samples/`, and is skipped if `samples/` is not presen
 | Backend on PostgreSQL | `make test-pg` / `make test-pg ARGS="-m postgres"` | `bash deploy/scripts/test-pg.sh [pytest args]` |
 | Frontend | `make test-frontend` | `cd frontend && npm test` (watch mode: `npm run test:watch`) |
 | Lint, types, security | `make lint`, `make typecheck`, `make security` | see [§7](#7-static-analysis-and-dependency-scanning) |
+| Browser screenshots (needs a running stack with the demo seed) | – | `cd frontend && npx playwright install chromium`, then `E2E_BASE_URL=http://localhost:8080 npm run screenshots` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)) |
 
 (On macOS/Linux use `.venv/bin/python` instead of `.venv/Scripts/python.exe`.)
 
@@ -316,6 +321,7 @@ All test data is synthetic. No real client documents or personal data are used a
 | Copies of two sample documents (contract PDF, handover DOCX) and `builders.py`, which generates PDF, DOCX and ZIP inputs (including hostile ones) in memory | `backend/tests/fixtures/ingestion/` | Ingestion and validation tests |
 | Demo provider fixtures (facts, issues, evidence, documents) | `backend/verdictum/ai/demo/fixtures/*.json` | Demo mode and its tests |
 | Factory data | `backend/tests/factories.py` | Every backend test |
+| Demo seed data: two fictional firms, users (`…@kovacs-tarsai.example`, `admin@horvath-legal.example`), categories, templates, cases and the sample case with AI content | `backend/verdictum/seed.py` ([Development §7.1](development.md#71-demo-data)) | `test_seed.py`, the screenshot spec, demos |
 | Frontend fixtures | `frontend/src/test/fixtures.ts`, `features/*/__tests__/*Fixtures.ts` | Component and page tests |
 
 The sample documents are deliberately imperfect (unproven dates, oral extra-work orders, contradictions) so the
@@ -354,9 +360,9 @@ Frontend coverage is not measured.
 
 | Gap | Why it matters | Next step |
 |---|---|---|
-| **No end-to-end browser tests.** `frontend/playwright.config.ts` (Chromium, `hu-HU`, Europe/Budapest, 1440×900) and `frontend/e2e/README.md` exist, but there are no `*.spec.ts` files; `npm run e2e` and `npm run screenshots` have nothing to run | The UI and API are tested separately, not together in a browser | Write specs for login + MFA, upload → processed, guided analysis, Q&A with source drawer, draft → revise → DOCX, admin pages |
-| E2E prerequisites refer to a seed script | `frontend/e2e/README.md` expects `python -m verdictum.seed` and lists demo accounts; neither exists | Implement the seed script first |
-| No README screenshots | Planned to be produced by `e2e/screenshots.spec.ts` | Part of the E2E work |
+| **No functional end-to-end browser tests.** `frontend/playwright.config.ts` (Chromium, `hu-HU`, Europe/Budapest, 1440×900) has one spec, `e2e/screenshots.spec.ts`. It signs in through the real form and checks the seeded content of 22 screens, but it does not drive any workflow, and Playwright does not run in CI | The UI and API are tested together only for viewing seeded data | Write specs for login + MFA, upload → processed, guided analysis, Q&A with source drawer, draft → revise → DOCX, admin pages; run them in CI against the compose stack with the demo seed |
+| No automated small-screen check | Badges and breadcrumbs were fixed and the main pages checked at 390 px width with a one-off script (2026-10-19); nothing guards this in CI | Add a phone-width Playwright project that asserts no horizontal overflow |
+| The seed tests have not run on PostgreSQL in CI yet | `test_seed.py` was added on 2026-10-19, after the last CI run; it runs on SQLite. The seed itself ran on PostgreSQL 17 in the Docker stack | The next CI run covers it in the `backend` and `backend-postgres` jobs |
 | No real-Claude evaluation | All AI tests are offline; answer quality, latency, cache hit rates and real costs are unmeasured | An evaluation set on the sample case and anonymised real matters, run against the Claude API |
 | Bedrock path not exercised | Only unit tests with fakes; `boto3`/`botocore` are missing from the image | Add the dependencies and an opt-in integration test |
 | Hungarian legal content not reviewed by a lawyer | Templates and demo fixtures are fictional and unreviewed | Review by a Hungarian lawyer |

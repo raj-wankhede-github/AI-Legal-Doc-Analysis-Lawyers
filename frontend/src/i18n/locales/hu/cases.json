@@ -133,7 +133,7 @@
       "pending": "Hátravan"
     },
     "continue": "Folytatás: {{step}}",
-    "all_done": "Minden lépés elkészült. Az AI által készített tartalmat ügyvédnek kell felülvizsgálnia."
+    "all_done": "Minden lépés elkészült. Az MI által készített tartalmat ügyvédnek kell felülvizsgálnia."
   },
   "members": {
     "title": "Az ügy tagjai",
@@ -154,7 +154,7 @@
     "no_users": "Nincs hozzáadható felhasználó",
     "add": "Hozzáadás",
     "added": "{{name}} hozzáadva az ügyhöz.",
-    "roles_help": "Megtekintő: olvashatja az ügy tartalmát. Szerkesztő: feltölthet, AI-elemzést futtathat és tervezeteket készíthet. Tulajdonos: ezen felül kezeli a tagokat, módosíthatja és törölheti az ügyet.",
+    "roles_help": "Megtekintő: olvashatja az ügy tartalmát. Szerkesztő: feltölthet, MI-elemzést futtathat és tervezeteket készíthet. Tulajdonos: ezen felül kezeli a tagokat, módosíthatja és törölheti az ügyet.",
     "read_only": "A tagokat az ügy tulajdonosai és az iroda adminisztrátorai kezelhetik.",
     "empty": "Az ügynek még nincs tagja.",
     "directory_error": "A felhasználók listája nem tölthető be.",
@@ -179,11 +179,11 @@
     "documents_count": "{{count}} dokumentum",
     "open_case": "{{title}} megnyitása",
     "ai_cost": {
-      "title": "AI-költség ebben a hónapban",
+      "title": "MI-költség ebben a hónapban",
       "budget": "Havi keret: {{amount}}",
       "no_budget": "Nincs havi keret beállítva",
       "used": "A keret {{percent}}%-a felhasználva",
-      "runs": "AI-hívások száma: {{count}}",
+      "runs": "MI-hívások száma: {{count}}",
       "details": "Részletek"
     }
   }

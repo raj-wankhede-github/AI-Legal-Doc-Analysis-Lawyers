@@ -3,15 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { useTaxonomyLabel } from '../../api/auth';
 import type { CaseRole } from '../../api/types';
 
+/** Firm-defined labels (up to 100 characters) may still shrink to an ellipsis on a narrow screen. */
+const SHRINKABLE = { root: { minWidth: 0, maxWidth: '100%' } };
+
 /** Case type + procedural stage badges with localised taxonomy labels. */
 export function CaseTaxonomyBadges({ caseType, stage, size = 'sm' }: { caseType: string; stage: string; size?: 'xs' | 'sm' | 'md' }) {
   const label = useTaxonomyLabel();
   return (
     <Group gap={6} wrap="wrap">
-      <Badge variant="light" color="navy" size={size} data-testid="case-type-badge">
+      <Badge variant="light" color="navy" size={size} styles={SHRINKABLE} data-testid="case-type-badge">
         {label('case_type', caseType)}
       </Badge>
-      <Badge variant="outline" color="gold" size={size} data-testid="case-stage-badge">
+      <Badge variant="outline" color="gold" size={size} styles={SHRINKABLE} data-testid="case-stage-badge">
         {label('procedural_stage', stage)}
       </Badge>
     </Group>

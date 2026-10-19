@@ -48,7 +48,7 @@ describe('AppLayout', () => {
       expect(nav.getByText(label)).toBeInTheDocument();
     }
     expect(await screen.findByTestId('demo-badge')).toHaveTextContent('DEMÓ MÓD');
-    expect(screen.getByText('Minden AI által generált tartalom ügyvédi felülvizsgálatot igényel.')).toBeInTheDocument();
+    expect(screen.getByText('Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel.')).toBeInTheDocument();
   });
 
   it('shows templates but hides administration from lawyers, and no badge outside demo mode', async () => {

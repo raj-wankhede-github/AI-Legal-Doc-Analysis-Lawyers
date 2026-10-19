@@ -28,21 +28,27 @@ function KpiTile({ id, label, value, icon: TileIcon, color, hint }: KpiTileProps
     <Card padding="md" data-testid={`kpi-${id}`}>
       <Stack gap={4}>
         <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
-          <Group gap={4} wrap="nowrap">
-            <Text size="xs" c="dimmed" fw={600} tt="uppercase" lh={1.3}>
+          {/* The label wraps (a word longer than the tile breaks anywhere); the icons never shrink. */}
+          <Group gap={4} wrap="nowrap" align="flex-start" style={{ flex: 1, minWidth: 0 }}>
+            <Text size="xs" c="dimmed" fw={600} tt="uppercase" lh={1.3} style={{ overflowWrap: 'anywhere' }}>
               {label}
             </Text>
             {hint && (
               <Tooltip label={hint}>
-                <IconInfoCircle size={13} color="var(--mantine-color-dimmed)" aria-label={hint} />
+                <IconInfoCircle
+                  size={13}
+                  color="var(--mantine-color-dimmed)"
+                  aria-label={hint}
+                  style={{ flexShrink: 0, marginTop: 1 }}
+                />
               </Tooltip>
             )}
           </Group>
-          <ThemeIcon variant="light" color={color} radius="md" size="md">
+          <ThemeIcon variant="light" color={color} radius="md" size="md" style={{ flexShrink: 0 }}>
             <TileIcon size={16} aria-hidden="true" />
           </ThemeIcon>
         </Group>
-        <Text fz={24} fw={700} lh={1.15} data-testid={`kpi-${id}-value`} style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <Text fz={20} fw={700} lh={1.2} data-testid={`kpi-${id}-value`} style={{ fontVariantNumeric: 'tabular-nums' }}>
           {value}
         </Text>
       </Stack>

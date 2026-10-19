@@ -406,7 +406,8 @@ Also consider:
 | `ai_request_failed` | The provider rejected the request, or its response was unusable; retrying the same request does not help | Check the `ai_usage` error code and the provider request id in Admin → Usage (latest calls), and the API/worker logs |
 | Answers look generic or "canned"; a "DEMÓ MÓD" badge is shown | `VERDICTUM_LLM_PROVIDER=demo` | Expected in demo mode; configure a real provider ([Deployment §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) |
 | Cannot create a case (`validation_error` on case type or stage) | The firm has no active taxonomy | Admin → Settings: create at least one case type and one procedural stage |
-| `docker compose --profile demo run --rm seed` fails with `No module named verdictum.seed` | The seed script is not implemented | Bootstrap with `create-admin` instead |
+| `docker compose --profile demo run --rm seed` exits with `error: refusing to load demo data into a production environment` | `VERDICTUM_ENV=production` (also the compose default when the variable is unset) | Expected: demo accounts must not exist in production. Seed only an evaluation stack ([Deployment §9.1](deployment.md#91-demo-data-evaluation-only)) |
+| The seed says the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | On an evaluation stack only: `docker compose down -v` (**deletes all data**), `up -d`, then the seed again |
 | `backup.sh: the db service is not running` | Backup started while the stack is down | `docker compose up -d db`, then rerun |
 | CI's container job fails on Trivy | A new fixable CRITICAL CVE in a base image or package, or a CRITICAL secret-scan finding | Rebuild with updated base images / merge the Dependabot PR. For a secret finding, check whether a real secret was baked into the image; a false positive in installed third-party packages belongs in `.github/trivy-secret.yaml` |
 

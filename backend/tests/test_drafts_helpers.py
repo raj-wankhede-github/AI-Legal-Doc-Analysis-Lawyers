@@ -141,4 +141,5 @@ def section(content: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def section_text(content: dict[str, Any], key: str) -> str:
-    return "\n".join(p["text"] for p in section(content, key)["paragraphs"])
+    """Paragraph text, no-break spaces as plain spaces (the demo writes amounts with no-break spaces)."""
+    return "\n".join(p["text"] for p in section(content, key)["paragraphs"]).replace("\u00a0", " ")

@@ -68,7 +68,15 @@ export const theme = createTheme({
     Button: { defaultProps: { radius: 'md' } },
     Card: { defaultProps: { withBorder: true, radius: 'md', padding: 'lg', shadow: 'xs' } },
     Paper: { defaultProps: { radius: 'md' } },
-    Badge: { defaultProps: { radius: 'sm', variant: 'light' } },
+    // A badge never shrinks into an ellipsis ("NYI…"): flex rows and table cells give it its full width.
+    Badge: { defaultProps: { radius: 'sm', variant: 'light' }, styles: { root: { flexShrink: 0, minWidth: 'max-content' } } },
+    // Long case titles in the trail wrap instead of widening the page on a phone.
+    Breadcrumbs: {
+      styles: {
+        root: { flexWrap: 'wrap', rowGap: 2 },
+        breadcrumb: { whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0, lineHeight: 1.35 },
+      },
+    },
     Tooltip: { defaultProps: { withArrow: true, openDelay: 150, multiline: true, maw: 360 } },
     Modal: { defaultProps: { centered: true, radius: 'md', overlayProps: { backgroundOpacity: 0.45, blur: 2 } } },
     Drawer: { defaultProps: { overlayProps: { backgroundOpacity: 0.35 } } },

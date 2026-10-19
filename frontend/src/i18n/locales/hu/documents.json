@@ -102,7 +102,7 @@
     "method": {
       "text": "Szövegréteg",
       "ocr": "OCR",
-      "vision": "AI-átírás",
+      "vision": "MI-átírás",
       "docx": "Word-bekezdések"
     },
     "chunk_label": "{{index}}. szakasz",

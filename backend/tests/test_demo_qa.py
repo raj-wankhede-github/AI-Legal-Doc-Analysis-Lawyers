@@ -112,3 +112,35 @@ def test_labels_are_omitted_when_passages_do_not_line_up() -> None:
 def test_best_sentence_picks_the_most_relevant_sentence() -> None:
     text = "Ez bevezető. A kötbér összegét vitatjuk határozottan. Zárás."
     assert demo_qa.best_sentence(text, "kötbér összege") == "A kötbér összegét vitatjuk határozottan."
+
+
+def test_quotes_keep_their_citation_and_paragraph_breaks_are_separate_blocks() -> None:
+    answer = ask(
+        "x", ctx=DemoContext(passages=CTX.passages, extras={"question": "Mennyi a késedelmi kötbér?"})
+    )
+    blocks = answer.blocks
+    for index, block in enumerate(blocks):
+        if block.citations:
+            assert block.text.endswith("”")  # the chip follows the quote it supports
+            assert blocks[index + 1].text == demo_qa.PARAGRAPH_BREAK and not blocks[index + 1].citations
+
+
+def test_running_headers_and_footers_are_never_quoted() -> None:
+    header = "LB-VSZ-2026/004 | Fiktív mintadokumentum – kizárólag bemutató célra. | {page}. oldal / 3"
+    passages = [
+        header.format(page=1) + "\n1. A felek megállapodnak a munka elvégzésében.",
+        "1.2. A munkát a vállalkozó végzi.",
+        header.format(page=2) + "\n2.1. A kötbér összege a díj öt százaléka.",
+        header.format(page=3)
+        + "\n3.1. A kötbér megfizetése a számla kézhezvételét követő 8 napon belül esedékes.",
+    ]
+    running = demo_qa.running_lines(passages)
+    assert running == {"LB-VSZ-#/# | Fiktív mintadokumentum – kizárólag bemutató célra. | #. oldal / #"}
+    quote = demo_qa.best_sentence(passages[2], "Mekkora a kötbér összege?", running)
+    assert quote == "2.1. A kötbér összege a díj öt százaléka."
+    assert demo_qa.running_lines(["Egyedi sor egy.", "Egyedi sor kettő."]) == frozenset()
+
+
+def test_a_complete_sentence_beats_a_heading_with_the_same_terms() -> None:
+    text = "7. Műszaki átadás-átvétel\n7.1. A műszaki átadás-átvétel napja 2026. július 14."
+    assert demo_qa.best_sentence(text, "Mikor volt a műszaki átadás-átvétel?").startswith("7.1.")

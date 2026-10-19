@@ -17,7 +17,7 @@ describe('ErrorAlert', () => {
     renderWithProviders(
       <ErrorAlert error={new ApiError({ status: 402, code: 'ai_budget_exceeded', requestId: 'req-9' })} />,
     );
-    expect(await screen.findByText(/havi AI-költségkerete elfogyott/)).toBeInTheDocument();
+    expect(await screen.findByText(/havi MI-költségkerete elfogyott/)).toBeInTheDocument();
     expect(screen.getByText('Hivatkozási azonosító: req-9')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveAttribute('data-error-code', 'ai_budget_exceeded');
   });

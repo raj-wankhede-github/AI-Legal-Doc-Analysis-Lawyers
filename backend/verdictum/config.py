@@ -67,7 +67,10 @@ def _normalize_origin(value: str) -> str:
 class Settings(BaseSettings):
     """Typed runtime configuration. See ``docs/deployment.md`` / ``.env.example`` for the full table."""
 
-    model_config = SettingsConfigDict(env_prefix="VERDICTUM_", extra="ignore", env_file=None)
+    # hide_input_in_errors: a validation error must never echo a secret (e.g. a malformed master key).
+    model_config = SettingsConfigDict(
+        env_prefix="VERDICTUM_", extra="ignore", env_file=None, hide_input_in_errors=True
+    )
 
     env: Literal["development", "test", "production"] = "development"
     database_url: str = "sqlite:///./data/verdictum.db"

@@ -498,7 +498,9 @@ The administration area (Adminisztráció) is visible to firm admins only. The S
 
 ### 6.1 First-time setup
 
-There is no sign-up page and no seed script yet. A new firm is bootstrapped from the command line:
+There is no sign-up page. A new firm is bootstrapped from the command line. (For evaluation only, the demo seed
+creates two fictional firms with everything already set up; see [Development §7.1](development.md#71-demo-data).
+It is not a way to set up a real firm.)
 
 1. **Create the firm and its first admin**:
 
@@ -517,7 +519,7 @@ There is no sign-up page and no seed script yet. A new firm is bootstrapped from
 3. **Create the taxonomy** under Beállítások (Settings):
    - At least one *case type* (ügytípus) and one *procedural stage* (eljárási szakasz) are required. Cases cannot be created without them, and the CLI does not seed any.
    - *Objectives* are optional and are used to tag templates.
-4. **Create drafting templates** under Sablonok (Templates). A library of default Hungarian templates exists in code (`backend/verdictum/services/template_library.py`, installed by `services.templates.install_default_templates`, which needs the matching taxonomy keys to exist first), but no UI button, API endpoint or CLI command installs it yet (see [section 8](#8-not-yet-implemented)).
+4. **Create drafting templates** under Sablonok (Templates). A library of default Hungarian templates exists in code (`backend/verdictum/services/template_library.py`, installed by `services.templates.install_default_templates`, which needs the matching taxonomy keys to exist first). Only the demo seed calls it, for its demo firms; no UI button, API endpoint or CLI command installs it in a real firm yet (see [section 8](#8-not-yet-implemented)).
 5. **Set the firm policies** under Beállítások: require MFA for everyone, and set a monthly AI budget.
 6. **Invite colleagues** ([6.2](#62-invite-a-user)).
 
@@ -673,9 +675,8 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 |---|---|---|
 | **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. | SMTP or transactional e-mail integration |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
-| **Seed / demo data script** | `make seed` and the Compose `seed` profile refer to `python -m verdictum.seed`, which does not exist yet. New firms start with no taxonomy and no templates (see [6.1](#61-first-time-setup)). | Seed script that installs the default taxonomy, the template library and a sample case from `samples/` |
-| **Installing the default template library** | It exists in code but is not exposed through the UI, API or CLI | Part of the seed script, or an admin action |
-| **End-to-end browser tests** of these workflows | Workflows are verified by API and component tests only | Playwright specs (`frontend/playwright.config.ts` points at `frontend/e2e/`, which holds only a README so far) |
+| **Installing the default taxonomy and template library in a real firm** | They exist in code, and the demo seed (`python -m verdictum.seed`) installs them for its fictional demo firms. For a real firm they are not exposed through the UI, API or CLI, so new firms start with no taxonomy and no templates (see [6.1](#61-first-time-setup)). | An admin action or a CLI command |
+| **End-to-end browser tests** of these workflows | Workflows are verified by API and component tests. The only browser spec (`frontend/e2e/screenshots.spec.ts`) signs in and captures screenshots of seeded data; it does not carry out the workflows | Functional Playwright specs for the workflows above, run in CI |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |

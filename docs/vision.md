@@ -113,7 +113,7 @@ The access rules are in `backend/verdictum/api/deps.py` and [workflows.md](workf
 
 | Principle | How it shows up in the product |
 |---|---|
-| **The lawyer is always in the loop.** | The UI repeats "Minden AI által generált tartalom ügyvédi felülvizsgálatot igényel." (all AI-generated content needs lawyer review). Only a case owner can finalise a draft. The Word export carries a highlighted review notice. |
+| **The lawyer is always in the loop.** | The UI repeats "Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel." (all AI-generated content needs lawyer review). Only a case owner can finalise a draft. The Word export carries a highlighted review notice. |
 | **Show the source, not just the answer.** | Each statement has its own source chips. A chip opens the passage in a drawer with the quote highlighted, and from there the lawyer can jump to the exact page. |
 | **Never silently degrade.** | When documents exceed the AI context budget, the screen says so (*Részleges elemzés*, partial analysis). Pages without OCR text are marked. Uncited parts of a Q&A answer get a dotted underline. |
 | **Explicit gaps beat plausible fiction.** | `[[HIÁNYZÓ: …]]` markers. Missing-evidence lists. In demo content, uncertain provisions are tagged "(ellenőrizendő)" (to be verified). |
@@ -137,7 +137,7 @@ flowchart LR
   end
   subgraph RM["Roadmap - proposed"]
     direction TB
-    R1["Demo seed, E2E tests, screenshots"]
+    R1["Functional E2E tests, default-template install"]
     R2["E-mail invitations, malware scanning"]
     R3["Large-case retrieval<br/>embeddings or hybrid search"]
     R4["Firm letterhead and tables in DOCX"]
@@ -194,7 +194,8 @@ journey
 ## 8. Screen-by-screen walkthrough
 
 The application is a single-page React app (`frontend/src/router.tsx`). Every screen below exists in
-this build, unless a part of it is marked **[Roadmap]**.
+this build, unless a part of it is marked **[Roadmap]**. Screenshots of the running product, captured in
+offline demo mode with fictional data, are in [screenshots.md](screenshots.md).
 
 ### 8.1 Sign-in, two-step verification and invitations **[Built]**
 
@@ -233,7 +234,7 @@ On small screens the brand panel is hidden, and the tagline appears above the si
 | [L] Irodai szintű adatelkülönítés és        |   | hoz létre meghívóval; nyilvános     |   |
 |     titkosítás                              |   | regisztráció nincs.                 |   |
 |                                             |   +-------------------------------------+   |
-| (shield) Minden AI által készített jogi     |   (lock) Védett munkamenet · kétlépcsős     |
+| (shield) Minden MI által készített jogi     |   (lock) Védett munkamenet · kétlépcsős     |
 | munkaterméket ügyvéd vizsgál felül.         |          azonosítás támogatott              |
 +---------------------------------------------+---------------------------------------------+
 ```
@@ -279,7 +280,7 @@ The shell is `frontend/src/layout/AppLayout.tsx`, built on a Mantine AppShell.
   - *Naplózás* (audit log);
   - *Feladatok* (jobs);
   - *Beállítások* (settings).
-- At the foot of the menu, the permanent reminder "Minden AI által generált tartalom ügyvédi
+- At the foot of the menu, the permanent reminder "Minden MI által generált tartalom ügyvédi
   felülvizsgálatot igényel." and the version (`Verdictum v0.1.0`).
 
 ### 8.3 Dashboard **[Built]**
@@ -294,7 +295,7 @@ The dashboard is `frontend/src/pages/DashboardPage.tsx`.
 |   Ügyek              | Jó napot, Dr. Minta Mária!                                          |
 |   Sablonok           |                                                                     |
 |                      | +---------------------+ +---------------------+ +-----------------+ |
-| ADMINISZTRÁCIÓ       | | Nyitott ügyeim      | | Dokumentumok a      | | AI-költség ebben| |
+| ADMINISZTRÁCIÓ       | | Nyitott ügyeim      | | Dokumentumok a      | | MI-költség ebben| |
 |   Felhasználók       | |                  4  | | nyitott ügyeimben   | | a hónapban      | |
 |   Használat és       | |                     | |                 23  | |       12,40 USD | |
 |     költségek        | +---------------------+ +---------------------+ | [====-------]   | |
@@ -312,7 +313,7 @@ The dashboard is `frontend/src/pages/DashboardPage.tsx`.
 |                      | | 5 dokumentum            | |                         | |         | |
 |                      | |            [Tulajdonos] | |                         | |         | |
 |----------------------| | Módosítva: 2026. okt.   | |                         | |         | |
-| Minden AI által      | | 17. 10:42               | |                         | |         | |
+| Minden MI által      | | 17. 10:42               | |                         | |         | |
 | generált tartalom .. | +-------------------------+ +-------------------------+ +---------+ |
 | Verdictum v0.1.0     |                                                                     |
 +----------------------+---------------------------------------------------------------------+
@@ -501,7 +502,7 @@ The icon of each step shows its live state: *Még nem futott* (not yet run), *Fo
 Every run is stored and can be picked from the run history (*Futtatási előzmények*).
 
 ```text
-AI-elemzés
+MI-elemzés
 Irányított, háromlépéses elemzés az ügy feldolgozott iratai alapján. Minden megállapításhoz
 ellenőrzött forrásidézet tartozik.
 (i) Az MI által generált tartalom ügyvédi felülvizsgálatot igényel.
@@ -517,13 +518,13 @@ ellenőrzött forrásidézet tartozik.
 | [ Pl. Vizsgálja kiemelten a kötbérigény jogalapját és a beszámítás lehetőségét.          ] |
 |                                                                  0 / 4000 karakter         |
 | [ Újrafuttatás ]   Minden futtatás új, külön elmentett eredményt hoz létre, és             |
-|                    AI-költséggel jár.                                                      |
+|                    MI-költséggel jár.                                                      |
 +--------------------------------------------------------------------------------------------+
 Futtatási előzmények  [ 2026. okt. 17. 10:42 · Sikeres · Dr. Minta Mária                  v ]
 
 +-- Forrásellenőrzés ------------------------------------------------------------------------+
 | 52 állításból 52 forrással alátámasztva, 0 ellenőrizendő, 0 forrás nélkül                  |
-| Az elemzés az ügy mind a(z) 41 iratszakaszát figyelembe vette.                             |
+| Az elemzés az ügy összes (41) iratszakaszát figyelembe vette.                              |
 +--------------------------------------------------------------------------------------------+
 
 Az ügy összefoglalása
@@ -747,7 +748,7 @@ The editor is `pages/DraftEditorPage.tsx` and `features/drafts/DraftEditor.tsx`.
 ```text
 Ügyek / Építő-Mester Kft. kontra Lakóház Beruházó Zrt. — … / Tervezetek
 Fizetési felszólítás (ügyvédi)  (edit title)                 Sablon: Fizetési felszólítás (ügyvédi)
-[ Megjelenített verzió: v3 · AI átdolgozás · 2026. okt. 17. (aktuális) v ]
+[ Megjelenített verzió: v3 · MI-átdolgozás · 2026. okt. 17. (aktuális) v ]
 [ Állapot: Felülvizsgálat alatt v ]   [ Exportálás Word-be ]   [ Tervezet törlése ]
 +------------------------------------------------------------+-------------------------------+
 | (i) Az MI által írt szöveg tervezet: minden bekezdést      | Felülvizsgálat                |
@@ -774,10 +775,10 @@ Fizetési felszólítás (ügyvédi)  (edit title)                 Sablon: Fizet
 | Jogkövetkezmények                        [Sablonszöveg]    | [ Átdolgozás indítása ]       |
 | |  …                                                       +-------------------------------+
 |                                                            | Verziótörténet [Összehasonl.] |
-|                                                            |  v3 AI átdolgozás  [Aktuális] |
+|                                                            |  v3 MI-átdolgozás  [Aktuális] |
 |                                                            |     Visszajelzés: …           |
 |                                                            |  v2 Kézi szerkesztés          |
-|                                                            |  v1 AI generálás              |
+|                                                            |  v1 MI-generálás              |
 +------------------------------------------------------------+-------------------------------+
 ```
 
@@ -816,7 +817,7 @@ bekezdés* (next flagged paragraph) steps through the flagged paragraphs and sho
 - The lawyer writes feedback (up to 4,000 characters) and can pick the sections to revise; by default
   all AI sections are revised.
 - Untouched sections and fixed text are copied unchanged.
-- The result is a new version labelled *AI átdolgozás*, and the feedback is stored with it.
+- The result is a new version labelled *MI-átdolgozás*, and the feedback is stored with it.
 
 **Versions and diff**
 
@@ -825,7 +826,7 @@ bekezdés* (next flagged paragraph) steps through the flagged paragraphs and sho
 
 ```text
 +-- Verziók összehasonlítása --------------------------------------------------------------[x]-+
-| Régebbi verzió [ v2 · Kézi szerkesztés  v ]           Újabb verzió [ v3 · AI átdolgozás  v ] |
+| Régebbi verzió [ v2 · Kézi szerkesztés  v ]           Újabb verzió [ v3 · MI-átdolgozás  v ] |
 | [x] Csak a módosult szakaszok                                 12 szó beszúrva, 4 szó törölve |
 | Beszúrt szöveg: green background    Törölt szöveg: red background, struck through            |
 |                                                                                              |
@@ -936,9 +937,9 @@ categories and no templates**. Through the UI, the administrator creates the cat
 `verdictum.services.templates.install_default_templates`, but only after the category keys the defaults
 refer to exist (`REQUIRED_TAXONOMY` in `template_library.py`: the stages `peren_kivuli` and
 `elsofoku`, the case type `munkajog` and the four objective keys), because templates are validated
-against the firm's categories. A one-command demo seed (`python -m verdictum.seed`, already referenced
-by `make seed`, `make stack-seed` and the compose `seed` service) is **[Roadmap]**: the module does not
-exist yet, so those commands fail today.
+against the firm's categories. The one-command demo seed (`python -m verdictum.seed`, `make seed`,
+`make stack-seed`; **[Built]** on 2026-10-19) installs the categories and the four default templates, but only
+for its two fictional demo firms.
 
 ### 8.13 Administration **[Built]**
 
@@ -977,14 +978,14 @@ server.
 Használat és költségek                                        Időszak [ Ez a hónap         v ]
 AI-használat, tokenek és költségek áttekintése
 2026-10-01 – 2026-10-31 (UTC)
-+-- Havi AI-keret – aktuális hónap --------------------------------------------- [Rendben] --+
++-- Havi MI-keret – aktuális hónap --------------------------------------------- [Rendben] --+
 | 12,40 USD / 50,00 USD    [==========------------------------------]          A keret 25%-a |
 | Hátralévő keret: 37,60 USD                                                    felhasználva |
 +--------------------------------------------------------------------------------------------+
-+-- Összköltség -------------+ +-- AI-hívások ---------------+ +-- Bemeneti tokenek ---------+
++-- Összköltség -------------+ +-- MI-hívások ---------------+ +-- Bemeneti tokenek ---------+
 |                  12,40 USD | |                          86 | |                   2 310 000 |
 +----------------------------+ +-----------------------------+ +-----------------------------+
-+-- Kimeneti tokenek --------+ +-- Gyorsítótárból olvasott --+ +-- Hibás hívások ------------+
++-- Kimeneti tokenek --------+ +-- Gyorsítótár-tokenek ------+ +-- Hibás hívások ------------+
 |                    190 000 | |                   1 640 000 | |                           2 |
 +----------------------------+ +-----------------------------+ +-----------------------------+
 +-- Napi bontás  ( Költség | Hívások ) ---------------+ +-- Felhasználás célja szerint ------+
@@ -995,7 +996,7 @@ AI-használat, tokenek és költségek áttekintése
 +-- Felhasználók szerint --------------------+ +-- Ügyek szerint ----------------------------+
 | Felhasználó       Hívások  Költség  Arány  | | Ügy               Hívások  Költség  Arány   |
 +--------------------------------------------+ +---------------------------------------------+
-+-- Legutóbbi AI-hívások  (Az időszak legutóbbi 50 hívása, a legújabb elöl) -----------------+
++-- Legutóbbi MI-hívások  (Az időszak legutóbbi 50 hívása, a legújabb elöl) -----------------+
 | Időpont | Cél | Felhasználó | Ügy | Modell | Állapot | Tokenek (be / ki) | Gyorsítótár | … |
 +--------------------------------------------------------------------------------------------+
 ```
@@ -1043,8 +1044,8 @@ reach. The page then shows only the setup card.
 | Q&A | Native Claude citations resolved to passages; uncited-content flag; answer history. | Streaming answers; saving answers into analyses or drafts; firm-wide search. |
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian cases; price and effort configuration without code; streaming for long outputs; per-case budgets. |
-| Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. The compose `seed` service exists but depends on the missing seed module. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 1,180 backend tests, 493 frontend tests, PostgreSQL RLS and migration tests, sample-document tests. | Playwright end-to-end suite and README screenshots; an independent penetration test; review of templates and prompts by a Hungarian lawyer. |
+| Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
+| Assurance | About 1,250 backend tests, 500 frontend tests, PostgreSQL RLS and migration tests, sample-document tests. | A functional Playwright end-to-end suite in CI; an independent penetration test; review of templates and prompts by a Hungarian lawyer. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1090,10 +1091,10 @@ Verdictum deliberately does **not**:
 **Verified**
 
 - 71 API operations in the OpenAPI schema.
-- About 1,180 backend tests pass on SQLite (1,179 passed, 36 skipped). The skipped tests need
+- About 1,250 backend tests pass on SQLite (1,213 passed, 36 skipped on 2026-10-19). The skipped tests need
   PostgreSQL (RLS policies, migrations, PostgreSQL full-text search; 35 tests) or a local Tesseract
   binary (1 test). They run when a PostgreSQL database or Tesseract is available, e.g. in CI.
-- 493 frontend tests in 40 files, and 39 sample-document tests.
+- 500 frontend tests in 43 files, and 39 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass: backend (SQLite, 95% coverage), backend on PostgreSQL, frontend,
   sample documents, and container images (builds, Trivy scan, compose smoke test).
@@ -1104,9 +1105,10 @@ Verdictum deliberately does **not**:
 
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
-- No Playwright end-to-end specs (only the configuration and a README exist) and no README
-  screenshots.
-- No demo seed module, so `make seed` and the compose `seed` service fail today.
+- No functional Playwright end-to-end tests. The only spec captures the screenshots; it does not drive the
+  workflows and does not run in CI.
+- No install path for the default categories and templates in a real firm (only the demo seed installs them,
+  for its demo firms).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - No e-mail sending, no password-reset flow and no malware scanning.

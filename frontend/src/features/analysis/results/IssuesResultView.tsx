@@ -15,6 +15,12 @@ import { STRENGTH_COLORS } from '../colors';
 import { SectionIcon } from '../SectionIcon';
 import { SourcesLine } from '../SourcesLine';
 
+/** A legal citation is never cut off: on a narrow screen the badge text wraps onto more lines. */
+const WRAPPING_BADGE = {
+  root: { height: 'auto', minHeight: 'var(--badge-height)', minWidth: 0, maxWidth: '100%', paddingBlock: 3 },
+  label: { whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.3 },
+} as const;
+
 export interface IssuesResultViewProps {
   data: IssuesResult;
   caseId: string;
@@ -148,7 +154,15 @@ export function IssuesResultView({ data, caseId }: IssuesResultViewProps) {
                         <>
                           <Group gap={6} data-testid="legal-basis">
                             {issue.legal_basis.map((basis, basisIndex) => (
-                              <Badge key={basisIndex} variant="outline" color="gold" radius="sm" tt="none" size="lg">
+                              <Badge
+                                key={basisIndex}
+                                variant="outline"
+                                color="gold"
+                                radius="sm"
+                                tt="none"
+                                size="lg"
+                                styles={WRAPPING_BADGE}
+                              >
                                 {basis}
                               </Badge>
                             ))}

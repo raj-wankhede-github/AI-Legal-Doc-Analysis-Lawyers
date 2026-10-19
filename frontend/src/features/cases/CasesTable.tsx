@@ -56,7 +56,7 @@ export function CasesTable({ cases }: CasesTableProps) {
                 </Stack>
               </Table.Td>
               <Table.Td style={{ whiteSpace: 'nowrap' }}>{item.reference_no || '–'}</Table.Td>
-              <Table.Td>{item.client_name || '–'}</Table.Td>
+              <Table.Td miw={140}>{item.client_name || '–'}</Table.Td>
               <Table.Td>{label('case_type', item.case_type)}</Table.Td>
               <Table.Td>{label('procedural_stage', item.procedural_stage)}</Table.Td>
               <Table.Td>

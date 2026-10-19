@@ -266,9 +266,9 @@ describe('QATab – asking questions', () => {
   });
 
   it.each([
-    [402, 'ai_budget_exceeded', 'Az iroda havi AI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'],
+    [402, 'ai_budget_exceeded', 'Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'],
     [429, 'rate_limited', 'Túl sok kérés rövid időn belül. Kérjük, várjon egy kicsit, majd próbálja újra.'],
-    [503, 'ai_unavailable', 'Az AI-szolgáltatás átmenetileg nem érhető el. Próbálja újra néhány perc múlva.'],
+    [503, 'ai_unavailable', 'Az MI-szolgáltatás átmenetileg nem érhető el. Próbálja újra néhány perc múlva.'],
     [409, 'no_documents_ready', 'Az ügyben még nincs feldolgozott dokumentum.'],
   ])('translates %s %s and gives the question back', async (status, code, message) => {
     const api = installFetchMock().on('GET', QA_PATH, []);

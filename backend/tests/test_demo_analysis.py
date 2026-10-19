@@ -16,7 +16,7 @@ from verdictum.ai.context import RefEntry, RefMap
 from verdictum.ai.demo import DemoProvider
 from verdictum.ai.demo import analysis as demo_analysis
 from verdictum.ai.provider import DemoContext, Passage
-from verdictum.ai.schemas.analysis import EvidenceOutput, FactsOutput, IssuesOutput
+from verdictum.ai.schemas.analysis import EvidenceOutput, FactsOutput, Issue, IssuesOutput
 from verdictum.ai.verification import annotate, normalize_for_match
 
 CONTRACT_P1 = (
@@ -384,3 +384,38 @@ def test_quotes_never_contain_text_outside_their_passage() -> None:
 def test_locate_quote_rejects_empty_quotes(bad: str) -> None:
     document = demo_analysis.group_by_document(GENERIC)[0]
     assert demo_analysis.locate_quote(document, bad) is None
+
+
+def test_lawyer_guidance_moves_matching_issues_first_and_says_so() -> None:
+    issues = [
+        Issue(
+            title=title,
+            description=description,
+            legal_basis=[],
+            position_strength="unclear",
+            supporting_points=[],
+            counter_arguments=[],
+            evidence_needed=[],
+        )
+        for title, description in (
+            ("A díj esedékessége", "A végszámla esedékessé vált-e."),
+            ("Késedelem", "A határidő meghosszabbodott, ezért a kötbér nem jár."),
+            ("Kötbér és beszámítás", "A beszámítás csak lejárt követeléssel hatályos."),
+        )
+    ]
+    guided = DemoContext(extras={"lawyer_guidance": "Különösen a kötbért és a beszámítást vizsgáld."})
+    ranked, note = demo_analysis.rank_by_guidance(issues, guided)
+    assert [issue.title for issue in ranked] == ["Kötbér és beszámítás", "Késedelem", "A díj esedékessége"]
+    assert note is not None and "„kötbért”, „beszámítást”" in note
+    assert "különösen" not in demo_analysis.guidance_keywords("Különösen a kötbért vizsgáld.")
+
+    unrelated = DemoContext(extras={"lawyer_guidance": "A végrehajtási költségeket nézd meg."})
+    same, unmatched = demo_analysis.rank_by_guidance(issues, unrelated)
+    assert same == issues and unmatched == demo_analysis.DEMO_GUIDANCE_UNMATCHED_NOTE
+    assert demo_analysis.rank_by_guidance(issues, DemoContext()) == (issues, None)
+
+    generic = demo_analysis.generic_issues(
+        DemoContext(passages=CTX.passages, extras={"lawyer_guidance": "Elsősorban a beszámítást vizsgáld."})
+    )
+    assert generic.issues[0].title == "Beszámítás"
+    assert demo_analysis.DEMO_GUIDANCE_NOTE not in generic.overall_assessment

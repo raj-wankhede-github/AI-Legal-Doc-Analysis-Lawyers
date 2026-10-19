@@ -45,7 +45,7 @@ export function PageHeader({ title, description, actions, breadcrumbs, badge }: 
             <Title order={2} style={{ overflowWrap: 'anywhere' }}>
               {title}
             </Title>
-            {badge}
+            {badge && <Box style={{ flexShrink: 0 }}>{badge}</Box>}
           </Group>
           {description && (
             <Text c="dimmed" size="sm">

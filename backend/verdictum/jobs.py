@@ -26,7 +26,7 @@ import os
 import re
 import threading
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -165,11 +165,14 @@ def enqueue(
     return job
 
 
-def claim_next(db: Session, worker_id: str) -> Job | None:
+def claim_next(db: Session, worker_id: str, *, firm_ids: Collection[uuid.UUID] | None = None) -> Job | None:
     """Atomically move the next due job to ``running`` (commits). Returns it, or ``None`` if nothing is
-    due."""
+    due. With ``firm_ids`` only jobs of those firms are considered (the demo seed never works on other
+    firms' jobs)."""
     now = utcnow()
-    due = (Job.status == "queued", Job.run_after <= now)
+    due = [Job.status == "queued", Job.run_after <= now]
+    if firm_ids is not None:
+        due.append(Job.firm_id.in_(list(firm_ids)))
     order = (Job.run_after, Job.created_at)
     if db.get_bind().dialect.name == "postgresql":
         job = db.scalar(select(Job).where(*due).order_by(*order).limit(1).with_for_update(skip_locked=True))
@@ -245,11 +248,16 @@ def _run_failure_hook(db: Session, job: Job, exc: BaseException) -> None:
 
 
 # --------------------------------------------------------------------------- execution
-def requeue_stale(db: Session, *, stale_after: timedelta = STALE_AFTER) -> int:
-    """Re-queue (or fail, when out of attempts) running jobs whose lock is older than ``stale_after``.
-    Commits."""
+def requeue_stale(
+    db: Session, *, stale_after: timedelta = STALE_AFTER, firm_ids: Collection[uuid.UUID] | None = None
+) -> int:
+    """Re-queue (or fail, when out of attempts) running jobs whose lock is older than ``stale_after``
+    (only jobs of ``firm_ids`` when given). Commits."""
     cutoff = utcnow() - stale_after
-    stale = list(db.scalars(select(Job).where(Job.status == "running", Job.locked_at < cutoff)))
+    conditions = [Job.status == "running", Job.locked_at < cutoff]
+    if firm_ids is not None:
+        conditions.append(Job.firm_id.in_(list(firm_ids)))
+    stale = list(db.scalars(select(Job).where(*conditions)))
     for job in stale:
         set_tenant(db, job.firm_id)
         job.locked_at = None
@@ -338,17 +346,22 @@ def run_job(session_factory: sessionmaker[Session], job_id: uuid.UUID) -> str:
 
 
 def run_pending_jobs(
-    session_factory: sessionmaker[Session], max_jobs: int = 100, *, worker_id: str | None = None
+    session_factory: sessionmaker[Session],
+    max_jobs: int = 100,
+    *,
+    worker_id: str | None = None,
+    firm_ids: Collection[uuid.UUID] | None = None,
 ) -> int:
-    """Process due jobs synchronously until none are due or ``max_jobs`` ran. Returns the number processed."""
+    """Process due jobs synchronously until none are due or ``max_jobs`` ran. Returns the number processed.
+    With ``firm_ids`` only the jobs of those firms are recovered, claimed and run."""
     load_handlers()
     wid = worker_id or f"inline-{os.getpid()}-{threading.get_ident()}"
     with session_factory() as db:
-        requeue_stale(db)
+        requeue_stale(db, firm_ids=firm_ids)
     processed = 0
     while processed < max_jobs:
         with session_factory() as db:
-            job = claim_next(db, wid)
+            job = claim_next(db, wid, firm_ids=firm_ids)
             job_id = job.id if job is not None else None
         if job_id is None:
             break

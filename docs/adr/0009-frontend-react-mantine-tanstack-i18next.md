@@ -26,7 +26,7 @@ developer after handover.
 | API client | `fetch` wrapper | `frontend/src/api/client.ts`: same-origin cookies, `X-CSRF-Token` on unsafe methods, `apiPath` template tag that percent-encodes ids and rejects `.`/`..` segments, normalised `ApiError` with the error code |
 | Untrusted text | Rendered as text only | No `dangerouslySetInnerHTML` anywhere; search snippets and quote highlights use offsets, not markup |
 | Other libraries | `diff` (version comparison), `qrcode` (MFA QR code rendered locally), `dayjs` (dates), `@fontsource/inter` (self-hosted font) | No third-party CDN requests; CSP `connect-src 'self'` and `font-src 'self'` hold |
-| Tests | Vitest and Testing Library (493 tests as of 2026-10-17); Playwright configured, specs not yet written | `frontend/src/**/__tests__/`, `frontend/e2e/` |
+| Tests | Vitest and Testing Library (493 tests as of 2026-10-17); Playwright with one spec that captures the screenshots (2026-10-19), functional specs not yet written | `frontend/src/**/__tests__/`, `frontend/e2e/` |
 
 ## Consequences
 

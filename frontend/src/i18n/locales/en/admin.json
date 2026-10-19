@@ -326,7 +326,8 @@
       "job_retried": "Background job retried",
       "taxonomy_created": "Category created",
       "taxonomy_updated": "Category updated",
-      "audit_exported": "Audit log exported"
+      "audit_exported": "Audit log exported",
+      "seed_completed": "Demo data loaded"
     }
   },
   "jobs": {

@@ -302,7 +302,7 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
               value={String(selectedNo)}
               onChange={(event) => selectVersion(Number(event.currentTarget.value))}
               disabled={editing}
-              w={{ base: '100%', xs: 300 }}
+              w={{ base: '100%', xs: 440 }}
               leftSection={<IconHistory size={16} />}
             />
           )}

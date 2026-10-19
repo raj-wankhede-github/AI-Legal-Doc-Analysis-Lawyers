@@ -67,7 +67,7 @@ processes and makes no network calls. In demo mode the "Claude API or Amazon Bed
 |---|---|---|---|---|---|
 | **Web SPA** | Every screen; Hungarian-first UI with full English; talks only to `/api` | `frontend/src/` | Static build served by Caddy. In development: Vite on `:5173`, which proxies `/api` to `:8000` | JSON over HTTP with cookies, plus the `X-CSRF-Token` header on unsafe methods | `frontend/src/**/__tests__/` (Vitest, 40 files) |
 | **Edge** | TLS termination (automatic HTTPS for a real domain), Host validation, security headers, SPA fallback, reverse proxy, upload body limit (`VERDICTUM_PROXY_MAX_UPLOAD`, default `30MB`) | `deploy/Caddyfile`, `frontend/Dockerfile` | `web` container, the only one that publishes ports (default `127.0.0.1:8080` / `8443`) | HTTP(S) | CI job `docker` in `.github/workflows/ci.yml`: validates the compose file, builds both images, scans them with Trivy (fails on fixable CRITICAL findings), then a compose smoke test checks `/api/ready` through Caddy, the CSP / `frame-ancestors` / `nosniff` headers, that the `Server` header is removed, and that `migrate` exits with 0 |
-| **API** | REST API, authentication and authorisation, upload acceptance, search, synchronous Q&A, DOCX export, administration | `backend/verdictum/` (`main.py`, `api/`, `services/`, …) | `api` container: `uvicorn verdictum.main:app` on `:8000` | 71 HTTP operations under `/api` (see [API](api.md)); `/api/health`, `/api/ready` | `backend/tests/` (~1,180 tests) |
+| **API** | REST API, authentication and authorisation, upload acceptance, search, synchronous Q&A, DOCX export, administration | `backend/verdictum/` (`main.py`, `api/`, `services/`, …) | `api` container: `uvicorn verdictum.main:app` on `:8000` | 71 HTTP operations under `/api` (see [API](api.md)); `/api/health`, `/api/ready` | `backend/tests/` (~1,250 tests) |
 | **Worker** | Background jobs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`; recovery of stale locks; housekeeping every 600 s | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | `worker` container: `python -m verdictum.worker`. In development optionally a thread inside the API (`VERDICTUM_WORKER_EMBEDDED=true`) | Polls the `jobs` table every `VERDICTUM_WORKER_POLL_SECONDS` (default 2.0 s) when idle | `tests/test_jobs.py`, `tests/test_cli_worker.py` |
 | **Migrations** | Schema, Row-Level Security policies, append-only audit triggers, least-privilege grants | `backend/alembic/` (single revision `0001`) | One-shot `migrate` container with the schema-owner role | `alembic upgrade head` | `tests/test_migrations.py` (partly PostgreSQL-only) |
 | **PostgreSQL** | System of record, Hungarian full-text search, job queue (`FOR UPDATE SKIP LOCKED`), rate-limit counters | none (schema: [Data model](data-model.md)) | `db` container `postgres:17-alpine` on an internal network with no egress | SQL. The app role (`verdictum_app`) is bound by RLS | `tests/test_postgres_rls.py` (marked `postgres`) |
@@ -75,10 +75,11 @@ processes and makes no network calls. In demo mode the "Claude API or Amazon Bed
 | **AI provider** | Structured analysis and drafting output, cited answers, vision OCR | `backend/verdictum/ai/` | External HTTPS (Claude API, or Bedrock with the default region `eu-central-1`), or the in-process demo provider | `LLMProvider` protocol (§5) | `tests/test_ai_*.py`, `tests/test_demo_*.py` |
 | **OCR engine** | Text for scanned PDF pages | `backend/verdictum/services/ingestion/ocr.py` | Tesseract subprocess. The `hun` and `eng` language packs are installed in `backend/Dockerfile` | `pytesseract` | `tests/test_ingestion_extract.py` (Tesseract is mocked; the real-binary test is skipped when Tesseract is not installed) |
 
-> **Not yet implemented:** the compose file defines an optional `seed` service (`--profile demo`), and
-> `Makefile` has `seed` / `stack-seed` targets. Both run `python -m verdictum.seed`, which **does not exist
-> yet**. Create the first firm and administrator with `python -m verdictum.cli create-admin` (see
-> [Development](development.md)).
+> **Demo data:** the compose file defines an optional one-shot `seed` service (`--profile demo`), and
+> `Makefile` has `seed` / `stack-seed` targets. Both run `python -m verdictum.seed` (`backend/verdictum/seed.py`),
+> which loads fictional demo data for evaluation and refuses production mode
+> ([Development §7.1](development.md#71-demo-data)). A real firm and its first administrator are created with
+> `python -m verdictum.cli create-admin`.
 
 ---
 
@@ -220,8 +221,9 @@ flowchart TD
 
 `RouteErrorPage` is the `errorElement` of every top-level route. It is the only page that is not lazy-loaded.
 
-> **Not yet implemented:** Playwright end-to-end specs. `frontend/playwright.config.ts` and
-> `frontend/e2e/README.md` exist, but there are no `*.spec.ts` files yet. See [Testing](testing.md).
+> **Browser tests:** `frontend/e2e/screenshots.spec.ts` (Playwright) signs in and captures the
+> [screenshots](screenshots.md) against a seeded stack. Functional end-to-end specs are **not implemented yet**.
+> See [Testing](testing.md).
 
 ---
 
@@ -475,7 +477,7 @@ Known deviations, kept as small technical debt:
 | A service imports from the API layer | `services/admin.py` imports `AuthContext` and `Pagination` from `api/deps.py` | Admin services cannot be reused outside the HTTP context without that type. Low impact |
 | Services import API schemas | `services/drafting.py` (`DraftVersionCreate`), `services/templates.py` (`TemplateIn`), `services/admin.py` (the response models in `schemas/admin.py`, plus `UserRef`) | Couples domain functions to the request and response shapes. Acceptable at this size |
 | The AI layer reads the database | `ai/context.py` loads `Chunk` / `Document` / `DocumentPage` rows itself | Passage selection is not a pure function. It applies its own `firm_id` filter as defence in depth |
-| References to a missing module | `Makefile` (`seed`, `stack-seed`), `docker-compose.yml` (`seed` service) and `frontend/e2e/README.md` run `python -m verdictum.seed`; the docstring of `services/template_library.py` and a comment in `db.py` mention a seed script | The commands fail until the seed script exists (roadmap) |
+| The demo seed reaches into several layers | `seed.py` builds the request schemas and calls the services directly (with a transient `AuthContext` for the admin services) instead of going through HTTP | It must follow service signature changes; `tests/test_seed.py` catches breakage. Low impact |
 
 ---
 

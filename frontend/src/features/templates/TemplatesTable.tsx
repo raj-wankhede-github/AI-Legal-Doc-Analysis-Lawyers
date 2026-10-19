@@ -1,4 +1,4 @@
-import { Anchor, Table, Text } from '@mantine/core';
+import { Anchor, Table, Text, VisuallyHidden } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useTaxonomyLabel } from '../../api/auth';
@@ -23,7 +23,9 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
   return (
     <Table.ScrollContainer minWidth={820}>
       <Table striped>
-        <Table.Caption>{t('list.caption')}</Table.Caption>
+        <Table.Caption>
+          <VisuallyHidden>{t('list.caption')}</VisuallyHidden>
+        </Table.Caption>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('fields.name')}</Table.Th>
@@ -49,13 +51,13 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
                   {template.name}
                 </Anchor>
                 {template.description && (
-                  <Text size="xs" c="dimmed" lineClamp={2}>
+                  <Text size="xs" c="dimmed" lineClamp={1} title={template.description}>
                     {template.description}
                   </Text>
                 )}
               </Table.Td>
               <Table.Td>{template.case_type ? label('case_type', template.case_type) : any}</Table.Td>
-              <Table.Td>
+              <Table.Td style={{ whiteSpace: 'nowrap' }}>
                 {template.procedural_stage ? label('procedural_stage', template.procedural_stage) : any}
               </Table.Td>
               <Table.Td>{template.objective ? label('objective', template.objective) : any}</Table.Td>
@@ -65,7 +67,9 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
                 <StatusBadge status={template.is_active ? 'active' : 'inactive'} />
               </Table.Td>
               <Table.Td>
-                <Text size="sm">{format.date(template.updated_at)}</Text>
+                <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+                  {format.date(template.updated_at)}
+                </Text>
               </Table.Td>
             </Table.Tr>
           ))}

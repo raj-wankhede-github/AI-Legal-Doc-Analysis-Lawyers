@@ -7,6 +7,7 @@ import {
   diffVersions,
   draftEditorPath,
   flaggedParagraphDomIds,
+  mergeReplacements,
   paragraphFlag,
   paragraphKey,
   parseVersionParam,
@@ -150,6 +151,30 @@ describe('diffTexts / diffVersions', () => {
       'késedelmi kamattal',
     ]);
     expect(parts[0]).toEqual({ kind: 'equal', value: 'A felperes ' });
+  });
+
+  it('shows a replaced phrase as one deletion followed by one insertion', () => {
+    const before = '[[HIÁNYZÓ: az eljáró bíróság megnevezése]] részére\nÜgyszám: (a bíróság tölti ki)';
+    const after = 'Fővárosi Törvényszék részére\nÜgyszám: (a bíróság tölti ki)';
+    const parts = diffTexts(before, after);
+    expect(oldText(parts)).toBe(before);
+    expect(newText(parts)).toBe(after);
+    expect(parts.slice(0, 2)).toEqual([
+      { kind: 'removed', value: '[[HIÁNYZÓ: az eljáró bíróság megnevezése]]' },
+      { kind: 'added', value: 'Fővárosi Törvényszék' },
+    ]);
+    expect(parts[2]).toEqual({ kind: 'equal', value: ' részére\nÜgyszám: (a bíróság tölti ki)' });
+  });
+
+  it('keeps pure insertions and deletions as they are', () => {
+    const parts = mergeReplacements([
+      { kind: 'equal', value: 'A ' },
+      { kind: 'added', value: 'nagyon' },
+      { kind: 'equal', value: ' ' },
+      { kind: 'added', value: 'fontos' },
+      { kind: 'equal', value: ' szöveg.' },
+    ]);
+    expect(parts.map((part) => part.kind)).toEqual(['equal', 'added', 'equal', 'added', 'equal']);
   });
 
   it('marks identical text as a single equal part', () => {

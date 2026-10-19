@@ -1,9 +1,10 @@
 # Development guide
 
-> **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build). Every command below exists in
-> the repository (`Makefile`, `backend/pyproject.toml`, `frontend/package.json`, `backend/verdictum/cli.py`).
-> Things that are referenced somewhere but **not implemented yet** are marked as such, most importantly the demo
-> seed script (`python -m verdictum.seed`).
+> **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build); the demo seed
+> (`python -m verdictum.seed`, [§7.1](#71-demo-data)) was added on 2026-10-19. Every command below exists in the
+> repository (`Makefile`, `backend/pyproject.toml`, `frontend/package.json`, `backend/verdictum/cli.py`,
+> `backend/verdictum/seed.py`). Things that are **not implemented yet** are marked as such and listed in
+> [§16](#16-not-yet-implemented).
 
 This guide gets a developer from a fresh clone to a running Verdictum (API, worker and web client) on Windows,
 macOS or Linux, explains how configuration works in development, and lists the conventions and checklists used
@@ -57,8 +58,9 @@ make dev-worker    # terminal 2: background worker (ingestion, analysis, draftin
 make dev-web       # terminal 3: web client on http://localhost:5173 (proxies /api to :8000)
 ```
 
-Then create a firm and an administrator ([§7](#7-creating-the-first-firm-and-administrator)) and open
-<http://localhost:5173>. `make help` lists every target.
+Then create a firm and an administrator ([§7](#7-creating-the-first-firm-and-administrator)), or load the
+fictional demo data with `make seed` ([§7.1](#71-demo-data)), and open <http://localhost:5173>. `make help` lists
+every target.
 
 ## 3. Setup step by step
 
@@ -235,15 +237,129 @@ are created by a firm administrator under Sablonok (Templates); creating, replac
 is admin-only. The full first-time setup is in
 [Workflows §6.1](workflows.md#61-first-time-setup).
 
-> **Not implemented yet:** `make seed` and the compose `seed` service call `python -m verdictum.seed`, which
-> does not exist (the command fails with `No module named verdictum.seed`). There are therefore no demo
-> users, no demo firm and no demo passwords in this repository. `frontend/e2e/README.md` describes the
-> accounts a future seed script would create; they do not exist today.
+### 7.1 Demo data
+
+For evaluation, demos and the screenshots, `python -m verdictum.seed` (`backend/verdictum/seed.py`) loads a
+complete set of **fictional** demo data. It works through the same services, request schemas and audit events
+as the API:
+
+- the firm **Kovács & Társai Ügyvédi Iroda** (slug `kovacs-tarsai`, monthly AI budget USD 50.00, MFA not
+  required) with an administrator, two lawyers and an assistant, and a pending invitation for
+  `gyakornok@kovacs-tarsai.example` (lawyer). One lawyer, Dr. Tóth Márton, has two-step sign-in switched on: the
+  seed gives him a random TOTP secret that is stored only encrypted (bound to his user id) and is never printed,
+  and it discards his recovery codes, so nobody can complete his sign-in. He shows an MFA-protected colleague in
+  the user list;
+- the firm **Horváth Legal Kft.** (slug `horvath-legal`) with one administrator and one case without documents,
+  for checking tenant isolation;
+- in both firms, the categories (5 case types, 4 procedural stages, 5 drafting objectives, with Hungarian and
+  English labels, created like `POST /api/admin/taxonomy`) and the four default templates of
+  `services/template_library.py`;
+- the sample case from `samples/manifest.json` (*KT/2026/0412*, Dr. Szabó Péter and Dr. Kovács Anna owners, Nagy
+  Eszter viewer) with its five documents, uploaded through the ingestion pipeline and processed, plus four
+  cases with metadata only (one of them closed);
+- **with the offline `demo` provider only:** on the sample case, the analysis steps facts, issues (with the lawyer
+  guidance "Különösen a kötbért és a beszámítást vizsgáld.") and evidence; three questions with citations; a
+  payment demand draft; and a statement of claim draft with an AI revision of the facts section (feedback:
+  "Egészítsd ki a tényállást a szerződés 7.3. pontjával: csekély jelentőségű hiányok miatt a Megrendelő az
+  átvételt nem tagadhatja meg.") and a manual edit that fills in the fee-payment exhibit (versions 1 to 3). The
+  competent court stays a `[[HIÁNYZÓ: …]]` marker, so the current version still shows a flagged paragraph;
+- **an illustrative history**, outside production and unless `--no-history` is given: the seeded records are
+  moved to deterministic working days of the last seven weeks (cases, documents, analyses, questions, drafts,
+  versions, jobs and the demo provider's usage rows; the audit log keeps its real times and the invitation its
+  real 72-hour expiry), the users get plausible last sign-ins, and with the demo provider the seed adds AI usage
+  rows for three weeks of work on the sample case. Those rows carry Claude token counts priced with
+  `ai/pricing.py` (about USD 20-30 over three weeks) and the model label `claude-opus-5-5 (illusztratív)`. They
+  are demo figures for the usage report and the dashboard; no API call is made.
+
+| Account | Firm role | Name |
+|---|---|---|
+| `admin@kovacs-tarsai.example` | admin | Dr. Kovács Anna |
+| `lawyer@kovacs-tarsai.example` | lawyer | Dr. Szabó Péter |
+| `assistant@kovacs-tarsai.example` | assistant | Nagy Eszter |
+| `toth.marton@kovacs-tarsai.example` | lawyer, MFA on (cannot sign in; display only) | Dr. Tóth Márton |
+| `admin@horvath-legal.example` | admin (second firm) | Dr. Horváth Gábor |
+
+The e-mail addresses use the reserved `.example` domain. All accounts share one password, which must pass the
+regular password policy:
+
+1. the first line of standard input with `--password-stdin` (like `cli create-admin --password-stdin`);
+2. otherwise the value of `VERDICTUM_SEED_PASSWORD`;
+3. otherwise, outside production and **only when `VERDICTUM_PUBLIC_URL` is a localhost address** (`localhost`,
+   `127.0.0.1`, `::1`), the public demo password `Verdictum-Demo-2026!`. A stack reachable under another name
+   needs a password of its own, even in development mode.
+
+**Running it**
+
+```bash
+make seed                                               # local development (SQLite by default)
+cd backend && .venv/Scripts/python.exe -m verdictum.seed   # the same without make (macOS/Linux: .venv/bin/python)
+
+make stack-seed                                         # Docker stack (local evaluation profile)
+docker compose --profile demo run --rm seed             # the same without make
+```
+
+- **Local development:** the seed runs the demo firms' background jobs itself, so no worker needs to be running.
+  It creates the SQLite tables if they are missing. Without Tesseract ([§9](#9-ocr-tesseract-on-a-developer-machine))
+  the seed still completes, but the scanned invoice is stored without text (warning `ocr_unavailable`). Then
+  start the API and the web app ([§4](#4-running-the-app-locally)) and sign in.
+- **Docker:** the compose `seed` service (profile `demo`) runs after `migrate`, mounts `samples/` read-only and
+  uses the stack's database and document storage. Its image includes Tesseract, so the scanned invoice is
+  OCR'd. `VERDICTUM_SEED_PASSWORD` is **not** part of the environment that `docker-compose.yml` passes to the
+  containers, and a value in `.env` does not reach them either. To use your own password, pipe it in
+  (`docker compose --profile demo run --rm -T seed python -m verdictum.seed --password-stdin < password-file`),
+  or export the variable in your shell and hand it over by name, so the value never appears on the command line:
+  `docker compose --profile demo run --rm -e VERDICTUM_SEED_PASSWORD seed`.
+- **Options:** `--skip-ai` loads everything except analyses, questions and drafts; `--no-history` keeps the real
+  timestamps and adds no illustrative usage; `--password-stdin` reads the password from standard input;
+  `--samples-dir PATH` reads the sample files from another folder (default: `$VERDICTUM_SAMPLES_DIR`, else
+  `<repo>/samples`); `--timeout SECONDS` is the wait per background job (default 600); `--allow-production` is
+  described below.
+- **Output:** one progress line per step, then the demo accounts and the sign-in URL (`VERDICTUM_PUBLIC_URL`).
+  The password is printed only when it is the public default outside production; MFA secrets, invitation links
+  and the database URL never are. Exit codes: `0` done or already seeded, `1` failed or found the data of an
+  interrupted run, `2` refused (environment, configuration, password, samples) before anything was written.
+
+**Safety rules**
+
+- **Production is refused.** The seed treats the environment as production when `VERDICTUM_ENV=production`, and
+  also when `VERDICTUM_ENV` is not set at all while the database is not SQLite: `config.py` defaults a missing
+  value to development, but a host run pointed at PostgreSQL may be pointed at production. Set
+  `VERDICTUM_ENV=development` explicitly to seed a local PostgreSQL database. Note that `docker-compose.yml`
+  defaults `VERDICTUM_ENV` to `production`, so the stack must use the local evaluation profile of
+  `.env.example`. `--allow-production` overrides the refusal only together with a password of your own
+  (`--password-stdin` or `VERDICTUM_SEED_PASSWORD`, never the public one) and only when the configuration passes
+  the API's own production checks (master key, HTTPS URLs, secure cookies, PostgreSQL). A production seed never
+  adds the illustrative history. Never seed a database that holds client data.
+- **No paid API calls, no foreign work.** AI content is generated only when `VERDICTUM_LLM_PROVIDER=demo`. With
+  any other provider the seed skips it and says so. The seed runs only the two demo firms' background jobs
+  inline; jobs of any other firm in the same database are never claimed.
+- **Idempotent, and honest about interrupted runs.** The last step of a run writes the audit event
+  `seed.completed`. When the firm `kovacs-tarsai` exists and that event is present, the seed changes nothing and
+  exits 0. When the firm exists without it, a previous run was interrupted (failure, timeout, Ctrl+C): the seed
+  says so and exits 1 instead of reporting success. If a demo e-mail address (users and the invitation) or the
+  slug `horvath-legal` is already taken by other data, it refuses before writing anything, so existing accounts
+  are never taken over.
+- **Verified samples.** Each sample file is checked against the SHA-256 and size in `samples/manifest.json`
+  before the database is opened.
+- **No secrets in errors.** A configuration error (for example a malformed `VERDICTUM_MASTER_KEY`) is reported
+  with the field name only; settings validation hides input values everywhere. A data validation error shows
+  field locations and error types, never the (possibly document-derived) input.
+- **Reset.** To load the data again, start from an empty database: `docker compose down -v` (this **deletes all
+  data** of the stack), then `up -d` and the seed; locally, delete `backend/data/verdictum.db` and
+  `backend/data/storage`. If the seed fails halfway, it says so; reset the same way before running it again.
+
+The tests are in `backend/tests/test_seed.py`: the full demo contract, the illustrative history and its working
+days, tenant isolation of the seeded firms through the API (including the MFA account), `--skip-ai`,
+`--no-history`, idempotency and interrupted runs, other firms' jobs, the production refusal (including a missing
+`VERDICTUM_ENV` with PostgreSQL and the production configuration checks), the localhost rule for the public
+password, `--password-stdin`, the password policy, configuration and validation errors without secrets, tampered
+sample files and existing accounts.
 
 ## 8. Trying it with the sample case
 
 `samples/` contains five fictional Hungarian case documents (a construction-contract payment dispute), a
-`manifest.json` and a bilingual `samples/README.md`. They drive the demo fixtures and several backend tests.
+`manifest.json` and a bilingual `samples/README.md`. They drive the demo fixtures and several backend tests. The
+demo seed ([§7.1](#71-demo-data)) loads this case ready-made; to walk through it by hand:
 
 1. Create a case (any title; the suggested taxonomy is in `samples/README.md`).
 2. Upload the files **in the order of `upload_order` in `samples/manifest.json`** (01 … 05), so that the
@@ -283,6 +399,7 @@ above, or a Windows/macOS build that includes the Hungarian language data) and m
 │   │   ├── jobs.py              PostgreSQL/SQLite job queue: enqueue, claim, retry, stale-lock recovery
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
 │   │   ├── cli.py               python -m verdictum.cli create-admin
+│   │   ├── seed.py              python -m verdictum.seed: fictional demo data (§7.1)
 │   │   ├── errors.py            AppError and the JSON error envelope
 │   │   ├── logging.py           JSON logging, request ids, redaction of sensitive keys
 │   │   ├── api/                 FastAPI routers (auth, cases, documents, analysis, qa, drafts, templates, admin, …) + deps.py
@@ -292,7 +409,7 @@ above, or a Windows/macOS build that includes the Hungarian language data) and m
 │   │   ├── models/              SQLAlchemy models (tenancy, auth, cases, documents, analysis, drafting, ops)
 │   │   └── schemas/             Pydantic request/response models
 │   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit)
-│   ├── tests/                   pytest suite (58 test modules) + factories + fixtures/
+│   ├── tests/                   pytest suite (59 test modules) + factories + fixtures/
 │   ├── Dockerfile               api / worker / migrate image
 │   └── pyproject.toml           dependencies, ruff, mypy, pytest, coverage, bandit config
 ├── frontend/                    React 19 + TypeScript + Vite SPA
@@ -305,7 +422,7 @@ above, or a Windows/macOS build that includes the Hungarian language data) and m
 │   │   ├── layout/              authenticated shell
 │   │   ├── i18n/                i18next setup, formatters, locales/{hu,en}/<namespace>.json
 │   │   └── test/                Vitest setup, fetch mock, render helpers, fixtures
-│   ├── e2e/                     Playwright README only (no specs yet)
+│   ├── e2e/                     Playwright: screenshots.spec.ts, support/ helpers, README
 │   ├── Dockerfile               SPA build + Caddy runtime
 │   └── vite.config.ts           dev proxy, production CSP meta tag, Vitest config
 ├── deploy/                      Caddyfile, postgres/init/01-roles.sh, scripts/backup.sh, scripts/test-pg.sh
@@ -456,7 +573,11 @@ requirement or document the change relates to.
 | Uploaded documents stay "processing" | No worker running | Start `make dev-worker`, or run the API with `VERDICTUM_WORKER_EMBEDDED=true` |
 | Scanned PDF has no text, `ocr_unavailable` warning | Tesseract not installed or not on `PATH` | [§9](#9-ocr-tesseract-on-a-developer-machine) |
 | Cannot create a case | The firm has no active case type or procedural stage | Create them in Admin → Settings |
-| `No module named verdictum.seed` | The seed script is not implemented | Use `create-admin` ([§7](#7-creating-the-first-firm-and-administrator)) |
+| The seed prints that the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | Start from an empty database ([§7.1](#71-demo-data), *Reset*) |
+| The seed refuses with `refusing to load demo data into a production environment` | `VERDICTUM_ENV=production` | Expected; seed only development or evaluation databases ([§7.1](#71-demo-data)) |
+| The seed refuses because `VERDICTUM_ENV is not set and the database is not SQLite` | A host run against PostgreSQL without `VERDICTUM_ENV` is treated as production | Set `VERDICTUM_ENV=development` explicitly for a local PostgreSQL database |
+| The seed refuses: `the public demo password is only used with a localhost VERDICTUM_PUBLIC_URL` | The stack is reachable under another host name | Supply a password of your own (`--password-stdin` or `VERDICTUM_SEED_PASSWORD`) |
+| The seed exits 1: `the seed that created it did not finish` | A previous run was interrupted, so the database holds partial demo data | Start from an empty database ([§7.1](#71-demo-data), *Reset*) |
 | Warning "Using the PUBLIC development master key" | No `VERDICTUM_MASTER_KEY` set | Expected in development; never store real documents |
 | Shell scripts fail with `$'\r': command not found` | Files were checked out with CRLF before `.gitattributes` applied | Delete the affected files and restore them with `git checkout -- <path>`; `.gitattributes` then writes them with LF |
 | `ai_misconfigured` errors | `VERDICTUM_LLM_PROVIDER=anthropic` without a valid key | Set `ANTHROPIC_API_KEY`, or go back to `demo` |
@@ -467,7 +588,6 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Demo seed script (`python -m verdictum.seed`) | Referenced by `make seed`, `make stack-seed`, the compose `seed` service and `frontend/e2e/README.md`, but the module does not exist. Use `create-admin` |
-| Default taxonomy and template installation | The CLI creates a firm without taxonomy or templates. A default template library exists in code (`backend/verdictum/services/template_library.py`, installed by `install_default_templates` in `services/templates.py`), but no CLI command or UI action calls it yet |
-| Playwright E2E specs and README screenshots | `frontend/playwright.config.ts` and `frontend/e2e/README.md` exist; no `*.spec.ts` files. `npm run e2e` / `npm run screenshots` have nothing to run |
+| Default taxonomy and template installation for real firms | The CLI creates a firm without taxonomy or templates. A default template library exists in code (`backend/verdictum/services/template_library.py`, installed by `install_default_templates` in `services/templates.py`). Only the demo seed ([§7.1](#71-demo-data)) calls it, for its fictional firms; no CLI command or UI action installs it in a real firm yet |
+| Functional Playwright E2E tests | The only spec is `frontend/e2e/screenshots.spec.ts`, which signs in and captures the 22 screenshots against a seeded stack ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link |

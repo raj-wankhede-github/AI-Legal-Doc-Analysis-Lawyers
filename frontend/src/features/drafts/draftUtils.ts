@@ -230,9 +230,73 @@ function pushPart(parts: DiffPart[], kind: DiffKind, value: string): void {
   else parts.push({ kind, value });
 }
 
+const WHITESPACE_ONLY = /^\s+$/;
+
+function commonWhitespaceSuffix(a: string, b: string): string {
+  let length = 0;
+  while (
+    length < a.length &&
+    length < b.length &&
+    a[a.length - 1 - length] === b[b.length - 1 - length] &&
+    /\s/.test(a[a.length - 1 - length] ?? '')
+  ) {
+    length += 1;
+  }
+  return length > 0 ? a.slice(a.length - length) : '';
+}
+
 /**
- * Word-level diff (`diff`'s `diffWordsWithSpace`): whitespace runs are tokens too, so the old text
- * is exactly the concatenation of `equal` + `removed` parts and the new text of `equal` + `added`.
+ * Semantic cleanup of a word diff: a stretch of deletions and insertions that are separated only
+ * by shared spaces ("~~[[HIÁNYZÓ:~~Fővárosi ~~az~~Törvényszék …") becomes one deletion (the old
+ * words with their spaces) followed by one insertion (the new words), which reads as a
+ * replacement. Each part keeps its text, so the old text is still `equal` + `removed` and the new
+ * text `equal` + `added`.
+ */
+export function mergeReplacements(parts: readonly DiffPart[]): DiffPart[] {
+  const result: DiffPart[] = [];
+  let index = 0;
+  while (index < parts.length) {
+    const first = parts[index]!;
+    if (first.kind === 'equal') {
+      pushPart(result, 'equal', first.value);
+      index += 1;
+      continue;
+    }
+    // The run: changes, plus whitespace-only equal parts that sit between two changes.
+    let last = index;
+    let cursor = index + 1;
+    while (cursor < parts.length) {
+      const part = parts[cursor]!;
+      if (part.kind !== 'equal') {
+        last = cursor;
+        cursor += 1;
+      } else if (WHITESPACE_ONLY.test(part.value) && cursor + 1 < parts.length && parts[cursor + 1]!.kind !== 'equal') {
+        cursor += 1;
+      } else {
+        break;
+      }
+    }
+    const run = parts.slice(index, last + 1);
+    if (run.some((part) => part.kind === 'removed') && run.some((part) => part.kind === 'added')) {
+      const removed = run.filter((part) => part.kind !== 'added').map((part) => part.value).join('');
+      const added = run.filter((part) => part.kind !== 'removed').map((part) => part.value).join('');
+      // Whitespace both sides end with is shared text, not part of the replacement.
+      const shared = commonWhitespaceSuffix(removed, added);
+      pushPart(result, 'removed', removed.slice(0, removed.length - shared.length));
+      pushPart(result, 'added', added.slice(0, added.length - shared.length));
+      pushPart(result, 'equal', shared);
+    } else {
+      for (const part of run) pushPart(result, part.kind, part.value);
+    }
+    index = last + 1;
+  }
+  return result;
+}
+
+/**
+ * Word-level diff (`diff`'s `diffWordsWithSpace`, then {@link mergeReplacements}): whitespace runs
+ * are tokens too, so the old text is exactly the concatenation of `equal` + `removed` parts and the
+ * new text of `equal` + `added`.
  */
 export function diffTexts(oldText: string, newText: string): DiffPart[] {
   const parts: DiffPart[] = [];
@@ -249,7 +313,7 @@ export function diffTexts(oldText: string, newText: string): DiffPart[] {
   for (const change of changes) {
     pushPart(parts, change.added ? 'added' : change.removed ? 'removed' : 'equal', change.value);
   }
-  return parts;
+  return mergeReplacements(parts);
 }
 
 /**

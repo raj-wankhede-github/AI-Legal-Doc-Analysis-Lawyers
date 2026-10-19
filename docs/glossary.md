@@ -33,7 +33,7 @@ in the order a user meets them.
 | Kijelentkezés | Sign out | |
 | DEMÓ MÓD | Demo mode | Header badge shown when the offline demo AI provider is active |
 | MI (mesterséges intelligencia) | AI (artificial intelligence) | The UI uses both "MI" and "AI" |
-| „Minden AI által generált tartalom ügyvédi felülvizsgálatot igényel.” | "All AI-generated content requires review by a lawyer." | The permanent notice in the navigation |
+| „Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel.” | "All AI-generated content requires review by a lawyer." | The permanent notice in the navigation |
 
 ## 2. Accounts, roles and security
 
@@ -46,7 +46,7 @@ in the order a user meets them.
 | Helyreállítási kód | Recovery code | 10 single-use codes in the `xxxx-xxxx` format, shown once |
 | Munkamenet / Aktív munkamenetek | Session / active sessions | Can be revoked per device |
 | Zárolva / Zárolás feloldása | Locked / unlock | Temporary lock after five failed sign-ins (15 minutes, doubling with each further failure up to 4 hours); an administrator can unlock |
-| Havi AI-keret | Monthly AI budget | In USD. Empty means unlimited; `0` disables AI. |
+| Havi MI-keret | Monthly AI budget | In USD. Empty means unlimited; `0` disables AI. |
 | Adminisztrátor | Administrator | Firm role `admin` |
 | Ügyvéd | Lawyer | Firm role `lawyer`; can create cases |
 | Asszisztens | Assistant | Firm role `assistant`; works only in cases they were added to |
@@ -105,7 +105,7 @@ in the order a user meets them.
 
 | Hungarian (UI) | English | Notes |
 |---|---|---|
-| AI-elemzés | AI analysis | The guided three-step analysis |
+| MI-elemzés | AI analysis | The guided three-step analysis |
 | 1. Tények és felek | 1. Facts and parties | Step 1 |
 | 2. Jogi kérdések | 2. Legal issues | Step 2 |
 | 3. Bizonyítékok és hiányok | 3. Evidence and gaps | Step 3 |
@@ -139,7 +139,7 @@ in the order a user meets them.
 | Következő megjelölt bekezdés | Next flagged paragraph | Review navigation |
 | Átdolgozás MI-vel / Visszajelzés az MI-nek | Revise with AI / feedback for the AI | The revision panel |
 | Verziótörténet / Összehasonlítás | Version history / compare | Word-level diff between two versions |
-| AI generálás / AI átdolgozás / Kézi szerkesztés | AI generation / AI revision / manual edit | How a version was created |
+| MI-generálás / MI-átdolgozás / Kézi szerkesztés | AI generation / AI revision / manual edit | How a version was created |
 | Exportálás Word-be | Export to Word | Editable `.docx` of the displayed version |
 | „MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges” | "AI-assisted draft – review by a lawyer required" | Notice printed in every exported document |
 | (ellenőrizendő) | (to be verified) | Tag on uncertain statutory references in the demo content |

@@ -14,7 +14,7 @@ function MemberAvatars({ members }: { members: CaseMember[] }) {
   const hidden = members.slice(MAX_AVATARS);
   return (
     <Tooltip.Group openDelay={200} closeDelay={100}>
-      <Avatar.Group spacing="sm" aria-label={t('detail.members_label')} role="group">
+      <Avatar.Group spacing={6} aria-label={t('detail.members_label')} role="group">
         {visible.map((member) => (
           <Tooltip
             key={member.user.id}
@@ -59,7 +59,7 @@ export function CaseHeader({ caseData }: { caseData: CaseDetail }) {
         badge={<StatusBadge status={caseData.status} />}
         description={facts.length > 0 ? facts.join(' · ') : undefined}
         actions={
-          <Group gap="md" wrap="nowrap">
+          <Group gap="md" wrap="wrap">
             <MemberAvatars members={caseData.members} />
             {caseData.my_role ? (
               <Badge variant="light" color="navy" size="lg" data-testid="my-role">

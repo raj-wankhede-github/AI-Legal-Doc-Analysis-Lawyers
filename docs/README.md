@@ -2,7 +2,8 @@
 
 This folder is the handover documentation for Verdictum v0.1.0. Verdictum is a secure, multi-tenant platform
 for analysing and drafting legal documents, built for Hungarian law firms. The documents describe the code in
-this repository as of **2026-10-17**. Where something is not implemented, they say so plainly.
+this repository as of **2026-10-17**, with the demo seed and the screenshots added on **2026-10-19**. Where
+something is not implemented, they say so plainly.
 
 New here? Read the [project README](../README.md) first. It covers the overview, a quickstart and the status.
 
@@ -12,6 +13,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | Document | What it covers |
 |---|---|
+| [screenshots.md](screenshots.md) | All 22 screenshots of the running product with captions, in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration, account security and the English interface. Captured from the local Docker stack in offline demo mode, with fictional data. |
 | [vision.md](vision.md) | The product vision, personas, problems and principles. It walks through the finished product screen by screen with ASCII wireframes and a user journey. It also compares v1 with the full roadmap, and lists success metrics and non-goals. |
 | [requirements-traceability.md](requirements-traceability.md) | Every client requirement (paraphrased), traced to the module that implements it, the tests that verify it, and its status (done, partial or planned). Ends with a consolidated "not yet implemented" list. |
 | [workflows.md](workflows.md) | End-to-end user workflows, from creating a case to exporting a draft. State machines for documents, analysis runs, draft generation, review status, jobs, invitations, sessions and cases. Who may do what. Administrator routines. |
@@ -56,7 +58,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | File | What it covers |
 |---|---|
 | [../frontend/README.md](../frontend/README.md) | Frontend commands, source layout and security rules for contributors. |
-| [../frontend/e2e/README.md](../frontend/e2e/README.md) | How the planned Playwright end-to-end tests will run. **No specs exist yet**, and the demo accounts it lists depend on a seed module that has not been written. |
+| [../frontend/e2e/README.md](../frontend/e2e/README.md) | How to run the Playwright spec that captures the screenshots (`screenshots.spec.ts`) against a seeded stack, the demo accounts, and the conventions for browser specs. Functional end-to-end tests are not written yet. |
 | [../samples/README.md](../samples/README.md) | The fictional Hungarian sample case (five documents), in Hungarian and English. Covers its built-in evidence gaps and how to regenerate it. |
 
 ## Reading order by audience
@@ -65,17 +67,18 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 You are evaluating whether the build meets the brief and how the finished product will work.
 
-1. [../README.md](../README.md): the pitch, highlights, requirement coverage and status.
-2. [vision.md](vision.md): what the product looks like, screen by screen, and what v1 delivers compared with the
+1. [../README.md](../README.md): the pitch, highlights, screenshots, requirement coverage and status.
+2. [screenshots.md](screenshots.md): every screen of the running product, with captions.
+3. [vision.md](vision.md): what the product looks like, screen by screen, and what v1 delivers compared with the
    full product.
-3. [requirements-traceability.md](requirements-traceability.md): each requirement, with its evidence and its
+4. [requirements-traceability.md](requirements-traceability.md): each requirement, with its evidence and its
    honest status.
-4. [workflows.md](workflows.md): how lawyers and administrators work in it day to day.
-5. [architecture.md §10](architecture.md#10-why-this-architecture-fits-verdictum): why the technical choices fit
+5. [workflows.md](workflows.md): how lawyers and administrators work in it day to day.
+6. [architecture.md §10](architecture.md#10-why-this-architecture-fits-verdictum): why the technical choices fit
    a law firm.
-6. [security.md, "At a glance"](security.md#at-a-glance) and
+7. [security.md, "At a glance"](security.md#at-a-glance) and
    [Privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations).
-7. [glossary.md](glossary.md), whenever a Hungarian term needs explaining.
+8. [glossary.md](glossary.md), whenever a Hungarian term needs explaining.
 
 ### Developer joining the project
 
@@ -119,6 +122,7 @@ You are evaluating whether the build meets the brief and how the finished produc
 ```mermaid
 flowchart TB
     readme["README.md<br/>overview and quickstart"] --> vision["vision.md<br/>product"]
+    readme --> shots["screenshots.md<br/>screen gallery"]
     readme --> arch["architecture.md<br/>why and how"]
     readme --> sec["security.md<br/>controls and gaps"]
     vision --> trace["requirements-traceability.md"]
@@ -145,8 +149,8 @@ flowchart TB
   with a "not yet implemented", "known gaps" or "risks" section. The consolidated list is
   [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list).
 - **Numbers** (test counts, coverage, the number of API operations, dependency versions) are as of
-  2026-10-17/18 and were checked against the code, local test runs and the first GitHub Actions runs. If the
-  code changes, update the numbers in [../README.md](../README.md), [testing.md](testing.md),
+  2026-10-17 to 2026-10-19 and were checked against the code, local test runs and the first GitHub Actions
+  runs. If the code changes, update the numbers in [../README.md](../README.md), [testing.md](testing.md),
   [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [api.md](api.md),
   [architecture.md](architecture.md), [building-blocks.md](building-blocks.md), [security.md](security.md) and
   [ADR 0009](adr/0009-frontend-react-mantine-tanstack-i18next.md) together.
@@ -167,3 +171,4 @@ flowchart TB
 | a dependency in `backend/pyproject.toml` or `frontend/package.json` | [third-party.md](third-party.md), including the licence check |
 | a security control or a known gap | [security.md](security.md), [../SECURITY.md](../SECURITY.md) if the summary changes |
 | a feature's status | [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [../README.md](../README.md) (status and roadmap) |
+| a screen shown in the screenshots, or the demo seed | re-capture with `npm run screenshots` against the seeded stack ([../frontend/e2e/README.md](../frontend/e2e/README.md)), then check the captions in [screenshots.md](screenshots.md) and [../README.md](../README.md#screenshots) |

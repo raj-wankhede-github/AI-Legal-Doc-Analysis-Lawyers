@@ -71,7 +71,8 @@ which implements the same `LLMProvider` protocol as the real provider ([ADR 0011
 - The default templates that the dedicated drafting composers are written for
   (`backend/verdictum/services/template_library.py`) cannot be installed by any command yet, so a fresh firm
   gets the generic composer until it creates templates with the same objective and section keys
-  ([architecture.md §12](../architecture.md#12-risks-and-technical-debt)).
+  ([architecture.md §12](../architecture.md#12-risks-and-technical-debt)). Status note, 2026-10-19: the demo
+  seed (`python -m verdictum.seed`) now installs them, but only for its fictional demo firms.
 
 ## Alternatives considered
 

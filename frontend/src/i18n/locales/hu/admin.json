@@ -112,7 +112,7 @@
   },
   "usage": {
     "title": "Használat és költségek",
-    "subtitle": "AI-használat, tokenek és költségek áttekintése",
+    "subtitle": "MI-használat, tokenek és költségek áttekintése",
     "load_error": "A használati adatokat nem sikerült betölteni.",
     "period": {
       "label": "Időszak",
@@ -135,24 +135,24 @@
     "kpi": {
       "region_label": "Fő mutatók",
       "cost": "Összköltség",
-      "runs": "AI-hívások",
+      "runs": "MI-hívások",
       "input_tokens": "Bemeneti tokenek",
       "output_tokens": "Kimeneti tokenek",
-      "cache_read_tokens": "Gyorsítótárból olvasott tokenek",
+      "cache_read_tokens": "Gyorsítótár-tokenek",
       "cache_hint": "A gyorsítótárból olvasott tokenek díja töredéke a normál bemeneti díjnak.",
       "errors": "Hibás hívások",
       "errors_hint": "Hiba, elutasítás vagy csonkolt válasz"
     },
     "budget": {
-      "title": "Havi AI-keret – aktuális hónap",
-      "progress_label": "A havi AI-keret felhasználása",
+      "title": "Havi MI-keret – aktuális hónap",
+      "progress_label": "A havi MI-keret felhasználása",
       "spent_of": "{{spent}} / {{limit}}",
       "percent": "A keret {{percent}}%-a felhasználva",
       "remaining": "Hátralévő keret: {{amount}}",
       "unlimited": "Nincs beállítva havi keret (korlátlan).",
-      "disabled": "Az AI-funkciók le vannak tiltva (0 USD-s keret).",
+      "disabled": "Az MI-funkciók le vannak tiltva (0 USD-s keret).",
       "spent_this_month": "Ebben a hónapban felhasználva: {{amount}}",
-      "exceeded": "A keret elfogyott – az új AI-feladatokat a rendszer elutasítja.",
+      "exceeded": "A keret elfogyott – az új MI-feladatokat a rendszer elutasítja.",
       "level": {
         "ok": "Rendben",
         "warning": "75% felett",
@@ -166,13 +166,13 @@
       "metric_cost": "Költség",
       "metric_runs": "Hívások",
       "chart_label": "Napi bontás diagram, {{days}} nap",
-      "empty": "Ebben az időszakban nem volt AI-használat."
+      "empty": "Ebben az időszakban nem volt MI-használat."
     },
     "by_purpose": {
       "title": "Felhasználás célja szerint",
       "by_runs_note": "Az időszak költsége nulla (pl. demó mód), ezért a megoszlás a hívások száma szerint látható.",
       "chart_label": "Megoszlás felhasználási cél szerint",
-      "empty": "Ebben az időszakban nem volt AI-használat."
+      "empty": "Ebben az időszakban nem volt MI-használat."
     },
     "by_user": {
       "title": "Felhasználók szerint",
@@ -194,10 +194,10 @@
     "show_all": "Mind a(z) {{count}} megjelenítése",
     "show_top": "Csak az első 10 megjelenítése",
     "recent": {
-      "title": "Legutóbbi AI-hívások",
+      "title": "Legutóbbi MI-hívások",
       "subtitle": "Az időszak legutóbbi 50 hívása, a legújabb elöl",
-      "table_label": "Legutóbbi AI-hívások",
-      "empty": "Ebben az időszakban nem volt AI-hívás.",
+      "table_label": "Legutóbbi MI-hívások",
+      "empty": "Ebben az időszakban nem volt MI-hívás.",
       "system_user": "Rendszer",
       "columns": {
         "time": "Időpont",
@@ -219,7 +219,7 @@
       "qa": "Kérdés-válasz",
       "draft_generate": "Tervezet generálása",
       "draft_revise": "Tervezet átdolgozása",
-      "ocr_vision": "Szkennelt oldal felismerése (AI)"
+      "ocr_vision": "Szkennelt oldal felismerése (MI)"
     }
   },
   "audit": {
@@ -314,7 +314,7 @@
       "analysis_requested": "Elemzés indítva",
       "qa_asked": "Kérdés feltéve",
       "draft_created": "Tervezet létrehozva",
-      "draft_revised": "Tervezet átdolgozva (AI)",
+      "draft_revised": "Tervezet átdolgozva (MI)",
       "draft_edited": "Tervezet kézzel szerkesztve",
       "draft_exported": "Tervezet exportálva (DOCX)",
       "draft_status_changed": "Tervezet állapota módosítva",
@@ -326,7 +326,8 @@
       "job_retried": "Háttérfeladat újraindítva",
       "taxonomy_created": "Kategória létrehozva",
       "taxonomy_updated": "Kategória módosítva",
-      "audit_exported": "Napló exportálva"
+      "audit_exported": "Napló exportálva",
+      "seed_completed": "Demóadatok betöltve"
     }
   },
   "jobs": {
@@ -353,7 +354,7 @@
     },
     "kinds": {
       "document_ingest": "Dokumentumfeldolgozás",
-      "analysis_run": "AI-elemzés",
+      "analysis_run": "MI-elemzés",
       "draft_generate": "Tervezet generálása",
       "draft_revise": "Tervezet átdolgozása"
     },
@@ -395,9 +396,9 @@
       "self_warning": "Önnek még nincs beállítva a kétlépcsős azonosítás. A mentés után azonnal be kell állítania, mielőtt tovább dolgozhatna."
     },
     "budget": {
-      "title": "AI-költségkeret",
-      "label": "Havi AI-költségkeret (USD)",
-      "help": "Üresen hagyva korlátlan. 0 esetén minden AI-funkció le van tiltva. A keret elérése után az új AI-feladatokat a rendszer elutasítja; a keret minden hónap elején (UTC) újraindul.",
+      "title": "MI-költségkeret",
+      "label": "Havi MI-költségkeret (USD)",
+      "help": "Üresen hagyva korlátlan. 0 esetén minden MI-funkció le van tiltva. A keret elérése után az új MI-feladatokat a rendszer elutasítja; a keret minden hónap elején (UTC) újraindul.",
       "placeholder": "Korlátlan",
       "errors": {
         "budget_invalid": "Érvényes összeget adjon meg.",

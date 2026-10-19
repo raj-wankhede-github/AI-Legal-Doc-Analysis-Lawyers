@@ -31,8 +31,9 @@ this repository (`backend/Dockerfile` for `migrate`, `api` and `worker`; `fronte
 | `worker` | backend | `python -m verdictum.worker` |
 | `web` | frontend build served by Caddy 2 | TLS, SPA, `/api` reverse proxy |
 
-A `seed` service exists behind the `demo` profile, but the module it runs (`python -m verdictum.seed`) has not been
-written yet ([architecture.md §12](../architecture.md#12-risks-and-technical-debt)).
+A one-shot `seed` service exists behind the `demo` profile. It runs `python -m verdictum.seed`, which loads
+fictional demo data into an evaluation stack and refuses production mode (status note, 2026-10-19: the module was
+added after this decision was recorded; see [deployment.md §9.1](../deployment.md#91-demo-data-evaluation-only)).
 
 **Edge (Caddy, `deploy/Caddyfile`)**
 

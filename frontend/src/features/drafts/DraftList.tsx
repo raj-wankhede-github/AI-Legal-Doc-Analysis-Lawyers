@@ -1,4 +1,4 @@
-import { Anchor, Table, Text } from '@mantine/core';
+import { Anchor, Table, Text, VisuallyHidden } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { DraftSummary } from '../../api/drafts';
@@ -19,7 +19,9 @@ export function DraftList({ caseId, drafts }: DraftListProps) {
   return (
     <Table.ScrollContainer minWidth={760}>
       <Table>
-        <Table.Caption>{t('list.caption')}</Table.Caption>
+        <Table.Caption>
+          <VisuallyHidden>{t('list.caption')}</VisuallyHidden>
+        </Table.Caption>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('list.title')}</Table.Th>

@@ -9,7 +9,8 @@ This matrix maps every requirement of the engagement to three things:
 It is written for the client evaluating the build and for anyone who needs to answer "where is X,
 and how do we know it works?"
 
-**Status as of 2026-10-17.** Paths are relative to the repository root.
+**Status as of 2026-10-17**, updated on 2026-10-19 for the demo seed (FR-31), the screenshot spec (NF-14, NF-22)
+and the README screenshots (DH-06). Paths are relative to the repository root.
 
 - Backend tests: `backend/tests/`, run with `pytest`.
 - Frontend tests: `frontend/src/**/__tests__/`, run with Vitest.
@@ -37,11 +38,11 @@ The test totals and how to run them are in [testing.md](testing.md).
 
 | Area | Rows | Done | Partial | Planned |
 |---|---:|---:|---:|---:|
-| A. Functional requirements (FR) | 32 | 30 | 0 | 2 |
+| A. Functional requirements (FR) | 32 | 31 | 0 | 1 |
 | B. AI integration (AI) | 6 | 4 | 1 | 1 |
-| C. Non-functional requirements (NF) | 23 | 15 | 4 | 4 |
-| D. Documentation and handover (DH) | 6 | 5 | 1 | 0 |
-| **Total** | **67** | **54** | **6** | **7** |
+| C. Non-functional requirements (NF) | 23 | 15 | 5 | 3 |
+| D. Documentation and handover (DH) | 6 | 6 | 0 | 0 |
+| **Total** | **67** | **56** | **6** | **5** |
 
 ---
 
@@ -106,7 +107,7 @@ The test totals and how to run them are in [testing.md](testing.md).
 | FR-28 | **Delete data.** Deleting a case or a document removes its content and its encrypted files. | `delete_case` and `purge_case_rows` in `backend/verdictum/services/cases.py`; `delete_document` in `services/ingestion/pipeline.py`. Blobs are deleted after the commit. | `test_cases_api.py::test_case_deletion_purges_content_and_blobs`; `test_documents_api.py::test_owner_deletes_document_rows_blob_and_pending_jobs`. | Done. Audit events are kept, because the log is append-only. AI usage rows survive with the case reference removed. |
 | FR-29 | **Evaluation without an API key**: an offline demo mode that is clearly labelled. | `backend/verdictum/ai/demo/` (deterministic generators and the sample-case fixtures in `fixtures/*.json`); `demo_mode` in `GET /api/meta`; the *DEMÓ MÓD* badge in `frontend/src/layout/AppLayout.tsx`. | `test_ai_demo.py`; `test_demo_analysis.py`; `test_demo_qa.py`; `test_drafts_demo.py`; `test_demo_sample_fixtures.py` (every fixture quote is verified against the real sample documents); `test_users_api.py::test_meta_in_demo_mode`; `layout/__tests__/AppLayout.test.tsx`. | Done |
 | FR-30 | **A realistic Hungarian sample case** for demos and tests. The data is fictional. | `samples/`: five documents (two text PDFs, one scanned image-only PDF and two DOCX files) and `samples/manifest.json`. The generator and verifier are in `samples/source/`. | `samples/source/tests` (39 tests): fiction markers, identifiers that cannot be valid, no active content. Backend tests that use the samples: `test_ingestion_validate.py::test_all_repository_samples_are_positive_controls`, `test_demo_sample_fixtures.py`. | Done |
-| FR-31 | **One-command demo data**: a demo firm, users, categories, templates and the sample case. | Not implemented. `make seed`, `make stack-seed` (`Makefile`) and the compose `seed` service (`docker-compose.yml`, profile `demo`) all call `python -m verdictum.seed`, but `backend/verdictum/seed.py` **does not exist**, so they fail today. The building blocks exist: `cli.create_admin`, `services.taxonomy.seed_items`, `services.templates.install_default_templates` (which needs the category keys in `template_library.REQUIRED_TAXONOMY` first), and the ingestion pipeline. Because a case needs an active case type and procedural stage, a firm created with `create-admin` must create its categories before the first case. | None yet. | Planned |
+| FR-31 | **One-command demo data**: a demo firm, users, categories, templates and the sample case. | `backend/verdictum/seed.py` (`python -m verdictum.seed`; `make seed`, `make stack-seed`, the compose `seed` service in the `demo` profile). It creates two fictional firms (*Kovács & Társai Ügyvédi Iroda* with an admin, a lawyer, an assistant and a pending invitation; *Horváth Legal Kft.* for tenant-isolation checks), the categories, the four default templates (`services.templates.install_default_templates`), five cases in the first firm and one in the second, and the sample case of `samples/manifest.json` with its five documents through `services.ingestion.pipeline.accept_upload`. With the `demo` provider only, it adds three analysis steps, three questions and two drafts (one with versions 1 to 3). It refuses `VERDICTUM_ENV=production` unless `--allow-production` and a non-default `VERDICTUM_SEED_PASSWORD` are given, is idempotent, refuses to take over existing accounts and checks the sample files' SHA-256. See [development.md §7.1](development.md#71-demo-data). | `test_seed.py` (14 tests: the full demo contract, isolation of the seeded firms through the API, `--skip-ai`, idempotency, no AI content with another provider, the production refusal, the password policy, tampered samples, existing accounts, the `--timeout` bounds, the `.example` domain). On 2026-10-19 it also ran in the Docker stack on PostgreSQL 17, with Tesseract OCR of the scanned invoice. | Done. A firm created with `create-admin` still starts without categories or templates: only the seed installs the defaults, and only for its demo firms (see §10). |
 | FR-32 | **E-mail delivery** of invitations (and notifications). | Not implemented; there is no mail infrastructure. The administrator copies the one-time `invite_url`, which is shown once. | None. | Planned |
 
 ---
@@ -149,16 +150,16 @@ The full threat model and the control catalogue are in [security.md](security.md
 |---|---|---|---|---|
 | NF-11 | A **Hungarian user interface**, plus English. | i18next with 11 namespaces in `frontend/src/i18n/locales/{hu,en}/`; Hungarian is the default and fallback language. Hungarian date and number formats come from `frontend/src/i18n/format.ts`. The backend returns machine-readable error codes, which the frontend translates. The prompts ask for answers in Hungarian. Page labels look like *3. oldal* and *¶ 12–18*. | `i18n/__tests__/parity.test.ts` (the hu and en keys and placeholders are identical); `components/__tests__/ErrorAlert.test.tsx`; `test_templates_render.py::test_hungarian_dates_follow_the_budapest_calendar`. | Done |
 | NF-12 | The **Hungarian legal content** (templates, prompts, demo fixtures, glossary) is reviewed by a Hungarian lawyer. | Not done. The content was drafted carefully, and uncertain provisions in the demo fixtures are tagged "(ellenőrizendő)". | None. | Planned |
-| NF-13 | **Strong automated testing.** | Backend: about 1,180 pytest tests pass on SQLite. The PostgreSQL-only tests (RLS, migrations, full-text search) and the local-Tesseract test are skipped there; the suite also runs in a PostgreSQL mode. Frontend: 493 Vitest tests in 40 files. Samples: 39 tests. The CI workflow has the jobs `backend`, `backend-postgres`, `samples`, `frontend` and `docker`. On GitHub Actions all five jobs pass (2026-10-18), including `backend` (95% backend coverage) and `docker` (image builds, Trivy, compose smoke test). | See [testing.md](testing.md). | Done |
-| NF-14 | **End-to-end browser tests.** | Only `frontend/playwright.config.ts` and `frontend/e2e/README.md` exist. **No `*.spec.ts` files have been written.** | None. | Planned |
+| NF-13 | **Strong automated testing.** | Backend: about 1,250 pytest tests pass on SQLite. The PostgreSQL-only tests (RLS, migrations, full-text search) and the local-Tesseract test are skipped there; the suite also runs in a PostgreSQL mode. Frontend: 493 Vitest tests in 40 files. Samples: 39 tests. The CI workflow has the jobs `backend`, `backend-postgres`, `samples`, `frontend` and `docker`. On GitHub Actions all five jobs pass (2026-10-18), including `backend` (95% backend coverage) and `docker` (image builds, Trivy, compose smoke test). | See [testing.md](testing.md). | Done |
+| NF-14 | **End-to-end browser tests.** | `frontend/playwright.config.ts` (Chromium, `hu-HU`, Europe/Budapest) and one spec, `frontend/e2e/screenshots.spec.ts` with helpers in `frontend/e2e/support/`. It signs in through the real login form against a seeded stack, opens 22 screens and checks the seeded content with soft assertions before each screenshot. See [`frontend/e2e/README.md`](../frontend/e2e/README.md). | 22 passed against the local Docker stack (2026-10-19). Not run in CI. | Partial. The spec is a screenshot capture, not a functional test suite: no browser test drives upload, analysis, Q&A, drafting, revision or the Word export, and none runs in CI. |
 | NF-15 | **Code-quality gates.** | ruff and `mypy --strict` (`backend/pyproject.toml`); eslint and strict `tsc` (`frontend/eslint.config.js`, `tsconfig*.json`). | As of 2026-10-17 all of them are clean (see [testing.md](testing.md)). | Done |
-| NF-16 | **Deployable on the firm's own infrastructure**, with TLS. | `docker-compose.yml` with the services `db` (PostgreSQL 17), `migrate`, `api`, `worker` and `web`, plus a `seed` service in the `demo` profile. `backend/Dockerfile`, `frontend/Dockerfile`, `deploy/Caddyfile`, `deploy/postgres/init/01-roles.sh`. Containers run read-only, with `cap_drop: ALL` and as non-root users. | The CI `docker` job runs a compose smoke test in production mode. The stack was also brought up locally in production mode. | Done. The ACME/Let's Encrypt flow with a real public domain was not exercised. The `seed` service depends on FR-31. See [deployment.md](deployment.md). |
+| NF-16 | **Deployable on the firm's own infrastructure**, with TLS. | `docker-compose.yml` with the services `db` (PostgreSQL 17), `migrate`, `api`, `worker` and `web`, plus a `seed` service in the `demo` profile. `backend/Dockerfile`, `frontend/Dockerfile`, `deploy/Caddyfile`, `deploy/postgres/init/01-roles.sh`. Containers run read-only, with `cap_drop: ALL` and as non-root users. | The CI `docker` job runs a compose smoke test in production mode. The stack was also brought up locally in production mode. | Done. The ACME/Let's Encrypt flow with a real public domain was not exercised. The `seed` service (FR-31) ran in the local evaluation profile on 2026-10-19. See [deployment.md](deployment.md). |
 | NF-17 | **Operability**: health checks, logs, backups, job and cost monitoring. | `GET /api/health` and `GET /api/ready`; JSON logs with request ids; `deploy/scripts/backup.sh` (`pg_dump` plus the storage, checksummed, optionally encrypted); the job monitor (FR-26); the usage report (FR-23). | `test_middleware.py::test_ready_and_health`, `::test_ready_reports_database_outage`. | Done. See [operations.md](operations.md). |
 | NF-18 | A **maintainable architecture** with documented decisions. | A modular monolith (`backend/verdictum/{api,services,ai,security,models,schemas}`), typed contracts, a provider abstraction; the ADRs in [adr/](adr/README.md). | Covered by the test suites per module. | Done |
 | NF-19 | The **technology stack** the client asked for: Python, React and the Claude API. | Backend: Python 3.12, FastAPI and SQLAlchemy. Frontend: React 19 with TypeScript, Mantine and TanStack Query. AI: the `anthropic` Python SDK. | `backend/pyproject.toml`; `frontend/package.json`. | Done |
 | NF-20 | **Licensing disclosure**, with no copyleft code in the runtime. | No GPL or AGPL in the runtime dependencies. `pypdfium2` was chosen over the AGPL-licensed PyMuPDF. The LGPL `psycopg` is used unmodified and linked dynamically, and the MPL-licensed packages are disclosed. See [third-party.md](third-party.md). | The dependency licence scan recorded for this release (see [third-party.md](third-party.md)). | Done. The repository has **no `LICENSE` file** for Verdictum's own code yet; the licence terms are to be agreed with the client. |
 | NF-21 | **Accessibility.** | A skip link, landmark and `aria-*` labels, keyboard shortcuts (Ctrl+Enter to send a question), visually hidden cues in the diff, and `role="status"` / `role="note"` on notices. | Component tests that query by role and accessible name. | Partial. No formal WCAG audit has been done. |
-| NF-22 | A **responsive layout** and visual polish. | Mantine grid breakpoints, scroll containers for tables, and a page picker for small screens in the viewer. | Unit and component tests only. | Partial. There has been no visual QA in a real browser yet. |
+| NF-22 | A **responsive layout** and visual polish. | Mantine grid breakpoints, scroll containers for tables, and a page picker for small screens in the viewer. | Unit and component tests; the 22 screenshots ([screenshots.md](screenshots.md)), captured in Chromium at 1440 px wide and reviewed by eye. | Partial. Badges keep their full text (theme default), and long legal citations wrap inside their badge; the pages of the case, analysis, Q&A, drafts, templates, account and admin areas were checked at 390 px width for horizontal overflow and cut-off badges (2026-10-19, scripted check, no findings). There has been no broader visual QA on small screens or in other browsers. |
 | NF-23 | **Performance and scale.** | Case-scoped indexes; a PostgreSQL job queue with `SKIP LOCKED`; prompt caching; a full-context passage budget with truncation disclosed. | Functional tests only. | Partial. There has been no load testing. Q&A is synchronous inside the request. On SQLite, search scans the case's passages in Python (development only). Under RLS, PostgreSQL uses the case index instead of the full-text GIN index (see [architecture.md](architecture.md)). |
 
 ---
@@ -172,7 +173,7 @@ The full threat model and the control catalogue are in [security.md](security.md
 | DH-03 | **Documentation for operators.** | [deployment.md](deployment.md), [operations.md](operations.md). | Review. | Done |
 | DH-04 | **Documentation for developers.** | [development.md](development.md), [api.md](api.md), [testing.md](testing.md), [prompts.md](prompts.md), [ai-pipeline.md](ai-pipeline.md). | Review. | Done |
 | DH-05 | **Product documentation.** | [vision.md](vision.md), [workflows.md](workflows.md), [glossary.md](glossary.md), and this document. | Review. | Done |
-| DH-06 | A **README with screenshots** of the login and the major features. | [`README.md`](../README.md) exists. The screenshots depend on `frontend/e2e/screenshots.spec.ts` (the `npm run screenshots` script), which has not been written yet. | None. | Partial |
+| DH-06 | A **README with screenshots** of the login and the major features. | The [README's Screenshots section](../README.md#screenshots) shows the login page first, then eleven main features in workflow order; [screenshots.md](screenshots.md) has all 22 with captions. The images in `docs/images/screenshots/` were captured from the local Docker stack in offline demo mode with the fictional demo data, by `frontend/e2e/screenshots.spec.ts` (`npm run screenshots`). | Review; the spec run of 2026-10-19 (22 passed). | Done |
 
 ---
 
@@ -235,7 +236,8 @@ To check a single requirement, run the test files named in its row, e.g.
 | Word export | *Exportálás Word-be* in the draft editor |
 | Cost control and audit | *Használat és költségek*, *Naplózás*, *Feladatok*; the AI-cost tile on the dashboard |
 
-A screen-by-screen description is in [vision.md](vision.md#8-screen-by-screen-walkthrough).
+Screenshots of these screens are in [screenshots.md](screenshots.md). A screen-by-screen description is in
+[vision.md](vision.md#8-screen-by-screen-walkthrough).
 
 ## 9. Traceability conventions
 
@@ -249,7 +251,7 @@ A screen-by-screen description is in [vision.md](vision.md#8-screen-by-screen-wa
 
 | Item | Rows | Notes |
 |---|---|---|
-| Demo seed module (`python -m verdictum.seed`) | FR-31 | Referenced by `make seed`, `make stack-seed` and the compose `seed` service, but missing. Until it exists: create the first administrator with `python -m verdictum.cli create-admin`, create the categories in *Beállítások → Kategóriák* (required before the first case), then build templates in *Sablonok* or install the defaults from code with `install_default_templates`. |
+| Installing the default categories and templates in a real firm | (product backlog) | Only the demo seed (FR-31) installs them, for its fictional firms. For a firm created with `python -m verdictum.cli create-admin`: create the categories in *Beállítások → Kategóriák* (required before the first case), then build templates in *Sablonok* or install the defaults from code with `install_default_templates`. |
 | E-mail delivery of invitations | FR-32 | The administrator copies the link instead. |
 | Password reset (self-service, or by an administrator or the CLI) | (product backlog) | A user who forgets their password has no supported recovery path: re-inviting fails with `409 email_in_use`, and users cannot be deleted. Today only a manual database change by the operator helps (see [security.md](security.md#known-gaps-and-residual-risks), gap 4). |
 | Live evaluation with the real Claude API | AI-06 | All AI behaviour so far was exercised offline. |
@@ -259,8 +261,8 @@ A screen-by-screen description is in [vision.md](vision.md#8-screen-by-screen-wa
 | Independent security review / penetration test | NF-09 | |
 | Data-subject export, configurable retention, DPA pack | NF-10 | |
 | Review of the Hungarian legal content by a lawyer | NF-12 | |
-| Playwright E2E specs and README screenshots | NF-14, DH-06 | |
-| Formal accessibility audit, real-browser visual QA, load testing | NF-21, NF-22, NF-23 | |
+| Functional Playwright E2E tests, run in CI | NF-14 | Only the screenshot spec exists. |
+| Formal accessibility audit, visual QA on small screens and other browsers, load testing | NF-21, NF-22, NF-23 | The 390 px overflow check of 2026-10-19 is a scripted spot check, not a QA pass. |
 | Streaming responses for long outputs and Q&A | (product backlog) | All calls are non-streaming. The SDK accepts non-streaming requests up to about 21k `max_tokens`; the default `VERDICTUM_AI_MAX_OUTPUT_TOKENS` is 16,000. |
 | AI price and OCR-effort overrides without code changes | (product backlog) | Prices live in `DEFAULT_PRICES` in `backend/verdictum/ai/pricing.py` (`set_price` overrides them from code only); the vision-OCR effort is the constant `OCR_EFFORT` in `backend/verdictum/ai/anthropic_provider.py`. |
 | Re-process a document; regenerate a failed draft from the UI | (product backlog) | Today an administrator can retry a *failed* ingest or draft job in *Feladatok*; a document that processed successfully cannot be re-processed. |

@@ -3,9 +3,11 @@
 > **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build). The Docker Compose stack was
 > brought up end to end in production mode on a local machine (migrations, API, worker, Caddy, CLI bootstrap,
 > login, upload, OCR, search, demo analysis, a backup, and a restore of the database dump into a scratch
-> database). **Not yet exercised:** automatic Let's Encrypt certificates on a real public domain, a restore of the
-> document store ([§11.3](#113-restoring)), and the Amazon Bedrock provider against a real AWS account. The
-> rationale for the single-host design is in [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md).
+> database). On 2026-10-19 the demo seed ([§9.1](#91-demo-data-evaluation-only)) was run in the local evaluation
+> profile on PostgreSQL 17. **Not yet exercised:** automatic Let's Encrypt certificates on a real public
+> domain, a restore of the document store ([§11.3](#113-restoring)), and the Amazon Bedrock provider against a
+> real AWS account. The rationale for the single-host design is in
+> [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md).
 
 This guide is for the person who installs and runs Verdictum on a server. It covers the Docker Compose
 deployment, every environment variable, TLS with Caddy, the database roles and migrations, the choice of AI
@@ -57,7 +59,7 @@ flowchart LR
 | `api` | backend image (built from `backend/Dockerfile`) | HTTP API on port 8000, internal only | `data`, `edge` | `storage` |
 | `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs, housekeeping | `data`, `egress` | `storage` |
 | `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
-| `seed` | backend image, profile `demo` | Intended to load demo data. **Not functional:** it runs `python -m verdictum.seed`, which does not exist yet | `data` | `storage`, `./samples` (read-only) |
+| `seed` | backend image, profile `demo` | One-shot, on demand only: `python -m verdictum.seed` loads the fictional demo data ([§9.1](#91-demo-data-evaluation-only)). Refuses production mode | `data` | `storage`, `./samples` (read-only) |
 
 Start order: `db` healthy → `migrate` completed successfully → `api` and `worker` start → `web` starts once `api`
 is healthy on `/api/ready`.
@@ -270,7 +272,8 @@ The script reads these from `.env` as data (it never executes the file).
 | `VERDICTUM_TEST_DATABASE_URL` | `backend/tests/conftest.py` | Run the backend tests on PostgreSQL ([Testing](testing.md#5-postgresql-tests)) |
 | `VITE_API_PROXY_TARGET` | `frontend/vite.config.ts` | Backend origin of the Vite dev/preview proxy (default `http://localhost:8000`) |
 | `E2E_BASE_URL` | `frontend/playwright.config.ts` | Target of Playwright runs (default `http://localhost:5173`) |
-| `VERDICTUM_SAMPLES_DIR` | compose `seed` service | Mount point of `samples/` for the future seed script |
+| `VERDICTUM_SAMPLES_DIR` | compose `seed` service, `verdictum.seed` | Folder with `manifest.json` and the sample files (the compose service mounts `samples/` at `/samples`; outside compose the default is `<repo>/samples`) |
+| `VERDICTUM_SEED_PASSWORD` | `verdictum.seed` | Password of the demo accounts (`--password-stdin` takes precedence). Optional outside production when `VERDICTUM_PUBLIC_URL` is a localhost address (default: the public `Verdictum-Demo-2026!`); required for any other public URL, and required, different from that default, with `--allow-production`. Not passed to containers by `docker-compose.yml`: pipe it in with `--password-stdin` or hand it over with `-e VERDICTUM_SEED_PASSWORD` ([§9.1](#91-demo-data-evaluation-only)) |
 
 ### 5.8 Startup checks (production mode)
 
@@ -448,6 +451,55 @@ administrator of a firm has lost access).
 After signing in, the administrator must create at least one case type and one procedural stage before the
 first case can be created; the CLI creates no taxonomy and no templates.
 
+### 9.1 Demo data (evaluation only)
+
+On an evaluation stack (the local evaluation profile of `.env.example`), the opt-in `seed` service loads
+fictional demo data instead: two firms with users, categories, the four default templates and cases, and the
+sample case from `samples/` with its documents, analyses, questions and drafts. The README screenshots were taken
+from such a stack.
+
+```bash
+docker compose up -d --build                    # start the stack first
+docker compose --profile demo run --rm seed     # or: make stack-seed
+```
+
+The service runs after `migrate`, uses the stack's database and document storage and mounts `samples/`
+read-only. It processes the demo firms' documents itself, OCR included (the worker may pick up some of the
+jobs; the seed never runs another firm's jobs), and prints the demo accounts and the sign-in URL when it is done.
+The accounts are `admin@kovacs-tarsai.example`, `lawyer@kovacs-tarsai.example`,
+`assistant@kovacs-tarsai.example` and, in a second firm, `admin@horvath-legal.example`; a fifth account,
+`toth.marton@kovacs-tarsai.example`, has two-step sign-in on with a secret that is never shown, so it is for
+display only. All of them use the public password `Verdictum-Demo-2026!` when `VERDICTUM_PUBLIC_URL` is a
+localhost address and no password is supplied. For a stack reachable under another name, supply your own. That
+variable is not in the environment `docker-compose.yml` passes to the containers, and setting it in `.env` has
+no effect. Pipe the password in, or export it in your shell and hand it over by name, so the value does not
+appear on the command line:
+
+```bash
+docker compose --profile demo run --rm -T seed python -m verdictum.seed --password-stdin < password-file
+# or
+read -rs VERDICTUM_SEED_PASSWORD && export VERDICTUM_SEED_PASSWORD
+docker compose --profile demo run --rm -e VERDICTUM_SEED_PASSWORD seed
+```
+
+Outside production the seed also adds an illustrative history: past working-day dates for its records, plausible
+last sign-ins and labelled demo AI usage rows (model `claude-opus-5-5 (illusztratív)`), so the usage report and
+the dashboard show figures. These are demo figures, not real costs; `--no-history` switches this off, and a
+production seed never adds it.
+
+Safety rules (details in [Development §7.1](development.md#71-demo-data)):
+
+- With `VERDICTUM_ENV=production` the seed refuses to run (exit code 2), and so does a run without any
+  `VERDICTUM_ENV` against a database that is not SQLite. `docker-compose.yml` defaults to production when the
+  variable is unset, so the evaluation profile must set `VERDICTUM_ENV=development`. `--allow-production`
+  overrides this only together with a password other than the public one and a configuration that passes the
+  API's production checks. **Never run the seed against a database with client data.**
+- AI content is generated only with `VERDICTUM_LLM_PROVIDER=demo`, so the seed never causes API costs.
+- It writes nothing when a previous run finished (audit event `seed.completed`), reports an interrupted run
+  (exit code 1) instead of taking it for finished, and refuses when a demo e-mail address (users or the
+  invitation) belongs to another account. To start over, `docker compose down -v` (this **deletes all data**),
+  then `up -d` and the seed again.
+
 ## 10. Scaling
 
 Verdictum v1 is designed for a single host serving small and mid-sized firms.
@@ -545,6 +597,8 @@ Deployment-specific items; the security checklist is in
 - [ ] Log collection and monitoring of `/api/ready` and of job failures in place ([Operations](operations.md)).
 - [ ] Firm bootstrapped with `--mfa-required`; taxonomy and templates created; demo provider switched off if real
       analysis is expected.
+- [ ] The demo seed was never run against this database: no `kovacs-tarsai` or `horvath-legal` firm and no
+      `…@….example` demo accounts exist.
 - [ ] Hungarian templates and AI prompts reviewed by a Hungarian lawyer before real use.
 
 ## 13. Known gaps
@@ -554,7 +608,7 @@ Deployment-specific items; the security checklist is in
 | ACME on a real public domain not exercised | Automatic certificates are expected to work (standard Caddy behaviour) but were not observed | Test on the target host before go-live |
 | Bedrock dependencies missing from the image | `bedrock` with AWS credentials will fail at the first call | Add `anthropic[bedrock]` (or `boto3`/`botocore`) and test |
 | No hashed lock file for Python dependencies | The backend image resolves the `pyproject.toml` lower bounds at build time (wheels only), so rebuilds can pick up newer versions | Add a hashed lock file (for example `uv` or `pip-tools`) |
-| `seed` service and `make stack-seed` | Fail: `verdictum.seed` does not exist | Implement the seed script |
+| `VERDICTUM_SEED_PASSWORD` is not passed to the `seed` service | A value in `.env` is ignored; supply the password with `--password-stdin` or `-e VERDICTUM_SEED_PASSWORD` (the public demo password is used only for a localhost `VERDICTUM_PUBLIC_URL`) | Add the variable to the `seed` service's `environment` in `docker-compose.yml` |
 | Single host only | No shared file storage, no high availability | Object-storage `StorageBackend`, managed PostgreSQL |
 | `backups/` not in `.gitignore` | Backups written into the repository folder could be committed by mistake | Use a `VERDICTUM_BACKUP_DIR` outside the repository; add `backups/` to `.gitignore` |
 | Trivy image scanning runs only in CI | New critical CVEs in base images can appear between builds | Rebuild regularly; Dependabot proposes base-image updates |

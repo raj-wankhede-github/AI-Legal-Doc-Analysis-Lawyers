@@ -121,9 +121,9 @@ describe('AdminUsagePage', () => {
   });
 
   it.each<[string, UsageBudget, string]>([
-    ['exceeded', { monthly_usd: 100, spent_this_month_usd: 120, remaining_usd: 0, exceeded: true }, 'A keret elfogyott – az új AI-feladatokat a rendszer elutasítja.'],
+    ['exceeded', { monthly_usd: 100, spent_this_month_usd: 120, remaining_usd: 0, exceeded: true }, 'A keret elfogyott – az új MI-feladatokat a rendszer elutasítja.'],
     ['unlimited', { monthly_usd: null, spent_this_month_usd: 3, remaining_usd: null, exceeded: false }, 'Nincs beállítva havi keret (korlátlan).'],
-    ['disabled', { monthly_usd: 0, spent_this_month_usd: 0, remaining_usd: 0, exceeded: true }, 'Az AI-funkciók le vannak tiltva (0 USD-s keret).'],
+    ['disabled', { monthly_usd: 0, spent_this_month_usd: 0, remaining_usd: 0, exceeded: true }, 'Az MI-funkciók le vannak tiltva (0 USD-s keret).'],
   ])('explains the %s budget state', async (_name, budget, text) => {
     setup(makeUsageReport({ budget }));
     render();

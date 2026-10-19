@@ -122,7 +122,9 @@ Az ügy leírása: (nincs megadva)
 The labels mean: case, case number, case type, procedural stage, client (whom we represent), opposing party,
 case description. The example is **illustrative**. It assumes a case created for the fictional sample case in
 `samples/` (taxonomy keys `gazdasagi` and `peren_kivuli`), and the two taxonomy labels depend on the firm's
-own taxonomy. No seed script creates this case.
+own taxonomy. The demo seed ([Development §7.1](development.md#71-demo-data)) creates this case with these
+taxonomy labels, but with the manifest's longer title and a description, so its block differs in those two
+lines.
 
 The "Ügyfél (akit képviselünk)" line tells the model whose side it is on. Assessments such as
 `position_strength` are made from this client's point of view.

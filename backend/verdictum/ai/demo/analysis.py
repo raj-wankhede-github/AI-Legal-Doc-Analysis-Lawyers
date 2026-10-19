@@ -18,6 +18,10 @@ Two modes:
    markers; issues and evidence are conservative keyword-driven outlines that mark everything as
    preliminary/unverified and list what a lawyer must still examine.
 
+Lawyer guidance is used where a keyword generator honestly can: the issues step moves the issues whose title
+or description contains a guidance keyword to the front and says which keywords it used. The other steps say
+that the guidance was recorded but not processed.
+
 The text helpers at the top (sentence splitting, verbatim matching) are shared with
 :mod:`verdictum.ai.demo.qa`.
 """
@@ -77,6 +81,26 @@ DEMO_GUIDANCE_NOTE = (
     "Demó mód: az ügyvédi iránymutatás rögzítésre került, de a szabályalapú demó generátor nem dolgozza fel; "
     "valódi elemzésnél a modell ennek megfelelően súlyozna."
 )
+DEMO_GUIDANCE_RANKED_NOTE = (
+    "Demó mód: az ügyvédi iránymutatás kulcsszavai ({keywords}) alapján az ezekhez kapcsolódó jogi kérdések "
+    "kerültek előre; az iránymutatást a szabályalapú demó generátor ezen túl nem értelmezi."
+)
+DEMO_GUIDANCE_UNMATCHED_NOTE = (
+    "Demó mód: az ügyvédi iránymutatás rögzítésre került, de egyik kulcsszava sem szerepel a jogi kérdések "
+    "között, ezért a sorrend változatlan; valódi elemzésnél a modell ennek megfelelően súlyozna."
+)
+GUIDANCE_STEM_LENGTH = 6
+GUIDANCE_MIN_WORD = 5
+# Instruction words and fillers of a guidance sentence; they say how to look, not what to look at.
+GUIDANCE_STOPWORDS = frozenset(
+    {
+        "különösen", "kiemelten", "elsősorban", "főleg", "főként", "leginkább", "vizsgáld", "vizsgálja",
+        "vizsgálni", "vizsgáljuk", "elemezd", "elemezze", "elemezni", "nézd", "nézze", "nézzük", "figyelj",
+        "figyeljen", "figyelembe", "tekintettel", "kérem", "kérlek", "továbbá", "valamint", "illetve",
+        "mellett", "alapján", "szerint", "részletesen", "alaposan", "értékeld", "értékelje", "térj", "térjen",
+        "hangsúlyt", "fektess", "fektessen", "különös", "figyelmet", "fordíts", "fordítson",
+    }
+)  # fmt: skip
 TRUNCATION_NOTE = (
     "Az elemzés a szövegkeret korlátja miatt csak a dokumentumok egy részét tartalmazta, ezért egyes "
     "megállapítások hiányosak lehetnek."
@@ -574,14 +598,54 @@ def recognize_sample_case(passages: Sequence[Passage]) -> SampleCaseMatch | None
     return SampleCaseMatch(fixtures=fixtures, documents=documents, by_filename=by_filename)
 
 
-def _common_notes(ctx: DemoContext) -> list[str]:
+def _guidance(ctx: DemoContext) -> str:
+    guidance = ctx.extras.get("lawyer_guidance")
+    return guidance.strip() if isinstance(guidance, str) else ""
+
+
+def _common_notes(ctx: DemoContext, *, guidance_note: str | None = DEMO_GUIDANCE_NOTE) -> list[str]:
     notes: list[str] = []
     if ctx.extras.get("truncated") is True:
         notes.append(TRUNCATION_NOTE)
-    guidance = ctx.extras.get("lawyer_guidance")
-    if isinstance(guidance, str) and guidance.strip():
-        notes.append(DEMO_GUIDANCE_NOTE)
+    if _guidance(ctx) and guidance_note:
+        notes.append(guidance_note)
     return notes
+
+
+def guidance_keywords(guidance: str) -> dict[str, str]:
+    """``{stem: word as written}`` of the content words of a lawyer's guidance (instruction words dropped)."""
+    keywords: dict[str, str] = {}
+    for word in re.findall(r"\w+", guidance):
+        lowered = word.casefold()
+        if len(lowered) < GUIDANCE_MIN_WORD or lowered.isdigit() or lowered in GUIDANCE_STOPWORDS:
+            continue
+        keywords.setdefault(lowered[:GUIDANCE_STEM_LENGTH], word)
+    return keywords
+
+
+def _stems_of(text: str) -> set[str]:
+    return {word.casefold()[:GUIDANCE_STEM_LENGTH] for word in re.findall(r"\w+", text) if len(word) >= 4}
+
+
+def rank_by_guidance(issues: list[Issue], ctx: DemoContext) -> tuple[list[Issue], str | None]:
+    """Issues mentioning the guidance keywords first (a keyword in the title counts double), otherwise in the
+    original order; and the note that says truthfully what was done (``None`` without guidance)."""
+    guidance = _guidance(ctx)
+    if not guidance:
+        return issues, None
+    keywords = guidance_keywords(guidance)
+    used: set[str] = set()
+    scores: list[int] = []
+    for issue in issues:
+        title, description = _stems_of(issue.title), _stems_of(issue.description)
+        hits = {stem for stem in keywords if stem in title or stem in description}
+        used |= hits
+        scores.append(sum(2 if stem in title else 1 for stem in hits))
+    if not used:
+        return issues, DEMO_GUIDANCE_UNMATCHED_NOTE
+    order = sorted(range(len(issues)), key=lambda index: (-scores[index], index))
+    words = ", ".join(f"„{keywords[stem]}”" for stem in keywords if stem in used)
+    return [issues[index] for index in order], DEMO_GUIDANCE_RANKED_NOTE.format(keywords=words)
 
 
 # =========================================================================== sample case outputs
@@ -646,11 +710,8 @@ def _points(match: SampleCaseMatch, points: Iterable[FixturePoint]) -> list[Poin
 
 def sample_issues(match: SampleCaseMatch, ctx: DemoContext) -> IssuesOutput:
     fixture = match.fixtures.issues
-    notes = _common_notes(ctx)
-    assessment = fixture.overall_assessment + ("".join(f" {note}" for note in notes) if notes else "")
-    return IssuesOutput(
-        overall_assessment=assessment,
-        issues=[
+    issues, guidance_note = rank_by_guidance(
+        [
             Issue(
                 title=i.title,
                 description=i.description,
@@ -662,7 +723,11 @@ def sample_issues(match: SampleCaseMatch, ctx: DemoContext) -> IssuesOutput:
             )
             for i in fixture.issues
         ],
+        ctx,
     )
+    notes = _common_notes(ctx, guidance_note=guidance_note)
+    assessment = fixture.overall_assessment + ("".join(f" {note}" for note in notes) if notes else "")
+    return IssuesOutput(overall_assessment=assessment, issues=issues)
 
 
 def sample_evidence(match: SampleCaseMatch, ctx: DemoContext) -> EvidenceOutput:
@@ -1239,7 +1304,8 @@ def generic_issues(ctx: DemoContext) -> IssuesOutput:
                 evidence_needed=["Az ügy teljes iratanyaga és az ügyfél tényelőadása."],
             )
         )
-    notes = _common_notes(ctx)
+    issues, guidance_note = rank_by_guidance(issues, ctx)
+    notes = _common_notes(ctx, guidance_note=guidance_note)
     assessment = (
         "Demó mód – előzetes, automatikusan generált vázlat, nem jogi vélemény. A szabályalapú generátor "
         "nem végez jogi minősítést: az alábbi kérdéseket a dokumentumokban talált kulcsszavak jelölik ki, a "
@@ -1390,9 +1456,11 @@ __all__ = [
     "generic_facts",
     "generic_issues",
     "group_by_document",
+    "guidance_keywords",
     "iter_sentences",
     "load_sample_fixtures",
     "locate_quote",
+    "rank_by_guidance",
     "recognize_sample_case",
     "sample_evidence",
     "sample_facts",
