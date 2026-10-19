@@ -15,10 +15,10 @@ def test_update_profile(client, db):
     user = make_user(db, firm, full_name="Régi Név")
     login(client, user)
 
-    response = client.patch("/api/auth/me", json={"full_name": "  Dr. Új Név\x07 ", "locale": "en"})
+    response = client.patch("/api/auth/me", json={"full_name": "  Dr. Új Név\x07 ", "locale": "hu"})
     assert response.status_code == 200
     assert response.json()["full_name"] == "Dr. Új Név"
-    assert response.json()["locale"] == "en"
+    assert response.json()["locale"] == "hu"  # new accounts start in English; switching to Magyar sticks
 
     for bad in (
         {"locale": "de"},

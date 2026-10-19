@@ -51,7 +51,7 @@ describe('AdminUsagePage', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Használat és költségek' })).toBeInTheDocument();
     expect(screen.getByLabelText('Időszak')).toHaveValue('this_month');
 
-    expect(plain((await screen.findByTestId('kpi-cost-value')).textContent)).toBe('12,3456 USD');
+    expect(plain((await screen.findByTestId('kpi-cost-value')).textContent)).toBe('12,35 USD');
     expect(lastUsageQuery(api)).toEqual({ from: '2026-10-01', to: '2026-10-17' });
     expect(screen.getByTestId('kpi-runs-value')).toHaveTextContent('42');
     expect(plain(screen.getByTestId('kpi-input_tokens-value').textContent)).toBe('1 234 567');

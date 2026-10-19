@@ -131,9 +131,9 @@ def test_unsafe_request_without_csrf_header_is_rejected(client, db):
     # safe methods do not need the header
     assert client.get("/api/auth/me").status_code == 200
 
-    ok = client.patch("/api/auth/me", json={"locale": "en"}, headers={"X-CSRF-Token": client.csrf_token})
+    ok = client.patch("/api/auth/me", json={"locale": "hu"}, headers={"X-CSRF-Token": client.csrf_token})
     assert ok.status_code == 200
-    assert ok.json()["locale"] == "en"
+    assert ok.json()["locale"] == "hu"
 
 
 def test_csrf_token_of_another_session_is_rejected(make_client, db):

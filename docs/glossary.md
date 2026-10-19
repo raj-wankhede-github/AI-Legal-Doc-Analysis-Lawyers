@@ -11,7 +11,9 @@ that recur in the docs.
 > NF-12). Verify every provision against the official text before relying on it.
 
 **Where the UI text lives.** The Hungarian UI strings come from
-`frontend/src/i18n/locales/hu/*.json`, and the English counterparts are in `.../en/*.json`.
+`frontend/src/i18n/locales/hu/*.json`, and the English counterparts are in `.../en/*.json`. The interface
+opens in English by default; the Hungarian terms below are what users see after choosing *Magyar* in the
+language dropdown.
 
 **How the tables are organised.** Terms are grouped by topic. Within each group they appear roughly
 in the order a user meets them.

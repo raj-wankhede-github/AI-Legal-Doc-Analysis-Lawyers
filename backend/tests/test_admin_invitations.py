@@ -199,6 +199,7 @@ def test_full_lifecycle_with_accept_endpoint(world, make_client, frozen_time):
     # the new user appears in the admin list and the invitation is no longer pending
     users = {u["email"]: u for u in world.admin_client.get("/api/admin/users").json()}
     assert users["eszter.uj@example.hu"]["role"] == "assistant"
+    assert users["eszter.uj@example.hu"]["locale"] == "en"
     assert world.admin_client.get("/api/admin/invitations").json() == []
 
     # reuse is impossible

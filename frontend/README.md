@@ -2,7 +2,7 @@
 
 React 19 + TypeScript (strict) + Vite 8 single-page app for Verdictum. UI kit: Mantine 9;
 data fetching: TanStack Query 5; routing: React Router 7 (library mode); i18n: i18next
-(Hungarian default, English).
+(English default, full Hungarian translation; Hindi and Marathi listed as coming soon, not selectable).
 
 ## Commands
 
@@ -15,7 +15,7 @@ data fetching: TanStack Query 5; routing: React Router 7 (library mode); i18n: i
 | `npm test` / `npm run test:watch` | Vitest + Testing Library (jsdom) |
 | `npm run lint` | ESLint (typescript-eslint, react-hooks, react-refresh, security rules) |
 | `npm run typecheck` | TypeScript only |
-| `npm run e2e` / `npm run screenshots` | Playwright, see `e2e/README.md` |
+| `npm run e2e` / `npm run screenshots` / `npm run screenshots:hu` | Playwright (all specs / English screenshot set / Hungarian set, which is only overwritten with `E2E_OVERWRITE_HU_SET=1`), see `e2e/README.md` |
 
 ## Layout
 

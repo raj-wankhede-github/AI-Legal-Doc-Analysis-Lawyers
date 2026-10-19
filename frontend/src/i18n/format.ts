@@ -3,13 +3,17 @@
  * or use {@link useFormatters} so Hungarian users get Hungarian date and number formats.
  */
 import { useTranslation } from 'react-i18next';
+import type { Locale } from '../api/types';
+import { DEFAULT_LANGUAGE, isLocale } from './index';
 
 type DateInput = string | number | Date | null | undefined;
 
-const INTL_LOCALE: Record<string, string> = { hu: 'hu-HU', en: 'en-GB' };
+const INTL_LOCALE: Record<Locale, string> = { en: 'en-GB', hu: 'hu-HU' };
 
+/** `Intl` locale for a UI language; unknown or missing languages use the default (English). */
 export function intlLocale(language: string | undefined): string {
-  return INTL_LOCALE[(language ?? 'hu').slice(0, 2)] ?? 'hu-HU';
+  const code = (language ?? DEFAULT_LANGUAGE).slice(0, 2);
+  return INTL_LOCALE[isLocale(code) ? code : DEFAULT_LANGUAGE];
 }
 
 function toDate(value: string | number | Date): Date | null {
@@ -52,11 +56,20 @@ export function formatNumber(
   return new Intl.NumberFormat(intlLocale(language), { maximumFractionDigits }).format(value);
 }
 
-/** USD amounts (AI costs). Accepts numbers or decimal strings as sent by the API. */
+/**
+ * Decimals of USD amounts: {@link USD_DIGITS.total} for totals and budgets (`US$50.00`),
+ * {@link USD_DIGITS.item} where sub-cent precision matters (single runs and calls, breakdowns).
+ */
+export const USD_DIGITS = { total: 2, item: 4 } as const;
+
+/**
+ * USD amounts (AI costs) with exactly `fractionDigits` decimals, so the amounts of one table or
+ * tile line up (`US$4.9940`, not `US$4.994`). Accepts numbers or decimal strings as sent by the API.
+ */
 export function formatUsd(
   value: number | string | null | undefined,
   language?: string,
-  fractionDigits = 2,
+  fractionDigits: number = USD_DIGITS.total,
 ): string {
   if (value === null || value === undefined || value === '') return '';
   const amount = typeof value === 'string' ? Number(value) : value;
@@ -65,7 +78,7 @@ export function formatUsd(
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: Math.max(fractionDigits, 4),
+    maximumFractionDigits: fractionDigits,
   }).format(amount);
 }
 
@@ -90,7 +103,8 @@ export function useFormatters() {
     date: (value: DateInput) => formatDate(value, language),
     dateTime: (value: DateInput) => formatDateTime(value, language),
     number: (value: number | null | undefined, digits = 0) => formatNumber(value, language, digits),
-    usd: (value: number | string | null | undefined, digits = 2) => formatUsd(value, language, digits),
+    usd: (value: number | string | null | undefined, digits: number = USD_DIGITS.total) =>
+      formatUsd(value, language, digits),
     bytes: (value: number | null | undefined) => formatBytes(value, language),
   };
 }

@@ -47,6 +47,7 @@ def test_create_admin_bootstraps_firm_and_admin(settings, app, db, client):
     assert firm.mfa_required is True
     admin = db.scalars(select(User).where(User.email == "admin@kovacs-tarsai.hu")).one()
     assert admin.role == "admin" and admin.firm_id == firm.id
+    assert admin.locale == "en"  # new accounts start in English
     assert admin.password_hash.startswith("$argon2id$")
     assert (
         db.scalars(select(AuditEvent).where(AuditEvent.action == "user.created")).one().details["via"]

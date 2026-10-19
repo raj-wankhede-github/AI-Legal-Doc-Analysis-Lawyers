@@ -1,6 +1,7 @@
 {
   "title": "Dokumentumok",
   "document_title": "Dokumentum",
+  "page_label": "{{page}}. oldal",
   "upload": "Dokumentum feltöltése",
   "upload_hint": "PDF vagy DOCX fájl; a szkennelt dokumentumokat a rendszer szövegfelismeréssel (OCR) dolgozza fel.",
   "fields": {

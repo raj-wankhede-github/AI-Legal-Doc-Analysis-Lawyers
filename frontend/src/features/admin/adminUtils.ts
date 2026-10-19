@@ -6,7 +6,7 @@
 import type { AdminUser, AuditFilters, AuditQuery, JobStatus, UsageBudget, UsagePeriodParams } from '../../api/admin';
 import { JOB_STATUSES } from '../../api/admin';
 import type { FirmRole, TaxonomyKind } from '../../api/types';
-import { formatUsd, intlLocale } from '../../i18n/format';
+import { formatUsd, intlLocale, USD_DIGITS } from '../../i18n/format';
 
 // ---------------------------------------------------------------------------------------------
 // Generic validation
@@ -162,17 +162,22 @@ export function toAmount(value: number | string | null | undefined): number | nu
   return Number.isFinite(amount) ? amount : null;
 }
 
-const SMALLEST_SHOWN_COST = 0.0001;
-
 /**
- * USD cost with 2–4 decimals (`$12.35`, `$0.0123`). Positive amounts below $0.0001 are shown
- * as `< $0.0001` instead of a misleading zero.
+ * USD cost with a fixed number of decimals: 4 by default (rows, breakdowns, single calls:
+ * `US$0.0123`), {@link USD_DIGITS.total} for totals and budgets (`US$12.35`). Positive amounts
+ * below the smallest shown value are shown as `< US$0.0001` (`< US$0.01`) instead of a misleading
+ * zero.
  */
-export function formatCost(value: number | string | null | undefined, language?: string): string {
+export function formatCost(
+  value: number | string | null | undefined,
+  language?: string,
+  fractionDigits: number = USD_DIGITS.item,
+): string {
   const amount = toAmount(value);
   if (amount === null) return '–';
-  if (amount > 0 && amount < SMALLEST_SHOWN_COST) return `< ${formatUsd(SMALLEST_SHOWN_COST, language, 4)}`;
-  return formatUsd(amount, language, 2);
+  const smallest = 10 ** -fractionDigits;
+  if (amount > 0 && amount < smallest) return `< ${formatUsd(smallest, language, fractionDigits)}`;
+  return formatUsd(amount, language, fractionDigits);
 }
 
 /** Compact integer formatting for token counts (`1 234 567`). */

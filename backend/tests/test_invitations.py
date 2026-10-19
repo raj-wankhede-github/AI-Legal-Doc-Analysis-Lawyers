@@ -32,13 +32,14 @@ def test_lookup_and_accept_invitation(client, db):
     assert me["email"] == "eszter@kovacs.hu"
     assert me["role"] == "assistant"
     assert me["full_name"] == "Dr. Nagy Eszter"
+    assert me["locale"] == "en"  # new accounts start in English
     assert me["firm"]["id"] == str(firm.id)
     assert client.session_token and client.csrf_token
     assert client.get("/api/auth/me").status_code == 200
 
     db.expire_all()
     user = db.scalars(select(User).where(User.email == "eszter@kovacs.hu")).one()
-    assert user.firm_id == firm.id and user.role == "assistant"
+    assert user.firm_id == firm.id and user.role == "assistant" and user.locale == "en"
     assert db.get(Invitation, invitation.id).accepted_at is not None
     event = db.scalars(select(AuditEvent).where(AuditEvent.action == "invitation.accepted")).one()
     assert event.actor_user_id == user.id and event.target_id == str(invitation.id)
@@ -53,6 +54,31 @@ def test_lookup_and_accept_invitation(client, db):
     other = client.__class__(client.app)
     login(other, "eszter@kovacs.hu", ACCEPT_BODY["password"])
     other.close()
+
+
+@pytest.mark.parametrize(("chosen", "expected"), [("hu", "hu"), ("en", "en"), (None, "en")])
+def test_accept_keeps_the_language_chosen_on_the_invitation_page(client, db, chosen, expected):
+    firm = make_firm(db)
+    _, token = make_invitation(db, firm, email="nyelv@example.hu")
+    body = ACCEPT_BODY if chosen is None else {**ACCEPT_BODY, "locale": chosen}
+    accepted = client.post(f"/api/invitations/{token}/accept", json=body)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["user"]["locale"] == expected
+    assert client.get("/api/auth/me").json()["locale"] == expected
+    db.expire_all()
+    assert db.scalars(select(User.locale).where(User.email == "nyelv@example.hu")).one() == expected
+
+
+@pytest.mark.parametrize("locale", ["hi", "mr", "de", "HU", "", 1])
+def test_accept_rejects_unknown_languages(client, db, locale):
+    firm = make_firm(db)
+    _, token = make_invitation(db, firm, email="ismeretlen@example.hu")
+    rejected = client.post(f"/api/invitations/{token}/accept", json={**ACCEPT_BODY, "locale": locale})
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "validation_error"
+    # nothing was created and the invitation is still usable
+    assert db.scalars(select(User).where(User.email == "ismeretlen@example.hu")).first() is None
+    assert client.get(f"/api/invitations/{token}").status_code == 200
 
 
 def test_expired_and_revoked_invitations_are_not_found(client, db, frozen_time):

@@ -58,6 +58,8 @@ class PasswordChangeRequest(StrictRequest):
 class InvitationAcceptRequest(StrictRequest):
     full_name: Annotated[FullName, AfterValidator(_non_empty)]
     password: PasswordInput
+    # UI language the invitee used on the invitation page; omitted -> the default (English).
+    locale: Locale | None = None
 
 
 # --------------------------------------------------------------------------- responses

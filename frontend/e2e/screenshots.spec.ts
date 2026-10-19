@@ -1,32 +1,50 @@
 /**
- * README screenshots: drives the real UI with the demo seed data and writes 1440 px wide PNGs to
- * `docs/images/screenshots/` (01-login.png … 22-english-ui.png).
+ * README screenshots: drives the real UI with the demo seed data and writes 1440 px wide PNGs
+ * (except 23, a 2× close-up of the header).
+ * `E2E_LANG` picks the UI language and the output folder:
+ *
+ * - `en` (default): `docs/images/screenshots-en/` — 01-login.png … 21-account-security.png,
+ *   22-hungarian-ui.png (the app switched to Magyar) and 23-language-menu.png (the open language
+ *   dropdown with the "coming soon" languages);
+ * - `hu`: `docs/images/screenshots/` — 01-login.png … 21-account-security.png and
+ *   22-english-ui.png.
  *
  * Run against the local Docker stack (local evaluation profile of `.env.example`, demo LLM
  * provider) after loading the demo seed (`make stack-seed`):
  *
  *   cd frontend
  *   npx playwright install chromium            # once per machine
- *   E2E_BASE_URL=http://localhost:8080 npm run screenshots
+ *   E2E_BASE_URL=http://localhost:8080 npm run screenshots        # English set
+ *   E2E_BASE_URL=http://localhost:8080 E2E_OVERWRITE_HU_SET=1 npm run screenshots:hu   # Hungarian set
  *
- * PowerShell: `$env:E2E_BASE_URL='http://localhost:8080'; npm run screenshots`.
+ * The Hungarian set is kept as published: without `E2E_OVERWRITE_HU_SET=1` a Hungarian run
+ * refuses to write into `docs/images/screenshots/` (see `snap()`).
+ *
+ * PowerShell: `$env:E2E_BASE_URL='http://localhost:8080'; npm run screenshots`. The npm scripts
+ * set `E2E_LANG` themselves (`e2e/run-screenshots.js`); run directly with
+ * `npx playwright test e2e/screenshots.spec.ts`, the spec reads it from the environment.
  * Signs in through the login form as admin@kovacs-tarsai.example (password: E2E_PASSWORD, default
  * = the seed's non-production demo password). Every shot is its own test and starts with a full
  * page load, so one failure does not block the others (a failed test restarts the worker, which
  * signs in again). Seed-dependent content is checked with soft assertions: the screenshot is still
- * written and the test is reported as failed.
+ * written and the test is reported as failed. The case data (documents, analyses, answers,
+ * drafts) stays Hungarian in both sets: it is the content of a Hungarian case, not UI text.
  *
- * Side effects on the demo account: the UI language is switched to English and back (saved on
- * the account), and the MFA setup is opened and cancelled (no enrolment). The TOTP QR code and
- * secret are hidden and covered by labelled boxes in the image; they are never captured.
+ * Side effects on the demo account: the UI language is set to the run's language with the header
+ * dropdown, switched to the other language for shot 22 and back (saved on the account), and the
+ * MFA setup is opened and cancelled (no enrolment). The TOTP QR code and secret are hidden and
+ * covered by labelled boxes in the image; they are never captured.
  */
 import type { Locator, Page } from '@playwright/test';
-import { escapeRegExp, tr } from './support/i18n';
+import { OTHER_LANGUAGE, RUN_LANGUAGE, escapeRegExp, tr, type Language } from './support/i18n';
 import {
   CONTENT_TIMEOUT,
+  closeSignedInPage,
   ensureLanguage,
   expect,
+  newSignedInPage,
   open,
+  openLanguageMenu,
   scrollPageToTop,
   scrollToTop,
   snap,
@@ -60,6 +78,21 @@ const pageTitle = (page: Page, name: string | RegExp) => page.getByRole('heading
 /** Viewport height of the analysis and Q&A shots: case header, tabs and the first results fit. */
 const TALL = 1600;
 
+/** A money amount as the app formats it per UI language (en-GB "US$50.00", hu-HU "50,00 USD"). */
+const AMOUNT: Readonly<Record<Language, RegExp>> = {
+  en: /US\$\d[\d,]*\.\d{2}/,
+  hu: /\d[\d\s\u00a0\u202f]*,\d{2,4}[\s\u00a0\u202f]USD/,
+};
+
+/** Labels of the boxes that cover the MFA enrolment secrets in shot 21 (not UI texts). */
+const COVER_LABELS: Readonly<Record<Language, { qr: string; secret: string }>> = {
+  en: { qr: 'QR code hidden (demo)', secret: 'Secret hidden' },
+  hu: { qr: 'QR-kód elrejtve (demó)', secret: 'Kulcs elrejtve' },
+};
+
+/** File name of shot 22, which shows the UI in the other language. */
+const OTHER_LANGUAGE_SHOT = OTHER_LANGUAGE === 'hu' ? '22-hungarian-ui.png' : '22-english-ui.png';
+
 /** Whether `target` is fully inside the viewport (vertically). */
 async function fullyInViewport(page: Page, target: Locator): Promise<boolean> {
   const box = await target.boundingBox();
@@ -69,6 +102,9 @@ async function fullyInViewport(page: Page, target: Locator): Promise<boolean> {
 
 test('01 login page', async ({ page }) => {
   await page.goto('/login');
+  await expect(page.locator('input[name="email"]')).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  // A new browser starts in English (the app's default); other languages are picked in the dropdown.
+  await ensureLanguage(page, RUN_LANGUAGE);
   await expect(page.getByRole('heading', { name: tr('auth:login.title') })).toBeVisible({ timeout: CONTENT_TIMEOUT });
   await expect(page.getByText(tr('auth:brand.value_security_title'))).toBeVisible();
   await expect(page.locator('input[name="email"]')).toBeEditable();
@@ -355,6 +391,8 @@ test.describe('signed in as the demo firm admin', () => {
     await expect(pageTitle(app, tr('admin:usage.title'))).toBeVisible();
     await expect(app.getByTestId('budget-card')).toBeVisible({ timeout: CONTENT_TIMEOUT });
     await expect(app.getByTestId('usage-kpis')).toBeVisible();
+    // Amounts in the UI language's number format (English: decimal point, "US$50.00").
+    await expect.soft(app.getByTestId('budget-card')).toContainText(AMOUNT[RUN_LANGUAGE]);
     const byDay = app.getByTestId('usage-by-day');
     await expect(byDay).toBeVisible();
     // The seed's illustrative usage history gives the cost chart (the default metric) its bars.
@@ -410,8 +448,8 @@ test.describe('signed in as the demo firm admin', () => {
       await snap(app, '21-account-security.png', {
         fullPage: true,
         cover: [
-          { locator: setup.getByTestId('mfa-qr'), label: 'QR-kód elrejtve (demó)' },
-          { locator: setup.getByTestId('mfa-secret'), label: 'Kulcs elrejtve' },
+          { locator: setup.getByTestId('mfa-qr'), label: COVER_LABELS[RUN_LANGUAGE].qr },
+          { locator: setup.getByTestId('mfa-secret'), label: COVER_LABELS[RUN_LANGUAGE].secret },
         ],
       });
     } finally {
@@ -420,19 +458,77 @@ test.describe('signed in as the demo firm admin', () => {
     }
   });
 
-  test('22 English UI', async ({ app }) => {
-    const caseId = await sampleCaseId(app);
+  test(`22 ${OTHER_LANGUAGE === 'hu' ? 'Hungarian' : 'English'} UI`, async ({ app }) => {
+    const other = OTHER_LANGUAGE;
+    const navCases = app.getByRole('link', { name: new RegExp(`^${escapeRegExp(tr('nav.cases', {}, other))}`) });
     try {
-      // The case overview in English: navigation, case details and the five workflow steps (the
-      // case data itself stays in the language of the documents).
-      await open(app, casePath(caseId), 'en');
-      await expect(pageTitle(app, SAMPLE_CASE_TITLE)).toBeVisible({ timeout: CONTENT_TIMEOUT });
-      await expect(app.getByRole('link', { name: new RegExp(`^${escapeRegExp(tr('nav.cases', {}, 'en'))}`) }).first()).toBeVisible();
-      const workflow = app.getByTestId('workflow-progress');
-      await expect(workflow).toBeVisible();
-      await snap(app, '22-english-ui.png', { language: 'en', clipTo: workflow });
+      if (other === 'hu') {
+        // The dashboard after picking "Magyar" in the header dropdown: navigation, tiles and the
+        // AI cost tile in Hungarian (number format included).
+        await open(app, '/');
+        await expect(app.getByRole('article', { name: SAMPLE_CASE_TITLE })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+        await ensureLanguage(app, other);
+        await expect(pageTitle(app, tr('dashboard.title', {}, other))).toBeVisible();
+        await expect(navCases.first()).toBeVisible();
+        await expect(app.getByRole('article', { name: SAMPLE_CASE_TITLE })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+        await expect(app.getByTestId('ai-cost-tile')).toBeVisible();
+        await expect.soft(app.getByTestId('ai-cost-tile')).toContainText(AMOUNT[other]);
+        await snap(app, OTHER_LANGUAGE_SHOT, { language: other });
+      } else {
+        // The case overview in English: navigation, case details and the five workflow steps (the
+        // case data itself stays in the language of the documents).
+        const caseId = await sampleCaseId(app);
+        await open(app, casePath(caseId), other);
+        await expect(pageTitle(app, SAMPLE_CASE_TITLE)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+        await expect(navCases.first()).toBeVisible();
+        const workflow = app.getByTestId('workflow-progress');
+        await expect(workflow).toBeVisible();
+        await snap(app, OTHER_LANGUAGE_SHOT, { language: other, clipTo: workflow });
+      }
     } finally {
-      await ensureLanguage(app, 'hu');
+      await ensureLanguage(app, RUN_LANGUAGE);
+    }
+  });
+
+  test('23 language menu with the coming-soon languages', async ({ browser }, testInfo) => {
+    test.skip(RUN_LANGUAGE !== 'en', 'English set only');
+    // A small detail shot: captured at 2× in its own browser context (and session), so it stays
+    // sharp when a gallery scales it up.
+    const page = await newSignedInPage(browser, testInfo.project.use, 2);
+    try {
+      await open(page, '/');
+      await expect(pageTitle(page, tr('dashboard.title'))).toBeVisible();
+      await expect(page.getByRole('article', { name: SAMPLE_CASE_TITLE })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const { listbox } = await openLanguageMenu(page);
+      try {
+        const option = (code: string): Locator =>
+          listbox.getByRole('option', { name: new RegExp(`^${escapeRegExp(tr(`languages.${code}`))}`) });
+        await expect(listbox.getByRole('option')).toHaveCount(4);
+        await expect(option('en')).toHaveAttribute('aria-selected', 'true');
+        await expect(option('hu')).not.toHaveAttribute('aria-disabled', 'true');
+        for (const code of ['hi', 'mr']) {
+          await expect(option(code)).toHaveAttribute('aria-disabled', 'true');
+          await expect(option(code)).toContainText(tr('languages.coming_soon'));
+        }
+        // The right-hand part of the header (demo badge, dropdown, theme toggle, user menu) and the
+        // open list. The page content below the header is hidden for the shot: the small crop would
+        // otherwise cut through the dashboard cards behind the list.
+        const demoBadge = page.getByTestId('demo-badge');
+        const anchors = [page.getByTestId('user-menu'), listbox];
+        if (await demoBadge.isVisible()) anchors.unshift(demoBadge);
+        await snap(page, '23-language-menu.png', {
+          region: anchors,
+          regionMargin: 16,
+          hide: [page.locator('#main-content')],
+          scale: 'device',
+        });
+      } finally {
+        await page.keyboard.press('Escape');
+        await expect(listbox).toHaveCount(0);
+      }
+      await expect(page.locator('html')).toHaveAttribute('lang', RUN_LANGUAGE);
+    } finally {
+      await closeSignedInPage(page);
     }
   });
 });

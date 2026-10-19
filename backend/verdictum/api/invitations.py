@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from verdictum.api.auth import build_me, revoke_cookie_session
 from verdictum.api.deps import client_ip, enforce_rate_limit, get_db, get_settings, user_agent
 from verdictum.errors import conflict, not_found
-from verdictum.models import Firm, Invitation, User
+from verdictum.models import DEFAULT_LOCALE, Firm, Invitation, User
 from verdictum.schemas.auth import InvitationAcceptRequest, InvitationInfo, MeEnvelope
 from verdictum.security.passwords import ensure_password_policy, hash_password
 from verdictum.security.sessions import create_session, hash_token, set_session_cookies
@@ -108,7 +108,7 @@ def accept_invitation(
         full_name=body.full_name,
         password_hash=hash_password(body.password),
         role=invitation.role,
-        locale="hu",
+        locale=body.locale or DEFAULT_LOCALE,
         is_active=True,
         mfa_enabled=False,
         failed_login_count=0,

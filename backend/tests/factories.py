@@ -29,6 +29,7 @@ from verdictum import jobs, timeutils
 from verdictum.config import Settings
 from verdictum.db import make_engine, make_session_factory
 from verdictum.models import (
+    DEFAULT_LOCALE,
     Case,
     CaseMember,
     Chunk,
@@ -114,7 +115,7 @@ def make_user(
     email: str | None = None,
     full_name: str | None = None,
     is_active: bool = True,
-    locale: str = "hu",
+    locale: str = DEFAULT_LOCALE,
 ) -> User:
     n = _n()
     user = User(

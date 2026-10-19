@@ -13,7 +13,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | Document | What it covers |
 |---|---|
-| [screenshots.md](screenshots.md) | All 22 screenshots of the running product with captions, in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration, account security and the English interface. Captured from the local Docker stack in offline demo mode, with fictional data. |
+| [screenshots.md](screenshots.md) | Two screenshot galleries of the running product with captions: 23 of the English interface (the default) and 22 of the Hungarian interface. Both are in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration and account security, plus the language menu (Hindi and Marathi coming soon). Captured from the local Docker stack in offline demo mode, with fictional data. |
 | [vision.md](vision.md) | The product vision, personas, problems and principles. It walks through the finished product screen by screen with ASCII wireframes and a user journey. It also compares v1 with the full roadmap, and lists success metrics and non-goals. |
 | [requirements-traceability.md](requirements-traceability.md) | Every client requirement (paraphrased), traced to the module that implements it, the tests that verify it, and its status (done, partial or planned). Ends with a consolidated "not yet implemented" list. |
 | [workflows.md](workflows.md) | End-to-end user workflows, from creating a case to exporting a draft. State machines for documents, analysis runs, draft generation, review status, jobs, invitations, sessions and cases. Who may do what. Administrator routines. |
@@ -171,4 +171,4 @@ flowchart TB
 | a dependency in `backend/pyproject.toml` or `frontend/package.json` | [third-party.md](third-party.md), including the licence check |
 | a security control or a known gap | [security.md](security.md), [../SECURITY.md](../SECURITY.md) if the summary changes |
 | a feature's status | [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [../README.md](../README.md) (status and roadmap) |
-| a screen shown in the screenshots, or the demo seed | re-capture with `npm run screenshots` against the seeded stack ([../frontend/e2e/README.md](../frontend/e2e/README.md)), then check the captions in [screenshots.md](screenshots.md) and [../README.md](../README.md#screenshots) |
+| a screen shown in the screenshots, or the demo seed | re-capture with `npm run screenshots` (English set) against the seeded stack; the Hungarian set is kept as published and `npm run screenshots:hu` overwrites it only with `E2E_OVERWRITE_HU_SET=1` ([../frontend/e2e/README.md](../frontend/e2e/README.md)), then check the captions in [screenshots.md](screenshots.md) and [../README.md](../README.md#screenshots) |

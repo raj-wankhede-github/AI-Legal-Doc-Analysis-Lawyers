@@ -306,7 +306,17 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(within(card).getByRole('button', { name: 'Profil mentése' })).toBeEnabled();
     expect(await within(card).findByText('Adja meg a nevét.')).toBeInTheDocument();
     await user.type(name, 'Dr. Szabó Péter Pál');
-    await user.selectOptions(within(card).getByLabelText('A felület nyelve'), 'en');
+    const language = within(card).getByLabelText('A felület nyelve');
+    // English first; Hindi and Marathi are listed but cannot be chosen yet.
+    expect(within(language).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'English',
+      'Magyar',
+      'हिन्दी (Hindi) · Hamarosan',
+      'मराठी (Marathi) · Hamarosan',
+    ]);
+    expect(within(language).getByRole('option', { name: /Hindi/ })).toBeDisabled();
+    expect(within(language).getByRole('option', { name: /Marathi/ })).toBeDisabled();
+    await user.selectOptions(language, 'en');
     await user.click(within(card).getByRole('button', { name: 'Profil mentése' }));
     await waitFor(() =>
       expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ full_name: 'Dr. Szabó Péter Pál', locale: 'en' }),

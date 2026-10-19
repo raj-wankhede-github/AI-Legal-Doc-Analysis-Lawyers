@@ -12,6 +12,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { UsageBudget, UsageTotals } from '../../api/admin';
+import { USD_DIGITS } from '../../i18n/format';
 import { BUDGET_LEVEL_COLORS, describeBudget, formatCost, formatCount } from './adminUtils';
 
 interface KpiTileProps {
@@ -68,7 +69,7 @@ export function UsageKpis({ totals }: { totals: UsageTotals }) {
       aria-label={t('usage.kpi.region_label')}
       data-testid="usage-kpis"
     >
-      <KpiTile id="cost" label={t('usage.kpi.cost')} value={formatCost(totals.cost_usd, language)} icon={IconCoin} color="gold" />
+      <KpiTile id="cost" label={t('usage.kpi.cost')} value={formatCost(totals.cost_usd, language, USD_DIGITS.total)} icon={IconCoin} color="gold" />
       <KpiTile id="runs" label={t('usage.kpi.runs')} value={formatCount(totals.runs, language)} icon={IconBolt} color="navy" />
       <KpiTile
         id="input_tokens"
@@ -127,7 +128,7 @@ export function BudgetCard({ budget }: { budget: UsageBudget }) {
             <Text size="sm" c={state.kind === 'disabled' ? 'red' : 'dimmed'}>
               {state.kind === 'disabled' ? t('usage.budget.disabled') : t('usage.budget.unlimited')}
             </Text>
-            <Text size="sm">{t('usage.budget.spent_this_month', { amount: formatCost(state.spent, language) })}</Text>
+            <Text size="sm">{t('usage.budget.spent_this_month', { amount: formatCost(state.spent, language, USD_DIGITS.total) })}</Text>
           </Stack>
           {manageLink}
         </Group>
@@ -152,8 +153,8 @@ export function BudgetCard({ budget }: { budget: UsageBudget }) {
         <Group justify="space-between" wrap="wrap" gap="xs" align="baseline">
           <Text fz={22} fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
             {t('usage.budget.spent_of', {
-              spent: formatCost(state.spent, language),
-              limit: formatCost(state.limit, language),
+              spent: formatCost(state.spent, language, USD_DIGITS.total),
+              limit: formatCost(state.limit, language, USD_DIGITS.total),
             })}
           </Text>
           <Text size="sm" c="dimmed">
@@ -175,7 +176,7 @@ export function BudgetCard({ budget }: { budget: UsageBudget }) {
           </Text>
         ) : (
           <Text size="sm" c="dimmed">
-            {t('usage.budget.remaining', { amount: formatCost(state.remaining, language) })}
+            {t('usage.budget.remaining', { amount: formatCost(state.remaining, language, USD_DIGITS.total) })}
           </Text>
         )}
       </Stack>

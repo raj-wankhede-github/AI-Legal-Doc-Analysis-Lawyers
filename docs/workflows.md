@@ -472,8 +472,8 @@ All of these live on Fiók biztonsága (Account security, `/account/security`, `
 | **Change password** | Current and new password. The policy: 12–128 characters, not equal to the e-mail or containing its local part, not a common password, not one repeated character, and different from the current one. Other sessions are signed out. | `POST /auth/password` |
 | **Forgotten password** | Not available: there is no self-service reset and an admin cannot set a password (see [section 8](#8-not-yet-implemented)). | none |
 | **Review sessions** | See active sessions (time, IP, browser) and revoke any of them | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` |
-| **Profile and language** | Full name, UI language `hu` or `en` (Hungarian is the default) | `PATCH /auth/me` |
-| **Accept an invitation** | Open the link `/invite/:token`, see firm and role, set name and password. You are signed in; if the firm requires MFA you are taken to enrolment. | `GET /invitations/{token}`, `POST /invitations/{token}/accept` |
+| **Profile and language** | Full name and UI language, `en` or `hu`, in the profile or the header's language dropdown. English is the default for new accounts; Hindi and Marathi are listed as coming soon and cannot be chosen. After sign-in the account's language applies, except that a language picked on the sign-in page (or the MFA page) in the same browser tab is kept and saved to the account | `PATCH /auth/me` |
+| **Accept an invitation** | Open the link `/invite/:token`, see firm and role, set name and password. The account is created in the language the page was shown in (English, or Magyar if picked there). You are signed in; if the firm requires MFA you are taken to enrolment. | `GET /invitations/{token}`, `POST /invitations/{token}/accept` |
 
 Brute-force protection:
 
@@ -513,7 +513,7 @@ It is not a way to set up a real firm.)
    - `--mfa-required` is optional: it makes the new firm require MFA for every user.
    - The password is prompted twice. For automation, pass `--password-stdin` and send it on the first line of standard input. It is never accepted as an argument, and it must meet the password policy.
    - `--firm-slug` must be unique (lowercase letters, digits and hyphens). `--use-existing-firm` adds another admin to the firm with that slug; `--mfa-required` only takes effect when a new firm is created.
-   - The command is audited as `user.created`. The admin's locale is `hu`.
+   - The command is audited as `user.created`. The admin's interface language is `en` (English), the default for new accounts; it can be switched to Magyar after sign-in.
    - Outside production the CLI creates missing tables itself; in production run the Alembic migrations first. For the Docker variant, see [Deployment](deployment.md).
 2. **Sign in** at the web UI. With `--mfa-required`, MFA enrolment comes first.
 3. **Create the taxonomy** under Beállítások (Settings):
@@ -539,7 +539,7 @@ sequenceDiagram
     SPA->>API: GET /api/invitations/token
     API-->>SPA: firm name, role, expiry
     Invitee->>SPA: full name and password
-    SPA->>API: POST /api/invitations/token/accept
+    SPA->>API: POST /api/invitations/token/accept (with the page's language)
     API-->>SPA: 200, user created and signed in
 ```
 

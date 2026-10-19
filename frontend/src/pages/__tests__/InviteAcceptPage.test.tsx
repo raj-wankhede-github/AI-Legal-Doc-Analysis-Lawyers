@@ -1,6 +1,8 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { errorResponse, installFetchMock } from '../../test/fetchMock';
+import type { Locale } from '../../api/types';
+import i18n, { LANGUAGE_STORAGE_KEY, signInLanguage, storedLanguage } from '../../i18n';
+import { errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import { makeMe } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import InviteAcceptPage from '../InviteAcceptPage';
@@ -63,8 +65,55 @@ describe('InviteAcceptPage', () => {
     expect(api.callsTo('POST', `${INVITE_PATH}/accept`)[0]?.body).toEqual({
       full_name: 'Dr. Új Ügyvéd',
       password: 'hosszú-jelmondat-2026',
+      locale: 'hu',
     });
     expect(queryClient.getQueryData(['auth', 'me'])).toMatchObject({ email: invitation.email });
+  });
+
+  it('creates the account in the language picked on the invitation page and stays in it', async () => {
+    window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    await i18n.changeLanguage(storedLanguage());
+    const api = installFetchMock()
+      .on('GET', INVITE_PATH, invitation)
+      .on('POST', `${INVITE_PATH}/accept`, (request) =>
+        jsonResponse({ user: makeMe({ email: invitation.email, locale: (request.body as { locale: Locale }).locale }) }),
+      );
+    const { user } = renderInvite();
+    // English by default; the invitee switches to Magyar before filling in the form.
+    await user.click(await screen.findByRole('combobox', { name: 'Language' }));
+    await user.click(await screen.findByRole('option', { name: 'Magyar' }));
+    await user.click(await screen.findByLabelText(/^Teljes név/));
+    await user.paste('Dr. Új Ügyvéd');
+    await user.click(screen.getByLabelText(/^Jelszó$|^Jelszó \*/));
+    await user.paste('hosszú-jelmondat-2026');
+    await user.click(screen.getByLabelText(/^Jelszó megerősítése/));
+    await user.paste('hosszú-jelmondat-2026');
+    await user.click(screen.getByRole('button', { name: 'Fiók létrehozása' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/');
+    expect(api.callsTo('POST', `${INVITE_PATH}/accept`)[0]?.body).toMatchObject({ locale: 'hu' });
+    await waitFor(() => expect(signInLanguage()).toBeNull());
+    expect(i18n.language).toBe('hu');
+    expect(storedLanguage()).toBe('hu');
+    expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(0);
+  });
+
+  it('creates the account in English when the page was left in English', async () => {
+    window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    await i18n.changeLanguage(storedLanguage());
+    const api = installFetchMock()
+      .on('GET', INVITE_PATH, invitation)
+      .on('POST', `${INVITE_PATH}/accept`, { user: makeMe({ email: invitation.email, locale: 'en' }) });
+    const { user } = renderInvite();
+    await user.click(await screen.findByLabelText(/^Full name/));
+    await user.paste('Dr. New Lawyer');
+    await user.click(screen.getByLabelText(/^Password$|^Password \*/));
+    await user.paste('a-long-passphrase-2026');
+    await user.click(screen.getByLabelText(/^Confirm password/));
+    await user.paste('a-long-passphrase-2026');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/');
+    expect(api.callsTo('POST', `${INVITE_PATH}/accept`)[0]?.body).toMatchObject({ locale: 'en' });
+    expect(i18n.language).toBe('en');
   });
 
   it('shows the server password policy error', async () => {

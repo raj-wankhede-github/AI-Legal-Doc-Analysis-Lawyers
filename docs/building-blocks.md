@@ -65,7 +65,7 @@ processes and makes no network calls. In demo mode the "Claude API or Amazon Bed
 
 | Block | Responsibility | Code | Runs as | Interfaces | Owner tests |
 |---|---|---|---|---|---|
-| **Web SPA** | Every screen; Hungarian-first UI with full English; talks only to `/api` | `frontend/src/` | Static build served by Caddy. In development: Vite on `:5173`, which proxies `/api` to `:8000` | JSON over HTTP with cookies, plus the `X-CSRF-Token` header on unsafe methods | `frontend/src/**/__tests__/` (Vitest, 40 files) |
+| **Web SPA** | Every screen; UI in English (default) and Hungarian (full translation); talks only to `/api` | `frontend/src/` | Static build served by Caddy. In development: Vite on `:5173`, which proxies `/api` to `:8000` | JSON over HTTP with cookies, plus the `X-CSRF-Token` header on unsafe methods | `frontend/src/**/__tests__/` (Vitest, 47 files) |
 | **Edge** | TLS termination (automatic HTTPS for a real domain), Host validation, security headers, SPA fallback, reverse proxy, upload body limit (`VERDICTUM_PROXY_MAX_UPLOAD`, default `30MB`) | `deploy/Caddyfile`, `frontend/Dockerfile` | `web` container, the only one that publishes ports (default `127.0.0.1:8080` / `8443`) | HTTP(S) | CI job `docker` in `.github/workflows/ci.yml`: validates the compose file, builds both images, scans them with Trivy (fails on fixable CRITICAL findings), then a compose smoke test checks `/api/ready` through Caddy, the CSP / `frame-ancestors` / `nosniff` headers, that the `Server` header is removed, and that `migrate` exits with 0 |
 | **API** | REST API, authentication and authorisation, upload acceptance, search, synchronous Q&A, DOCX export, administration | `backend/verdictum/` (`main.py`, `api/`, `services/`, …) | `api` container: `uvicorn verdictum.main:app` on `:8000` | 71 HTTP operations under `/api` (see [API](api.md)); `/api/health`, `/api/ready` | `backend/tests/` (~1,250 tests) |
 | **Worker** | Background jobs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`; recovery of stale locks; housekeeping every 600 s | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | `worker` container: `python -m verdictum.worker`. In development optionally a thread inside the API (`VERDICTUM_WORKER_EMBEDDED=true`) | Polls the `jobs` table every `VERDICTUM_WORKER_POLL_SECONDS` (default 2.0 s) when idle | `tests/test_jobs.py`, `tests/test_cli_worker.py` |
@@ -167,7 +167,7 @@ flowchart TD
     components["components/<br/>shared UI, SourceDrawer, badges"]
     apimod["api/<br/>per-area hooks on TanStack Query"]
     client["api/client.ts<br/>fetch wrapper, CSRF, errors"]
-    i18n["i18n/<br/>hu default, en, 11 namespaces"]
+    i18n["i18n/<br/>en default, hu, 11 namespaces"]
     backend["Verdictum API"]
 
     entry --> router
@@ -196,7 +196,7 @@ flowchart TD
 | `features/` | Feature UI composed by the pages. The three features that render AI output (`analysis`, `qa`, `drafts`) each have a `normalize.ts` that parses it **defensively**: every enum is checked against an allow-list, and malformed items degrade to empty values instead of breaking the page | `features/{account,admin,analysis,cases,documents,drafts,qa,templates}/` | Components such as `AnalysisTab`, `QATab`, `DocumentsTab`, `DraftsTab`, `DraftEditor`, `TemplateForm`, `UsersPanel` | `features/*/__tests__/` |
 | `components/` | Shared UI: `PageHeader`, `EmptyState`, `StatusBadge`, `SupportBadge`, `SourceChip`, `SourceDrawer` (shows the cited passage with the quote highlighted), `ErrorAlert`, `ConfirmButton`, `RoleGate`, `LanguageSwitch` | `src/components/*`, `highlight.ts` (normalises text the same way as the backend verifier, so highlights match), `sourceView.ts` | Barrel export `components/index.ts` | `src/components/__tests__/` |
 | `layout/` | Application shell with navigation | `src/layout/AppLayout.tsx` | `AppLayout` | `src/layout/__tests__/` |
-| `i18n/` | i18next setup. `hu` is the default and fallback, `en` is a full translation. Namespaces: `common`, `auth`, `errors`, `cases`, `documents`, `analysis`, `qa`, `drafts`, `templates`, `admin`, `account`. A parity test fails when the two languages differ | `src/i18n/index.ts`, `format.ts`, `locales/{hu,en}/*.json` | `useTranslation(ns)`, `useFormatters()` | `src/i18n/__tests__/parity.test.ts` |
+| `i18n/` | i18next setup. `en` is the default and fallback, `hu` is a full translation. Namespaces: `common`, `auth`, `errors`, `cases`, `documents`, `analysis`, `qa`, `drafts`, `templates`, `admin`, `account`. A parity test fails when the two languages differ. `languages.ts` lists the language dropdown's choices: `en`, `hu`, and `hi` / `mr` as disabled "coming soon" entries (labels only; no bundles) | `src/i18n/index.ts`, `languages.ts`, `format.ts`, `locales/{hu,en}/*.json` | `useTranslation(ns)`, `useFormatters()` | `src/i18n/__tests__/parity.test.ts` |
 | `test/` | Test harness: providers, a fetch mock, fixtures | `src/test/*` | `renderWithProviders`, `installFetchMock` | none |
 
 **Route → page → feature map** (from `src/router.tsx` and each page's imports):

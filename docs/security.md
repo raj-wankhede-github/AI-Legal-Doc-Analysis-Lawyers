@@ -632,7 +632,9 @@ Other measures:
   (`@fontsource/inter`). There are no CDNs, analytics or third-party scripts.
 - `/api/docs` and `/api/openapi.json` exist only outside production, with a relaxed CSP limited to the docs
   page.
-- The SPA keeps no tokens in browser storage; `localStorage` holds only the UI language choice. All path
+- The SPA keeps no tokens in browser storage; `localStorage` holds only UI preferences (the language choice
+  `verdictum.lang`, and the light/dark colour scheme that Mantine stores), and `sessionStorage` only a language
+  picked on a sign-in page (`verdictum.lang.sign-in-choice`, `en` or `hu`) until it is saved to the account. All path
   parameters go through `apiPath` (percent-encoding, `.`/`..` rejected). `safeNextPath` blocks open
   redirects. On login, logout, invitation acceptance and session loss, `resetUserScopedCache`
   (`frontend/src/api/auth.ts`) removes every cached query except the `me` probe, so one user's data is never
@@ -828,7 +830,7 @@ How the suite is organised and how to run it is in [Testing](testing.md). In sho
   validation, AI verification and context, template rendering, admin access and migrations. PostgreSQL-only
   tests (marked `postgres`: RLS, roles, grants, append-only audit, migrations) are skipped without
   `VERDICTUM_TEST_DATABASE_URL`.
-- **Frontend (Vitest, 43 files and 500 tests passing on 2026-10-19):** XSS-inertness, CSRF header handling,
+- **Frontend (Vitest, 47 files and 525 tests passing on 2026-10-19):** XSS-inertness, CSRF header handling,
   `apiPath`, open-redirect protection, secret hygiene in the query cache, role-gated routes.
 - **Static analysis and dependencies:** ruff (including the `S` bandit rules), mypy `--strict`,
   `bandit -ll -ii`, `pip-audit`, `npm audit --audit-level=high --omit=dev`, ESLint security rules, and Trivy

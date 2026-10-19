@@ -441,7 +441,8 @@ Responsibilities, interfaces and owner tests of each package are described in
 
 - **Formatting:** `.editorconfig` (UTF-8, LF, final newline; 4 spaces for Python, 2 for TypeScript/JSON/YAML,
   tabs for the Makefile and Caddyfile). Python line length is 110.
-- **English** for code, comments, log messages and API error messages; **Hungarian first** for the UI.
+- **English** for code, comments, log messages and API error messages. The UI is English by default with a
+  complete Hungarian translation, so every UI string exists in both languages.
 - **No secrets in the repository.** `.env` and `.env.*` (except `.env.example`), `*.pem`, `*.key` and
   `backend/data/` are git-ignored.
 
@@ -478,8 +479,21 @@ Responsibilities, interfaces and owner tests of each package are described in
 
 ## 12. Internationalisation (i18n) rules
 
-- Hungarian (`hu`) is the default and fallback language; English (`en`) is a complete translation
-  (`frontend/src/i18n/index.ts`). The chosen language is remembered under the `verdictum.lang` key.
+- English (`en`) is the default and fallback language (`DEFAULT_LANGUAGE` in `frontend/src/i18n/index.ts`);
+  Hungarian (`hu`) is a complete translation. The chosen language is remembered on the device under the
+  `verdictum.lang` key in `localStorage`. After sign-in the language saved on the account applies
+  (`users.locale`; new accounts get `en`, `DEFAULT_LOCALE` in `backend/verdictum/models/tenancy.py`),
+  unless the user picked a language on a sign-in page (login, MFA, invitation) in the same tab. That
+  choice is kept in `sessionStorage` (`verdictum.lang.sign-in-choice`, `rememberSignInLanguage` in
+  `src/i18n/index.ts`) and `AuthProvider` saves it to the account (`PATCH /api/auth/me`) once the
+  sign-in is complete instead of replacing it; the invitation page sends it as the new account's
+  `locale`.
+- The language dropdown (`frontend/src/components/LanguageSwitch.tsx`) takes its choices from
+  `src/i18n/languages.ts`: English and Magyar, plus Hindi and Marathi as disabled "coming soon" entries.
+  Hindi and Marathi are labels only: there are no `hi` / `mr` bundles, backend locale values or OCR languages.
+  Making one selectable needs complete bundles for all 11 namespaces and changes on both tiers (the frontend
+  `Locale` type and `isLocale`, the backend `LOCALES`, the `Locale` schema type and the `ck_users_locale`
+  constraint through a migration); OCR would also need its Tesseract language data.
 - Strings live in `frontend/src/i18n/locales/{hu,en}/<namespace>.json`. The 11 namespaces are `common`,
   `auth`, `errors`, `cases`, `documents`, `analysis`, `qa`, `drafts`, `templates`, `admin` and `account`.
 - **Every user-visible string goes through i18n, in both languages.** `src/i18n/__tests__/parity.test.ts`
@@ -589,5 +603,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 | Item | Current state |
 |---|---|
 | Default taxonomy and template installation for real firms | The CLI creates a firm without taxonomy or templates. A default template library exists in code (`backend/verdictum/services/template_library.py`, installed by `install_default_templates` in `services/templates.py`). Only the demo seed ([§7.1](#71-demo-data)) calls it, for its fictional firms; no CLI command or UI action installs it in a real firm yet |
-| Functional Playwright E2E tests | The only spec is `frontend/e2e/screenshots.spec.ts`, which signs in and captures the 22 screenshots against a seeded stack ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
+| Functional Playwright E2E tests | The only spec is `frontend/e2e/screenshots.spec.ts`, which signs in and captures the screenshots (23 in English, 22 in Hungarian) against a seeded stack ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link |

@@ -393,13 +393,13 @@ The token is the 256-bit random value from the invite link `{VERDICTUM_PUBLIC_UR
 
 **`POST /api/invitations/{token}/accept`**
 
-- **Body:** `{full_name, password}`. The password policy is the same as in [2.2](#22-authentication-and-account-apiauth).
+- **Body:** `{full_name, password, locale?}`. The password policy is the same as in [2.2](#22-authentication-and-account-apiauth). `locale` (`en` or `hu`, optional) is the UI language the invitee used on the invitation page; any other value is `422 validation_error`.
 - **Effects:**
-  - Creates the user, with locale `hu` and MFA off.
+  - Creates the user with MFA off and with that locale, or `en` (the default for new accounts) when it is omitted.
   - Claims the invitation with a conditional `UPDATE`, so the token works exactly once even under concurrent requests.
   - Signs the new user in by setting the cookies.
 - **Returns:** `{user: Me}`. If the firm requires MFA, the next Full request answers `403 mfa_enrollment_required` and the SPA sends the user to enrolment.
-- **Errors:** `404 not_found`, `409 email_taken`, `422 weak_password`, `429 too_many_attempts`.
+- **Errors:** `404 not_found`, `409 email_taken`, `422 weak_password`, `422 validation_error`, `429 too_many_attempts`.
 - **Audit:** `invitation.accepted`.
 
 ### 2.4 Directory, taxonomy and metadata

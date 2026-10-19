@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { QAExchange } from '../../api/qa';
 import { SourceChip } from '../../components';
 import { useFormatters } from '../../i18n/format';
+import { usePageLabel } from '../../i18n/pageLabel';
 import { isUncitedBlock, numberCitations, splitTrailingWhitespace } from './citations';
 import { QuestionBubble } from './QuestionBubble';
 
@@ -30,6 +31,7 @@ const CHIP_WRAPPER_STYLE = { display: 'inline-block', margin: '0 3px', verticalA
  */
 export function QAExchangeView({ exchange, caseId }: QAExchangeViewProps) {
   const { t } = useTranslation('qa');
+  const pageLabel = usePageLabel();
   const format = useFormatters();
   const numbered = useMemo(() => numberCitations(exchange.answer.blocks), [exchange.answer.blocks]);
   const hasText = numbered.blocks.some((block) => block.text.trim() !== '');
@@ -114,7 +116,7 @@ export function QAExchangeView({ exchange, caseId }: QAExchangeViewProps) {
                   {t('source_line', {
                     number,
                     filename: citation.filename || '—',
-                    page: citation.label || '—',
+                    page: pageLabel(citation.label) || '—',
                   })}
                 </Text>
               ))}

@@ -10,8 +10,8 @@ export type IsoDateTime = string;
 /** ISO date `YYYY-MM-DD`. */
 export type IsoDate = string;
 
+/** UI locales with a translation; the language pickers list them in `src/i18n/languages.ts`. */
 export type Locale = 'hu' | 'en';
-export const SUPPORTED_LOCALES: readonly Locale[] = ['hu', 'en'];
 
 /** Firm-level role, ordered admin > lawyer > assistant. */
 export type FirmRole = 'admin' | 'lawyer' | 'assistant';
@@ -132,6 +132,8 @@ export interface InvitationInfo {
 export interface InvitationAcceptRequest {
   full_name: string;
   password: string;
+  /** UI language used on the invitation page; becomes the new account's language (default `en`). */
+  locale?: Locale;
 }
 
 // ---------------------------------------------------------------------------------------------

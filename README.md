@@ -7,9 +7,9 @@ ones, and get three things back. First, a guided AI analysis: facts, then legal 
 Second, answers to their questions, each pointing to the page and passage it came from. Third, a first draft
 built from the firm's own templates. Lawyers review, edit and revise the draft, then export it as an editable
 Word document. The server checks the quote behind every AI statement against the source text. Anything it
-cannot verify is flagged for the lawyer instead of being shown as fact. The stack is a Python/FastAPI backend with PostgreSQL, a
-React 19 frontend with a Hungarian-first interface, and Claude through a provider abstraction (Claude API, Amazon
-Bedrock in an EU region, or an offline demo provider).
+cannot verify is flagged for the lawyer instead of being shown as fact. The stack is a Python/FastAPI backend
+with PostgreSQL, a React 19 frontend (English by default, with a full Hungarian translation), and Claude through
+a provider abstraction (Claude API, Amazon Bedrock in an EU region, or an offline demo provider).
 
 > **Status: v0.1.0 showcase build (as of 2026-10-19).** The features below are implemented and covered by
 > automated tests. Three important things have **not** been done yet. No live Claude API call was made during
@@ -21,10 +21,10 @@ Bedrock in an EU region, or an offline demo provider).
 | | |
 |---|---|
 | **API** | 71 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 1,249 pytest tests in 59 modules: on SQLite 1,213 passed and 36 skipped (environment-gated), 0 failed |
-| **Frontend tests** | 500 Vitest tests in 43 files, all passing |
+| **Backend tests** | 1,258 pytest tests in 59 modules: on SQLite 1,222 passed and 36 skipped (environment-gated), 0 failed |
+| **Frontend tests** | 525 Vitest tests in 47 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
-| **Languages** | Hungarian user interface (default) and English |
+| **Languages** | Interface in English (default) and Hungarian (full translation, chosen per user); Hindi and Marathi listed as coming soon (not selectable: no translations or OCR yet). Documents, search, OCR, prompts and Word export are Hungarian-first |
 | **Decisions** | 14 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
 
 ---
@@ -49,9 +49,10 @@ Bedrock in an EU region, or an offline demo provider).
 
 ## Screenshots
 
-These screenshots were captured on 2026-10-19 from the **local Docker stack** (`docker compose`, the local
-evaluation profile of `.env.example`, Caddy on `http://localhost:8080`). A browser signed in through the real
-login form as the demo firm's administrator, Dr. Kovács Anna.
+These screenshots show the **English interface**, the default. They were captured on 2026-10-19 from the
+**local Docker stack** (`docker compose`, the local evaluation profile of `.env.example`, Caddy on
+`http://localhost:8080`). A browser signed in through the real login form as the demo firm's administrator,
+Dr. Kovács Anna.
 
 - **Offline demo mode.** No live Claude API call was made. Every AI result shown is the deterministic output of
   the offline [demo provider](#demo-offline-mode) on the fictional sample case. The screenshots show how the
@@ -61,58 +62,65 @@ login form as the demo firm's administrator, Dr. Kovács Anna.
   **illustrative history**: the records are dated over the past weeks, and the AI usage and cost figures in the
   usage report and on the dashboard are illustrative demo figures (rows labelled *illusztratív*), not real
   Claude bills.
-- **All 22 screenshots** are in [docs/screenshots.md](docs/screenshots.md), with a caption for each.
+- **Only the interface is translated.** The sample case is Hungarian, so its documents, the AI output and the
+  template texts stay Hungarian in the English interface. Page references are interface text: the English
+  interface shows *Page 1* where the Hungarian one shows *1. oldal* (the label stored with each passage, which
+  the prompts and citations use, stays Hungarian).
+- **All screenshots** are in [docs/screenshots.md](docs/screenshots.md), with a caption for each: 23 of the
+  English interface and a second gallery of 22 of the
+  [Hungarian interface](docs/screenshots.md#hungarian-interface-magyar). The Hungarian set was captured before
+  the language dropdown replaced the HU/EN switch.
 
 ### Sign-in
 
-Sign-in is by invitation only; there is no public registration. The interface is Hungarian by default, with
-English one click away (HU/EN).
+Sign-in is by invitation only; there is no public registration. The interface opens in English; the language
+dropdown at the top right switches it to Magyar (Hungarian).
 
-![Verdictum sign-in page in Hungarian](docs/images/screenshots/01-login.png)
+![Verdictum sign-in page in English, with the language dropdown at the top right](docs/images/screenshots-en/01-login.png)
 
 ### Dashboard
 
 The lawyer's open cases, the documents in them, and this month's AI cost against the firm's monthly budget
-(illustrative demo figures). The *DEMÓ MÓD* badge marks the offline demo provider.
+(illustrative demo figures, US$22.29 of US$50.00). The *DEMO MODE* badge marks the offline demo provider.
 
-![Dashboard with open cases, document count and AI cost against the monthly budget](docs/images/screenshots/02-dashboard.png)
+![Dashboard with open cases, document count and AI cost against the monthly budget](docs/images/screenshots-en/02-dashboard.png)
 
 ### Documents with OCR
 
 The five sample documents of a case, all processed. The scanned final invoice has no text layer, so Tesseract
 recognised its text (*OCR* badge).
 
-![Documents tab with five processed documents, one marked OCR](docs/images/screenshots/05-documents.png)
+![Documents tab with five processed documents, one marked OCR](docs/images/screenshots-en/05-documents.png)
 
 The document viewer shows the text Tesseract recognised on the scanned invoice: raw OCR output, with the
 occasional recognition error a real scan produces. A source reference opens the document at the cited passage,
 highlighted (here the totals).
 
-![Document viewer with the OCR text of the scanned invoice and the totals passage highlighted](docs/images/screenshots/06-document-viewer.png)
+![Document viewer with the OCR text of the scanned invoice and the totals passage highlighted](docs/images/screenshots-en/06-document-viewer.png)
 
 ### Guided analysis: facts, legal issues, evidence
 
-Step 1, the facts, below the three-step stepper. The source check confirms that all 38 statements are backed by
-a quote that the server found in the cited passage. Each party, date and amount carries source chips.
+Step 1, the facts, below the three-step stepper. The source verification confirms that all 38 statements are
+backed by a quote that the server found in the cited passage. Each party, date and amount carries source chips.
 
-![Facts step with the source check and the parties table with source chips](docs/images/screenshots/08-analysis-facts.png)
+![Facts step with the source verification and the parties table with source chips](docs/images/screenshots-en/08-analysis-facts.png)
 
 Step 2, the legal issues, run with the lawyer's guidance ("look especially at the penalty and the set-off"). The
 demo generator moved the issues that match the guidance's keywords to the front and says so in the assessment;
 a real model weighs the guidance itself. Two statements have no verified source and are flagged in red.
 
-![Legal issues step with the lawyer's guidance, the source check and the preliminary assessment](docs/images/screenshots/09-analysis-issues.png)
+![Legal issues step with the lawyer's guidance, the source verification and the preliminary assessment](docs/images/screenshots-en/09-analysis-issues.png)
 
 Step 3, the evidence and its gaps: missing evidence by priority, and contradictions between the documents.
 
-![Evidence step with missing evidence by priority and contradictions between documents](docs/images/screenshots/10-analysis-evidence.png)
+![Evidence step with missing evidence by priority and contradictions between documents](docs/images/screenshots-en/10-analysis-evidence.png)
 
 ### Source drawer
 
 Every source chip opens the cited passage: the document, the page or paragraph, the verification result, the
 quote, and the full passage with the quoted text highlighted.
 
-![Source drawer with the cited passage of the handover protocol highlighted](docs/images/screenshots/11-source-drawer.png)
+![Source drawer with the cited passage of the handover protocol highlighted](docs/images/screenshots-en/11-source-drawer.png)
 
 ### Questions and answers with citations
 
@@ -120,7 +128,7 @@ Each answer quotes the documents; the numbered chip after a quote opens its sour
 below. In demo mode the answers come from keyword matching, and the model is shown as `demo-offline`. The
 question box at the bottom holds a typed, not yet sent, follow-up question.
 
-![Question and answer history with cited answers and source lists](docs/images/screenshots/12-qa.png)
+![Question and answer history with cited answers and source lists](docs/images/screenshots-en/12-qa.png)
 
 ### Draft editor with review flags
 
@@ -129,7 +137,7 @@ A statement of claim (*keresetlevél*) generated from a firm template, at its cu
 invented one, and the paragraph carries a review note. The review panel counts the flagged paragraphs and lists
 the missing information.
 
-![Draft editor with a missing-data marker, a review note, source chips and the review panel](docs/images/screenshots/14-draft-editor.png)
+![Draft editor with a missing-data marker, a review note, source chips and the review panel](docs/images/screenshots-en/14-draft-editor.png)
 
 ### Version comparison
 
@@ -137,22 +145,33 @@ A word diff from version 1 (AI generation) to version 3. Version 2 was an AI rev
 the facts section gained a paragraph quoting clause 7.3 of the contract (minor defects are no ground to refuse
 acceptance), named as exhibit A/2. In version 3 the lawyer filled in the fee-payment exhibit by hand.
 
-![Version comparison from version 1 to version 3 with inserted and deleted words](docs/images/screenshots/15-version-diff.png)
+![Version comparison from version 1 to version 3 with inserted and deleted words](docs/images/screenshots-en/15-version-diff.png)
 
 ### Usage and costs
 
 The administrator's usage report: the monthly budget, AI calls, tokens, the daily cost and a breakdown by
-purpose. The cost figures are **illustrative demo data** written by the seed (Claude token counts priced with
-the app's price table, rows labelled *illusztratív*); the demo provider's own calls cost nothing.
+purpose. In the English interface amounts use decimal points (US$22.29 / US$50.00); in Hungarian they read
+*50,00 USD*. Totals and budgets have two decimals, per-purpose and per-call costs four (US$4.9940). The cost figures are **illustrative demo data** written by the seed (Claude token counts priced
+with the app's price table, rows labelled *illusztratív*); the demo provider's own calls cost nothing.
 
-![Usage and costs page with the monthly budget, usage tiles, a daily chart and a breakdown by purpose](docs/images/screenshots/19-admin-usage.png)
+![Usage and costs page with the monthly budget, usage tiles, a daily chart and a breakdown by purpose](docs/images/screenshots-en/19-admin-usage.png)
+
+### Language menu
+
+English is the default and Magyar is a full Hungarian translation of every screen; each user's choice is saved
+on their account and on the device. Hindi (हिन्दी) and Marathi (मराठी) are listed as *Coming soon*: greyed out
+and not selectable, because there are no Hindi or Marathi translations or OCR language data yet.
+
+![The language dropdown with English selected, Magyar selectable, and Hindi and Marathi greyed out as coming soon](docs/images/screenshots-en/23-language-menu.png)
 
 More in [docs/screenshots.md](docs/screenshots.md): the case list and overview, full-text search, the drafts
-list, templates and the template editor, users and invitations, the audit log, account security with MFA, and
-the English interface. [docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes every
-screen in detail. The sample case is the fictional Hungarian commercial dispute in [`samples/`](samples/README.md).
-Its five documents are a contract, handover minutes, a **scanned** final invoice, correspondence and a payment
-demand, with deliberate evidence gaps and contradictions.
+list, templates and the template editor, users and invitations, the audit log, account security with MFA, the
+dashboard switched to Magyar, and the complete
+[Hungarian interface gallery](docs/screenshots.md#hungarian-interface-magyar).
+[docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes every screen in detail. The sample
+case is the fictional Hungarian commercial dispute in [`samples/`](samples/README.md). Its five documents are a
+contract, handover minutes, a **scanned** final invoice, correspondence and a payment demand, with deliberate
+evidence gaps and contradictions.
 
 ## What it does
 
@@ -171,14 +190,14 @@ flowchart LR
 | Client need | What Verdictum delivers |
 |---|---|
 | **A secure, separate workspace for each firm** | Each firm is a tenant. Firm roles are *admin*, *lawyer* and *assistant*; each case also has its own team with the roles *owner*, *editor* and *viewer*. Onboarding is by invitation only. Firm admins manage case teams but **cannot read case content without being a member**. An admin can add themselves to a case, and that is audited. Isolation is enforced in the application and again by PostgreSQL Row-Level Security. |
-| **Take in case documents, including scans** | PDF and DOCX upload with strict validation. Text is extracted per page; near-empty pages are OCR'd with Tesseract (`hun+eng`), with an optional Claude vision fallback. Pages carry Hungarian labels (*3. oldal*, "page 3"). Search uses PostgreSQL's `hungarian` full-text configuration. |
+| **Take in case documents, including scans** | PDF and DOCX upload with strict validation. Text is extracted per page; near-empty pages are OCR'd with Tesseract (`hun+eng`), with an optional Claude vision fallback. Pages carry Hungarian labels (*3. oldal*, "page 3"), which the English interface shows as *Page 3*. Search uses PostgreSQL's `hungarian` full-text configuration. |
 | **Extract and organise the case** | Analysis step 1 (*tényállás*, the facts): parties, timeline, amounts, each side's claims, a document overview and open questions. Parties, timeline events, amounts and claims each cite the passages they come from. |
 | **Guided AI analysis** | Three steps: facts, then legal issues (legal basis, strength of the client's position, arguments for and against, evidence needed), then evidence and gaps (support per assertion, missing evidence, contradictions). The lawyer can add guidance per run. Each run records its model, prompt version, author and cost. |
 | **Answers with source references** | Q&A uses Claude's native citations, resolved to the stored page and passage. A source drawer shows the quoted text in context. Uncited content is flagged. |
 | **Drafts from templates** chosen by case type, procedural stage and objective | Firm templates mix AI-written sections with fixed, firm-controlled text. Generation runs section by section, with sources. Missing facts become visible `[[HIÁNYZÓ: …]]` ("missing") markers instead of invented text. Four Hungarian default templates exist as data in `backend/verdictum/services/template_library.py`: a payment demand (*fizetési felszólítás*), a statement of claim (*keresetlevél*), a statement of defence (*ellenkérelem*) and an employment-law opinion. |
 | **Iterative lawyer review and revision** | Flagged paragraphs are highlighted and navigable. Manual edits are saved as immutable versions with conflict detection. The AI can revise selected sections based on the lawyer's feedback. Versions can be compared with a word diff. Drafts move through the statuses draft → in review → final. |
 | **Editable Word export** | A4 DOCX with an AI-review notice, citation markers and a sources list, Word comments on flagged paragraphs, and missing-data markers in bold red. |
-| **Hungarian user interface** | Hungarian is the default and fallback language, with English as the second. Translation keys in the two languages are kept identical by a test. |
+| **Hungarian user interface** | Every screen is fully translated into Hungarian. Each user picks Magyar or English in the language dropdown, and the choice is saved on their account and on the device. English is the default and fallback language. Translation keys in the two languages are kept identical by a test. Hindi and Marathi are listed as coming soon (not selectable: no translations or OCR yet). |
 | **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget (`402 ai_budget_exceeded` once it is reached). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
 | **Evaluation without an API key** | The offline demo provider runs the whole product deterministically and labels it clearly ([below](#demo-offline-mode)). |
 
@@ -252,8 +271,9 @@ in-process. In local development the same code runs without Docker, on SQLite wi
   ([ADR 0011](docs/adr/0011-claude-provider-abstraction-bedrock-eu.md), [ADR 0012](docs/adr/0012-offline-demo-provider.md)).
 - **Cookie sessions with CSRF protection, not JWTs in the browser.** Revocation is instant, idle timeouts are
   real, and no script-readable credential exists ([ADR 0003](docs/adr/0003-server-side-sessions-and-csrf.md)).
-- **Hungarian first throughout.** That covers Tesseract `hun`, Hungarian-aware sentence splitting and search,
-  Hungarian negations in quote verification, and a Hungarian UI and DOCX output
+- **Hungarian-first document processing.** That covers Tesseract `hun`, Hungarian-aware sentence splitting and
+  search, Hungarian negations in quote verification, Hungarian prompts and DOCX output, and a full Hungarian
+  translation of the UI, whose default language is English
   ([ADR 0007](docs/adr/0007-tesseract-ocr-with-vision-fallback.md), [ADR 0009](docs/adr/0009-frontend-react-mantine-tanstack-i18next.md)).
 
 More detail: [architecture.md](docs/architecture.md) (C4 views, sequence diagrams, deployment, risks) ·
@@ -287,13 +307,13 @@ independent penetration test. Before production use, work through the
 
 | Suite | Scope | Result (2026-10-17, updated 2026-10-19) |
 |---|---|---|
-| Backend, `backend/tests/` (59 test modules, 1,249 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations | **1,213 passed, 36 skipped, 0 failed** on SQLite (2026-10-19). Of the skips, 35 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
+| Backend, `backend/tests/` (59 test modules, 1,258 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations | **1,222 passed, 36 skipped, 0 failed** on SQLite (2026-10-19). Of the skips, 35 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
 | Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | The 41 migration and RLS tests (13 + 28) pass on PostgreSQL 17. The last full local PostgreSQL run, of the 1,215 tests that existed before the seed tests, gave 1,211 passed, 1 skipped and 3 failed. The 3 failures were PostgreSQL-specific test-data issues (NUL bytes in fixtures, a JSONB key-order assertion); those tests were fixed, and that suite passes on PostgreSQL 17 in CI. The 28 seed tests (`test_seed.py`, 2026-10-19) have not run on PostgreSQL or in CI yet. Run it locally with `make test-pg`. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity (Vitest and Testing Library) | **500 tests in 43 files**, all passing |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity, the language dropdown (Vitest and Testing Library) | **525 tests in 47 files**, all passing |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five sample files | 39 tests, passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. |
-| Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 22 screens, soft checks of the seeded content | **22 passed** (2026-10-19, local run). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
+| Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content | **23 passed** for the English set (2026-10-19, local run); the Hungarian set was captured earlier that day, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
 
 The CI workflow (`.github/workflows/ci.yml`) has five jobs:
 
@@ -451,9 +471,9 @@ network access**:
 - **Other documents.** Any other documents get conservative heuristic output: dates, amounts and parties; keyword
   outlines marked as preliminary; keyword-overlap Q&A; and pattern-based draft sections. This output is
   deliberately simple.
-- **Clearly labelled.** `GET /api/meta` reports `demo_mode: true`, and the UI shows a **DEMÓ MÓD** badge. Its
-  tooltip says that the AI responses come from an offline demo provider and the Claude API is not enabled. Usage
-  rows record the model `demo-offline` at zero cost.
+- **Clearly labelled.** `GET /api/meta` reports `demo_mode: true`, and the UI shows a **DEMO MODE** badge
+  (*DEMÓ MÓD* in Hungarian). Its tooltip says that the AI responses come from an offline demo provider and the
+  Claude API is not enabled. Usage rows record the model `demo-offline` at zero cost.
 - **What it cannot show:** real model quality, latency, token usage and cost, prompt-cache behaviour or refusals.
   Those require the evaluation runs listed in the roadmap.
 
@@ -501,7 +521,8 @@ What each provider receives, and how costs are priced and budgeted:
 │   ├── postgres/init/01-roles.sh owner and application roles (NOSUPERUSER, NOBYPASSRLS)
 │   └── scripts/                  backup.sh (pg_dump + document store), test-pg.sh
 ├── samples/                      five fictional Hungarian case documents, manifest.json, generator and checks
-├── docs/                         documentation (start at docs/README.md); images/screenshots/ holds the screenshots
+├── docs/                         documentation (start at docs/README.md); screenshots in images/screenshots-en/
+│                                 (English) and images/screenshots/ (Hungarian)
 ├── .github/                      CI workflow and Dependabot configuration
 ├── docker-compose.yml            db, migrate, api, worker, web (+ seed in the "demo" profile)
 ├── .env.example                  every setting, with a production checklist
@@ -533,7 +554,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   drafting, revision, versions and DOCX export.
 - **Administration.** Users, invitations, firm settings and taxonomy, usage and costs, the audit log with CSV
   export, the job monitor with retry.
-- **Frontend.** All screens, in Hungarian and English.
+- **Frontend.** All screens, in English (the default) and Hungarian, with a language dropdown that also lists
+  Hindi and Marathi as coming soon.
 - **Delivery.** The Alembic migration with PostgreSQL RLS; Dockerfiles, Docker Compose and Caddy; the backup
   script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised end to end locally.
   The automatic certificate (ACME) flow with a real public domain has not been tried yet.
@@ -541,7 +563,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   `make stack-seed`) loads two fictional firms, their users, categories, default templates and cases, and the
   sample case with its documents, analyses, questions and drafts, plus an illustrative history outside
   production. The Playwright spec `frontend/e2e/screenshots.spec.ts` captured the
-  [22 screenshots](docs/screenshots.md) from the Docker stack.
+  [screenshots](docs/screenshots.md) from the Docker stack: 23 of the English interface and 22 of the Hungarian
+  interface.
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):

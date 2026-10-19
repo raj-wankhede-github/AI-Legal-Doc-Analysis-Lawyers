@@ -2,7 +2,8 @@
  * Global Vitest setup (jsdom). Loaded via `test.setupFiles` in vite.config.ts.
  * - jest-dom matchers (`toBeInTheDocument`, …)
  * - jsdom polyfills Mantine needs (matchMedia, ResizeObserver, scrollIntoView)
- * - per-test reset: DOM cleanup, cookies, localStorage, notifications, language = hu
+ * - per-test reset: DOM cleanup, cookies, local/sessionStorage, notifications, language = hu (the app
+ *   defaults to English; the suite asserts the Hungarian strings unless a test switches)
  */
 import '@testing-library/jest-dom/vitest';
 import { cleanNotifications } from '@mantine/notifications';
@@ -78,6 +79,7 @@ afterEach(() => {
   clearCookies();
   try {
     window.localStorage.clear();
+    window.sessionStorage.clear();
   } catch {
     // ignore
   }

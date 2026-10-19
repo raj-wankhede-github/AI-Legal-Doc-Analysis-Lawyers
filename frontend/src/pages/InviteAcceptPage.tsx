@@ -25,6 +25,7 @@ import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
 import { StatusPage } from '../components/StatusPage';
 import { Wordmark } from '../components/Wordmark';
+import { currentLanguage } from '../i18n';
 import { useFormatters } from '../i18n/format';
 
 /** Invitation tokens are URL-safe base64 (`secrets.token_urlsafe`); anything else is rejected locally. */
@@ -92,7 +93,8 @@ export default function InviteAcceptPage() {
     setSubmitted(true);
     if (nameMissing || !allChecksPass(checks) || accept.isPending) return;
     accept.mutate(
-      { full_name: fullName.trim(), password },
+      // The new account keeps the language used on this page (English unless Magyar was picked).
+      { full_name: fullName.trim(), password, locale: currentLanguage() },
       { onSuccess: () => void navigate('/', { replace: true }) },
     );
   };

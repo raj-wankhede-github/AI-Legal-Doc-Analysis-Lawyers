@@ -7,6 +7,7 @@ import { SEARCH_MAX_LENGTH, SEARCH_MIN_LENGTH, useCaseSearch, type SearchHit } f
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { buildHighlightSegments } from '../../components/highlight';
 import { LoadingState } from '../../components/LoadingState';
+import { usePageLabel } from '../../i18n/pageLabel';
 import { documentViewerPath, toHighlightRanges } from './documentUtils';
 
 /**
@@ -36,6 +37,8 @@ export function SnippetText({ snippet, highlights }: { snippet: string; highligh
 
 function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
   const { t } = useTranslation('documents');
+  const pageLabel = usePageLabel();
+  const page = pageLabel(hit.label);
   const to = documentViewerPath(caseId, hit.document_id, { page: hit.page_no, chunk: hit.chunk_id });
   return (
     <Paper component="li" withBorder p="sm" radius="md" style={{ listStyle: 'none' }} data-testid="search-result">
@@ -47,12 +50,12 @@ function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
             fw={600}
             size="sm"
             style={{ overflowWrap: 'anywhere' }}
-            aria-label={t('search.open', { filename: hit.filename, page: hit.label })}
+            aria-label={t('search.open', { filename: hit.filename, page })}
           >
             {hit.filename}
           </Anchor>
           <Badge variant="light" color="navy" size="sm">
-            {hit.label}
+            {page}
           </Badge>
         </Group>
         <SnippetText snippet={hit.snippet} highlights={hit.highlights} />

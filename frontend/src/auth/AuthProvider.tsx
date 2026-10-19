@@ -2,10 +2,11 @@ import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { authKeys, deriveAuthStatus, resetUserScopedCache, useMe } from '../api/auth';
+import { authKeys, deriveAuthStatus, isFullySignedIn, resetUserScopedCache, useMe, useUpdateMe } from '../api/auth';
 import { AUTH_INVALID_EVENT, AUTH_REFRESH_EVENT, type AuthEventDetail } from '../api/client';
 import type { Me } from '../api/types';
-import { isLocale, setLanguage } from '../i18n';
+import { notifyWarning } from '../components/notify';
+import i18n, { forgetSignInLanguage, isLocale, setLanguage, signInLanguage } from '../i18n';
 import { AuthContext, type AuthContextValue } from './context';
 
 /**
@@ -14,12 +15,14 @@ import { AuthContext, type AuthContextValue } from './context';
  * - reacts to `AUTH_INVALID_EVENT` (401 from any request): wipes all cached user data and
  *   marks the user as signed out, so route guards redirect to the login page,
  * - reacts to `AUTH_REFRESH_EVENT` (403 mfa_required / mfa_enrollment_required): re-probes `me`,
- * - applies the user's saved UI language.
+ * - applies the user's saved UI language, or saves a language picked on the sign-in pages in
+ *   this tab to the account instead (see `rememberSignInLanguage`).
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
   const meQuery = useMe();
+  const { mutate: saveLocale } = useUpdateMe();
   const me = meQuery.data;
   const refetchMe = meQuery.refetch;
 
@@ -62,9 +65,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [meId, queryClient]);
 
   const savedLocale = me?.locale;
+  const fullySignedIn = isFullySignedIn(me);
   useEffect(() => {
-    if (isLocale(savedLocale)) void setLanguage(savedLocale);
-  }, [savedLocale]);
+    if (!isLocale(savedLocale)) return;
+    const chosen = signInLanguage();
+    if (chosen === null) {
+      // No choice on the sign-in pages: the account's language wins (and is remembered on the device).
+      void setLanguage(savedLocale);
+      return;
+    }
+    // The language picked before sign-in stays; it is saved to the account once that is allowed
+    // (after MFA verification / enrolment). The account's language does not replace it.
+    void setLanguage(chosen);
+    if (chosen === savedLocale) {
+      forgetSignInLanguage();
+      return;
+    }
+    if (!fullySignedIn) return;
+    forgetSignInLanguage();
+    // `i18n` is the module instance: the hook's one changes with the language and, as a dependency,
+    // would re-run this effect (re-applying the account's language) on every switch.
+    saveLocale({ locale: chosen }, { onError: () => notifyWarning(i18n.t('common:language_save_failed')) });
+  }, [savedLocale, fullySignedIn, saveLocale]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

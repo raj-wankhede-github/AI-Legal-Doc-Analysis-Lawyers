@@ -88,13 +88,15 @@ describe('AppLayout', () => {
       .on('PATCH', '/api/auth/me', (request) => jsonResponse(makeMe({ locale: (request.body as { locale: 'en' }).locale })));
     const { user } = renderLayout(makeMe());
     expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
-    await user.click(screen.getByText('EN'));
+    await user.click(screen.getByRole('combobox', { name: 'Nyelv' }));
+    await user.click(await screen.findByRole('option', { name: 'English' }));
     expect(await screen.findAllByRole('navigation', { name: 'Main menu' })).not.toHaveLength(0);
     expect(within(navigation('Main menu')).getByText('Cases')).toBeInTheDocument();
     await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(1));
     expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ locale: 'en' });
     expect(i18n.language).toBe('en');
     expect(document.documentElement.lang).toBe('en');
+    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveValue('English');
   });
 
   it('keeps the new language but warns when saving the preference fails', async () => {
@@ -103,7 +105,8 @@ describe('AppLayout', () => {
       .on('PATCH', '/api/auth/me', () => errorResponse(500, 'internal_error'));
     const { user } = renderLayout(makeMe());
     await screen.findByText('HOME CONTENT');
-    await user.click(screen.getByText('EN'));
+    await user.click(screen.getByRole('combobox', { name: 'Nyelv' }));
+    await user.click(await screen.findByRole('option', { name: 'English' }));
     expect(await screen.findByText('Your language preference could not be saved to your account.')).toBeInTheDocument();
     expect(i18n.language).toBe('en');
   });

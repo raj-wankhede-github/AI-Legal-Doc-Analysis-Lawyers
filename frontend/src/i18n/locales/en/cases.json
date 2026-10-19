@@ -150,7 +150,7 @@
     "removed": "{{name}} has been removed from the case.",
     "add_title": "Add a member",
     "user": "User",
-    "user_placeholder": "Search by name or e-mail address",
+    "user_placeholder": "Search by name or email address",
     "no_users": "No users available to add",
     "add": "Add",
     "added": "{{name}} has been added to the case.",

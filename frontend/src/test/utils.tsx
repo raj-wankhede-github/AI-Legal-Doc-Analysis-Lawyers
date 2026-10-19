@@ -10,9 +10,10 @@
  * });
  * expect(await screen.findByText('Ügyek')).toBeInTheDocument();
  * ```
- * Providers match production (i18n in Hungarian, Mantine theme with `env="test"` — no
- * transitions, no portals — React Query, modals, notifications, AuthProvider) with a memory
- * router. Use `<LocationDisplay />` (testid `location`) to assert redirects.
+ * Providers match production (i18n, Mantine theme with `env="test"` — no transitions, no
+ * portals — React Query, modals, notifications, AuthProvider) with a memory router. The UI
+ * language is Hungarian (setup.ts switches to `hu` before each test; the app itself defaults to
+ * English). Use `<LocationDisplay />` (testid `location`) to assert redirects.
  */
 import { MantineProvider } from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';

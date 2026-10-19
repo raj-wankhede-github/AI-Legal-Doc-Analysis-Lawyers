@@ -1,12 +1,33 @@
 /**
  * UI labels for selectors, read from the application's own locale bundles
  * (`src/i18n/locales/<lang>/<namespace>.json`). Specs select elements by accessible name; reading
- * the names from the bundles keeps them in sync with the app instead of duplicating Hungarian
- * strings here. A renamed or removed key fails loudly instead of producing a silent mismatch.
+ * the names from the bundles keeps them in sync with the app in either UI language instead of
+ * duplicating strings here. A renamed or removed key fails loudly instead of producing a silent
+ * mismatch.
+ *
+ * The UI language of a run comes from `E2E_LANG` (`en`, the default, or `hu`); {@link tr} uses
+ * it unless a language is passed explicitly.
  */
 import { readFileSync } from 'node:fs';
 
 export type Language = 'hu' | 'en';
+
+/** Parses `E2E_LANG`; anything other than empty, `en` or `hu` is a configuration error. */
+function parseLanguage(value: string | undefined): Language {
+  const normalized = (value ?? '').trim().toLowerCase();
+  if (normalized === '' || normalized === 'en') return 'en';
+  if (normalized === 'hu') return 'hu';
+  throw new Error(`Unsupported E2E_LANG "${value}": use "en" (default) or "hu"`);
+}
+
+/** UI language of this run (`E2E_LANG`, default English, the app's default language). */
+export const RUN_LANGUAGE: Language = parseLanguage(process.env.E2E_LANG);
+
+/** The other UI language (the one the "switched language" screenshot shows). */
+export const OTHER_LANGUAGE: Language = RUN_LANGUAGE === 'en' ? 'hu' : 'en';
+
+/** Browser locale per UI language (`navigator.language`, `--lang`; matches the app's `Intl` locale). */
+export const BROWSER_LOCALE: Record<Language, string> = { en: 'en-GB', hu: 'hu-HU' };
 
 const LOCALES_DIR = new URL('../../src/i18n/locales/', import.meta.url);
 const NAMESPACE_PATTERN = /^[a-z]+$/;
@@ -26,9 +47,14 @@ function bundle(language: Language, namespace: string): Record<string, unknown> 
 
 /**
  * Translation of `namespace:dotted.key` (namespace defaults to `common`), with i18next-style
- * `{{name}}` interpolation. Plural keys are not resolved: use the concrete `_one`/`_other` key.
+ * `{{name}}` interpolation, in the run's UI language unless `language` is given. Plural keys are
+ * not resolved: use the concrete `_one`/`_other` key.
  */
-export function tr(key: string, values: Record<string, string | number> = {}, language: Language = 'hu'): string {
+export function tr(
+  key: string,
+  values: Record<string, string | number> = {},
+  language: Language = RUN_LANGUAGE,
+): string {
   const separator = key.indexOf(':');
   const namespace = separator >= 0 ? key.slice(0, separator) : 'common';
   const path = separator >= 0 ? key.slice(separator + 1) : key;

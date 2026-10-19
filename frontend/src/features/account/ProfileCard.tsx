@@ -3,10 +3,11 @@ import { IconDeviceFloppy, IconUserCircle } from '@tabler/icons-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUpdateMe } from '../../api/auth';
-import { SUPPORTED_LOCALES, type Locale, type Me, type UpdateMeRequest } from '../../api/types';
+import type { Locale, Me, UpdateMeRequest } from '../../api/types';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess } from '../../components/notify';
 import { isLocale } from '../../i18n';
+import { LANGUAGE_CHOICES } from '../../i18n/languages';
 import { FULL_NAME_MAX_LENGTH } from './accountUtils';
 
 export interface ProfileCardProps {
@@ -100,7 +101,12 @@ export function ProfileCard({ me }: ProfileCardProps) {
               const value = event.currentTarget.value;
               if (isLocale(value)) setLocale(value);
             }}
-            data={SUPPORTED_LOCALES.map((value) => ({ value, label: tc(`languages.${value}`) }))}
+            // Same choices as the header dropdown: Hindi and Marathi are listed but disabled.
+            data={LANGUAGE_CHOICES.map(({ value, available }) => ({
+              value,
+              label: available ? tc(`languages.${value}`) : `${tc(`languages.${value}`)} · ${tc('languages.coming_soon')}`,
+              disabled: !available,
+            }))}
           />
           <ErrorAlert error={updateMe.error} />
           <Group justify="flex-end">

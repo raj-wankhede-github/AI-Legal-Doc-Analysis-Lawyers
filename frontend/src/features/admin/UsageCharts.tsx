@@ -3,6 +3,7 @@ import { Box, Card, ColorSwatch, Group, SegmentedControl, Stack, Table, Text, Ti
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UsageByPurpose, UsageDay } from '../../api/admin';
+import { USD_DIGITS } from '../../i18n/format';
 import { codeKey, formatCost, formatCount, formatIsoDay, toAmount } from './adminUtils';
 
 const PURPOSE_COLORS = ['navy.6', 'gold.6', 'teal.6', 'grape.5', 'orange.5', 'blue.5', 'red.5', 'cyan.6', 'lime.7', 'gray.5'];
@@ -58,7 +59,9 @@ export function CostByDayChart({ days }: { days: UsageDay[] }) {
                   color: metric === 'cost' ? 'navy.6' : 'gold.6',
                 },
               ]}
-              valueFormatter={(value) => (metric === 'cost' ? formatCost(value, language) : formatCount(value, language))}
+              valueFormatter={(value) =>
+                metric === 'cost' ? formatCost(value, language, USD_DIGITS.total) : formatCount(value, language)
+              }
               tickLine="y"
               gridAxis="y"
               maxBarWidth={28}

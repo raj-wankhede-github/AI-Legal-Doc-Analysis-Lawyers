@@ -77,15 +77,25 @@ describe('dates and periods', () => {
 });
 
 describe('money and budget', () => {
-  it('formats costs with 2 to 4 decimals', () => {
+  it('formats costs with a fixed 4 decimals (rows and breakdowns line up)', () => {
     expect(plain(formatCost(12.3456, 'hu'))).toBe('12,3456 USD');
-    expect(plain(formatCost(80.5, 'hu'))).toBe('80,50 USD');
+    expect(plain(formatCost(80.5, 'hu'))).toBe('80,5000 USD');
     expect(plain(formatCost('0.0123', 'hu'))).toBe('0,0123 USD');
     expect(plain(formatCost(0.000042, 'hu'))).toBe('< 0,0001 USD');
-    expect(plain(formatCost(0, 'hu'))).toBe('0,00 USD');
+    expect(plain(formatCost(0, 'hu'))).toBe('0,0000 USD');
     expect(formatCost(12.3456, 'en')).toBe('US$12.3456');
+    expect(formatCost(4.994, 'en')).toBe('US$4.9940');
+    expect(formatCost(3.339, 'en')).toBe('US$3.3390');
     expect(formatCost(null, 'hu')).toBe('–');
     expect(formatCost('abc', 'hu')).toBe('–');
+  });
+
+  it('formats totals and budgets with 2 decimals', () => {
+    expect(formatCost(22.2883, 'en', 2)).toBe('US$22.29');
+    expect(formatCost(50, 'en', 2)).toBe('US$50.00');
+    expect(plain(formatCost(80.5, 'hu', 2))).toBe('80,50 USD');
+    expect(formatCost(0.003, 'en', 2)).toBe('< US$0.01');
+    expect(formatCost(0, 'en', 2)).toBe('US$0.00');
   });
 
   it('formats latency', () => {

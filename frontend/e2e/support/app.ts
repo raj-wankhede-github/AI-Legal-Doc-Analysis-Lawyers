@@ -5,10 +5,19 @@
  * Sign-in always goes through the real login form (cookies are HttpOnly + SameSite=Strict and are
  * never injected). Nothing here waits with fixed sleeps: every wait is tied to UI state.
  */
-import { test as base, expect, type Locator, type Page, type Response } from '@playwright/test';
-import { join } from 'node:path';
+import {
+  test as base,
+  expect,
+  type Browser,
+  type FullProject,
+  type Locator,
+  type Page,
+  type Response,
+} from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tr, type Language } from './i18n';
+import { RUN_LANGUAGE, tr, type Language } from './i18n';
 
 /** Demo seed account used for screenshots (admin of the demo firm and owner of the sample case). */
 export const DEMO_EMAIL = 'admin@kovacs-tarsai.example';
@@ -20,8 +29,17 @@ export const CONTENT_TIMEOUT = 20_000;
 /** Height of the fixed application header (60 px) plus breathing room above scrolled-to content. */
 const HEADER_OFFSET = 76;
 
-/** Output folder of the README screenshots: `<repo>/docs/images/screenshots/`. */
-export const SCREENSHOT_DIR = fileURLToPath(new URL('../../../docs/images/screenshots/', import.meta.url));
+/**
+ * Output folder per UI language: the English set in `<repo>/docs/images/screenshots-en/`, the
+ * Hungarian set in `<repo>/docs/images/screenshots/`. Each run writes only into its own folder.
+ */
+const SCREENSHOT_DIRS: Readonly<Record<Language, string>> = {
+  en: resolve(fileURLToPath(new URL('../../../docs/images/screenshots-en/', import.meta.url))),
+  hu: resolve(fileURLToPath(new URL('../../../docs/images/screenshots/', import.meta.url))),
+};
+
+/** Output folder of this run (see {@link SCREENSHOT_DIRS}). */
+export const SCREENSHOT_DIR = SCREENSHOT_DIRS[RUN_LANGUAGE];
 
 /** Neutral fill for masked regions (Mantine gray-3). */
 const MASK_COLOR = '#DEE2E6';
@@ -57,21 +75,55 @@ export async function currentLanguage(page: Page): Promise<Language> {
 }
 
 /**
- * Switches the UI language with the header HU/EN switch (which also saves the choice to the
- * account) and waits until the switch is applied and saved. No-op when already active.
+ * The language dropdown (header of the signed-in app, top right of the sign-in pages): a select
+ * whose accessible name is "Language" / "Nyelv" in the current UI language. The returned locator
+ * uses only the test id, so it still matches after the name changed with the language.
+ */
+export async function languageSwitch(page: Page): Promise<Locator> {
+  const input = page.getByTestId('language-switch');
+  const name = tr('nav.language', {}, await currentLanguage(page));
+  await expect(input.and(page.getByRole('combobox', { name, exact: true }))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  return input;
+}
+
+/** Opens the language dropdown and returns its option list. */
+export async function openLanguageMenu(page: Page): Promise<{ input: Locator; listbox: Locator }> {
+  const input = await languageSwitch(page);
+  await input.click();
+  await expect(input).toHaveAttribute('aria-expanded', 'true');
+  const listbox = page.getByRole('listbox').filter({ visible: true });
+  await expect(listbox).toHaveCount(1);
+  return { input, listbox };
+}
+
+/**
+ * Picks `language` in the language dropdown (a no-op when already active) and waits until the
+ * UI has switched. Signed in, the dropdown also saves the choice to the account
+ * (`PATCH /api/auth/me`), which must succeed; on the sign-in pages it is stored on the device only.
  */
 export async function ensureLanguage(page: Page, language: Language): Promise<void> {
-  if ((await currentLanguage(page)) === language) return;
-  const header = page.locator('header').filter({ has: page.getByTestId('user-menu') });
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (candidate: Response) =>
-        candidate.request().method() === 'PATCH' && new URL(candidate.url()).pathname === '/api/auth/me',
-    ),
-    header.getByText(language.toUpperCase(), { exact: true }).click(),
-  ]);
+  const current = await currentLanguage(page);
+  if (current === language) return;
+  const signedIn = await page.getByTestId('user-menu').isVisible();
+  const { input, listbox } = await openLanguageMenu(page);
+  // The option labels are native names ("English", "Magyar"), the same in both UI languages.
+  const option = listbox.getByRole('option', { name: tr(`languages.${language}`, {}, current), exact: true });
+  if (signedIn) {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (candidate: Response) =>
+          candidate.request().method() === 'PATCH' && new URL(candidate.url()).pathname === '/api/auth/me',
+      ),
+      option.click(),
+    ]);
+    expect(response.ok(), `Saving the UI language failed with HTTP ${response.status()}`).toBe(true);
+  } else {
+    await option.click();
+  }
   await expect(page.locator('html')).toHaveAttribute('lang', language);
-  expect(response.ok(), `Saving the UI language failed with HTTP ${response.status()}`).toBe(true);
+  await expect(listbox).toHaveCount(0);
+  // No focus ring on the dropdown in later shots of the same page.
+  await input.blur();
 }
 
 /** Best-effort sign-out through the user menu (keeps the demo account's session list short). */
@@ -96,26 +148,44 @@ interface WorkerFixtures {
   app: Page;
 }
 
+/**
+ * A page in a new browser context (the project's options, light colour scheme, reduced motion),
+ * signed in as the demo admin in the run's UI language. Close it with {@link closeSignedInPage}.
+ * `deviceScaleFactor` overrides the project's (e.g. 2 for a sharp detail shot).
+ */
+export async function newSignedInPage(
+  browser: Browser,
+  options: FullProject['use'],
+  deviceScaleFactor = options.deviceScaleFactor,
+): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL: options.baseURL,
+    locale: options.locale,
+    timezoneId: options.timezoneId,
+    viewport: options.viewport ?? { width: 1440, height: 900 },
+    deviceScaleFactor,
+    userAgent: options.userAgent,
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await signIn(page);
+  await ensureLanguage(page, RUN_LANGUAGE);
+  return page;
+}
+
+/** Signs out (best effort) and closes the page's browser context. */
+export async function closeSignedInPage(page: Page): Promise<void> {
+  await signOut(page);
+  await page.context().close();
+}
+
 export const test = base.extend<object, WorkerFixtures>({
   app: [
     async ({ browser }, provide, workerInfo) => {
-      const options = workerInfo.project.use;
-      const context = await browser.newContext({
-        baseURL: options.baseURL,
-        locale: options.locale,
-        timezoneId: options.timezoneId,
-        viewport: options.viewport ?? { width: 1440, height: 900 },
-        deviceScaleFactor: options.deviceScaleFactor,
-        userAgent: options.userAgent,
-        colorScheme: 'light',
-        reducedMotion: 'reduce',
-      });
-      const page = await context.newPage();
-      await signIn(page);
-      await ensureLanguage(page, 'hu');
+      const page = await newSignedInPage(browser, workerInfo.project.use);
       await provide(page);
-      await signOut(page);
-      await context.close();
+      await closeSignedInPage(page);
     },
     { scope: 'worker', timeout: 60_000 },
   ],
@@ -132,9 +202,10 @@ export { expect };
  * for the authenticated shell. Signs in again once if the session has expired meanwhile.
  *
  * The signed-in UI follows the language saved on the account, which another browser signed in
- * as the same demo user may have switched in the meantime, so the wanted language is re-applied.
+ * as the same demo user may have switched in the meantime, so the wanted language (default: the
+ * run's language) is re-applied.
  */
-export async function open(page: Page, url: string, language: Language = 'hu'): Promise<void> {
+export async function open(page: Page, url: string, language: Language = RUN_LANGUAGE): Promise<void> {
   await page.goto(url, { waitUntil: 'networkidle' });
   const shell = page.getByTestId('user-menu');
   const loginEmail = page.locator('input[name="email"]');
@@ -246,18 +317,100 @@ export interface SnapOptions {
   clipMargin?: number;
   /** Viewport height for this shot (keeps the current scroll position; restored afterwards). */
   height?: number;
+  /**
+   * Capture only the box around these elements (their union, padded by `regionMargin` and kept
+   * inside the viewport), e.g. a corner of the header with an open dropdown.
+   */
+  region?: Locator[];
+  /** Space kept around `region` (default 24 px). */
+  regionMargin?: number;
   /** Regions painted over with a neutral colour by Playwright (secrets). */
   mask?: Locator[];
+  /**
+   * Elements made invisible (`visibility: hidden`, the layout does not move) while the screenshot
+   * is taken, e.g. page content that a small `region` crop would otherwise cut through.
+   */
+  hide?: Locator[];
+  /** `device`: one image pixel per device pixel (2× in a `deviceScaleFactor: 2` context); default `css`. */
+  scale?: 'css' | 'device';
   /**
    * Secret regions made invisible (`visibility: hidden`) and covered by an opaque, labelled box
    * while the screenshot is taken; both are undone afterwards.
    */
   cover?: Cover[];
-  /** Expected UI language of the shot (default: Hungarian). */
+  /** Expected UI language of the shot (default: the run's language, `E2E_LANG`). */
   language?: Language;
 }
 
 const SCREENSHOT_NAME = /^\d{2}-[a-z0-9-]+\.png$/;
+
+/** Whether `path` lies inside `directory` (not the directory itself). */
+function isInside(directory: string, path: string): boolean {
+  const inside = relative(directory, path);
+  return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside);
+}
+
+/**
+ * Opt-in for overwriting the published Hungarian set: `E2E_OVERWRITE_HU_SET=1`. Without it a
+ * Hungarian run stops before writing anything (the set in `docs/images/screenshots/` is kept as
+ * published).
+ */
+const OVERWRITE_HU_SET = process.env.E2E_OVERWRITE_HU_SET === '1';
+
+/**
+ * Absolute path of screenshot `name` in this run's folder. Refuses anything that would end up
+ * outside it. An English run never writes into the Hungarian set (`docs/images/screenshots/`), and
+ * a Hungarian run only does so with the explicit opt-in {@link OVERWRITE_HU_SET}.
+ */
+function screenshotPath(name: string): string {
+  if (!SCREENSHOT_NAME.test(name)) throw new Error(`Unexpected screenshot name: ${name}`);
+  const path = resolve(SCREENSHOT_DIR, name);
+  if (!isInside(SCREENSHOT_DIR, path)) throw new Error(`Refusing to write ${path}: outside ${SCREENSHOT_DIR}`);
+  if (isInside(SCREENSHOT_DIRS.hu, path)) {
+    if (RUN_LANGUAGE !== 'hu') {
+      throw new Error(`Refusing to write ${path}: an ${RUN_LANGUAGE} run must not touch the Hungarian screenshots`);
+    }
+    if (!OVERWRITE_HU_SET) {
+      throw new Error(
+        `Refusing to overwrite the Hungarian screenshot set (${SCREENSHOT_DIRS.hu}). It is kept as ` +
+          'published; to replace it on purpose, set E2E_OVERWRITE_HU_SET=1 for this run, e.g. ' +
+          '`E2E_OVERWRITE_HU_SET=1 npm run screenshots:hu` (PowerShell: ' +
+          "`$env:E2E_OVERWRITE_HU_SET='1'; npm run screenshots:hu`).",
+      );
+    }
+  }
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  return path;
+}
+
+/** Union of the elements' boxes, padded by `margin` and clipped to the viewport. */
+async function regionClip(
+  page: Page,
+  locators: readonly Locator[],
+  margin: number,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const viewport = page.viewportSize() ?? { width: 1440, height: 900 };
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const locator of locators) {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error('A screenshot region element is not visible');
+    left = Math.min(left, box.x);
+    top = Math.min(top, box.y);
+    right = Math.max(right, box.x + box.width);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
+  const x = Math.max(0, Math.floor(left - margin));
+  const y = Math.max(0, Math.floor(top - margin));
+  return {
+    x,
+    y,
+    width: Math.min(viewport.width, Math.ceil(right + margin)) - x,
+    height: Math.min(viewport.height, Math.ceil(bottom + margin)) - y,
+  };
+}
 
 /** Upper bound for tall captures (keeps README images reasonable). */
 const MAX_TALL_HEIGHT = 4_000;
@@ -339,18 +492,43 @@ async function coverSecrets(page: Page, covers: readonly Cover[]): Promise<() =>
   };
 }
 
-/** Settles the page and writes `<repo>/docs/images/screenshots/<name>`. */
+const HIDDEN_ATTRIBUTE = 'data-e2e-hidden';
+
+/** Makes the elements invisible without moving the layout; returns the undo function. */
+async function hideElements(locators: readonly Locator[]): Promise<() => Promise<void>> {
+  for (const locator of locators) {
+    await locator.evaluateAll((elements, attribute) => {
+      for (const element of elements as HTMLElement[]) {
+        element.setAttribute(attribute, element.style.visibility);
+        element.style.visibility = 'hidden';
+      }
+    }, HIDDEN_ATTRIBUTE);
+  }
+  return async () => {
+    for (const locator of locators) {
+      await locator.evaluateAll((elements, attribute) => {
+        for (const element of elements as HTMLElement[]) {
+          element.style.visibility = element.getAttribute(attribute) ?? '';
+          element.removeAttribute(attribute);
+        }
+      }, HIDDEN_ATTRIBUTE);
+    }
+  };
+}
+
+
+/** Settles the page and writes `<name>` into this run's folder ({@link SCREENSHOT_DIR}). */
 export async function snap(page: Page, name: string, options: SnapOptions = {}): Promise<void> {
-  if (!SCREENSHOT_NAME.test(name)) throw new Error(`Unexpected screenshot name: ${name}`);
+  const path = screenshotPath(name);
   await expect(page.locator('html'), 'the UI is not in the expected language').toHaveAttribute(
     'lang',
-    options.language ?? 'hu',
+    options.language ?? RUN_LANGUAGE,
   );
   await settle(page);
-  const path = join(SCREENSHOT_DIR, name);
   const before = page.viewportSize() ?? { width: 1440, height: 900 };
   let resized = false;
   let uncover: (() => Promise<void>) | null = null;
+  let unhide: (() => Promise<void>) | null = null;
   try {
     if (options.fullPage || options.clipTo) {
       await growViewportToPage(page);
@@ -367,18 +545,22 @@ export async function snap(page: Page, name: string, options: SnapOptions = {}):
       if (!box) throw new Error(`${name}: the clip element is not visible`);
       const bottom = Math.ceil(box.y + box.height + (options.clipMargin ?? 24));
       clip = { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, bottom) };
+    } else if (options.region?.length) {
+      clip = await regionClip(page, options.region, options.regionMargin ?? 24);
     }
     if (options.cover?.length) uncover = await coverSecrets(page, options.cover);
+    if (options.hide?.length) unhide = await hideElements(options.hide);
     await page.screenshot({
       path,
       clip,
       animations: 'disabled',
       caret: 'hide',
-      scale: 'css',
+      scale: options.scale ?? 'css',
       mask: options.mask,
       maskColor: MASK_COLOR,
     });
   } finally {
+    if (unhide) await unhide();
     if (uncover) await uncover();
     if (resized) await page.setViewportSize(before);
   }

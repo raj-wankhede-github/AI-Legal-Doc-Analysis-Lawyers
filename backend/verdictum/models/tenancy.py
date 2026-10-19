@@ -23,6 +23,9 @@ from verdictum.db import Base, JSONType, utcnow_default
 
 FIRM_ROLES = ("admin", "lawyer", "assistant")
 LOCALES = ("hu", "en")
+# The interface language of a newly created account (CLI admin, accepted invitation, demo seed). Every code
+# path that creates a user passes it explicitly; ``users.locale`` deliberately has no server default.
+DEFAULT_LOCALE = "en"
 TAXONOMY_KINDS = ("case_type", "procedural_stage", "objective")
 
 
@@ -53,7 +56,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20))
-    locale: Mapped[str] = mapped_column(String(5), default="hu")
+    locale: Mapped[str] = mapped_column(String(5), default=DEFAULT_LOCALE)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     mfa_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)

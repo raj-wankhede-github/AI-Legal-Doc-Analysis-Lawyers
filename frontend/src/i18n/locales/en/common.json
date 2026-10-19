@@ -23,8 +23,11 @@
     "breadcrumbs": "Breadcrumbs"
   },
   "languages": {
+    "en": "English",
     "hu": "Magyar",
-    "en": "English"
+    "hi": "हिन्दी (Hindi)",
+    "mr": "मराठी (Marathi)",
+    "coming_soon": "Coming soon"
   },
   "demo_mode": "DEMO MODE",
   "demo_mode_hint": "AI responses are produced by an offline demo provider; the Claude API is not enabled.",

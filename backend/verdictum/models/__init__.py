@@ -16,7 +16,15 @@ from verdictum.models.drafting import (
     Template,
 )
 from verdictum.models.ops import AI_USAGE_STATUSES, JOB_STATUSES, AIUsage, AuditEvent, Job
-from verdictum.models.tenancy import FIRM_ROLES, LOCALES, TAXONOMY_KINDS, Firm, TaxonomyItem, User
+from verdictum.models.tenancy import (
+    DEFAULT_LOCALE,
+    FIRM_ROLES,
+    LOCALES,
+    TAXONOMY_KINDS,
+    Firm,
+    TaxonomyItem,
+    User,
+)
 
 __all__ = [
     "AI_USAGE_STATUSES",
@@ -24,6 +32,7 @@ __all__ = [
     "ANALYSIS_STEPS",
     "CASE_ROLES",
     "CASE_STATUSES",
+    "DEFAULT_LOCALE",
     "DOCUMENT_STATUSES",
     "DRAFT_STATUSES",
     "FIRM_ROLES",

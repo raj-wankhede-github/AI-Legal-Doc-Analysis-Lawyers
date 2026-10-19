@@ -1,7 +1,7 @@
 import { Divider, Group, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import type { AnalysisRun } from '../../api/analysis';
-import { useFormatters } from '../../i18n/format';
+import { USD_DIGITS, useFormatters } from '../../i18n/format';
 
 export interface RunFooterProps {
   run: AnalysisRun;
@@ -15,7 +15,7 @@ export function RunFooter({ run }: RunFooterProps) {
   if (run.model) parts.push(t('footer.model', { model: run.model }));
   if (run.prompt_version) parts.push(t('footer.prompt', { version: run.prompt_version }));
   if (run.usage) {
-    const cost = format.usd(run.usage.cost_usd, 2);
+    const cost = format.usd(run.usage.cost_usd, USD_DIGITS.item);
     if (cost) parts.push(t('footer.cost', { cost }));
     parts.push(
       t('footer.tokens', {

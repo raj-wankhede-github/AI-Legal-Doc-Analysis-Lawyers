@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from verdictum.config import Settings, get_settings
 from verdictum.db import create_dev_schema, make_engine, make_session_factory
 from verdictum.logging import configure_logging
-from verdictum.models import Firm, User
+from verdictum.models import DEFAULT_LOCALE, Firm, User
 from verdictum.schemas.common import clean_text, normalize_email
 from verdictum.security.passwords import hash_password, password_policy_violations
 from verdictum.services import audit
@@ -82,7 +82,7 @@ def create_admin(
             full_name=person,
             password_hash=hash_password(password),
             role="admin",
-            locale="hu",
+            locale=DEFAULT_LOCALE,
             is_active=True,
             mfa_enabled=False,
             failed_login_count=0,

@@ -54,6 +54,12 @@ mark.vd-quote-highlight {
   line-height: 1.65;
 }
 
+/* Language dropdown: "coming soon" languages read as greyed out but stay legible
+   (Mantine's default for disabled options is opacity 0.35). */
+.vd-language-option[data-combobox-disabled] {
+  opacity: 0.75;
+}
+
 /* Visible only to keyboard users until focused. */
 .vd-skip-link {
   position: absolute;

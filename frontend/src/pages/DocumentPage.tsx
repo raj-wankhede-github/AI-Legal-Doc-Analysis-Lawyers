@@ -24,6 +24,7 @@ import {
 import { PageList, PageMeta, PageNavigator, PageTextView } from '../features/documents/DocumentViewer';
 import classes from '../features/documents/DocumentViewer.module.css';
 import { useFormatters } from '../i18n/format';
+import { usePageLabel } from '../i18n/pageLabel';
 
 function DownloadOriginalButton({ document }: { document: DocumentDetail }) {
   const { t } = useTranslation('documents');
@@ -49,6 +50,7 @@ function DownloadOriginalButton({ document }: { document: DocumentDetail }) {
 /** Page list + page text of a processed document, driven by `?page=` and `?chunk=`. */
 function DocumentReader({ document }: { document: DocumentDetail }) {
   const { t } = useTranslation('documents');
+  const pageLabel = usePageLabel();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPage = parsePageParam(searchParams.get('page'));
   const chunkId = parseIdParam(searchParams.get('chunk'));
@@ -92,7 +94,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
             <Group justify="space-between" align="center" wrap="wrap" gap="sm">
               <Stack gap={2}>
                 <Title order={3} size="h4">
-                  {selectedInfo?.label ?? ''}
+                  {pageLabel(selectedInfo?.label)}
                 </Title>
                 {selectedInfo && <PageMeta method={selectedInfo.method} confidence={selectedInfo.ocr_confidence} />}
               </Stack>
@@ -105,7 +107,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
                     const value = parsePageParam(event.currentTarget.value);
                     if (value !== null) selectPage(value);
                   }}
-                  data={pages.map((page) => ({ value: String(page.page_no), label: page.label }))}
+                  data={pages.map((page) => ({ value: String(page.page_no), label: pageLabel(page.label) }))}
                 />
                 {selected !== null && (
                   <PageNavigator pageNumbers={pageNumbers} selected={selected} onSelect={selectPage} />

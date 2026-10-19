@@ -2,6 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-19, English as the default UI language
+  ([amendment](#amendment-2026-10-19-english-as-the-default-ui-language))
 
 ## Context
 
@@ -64,6 +66,23 @@ developer after handover.
 - Real-time collaboration on drafts is required (would also require a different draft content model).
 - The number of concurrently polling clients makes server load noticeable: switch progress to server-sent events.
 - Accessibility or design-system requirements of the client call for a different component library.
+
+## Amendment (2026-10-19): English as the default UI language
+
+This section records a later change to the i18n row of the decision; the rest of the record is unchanged.
+
+- English (`en`) is now the default and fallback UI language: on the sign-in page, in a browser with no stored
+  choice, and for new accounts (`DEFAULT_LOCALE = "en"` in `backend/verdictum/models/tenancy.py`, used by
+  `create-admin`, invitation acceptance and the demo seed).
+- Hungarian (`hu`) remains a complete translation of every screen. Each user's choice is still saved on the
+  account (`users.locale`) and on the device (`localStorage` key `verdictum.lang`). Existing accounts keep
+  their saved language. A language picked on a sign-in page (login, MFA, invitation) is no longer replaced by
+  the account's language after sign-in: it is saved to the account (an invitation is accepted with it).
+- The HU/EN switch was replaced by a language dropdown (`frontend/src/components/LanguageSwitch.tsx`, choices
+  in `frontend/src/i18n/languages.ts`). It also lists Hindi (हिन्दी) and Marathi (मराठी) as *coming soon*:
+  visible but disabled, because there are no translations, backend locale values or OCR language data for
+  them.
+- The legal work stays Hungarian-first: Hungarian documents, OCR (`hun+eng`), search, prompts and DOCX output.
 
 ## References
 

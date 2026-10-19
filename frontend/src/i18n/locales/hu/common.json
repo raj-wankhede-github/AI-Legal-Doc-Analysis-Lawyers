@@ -23,8 +23,11 @@
     "breadcrumbs": "Navigációs útvonal"
   },
   "languages": {
+    "en": "English",
     "hu": "Magyar",
-    "en": "English"
+    "hi": "हिन्दी (Hindi)",
+    "mr": "मराठी (Marathi)",
+    "coming_soon": "Hamarosan"
   },
   "demo_mode": "DEMÓ MÓD",
   "demo_mode_hint": "Az MI-válaszokat egy offline demó szolgáltató állítja elő; a Claude API nincs bekapcsolva.",

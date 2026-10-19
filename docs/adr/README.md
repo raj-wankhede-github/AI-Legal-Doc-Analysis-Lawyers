@@ -4,7 +4,8 @@ An Architecture Decision Record (ADR) captures one significant decision: the sit
 decided, what it costs, and which alternatives were rejected and why. Together they explain *why* Verdictum is
 built the way it is; [architecture.md](../architecture.md) explains *what* it looks like.
 
-All records below describe decisions that are implemented in this repository as of 2026-10-17.
+All records below describe decisions that are implemented in this repository as of 2026-10-17. ADR 0009 was
+amended on 2026-10-19: English became the default UI language, with Hungarian kept as a full translation.
 
 ## Index
 
@@ -18,7 +19,7 @@ All records below describe decisions that are implemented in this repository as 
 | [0006](0006-full-context-first-passage-selection.md) | Full-context-first passage selection without embeddings in v1 | Accepted | AI |
 | [0007](0007-tesseract-ocr-with-vision-fallback.md) | Local Tesseract OCR with an optional Claude vision fallback | Accepted | Ingestion |
 | [0008](0008-aes-gcm-encryption-at-rest-hkdf-keys.md) | AES-256-GCM ciphertext envelope with HKDF-derived keys and key ids | Accepted | Security |
-| [0009](0009-frontend-react-mantine-tanstack-i18next.md) | React, Mantine, TanStack Query and i18next, Hungarian first | Accepted | Frontend |
+| [0009](0009-frontend-react-mantine-tanstack-i18next.md) | React, Mantine, TanStack Query and i18next, Hungarian first | Accepted (amended 2026-10-19) | Frontend |
 | [0010](0010-pypdfium2-instead-of-pymupdf.md) | pypdfium2 instead of the AGPL-licensed PyMuPDF | Accepted | Ingestion, licensing |
 | [0011](0011-claude-provider-abstraction-bedrock-eu.md) | Claude through a provider abstraction, with an Amazon Bedrock EU option | Accepted | AI |
 | [0012](0012-offline-demo-provider.md) | Offline, deterministic demo provider | Accepted | AI, development |

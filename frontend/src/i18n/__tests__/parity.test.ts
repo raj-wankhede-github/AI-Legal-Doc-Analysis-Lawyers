@@ -4,7 +4,7 @@
  * Feature agents extending any namespace must update both languages or this test fails.
  */
 import { describe, expect, it } from 'vitest';
-import i18n, { NAMESPACES } from '../index';
+import i18n, { DEFAULT_LANGUAGE, NAMESPACES } from '../index';
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
@@ -111,13 +111,14 @@ describe('i18n resources', () => {
     }
   });
 
-  it('registers all bundles with i18next and defaults to Hungarian', () => {
+  it('registers all bundles with i18next and defaults to English', () => {
     for (const language of LANGUAGES) {
       for (const namespace of NAMESPACES) {
         expect(i18n.hasResourceBundle(language, namespace)).toBe(true);
       }
     }
-    expect(i18n.options.fallbackLng).toEqual(['hu']);
+    expect(DEFAULT_LANGUAGE).toBe('en');
+    expect(i18n.options.fallbackLng).toEqual(['en']);
     expect(i18n.t('nav.cases', { lng: 'hu' })).toBe('Ügyek');
     expect(i18n.t('nav.cases', { lng: 'en' })).toBe('Cases');
   });

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useChunk } from '../api/sources';
+import { usePageLabel } from '../i18n/pageLabel';
 import { ErrorAlert } from './ErrorAlert';
 import { highlightQuote } from './highlight';
 import { LoadingState } from './LoadingState';
@@ -29,6 +30,7 @@ export interface SourceDrawerProps {
  */
 export function SourceDrawer({ opened, onClose, chunkId, quote, verified, caseId }: SourceDrawerProps) {
   const { t } = useTranslation();
+  const pageLabel = usePageLabel();
   const chunkQuery = useChunk(opened ? chunkId : null);
   const chunk = chunkQuery.data;
   const firstMarkRef = useRef<HTMLElement | null>(null);
@@ -79,7 +81,7 @@ export function SourceDrawer({ opened, onClose, chunkId, quote, verified, caseId
             </Text>
             <Group gap="xs">
               <Badge variant="light" color="navy">
-                {chunk.label}
+                {pageLabel(chunk.label)}
               </Badge>
               {verified !== undefined &&
                 (verified ? (

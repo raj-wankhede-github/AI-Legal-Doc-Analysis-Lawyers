@@ -105,6 +105,23 @@ describe('SourceChip', () => {
     expect(screen.getByTestId('passage-text').querySelector('mark')).toHaveTextContent('köteles a vállalkozói díjat');
   });
 
+  it('shows the page in the English UI ("Page 3") and keeps other labels as stored', async () => {
+    installFetchMock().on('GET', CHUNK_PATH, chunk);
+    const { user } = renderWithProviders(
+      <>
+        <SourceChip source={verified} documentLabel="D1" />
+        <SourceChip source={{ ...verified, label: '¶ 1–12' }} documentLabel="D2" />
+      </>,
+      { me: makeMe({ locale: 'en' }) },
+    );
+    const chip = await screen.findByRole('button', { name: /D1 · Page 3$/ });
+    expect(screen.getByRole('button', { name: /D2 · ¶ 1–12$/ })).toBeInTheDocument();
+    await user.click(chip);
+    expect(await screen.findByTestId('passage-text')).toBeInTheDocument();
+    expect(screen.getByText('Page 3')).toBeInTheDocument();
+    expect(screen.queryByText(/oldal/)).not.toBeInTheDocument();
+  });
+
   it('marks unverified quotes', async () => {
     installFetchMock();
     renderWithProviders(<SourceChip source={{ ...verified, verified: false, score: 40 }} />, { me: makeMe() });

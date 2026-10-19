@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import i18n from '../../i18n';
-import { errorResponse, installFetchMock } from '../../test/fetchMock';
+import type { Me } from '../../api/types';
+import i18n, { LANGUAGE_STORAGE_KEY, signInLanguage, storedLanguage } from '../../i18n';
+import { errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import { makeMe, makeMfaPendingMe } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import LoginPage from '../LoginPage';
@@ -25,7 +26,7 @@ async function fillAndSubmit(user: ReturnType<typeof renderLogin>['user'], email
 }
 
 describe('LoginPage', () => {
-  it('renders the Hungarian sign-in page by default with proper autocomplete attributes', async () => {
+  it('renders the Hungarian sign-in page with proper autocomplete attributes', async () => {
     installFetchMock();
     renderLogin();
     expect(await screen.findByRole('heading', { name: 'Bejelentkezés' })).toBeInTheDocument();
@@ -104,6 +105,42 @@ describe('LoginPage', () => {
     const { user } = renderLogin('/login?next=https%3A%2F%2Fevil.example%2Fphish');
     await fillAndSubmit(user, 'lawyer@kovacs-tarsai.hu', 'Verdictum-Demo-2026!');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/));
+  });
+
+  it('keeps Magyar picked on the sign-in page and saves it to the English account', async () => {
+    window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    await i18n.changeLanguage(storedLanguage());
+    const api = installFetchMock()
+      .on('POST', '/api/auth/login', { mfa_required: false, user: makeMe({ locale: 'en' }) })
+      .on('PATCH', '/api/auth/me', (request) => jsonResponse(makeMe({ ...(request.body as Partial<Me>) })));
+    const { user, queryClient } = renderLogin();
+    await user.click(await screen.findByRole('combobox', { name: 'Language' }));
+    await user.click(await screen.findByRole('option', { name: 'Magyar' }));
+    expect(await screen.findByRole('heading', { name: 'Bejelentkezés' })).toBeInTheDocument();
+    expect(signInLanguage()).toBe('hu');
+    // Picking a language on the sign-in page is not saved anywhere but on this device yet.
+    expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(0);
+    await fillAndSubmit(user, 'lawyer@kovacs-tarsai.hu', 'Verdictum-Demo-2026!');
+    expect(await screen.findByTestId('location')).toHaveTextContent('/');
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(1));
+    expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ locale: 'hu' });
+    await waitFor(() => expect(queryClient.getQueryData<Me>(['auth', 'me'])?.locale).toBe('hu'));
+    expect(i18n.language).toBe('hu');
+    expect(storedLanguage()).toBe('hu');
+    expect(signInLanguage()).toBeNull();
+  });
+
+  it("switches to the account's language after sign-in when none was picked", async () => {
+    window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    await i18n.changeLanguage(storedLanguage());
+    const api = installFetchMock().on('POST', '/api/auth/login', { mfa_required: false, user: makeMe({ locale: 'hu' }) });
+    const { user } = renderLogin();
+    await user.type(await screen.findByLabelText(/^Email address/), 'lawyer@kovacs-tarsai.hu');
+    await user.type(screen.getByLabelText(/^Password/), 'Verdictum-Demo-2026!');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/');
+    await waitFor(() => expect(i18n.language).toBe('hu'));
+    expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(0);
   });
 
   it('wipes cached data from a previous user on login', async () => {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DocumentPageInfo, DocumentPageText, PageMethod } from '../../api/documents';
 import { EmptyState } from '../../components/EmptyState';
+import { usePageLabel } from '../../i18n/pageLabel';
 import {
   buildPageSegments,
   confidencePercent,
@@ -48,6 +49,7 @@ export interface PageListProps {
 /** Vertical page navigation (labels, extraction method, OCR confidence). */
 export function PageList({ pages, selected, onSelect }: PageListProps) {
   const { t } = useTranslation('documents');
+  const pageLabel = usePageLabel();
   return (
     <nav aria-label={t('viewer.pages_label')}>
       <Stack gap={2} component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
@@ -60,7 +62,7 @@ export function PageList({ pages, selected, onSelect }: PageListProps) {
                 type="button"
                 active={active}
                 aria-current={active ? 'page' : undefined}
-                label={page.label}
+                label={pageLabel(page.label)}
                 description={<PageMeta method={page.method} confidence={page.ocr_confidence} />}
                 rightSection={
                   page.char_count === 0 ? (
@@ -132,6 +134,7 @@ export interface PageTextViewProps {
  */
 export function PageTextView({ page, highlightChunkId, ocrUnavailable }: PageTextViewProps) {
   const { t } = useTranslation('documents');
+  const pageLabel = usePageLabel();
   const segments = useMemo(() => buildPageSegments(page.text, page.chunks), [page.text, page.chunks]);
   const highlightRef = useRef<HTMLDivElement | null>(null);
   const highlightFound =
@@ -160,7 +163,7 @@ export function PageTextView({ page, highlightChunkId, ocrUnavailable }: PageTex
           {t('viewer.chunk_not_found')}
         </Alert>
       )}
-      <article className={classes.page} aria-label={t('viewer.text_label', { label: page.label })} data-testid="page-text">
+      <article className={classes.page} aria-label={t('viewer.text_label', { label: pageLabel(page.label) })} data-testid="page-text">
         {segments.map((segment, index) => {
           if (segment.kind === 'gap') {
             return (

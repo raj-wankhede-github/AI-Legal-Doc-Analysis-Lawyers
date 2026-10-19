@@ -123,6 +123,8 @@ def test_full_seed_builds_the_demo_contract(app: FastAPI, db: Session, settings:
         ("admin@horvath-legal.example", "Dr. Horváth Gábor", "admin")
     }
     assert all(u.password_hash.startswith("$argon2id$") and u.is_active for u in users.values())
+    # every demo account opens the English UI (Magyar stays one click away in the language menu)
+    assert {u.locale for u in db.scalars(select(User))} == {"en"}
     admin, lawyer, assistant, colleague = (
         users["admin@kovacs-tarsai.example"],
         users["lawyer@kovacs-tarsai.example"],

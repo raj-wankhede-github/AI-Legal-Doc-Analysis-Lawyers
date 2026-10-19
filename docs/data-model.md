@@ -332,7 +332,7 @@ application always filters by `firm_id`.
 | `full_name` | varchar(200) | |
 | `password_hash` | varchar(255) | Argon2id (`security/passwords.py`) |
 | `role` | varchar(20) | `admin` · `lawyer` · `assistant` (`ck_users_role`) |
-| `locale` | varchar(5) | `hu` (default) · `en` (`ck_users_locale`) |
+| `locale` | varchar(5) | `en` · `hu` (`ck_users_locale`). New accounts get `en` (`DEFAULT_LOCALE` in `models/tenancy.py`, passed by every code path that creates a user; there is no server default). An invitee who accepts with the invitation page in Magyar gets `hu` (the optional `locale` of the accept request) |
 | `is_active` | boolean | Deactivation replaces deletion (see §10) |
 | `mfa_enabled` | boolean | |
 | `mfa_secret_enc` | bytea, null | TOTP secret, AES-256-GCM with HKDF purpose `mfa-secrets` and AAD `mfa:<user id>` |

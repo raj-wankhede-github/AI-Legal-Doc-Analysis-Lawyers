@@ -89,6 +89,7 @@ from verdictum.db import create_dev_schema, make_engine, make_session_factory, s
 from verdictum.errors import AppError
 from verdictum.logging import configure_logging
 from verdictum.models import (
+    DEFAULT_LOCALE,
     AIUsage,
     AnalysisRun,
     AuditEvent,
@@ -811,7 +812,7 @@ class Seeder:
             full_name=full_name,
             password_hash=hash_password(self.password),
             role=spec.role,
-            locale="hu",
+            locale=DEFAULT_LOCALE,  # the demo accounts open in English; Magyar is in the language menu
             is_active=True,
             mfa_enabled=False,
             failed_login_count=0,

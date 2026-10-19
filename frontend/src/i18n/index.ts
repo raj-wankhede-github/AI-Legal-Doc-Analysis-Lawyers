@@ -1,16 +1,21 @@
 /**
- * i18next setup. Hungarian (`hu`) is the default and fallback language; English (`en`) is a
- * full translation. All bundles are imported statically (they are small) so the UI never
+ * i18next setup. English (`en`) is the default and fallback language; Hungarian (`hu`) is a
+ * full translation. The UI starts in the language remembered on this device (see
+ * {@link storedLanguage}), else English; after sign-in the account's saved locale wins
+ * (AuthProvider), unless the language was picked on the sign-in pages in the same tab: that choice
+ * is saved to the account instead ({@link rememberSignInLanguage}). All bundles are imported statically (they are small) so the UI never
  * flashes untranslated keys. Namespaces: see {@link NAMESPACES}.
  *
  * Usage: `const { t } = useTranslation('cases'); t('title')`, or cross-namespace
  * `t('errors:not_found')`. React escapes output, so interpolation escaping is disabled.
  */
 import dayjs from 'dayjs';
+// English is built into dayjs; only the Hungarian locale needs registering.
 import 'dayjs/locale/hu';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import type { Locale } from '../api/types';
+import { UI_LOCALES } from './languages';
 
 import enAccount from './locales/en/account.json';
 import enAdmin from './locales/en/admin.json';
@@ -50,7 +55,8 @@ export const NAMESPACES = [
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 
-export const DEFAULT_LANGUAGE: Locale = 'hu';
+/** Initial language when nothing is stored on this device, and the i18next fallback. */
+export const DEFAULT_LANGUAGE: Locale = 'en';
 export const LANGUAGE_STORAGE_KEY = 'verdictum.lang';
 
 export const resources = {
@@ -82,11 +88,12 @@ export const resources = {
   },
 } as const;
 
+/** UI locales with a translation ({@link UI_LOCALES}); see `./languages` for the "coming soon" ones. */
 export function isLocale(value: unknown): value is Locale {
-  return value === 'hu' || value === 'en';
+  return typeof value === 'string' && (UI_LOCALES as readonly string[]).includes(value);
 }
 
-/** Language remembered on this device (pre-login preference); defaults to Hungarian. */
+/** Language remembered on this device (pre-login preference); defaults to English. */
 export function storedLanguage(): Locale {
   try {
     const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
@@ -114,6 +121,40 @@ export async function setLanguage(language: Locale): Promise<void> {
   }
 }
 
+/**
+ * `sessionStorage` key of a language picked on the sign-in pages (login, MFA, invitation) in this
+ * tab. After sign-in it is saved to the account instead of being replaced by the account's
+ * language (AuthProvider); the key is removed once that has happened.
+ */
+export const SIGN_IN_LANGUAGE_KEY = 'verdictum.lang.sign-in-choice';
+
+/** Remembers an explicit language choice made before sign-in (this tab only). */
+export function rememberSignInLanguage(language: Locale): void {
+  try {
+    window.sessionStorage.setItem(SIGN_IN_LANGUAGE_KEY, language);
+  } catch {
+    // Storage unavailable: after sign-in the account's language applies, as without a choice.
+  }
+}
+
+/** The language picked before sign-in in this tab, if any (see {@link rememberSignInLanguage}). */
+export function signInLanguage(): Locale | null {
+  try {
+    const stored = window.sessionStorage.getItem(SIGN_IN_LANGUAGE_KEY);
+    return isLocale(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetSignInLanguage(): void {
+  try {
+    window.sessionStorage.removeItem(SIGN_IN_LANGUAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function applyDocumentLanguage(language: string): void {
   const locale = isLocale(language) ? language : DEFAULT_LANGUAGE;
   dayjs.locale(locale);
@@ -126,7 +167,7 @@ void i18n.use(initReactI18next).init({
   resources,
   lng: typeof window === 'undefined' ? DEFAULT_LANGUAGE : storedLanguage(),
   fallbackLng: DEFAULT_LANGUAGE,
-  supportedLngs: ['hu', 'en'],
+  supportedLngs: [...UI_LOCALES],
   nonExplicitSupportedLngs: false,
   load: 'languageOnly',
   ns: NAMESPACES,
