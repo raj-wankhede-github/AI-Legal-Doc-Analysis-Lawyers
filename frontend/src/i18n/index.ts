@@ -1,17 +1,23 @@
 /**
- * i18next setup. English (`en`) is the default and fallback language; Hungarian (`hu`) is a
- * full translation. The UI starts in the language remembered on this device (see
+ * i18next setup. English (`en`) is the default and fallback language; Hungarian (`hu`), Hindi
+ * (`hi`) and Marathi (`mr`) are full translations (hi and mr machine-translated, see
+ * docs/translations.md). The UI starts in the language remembered on this device (see
  * {@link storedLanguage}), else English; after sign-in the account's saved locale wins
  * (AuthProvider), unless the language was picked on the sign-in pages in the same tab: that choice
- * is saved to the account instead ({@link rememberSignInLanguage}). All bundles are imported statically (they are small) so the UI never
- * flashes untranslated keys. Namespaces: see {@link NAMESPACES}.
+ * is saved to the account instead ({@link rememberSignInLanguage}). The English and Hungarian
+ * bundles are imported statically (they are small) so the UI never flashes untranslated keys. The
+ * Hindi and Marathi bundles are separate chunks, loaded on first use by
+ * {@link ensureLanguageLoaded}; until a bundle has loaded, i18next shows the English text.
+ * Namespaces: see {@link NAMESPACES}.
  *
  * Usage: `const { t } = useTranslation('cases'); t('title')`, or cross-namespace
  * `t('errors:not_found')`. React escapes output, so interpolation escaping is disabled.
  */
 import dayjs from 'dayjs';
-// English is built into dayjs; only the Hungarian locale needs registering.
+// English is built into dayjs; the other UI locales need registering (they are tiny).
+import 'dayjs/locale/hi';
 import 'dayjs/locale/hu';
+import 'dayjs/locale/mr';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import type { Locale } from '../api/types';
@@ -88,7 +94,7 @@ export const resources = {
   },
 } as const;
 
-/** UI locales with a translation ({@link UI_LOCALES}); see `./languages` for the "coming soon" ones. */
+/** UI locales with a translation ({@link UI_LOCALES}, listed in `./languages`). */
 export function isLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (UI_LOCALES as readonly string[]).includes(value);
 }
@@ -109,13 +115,69 @@ export function currentLanguage(): Locale {
   return isLocale(language) ? language : DEFAULT_LANGUAGE;
 }
 
-/** Switches the UI language and remembers it on this device. */
+/**
+ * Hindi and Marathi bundles, one lazily imported chunk per namespace (no file is a build error:
+ * the glob then matches nothing). English and Hungarian are in {@link resources}.
+ * The result is cast instead of typed as `import.meta.glob<T>(…)`: Vitest's file-system module
+ * cache skips only sources containing `import.meta.glob(`, and a cached transform would keep
+ * the file list of an earlier run.
+ */
+const lazyBundles = import.meta.glob('./locales/{hi,mr}/*.json', { import: 'default' }) as Record<
+  string,
+  () => Promise<Record<string, unknown>>
+>;
+const bundleLoads = new Map<Locale, Promise<void>>();
+
+/**
+ * Makes sure every namespace of `language` is registered with i18next, loading the lazy (hi, mr)
+ * bundles on first use; resolves at once for the static ones (en, hu). Callers await it before
+ * `changeLanguage` ({@link setLanguage} does). When the language is already active (switched
+ * before its bundle arrived, e.g. remembered on this device), it is re-applied once loaded, so
+ * the UI re-renders in that language. A failed load (offline chunk) rejects and is retried on the
+ * next call; the UI keeps the English text meanwhile.
+ */
+export function ensureLanguageLoaded(language: Locale): Promise<void> {
+  if (NAMESPACES.every((namespace) => i18n.hasResourceBundle(language, namespace))) return Promise.resolve();
+  const pending = bundleLoads.get(language);
+  if (pending) return pending;
+  const load = Promise.all(
+    NAMESPACES.map(async (namespace) => {
+      const loader = lazyBundles[`./locales/${language}/${namespace}.json`];
+      if (!loader) throw new Error(`No ${language} bundle for the "${namespace}" namespace`);
+      i18n.addResourceBundle(language, namespace, await loader(), true, true);
+    }),
+  ).then(
+    async () => {
+      if (i18n.language === language && i18n.resolvedLanguage !== language) {
+        await i18n.changeLanguage(language);
+      }
+    },
+    (error: unknown) => {
+      bundleLoads.delete(language);
+      throw error;
+    },
+  );
+  bundleLoads.set(language, load);
+  return load;
+}
+
+/** Counts {@link setLanguage} calls, so a slow bundle load never overrides a later choice. */
+let languageRequest = 0;
+
+/** Switches the UI language (loading its bundle first) and remembers it on this device. */
 export async function setLanguage(language: Locale): Promise<void> {
   try {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
   } catch {
     // Storage may be unavailable (private mode); the switch still applies for this session.
   }
+  const request = ++languageRequest;
+  try {
+    await ensureLanguageLoaded(language);
+  } catch {
+    // The bundle could not be loaded: switch anyway; i18next shows the English text until a retry.
+  }
+  if (request !== languageRequest) return;
   if (i18n.language !== language) {
     await i18n.changeLanguage(language);
   }
@@ -159,6 +221,10 @@ function applyDocumentLanguage(language: string): void {
   const locale = isLocale(language) ? language : DEFAULT_LANGUAGE;
   dayjs.locale(locale);
   if (typeof document !== 'undefined') document.documentElement.lang = locale;
+  // Covers switches that bypass setLanguage (start-up from storage, direct changeLanguage calls).
+  ensureLanguageLoaded(locale).catch(() => {
+    // Shown in English until the next switch retries the load.
+  });
 }
 
 i18n.on('languageChanged', applyDocumentLanguage);

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from tests.factories import login, make_firm, make_user
 from verdictum import __version__
 from verdictum.models import TaxonomyItem
@@ -79,27 +81,59 @@ def test_meta_in_demo_mode(client, db):
         "demo_mode": True,
         "ocr_engine": "none",
         "max_upload_mb": 25,
+        "ocr_content_languages": [],
+        "ocr_vision_fallback": False,
     }
 
 
-def test_meta_reports_configured_model(make_settings):
+def _meta(make_settings, **overrides):
     from tests.conftest import ApiClient
     from tests.factories import make_firm as mf
     from tests.factories import make_user as mu
     from verdictum.main import create_app
 
-    app = create_app(make_settings(llm_provider="anthropic", anthropic_model="claude-opus-5-5"))
+    app = create_app(make_settings(**overrides))
     session = app.state.session_factory()
     c = ApiClient(app)
     try:
         login(c, mu(session, mf(session)))
-        meta = c.get("/api/meta").json()
-        assert meta["model"] == "claude-opus-5-5"
-        assert meta["demo_mode"] is False
+        meta: dict = c.get("/api/meta").json()
+        return meta
     finally:
         session.close()
         c.close()
         app.state.engine.dispose()
+
+
+def test_meta_reports_configured_model(make_settings):
+    meta = _meta(make_settings, llm_provider="anthropic", anthropic_model="claude-opus-5-5")
+    assert meta["model"] == "claude-opus-5-5"
+    assert meta["demo_mode"] is False
+    assert meta["ocr_vision_fallback"] is False  # the deployment switch defaults to off
+
+
+@pytest.mark.parametrize(
+    ("allow_list", "expected"),
+    [
+        ("hun+eng", ["hu", "en"]),
+        ("hun+eng+hin+mar", ["hu", "en", "hi", "mr"]),
+        ("eng+mar", ["en", "mr"]),
+        ("hun; rm -rf /", ["hu", "en"]),  # an invalid allow-list falls back to hun+eng
+    ],
+)
+def test_meta_reports_the_ocr_content_languages(make_settings, allow_list, expected):
+    meta = _meta(make_settings, ocr_engine="tesseract", ocr_languages=allow_list)
+    assert meta["ocr_engine"] == "tesseract"
+    assert meta["ocr_content_languages"] == expected
+
+
+@pytest.mark.parametrize(
+    ("provider", "switch", "expected"),
+    [("anthropic", True, True), ("anthropic", False, False), ("demo", True, False)],
+)
+def test_meta_reports_the_vision_fallback(make_settings, provider, switch, expected):
+    meta = _meta(make_settings, llm_provider=provider, ocr_vision_fallback=switch)
+    assert meta["ocr_vision_fallback"] is expected
 
 
 def test_meta_requires_auth(client):

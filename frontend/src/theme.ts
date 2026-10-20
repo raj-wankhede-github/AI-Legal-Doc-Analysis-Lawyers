@@ -1,6 +1,7 @@
 /**
  * Verdictum visual identity: deep navy primary (#1B2A4A) with a muted gold accent (#B8964E),
- * Inter typeface, calm surfaces and generous spacing. Light scheme is the default; dark is supported.
+ * Inter typeface (Noto Sans Devanagari for Hindi and Marathi text), calm surfaces and generous
+ * spacing. Light scheme is the default; dark is supported.
  */
 import { createTheme, type MantineColorsTuple } from '@mantine/core';
 
@@ -35,8 +36,12 @@ export const gold: MantineColorsTuple = [
 export const BRAND_NAVY = '#1B2A4A';
 export const BRAND_GOLD = '#B8964E';
 
+/**
+ * Inter has no Devanagari glyphs, so Hindi and Marathi characters fall through to the self-hosted
+ * Noto Sans Devanagari (styles/global.css) before any system font.
+ */
 const FONT_STACK =
-  "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  "Inter, 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 export const theme = createTheme({
   primaryColor: 'navy',

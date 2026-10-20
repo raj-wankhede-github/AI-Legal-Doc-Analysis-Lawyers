@@ -165,3 +165,35 @@ def test_vision_ocr_is_unavailable_in_demo_mode(caplog: pytest.LogCaptureFixture
     assert text == ""
     assert usage.provider == "demo" and usage.output_tokens == 0
     assert any(r.getMessage() == "ai.demo.vision_ocr_unavailable" for r in caplog.records)
+
+
+@pytest.mark.parametrize("legal_profile", ["hu", "in"])
+def test_structured_generation_accepts_the_legal_profile(legal_profile: str) -> None:
+    seen: list[DemoContext] = []
+
+    @register_structured(EchoOutput)
+    def echo(ctx: DemoContext, instruction: str) -> EchoOutput:
+        seen.append(ctx)
+        return EchoOutput(summary=ctx.case["title"], sources=[])
+
+    result = DemoProvider().generate_structured(
+        purpose="analysis.facts",
+        system="s",
+        bundle="b",
+        instruction="facts",
+        output_model=EchoOutput,
+        effort="high",
+        max_tokens=100,
+        demo_hint=CTX,
+        legal_profile=legal_profile,
+    )
+    assert result.output.summary == "Teszt ügy"
+    assert seen == [CTX]  # the generators get the profile through demo_hint.extras, not from the keyword
+
+
+@pytest.mark.parametrize("content_language", ["hu", "en", "hi", "mr"])
+def test_vision_ocr_is_unavailable_in_demo_mode_for_every_language(content_language: str) -> None:
+    text, usage = DemoProvider().transcribe_page_image(
+        png_bytes=b"\x89PNG", language_hint="mar+eng", content_language=content_language
+    )
+    assert (text, usage.output_tokens) == ("", 0)

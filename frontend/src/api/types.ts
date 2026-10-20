@@ -11,7 +11,7 @@ export type IsoDateTime = string;
 export type IsoDate = string;
 
 /** UI locales with a translation; the language pickers list them in `src/i18n/languages.ts`. */
-export type Locale = 'hu' | 'en';
+export type Locale = 'hu' | 'en' | 'hi' | 'mr';
 
 /** Firm-level role, ordered admin > lawyer > assistant. */
 export type FirmRole = 'admin' | 'lawyer' | 'assistant';

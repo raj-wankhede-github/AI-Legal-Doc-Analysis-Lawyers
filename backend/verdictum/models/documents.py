@@ -1,7 +1,9 @@
 """Documents, their pages (PDF page / DOCX block) and retrieval chunks.
 
-On PostgreSQL the Alembic migration adds the expression GIN index ``ix_chunks_fts`` on
-``to_tsvector('hungarian', text)`` for full-text search; it is intentionally not mapped here so the ORM stays
+On PostgreSQL the Alembic migrations add three expression GIN indexes for full-text search, one per search
+configuration: ``ix_chunks_fts`` on ``to_tsvector('hungarian', text)``, the partial ``ix_chunks_fts_en`` on
+``to_tsvector('english', text)`` (``language = 'en'``) and the partial ``ix_chunks_fts_deva`` on the folded
+``simple`` vector of Hindi and Marathi chunks. They are intentionally not mapped here so the ORM stays
 portable to SQLite.
 """
 
@@ -33,6 +35,7 @@ class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
         CheckConstraint("status IN ('uploaded', 'processing', 'ready', 'failed')", name="status"),
+        CheckConstraint("content_language IN ('hu', 'en', 'hi', 'mr')", name="content_language"),
         Index("ix_documents_case_created", "case_id", "created_at"),
     )
 
@@ -49,6 +52,10 @@ class Document(Base):
     warnings: Mapped[list[str]] = mapped_column(JSONType, default=list)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     ocr_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Language of the text, chosen at upload: decides the OCR models, the page labels and the search
+    # configuration. Ingestion never changes it.
+    content_language: Mapped[str] = mapped_column(String(5), default="hu", server_default="hu")
+    # Detected language (heuristic, after extraction; None when unsure). Only used for the mismatch warning.
     language: Mapped[str | None] = mapped_column(String(10), default=None)
     uploaded_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
@@ -85,6 +92,7 @@ class DocumentPage(Base):
 class Chunk(Base):
     __tablename__ = "chunks"
     __table_args__ = (
+        CheckConstraint("language IN ('hu', 'en', 'hi', 'mr')", name="language"),
         Index("ix_chunks_case_id", "case_id"),
         Index("ix_chunks_document_order", "document_id", "chunk_index"),
     )
@@ -102,3 +110,6 @@ class Chunk(Base):
     char_start: Mapped[int] = mapped_column(Integer)
     char_end: Mapped[int] = mapped_column(Integer)
     token_estimate: Mapped[int] = mapped_column(Integer, default=0)
+    # Copy of the document's content_language (partial FTS indexes cannot reference documents). Chunks are
+    # always recreated on ingestion, so the copy cannot drift.
+    language: Mapped[str] = mapped_column(String(5), default="hu", server_default="hu")

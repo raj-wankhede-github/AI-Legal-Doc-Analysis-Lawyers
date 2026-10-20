@@ -13,6 +13,14 @@ request, see [AI pipeline](ai-pipeline.md#4-how-a-claude-request-is-built).
 > evaluated against the real Claude API yet**, because development used the offline demo provider. The
 > Hungarian legal wording in the prompts, the case-metadata labels and the template instructions still needs
 > review by a Hungarian lawyer. See [Evaluation guidance](#evaluation-guidance).
+>
+> **India profile (as of 2026-10-20).** Eight further prompt files exist for the planned India legal profile:
+> `system_legal_analyst_in`, `analysis_facts_in`, `analysis_issues_in`, `analysis_evidence_in`, `qa_answer_in`,
+> `draft_section_in`, `draft_revise_in` (version `2026-10-20.1`; the same placeholders as their Hungarian
+> counterparts plus `output_language`) and `ocr_transcribe_generic` (placeholder `language_hint`). They are
+> registered, load and are tested, but **no service selects them yet**, so every request still uses the eight
+> Hungarian prompts below. Their Indian-law statements carry "verify" tags and need review by an Indian advocate.
+> A test pins the eight Hungarian files by SHA-256, so they cannot change by accident.
 
 ---
 
@@ -79,7 +87,7 @@ violation raises `PromptError`, so a broken prompt fails in tests, not in produc
 | `version` | `YYYY-MM-DD.N`, e.g. `2026-10-17.2`. Bump it **whenever the text changes** |
 | `placeholders` | Comma-separated. Must list **exactly** the `$identifiers` used in the body, each once. Checked at load time |
 | Body | Must not be empty. A BOM and CRLF line endings are tolerated |
-| Registry | `PROMPT_IDS` lists all eight ids. `load_all()` loads them (tests use it to check that every `.md` file is registered). `load_prompt` is cached (`lru_cache`); `clear_cache()` resets it |
+| Registry | `PROMPT_IDS` lists all sixteen ids (the eight Hungarian prompts and the eight India-profile prompts). `load_all()` loads them (tests use it to check that every `.md` file is registered). `load_prompt` is cached (`lru_cache`); `clear_cache()` resets it |
 | Traceability | `Prompt.ref` returns `"id@version"`. Store it with every AI result (see [Traceability](#traceability)) |
 
 ### Rendering rules (`Prompt.render`)
@@ -602,7 +610,7 @@ shows a gain.
 
 | Test | What it checks |
 |---|---|
-| `backend/tests/test_ai_prompts.py` (38 tests) | Every file in `PROMPT_IDS` loads with id, version and purpose, and every `.md` file is registered. The core rules are present in the system prompt. "Answer in Hungarian" appears in the six analysis, Q&A and drafting prompts (`test_step_prompts_require_hungarian_output`). The placeholder sets (exact for `analysis_facts`, `qa_answer` and `ocr_transcribe`, required subsets for the others). BOM and CRLF tolerance. Malformed front matter is rejected. Id must match the file name. Invalid ids and path-like ids are rejected. Values are escaped and serialised as JSON. `$` in values is not re-substituted. Placeholders are strict |
+| `backend/tests/test_ai_prompts.py` (59 tests) | Every file in `PROMPT_IDS` loads with id, version and purpose, and every `.md` file is registered. The eight Hungarian files match a SHA-256 snapshot; every Hungarian prompt has an India counterpart with the same placeholders plus `output_language`. The core rules are present in the system prompt. "Answer in Hungarian" appears in the six analysis, Q&A and drafting prompts (`test_step_prompts_require_hungarian_output`). The placeholder sets (exact for `analysis_facts`, `qa_answer` and `ocr_transcribe`, required subsets for the others). BOM and CRLF tolerance. Malformed front matter is rejected. Id must match the file name. Invalid ids and path-like ids are rejected. Values are escaped and serialised as JSON. `$` in values is not re-substituted. Placeholders are strict |
 | `backend/tests/test_analysis_job.py` | Later steps get earlier results as verified quotes only (`test_later_steps_get_earlier_results_as_verified_quotes_only`). Refs are re-mapped (`test_prior_result_view_remaps_refs_and_drops_unverified_sources`). Injected document text cannot change the pipeline (`test_prompt_injection_in_a_document_cannot_change_the_pipeline`) |
 | `backend/tests/test_drafts_jobs.py` | What the `draft_section` prompt contains (`test_generation_prompt_contents`), and revision prompt inputs and section targeting (`test_revision_prompt_and_section_targeting`) |
 | `backend/tests/test_ai_anthropic_provider.py` | Prompts end up in the right request blocks (system, bundle, instruction, citation documents, OCR image) |

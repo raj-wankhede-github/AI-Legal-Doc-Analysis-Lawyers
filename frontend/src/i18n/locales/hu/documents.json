@@ -4,6 +4,13 @@
   "page_label": "{{page}}. oldal",
   "upload": "Dokumentum feltöltése",
   "upload_hint": "PDF vagy DOCX fájl; a szkennelt dokumentumokat a rendszer szövegfelismeréssel (OCR) dolgozza fel.",
+  "upload_language": {
+    "label": "A dokumentum nyelve",
+    "hint": "Ez alapján történik a szövegfelismerés (OCR), a keresés és az oldalak címkézése.",
+    "ocr_unavailable": "Ebben a telepítésben nincs OCR-nyelvi csomag ehhez a nyelvhez ({{language}}), ezért a szkennelt oldalak szövege nem olvasható be. A szövegréteges PDF-ek és a Word-fájlok rendben feldolgozhatók.",
+    "vision_hint": "A szövegfelismerés által bizonytalanul olvasott szkennelt oldalakat az MI képfelismeréssel újraolvassa (oldalanként díjköteles).",
+    "vision_off_hint": "A bizonytalanul felismert szkennelt oldalak MI-alapú újraolvasása itt ki van kapcsolva; ezeket az oldalakat ellenőrzésre megjelöljük."
+  },
   "fields": {
     "filename": "Fájlnév",
     "status": "Állapot",
@@ -12,6 +19,7 @@
     "uploaded_by": "Feltöltötte",
     "uploaded_at": "Feltöltve",
     "ocr": "Szövegfelismerés (OCR)",
+    "language": "Nyelv",
     "actions": "Műveletek"
   },
   "empty": "Ehhez az ügyhöz még nem töltöttek fel dokumentumot.",
@@ -25,15 +33,33 @@
   },
   "ocr_badge": "OCR",
   "ocr_hint": "A szöveget optikai karakterfelismeréssel nyertük ki. Fontos részleteket vessen össze az eredeti dokumentummal.",
+  "language_badge_title": "A dokumentum nyelve: {{language}}",
+  "change_language": {
+    "action": "Nyelv módosítása…",
+    "title": "A dokumentum nyelvének módosítása",
+    "text": "A dokumentumot az új nyelvvel újra feldolgozzuk (szövegfelismerés, keresés és oldalcímkék). A meglévő elemzések, válaszok és tervezetek forráshivatkozásai ezután a pontos szövegrész helyett az oldalt nyitják meg.",
+    "label": "Új nyelv",
+    "submit": "Újrafeldolgozás",
+    "done": "A dokumentum újrafeldolgozása folyamatban van.",
+    "busy": "A dokumentum feldolgozása folyamatban van. Próbálja újra, ha elkészült.",
+    "rerun_as": "Szövegfelismerés újra, ezzel a nyelvvel: {{language}}",
+    "detected": "Felismert nyelv: {{language}}"
+  },
   "warnings": {
     "ocr_unavailable": "Szövegfelismerés nem érhető el",
     "ocr_low_confidence": "Bizonytalan szövegfelismerés",
+    "ocr_language_unavailable": "Az OCR-nyelv nem érhető el",
+    "language_mismatch": "Lehet, hogy hibás a nyelv",
+    "text_layer_suspect": "A szövegréteg olvashatatlan lehet",
     "duplicate_document": "Lehetséges másolat",
     "unknown": "Figyelmeztetés"
   },
   "warning_hints": {
     "ocr_unavailable": "Egyes szkennelt oldalak szövegét nem sikerült kinyerni, mert a szövegfelismerés nem érhető el. Ezek az oldalak üresek maradnak, és nem szerepelnek az elemzésekben.",
     "ocr_low_confidence": "A szkennelt oldalak felismerése bizonytalan volt. Az összegeket, dátumokat és neveket ellenőrizze az eredeti dokumentumban.",
+    "ocr_language_unavailable": "Ebben a telepítésben nincs OCR-modell a dokumentum nyelvéhez. A szövegréteggel rendelkező oldalak megmaradtak; a szkennelt oldalaknak nincs szövege.",
+    "language_mismatch": "A szöveg írásrendszere eltér a kiválasztott dokumentumnyelvétől. Ellenőrizze a nyelvet, és dolgozza fel újra a dokumentumot.",
+    "text_layer_suspect": "A PDF szövegrétege hibásnak tűnik (szétesett szavak, vagy régi betűkészlet, amely nem valódi dévanágari szöveget tárol), és a szövegfelismerés nem tudta helyettesíteni. Ezeken az oldalakon a keresés és az idézetek megbízhatatlanok lehetnek.",
     "duplicate_document": "Ugyanez a fájl már szerepel az ügy dokumentumai között.",
     "unknown": "A feldolgozás során figyelmeztetés keletkezett ({{code}})."
   },
@@ -77,6 +103,7 @@
     "title": "Keresés a dokumentumokban",
     "label": "Keresett kifejezés",
     "placeholder": "pl. késedelmi kötbér, teljesítésigazolás",
+    "placeholder_in": "pl. dishonour, धनादेश, 004512",
     "submit": "Keresés",
     "clear": "Keresés törlése",
     "min_length": "Legalább {{min}} karaktert adjon meg.",

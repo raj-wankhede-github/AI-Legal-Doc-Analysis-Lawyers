@@ -21,10 +21,10 @@ a provider abstraction (Claude API, Amazon Bedrock in an EU region, or an offlin
 | | |
 |---|---|
 | **API** | 71 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 1,258 pytest tests in 59 modules: on SQLite 1,222 passed and 36 skipped (environment-gated), 0 failed |
-| **Frontend tests** | 525 Vitest tests in 47 files, all passing |
+| **Backend tests** | 1,615 pytest tests in 66 modules: on SQLite 1,576 passed and 39 skipped (environment-gated), 0 failed |
+| **Frontend tests** | 651 Vitest tests in 48 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
-| **Languages** | Interface in English (default) and Hungarian (full translation, chosen per user); Hindi and Marathi listed as coming soon (not selectable: no translations or OCR yet). Documents, search, OCR, prompts and Word export are Hungarian-first |
+| **Languages** | Interface in English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Documents, search, OCR, prompts and Word export are Hungarian-first |
 | **Decisions** | 14 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
 
 ---
@@ -159,8 +159,11 @@ with the app's price table, rows labelled *illusztratív*); the demo provider's 
 ### Language menu
 
 English is the default and Magyar is a full Hungarian translation of every screen; each user's choice is saved
-on their account and on the device. Hindi (हिन्दी) and Marathi (मराठी) are listed as *Coming soon*: greyed out
-and not selectable, because there are no Hindi or Marathi translations or OCR language data yet.
+on their account and on the device. Hindi (हिन्दी) and Marathi (मराठी) are selectable as well: their texts are
+machine translations awaiting review by a native speaker, so the dropdown marks them with an *MT* badge (see
+[docs/translations.md](docs/translations.md)). The interface language never changes the language of documents, OCR
+or AI output. The screenshot below predates that change and still shows Hindi and Marathi greyed out as
+*Coming soon*.
 
 ![The language dropdown with English selected, Magyar selectable, and Hindi and Marathi greyed out as coming soon](docs/images/screenshots-en/23-language-menu.png)
 
@@ -197,7 +200,7 @@ flowchart LR
 | **Drafts from templates** chosen by case type, procedural stage and objective | Firm templates mix AI-written sections with fixed, firm-controlled text. Generation runs section by section, with sources. Missing facts become visible `[[HIÁNYZÓ: …]]` ("missing") markers instead of invented text. Four Hungarian default templates exist as data in `backend/verdictum/services/template_library.py`: a payment demand (*fizetési felszólítás*), a statement of claim (*keresetlevél*), a statement of defence (*ellenkérelem*) and an employment-law opinion. |
 | **Iterative lawyer review and revision** | Flagged paragraphs are highlighted and navigable. Manual edits are saved as immutable versions with conflict detection. The AI can revise selected sections based on the lawyer's feedback. Versions can be compared with a word diff. Drafts move through the statuses draft → in review → final. |
 | **Editable Word export** | A4 DOCX with an AI-review notice, citation markers and a sources list, Word comments on flagged paragraphs, and missing-data markers in bold red. |
-| **Hungarian user interface** | Every screen is fully translated into Hungarian. Each user picks Magyar or English in the language dropdown, and the choice is saved on their account and on the device. English is the default and fallback language. Translation keys in the two languages are kept identical by a test. Hindi and Marathi are listed as coming soon (not selectable: no translations or OCR yet). |
+| **Hungarian user interface** | Every screen is fully translated into Hungarian. Each user picks Magyar or English in the language dropdown, and the choice is saved on their account and on the device. English is the default and fallback language. Translation keys in all four interface languages are kept identical by a test. Hindi and Marathi are selectable too, as machine translations awaiting native review. |
 | **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget (`402 ai_budget_exceeded` once it is reached). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
 | **Evaluation without an API key** | The offline demo provider runs the whole product deterministically and labels it clearly ([below](#demo-offline-mode)). |
 
@@ -305,12 +308,12 @@ independent penetration test. Before production use, work through the
 
 ## Testing and quality
 
-| Suite | Scope | Result (2026-10-17, updated 2026-10-19) |
+| Suite | Scope | Result (2026-10-17, updated 2026-10-20) |
 |---|---|---|
-| Backend, `backend/tests/` (59 test modules, 1,258 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations | **1,222 passed, 36 skipped, 0 failed** on SQLite (2026-10-19). Of the skips, 35 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | The 41 migration and RLS tests (13 + 28) pass on PostgreSQL 17. The last full local PostgreSQL run, of the 1,215 tests that existed before the seed tests, gave 1,211 passed, 1 skipped and 3 failed. The 3 failures were PostgreSQL-specific test-data issues (NUL bytes in fixtures, a JSONB key-order assertion); those tests were fixed, and that suite passes on PostgreSQL 17 in CI. The 28 seed tests (`test_seed.py`, 2026-10-19) have not run on PostgreSQL or in CI yet. Run it locally with `make test-pg`. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity, the language dropdown (Vitest and Testing Library) | **525 tests in 47 files**, all passing |
-| Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five sample files | 39 tests, passing |
+| Backend, `backend/tests/` (66 test modules, 1,615 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **1,576 passed, 39 skipped, 0 failed** on SQLite (2026-10-20). Of the skips, 38 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **1,614 passed, 1 skipped** (2026-10-20, local `make test-pg`; the skip needs a local Tesseract binary). The 38 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard) all pass. |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **651 tests in 48 files**, all passing |
+| Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 92 tests (39 + 53), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. |
 | Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content | **23 passed** for the English set (2026-10-19, local run); the Hungarian set was captured earlier that day, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
@@ -507,12 +510,13 @@ What each provider receives, and how costs are priced and budgeted:
 │   │   ├── models/               SQLAlchemy models (19 tables)
 │   │   ├── schemas/              Pydantic request/response models
 │   │   └── main.py, worker.py, jobs.py, cli.py, seed.py (demo data), config.py, db.py, errors.py, logging.py
-│   ├── alembic/                  migration 0001_initial: schema, RLS policies, audit triggers, grants
-│   ├── tests/                    pytest suite (59 test modules plus shared helpers and fixtures)
+│   ├── alembic/                  migrations: 0001_initial (schema, RLS policies, audit triggers, grants),
+│   │                             0002 (legal profile, content languages, hi/mr locales, per-language FTS)
+│   ├── tests/                    pytest suite (66 test modules plus shared helpers and fixtures)
 │   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun+eng)
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
-│   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (hu, en), layout/
+│   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
 │   ├── e2e/                      Playwright screenshot spec, its helpers and instructions
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
@@ -520,13 +524,15 @@ What each provider receives, and how costs are priced and budgeted:
 │   ├── Caddyfile                 TLS, Host validation, security headers, /api proxy, SPA, redacted access log
 │   ├── postgres/init/01-roles.sh owner and application roles (NOSUPERUSER, NOBYPASSRLS)
 │   └── scripts/                  backup.sh (pg_dump + document store), test-pg.sh
-├── samples/                      five fictional Hungarian case documents, manifest.json, generator and checks
+├── samples/                      five fictional Hungarian case documents, manifest.json, generator and checks;
+│                                 in/ and ocr-smoke/: fictional Indian documents (English, Hindi, Marathi)
 ├── docs/                         documentation (start at docs/README.md); screenshots in images/screenshots-en/
 │                                 (English) and images/screenshots/ (Hungarian)
 ├── .github/                      CI workflow and Dependabot configuration
 ├── docker-compose.yml            db, migrate, api, worker, web (+ seed in the "demo" profile)
 ├── .env.example                  every setting, with a production checklist
 ├── Makefile                      developer tasks (make help)
+├── CLAUDE.md                     guidance for AI coding agents: layout, commands, invariants
 └── SECURITY.md                   vulnerability reporting policy
 ```
 
@@ -554,8 +560,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   drafting, revision, versions and DOCX export.
 - **Administration.** Users, invitations, firm settings and taxonomy, usage and costs, the audit log with CSV
   export, the job monitor with retry.
-- **Frontend.** All screens, in English (the default) and Hungarian, with a language dropdown that also lists
-  Hindi and Marathi as coming soon.
+- **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
+  translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migration with PostgreSQL RLS; Dockerfiles, Docker Compose and Caddy; the backup
   script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised end to end locally.
   The automatic certificate (ACME) flow with a real public domain has not been tried yet.
@@ -601,7 +607,7 @@ copyleft components that do appear are disclosed:
   GPL-3+ with the GCC Runtime Library Exception). They are used by the separate `tesseract` process, not linked
   into Verdictum's code.
 
-The Inter font is self-hosted under the SIL Open Font License. Every dependency, with its version, licence, the
+The Inter and Noto Sans Devanagari fonts are self-hosted under the SIL Open Font License. Every dependency, with its version, licence, the
 system packages in the Docker images and the external services, is listed in
 [docs/third-party.md](docs/third-party.md).
 

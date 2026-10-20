@@ -100,7 +100,9 @@ class DemoProvider:
         effort: str,
         max_tokens: int,
         demo_hint: DemoContext | None = None,
+        legal_profile: str = "hu",
     ) -> StructuredResult[T]:
+        # legal_profile: the demo generators read the profile from demo_hint.extras.
         started = time.perf_counter()
         generator = _structured.get(output_model)
         if generator is None:
@@ -142,7 +144,9 @@ class DemoProvider:
                     raise AIRequestError("Demo answer cites a passage outside the request")
         return CitedAnswer(blocks=list(blocks), usage=demo_usage(latency_ms=_elapsed_ms(started)))
 
-    def transcribe_page_image(self, *, png_bytes: bytes, language_hint: str) -> tuple[str, LLMUsage]:
+    def transcribe_page_image(
+        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+    ) -> tuple[str, LLMUsage]:
         logger.warning("ai.demo.vision_ocr_unavailable", extra={"bytes": len(png_bytes)})
         return "", demo_usage()
 

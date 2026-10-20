@@ -64,6 +64,7 @@ class SearchHit:
     snippet: str
     highlights: list[tuple[int, int]]
     score: float
+    language: str  # content language of the chunk (frontend: the snippet's lang attribute)
 
 
 @dataclass(frozen=True)
@@ -263,6 +264,7 @@ _BASE_COLUMNS = (
     Chunk.page_no,
     Chunk.chunk_index,
     Chunk.text,
+    Chunk.language,
     Document.filename,
     Document.created_at,
     DocumentPage.label,
@@ -296,6 +298,7 @@ def _hit(row: Row[Any], score: float, spans: list[tuple[int, int]]) -> SearchHit
         snippet=snippet,
         highlights=highlights,
         score=score,
+        language=row.language,
     )
 
 

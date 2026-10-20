@@ -2,7 +2,8 @@
 
 React 19 + TypeScript (strict) + Vite 8 single-page app for Verdictum. UI kit: Mantine 9;
 data fetching: TanStack Query 5; routing: React Router 7 (library mode); i18n: i18next
-(English default, full Hungarian translation; Hindi and Marathi listed as coming soon, not selectable).
+(English default, full Hungarian translation; Hindi and Marathi as machine translations awaiting native review,
+lazy-loaded; see [docs/translations.md](../docs/translations.md)).
 
 ## Commands
 
@@ -27,7 +28,7 @@ src/
   api/                       client.ts (fetch wrapper), types.ts, auth.ts, sources.ts, queryClient.ts, <feature>.ts
   auth/                      AuthProvider, context (useAuth), RequireAuth, RequireRole, redirect/codes/password helpers
   components/                shared UI (PageHeader, EmptyState, StatusBadge, SupportBadge, SourceChip, SourceDrawer, …)
-  i18n/                      i18next setup, format helpers, locales/{hu,en}/<namespace>.json
+  i18n/                      i18next setup, format helpers, locales/{en,hu,hi,mr}/<namespace>.json
   layout/AppLayout.tsx       authenticated shell
   pages/                     route components (default exports)
   features/<feature>/        feature-specific components

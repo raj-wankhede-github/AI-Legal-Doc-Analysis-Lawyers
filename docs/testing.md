@@ -35,17 +35,17 @@ run everything locally (on SQLite and on PostgreSQL), what CI runs, the test dat
 
 | Suite | Tool | Size | Last verified result (2026-10-17 unless dated) |
 |---|---|---|---|
-| Backend on SQLite (default) | pytest | 59 test modules, **1,258 tests** collected | **1,222 passed, 36 skipped, 0 failed** (2026-10-19, after adding `test_seed.py` and the invitation-language tests). The 36 skips are environment-gated: 35 need PostgreSQL, 1 needs a local Tesseract binary |
-| Backend migration and RLS tests on PostgreSQL 17 | pytest (`test_migrations.py`, `test_postgres_rls.py`) | 41 tests | **41 passed** (13 migration + 28 RLS) |
-| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 1,215 tests (before `test_seed.py`) | The 28 seed tests have not run in the PostgreSQL test suite yet (the seed itself ran on PostgreSQL 17 in the Docker stack). Last complete local run: 1,211 passed, 1 skipped (no Tesseract on that host), 3 failed. The 3 failures were PostgreSQL-only test-data issues (NUL bytes in two test fixtures, a JSON key-order assertion that JSONB does not preserve); they were fixed and re-verified on PostgreSQL 17, and the `backend-postgres` CI job passes |
+| Backend on SQLite (default) | pytest | 66 test modules, **1,615 tests** collected | **1,576 passed, 39 skipped, 0 failed** (2026-10-20, after adding the language and India-content tests). The 39 skips are environment-gated: 38 need PostgreSQL, 1 needs a local Tesseract binary |
+| Backend `postgres`-marked tests on PostgreSQL 17 | pytest `-m postgres` (`test_migrations.py`, `test_postgres_rls.py`, `test_core.py`, `test_search_service.py`) | 38 tests | **38 passed** (2026-10-20: 8 migration tests, among them migration `0002` on a LATIN2 database, + 28 RLS + 2) |
+| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 1,615 tests | **1,614 passed, 1 skipped** (2026-10-20, local `make test-pg`; the skip needs a local Tesseract binary), including the 28 seed tests |
 | Backend coverage | pytest-cov, branch coverage | `verdictum` package | **94 %** in the local SQLite run, **95 %** in the CI `backend` job (statements and branches; [§12](#12-coverage)) |
-| Frontend | Vitest + Testing Library (jsdom) | **47 test files, 525 tests** | **All passing** (2026-10-19) |
+| Frontend | Vitest + Testing Library (jsdom) | **48 test files, 651 tests** | **All passing** (2026-10-20) |
 | Lint and types | ruff, mypy `--strict`, ESLint, `tsc -b --noEmit` | – | Clean; the frontend production build succeeds |
 | Security scanners | bandit `-ll -ii`, pip-audit | – | bandit: no findings; pip-audit: no known vulnerabilities |
-| Sample documents | pytest (`samples/source/tests`) | 24 test functions, **39 tests** collected | **39 passed** (local run with the generator tooling, 2026-10-18); also runs in CI's `samples` job ([§8](#8-sample-document-tests)) |
+| Sample documents | pytest (`samples/source/tests`) | 55 test functions, **92 tests** collected (39 for the Hungarian set, 53 for the Indian set and the OCR proof pages) | **92 passed** (2026-10-20, with the generator tooling, on Windows and in a Linux `python:3.12-slim-bookworm` container); also runs in CI's `samples` job ([§8](#8-sample-document-tests)) |
 | Browser (screenshots) | Playwright, Chromium (`frontend/e2e/screenshots.spec.ts`) | 1 spec, **23 tests** (one per screenshot; a Hungarian run skips the English-only language-menu shot) | English set: **23 passed** against the seeded local Docker stack (2026-10-19). The Hungarian set was captured earlier that day, before the language dropdown (22 passed). Not in CI. Functional end-to-end tests: not implemented ([§13](#13-gaps-and-next-steps)) |
 
-In prose elsewhere in the documentation the backend suite is referred to as "~1,250 backend tests".
+In prose elsewhere in the documentation the backend suite is referred to as "~1,600 backend tests".
 
 ## 2. Strategy and test pyramid
 
@@ -106,22 +106,23 @@ including hostile and edge-case ones, in memory at test time (reportlab, Pillow,
 
 ### 3.2 What each area covers
 
-Counts are collected test items (parametrized cases count individually) on 2026-10-17; the demo-seed row was
-added on 2026-10-19.
+Counts are collected test items (parametrized cases count individually), recounted on 2026-10-20 after the
+language and India-content tests were added.
 
 | Area | Test modules | Tests | Highlights |
 |---|---|---|---|
-| Core and infrastructure | `test_core`, `test_config`, `test_middleware`, `test_deps`, `test_cli_worker`, `test_jobs`, `test_migrations` | 105 | Clock, JSON logging, DB types, tenant context; settings parsing and production startup checks; security headers, request ids, body limits (also chunked), error envelope, generic 500; authorization helpers; bootstrap CLI and worker; job queue (claim, retry with backoff, permanent failure, stale locks, limiting work to given firms); migration parity with the ORM and complete downgrade |
-| Authentication and security primitives | `test_auth_login`, `test_sessions_csrf`, `test_mfa`, `test_passwords`, `test_crypto`, `test_storage`, `test_audit`, `test_invitations`, `test_account` | 125 | Login, lockout, enumeration resistance; session expiry, rotation, revocation; CSRF and Origin check; TOTP replay and recovery codes; password policy; AES-GCM format, AAD binding, rotation; storage path traversal; audit redaction; invitation lifecycle |
-| Cases, users, taxonomy | `test_cases_api`, `test_users_api`, `test_taxonomy_service` | 51 | Case CRUD and membership with the permission matrix; directory, taxonomy and meta endpoints |
+| Core and infrastructure | `test_core`, `test_config`, `test_middleware`, `test_deps`, `test_cli_worker`, `test_jobs`, `test_migrations` | 114 | Clock, JSON logging, DB types, tenant context; settings parsing and production startup checks; security headers, request ids, body limits (also chunked), error envelope, generic 500; authorization helpers; bootstrap CLI and worker; job queue (claim, retry with backoff, permanent failure, stale locks, limiting work to given firms); migration parity with the ORM and complete downgrade |
+| Authentication and security primitives | `test_auth_login`, `test_sessions_csrf`, `test_mfa`, `test_passwords`, `test_crypto`, `test_storage`, `test_audit`, `test_invitations`, `test_account` | 137 | Login, lockout, enumeration resistance; session expiry, rotation, revocation; CSRF and Origin check; TOTP replay and recovery codes; password policy; AES-GCM format, AAD binding, rotation; storage path traversal; audit redaction; invitation lifecycle |
+| Cases, users, taxonomy | `test_cases_api`, `test_users_api`, `test_taxonomy_service` | 58 | Case CRUD and membership with the permission matrix; directory, taxonomy and meta endpoints |
 | Documents, ingestion, search | `test_documents_api`, `test_ingestion_validate`, `test_ingestion_extract`, `test_ingestion_normalize`, `test_ingestion_chunking`, `test_ingestion_pipeline`, `test_search_service` | 186 | Upload validation (magic bytes, macros, ZIP bombs, encrypted PDFs, remote templates), PDF/DOCX extraction, OCR with mocked Tesseract and the vision fallback, Hungarian-aware normalisation and chunking with exact offsets, the ingest job end to end, Hungarian search with snippets |
-| AI layer | `test_ai_provider`, `test_ai_anthropic_provider`, `test_ai_context`, `test_ai_prompts`, `test_ai_schemas`, `test_ai_verification`, `test_ai_pricing`, `test_ai_usage`, `test_ai_demo` | 221 | Provider selection and error hierarchy; Claude/Bedrock request shapes, stop reasons and error mapping with fake clients; passage selection and the injection-proof bundle; prompt files and safe rendering; output schemas; quote verification and fabrication guards; pricing; usage and budget gate; demo provider |
+| AI layer | `test_ai_provider`, `test_ai_anthropic_provider`, `test_ai_context`, `test_ai_prompts`, `test_ai_schemas`, `test_ai_verification`, `test_ai_pricing`, `test_ai_usage`, `test_ai_demo` | 255 | Provider selection and error hierarchy; Claude/Bedrock request shapes, stop reasons and error mapping with fake clients; passage selection and the injection-proof bundle; prompt files and safe rendering; output schemas; quote verification and fabrication guards; pricing; usage and budget gate; demo provider |
 | Analysis and Q&A | `test_analysis_api`, `test_analysis_job`, `test_demo_analysis`, `test_qa_api`, `test_qa_citations`, `test_demo_qa`, `test_demo_sample_fixtures` | 119 | Analysis permissions, budget, rate limit, in-progress guard; the `analysis.run` job with grounding; Q&A with resolved citations; demo fixtures checked against the real `samples/` documents |
-| Templates, drafting, export | `test_templates_api`, `test_templates_render`, `test_drafts_api`, `test_drafts_jobs`, `test_drafts_demo`, `test_drafts_lifecycle`, `test_docx_export` | 145 | Template CRUD; placeholder rendering and injection safety; the default template library; draft permission matrix, optimistic concurrency and status transitions; generation and revision jobs with retries and resume; a full lifecycle (create → v1 → edit v2 → revise v3 → DOCX); DOCX layout and untrusted-text handling |
+| Templates, drafting, export | `test_templates_api`, `test_templates_render`, `test_drafts_api`, `test_drafts_jobs`, `test_drafts_demo`, `test_drafts_lifecycle`, `test_docx_export` | 163 | Template CRUD; placeholder rendering and injection safety; the default template library; draft permission matrix, optimistic concurrency and status transitions; generation and revision jobs with retries and resume; a full lifecycle (create → v1 → edit v2 → revise v3 → DOCX); DOCX layout and untrusted-text handling |
 | Administration | `test_admin_access`, `test_admin_users`, `test_admin_invitations`, `test_admin_settings`, `test_admin_usage`, `test_admin_audit`, `test_admin_jobs`, `test_admin_taxonomy` | 250 | Every `/api/admin` endpoint admin-only and firm-scoped (66 tests); last-admin protection, MFA reset, unlock; invitations; settings and budget; exact usage aggregation; audit filters and injection-safe CSV; job retry with domain reset; taxonomy |
 | PostgreSQL Row-Level Security | `test_postgres_rls` | 28 | Isolation, fail-closed without a tenant, cross-tenant write rejection, append-only audit, the `after_begin` hook, and an API + worker flow as the real application role ([§5](#5-postgresql-tests)) |
 | Demo seed | `test_seed` | 28 | The full demo data contract (firms, users with the MFA account, invitation, categories, templates, cases, documents, analyses with guidance ranking, questions, drafts v1–v3); the illustrative history (working days, real audit times, labelled usage rows) and `--no-history`; isolation of the two seeded firms through the API; `--skip-ai`, idempotency and interrupted runs; other firms' jobs never run; no AI content and no API calls with another provider; production refused without explicit opt-in and an own password (also with a missing `VERDICTUM_ENV` on PostgreSQL, and without the production configuration checks), which is never printed; the localhost rule for the public password; `--password-stdin`; password policy; configuration and validation errors without secrets; tampered sample files refused before the database opens; existing accounts (users and the invitation) never taken over; `--timeout` bounds; `.example` addresses |
-| **Total** | 59 modules | **1,258** | |
+| Languages and India content | `test_languages`, `test_text_scripts`, `test_text_lexicon`, `test_search_language_field`, `test_factories_languages`, `test_legal_content_in`, `test_ai_schema_overrides_in` | 277 | The language registry and profiles (Tesseract and page-label maps, output languages, missing markers); Unicode script detection, invisible code points, search folding of Devanagari digits and nukta (the same as the SQL `translate()` of migration `0002`), the Devanagari fragmentation score on real Hindi, Marathi and English prose; word lists; the `language` field of search hits; the language arguments of the test factories; the India taxonomy and starter templates rendered with real English, Hindi and Marathi case data; India schema-description overrides that leave no Hungarian wording |
+| **Total** | 66 modules | **1,615** | |
 
 `test_admin_support.py` and `test_drafts_helpers.py` contain shared helpers only.
 
@@ -159,17 +160,20 @@ below is the test-side view.
 The production database is PostgreSQL 17; development and the default test run use SQLite. Two mechanisms cover
 PostgreSQL:
 
-1. **The `postgres` marker** (`backend/pyproject.toml`). 35 tests (`test_postgres_rls` 28, `test_migrations` 5,
+1. **The `postgres` marker** (`backend/pyproject.toml`). 38 tests (`test_postgres_rls` 28, `test_migrations` 8,
    `test_core` 1, `test_search_service` 1) need PostgreSQL. Without `VERDICTUM_TEST_DATABASE_URL` they are
    skipped by `conftest.py`.
    - `test_migrations.py` and `test_postgres_rls.py` create a **temporary database and temporary roles** per
      test or module (an owner role and an application role with the real attributes), run
      `alembic upgrade head` as the owner and then connect as the application role. The URL's role therefore
      needs `CREATEDB` and `CREATEROLE` (the `postgres` superuser of a throwaway container is fine).
-   - They check: schema parity with the ORM (except the migration-only `ix_chunks_fts`), RLS on 13 tables,
+   - They check: schema parity with the ORM (except the three migration-only full-text indexes), RLS on 13 tables,
      grants, the append-only triggers, a complete and repeatable downgrade, concurrent upgrades serialising under
      the advisory lock, the full-text index behaviour under RLS, and an end-to-end API + worker + CLI flow as
-     the application role.
+     the application role. For migration `0002`: it refuses a non-UTF-8 (LATIN2) database before changing
+     anything, backfills existing rows to `hu`, its downgrade restores exactly the `0001` schema (grants and
+     policies included), its partial index definitions, and that the SQL `translate()` folding equals the Python
+     one.
 2. **The whole suite on PostgreSQL.** With `VERDICTUM_TEST_DATABASE_URL` set, every test runs against
    PostgreSQL; each test drops and recreates the schema with the ORM metadata, connected as the URL's role.
    This catches dialect differences (JSONB, text constraints, locking). It does **not** exercise RLS for the
@@ -203,16 +207,16 @@ VERDICTUM_TEST_DATABASE_URL=postgresql+psycopg://postgres:<password>@127.0.0.1:5
 - **Helpers** in `frontend/src/test/`: `renderWithProviders` and `renderWithRouter` (i18n, Mantine, TanStack
   Query, router), `installFetchMock` with `jsonResponse` / `errorResponse` (backend error envelope), and shared
   fixtures.
-- **What is covered (47 files, 525 tests):**
+- **What is covered (48 files, 651 tests):**
 
   | Area | Files |
   |---|---|
   | API client and auth plumbing | `src/api/__tests__/client.test.ts`, `auth.test.tsx`, `documents.test.ts`; `src/auth/__tests__/RequireAuth.test.tsx`, `redirect.test.ts`, `AuthProvider.test.tsx` (the account's language applies after sign-in, unless one was picked on a sign-in page: that one is kept and saved, after MFA if needed) |
   | Routing and layout | `src/__tests__/router.test.tsx`, `src/layout/__tests__/AppLayout.test.tsx` |
-  | Shared components | `src/components/__tests__/ErrorAlert.test.tsx`, `LanguageSwitch.test.tsx` (English first; Magyar selectable and saved to the account; Hindi and Marathi shown as coming soon and not selectable by mouse or keyboard), `SourceDrawer.test.tsx`, `SupportBadge.test.tsx`, `highlight.test.ts` |
+  | Shared components | `src/components/__tests__/ErrorAlert.test.tsx`, `LanguageSwitch.test.tsx` (English first; all four languages selectable, Hindi and Marathi with the *MT* badge and its tooltip; switching loads the Hindi bundle and saves the choice to the account; keyboard selection), `SourceDrawer.test.tsx`, `SupportBadge.test.tsx`, `highlight.test.ts` |
   | Pages | 15 files in `src/pages/__tests__/` (login, MFA, invitation, dashboard, cases, case detail, document, draft editor, templates, account security, and the five admin pages) |
   | Features | `features/*/__tests__/` for cases, documents (including the upload queue with a fake XHR), analysis, Q&A and citations, drafts, templates, admin and account utilities |
-  | i18n | `src/i18n/__tests__/parity.test.ts`: Hungarian and English have identical keys, non-empty values, matching placeholders, and translations for the required backend error codes; English is the default and fallback language; `pageLabel.test.ts` (stored *N. oldal* labels shown as *Page N* in English, other labels unchanged); `format.test.ts` (USD amounts with a fixed number of decimals) |
+  | i18n | `src/i18n/__tests__/parity.test.ts`: English, Hungarian, Hindi and Marathi have identical keys, non-empty values, matching placeholders, and translations for the required backend error codes; every Hindi and Marathi string contains Devanagari (except allow-listed keys); English is the default and fallback language; `terminology.test.ts` (Hungarian "MI"; Hindi and Marathi keep "AI", the brand names, the formal register and the fixed legal terms); `lazyLoad.test.ts` (Hindi and Marathi bundles load on demand); `pageLabel.test.ts` (stored *N. oldal* labels shown as *Page N* in English, other labels unchanged); `format.test.ts` (USD amounts with a fixed number of decimals) |
 
 - Frontend code coverage is not measured (no coverage provider is configured).
 - **Lazy routes under load:** in full local runs on 2026-10-18 and 2026-10-19 (Windows, a loaded machine),
@@ -239,17 +243,27 @@ VERDICTUM_TEST_DATABASE_URL=postgresql+psycopg://postgres:<password>@127.0.0.1:5
 ## 8. Sample-document tests
 
 `samples/source/tests/test_samples.py` (24 test functions, 39 collected tests with parametrisation; 39 passed
-locally on 2026-10-18) checks the fictional sample documents and their generator: consistent money and calendar facts, Hungarian number words, identifiers that deliberately fail
+on 2026-10-20) checks the fictional sample documents and their generator: consistent money and calendar facts, Hungarian number words, identifiers that deliberately fail
 official check digits, reserved `.example` contact addresses, HTML/CSS escaping in the generator, the
 verifier's detection of PDF JavaScript, DOCX external relationships, macros and ZIP-bomb ratios, the image-only
 scan, manifest sentences found at the stated locations, and byte-reproducible DOCX builds.
 
-The module skips itself when the generator tooling (`python-docx`, `pypdf`, `pypdfium2`, `numpy`, `Pillow`) is
-missing. To run it:
+`samples/source/tests/test_samples_in.py` (31 test functions, 53 collected tests; 53 passed on 2026-10-20) does the
+same for the Indian set in `samples/in/` (English, Hindi and Marathi documents), the OCR proof pages in
+`samples/ocr-smoke/` and the Devanagari text-layer fixture: Indian digit grouping and number words, NFC source
+strings, fictional identifiers that fail the real PAN/GSTIN checks, the fictional notice in three languages on every
+page, the 300 DPI image-only Marathi scan, OCR ground truth equal to the rendered source strings, and every quote of
+the Indian demo fixtures found verbatim in the extracted text. `python samples/source/verify_samples.py --set in`
+and `--set ocr-smoke` run the same file checks as the tests (`--set hu`, the default, checks the Hungarian set).
+
+The modules skip themselves when the generator tooling (`python-docx`, `pypdf`, `pypdfium2`, `numpy`, `Pillow`) is
+missing, so a run without it passes while checking nothing (the backend virtualenv does not have it). With
+`VERDICTUM_SAMPLES_STRICT=1` (`samples/source/tests/conftest.py`) a missing package stops the run with an error
+instead; CI sets it. To run them:
 
 ```bash
-python -m pip install -r samples/source/requirements.txt
-python -m pytest samples/source/tests -q          # from the repository root
+python -m pip install -r samples/source/requirements.txt   # in a separate virtualenv
+VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests -q   # from the repository root
 ```
 
 Separately, `backend/tests/test_demo_sample_fixtures.py` checks the demo provider's hand-authored fixtures
@@ -298,7 +312,7 @@ flowchart LR
 |---|---|---|
 | **backend** (`Backend`, 30 min) | Ubuntu + `postgres:17-alpine` service | Install Tesseract (`hun`, `eng`); `pip install -e ".[dev]"`; ruff check and format check; mypy; bandit; pip-audit; create the roles with `deploy/postgres/init/01-roles.sh`; as the owner role `alembic upgrade head`, `alembic check` (no drift between models and migrations), `alembic downgrade base`, `alembic upgrade head`; pytest on SQLite with coverage (`--cov-report=xml`); pytest `-m postgres` against the service (superuser URL, fresh `verdictum_test` database); upload `coverage.xml` as the `backend-coverage` artifact (14 days) |
 | **backend-postgres** (`Backend (full suite on PostgreSQL)`, 30 min) | Ubuntu + `postgres:17-alpine` service | `pip install -e ".[dev]"`; the whole pytest suite with `VERDICTUM_TEST_DATABASE_URL` set (no Tesseract installed here, so the OCR test is skipped) |
-| **samples** (`Sample documents`, 15 min) | Ubuntu | `pip install -r samples/source/requirements.txt`; `pytest samples/source/tests` |
+| **samples** (`Sample documents`, 15 min) | Ubuntu | `pip install -r samples/source/requirements.txt`; `pytest samples/source/tests` with `VERDICTUM_SAMPLES_STRICT=1` (missing tooling fails the job instead of skipping the tests) |
 | **frontend** (`Frontend`, 20 min) | Ubuntu, Node 24 | `npm ci --ignore-scripts`; lint; typecheck; unit tests; production build; `npm audit --audit-level=high --omit=dev` |
 | **docker** (`Container images`, 40 min; needs `backend` and `frontend`) | Ubuntu + Buildx | `docker compose --env-file .env.example config`; build the backend and web images with the GitHub Actions cache; Trivy scan of both images (fail on fixable CRITICAL; secret-scan allow-list in `.github/trivy-secret.yaml`); **compose smoke test** in production mode with freshly generated secrets: start the stack, wait for `/api/ready` through Caddy on port 8080, assert the CSP header, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, no `Server` header, and that `migrate` exited with code 0; dump logs and tear down with `down -v` |
 
@@ -381,5 +395,5 @@ Frontend coverage is not measured.
   `test_drafts_jobs.py`.
 - Use `frozen_time` instead of `sleep` for anything time-dependent.
 - Frontend tests: render with `renderWithProviders`, mock the API with `installFetchMock`, query by role and
-  accessible name, and add translations in both languages (the parity test enforces it).
+  accessible name, and add translations in all four languages (the parity test enforces it).
 - Keep test data fictional, and keep document text out of assertion messages that might end up in CI logs.

@@ -5,7 +5,7 @@
  *
  * - `en` (default): `docs/images/screenshots-en/` — 01-login.png … 21-account-security.png,
  *   22-hungarian-ui.png (the app switched to Magyar) and 23-language-menu.png (the open language
- *   dropdown with the "coming soon" languages);
+ *   dropdown with all four languages, Hindi and Marathi marked "MT");
  * - `hu`: `docs/images/screenshots/` — 01-login.png … 21-account-security.png and
  *   22-english-ui.png.
  *
@@ -490,7 +490,7 @@ test.describe('signed in as the demo firm admin', () => {
     }
   });
 
-  test('23 language menu with the coming-soon languages', async ({ browser }, testInfo) => {
+  test('23 language menu with the four selectable languages', async ({ browser }, testInfo) => {
     test.skip(RUN_LANGUAGE !== 'en', 'English set only');
     // A small detail shot: captured at 2× in its own browser context (and session), so it stays
     // sharp when a gallery scales it up.
@@ -506,9 +506,10 @@ test.describe('signed in as the demo firm admin', () => {
         await expect(listbox.getByRole('option')).toHaveCount(4);
         await expect(option('en')).toHaveAttribute('aria-selected', 'true');
         await expect(option('hu')).not.toHaveAttribute('aria-disabled', 'true');
+        // Hindi and Marathi are selectable, marked as machine-translated (the "MT" badge).
         for (const code of ['hi', 'mr']) {
-          await expect(option(code)).toHaveAttribute('aria-disabled', 'true');
-          await expect(option(code)).toContainText(tr('languages.coming_soon'));
+          await expect(option(code)).not.toHaveAttribute('aria-disabled', 'true');
+          await expect(option(code)).toContainText(tr('languages_review_badge'));
         }
         // The right-hand part of the header (demo badge, dropdown, theme toggle, user menu) and the
         // open list. The page content below the header is hidden for the shot: the small crop would

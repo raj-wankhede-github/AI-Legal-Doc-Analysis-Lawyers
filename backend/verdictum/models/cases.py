@@ -18,6 +18,7 @@ class Case(Base):
     __tablename__ = "cases"
     __table_args__ = (
         CheckConstraint("status IN ('open', 'closed', 'archived')", name="status"),
+        CheckConstraint("content_language IN ('hu', 'en', 'hi', 'mr')", name="content_language"),
         Index("ix_cases_firm_updated", "firm_id", "updated_at"),
     )
 
@@ -31,6 +32,8 @@ class Case(Base):
     opposing_party: Mapped[str | None] = mapped_column(String(300), default=None)
     description: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[str] = mapped_column(String(20), default="open")
+    # Default language of new uploads; also the output language of analysis and Q&A in IN-profile firms.
+    content_language: Mapped[str] = mapped_column(String(5), default="hu", server_default="hu")
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow_default, onupdate=utcnow_default)

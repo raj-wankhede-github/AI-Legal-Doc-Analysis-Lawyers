@@ -65,6 +65,16 @@ _STYLE_RE = re.compile(r"(<style>.*?</style>)", re.S)
 # tokens with an intra-word hyphen ("Építő-Mester", "0,5%-a", "Zrt.-nél", "e-mail").  A line
 # break after such a hyphen would make extracted text ambiguous ("Építő-\nMester").
 _NOWRAP_RE = re.compile(r"(?P<amt>(?<!\d)\d{1,3}(?: \d{3})+(?!\d)(?: Ft\S*)?)|(?P<tok>\S*[\w§%.)]-\w\S*)")
+# The same protection for the Indian sample set (samples/source/in): rupee amounts with lakh grouping
+# ("₹ 4,50,000/-", "Rs. 50,000"), dd.mm.yyyy dates, cheque numbers ("No. 004512") and tokens with an
+# intra-word hyphen or slash ("MV/2026-27/0411").  ``\d`` also matches Devanagari digits.  HU templates
+# never use this pattern, so their output is unchanged.
+NOWRAP_IN_RE = re.compile(
+    r"(?P<amt>(?:₹|Rs\.)\s?(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3})(?![\d,])(?:/-)?)"
+    r"|(?P<date>(?<!\d)\d{2}\.\d{2}\.\d{4}(?!\d))"
+    r"|(?P<chq>\b(?:No|क्र|क्रमांक)\.?\s\d{6}(?!\d))"
+    r"|(?P<tok>\S*[\w§%.)/]-\w\S*|\S*\w/\w\S*)"
+)
 
 
 # --------------------------------------------------------------------------------------
@@ -91,20 +101,32 @@ def _substitute(segment: str, values: dict[str, str], *, css: bool, template: st
     return _PLACEHOLDER_RE.sub(repl, segment)
 
 
-def _protect_line_breaks(body: str) -> str:
+def _protect_line_breaks(body: str, pattern: re.Pattern[str] = _NOWRAP_RE) -> str:
     parts = re.split(r"(<[^>]+>)", body)
     for i, part in enumerate(parts):
         if part.startswith("<") or not part.strip():
             continue
-        parts[i] = _NOWRAP_RE.sub(lambda m: f'<span class="nw">{m.group(0)}</span>', part)
+        parts[i] = pattern.sub(lambda m: f'<span class="nw">{m.group(0)}</span>', part)
     return "".join(parts)
 
 
-def render_template(name: str) -> str:
-    """Return the final HTML for ``templates/<name>``."""
-    source = (TEMPLATES / name).read_text(encoding="utf-8")
-    source = source.replace("/* @@BASE_CSS@@ */", (TEMPLATES / "base.css").read_text(encoding="utf-8"))
-    values = f.placeholders()
+def render_template(
+    name: str,
+    *,
+    templates_dir: Path | None = None,
+    values: dict[str, str] | None = None,
+    base_css: str = "base.css",
+    nowrap: re.Pattern[str] = _NOWRAP_RE,
+) -> str:
+    """Return the final HTML for ``templates/<name>``.
+
+    The keyword arguments let the Indian sample set (``samples/source/in``) reuse the pipeline with its own
+    templates, values, stylesheet and no-wrap rule; the defaults are the Hungarian set's.
+    """
+    directory = TEMPLATES if templates_dir is None else templates_dir
+    source = (directory / name).read_text(encoding="utf-8")
+    source = source.replace("/* @@BASE_CSS@@ */", (directory / base_css).read_text(encoding="utf-8"))
+    values = f.placeholders() if values is None else values
     rendered = "".join(
         _substitute(seg, values, css=seg.startswith("<style>"), template=name) for seg in _STYLE_RE.split(source)
     )
@@ -114,7 +136,7 @@ def render_template(name: str) -> str:
     body, sep2, tail = rest.partition("</body>")
     if not sep or not sep2:
         raise ValueError(f"{name}: template needs <body>...</body>")
-    return head + sep + _protect_line_breaks(body) + sep2 + tail
+    return head + sep + _protect_line_breaks(body, nowrap) + sep2 + tail
 
 
 # --------------------------------------------------------------------------------------
@@ -196,8 +218,27 @@ def finalize_pdf_metadata(
 # --------------------------------------------------------------------------------------
 # Scan simulation
 # --------------------------------------------------------------------------------------
-def simulate_scan(text_pdf: Path, out_pdf: Path, *, title: str, author: str, created: datetime) -> None:
-    """Rasterise page 1 of ``text_pdf`` and save it as an image-only, scan-like PDF."""
+def simulate_scan(
+    text_pdf: Path,
+    out_pdf: Path,
+    *,
+    title: str,
+    author: str,
+    created: datetime,
+    dpi: int = SCAN_DPI,
+    rotation_deg: float = SCAN_ROTATION_DEG,
+    blur: float = 0.55,
+    noise_seed: int = SCAN_SEED,
+    noise_level: float = 1.0,
+    jpeg_quality: int = JPEG_QUALITY,
+    subject: str | None = None,
+) -> None:
+    """Rasterise page 1 of ``text_pdf`` and save it as an image-only, scan-like PDF.
+
+    The keyword defaults are the values of the Hungarian invoice scan (its bytes depend on them). The Indian
+    sample set passes its own resolution, skew, blur, noise (``noise_level`` scales both the paper unevenness
+    and the sensor grain), seed, JPEG quality and subject line.
+    """
     import numpy as np
     import pypdfium2 as pdfium
     from PIL import Image, ImageFilter
@@ -205,25 +246,28 @@ def simulate_scan(text_pdf: Path, out_pdf: Path, *, title: str, author: str, cre
     pdf = pdfium.PdfDocument(str(text_pdf))
     try:
         if len(pdf) != 1:
-            raise RuntimeError(f"invoice must render to exactly one page, got {len(pdf)}")
+            raise RuntimeError(f"scan source must render to exactly one page, got {len(pdf)}")
         page = pdf[0]
-        gray = page.render(scale=SCAN_DPI / 72, grayscale=True).to_pil().convert("L")
+        gray = page.render(scale=dpi / 72, grayscale=True).to_pil().convert("L")
         page.close()
     finally:
         pdf.close()
 
-    rng = np.random.default_rng(SCAN_SEED)
+    rng = np.random.default_rng(noise_seed)
     # Slight skew of the sheet on the glass, then scanner optics softness.
-    gray = gray.rotate(SCAN_ROTATION_DEG, resample=Image.Resampling.BICUBIC, expand=False, fillcolor=255)
-    gray = gray.filter(ImageFilter.GaussianBlur(radius=0.55))
+    gray = gray.rotate(rotation_deg, resample=Image.Resampling.BICUBIC, expand=False, fillcolor=255)
+    gray = gray.filter(ImageFilter.GaussianBlur(radius=blur))
     lum = np.asarray(gray, dtype=np.float32) / 255.0
     h, w = lum.shape
 
-    # Low-frequency paper unevenness (+-3 levels) and fine sensor grain (sigma 3.5).
+    # Low-frequency paper unevenness (+-3 levels) and fine sensor grain (sigma 3.5), both times noise_level.
     small = rng.normal(0.0, 1.0, (h // 96 + 2, w // 96 + 2)).astype(np.float32)
     small_img = Image.fromarray(np.clip(128 + small * 40, 0, 255).astype(np.uint8), mode="L")
     low = (np.asarray(small_img.resize((w, h), Image.Resampling.BICUBIC), dtype=np.float32) - 128) / 40 * 3
     grain = rng.normal(0.0, 3.5, (h, w)).astype(np.float32)
+    if noise_level != 1.0:
+        low *= noise_level
+        grain *= noise_level
 
     paper = np.asarray(PAPER_RGB, dtype=np.float32)
     ink = np.asarray(INK_RGB, dtype=np.float32)
@@ -239,11 +283,13 @@ def simulate_scan(text_pdf: Path, out_pdf: Path, *, title: str, author: str, cre
     image.save(
         str(out_pdf),
         "PDF",
-        resolution=float(SCAN_DPI),
-        quality=JPEG_QUALITY,
+        resolution=float(dpi),
+        quality=jpeg_quality,
         title=title,
         author=author,
-        subject=f"{f.FICTION_NOTICE_HU} Szimulált szkennelés (képalapú PDF, szövegréteg nélkül).",
+        subject=subject
+        if subject is not None
+        else f"{f.FICTION_NOTICE_HU} Szimulált szkennelés (képalapú PDF, szövegréteg nélkül).",
         creator="Verdictum sample generator (simulated scan)",
         producer="Pillow",
         # Pillow's PDF writer serialises dates from time.struct_time (UTC).
@@ -263,6 +309,11 @@ def _versions() -> dict[str, str]:
         except metadata.PackageNotFoundError:
             out[pkg] = "not installed"
     return out
+
+
+def tool_versions() -> dict[str, str]:
+    """Versions of the generator tooling, recorded in a manifest (also used by ``in/build_in.py``)."""
+    return _versions()
 
 
 def _timeline() -> list[dict[str, Any]]:

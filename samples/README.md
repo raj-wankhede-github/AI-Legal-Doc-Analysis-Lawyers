@@ -14,6 +14,10 @@ dispute. They drive the Verdictum demo case, the end-to-end tests and the README
 documents deliberately contain evidence gaps and contradictions so that the guided AI analysis
 (facts → issues → evidence) has something real to find.
 
+**India profile:** the fictional Indian demo case (English, Hindi and Marathi documents, a cheque dishonour
+under section 138 NI Act) is in [`in/`](in/README.md). The Devanagari OCR proof fixtures are in
+[`ocr-smoke/`](ocr-smoke/README.md).
+
 ## Az ügy / The case
 
 **Építő-Mester Kft. kontra Lakóház Beruházó Zrt. — vállalkozási díj megfizetése**

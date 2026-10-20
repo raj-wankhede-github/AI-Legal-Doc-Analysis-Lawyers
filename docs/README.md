@@ -13,11 +13,12 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | Document | What it covers |
 |---|---|
-| [screenshots.md](screenshots.md) | Two screenshot galleries of the running product with captions: 23 of the English interface (the default) and 22 of the Hungarian interface. Both are in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration and account security, plus the language menu (Hindi and Marathi coming soon). Captured from the local Docker stack in offline demo mode, with fictional data. |
+| [screenshots.md](screenshots.md) | Two screenshot galleries of the running product with captions: 23 of the English interface (the default) and 22 of the Hungarian interface. Both are in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration and account security, plus the language menu (captured before Hindi and Marathi became selectable). Captured from the local Docker stack in offline demo mode, with fictional data. |
 | [vision.md](vision.md) | The product vision, personas, problems and principles. It walks through the finished product screen by screen with ASCII wireframes and a user journey. It also compares v1 with the full roadmap, and lists success metrics and non-goals. |
 | [requirements-traceability.md](requirements-traceability.md) | Every client requirement (paraphrased), traced to the module that implements it, the tests that verify it, and its status (done, partial or planned). Ends with a consolidated "not yet implemented" list. |
 | [workflows.md](workflows.md) | End-to-end user workflows, from creating a case to exporting a draft. State machines for documents, analysis runs, draft generation, review status, jobs, invitations, sessions and cases. Who may do what. Administrator routines. |
 | [glossary.md](glossary.md) | The Hungarian legal and UI terms used in the product and the docs (for example *ügy*, *keresetlevél*, *ellenkérelem*, *Ptk.*, *tervezet*), with English explanations. |
+| [translations.md](translations.md) | The interface translations (English, Hungarian, Hindi, Marathi): review status per language and namespace, translation rules, the fixed legal terms in Hindi and Marathi, the native-speaker review procedure, the checks in the test suite, fonts and number formats, and bundle sizes. |
 
 ### Architecture and design
 
@@ -57,9 +58,11 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | File | What it covers |
 |---|---|
+| [../CLAUDE.md](../CLAUDE.md) | Guidance for AI coding agents: repository layout, commands, non-negotiable invariants and the languages model. |
 | [../frontend/README.md](../frontend/README.md) | Frontend commands, source layout and security rules for contributors. |
 | [../frontend/e2e/README.md](../frontend/e2e/README.md) | How to run the Playwright spec that captures the screenshots (`screenshots.spec.ts`) against a seeded stack, the demo accounts, and the conventions for browser specs. Functional end-to-end tests are not written yet. |
 | [../samples/README.md](../samples/README.md) | The fictional Hungarian sample case (five documents), in Hungarian and English. Covers its built-in evidence gaps and how to regenerate it. |
+| [../samples/in/README.md](../samples/in/README.md) | The fictional Indian sample case (a cheque-dishonour matter; documents in English, Hindi and Marathi, one a scanned Marathi page), the name collision check, and how the files are generated and verified. |
 
 ## Reading order by audience
 

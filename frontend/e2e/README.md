@@ -127,10 +127,11 @@ with analyses, Q&A and drafts. The screenshot spec signs in as `admin@kovacs-tar
   afterwards: the English set has `22-hungarian-ui.png` (the dashboard after picking Magyar), the
   Hungarian set `22-english-ui.png` (the case overview in English).
 - `23-language-menu.png` (English set only) shows the open language dropdown: English (selected),
-  Magyar, and Hindi and Marathi greyed out with the "Coming soon" hint. It is captured at 2× in its
-  own browser context (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed
-  out afterwards), so the small crop stays sharp in a gallery. The test checks that
-  Hindi and Marathi are `aria-disabled`.
+  Magyar, Hindi and Marathi. It is captured at 2× in its own browser context
+  (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
+  the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
+  (not `aria-disabled`) and carry the *MT* badge. The committed image was taken on 2026-10-19,
+  when they were still greyed out as *Coming soon*; it has not been retaken since.
 - `19` checks the amount format of the UI language (English `US$50.00`, Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
   locales). `locale` sets only `navigator.language`, while native controls such as the audit

@@ -35,5 +35,11 @@
     "fee": "What is the contractor's fee, and when was the final invoice due?",
     "defects": "Which defects were recorded in the handover minutes?",
     "penalty": "What does the contract say about the late-completion penalty?"
+  },
+  "examples_in": {
+    "dishonour": "When was the cheque returned unpaid, and why?",
+    "notice": "When was the legal notice served on the drawer?",
+    "security": "Does the drawer claim the cheque was only a security cheque?",
+    "cash": "Is there proof of the alleged cash payment of ₹50,000?"
   }
 }

@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the single Alembic migration `backend/alembic/versions/0001_initial.py` (revision `0001`) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema) and `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested); SQLite for local development and most tests |
 | **Tables** | 19 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17 |
+| **Status** | Describes the code as of 2026-10-17; the columns of migration `0002` as of 2026-10-20 |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -105,6 +105,9 @@ erDiagram
         string name
         bool mfa_required
         numeric monthly_ai_budget_usd "null means unlimited"
+        string legal_profile "hu or in"
+        string default_content_language "hu, en, hi or mr"
+        bool ocr_vision_fallback
     }
     users {
         uuid id PK
@@ -141,6 +144,8 @@ erDiagram
         string key "unique per firm and kind"
         string label_hu
         string label_en
+        string label_hi "null for HU profiles"
+        string label_mr "null for HU profiles"
     }
 ```
 
@@ -163,6 +168,7 @@ erDiagram
         string case_type "taxonomy key"
         string procedural_stage "taxonomy key"
         string status "open, closed or archived"
+        string content_language "hu, en, hi or mr"
         uuid created_by_id FK
     }
     case_members {
@@ -182,6 +188,8 @@ erDiagram
         string status "uploaded, processing, ready or failed"
         json warnings
         bool ocr_used
+        string content_language "hu, en, hi or mr"
+        string language "detected, null when unsure"
     }
     document_pages {
         uuid id PK
@@ -203,6 +211,7 @@ erDiagram
         text text "exact slice of the page text"
         int char_start
         int char_end
+        string language "copy of the document's content_language"
     }
 ```
 
@@ -241,9 +250,11 @@ erDiagram
         uuid id PK
         uuid firm_id FK
         string name
+        string language "hu, en, hi or mr"
         json sections
         int version
         bool is_active
+        bool is_starter
     }
     drafts {
         uuid id PK
@@ -317,6 +328,9 @@ before a tenant is known)
 | `slug` | varchar(100) | Unique (`uq_firms_slug`). Set by `python -m verdictum.cli create-admin --firm-slug` |
 | `mfa_required` | boolean | Firm-wide MFA enforcement. Users without MFA are sent to enrolment (`mfa_enrollment_required`) |
 | `monthly_ai_budget_usd` | numeric(10,2), null | `NULL` = unlimited, `0` = AI disabled. Checked by `services/usage.check_budget` (HTTP 402 `ai_budget_exceeded`) |
+| `legal_profile` | varchar(8) | `hu` (default) · `in` (`ck_firms_legal_profile`). The jurisdiction pack; its behaviour is defined in code (`verdictum/languages.py`, `PROFILES`), the row stores only the code. Not yet exposed by the API (2026-10-20) |
+| `default_content_language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_firms_default_content_language`). Default language of new cases. Existing firms were backfilled `hu` by migration `0002`; a new row without a value gets its profile's default (`hu` for `hu`, `en` for `in`). Not yet used by the API |
+| `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Not yet read by ingestion |
 | `created_at` | timestamptz | |
 
 #### `users`: firm members
@@ -332,7 +346,7 @@ application always filters by `firm_id`.
 | `full_name` | varchar(200) | |
 | `password_hash` | varchar(255) | Argon2id (`security/passwords.py`) |
 | `role` | varchar(20) | `admin` · `lawyer` · `assistant` (`ck_users_role`) |
-| `locale` | varchar(5) | `en` · `hu` (`ck_users_locale`). New accounts get `en` (`DEFAULT_LOCALE` in `models/tenancy.py`, passed by every code path that creates a user; there is no server default). An invitee who accepts with the invitation page in Magyar gets `hu` (the optional `locale` of the accept request) |
+| `locale` | varchar(5) | `en` · `hu` · `hi` · `mr` (`ck_users_locale`; `hi` and `mr` since migration `0002`, whose downgrade moves them to `en`). New accounts get `en` (`DEFAULT_LOCALE` in `models/tenancy.py`, passed by every code path that creates a user; there is no server default). An invitee who accepts with the invitation page in Magyar gets `hu` (the optional `locale` of the accept request) |
 | `is_active` | boolean | Deactivation replaces deletion (see §10) |
 | `mfa_enabled` | boolean | |
 | `mfa_secret_enc` | bytea, null | TOTP secret, AES-256-GCM with HKDF purpose `mfa-secrets` and AAD `mfa:<user id>` |
@@ -354,6 +368,7 @@ application always filters by `firm_id`.
 | `kind` | varchar(30) | `case_type` · `procedural_stage` · `objective` (`ck_taxonomy_items_kind`) |
 | `key` | varchar(64) | Slug that cases and templates refer to. Unique per `(firm_id, kind, key)`. The admin API accepts 2–40 characters of `a-z`, `0-9` and `_`, starting with a letter or digit. Kind and key cannot be changed after creation |
 | `label_hu`, `label_en` | varchar(200) | UI labels. The admin API accepts 1–100 characters |
+| `label_hi`, `label_mr` | varchar(200), null | Hindi and Marathi labels of India-profile items (migration `0002`); `NULL` for Hungarian items. Not yet returned by the API |
 | `sort_order` | integer | |
 | `is_active` | boolean | Inactive keys are rejected for new cases and templates |
 
@@ -424,6 +439,7 @@ sessions".
 | `client_name`, `opposing_party` | varchar(300), null | Used by the template placeholders `{{case.client_name}}` and `{{case.opposing_party}}` |
 | `description` | text, null | |
 | `status` | varchar(20) | `open` (default) · `closed` · `archived` |
+| `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_cases_content_language`, migration `0002`; existing rows `hu`). Default language of new uploads. Not yet used by the API |
 | `created_by_id` | uuid | FK → `users` (NO ACTION) |
 | `created_at`, `updated_at` | timestamptz | `updated_at` is set on every ORM update |
 
@@ -464,7 +480,8 @@ and a member whose role is too low gets `403 forbidden`.
 | `warnings` | JSON | List of warning codes (§7.9) |
 | `page_count` | integer | |
 | `ocr_used` | boolean | |
-| `language` | varchar(10), null | `hu` or `en`, a heuristic from function-word counts (`pipeline.detect_language`). Not exposed by the API |
+| `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_documents_content_language`, migration `0002`; existing rows `hu`). The language of the text, meant to select the OCR models, page labels and search configuration. Ingestion does not use it yet (2026-10-20) |
+| `language` | varchar(10), null | Detected language: `hu` or `en`, a heuristic from function-word counts (`pipeline.detect_language`). Not exposed by the API |
 | `uploaded_by_id` | uuid | FK → `users` (NO ACTION) |
 | `created_at` | timestamptz | |
 | `processed_at` | timestamptz, null | |
@@ -503,9 +520,10 @@ about 3,000 characters (`ingestion/extract_docx.py`).
 | `text` | text | Always equal to `page.text[char_start:char_end]`. At most 1,200 characters, never crosses a page boundary (`ingestion/chunking.py`) |
 | `char_start`, `char_end` | integer | Offsets into `document_pages.text`. The frontend uses them to highlight passages |
 | `token_estimate` | integer | `ceil(len / 3)`, a deliberately conservative estimate for Hungarian text |
+| `language` | varchar(5) | Copy of the document's `content_language` (`ck_chunks_language`, migration `0002`; existing rows `hu`). Partial full-text indexes cannot reference `documents`, so the language is stored on the chunk. Search returns it as `language` |
 
-On PostgreSQL the migration also creates the expression GIN index `ix_chunks_fts` on
-`to_tsvector('hungarian', text)` (§6).
+On PostgreSQL the migrations also create the expression GIN index `ix_chunks_fts` on
+`to_tsvector('hungarian', text)` and two partial GIN indexes for English and Devanagari chunks (§6).
 
 ### 4.3 AI results
 
@@ -567,9 +585,10 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `name` | varchar(200) | |
 | `description` | text, null | |
 | `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
-| `language` | varchar(5) | Always `hu` in v1. The API schema accepts only `"hu"` |
+| `language` | varchar(5) | Always `hu` in v1. The API schema accepts only `"hu"`; the column CHECK (`ck_templates_language`, migration `0002`) allows `hu` · `en` · `hi` · `mr` |
 | `sections` | JSON | Ordered section definitions (§7.4) |
 | `is_active` | boolean | `DELETE /api/templates/{id}` only deactivates a template |
+| `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Not yet set by any code path |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |
 | `created_at`, `updated_at` | timestamptz | |
@@ -757,19 +776,24 @@ downgrade, and concurrent upgrades that run one after another.
 
 ## 6. PostgreSQL-only objects created by the migration
 
-`backend/alembic/versions/0001_initial.py` creates these objects only on PostgreSQL (guarded by dialect).
-They are not part of the ORM metadata, so SQLite development databases do not have them.
+`backend/alembic/versions/0001_initial.py` creates these objects only on PostgreSQL (guarded by dialect), and
+`0002_languages_and_legal_profile.py` adds the two partial full-text indexes. They are not part of the ORM metadata,
+so SQLite development databases do not have them. Migration `0002` also requires a UTF-8 database
+(`server_encoding = UTF8`): its first statement is a `DO` block that aborts the migration otherwise, before anything
+has changed.
 
 | Object | Purpose |
 |---|---|
 | Index `ix_chunks_fts`: `GIN (to_tsvector('hungarian', text))` on `chunks` | Full-text search. `services/search.py` uses exactly this expression. **Caveat from the migration and the tests:** under RLS PostgreSQL does not use this index, because the `@@` operator is not LEAKPROOF. Case-scoped search under the application role uses `ix_chunks_case_id` instead. The GIN index serves sessions that are not subject to RLS (maintenance, reporting). `alembic/env.py` hides it from autogenerate (`MIGRATION_ONLY_INDEXES`) |
+| Partial indexes `ix_chunks_fts_en`: `GIN (to_tsvector('english', text)) WHERE language = 'en'`, and `ix_chunks_fts_deva`: `GIN (to_tsvector('simple', translate(text, …))) WHERE language IN ('hi', 'mr')` (migration `0002`) | Prepared for English and Devanagari (Hindi, Marathi) search. The `translate` folds Devanagari digits to Latin digits and removes the nukta; its literals equal `verdictum.text.scripts.SEARCH_FOLD_FROM` / `SEARCH_FOLD_TO` (checked by a test). `services/search.py` does not query them yet (2026-10-20). Also hidden from autogenerate |
 | Policies `tenant_isolation` (13 tables) and `audit_insert_untenanted` | §5 |
 | Function `audit_events_reject_change()` (plpgsql, `search_path = pg_catalog`) | Raises `insufficient_privilege` |
 | Row trigger `audit_events_append_only` (`BEFORE UPDATE OR DELETE`) | Rejects changes to audit rows for **every** role, the table owner included, as long as the trigger exists. The application role cannot remove it (it does not own the table and has no DDL rights). The schema-owner role that `migrate` uses owns the table, so it (or a superuser) could drop or disable the trigger: keep the owner credentials out of the running application |
 | Statement trigger `audit_events_no_truncate` (`BEFORE TRUNCATE`) | Rejects TRUNCATE |
 | Grants to the app role | §5 |
 
-`downgrade()` reverses all of these and then drops the tables.
+`0001`'s `downgrade()` reverses all of these and then drops the tables. `0002`'s `downgrade()` drops its two indexes,
+its CHECK constraints and its columns, and moves users with the locale `hi` or `mr` to `en`.
 
 ---
 
@@ -1013,7 +1037,9 @@ user once and never stored in plaintext.
 | Table.column | Allowed values | Constraint |
 |---|---|---|
 | `users.role`, `invitations.role` | `admin`, `lawyer`, `assistant` | `ck_users_role`, `ck_invitations_role` |
-| `users.locale` | `hu`, `en` | `ck_users_locale` |
+| `users.locale` | `hu`, `en`, `hi`, `mr` | `ck_users_locale` |
+| `firms.legal_profile` | `hu`, `in` | `ck_firms_legal_profile` |
+| `firms.default_content_language`, `cases.content_language`, `documents.content_language`, `chunks.language`, `templates.language` | `hu`, `en`, `hi`, `mr` | `ck_firms_default_content_language`, `ck_cases_content_language`, `ck_documents_content_language`, `ck_chunks_language`, `ck_templates_language` |
 | `taxonomy_items.kind` | `case_type`, `procedural_stage`, `objective` | `ck_taxonomy_items_kind` |
 | `cases.status` | `open`, `closed`, `archived` | `ck_cases_status` |
 | `case_members.role` | `owner`, `editor`, `viewer` | `ck_case_members_role` |

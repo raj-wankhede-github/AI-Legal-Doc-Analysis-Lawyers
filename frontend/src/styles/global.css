@@ -1,6 +1,6 @@
 /*
- * Global styles. Inter is self-hosted via @fontsource (no external font CDN: CSP font-src 'self').
- * Only the latin + latin-ext subsets are bundled; latin-ext covers Hungarian ő/ű.
+ * Global styles. Fonts are self-hosted via @fontsource (no external font CDN: CSP font-src 'self').
+ * Inter: only the latin + latin-ext subsets are bundled; latin-ext covers Hungarian ő/ű.
  */
 @import '@fontsource/inter/latin-400.css';
 @import '@fontsource/inter/latin-ext-400.css';
@@ -10,6 +10,58 @@
 @import '@fontsource/inter/latin-ext-600.css';
 @import '@fontsource/inter/latin-700.css';
 @import '@fontsource/inter/latin-ext-700.css';
+
+/*
+ * Noto Sans Devanagari (OFL-1.1) for Hindi and Marathi: the devanagari subset only, weights
+ * 400-700. Declared here instead of importing @fontsource's `devanagari-<weight>.css`, because
+ * those files have no unicode-range: with it, the browser fetches the font only for text with
+ * Devanagari characters (the ranges of the package's `<weight>.css`), never for an English or
+ * Hungarian screen. Inter comes first in the font stack (theme.ts), so Latin text stays on Inter
+ * and Devanagari falls through to Noto, also in headless Linux Chromium (no tofu in screenshots).
+ */
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src:
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-400-normal.woff2') format('woff2'),
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-400-normal.woff') format('woff');
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src:
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-500-normal.woff2') format('woff2'),
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-500-normal.woff') format('woff');
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src:
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-600-normal.woff2') format('woff2'),
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-600-normal.woff') format('woff');
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src:
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-700-normal.woff2') format('woff2'),
+    url('@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-700-normal.woff') format('woff');
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
 
 :root {
   --vd-brand-navy: #1b2a4a;
@@ -54,10 +106,15 @@ mark.vd-quote-highlight {
   line-height: 1.65;
 }
 
-/* Language dropdown: "coming soon" languages read as greyed out but stay legible
-   (Mantine's default for disabled options is opacity 0.35). */
-.vd-language-option[data-combobox-disabled] {
-  opacity: 0.75;
+/*
+ * Devanagari content (hi, mr) gets taller lines, so vowel signs above and below the headline are
+ * not clipped. It applies to elements that carry a content language (`lang` on the document text,
+ * search snippets, source quotes and draft paragraphs) and to passage text in a Hindi or Marathi
+ * UI. The rest of the UI keeps its line heights (KPI numbers, compact rows).
+ */
+[lang]:not(html):is(:lang(hi), :lang(mr)),
+.vd-passage-text:is(:lang(hi), :lang(mr)) {
+  line-height: 1.75;
 }
 
 /* Visible only to keyboard users until focused. */

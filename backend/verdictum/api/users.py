@@ -9,9 +9,11 @@ from sqlalchemy.orm import Session
 
 from verdictum import __version__
 from verdictum.api.deps import AuthContext, get_auth, get_db, get_settings
+from verdictum.languages import ocr_content_languages
 from verdictum.models import User
 from verdictum.schemas.common import DirectoryUser, MetaResponse, TaxItem, TaxonomyResponse
 from verdictum.services import taxonomy
+from verdictum.services.ingestion.ocr import ocr_languages
 
 router = APIRouter(tags=["users"])
 
@@ -53,4 +55,6 @@ def get_meta(request: Request, _: AuthContext = Depends(get_auth)) -> MetaRespon
         demo_mode=settings.llm_provider == "demo",
         ocr_engine=settings.ocr_engine,
         max_upload_mb=settings.max_upload_mb,
+        ocr_content_languages=ocr_content_languages(ocr_languages(settings), settings.ocr_engine),
+        ocr_vision_fallback=settings.ocr_vision_fallback and settings.llm_provider != "demo",
     )

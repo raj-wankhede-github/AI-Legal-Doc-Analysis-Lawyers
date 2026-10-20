@@ -18,12 +18,24 @@
   },
   "empty": "Még nincs sablon.",
   "languages": {
-    "hu": "Magyar"
+    "hu": "Magyar",
+    "en": "Angol",
+    "hi": "Hindi",
+    "mr": "Maráthi"
+  },
+  "starter": {
+    "badge": "Kiinduló sablon",
+    "title": "Kiinduló sablon – ügyvédi felülvizsgálat szükséges",
+    "text": "Ez a sablon kiindulópont. Használat előtt vessen össze minden szakaszt a hatályos joggal és az eljáró bíróság gyakorlatával.",
+    "mark_reviewed": "Megjelölés felülvizsgáltként",
+    "reviewed": "Felülvizsgáltként megjelölve."
   },
   "list": {
     "caption": "Az iroda sablonjai",
     "filters": "Szűrés",
     "any": "Bármely",
+    "language": "Nyelv",
+    "any_language": "Bármely nyelv",
     "include_inactive": "Inaktív sablonok is",
     "clear_filters": "Szűrők törlése",
     "no_match": "Nincs a szűrésnek megfelelő sablon.",

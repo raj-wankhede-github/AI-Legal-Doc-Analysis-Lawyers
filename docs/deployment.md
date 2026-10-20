@@ -198,7 +198,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun` and `eng` |
-| `VERDICTUM_OCR_LANGUAGES` | `hun+eng` | `hun+eng` | Tesseract language string | Validated; an invalid value falls back to the default with a warning |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng` | `hun+eng` | Tesseract language string | Validated; an invalid value falls back to the default with a warning. Every listed model is used for every OCR page (models are not yet chosen per document language), so adding `hin` or `mar` slows down and changes Hungarian OCR; keep `hun+eng` |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider. Sends page images to the AI provider |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
@@ -363,7 +363,7 @@ docker compose up -d                                     # recreates api and wor
 - On PostgreSQL all pending migrations run in **one transaction** under a transaction-level advisory lock, so
   concurrent runs serialise and a failed upgrade leaves the schema unchanged (`backend/alembic/env.py`; tested
   in `test_postgres_concurrent_upgrades_serialise`).
-- The single revision `backend/alembic/versions/0001_initial.py` creates all tables plus PostgreSQL hardening:
+- The first revision, `backend/alembic/versions/0001_initial.py`, creates all tables plus PostgreSQL hardening:
   - Row-Level Security (`ENABLE` + `FORCE`, policy `tenant_isolation`) on 13 tenant tables. `firms`, `users`,
     `auth_sessions`, `invitations`, `rate_limit_buckets` and `jobs` are exempt because they are read before the
     tenant is known; the application filters them by firm explicitly;
@@ -376,7 +376,18 @@ docker compose up -d                                     # recreates api and wor
   - grants for the application role: DML on the application tables, only `SELECT`/`INSERT` on `audit_events`,
     nothing on `alembic_version`, no `TRUNCATE`;
   - the Hungarian full-text index `ix_chunks_fts`.
+- The second revision, `0002_languages_and_legal_profile.py`, adds the language and legal-profile columns (firm
+  legal profile, content languages of cases, documents and chunks, the per-firm vision-OCR switch, Hindi and
+  Marathi UI locales) and two partial full-text indexes for English and Devanagari chunks. Existing rows are
+  backfilled to the previous behaviour (every firm `hu`, every case, document and chunk `hu`, vision OCR on). It
+  adds no tables, so RLS policies and grants are unchanged.
 - Details of every table, policy and grant: [Data model §5–6](data-model.md#5-tenant-isolation-and-row-level-security).
+
+**Database encoding.** The database must use UTF-8 (`server_encoding = UTF8`), because Hindi and Marathi text cannot
+be stored otherwise. Migration `0002` checks this first and stops with an error, before changing anything, on any
+other encoding. The compose stack, CI and `make test-pg` create UTF-8 databases (the `postgres` image default). To
+move a database with another encoding, dump it, create a new database with `ENCODING 'UTF8'` (for example
+`createdb -E UTF8 -T template0 …`), restore the dump there, and run the migrations again.
 
 Useful commands (the `migrate` service already has the owner URL):
 

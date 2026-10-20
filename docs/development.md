@@ -128,6 +128,12 @@ Notes:
 - **Where the data lives.** Relative to `backend/`: `data/verdictum.db` and `data/storage/` (both git-ignored).
   Stop the processes and delete `backend/data/` to start from scratch. Run the backend commands from
   `backend/`, because the default paths are relative to the working directory.
+- **Dev databases created before migration `0002`.** `create_dev_schema` creates missing tables, not missing
+  columns. A `backend/data/verdictum.db` created before `0002` (languages and legal profile) lacks the new columns
+  and has no `alembic_version` table. Delete it (and `backend/data/storage`), or upgrade it in place from `backend/`
+  with `.venv/Scripts/python -m alembic stamp 0001` and then `.venv/Scripts/python -m alembic upgrade head`
+  (`.venv/bin/python` on Linux and macOS). On the original development machine the old database was kept as
+  `backend/data/verdictum.db.pre-0002.bak`.
 - **Open `http://localhost:5173`, not `http://127.0.0.1:5173`.** The Vite proxy forwards the browser's
   `Origin` header unchanged (and keeps the `Host` header: `changeOrigin: false` in `frontend/vite.config.ts`),
   and the backend accepts unsafe requests (`POST`, `PUT`, `PATCH`, `DELETE`) only from the allow-listed
@@ -371,6 +377,15 @@ demo seed ([§7.1](#71-demo-data)) loads this case ready-made; to walk through i
 All names, companies, identifiers and amounts in `samples/` are fictitious. Never use real client documents
 in a development environment.
 
+`samples/in/` holds a second fictional case, an Indian cheque-dishonour matter with documents in English, Hindi and
+Marathi (one of them a scanned Marathi page), and `samples/ocr-smoke/` holds Hindi and Marathi OCR proof pages with
+ground truth ([samples/in/README.md](../samples/in/README.md)). The application does not ingest them automatically
+yet. Their checks need the sample tooling, which is not in the backend virtualenv:
+`python -m pip install -r samples/source/requirements.txt` in a separate virtualenv, then
+`VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` and `python samples/source/verify_samples.py --set
+in` (or `--set ocr-smoke`; the default `hu` checks the Hungarian set). Without the tooling the tests skip and the run
+passes without checking anything; `VERDICTUM_SAMPLES_STRICT=1` turns that into an error.
+
 ## 9. OCR (Tesseract) on a developer machine
 
 The ingestion pipeline OCRs image-only PDF pages with Tesseract (`backend/verdictum/services/ingestion/ocr.py`)
@@ -408,8 +423,8 @@ above, or a Windows/macOS build that includes the Hungarian language data) and m
 │   │   ├── security/            passwords, sessions, CSRF, MFA, crypto, rate limiting, HTTP middleware
 │   │   ├── models/              SQLAlchemy models (tenancy, auth, cases, documents, analysis, drafting, ops)
 │   │   └── schemas/             Pydantic request/response models
-│   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit)
-│   ├── tests/                   pytest suite (59 test modules) + factories + fixtures/
+│   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit; 0002: languages and legal profile)
+│   ├── tests/                   pytest suite (66 test modules) + factories + fixtures/
 │   ├── Dockerfile               api / worker / migrate image
 │   └── pyproject.toml           dependencies, ruff, mypy, pytest, coverage, bandit config
 ├── frontend/                    React 19 + TypeScript + Vite SPA
@@ -420,7 +435,7 @@ above, or a Windows/macOS build that includes the Hungarian language data) and m
 │   │   ├── features/<feature>/  feature components (cases, documents, analysis, qa, drafts, templates, admin, account)
 │   │   ├── pages/               route components (lazy loaded from router.tsx)
 │   │   ├── layout/              authenticated shell
-│   │   ├── i18n/                i18next setup, formatters, locales/{hu,en}/<namespace>.json
+│   │   ├── i18n/                i18next setup, formatters, locales/{en,hu,hi,mr}/<namespace>.json
 │   │   └── test/                Vitest setup, fetch mock, render helpers, fixtures
 │   ├── e2e/                     Playwright: screenshots.spec.ts, support/ helpers, README
 │   ├── Dockerfile               SPA build + Caddy runtime
@@ -442,7 +457,8 @@ Responsibilities, interfaces and owner tests of each package are described in
 - **Formatting:** `.editorconfig` (UTF-8, LF, final newline; 4 spaces for Python, 2 for TypeScript/JSON/YAML,
   tabs for the Makefile and Caddyfile). Python line length is 110.
 - **English** for code, comments, log messages and API error messages. The UI is English by default with a
-  complete Hungarian translation, so every UI string exists in both languages.
+  complete Hungarian translation and machine-translated Hindi and Marathi bundles, so every UI string exists in
+  all four languages.
 - **No secrets in the repository.** `.env` and `.env.*` (except `.env.example`), `*.pem`, `*.key` and
   `backend/data/` are git-ignored.
 
@@ -489,17 +505,18 @@ Responsibilities, interfaces and owner tests of each package are described in
   sign-in is complete instead of replacing it; the invitation page sends it as the new account's
   `locale`.
 - The language dropdown (`frontend/src/components/LanguageSwitch.tsx`) takes its choices from
-  `src/i18n/languages.ts`: English and Magyar, plus Hindi and Marathi as disabled "coming soon" entries.
-  Hindi and Marathi are labels only: there are no `hi` / `mr` bundles, backend locale values or OCR languages.
-  Making one selectable needs complete bundles for all 11 namespaces and changes on both tiers (the frontend
-  `Locale` type and `isLocale`, the backend `LOCALES`, the `Locale` schema type and the `ck_users_locale`
-  constraint through a migration); OCR would also need its Tesseract language data.
-- Strings live in `frontend/src/i18n/locales/{hu,en}/<namespace>.json`. The 11 namespaces are `common`,
+  `src/i18n/languages.ts`: English, Magyar, Hindi and Marathi, all selectable. Hindi and Marathi are machine
+  translations awaiting native review and carry an *MT* badge; their bundles are lazy chunks that
+  `ensureLanguageLoaded` (`src/i18n/index.ts`) loads before the switch. The backend accepts the same four values
+  (`LOCALES` in `models/tenancy.py`, the `Locale` schema type, the `ck_users_locale` constraint widened by
+  migration `0002`). Translation rules, glossary and review status: [Translations](translations.md).
+- Strings live in `frontend/src/i18n/locales/{en,hu,hi,mr}/<namespace>.json`. The 11 namespaces are `common`,
   `auth`, `errors`, `cases`, `documents`, `analysis`, `qa`, `drafts`, `templates`, `admin` and `account`.
-- **Every user-visible string goes through i18n, in both languages.** `src/i18n/__tests__/parity.test.ts`
-  fails when the two languages differ in keys, contain empty values, use different `{{placeholders}}`, or when
-  a required backend error code has no translation in the `errors` namespace.
-- New backend error codes need an entry in `errors.json` for both languages.
+- **Every user-visible string goes through i18n, in all four languages.** `src/i18n/__tests__/parity.test.ts`
+  fails when the languages differ in keys, contain empty values, use different `{{placeholders}}`, when a Hindi or
+  Marathi string has no Devanagari letter (except the allow-listed keys), or when a required backend error code has
+  no translation in the `errors` namespace.
+- New backend error codes need an entry in `errors.json` for all four languages.
 - Format dates, numbers, money and sizes with the helpers in `frontend/src/i18n/format.ts` (`formatDate`,
   `formatDateTime`, `formatNumber`, `formatUsd`, `formatBytes`, `useFormatters`).
 - Hungarian legal terms (ügy, keresetlevél, kötbér, …) are explained in the [Glossary](glossary.md). Keep

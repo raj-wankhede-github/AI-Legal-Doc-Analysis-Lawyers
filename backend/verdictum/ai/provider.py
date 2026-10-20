@@ -246,8 +246,13 @@ class LLMProvider(Protocol):
         effort: str,
         max_tokens: int,
         demo_hint: DemoContext | None = None,
+        legal_profile: str = "hu",
     ) -> StructuredResult[T]:
-        """Return ``output_model`` generated from ``bundle`` (cached passage block) + ``instruction``."""
+        """Return ``output_model`` generated from ``bundle`` (cached passage block) + ``instruction``.
+
+        ``legal_profile`` names the firm's legal profile (``verdictum.languages.PROFILES``); the schema sent
+        for ``hu`` is exactly ``output_model``'s.
+        """
         ...
 
     def answer_with_citations(
@@ -263,8 +268,13 @@ class LLMProvider(Protocol):
         """Answer ``question`` from ``documents`` with API-native citations."""
         ...
 
-    def transcribe_page_image(self, *, png_bytes: bytes, language_hint: str) -> tuple[str, LLMUsage]:
-        """Transcribe a rendered page image (vision OCR fallback)."""
+    def transcribe_page_image(
+        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+    ) -> tuple[str, LLMUsage]:
+        """Transcribe a rendered page image (vision OCR fallback).
+
+        ``content_language`` is the document's content language (``hu`` keeps today's Hungarian prompt).
+        """
         ...
 
 

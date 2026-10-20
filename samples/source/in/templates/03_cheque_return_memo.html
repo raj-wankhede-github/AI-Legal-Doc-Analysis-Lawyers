@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{{memo.title}}</title>
+<style>
+/* @@BASE_CSS@@ */
+/* Single column, one source line per rendered line, left-aligned (the ground truth is MEMO_LINES). */
+@page { size: A4; margin: 18mm 18mm 18mm 20mm; }
+body { font-family: "Nirmala UI", "Noto Sans Devanagari", "Lohit Devanagari", Arial, sans-serif; font-size: 13pt; line-height: 1.9; }
+p.bank { font-size: 15pt; font-weight: bold; }
+p.branch { border-bottom: 1.4pt solid #000; padding-bottom: 4pt; margin-bottom: 12pt; }
+p.title { font-size: 16pt; font-weight: bold; margin: 0 0 12pt; }
+p.reason { font-weight: bold; }
+p.text { margin-top: 12pt; }
+p.sig { margin-top: 30pt; }
+p.fiction { margin-top: 26pt; font-size: 11pt; color: #222; }
+</style>
+</head>
+<body>
+<p class="line bank">{{memo.l1}}</p>
+<p class="line bank">{{memo.l2}}</p>
+<p class="line">{{memo.l3}}</p>
+<p class="line branch">{{memo.l4}}</p>
+<p class="line title">{{memo.l5}}</p>
+<p class="line">{{memo.l6}}</p>
+<p class="line">{{memo.l7}}</p>
+<p class="line">{{memo.l8}}</p>
+<p class="line">{{memo.l9}}</p>
+<p class="line">{{memo.l10}}</p>
+<p class="line">{{memo.l11}}</p>
+<p class="line">{{memo.l12}}</p>
+<p class="line">{{memo.l13}}</p>
+<p class="line">{{memo.l14}}</p>
+<p class="line">{{memo.l15}}</p>
+<p class="line reason">{{memo.l16}}</p>
+<p class="line text">{{memo.l17}}</p>
+<p class="line">{{memo.l18}}</p>
+<p class="line sig">{{memo.l19}}</p>
+<p class="line fiction">{{memo.l20}}</p>
+</body>
+</html>

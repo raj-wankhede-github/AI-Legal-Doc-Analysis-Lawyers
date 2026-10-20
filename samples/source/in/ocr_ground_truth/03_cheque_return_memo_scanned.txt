@@ -1,0 +1,20 @@
+नमुना अर्बन को-ऑपरेटिव्ह बँक लि. (काल्पनिक)
+Namuna Urban Co-operative Bank Ltd. (fictional)
+कोथरूड शाखा, पुणे / Kothrud Branch, Pune
+IFSC: FICT0NUC021
+धनादेश परत ज्ञापन / Cheque Return Memo
+दिनांक / Date: 14.08.2026
+धनादेश क्रमांक / Cheque No.: 004512
+धनादेशाचा दिनांक / Cheque Date: 10.08.2026
+रक्कम / Amount: ₹ 4,50,000/-
+देणारा (खातेदार) / Drawer: Kulkarni Constructions
+अदाकर्ता बँक / Drawee Bank: Udaharan Sahakari Bank Ltd. (fictional)
+शाखा / Branch: Hinjewadi Branch
+लाभार्थी / Payee: Mulshi Valley Building Supplies Pvt. Ltd.
+लाभार्थीचे खाते / Payee A/c No.: 3012004519 (fictional)
+सादर केल्याचा दिनांक / Presented on: 12.08.2026
+परत करण्याचे कारण / Reason for return: अपुरा निधी / Funds Insufficient
+वरील धनादेश वरील कारणास्तव न वटता परत करण्यात येत आहे.
+The above cheque is returned unpaid for the reason stated above.
+अधिकृत स्वाक्षरी / Authorised Signatory
+काल्पनिक नमुना दस्तऐवज – Verdictum डेमो / Fictional sample document – Verdictum demo

@@ -18,12 +18,24 @@
   },
   "empty": "No templates yet.",
   "languages": {
-    "hu": "Hungarian"
+    "hu": "Hungarian",
+    "en": "English",
+    "hi": "Hindi",
+    "mr": "Marathi"
+  },
+  "starter": {
+    "badge": "Starter template",
+    "title": "Starter template – must be reviewed by an advocate",
+    "text": "This template is a starting point. Check every section against current law and your court's practice before use.",
+    "mark_reviewed": "Mark as reviewed",
+    "reviewed": "Marked as reviewed."
   },
   "list": {
     "caption": "Templates of the firm",
     "filters": "Filter",
     "any": "Any",
+    "language": "Language",
+    "any_language": "Any language",
     "include_inactive": "Include inactive templates",
     "clear_filters": "Clear filters",
     "no_match": "No template matches the filters.",

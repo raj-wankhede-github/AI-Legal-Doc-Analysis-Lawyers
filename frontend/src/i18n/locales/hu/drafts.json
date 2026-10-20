@@ -58,6 +58,7 @@
     "instructions_label": "Ügyvédi iránymutatás",
     "instructions_hint": "Nem kötelező. Például: mire helyezzen hangsúlyt a tervezet, milyen igényeket érvényesítsen.",
     "instructions_placeholder": "Pl. a késedelmi kamatot és a behajtási költségátalányt is érvényesítsük.",
+    "instructions_placeholder_in": "Pl. rögzítse, hogy a panaszt a keresetindítási ok felmerülésétől számított egy hónapon belül nyújtják be.",
     "ai_notice": "Az MI kizárólag az ügy feldolgozott dokumentumaiból dolgozik; a hiányzó adatokat [[HIÁNYZÓ: …]] jelöléssel hagyja nyitva.",
     "submit": "Tervezet generálása",
     "started": "A tervezet generálása elindult. Az előrehaladást a listában követheti."
@@ -166,6 +167,7 @@
     "title": "Átdolgozás MI-vel",
     "feedback_label": "Visszajelzés az MI-nek",
     "feedback_placeholder": "Pl. a tényállásban hangsúlyosabban szerepeljen a 2026. július 14-i átadás-átvétel, a hangnem legyen határozottabb.",
+    "feedback_placeholder_in": "Pl. egészítse ki azzal, hogy a kibocsátó válaszában elismeri a felszólítás kézhezvételét.",
     "feedback_required": "Adja meg, mit módosítson az MI.",
     "sections_label": "Átdolgozandó szakaszok",
     "sections_hint": "Ha egyet sem választ ki, minden MI által írt szakasz átdolgozásra kerül. A sablonszöveg változatlan marad.",

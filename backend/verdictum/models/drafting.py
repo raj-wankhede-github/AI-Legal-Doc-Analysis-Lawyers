@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,7 +23,10 @@ def _empty_progress() -> dict[str, int]:
 
 class Template(Base):
     __tablename__ = "templates"
-    __table_args__ = (Index("ix_templates_firm_active", "firm_id", "is_active"),)
+    __table_args__ = (
+        CheckConstraint("language IN ('hu', 'en', 'hi', 'mr')", name="language"),
+        Index("ix_templates_firm_active", "firm_id", "is_active"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     firm_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
@@ -34,6 +38,8 @@ class Template(Base):
     language: Mapped[str] = mapped_column(String(5), default="hu")
     sections: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # A starter template shipped with a legal profile: a starting point that a lawyer must review before use.
+    is_starter: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None

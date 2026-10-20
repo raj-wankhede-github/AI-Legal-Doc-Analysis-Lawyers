@@ -56,7 +56,9 @@ def test_lookup_and_accept_invitation(client, db):
     other.close()
 
 
-@pytest.mark.parametrize(("chosen", "expected"), [("hu", "hu"), ("en", "en"), (None, "en")])
+@pytest.mark.parametrize(
+    ("chosen", "expected"), [("hu", "hu"), ("en", "en"), ("hi", "hi"), ("mr", "mr"), (None, "en")]
+)
 def test_accept_keeps_the_language_chosen_on_the_invitation_page(client, db, chosen, expected):
     firm = make_firm(db)
     _, token = make_invitation(db, firm, email="nyelv@example.hu")
@@ -69,7 +71,7 @@ def test_accept_keeps_the_language_chosen_on_the_invitation_page(client, db, cho
     assert db.scalars(select(User.locale).where(User.email == "nyelv@example.hu")).one() == expected
 
 
-@pytest.mark.parametrize("locale", ["hi", "mr", "de", "HU", "", 1])
+@pytest.mark.parametrize("locale", ["de", "HU", "MR", "hi-IN", "", 1])
 def test_accept_rejects_unknown_languages(client, db, locale):
     firm = make_firm(db)
     _, token = make_invitation(db, firm, email="ismeretlen@example.hu")

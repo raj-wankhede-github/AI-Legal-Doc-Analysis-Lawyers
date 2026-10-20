@@ -209,7 +209,9 @@ class AnthropicProvider:
         effort: str,
         max_tokens: int,
         demo_hint: DemoContext | None = None,
+        legal_profile: str = "hu",
     ) -> StructuredResult[T]:
+        # legal_profile: every profile currently gets the schema of output_model unchanged.
         content: list[dict[str, Any]] = []
         if bundle.strip():
             content.append({"type": "text", "text": bundle, "cache_control": dict(_EPHEMERAL)})
@@ -290,7 +292,10 @@ class AnthropicProvider:
         blocks_out = self._cited_blocks(purpose, _get(response, "content"), documents)
         return CitedAnswer(blocks=blocks_out, usage=usage)
 
-    def transcribe_page_image(self, *, png_bytes: bytes, language_hint: str) -> tuple[str, LLMUsage]:
+    def transcribe_page_image(
+        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+    ) -> tuple[str, LLMUsage]:
+        # content_language: every language currently uses the ocr_transcribe prompt.
         if not png_bytes.startswith(_PNG_MAGIC):
             raise AIRequestError("Vision OCR expects a PNG image")
         if len(png_bytes) > OCR_MAX_IMAGE_BYTES:

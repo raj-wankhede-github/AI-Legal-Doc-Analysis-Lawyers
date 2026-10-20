@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "description": "Recognition data for the bundled fictional Indian sample case (samples/in/manifest.json). A case document is recognised as a sample document when one of its passages contains one of the signatures below (verbatim sentences from the manifest, compared after verification.normalize_for_match). The hand-authored demo outputs are used only when every document listed in 'required' is recognised; the scanned cheque return memo is optional because its text depends on OCR (mar+eng) and is never quoted. Every quote comes from the DOCX text or the Latin text PDF, never from a Devanagari PDF text layer.",
+  "required": [
+    "01_legal_notice_s138_en.pdf",
+    "02_delivery_receipt_hi.docx",
+    "04_reply_notice_mr.docx",
+    "05_statement_of_account_en.docx"
+  ],
+  "documents": [
+    {
+      "filename": "01_legal_notice_s138_en.pdf",
+      "signatures": [
+        "The said cheque was returned unpaid on 14.08.2026 with the remark \"Funds Insufficient\", and our client received the cheque return memo from its banker on 17.08.2026.",
+        "The goods were received at the site by your site supervisor, Mr. Rajesh Yadav, who acknowledged in writing on 24.07.2026 that all the goods had been received in good condition.",
+        "Take notice that if you fail to pay the said amount within the said period, our client shall be constrained to file a complaint under Sections 138 and 142 of the Negotiable Instruments Act, 1881 before the competent court at Pune, at your risk as to costs and consequences."
+      ]
+    },
+    {
+      "filename": "02_delivery_receipt_hi.docx",
+      "signatures": [
+        "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।",
+        "अंतिम खेप दिनांक २४.०७.२०२६ को बिल क्रमांक MV/2026-27/0426 के साथ प्राप्त हुई।",
+        "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"
+      ]
+    },
+    {
+      "filename": "04_reply_notice_mr.docx",
+      "signatures": [
+        "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात.",
+        "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।",
+        "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही."
+      ]
+    },
+    {
+      "filename": "05_statement_of_account_en.docx",
+      "signatures": [
+        "No cash receipt recorded for the customer between 01.07.2026 and 30.09.2026.",
+        "No payment of any kind has been received from the customer after the return of Cheque No. 004512 on 14.08.2026.",
+        "This statement has been prepared from the books of account maintained by the company in the ordinary course of business."
+      ]
+    },
+    {
+      "filename": "03_cheque_return_memo_scanned.pdf",
+      "optional": true,
+      "ocr_markers_all": ["004512"],
+      "ocr_markers_any": ["funds insufficient", "अपुरा निधी", "return memo", "परत ज्ञापन"]
+    }
+  ]
+}
