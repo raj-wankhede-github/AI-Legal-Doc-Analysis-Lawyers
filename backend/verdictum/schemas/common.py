@@ -57,9 +57,14 @@ class ErrorBody(BaseModel):
 
 
 class TaxItem(APIModel):
+    """A taxonomy item for pickers. Display chain: UI language → ``en`` → ``hu`` (``label_hu`` mirrors
+    ``label_en`` for non-Hungarian profiles); ``label_hi``/``label_mr`` are optional."""
+
     key: str
     label_hu: str
     label_en: str
+    label_hi: str | None
+    label_mr: str | None
 
 
 class TaxonomyResponse(BaseModel):

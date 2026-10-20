@@ -32,6 +32,7 @@ from verdictum.schemas.admin import (
     AuditEntry,
     FirmSettings,
     FirmSettingsUpdate,
+    InstalledDefaultsOut,
     InvitationCreate,
     InvitationCreated,
     JobStatus,
@@ -174,9 +175,25 @@ def update_firm_settings(
     auth: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> FirmSettings:
-    """Partial update of ``name``, ``mfa_required`` and ``monthly_ai_budget_usd`` (null = unlimited)."""
+    """Partial update of ``name``, ``mfa_required``, ``monthly_ai_budget_usd`` (null = unlimited),
+    ``legal_profile``, ``default_content_language`` and ``ocr_vision_fallback``.
+
+    A profile switch installs the new profile's missing categories and starter templates and may switch the
+    firm's vision OCR off (``firm.legal_profile_changed``); nothing existing is changed or deleted.
+    """
     firm = service.update_settings(db, auth, body, request=request)
     return service.firm_settings(firm)
+
+
+@router.post("/admin/settings/install-defaults", response_model=InstalledDefaultsOut)
+def install_defaults(
+    request: Request, auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)
+) -> InstalledDefaultsOut:
+    """Add the current legal profile's missing default categories and starter templates (idempotent)."""
+    installed = service.install_defaults(db, auth, request=request)
+    return InstalledDefaultsOut(
+        taxonomy_keys=installed.taxonomy_keys, template_names=installed.template_names
+    )
 
 
 # =========================================================================== usage

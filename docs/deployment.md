@@ -168,7 +168,7 @@ are set in `.env` next to `docker-compose.yml`. Compose fails fast with a clear 
 "Default" is the value in `Settings` (used when running from source without compose); "Compose" is what
 `docker-compose.yml` passes to `api`, `worker` and `seed` when the variable is not set in `.env`. Note that the
 backend image itself (`backend/Dockerfile`) already sets `VERDICTUM_ENV=production`,
-`VERDICTUM_STORAGE_DIR=/data/storage`, `VERDICTUM_OCR_ENGINE=tesseract` and `VERDICTUM_OCR_LANGUAGES=hun+eng`,
+`VERDICTUM_STORAGE_DIR=/data/storage`, `VERDICTUM_OCR_ENGINE=tesseract` and `VERDICTUM_OCR_LANGUAGES=hun+eng+hin+mar`,
 so a container started from the image without compose is in production mode too.
 
 | Variable | Default | Compose | Purpose | Allowed values / production requirement |
@@ -197,8 +197,8 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` | `150000` | Maximum estimated tokens of document passages per AI call | ≥ 1000 |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
-| `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun` and `eng` |
-| `VERDICTUM_OCR_LANGUAGES` | `hun+eng` | `hun+eng` | Tesseract language string | Validated; an invalid value falls back to the default with a warning. Every listed model is used for every OCR page (models are not yet chosen per document language), so adding `hin` or `mar` slows down and changes Hungarian OCR; keep `hun+eng` |
+| `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`) |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider. Sends page images to the AI provider |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |

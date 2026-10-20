@@ -139,8 +139,9 @@ Each method is synchronous, because callers are background jobs or the synchrono
 | `answer_with_citations(purpose, system, documents, question, effort, demo_hint)` | Q&A | `CitedAnswer(blocks: list[CitedTextBlock], usage)`. Each block has `text` and `citations: list[RawCitation]` |
 | `transcribe_page_image(png_bytes, language_hint, content_language)` | vision OCR | `(text, LLMUsage)` |
 
-`legal_profile` (default `hu`) and `content_language` (default `hu`) are accepted for the planned India profile but
-not yet used: every provider still sends today's Hungarian request, and no caller passes them yet (2026-10-20).
+`legal_profile` (default `hu`) and `content_language` (default `hu`) select the prompt set and the output
+language: every service passes the firm's `legal_profile`, India-profile firms get the `*_in` prompts and the India
+schema wording, and Hungarian firms send exactly the requests they sent before.
 
 Supporting types, all in `ai/provider.py`:
 
@@ -210,7 +211,7 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (never in demo mode) |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` or `none`. With `none`, scanned pages go straight to vision OCR if it is enabled |
-| `VERDICTUM_OCR_LANGUAGES` | `hun+eng` | Tesseract languages. Also passed as the `language_hint` of vision OCR |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | Tesseract model allow-list; each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. That per-document value is also the `language_hint` of vision OCR |
 | `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | Switches all rate limits, including the shared AI limit (see [§13](#13-cost-tracking-and-budgets)) |
 
 Effort levels are `low`, `medium`, `high`, `xhigh` and `max`. Settings validate them, and the provider checks
@@ -338,7 +339,8 @@ attempt are reported in `usage.iterations` and priced per model.
 
 - Input must start with the PNG signature and be at most 5 MiB. Anything else raises `AIRequestError` before
   sending.
-- If the model answers exactly `[üres oldal]` ("empty page"), the result becomes `""`.
+- If the model answers exactly `[üres oldal]` ("empty page") or, with the `ocr_transcribe_generic` prompt used for
+  English, Hindi and Marathi documents, `[blank page]`, the result becomes `""`.
 
 When this runs is decided by `PageOcr` in `services/ingestion/ocr.py`. It only applies to pages without a
 usable text layer, and only if vision OCR is enabled:

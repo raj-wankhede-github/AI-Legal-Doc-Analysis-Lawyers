@@ -8,16 +8,24 @@
 2. If Tesseract is not installed (or its language data is missing), or OCR is switched off, the vision
    fallback is used when it is enabled and the provider is not the demo provider. Otherwise the page keeps its
    (near-empty) text layer and the document gets the ``ocr_unavailable`` warning.
-3. A Tesseract confidence below 60 gives ``ocr_low_confidence``. If the vision fallback is enabled, vision is
-   tried for that page and its text replaces the low-confidence result.
+3. A Tesseract confidence below the language's threshold (60 for every language until calibrated) gives
+   ``ocr_low_confidence``. If the vision fallback is enabled, vision is tried for that page and its text
+   replaces the low-confidence result.
+
+Languages: ``VERDICTUM_OCR_LANGUAGES`` is the deployment allow-list (for example ``hun+eng+hin+mar``). Each
+document is read with the models of its content language only (:func:`resolve_ocr_languages`: ``hu`` →
+``hun+eng``, ``en`` → ``eng``, ``hi`` → ``hin+eng``, ``mr`` → ``mar+eng``), never with the whole list. When
+the primary model of the language is not allowed, Tesseract is not used for the document (``languages=None``)
+and pages without a text layer get ``ocr_language_unavailable`` unless vision reads them.
 
 Rendering is bounded (:data:`MAX_RENDER_PIXELS`), so a PDF with absurd page dimensions cannot exhaust memory.
 Tesseract runs as a subprocess with a timeout and without a shell (pytesseract passes an argument list). Its
-language string is validated.
+language string is built from constants and validated again before use.
 """
 
 from __future__ import annotations
 
+import enum
 import io
 import logging
 import math
@@ -30,8 +38,10 @@ import pytesseract
 from PIL import Image
 
 from verdictum.config import Settings
+from verdictum.languages import tesseract_languages_for
 from verdictum.services.ingestion import (
     WARNING_OCR_FAILED,
+    WARNING_OCR_LANGUAGE_UNAVAILABLE,
     WARNING_OCR_LOW_CONFIDENCE,
     WARNING_OCR_UNAVAILABLE,
 )
@@ -43,14 +53,20 @@ OCR_DPI = 300
 VISION_DPI_STEPS: tuple[int, ...] = (200, 150, 110, 80)
 MAX_RENDER_PIXELS = 35_000_000
 MAX_VISION_PNG_BYTES = 5 * 1024 * 1024 - 64 * 1024  # provider limit is 5 MiB; keep a margin
-LOW_CONFIDENCE_THRESHOLD = 60.0
+LOW_CONFIDENCE_THRESHOLD = 60.0  # the PageOcr default; per language: languages.LOW_CONFIDENCE_THRESHOLDS
 TESSERACT_TIMEOUT_S = 180
-DEFAULT_LANGUAGES = "hun+eng"
+DEFAULT_LANGUAGES = "hun+eng"  # fallback for an invalid VERDICTUM_OCR_LANGUAGES
 _LANGUAGES_RE = re.compile(r"^[A-Za-z0-9_]{2,32}(?:\+[A-Za-z0-9_]{2,32}){0,7}$")
 
 PageMethod = Literal["text", "ocr", "vision"]
 RenderFn = Callable[[int], Image.Image | None]
 VisionFn = Callable[[bytes], str | None]
+
+
+class _Unset(enum.Enum):
+    """Type of the "argument not given" marker (``languages=None`` has a meaning of its own)."""
+
+    TOKEN = enum.auto()
 
 
 class TesseractUnavailableError(Exception):
@@ -78,12 +94,36 @@ class OcrOutcome:
 
 
 def ocr_languages(settings: Settings) -> str:
-    """The configured Tesseract language string (``hun+eng``), validated before it reaches the subprocess."""
+    """The deployment allow-list of Tesseract models (``VERDICTUM_OCR_LANGUAGES``, e.g. ``hun+eng+hin+mar``),
+    validated before any part of it reaches the subprocess. An invalid value gives ``hun+eng``."""
     value = (settings.ocr_languages or "").strip()
     if _LANGUAGES_RE.fullmatch(value):
         return value
     logger.warning("invalid VERDICTUM_OCR_LANGUAGES; using the default", extra={"default": DEFAULT_LANGUAGES})
     return DEFAULT_LANGUAGES
+
+
+def resolve_ocr_languages(settings: Settings, content_language: str) -> str | None:
+    """The Tesseract ``-l`` value for a document of ``content_language`` within the allow-list.
+
+    ``None`` when the language's primary model is not allowed (no Tesseract for such documents). Raises
+    ``ValueError`` for an unknown content language.
+    """
+    return tesseract_languages_for(ocr_languages(settings), content_language)
+
+
+def missing_language_packs(settings: Settings) -> list[str]:
+    """Allowed Tesseract models that are not installed (``[]`` when OCR is off or Tesseract is absent).
+
+    Logged at worker start: such a pack makes Tesseract fail for every page of its language.
+    """
+    if settings.ocr_engine != "tesseract":
+        return []
+    try:
+        installed = set(pytesseract.get_languages(config=""))
+    except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError, OSError, RuntimeError):
+        return []
+    return [code for code in ocr_languages(settings).split("+") if code not in installed]
 
 
 def render_scale(
@@ -182,17 +222,39 @@ def vision_png(render: RenderFn) -> bytes | None:
 
 # --------------------------------------------------------------------------- decision logic
 class PageOcr:
-    """Per-document OCR state (remembers that Tesseract is missing so it is not spawned for every page)."""
+    """Per-document OCR state (remembers that Tesseract is missing so it is not spawned for every page).
 
-    def __init__(self, settings: Settings, *, vision: VisionFn | None = None) -> None:
+    ``languages`` is the Tesseract string of the document's content language (:func:`resolve_ocr_languages`;
+    ``None``: no model for it). Left out, it is the Hungarian value ``resolve_ocr_languages(settings, "hu")``
+    (``hun+eng``), never the whole allow-list. ``threshold`` is the language's low-confidence threshold.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        vision: VisionFn | None = None,
+        languages: str | _Unset | None = _Unset.TOKEN,
+        threshold: float = LOW_CONFIDENCE_THRESHOLD,
+    ) -> None:
+        if isinstance(languages, _Unset):
+            languages = resolve_ocr_languages(settings, "hu")
+        if languages is not None and not _LANGUAGES_RE.fullmatch(languages):
+            raise ValueError("invalid Tesseract language string")
         self.tesseract_enabled = settings.ocr_engine == "tesseract"
-        self.languages = ocr_languages(settings)
+        self.languages: str | None = languages
+        self.threshold = threshold
         self.vision = vision
         self._tesseract_missing = False
 
     @property
     def tesseract_missing(self) -> bool:
         return self._tesseract_missing
+
+    @property
+    def tesseract_available(self) -> bool:
+        """Tesseract may be run for this document (enabled, a model for its language, not found missing)."""
+        return self.tesseract_enabled and self.languages is not None and not self._tesseract_missing
 
     def _try_vision(self, render: RenderFn) -> str | None:
         if self.vision is None:
@@ -203,10 +265,14 @@ class PageOcr:
         text = self.vision(png)
         return normalize_text(text) if text is not None else None
 
-    def recognize(self, render: RenderFn, text_layer: str) -> OcrOutcome:
-        """Read a page whose text layer is too thin. ``text_layer`` is its normalised text-layer text."""
+    def recognize(self, render: RenderFn, text_layer: str, *, allow_vision: bool = True) -> OcrOutcome:
+        """Read a page whose text layer is too thin. ``text_layer`` is its normalised text-layer text.
+
+        ``allow_vision=False`` runs Tesseract only: vision is never called, whatever the confidence or a
+        Tesseract failure (pages that have a text layer never cause a paid call or send an image).
+        """
         tesseract_failed = False
-        if self.tesseract_enabled and not self._tesseract_missing:
+        if self.tesseract_available and self.languages is not None:
             image = render(OCR_DPI)
             if image is not None:
                 result: OcrResult | None = None
@@ -221,17 +287,24 @@ class PageOcr:
                 finally:
                     image.close()
                 if result is not None:
-                    return self._from_tesseract(result, render, text_layer)
-        vision_text = self._try_vision(render)
+                    return self._from_tesseract(result, render, text_layer, allow_vision=allow_vision)
+        vision_text = self._try_vision(render) if allow_vision else None
         if vision_text is not None:
             return OcrOutcome(vision_text, "vision", None)
-        warning = WARNING_OCR_FAILED if tesseract_failed else WARNING_OCR_UNAVAILABLE
+        if tesseract_failed:
+            warning = WARNING_OCR_FAILED
+        elif self.tesseract_enabled and self.languages is None:
+            warning = WARNING_OCR_LANGUAGE_UNAVAILABLE
+        else:
+            warning = WARNING_OCR_UNAVAILABLE
         return OcrOutcome(text_layer, "text", None, [warning])
 
-    def _from_tesseract(self, result: OcrResult, render: RenderFn, text_layer: str) -> OcrOutcome:
+    def _from_tesseract(
+        self, result: OcrResult, render: RenderFn, text_layer: str, *, allow_vision: bool
+    ) -> OcrOutcome:
         warnings: list[str] = []
-        if result.confidence is not None and result.confidence < LOW_CONFIDENCE_THRESHOLD:
-            vision_text = self._try_vision(render)
+        if result.confidence is not None and result.confidence < self.threshold:
+            vision_text = self._try_vision(render) if allow_vision else None
             if vision_text:
                 return OcrOutcome(vision_text, "vision", None)
             warnings.append(WARNING_OCR_LOW_CONFIDENCE)
@@ -241,6 +314,7 @@ class PageOcr:
 
 
 __all__ = [
+    "DEFAULT_LANGUAGES",
     "LOW_CONFIDENCE_THRESHOLD",
     "MAX_RENDER_PIXELS",
     "OCR_DPI",
@@ -250,8 +324,10 @@ __all__ = [
     "PageOcr",
     "TesseractUnavailableError",
     "encode_png",
+    "missing_language_packs",
     "ocr_languages",
     "render_scale",
+    "resolve_ocr_languages",
     "run_tesseract",
     "vision_png",
 ]

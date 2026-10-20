@@ -7,7 +7,7 @@ IFSC: FICT0NUC021
 धनादेश क्रमांक / Cheque No.: 004512
 धनादेशाचा दिनांक / Cheque Date: 10.08.2026
 रक्कम / Amount: ₹ 4,50,000/-
-देणारा (खातेदार) / Drawer: Kulkarni Constructions
+देणारा (खातेदार) / Drawer: Kalpit Constructions
 अदाकर्ता बँक / Drawee Bank: Udaharan Sahakari Bank Ltd. (fictional)
 शाखा / Branch: Hinjewadi Branch
 लाभार्थी / Payee: Mulshi Valley Building Supplies Pvt. Ltd.

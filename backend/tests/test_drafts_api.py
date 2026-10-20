@@ -1,17 +1,20 @@
 """Drafts API: permission matrix, tenant isolation, validation, optimistic concurrency, status transitions,
-budget / rate limits and deletion."""
+budget / rate limits and deletion; manual edits and the export of an India-profile (Marathi) draft."""
 
 from __future__ import annotations
 
+import io
 import uuid
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from docx import Document as load_docx
 from sqlalchemy import select
 
 from tests.factories import login, make_case, make_document, make_firm, make_user, run_jobs
-from tests.test_drafts_helpers import DraftingWorld, section, setup_drafting
+from tests.test_drafts_helpers import DraftingWorld, section, setup_drafting, setup_drafting_in
+from verdictum.legal_content.in_templates import S138_NOTICE_MR
 from verdictum.models import AuditEvent, Draft, DraftVersion, Job
 from verdictum.services import drafting
 
@@ -495,3 +498,63 @@ def test_cross_firm_draft_ids_are_not_found(world, draft, clients):
     for response in responses:
         assert response.status_code == 404, response.request.url
         assert response.json()["error"]["code"] == "not_found"
+
+
+# --------------------------------------------------------------------------- India profile
+def test_india_manual_edit_notes_and_export_follow_the_draft_language(app, db, make_client):
+    world = setup_drafting_in(db, case_language="mr")
+    draft = drafting.create_draft(
+        db,
+        firm_id=world.firm.id,
+        case=world.case,
+        template=world.template(S138_NOTICE_MR["name"]),
+        user_id=world.owner.id,
+        title=None,
+        instructions=None,
+    )
+    db.commit()
+    run_jobs(app)
+    client = make_client()
+    login(client, world.owner)
+    url = f"/api/drafts/{draft.id}/versions"
+    detail = client.get(f"/api/drafts/{draft.id}").json()
+    assert detail["current"]["content"]["generation"]["output_language"] == "mr"
+    pid = section(detail["current"]["content"], "transaction")["paragraphs"][0]["id"]
+    texts = drafting.DRAFT_TEXTS["mr"]
+
+    def edit(base: int, text: str, **extra: Any) -> dict[str, Any]:
+        response = client.post(url, json=edit_body(base, "transaction", pid, text, **extra))
+        assert response.status_code == 201, response.text
+        body: dict[str, Any] = response.json()
+        return body
+
+    cleared = section(edit(1, "धनादेश परत आला.", needs_review=False)["content"], "transaction")
+    assert (
+        cleared["paragraphs"][0]["needs_review"] is False and cleared["paragraphs"][0]["review_note"] is None
+    )
+    flagged = section(edit(2, "धनादेश १४.०८.२०२६ रोजी परत आला.", needs_review=True)["content"], "transaction")
+    assert (
+        flagged["paragraphs"][0]["review_note"] == texts.lawyer_flag_note == "वकिलांनी तपासणीसाठी चिन्हांकित केले."
+    )
+    edit(3, "धनादेश १४.०८.२०२६ रोजी परत आला.", needs_review=False)
+    body = edit(4, "पत्ता: [[अनुपलब्ध: पत्ता]]")
+    marked = section(body["content"], "transaction")["paragraphs"][0]
+    assert marked["text"] == "पत्ता: [[अनुपलब्ध: पत्ता]]"  # the advocate's text is stored as typed
+    assert marked["needs_review"] is True and marked["review_note"] == texts.marker_note
+    assert "पत्ता" in body["content"]["missing_information"]
+    assert body["content"]["generation"]["output_language"] == "mr"  # manual edits keep the language
+
+    response = client.get(f"/api/drafts/{draft.id}/versions/5/export.docx")
+    assert response.status_code == 200
+    document = load_docx(io.BytesIO(response.content))
+    texts_in_docx = [p.text for p in document.paragraphs]
+    assert "स्रोत" in texts_in_docx and "अनुपलब्ध माहिती" in texts_in_docx  # Marathi export labels
+    assert any(t.startswith("⚠ प्रारंभिक नमुन्यावरून तयार") for t in texts_in_docx)  # starter template notice
+    assert document.core_properties.language == "mr-IN"
+    # The filename follows the draft language too: a Devanagari-only title falls back to "draft", never to the
+    # Hungarian "tervezet".
+    db.refresh(draft)
+    draft.title = "कायदेशीर नोटीस"
+    db.commit()
+    disposition = client.get(f"/api/drafts/{draft.id}/versions/5/export.docx").headers["content-disposition"]
+    assert disposition.startswith('attachment; filename="draft_v5.docx"; filename*=UTF-8')

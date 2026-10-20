@@ -1,4 +1,5 @@
-"""AnthropicProvider: request shape, stop-reason handling, error mapping, usage/cost and citations.
+"""AnthropicProvider: request shape, stop-reason handling, error mapping, usage/cost and citations, and the
+per-language behaviour (India schema descriptions, the generic vision OCR prompt).
 
 Two kinds of doubles are used, neither touches the network:
 
@@ -11,6 +12,8 @@ Two kinds of doubles are used, neither touches the network:
 from __future__ import annotations
 
 import base64
+import contextlib
+import hashlib
 import json
 import logging
 from collections.abc import Callable
@@ -26,8 +29,10 @@ from verdictum.ai import pricing
 from verdictum.ai.anthropic_provider import (
     FALLBACK_BETA,
     OCR_EMPTY_PAGE_MARKER,
+    OCR_EMPTY_PAGE_MARKERS,
     AnthropicProvider,
     map_sdk_error,
+    ocr_prompt,
 )
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
@@ -39,8 +44,16 @@ from verdictum.ai.provider import (
     CitationDocument,
     LLMProvider,
 )
-from verdictum.ai.schemas import DraftSectionOutput, FactsOutput
+from verdictum.ai.schemas import (
+    DraftSectionOutput,
+    EvidenceOutput,
+    FactsOutput,
+    IssuesOutput,
+    apply_description_overrides,
+)
+from verdictum.ai.schemas.descriptions_in import IN_DESCRIPTION_OVERRIDES, OBJECT_DESCRIPTION
 from verdictum.config import Settings
+from verdictum.languages import VISION_LANGUAGE_HINTS
 
 SYSTEM = "Rendszer prompt a jogi elemzéshez."
 BUNDLE = (
@@ -843,3 +856,161 @@ def test_map_sdk_error_edge_cases() -> None:
     assert isinstance(map_sdk_error(anthropic.APIResponseValidationError(response, None)), AIRequestError)
     assert isinstance(map_sdk_error(anthropic.AnthropicError("generic")), AIRequestError)
     assert isinstance(map_sdk_error(RuntimeError("other")), AIRequestError)
+
+
+# --------------------------------------------------------------------------- legal profiles (design D6, D14)
+def _schema_hash(schema: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(schema, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _descriptions(node: Any) -> list[str]:
+    if isinstance(node, dict):
+        found = [node["description"]] if isinstance(node.get("description"), str) else []
+        return found + [
+            d for key, value in node.items() if key != "description" for d in _descriptions(value)
+        ]
+    if isinstance(node, list):
+        return [d for value in node for d in _descriptions(value)]
+    return []
+
+
+@pytest.mark.parametrize("output_model", [FactsOutput, IssuesOutput, EvidenceOutput, DraftSectionOutput])
+def test_hungarian_profile_sends_the_unchanged_schema(
+    no_fallback_settings: Settings, output_model: type
+) -> None:
+    payload = json.dumps(FACTS_JSON if output_model is FactsOutput else {})
+    client = FakeClient([make_message(text=payload), make_message(text=payload)])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    for kwargs in ({}, {"legal_profile": "hu"}):
+        with contextlib.suppress(AIRequestError):  # only FACTS_JSON validates; the request matters here
+            provider.generate_structured(
+                purpose="analysis.facts",
+                system=SYSTEM,
+                bundle=BUNDLE,
+                instruction=INSTRUCTION,
+                output_model=output_model,
+                effort="high",
+                max_tokens=16000,
+                **kwargs,
+            )
+    expected = _schema_hash(anthropic.transform_schema(output_model))
+    assert [_schema_hash(c["output_config"]["format"]["schema"]) for c in client.messages.calls] == [
+        expected
+    ] * 2
+
+
+def test_india_profile_sends_the_india_descriptions(no_fallback_settings: Settings) -> None:
+    client = FakeClient([make_message(text=json.dumps(FACTS_JSON))])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    result = provider.generate_structured(
+        purpose="analysis.facts",
+        system=load_prompt("system_legal_analyst_in").text,
+        bundle=BUNDLE,
+        instruction="Task: establish the factual picture of this case.",
+        output_model=FactsOutput,
+        effort="high",
+        max_tokens=16000,
+        legal_profile="in",
+    )
+    assert result.output.case_summary == FACTS_JSON["case_summary"]  # validation is the same single model
+    schema = client.messages.calls[0]["output_config"]["format"]["schema"]
+    expected = apply_description_overrides(anthropic.transform_schema(FactsOutput), IN_DESCRIPTION_OVERRIDES)
+    assert schema == expected and schema != anthropic.transform_schema(FactsOutput)
+    assert schema["description"] == IN_DESCRIPTION_OVERRIDES["FactsOutput"][OBJECT_DESCRIPTION]
+    assert schema["$defs"]["Amount"]["properties"]["currency"]["description"].startswith("ISO currency code")
+    for description in _descriptions(schema):
+        assert "Hungarian" not in description and "HUF" not in description and "tényállás" not in description
+
+
+def test_india_draft_schema_asks_for_missing_markers(no_fallback_settings: Settings) -> None:
+    output = {
+        "paragraphs": [
+            {
+                "text": "पत्ता: [[अनुपलब्ध: पत्ता]]",
+                "sources": [],
+                "needs_review": False,
+                "review_note": None,
+            }
+        ],
+        "missing_information": ["पत्ता"],
+    }
+    client = FakeClient([make_message(text=json.dumps(output, ensure_ascii=False))])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    result = provider.generate_structured(
+        purpose="draft.generate",
+        system=SYSTEM,
+        bundle=BUNDLE,
+        instruction=INSTRUCTION,
+        output_model=DraftSectionOutput,
+        effort="high",
+        max_tokens=16000,
+        legal_profile="in",
+    )
+    assert result.output.paragraphs[0].needs_review is True  # a Devanagari keyword is a marker too
+    schema = client.messages.calls[0]["output_config"]["format"]["schema"]
+    text = schema["$defs"]["DraftParagraph"]["properties"]["text"]["description"]
+    assert "[[MISSING: short description]]" in text and "HIÁNYZÓ" not in text
+
+
+@pytest.mark.parametrize("content_language", ["hi", "mr", "en"])
+def test_transcribe_uses_the_generic_prompt_for_other_languages(
+    no_fallback_settings: Settings, content_language: str
+) -> None:
+    hint = VISION_LANGUAGE_HINTS[content_language]
+    assert hint is not None
+    page = "धनादेश क्रमांक ००४५१२ दि. १४.०८.२०२६ रोजी परत आला।"
+    client = FakeClient([make_message(text=f"  {page}  ")])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    text, _ = provider.transcribe_page_image(
+        png_bytes=PNG, language_hint=hint, content_language=content_language
+    )
+    assert text == page  # Devanagari digits and the danda come back exactly as the model wrote them
+    prompt = client.messages.calls[0]["messages"][0]["content"][1]["text"]
+    assert prompt == load_prompt("ocr_transcribe_generic").render(language_hint=hint)
+    assert hint in prompt and "[blank page]" in prompt and "Devanagari" in prompt
+    assert "[olvashatatlan]" not in prompt and "[üres oldal]" not in prompt
+
+
+def test_transcribe_generic_prompt_falls_back_to_the_language_table(no_fallback_settings: Settings) -> None:
+    client = FakeClient([make_message(text="x")])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    provider.transcribe_page_image(png_bytes=PNG, language_hint="", content_language="mr")
+    prompt = client.messages.calls[0]["messages"][0]["content"][1]["text"]
+    assert "Marathi (Devanagari script), possibly with Hindi and English" in prompt
+
+
+@pytest.mark.parametrize("content_language", ["hu", "xx"])
+def test_hungarian_transcription_is_unchanged(no_fallback_settings: Settings, content_language: str) -> None:
+    client = FakeClient([make_message(text="1. oldal")])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", content_language=content_language)
+    prompt = client.messages.calls[0]["messages"][0]["content"][1]["text"]
+    assert prompt == load_prompt("ocr_transcribe").render(language_hint="hun+eng")
+
+
+@pytest.mark.parametrize("content_language", ["hu", "en", "hi", "mr"])
+@pytest.mark.parametrize("marker", sorted(OCR_EMPTY_PAGE_MARKERS))
+def test_both_blank_page_markers_become_empty_text(
+    no_fallback_settings: Settings, content_language: str, marker: str
+) -> None:
+    assert {OCR_EMPTY_PAGE_MARKER, "[blank page]"} == OCR_EMPTY_PAGE_MARKERS
+    provider = AnthropicProvider(no_fallback_settings, client=FakeClient([make_message(text=f" {marker} ")]))
+    text, _ = provider.transcribe_page_image(
+        png_bytes=PNG, language_hint="hun+eng", content_language=content_language
+    )
+    assert text == ""
+
+
+def test_only_the_exact_blank_page_answer_is_dropped(no_fallback_settings: Settings) -> None:
+    provider = AnthropicProvider(
+        no_fallback_settings, client=FakeClient([make_message(text="पृष्ठ 2 [blank page] [illegible]")])
+    )
+    text, _ = provider.transcribe_page_image(png_bytes=PNG, language_hint="Hindi", content_language="hi")
+    assert text == "पृष्ठ 2 [blank page] [illegible]"
+
+
+def test_ocr_prompt_helper() -> None:
+    assert ocr_prompt("hu", "") == load_prompt("ocr_transcribe").render(language_hint="hun")
+    assert ocr_prompt("hi", "") == load_prompt("ocr_transcribe_generic").render(
+        language_hint="Hindi (Devanagari script), with some English"
+    )

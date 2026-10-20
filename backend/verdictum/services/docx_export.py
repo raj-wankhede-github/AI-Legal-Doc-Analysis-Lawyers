@@ -14,6 +14,14 @@ szükséges". Each section is a Heading 1 followed by its paragraphs:
 Everything inserted is untrusted text (model output, lawyer edits, document quotes): it is written as plain
 runs (python-docx escapes XML) after removing characters XML 1.0 cannot carry. Core properties carry the
 title and the firm name — never user e-mail addresses.
+
+Languages (design D18): the export follows the draft's output language
+(``content.generation.output_language``; a version without it is Hungarian). Hungarian drafts are exported
+exactly as before. English, Hindi and Marathi drafts get the labels of :data:`EXPORT_LABELS`, the Word
+language ``en-IN`` (plus the complex-script language ``hi-IN``/``mr-IN`` for Devanagari drafts), the
+complex-script font Nirmala UI (on every Windows 8+ system, covers Devanagari), long dates in the draft
+language and page labels re-rendered in it. A draft generated from a starter template carries an extra
+notice that an advocate must review it.
 """
 
 from __future__ import annotations
@@ -39,9 +47,10 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
 from verdictum.ai.schemas.drafting import MISSING_MARKER_RE
+from verdictum.languages import page_label, parse_page_label
 from verdictum.models import Case, Draft, DraftVersion, Firm
-from verdictum.services.drafting import is_flagged
-from verdictum.services.templates import hu_date, local_today
+from verdictum.services.drafting import content_language_of, is_flagged
+from verdictum.services.templates import format_date, hu_date, local_today
 
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 NOTICE = "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges"
@@ -49,6 +58,7 @@ COMMENT_AUTHOR = "Verdictum"
 COMMENT_INITIALS = "VD"
 BODY_FONT = "Calibri"
 HEADING_FONT = "Cambria"
+COMPLEX_SCRIPT_FONT = "Nirmala UI"  # Word's cs font slot: Devanagari runs of en/hi/mr drafts
 NAVY = RGBColor(0x1B, 0x2A, 0x4A)
 MARKER_RED = RGBColor(0xC0, 0x00, 0x00)
 NOTICE_RED = RGBColor(0x9C, 0x1C, 0x1C)
@@ -59,6 +69,185 @@ SOURCE_LABELS = {
     "manual_edit": "kézi szerkesztés",
 }
 MAX_FILENAME_CHARS = 120
+
+
+@dataclass(frozen=True)
+class ExportLabels:
+    """Every fixed text of the export in one draft language, and its Word language settings."""
+
+    notice: str
+    page: str
+    case: str
+    reference: str
+    version: str
+    exported: str
+    sources: str
+    no_sources: str
+    unknown_source: str  # {ref}
+    verified: str
+    unverified: str
+    missing: str
+    section: str
+    review_with_note: str  # {note}
+    review_paragraph: str
+    unverified_quote: str
+    no_verified_source: str
+    edited: str
+    source_labels: Mapping[str, str]
+    category: str
+    content_status: str
+    starter_notice: str
+    quote_open: str
+    quote_close: str
+    language_tag: str  # w:lang w:val and the core properties language
+    complex_script_tag: str | None  # w:lang w:bidi (the complex-script language), Devanagari drafts only
+    complex_script_font: str | None  # w:rFonts w:cs
+    filename_fallback: str
+
+
+# Per draft language. Hungarian is exactly the export as it always was. The Hindi and Marathi texts are
+# machine-written and need native review (verify).
+EXPORT_LABELS: dict[str, ExportLabels] = {
+    "hu": ExportLabels(
+        notice=NOTICE,
+        page="Oldal",
+        case="Ügy",
+        reference="Ügyszám",
+        version="Verzió",
+        exported="Exportálva",
+        sources="Források",
+        no_sources="A tervezet nem hivatkozik a dokumentumokra.",
+        unknown_source="ismeretlen forrás ({ref})",
+        verified="✓ ellenőrzött",
+        unverified="⚠ nem ellenőrzött",
+        missing="Hiányzó adatok",
+        section="Szakasz",
+        review_with_note="Felülvizsgálandó: {note}",
+        review_paragraph="Felülvizsgálandó bekezdés.",
+        unverified_quote="A megadott forrásidézet a dokumentumokban nem ellenőrizhető.",
+        no_verified_source="A bekezdéshez nem tartozik ellenőrzött forrás.",
+        edited="Kézzel szerkesztett bekezdés.",
+        source_labels=SOURCE_LABELS,
+        category="Verdictum tervezet",
+        content_status="Tervezet",
+        starter_notice="Kezdő sablonból készült – ügyvédi felülvizsgálat szükséges.",
+        quote_open="„",
+        quote_close="”",
+        language_tag="hu-HU",
+        complex_script_tag=None,
+        complex_script_font=None,
+        filename_fallback="tervezet",
+    ),
+    "en": ExportLabels(
+        notice="AI-assisted draft – must be reviewed by an advocate",
+        page="Page",
+        case="Case",
+        reference="Reference",
+        version="Version",
+        exported="Exported",
+        sources="Sources",
+        no_sources="The draft does not cite the documents.",
+        unknown_source="unknown source ({ref})",
+        verified="✓ verified",
+        unverified="⚠ not verified",
+        missing="Missing information",
+        section="Section",
+        review_with_note="To be reviewed: {note}",
+        review_paragraph="Paragraph to be reviewed.",
+        unverified_quote="The quoted source cannot be verified in the documents.",
+        no_verified_source="No verified source supports this paragraph.",
+        edited="Paragraph edited by hand.",
+        source_labels={
+            "ai_generate": "AI generation",
+            "ai_revise": "AI revision",
+            "manual_edit": "manual edit",
+        },
+        category="Verdictum draft",
+        content_status="Draft",
+        starter_notice="Generated from a starter template – must be reviewed by an advocate.",
+        quote_open="“",
+        quote_close="”",
+        language_tag="en-IN",
+        complex_script_tag=None,
+        complex_script_font=COMPLEX_SCRIPT_FONT,
+        filename_fallback="draft",
+    ),
+    "hi": ExportLabels(
+        notice="AI-सहायित मसौदा – अधिवक्ता द्वारा समीक्षा आवश्यक",
+        page="पृष्ठ",
+        case="मामला",
+        reference="संदर्भ संख्या",
+        version="संस्करण",
+        exported="निर्यात",
+        sources="स्रोत",
+        no_sources="मसौदे में दस्तावेज़ों का कोई संदर्भ नहीं है।",
+        unknown_source="अज्ञात स्रोत ({ref})",
+        verified="✓ सत्यापित",
+        unverified="⚠ असत्यापित",
+        missing="अनुपलब्ध जानकारी",
+        section="खंड",
+        review_with_note="समीक्षा करें: {note}",
+        review_paragraph="समीक्षा हेतु अनुच्छेद।",
+        unverified_quote="उद्धृत स्रोत दस्तावेज़ों में सत्यापित नहीं किया जा सका।",
+        no_verified_source="इस अनुच्छेद का कोई सत्यापित स्रोत नहीं है।",
+        edited="अनुच्छेद हाथ से संपादित किया गया।",
+        source_labels={
+            "ai_generate": "AI द्वारा निर्मित",
+            "ai_revise": "AI द्वारा संशोधित",
+            "manual_edit": "हाथ से संपादित",
+        },
+        category="Verdictum मसौदा",
+        content_status="मसौदा",
+        starter_notice="प्रारंभिक टेम्पलेट से निर्मित – अधिवक्ता द्वारा समीक्षा अनिवार्य है।",
+        quote_open="“",
+        quote_close="”",
+        language_tag="en-IN",
+        complex_script_tag="hi-IN",
+        complex_script_font=COMPLEX_SCRIPT_FONT,
+        filename_fallback="draft",
+    ),
+    "mr": ExportLabels(
+        notice="AI-सहाय्यित मसुदा – वकिलांकडून तपासणी आवश्यक",
+        page="पृष्ठ",
+        case="प्रकरण",
+        reference="संदर्भ क्रमांक",
+        version="आवृत्ती",
+        exported="निर्यात",
+        sources="स्रोत",
+        no_sources="मसुद्यात दस्तऐवजांचा कोणताही संदर्भ नाही.",
+        unknown_source="अज्ञात स्रोत ({ref})",
+        verified="✓ पडताळलेले",
+        unverified="⚠ न पडताळलेले",
+        missing="अनुपलब्ध माहिती",
+        section="विभाग",
+        review_with_note="तपासावे: {note}",
+        review_paragraph="तपासणीसाठी परिच्छेद.",
+        unverified_quote="उद्धृत स्रोत दस्तऐवजांमध्ये पडताळता आला नाही.",
+        no_verified_source="या परिच्छेदासाठी पडताळलेला स्रोत नाही.",
+        edited="परिच्छेद हाताने संपादित केला.",
+        source_labels={"ai_generate": "AI निर्मिती", "ai_revise": "AI सुधारणा", "manual_edit": "हाताने संपादन"},
+        category="Verdictum मसुदा",
+        content_status="मसुदा",
+        starter_notice="प्रारंभिक नमुन्यावरून तयार – वकिलांकडून तपासणी आवश्यक.",
+        quote_open="“",
+        quote_close="”",
+        language_tag="en-IN",
+        complex_script_tag="mr-IN",
+        complex_script_font=COMPLEX_SCRIPT_FONT,
+        filename_fallback="draft",
+    ),
+}
+
+
+def export_labels(language: str) -> ExportLabels:
+    """The export texts of ``language`` (Hungarian for an unknown code)."""
+    return EXPORT_LABELS.get(language, EXPORT_LABELS["hu"])
+
+
+def export_language(version: DraftVersion) -> str:
+    """The language ``version`` is exported in (its draft's output language; ``hu`` when not recorded)."""
+    return content_language_of(version.content if isinstance(version.content, Mapping) else None)
+
 
 # XML 1.0 forbids C0 controls (except TAB/LF/CR), U+FFFE/U+FFFF and unpaired surrogates.
 _XML_INVALID_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿\ud800-\udfff]")
@@ -74,18 +263,21 @@ def xml_safe(text: Any) -> str:
 
 
 # --------------------------------------------------------------------------- filenames
-def export_filenames(title: str, version_no: int) -> tuple[str, str]:
-    """``(ascii_fallback, utf8_name)`` for ``<title>_v<n>.docx``."""
-    base = _WS_RE.sub(" ", _FILENAME_UNSAFE_RE.sub(" ", title)).strip(" .")[:MAX_FILENAME_CHARS] or "tervezet"
+def export_filenames(title: str, version_no: int, *, language: str = "hu") -> tuple[str, str]:
+    """``(ascii_fallback, utf8_name)`` for ``<title>_v<n>.docx``. A title with nothing usable (for the ASCII
+    name: a title in Devanagari) falls back to ``tervezet`` (Hungarian) or ``draft`` (other languages)."""
+    fallback = export_labels(language).filename_fallback
+    base = _WS_RE.sub(" ", _FILENAME_UNSAFE_RE.sub(" ", title)).strip(" .")[:MAX_FILENAME_CHARS] or fallback
     utf8_name = f"{base}_v{version_no}.docx"
     folded = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode("ascii")
-    ascii_base = _ASCII_UNSAFE_RE.sub("_", folded).strip("._-")[:MAX_FILENAME_CHARS] or "tervezet"
+    ascii_base = _ASCII_UNSAFE_RE.sub("_", folded).strip("._-")[:MAX_FILENAME_CHARS] or fallback
     return f"{ascii_base}_v{version_no}.docx", utf8_name
 
 
-def content_disposition(title: str, version_no: int) -> str:
-    """``attachment`` with an ASCII-safe ``filename`` and an RFC 5987 ``filename*`` (UTF-8)."""
-    ascii_name, utf8_name = export_filenames(title, version_no)
+def content_disposition(title: str, version_no: int, *, language: str = "hu") -> str:
+    """``attachment`` with an ASCII-safe ``filename`` and an RFC 5987 ``filename*`` (UTF-8). ``language``
+    is the draft's language (:func:`export_language`)."""
+    ascii_name, utf8_name = export_filenames(title, version_no, language=language)
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(utf8_name, safe='')}"
 
 
@@ -129,8 +321,9 @@ class SourceRegistry:
 
 
 # --------------------------------------------------------------------------- document setup
-def _drop_theme_fonts(style: ParagraphStyle) -> None:
-    """Theme font attributes override explicit names in Word; remove them so Calibri/Cambria apply."""
+def _drop_theme_fonts(style: ParagraphStyle, complex_script_font: str | None = None) -> None:
+    """Theme font attributes override explicit names in Word; remove them so Calibri/Cambria apply.
+    ``complex_script_font`` (the ``cs`` slot, used for Devanagari runs) defaults to the style's font."""
     rpr = style.element.get_or_add_rPr()
     rfonts = rpr.find(qn("w:rFonts"))
     if rfonts is None:
@@ -141,18 +334,22 @@ def _drop_theme_fonts(style: ParagraphStyle) -> None:
     font = style.font.name or BODY_FONT
     for attribute in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
         rfonts.set(qn(attribute), font)
+    if complex_script_font:
+        rfonts.set(qn("w:cs"), complex_script_font)
 
 
-def _set_language(style: ParagraphStyle, language: str = "hu-HU") -> None:
+def _set_language(style: ParagraphStyle, language: str = "hu-HU", complex_script: str | None = None) -> None:
     rpr = style.element.get_or_add_rPr()
     lang = rpr.find(qn("w:lang"))
     if lang is None:
         lang = OxmlElement("w:lang")
         rpr.append(lang)
     lang.set(qn("w:val"), language)
+    if complex_script:
+        lang.set(qn("w:bidi"), complex_script)
 
 
-def _setup(document: Document) -> None:
+def _setup(document: Document, labels: ExportLabels = EXPORT_LABELS["hu"]) -> None:
     section = document.sections[0]
     section.orientation = WD_ORIENT.PORTRAIT
     section.page_width = Mm(210)
@@ -166,15 +363,15 @@ def _setup(document: Document) -> None:
     normal.font.size = Pt(11)
     normal.paragraph_format.space_after = Pt(6)
     normal.paragraph_format.line_spacing = 1.15
-    _drop_theme_fonts(normal)
-    _set_language(normal)
+    _drop_theme_fonts(normal, labels.complex_script_font)
+    _set_language(normal, labels.language_tag, labels.complex_script_tag)
     for name, size in (("Title", 22), ("Heading 1", 14), ("Heading 2", 12)):
         style = cast(ParagraphStyle, document.styles[name])
         style.font.name = HEADING_FONT
         style.font.size = Pt(size)
         style.font.bold = True
         style.font.color.rgb = NAVY
-        _drop_theme_fonts(style)
+        _drop_theme_fonts(style, labels.complex_script_font)
 
 
 def _add_page_number(paragraph: Paragraph) -> None:
@@ -188,7 +385,7 @@ def _add_page_number(paragraph: Paragraph) -> None:
     paragraph._p.append(field)
 
 
-def _header_footer(document: Document, firm_name: str) -> None:
+def _header_footer(document: Document, firm_name: str, labels: ExportLabels = EXPORT_LABELS["hu"]) -> None:
     section = document.sections[0]
     header = section.header.paragraphs[0]
     header.alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -198,7 +395,7 @@ def _header_footer(document: Document, firm_name: str) -> None:
 
     footer = section.footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    notice = footer.add_run(f"{NOTICE} · Oldal ")
+    notice = footer.add_run(f"{labels.notice} · {labels.page} ")
     notice.font.size = Pt(8)
     notice.font.color.rgb = MUTED
     _add_page_number(footer)
@@ -222,25 +419,44 @@ def _labelled(document: Document, label: str, value: str) -> Paragraph:
     return paragraph
 
 
-def _title_block(
-    document: Document, *, draft: Draft, version: DraftVersion, case: Case, exported_at: datetime
-) -> None:
-    document.add_paragraph(xml_safe(draft.title), style="Title")
-    _labelled(document, "Ügy", case.title)
-    _labelled(document, "Ügyszám", case.reference_no or "–")
-    source = SOURCE_LABELS.get(version.source, version.source)
-    _labelled(
-        document,
-        "Verzió",
-        f"v{version.version_no} ({source}) · Exportálva: {hu_date(local_today('hu', now=exported_at))}",
-    )
+def _export_date(firm: Firm, exported_at: datetime, language: str) -> str:
+    """The export date in the firm's legal calendar, written in ``language``."""
+    if language == "hu":
+        return hu_date(local_today("hu", now=exported_at))
+    return format_date(local_today(firm.legal_profile, now=exported_at), language)
+
+
+def _notice(document: Document, text: str, *, space_after: float) -> None:
     notice = document.add_paragraph()
     notice.paragraph_format.space_before = Pt(8)
-    notice.paragraph_format.space_after = Pt(12)
+    notice.paragraph_format.space_after = Pt(space_after)
     _shade(notice, "FDECEA")
-    run = notice.add_run(f"⚠ {NOTICE}")
+    run = notice.add_run(f"⚠ {text}")
     run.bold = True
     run.font.color.rgb = NOTICE_RED
+
+
+def _title_block(
+    document: Document,
+    *,
+    draft: Draft,
+    version: DraftVersion,
+    case: Case,
+    firm: Firm,
+    exported_at: datetime,
+    language: str = "hu",
+    starter: bool = False,
+) -> None:
+    labels = export_labels(language)
+    document.add_paragraph(xml_safe(draft.title), style="Title")
+    _labelled(document, labels.case, case.title)
+    _labelled(document, labels.reference, case.reference_no or "–")
+    source = labels.source_labels.get(version.source, version.source)
+    exported = _export_date(firm, exported_at, language)
+    _labelled(document, labels.version, f"v{version.version_no} ({source}) · {labels.exported}: {exported}")
+    _notice(document, labels.notice, space_after=4 if starter else 12)
+    if starter:
+        _notice(document, labels.starter_notice, space_after=12)
 
 
 # --------------------------------------------------------------------------- paragraphs
@@ -267,25 +483,30 @@ def _text_runs(paragraph: Paragraph, text: str, *, highlight: bool) -> list[Run]
     return runs
 
 
-def review_reasons(kind: str, paragraph: Mapping[str, Any]) -> list[str]:
-    """Why a paragraph is flagged, in Hungarian (Word comment text)."""
+def review_reasons(kind: str, paragraph: Mapping[str, Any], *, language: str = "hu") -> list[str]:
+    """Why a paragraph is flagged, in the draft's ``language`` (Word comment text)."""
+    labels = export_labels(language)
     reasons: list[str] = []
     note = xml_safe(paragraph.get("review_note")).strip()
     if paragraph.get("needs_review"):
-        reasons.append(f"Felülvizsgálandó: {note}" if note else "Felülvizsgálandó bekezdés.")
+        reasons.append(labels.review_with_note.format(note=note) if note else labels.review_paragraph)
     if kind != "fixed":
         support = paragraph.get("support")
         if support == "unverified":
-            reasons.append("A megadott forrásidézet a dokumentumokban nem ellenőrizhető.")
+            reasons.append(labels.unverified_quote)
         elif support != "supported":
-            reasons.append("A bekezdéshez nem tartozik ellenőrzött forrás.")
+            reasons.append(labels.no_verified_source)
     if paragraph.get("edited"):
-        reasons.append("Kézzel szerkesztett bekezdés.")
+        reasons.append(labels.edited)
     return reasons
 
 
 def _add_paragraph(
-    document: Document, kind: str, paragraph: Mapping[str, Any], registry: SourceRegistry
+    document: Document,
+    kind: str,
+    paragraph: Mapping[str, Any],
+    registry: SourceRegistry,
+    language: str = "hu",
 ) -> None:
     flagged = is_flagged(kind, paragraph)
     target = document.add_paragraph()
@@ -298,41 +519,64 @@ def _add_paragraph(
         marker.font.color.rgb = NAVY
         runs.append(marker)
     if flagged and runs:
-        reasons = review_reasons(kind, paragraph)
+        reasons = review_reasons(kind, paragraph, language=language)
         document.add_comment(runs, text=" ".join(reasons), author=COMMENT_AUTHOR, initials=COMMENT_INITIALS)
 
 
-def _sources_section(document: Document, registry: SourceRegistry) -> None:
-    document.add_heading("Források", level=1)
+def display_label(label: str | None, language: str) -> str | None:
+    """A stored page label as the draft language writes it (``Page 3`` -> ``पृष्ठ 3`` in a Hindi draft).
+
+    Hungarian drafts keep every label as stored; DOCX block labels (``¶ a–b``) never change.
+    """
+    if not label or language == "hu":
+        return label
+    page_no = parse_page_label(label)
+    return page_label(language, page_no) if page_no is not None else label
+
+
+def _sources_section(document: Document, registry: SourceRegistry, language: str = "hu") -> None:
+    labels = export_labels(language)
+    document.add_heading(labels.sources, level=1)
     entries = registry.entries()
     if not entries:
-        document.add_paragraph("A tervezet nem hivatkozik a dokumentumokra.")
+        document.add_paragraph(labels.no_sources)
         return
     for entry in entries:
         paragraph = document.add_paragraph()
         paragraph.paragraph_format.space_after = Pt(4)
         number = paragraph.add_run(f"[{entry.number}] ")
         number.bold = True
-        where = ", ".join(x for x in (entry.filename, entry.label) if x) or f"ismeretlen forrás ({entry.ref})"
-        paragraph.add_run(f"{where} – „{entry.quote}” ")
-        status = paragraph.add_run("✓ ellenőrzött" if entry.verified else "⚠ nem ellenőrzött")
+        label = display_label(entry.label, language)
+        unknown = labels.unknown_source.format(ref=entry.ref)
+        where = ", ".join(x for x in (entry.filename, label) if x) or unknown
+        paragraph.add_run(f"{where} – {labels.quote_open}{entry.quote}{labels.quote_close} ")
+        status = paragraph.add_run(labels.verified if entry.verified else labels.unverified)
         status.bold = True
         status.font.color.rgb = RGBColor(0x1E, 0x7B, 0x34) if entry.verified else MARKER_RED
 
 
 def _core_properties(
-    document: Document, *, draft: Draft, version: DraftVersion, case: Case, firm: Firm, exported_at: datetime
+    document: Document,
+    *,
+    draft: Draft,
+    version: DraftVersion,
+    case: Case,
+    firm: Firm,
+    exported_at: datetime,
+    language: str = "hu",
 ) -> None:
+    labels = export_labels(language)
     props = document.core_properties
     props.title = xml_safe(draft.title)[:255]
     props.subject = xml_safe(case.title)[:255]
     props.author = xml_safe(firm.name)[:255]
     props.last_modified_by = xml_safe(firm.name)[:255]
-    props.comments = NOTICE
+    props.comments = labels.notice
     props.keywords = ""
-    props.category = "Verdictum tervezet"
-    props.content_status = "Tervezet"
-    props.language = "hu-HU"
+    props.category = labels.category
+    props.content_status = labels.content_status
+    # The document's language; Devanagari drafts name their own language here (en-IN is the Latin slot).
+    props.language = labels.complex_script_tag or labels.language_tag
     props.identifier = ""
     props.version = f"v{version.version_no}"
     props.revision = max(1, version.version_no)
@@ -344,29 +588,50 @@ def _core_properties(
 def build_docx(
     *, draft: Draft, version: DraftVersion, case: Case, firm: Firm, exported_at: datetime
 ) -> bytes:
-    """Render ``version`` of ``draft`` as an editable DOCX."""
-    document = new_document()
-    _setup(document)
-    _header_footer(document, firm.name)
-    _title_block(document, draft=draft, version=version, case=case, exported_at=exported_at)
-    registry = SourceRegistry()
+    """Render ``version`` of ``draft`` as an editable DOCX in its language (:func:`export_language`)."""
     content = version.content if isinstance(version.content, Mapping) else {}
+    language = export_language(version)
+    labels = export_labels(language)
+    generation = content.get("generation")
+    starter = isinstance(generation, Mapping) and generation.get("starter_template") is True
+    document = new_document()
+    _setup(document, labels)
+    _header_footer(document, firm.name, labels)
+    _title_block(
+        document,
+        draft=draft,
+        version=version,
+        case=case,
+        firm=firm,
+        exported_at=exported_at,
+        language=language,
+        starter=starter,
+    )
+    registry = SourceRegistry()
     sections: Sequence[Any] = content.get("sections") or []
     for section in sections:
         if not isinstance(section, Mapping):
             continue
         kind = str(section.get("kind", "ai"))
-        document.add_heading(xml_safe(section.get("title") or section.get("key") or "Szakasz"), level=1)
+        document.add_heading(xml_safe(section.get("title") or section.get("key") or labels.section), level=1)
         for paragraph in section.get("paragraphs") or []:
             if isinstance(paragraph, Mapping):
-                _add_paragraph(document, kind, paragraph, registry)
+                _add_paragraph(document, kind, paragraph, registry, language)
     missing = [xml_safe(m) for m in content.get("missing_information") or [] if isinstance(m, str)]
     if missing:
-        document.add_heading("Hiányzó adatok", level=1)
+        document.add_heading(labels.missing, level=1)
         for item in missing:
             document.add_paragraph(item, style="List Bullet")
-    _sources_section(document, registry)
-    _core_properties(document, draft=draft, version=version, case=case, firm=firm, exported_at=exported_at)
+    _sources_section(document, registry, language)
+    _core_properties(
+        document,
+        draft=draft,
+        version=version,
+        case=case,
+        firm=firm,
+        exported_at=exported_at,
+        language=language,
+    )
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
@@ -374,12 +639,18 @@ def build_docx(
 
 __all__ = [
     "COMMENT_AUTHOR",
+    "COMPLEX_SCRIPT_FONT",
     "DOCX_MEDIA_TYPE",
+    "EXPORT_LABELS",
     "NOTICE",
+    "ExportLabels",
     "SourceRegistry",
     "build_docx",
     "content_disposition",
+    "display_label",
     "export_filenames",
+    "export_labels",
+    "export_language",
     "review_reasons",
     "xml_safe",
 ]

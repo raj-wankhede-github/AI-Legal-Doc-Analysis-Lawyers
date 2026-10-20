@@ -3,6 +3,12 @@
 ``create-admin`` bootstraps a firm and its first administrator. The password is never accepted as a
 command-line argument (it would end up in shell history and the process list): it is read with ``getpass``
 (typed twice) or, for automation, from the first line of standard input with ``--password-stdin``.
+
+``--legal-profile {hu,in}`` chooses the jurisdiction pack of a new firm (default ``hu``; the firm gets the
+profile's default document language and vision-OCR default, which is off for ``in``). ``--install-defaults``
+adds the profile's default taxonomy and starter templates (audited ``firm.defaults_installed`` with
+``via: "cli"``). The profile of an existing firm (``--use-existing-firm``) is changed in the admin settings,
+never here.
 """
 
 from __future__ import annotations
@@ -19,12 +25,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from verdictum.config import Settings, get_settings
-from verdictum.db import create_dev_schema, make_engine, make_session_factory
+from verdictum.db import create_dev_schema, make_engine, make_session_factory, set_tenant
+from verdictum.languages import LEGAL_PROFILES, is_legal_profile, profile_spec
 from verdictum.logging import configure_logging
 from verdictum.models import DEFAULT_LOCALE, Firm, User
 from verdictum.schemas.common import clean_text, normalize_email
 from verdictum.security.passwords import hash_password, password_policy_violations
 from verdictum.services import audit
+from verdictum.services.legal_profiles import install_profile_defaults
 from verdictum.timeutils import utcnow
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$")
@@ -44,8 +52,18 @@ def create_admin(
     password: str,
     mfa_required: bool = False,
     use_existing_firm: bool = False,
+    legal_profile: str | None = None,
+    install_defaults: bool = False,
 ) -> tuple[Firm, User]:
-    """Create (or reuse, with ``use_existing_firm``) a firm and add an ``admin`` user to it."""
+    """Create (or reuse, with ``use_existing_firm``) a firm and add an ``admin`` user to it.
+
+    ``legal_profile`` (``None``: ``hu`` for a new firm, the firm's own profile for an existing one) must
+    match an existing firm's profile. ``install_defaults`` adds the profile's missing default taxonomy and
+    starter templates. The session is scoped to the firm (``set_tenant``) as soon as the firm row exists,
+    before any write to a row-level-security table.
+    """
+    if legal_profile is not None and not is_legal_profile(legal_profile):
+        raise CLIError("legal profile must be one of: " + ", ".join(LEGAL_PROFILES))
     name = clean_text(firm_name)
     if not name or len(name) > 200:
         raise CLIError("firm name must be 1-200 characters")
@@ -70,10 +88,26 @@ def create_admin(
             raise CLIError(
                 "a firm with this slug already exists (use --use-existing-firm to add an admin to it)"
             )
+        if firm is not None and legal_profile is not None and legal_profile != firm.legal_profile:
+            raise CLIError(
+                f"the firm's legal profile is {firm.legal_profile!r}; change an existing firm's profile in "
+                "the admin settings"
+            )
         if firm is None:
-            firm = Firm(id=uuid.uuid4(), name=name, slug=firm_slug, mfa_required=mfa_required)
+            spec = profile_spec(legal_profile)
+            firm = Firm(
+                id=uuid.uuid4(),
+                name=name,
+                slug=firm_slug,
+                mfa_required=mfa_required,
+                legal_profile=spec.code,
+                default_content_language=spec.default_content_language,
+                ocr_vision_fallback=spec.vision_fallback_default,
+            )
             db.add(firm)
             db.flush()
+        # Row-level security: scope the session before anything is written to a tenant table.
+        set_tenant(db, firm.id)
         now = utcnow()
         user = User(
             id=uuid.uuid4(),
@@ -99,6 +133,8 @@ def create_admin(
             target_id=user.id,
             details={"role": "admin", "via": "cli"},
         )
+        if install_defaults:
+            install_profile_defaults(db, firm, actor=None, via="cli")
         db.commit()
         return firm, user
 
@@ -132,6 +168,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--mfa-required", action="store_true", help="require MFA for every user of the new firm"
     )
     admin.add_argument("--use-existing-firm", action="store_true", help="add the admin to an existing firm")
+    admin.add_argument(
+        "--legal-profile",
+        choices=LEGAL_PROFILES,
+        default=None,
+        help="legal profile of a new firm (default: hu); must match an existing firm's profile",
+    )
+    admin.add_argument(
+        "--install-defaults",
+        action="store_true",
+        help="install the legal profile's default categories and starter templates",
+    )
     return parser
 
 
@@ -163,11 +210,16 @@ def main(
                 password=password,
                 mfa_required=args.mfa_required,
                 use_existing_firm=args.use_existing_firm,
+                legal_profile=args.legal_profile,
+                install_defaults=args.install_defaults,
             )
             print(
-                f"Created admin {user.email} (user id {user.id}) in firm {firm.slug} (firm id {firm.id})",
+                f"Created admin {user.email} (user id {user.id}) in firm {firm.slug} (firm id {firm.id}, "
+                f"legal profile {firm.legal_profile})",
                 file=out,
             )
+            if args.install_defaults:
+                print("Default categories and starter templates of the legal profile are installed", file=out)
             return 0
     except CLIError as exc:
         print(f"error: {exc}", file=err)

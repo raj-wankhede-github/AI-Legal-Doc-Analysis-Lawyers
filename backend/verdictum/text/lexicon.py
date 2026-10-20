@@ -51,11 +51,12 @@ MR_MARKERS: Final[frozenset[str]] = frozenset(
     {"आहे", "आहेत", "आणि", "च्या", "ला", "नाही", "होते", "केले", "या", "व", "मध्ये", "असे"}
 )
 
-# Light stemmer suffixes, longest first (in code points) so a longer ending wins over its own tail.
+# Light stemmer suffixes, longest first (in code points) so a longer ending wins over its own tail. Search
+# folds chandrabindu to anusvara before stemming, so each chandrabindu ending also has its anusvara spelling.
 _SUFFIXES: Final[tuple[str, ...]] = (
     "ांच्या", "च्या", "ांनी", "ांना", "ाचा", "ाची", "ाचे", "ाला", "ाशी", "ाने", "ात", "ांत", "मध्ये", "साठी",
-    "पर्यंत", "हून", "ियों", "ियाँ", "ाओं", "ाएँ", "ाएं", "ों", "ें", "ीं", "ता", "ती", "ते", "ना", "ला", "ने",
-    "ची", "चा", "चे", "शी", "त", "ी", "े", "ा",
+    "पर्यंत", "हून", "ियों", "ियाँ", "ियां", "ाओं", "ाएँ", "ाएं", "ों", "ें", "ीं", "ता", "ती", "ते", "ना", "ला",
+    "ने", "ची", "चा", "चे", "शी", "त", "ी", "े", "ा",
 )  # fmt: skip
 DEVA_SUFFIXES: Final[tuple[str, ...]] = tuple(sorted(_SUFFIXES, key=len, reverse=True))  # stable for ties
 

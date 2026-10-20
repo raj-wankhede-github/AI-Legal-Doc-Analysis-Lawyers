@@ -291,6 +291,26 @@ def test_csv_export_keeps_hungarian_accents(world):
     assert "Árvíztűrő".encode() in response.content
 
 
+def test_profile_switch_and_install_events_are_listed_and_exported(world):
+    client = world.admin_client
+    assert client.patch("/api/admin/settings", json={"legal_profile": "in"}).status_code == 200
+    assert client.patch("/api/admin/settings", json={"legal_profile": "hu"}).status_code == 200
+    # the switch back installed the missing HU defaults: a further install adds nothing and records no event
+    assert client.post("/api/admin/settings/install-defaults").json()["template_names"] == []
+    listed = _list(world, "?action=firm.")
+    assert [item["action"] for item in listed["items"]] == ["firm.legal_profile_changed"] * 2
+    assert {(item["details"]["from"], item["details"]["to"]) for item in listed["items"]} == {
+        ("hu", "in"),
+        ("in", "hu"),
+    }
+    marathi = "कायदेशीर नोटीस – धनादेश अनादर (एनआय कायदा कलम 138) – मराठी"
+    response, rows = _export(world, "?action=firm.legal_profile_changed")
+    assert len(rows) == 2
+    to_india = next(json.loads(r[7]) for r in rows if json.loads(r[7])["to"] == "in")
+    assert marathi in to_india["template_names"]
+    assert marathi.encode() in response.content  # Devanagari survives the UTF-8 export
+
+
 def test_csv_export_is_audited_and_excludes_its_own_event(world, events):
     _, rows = _export(world, "?action=user.")
     assert all(r[1] != "audit.exported" for r in rows)

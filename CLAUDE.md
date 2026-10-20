@@ -82,7 +82,9 @@ Three independent notions; never derive one from another:
   documents, OCR, search or AI output. Hindi and Marathi bundles are machine-translated and lazy-loaded; every key
   exists in all four bundles (parity test). Translation rules and review status: `docs/translations.md`.
 - **Content language** (`hu`, `en`, `hi`, `mr` on cases, documents and chunks): the language of a document's text.
-  It is meant to select OCR models, page labels and the search configuration.
+  It selects the Tesseract models (hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`), the stored page label and
+  the search configuration. It is chosen explicitly at upload (default: the case, then the firm) and is never
+  changed by ingestion; a disagreement only adds the `language_mismatch` warning.
 - **Legal profile** (`firms.legal_profile`: `hu` or `in`): the jurisdiction pack (taxonomy, templates, prompts,
   allowed languages, timezone).
 

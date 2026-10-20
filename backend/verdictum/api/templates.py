@@ -4,6 +4,9 @@
   creating drafts). ``include_inactive`` is honoured for firm admins only.
 * ``POST`` / ``PUT`` / ``DELETE`` — firm admins only (403 ``forbidden`` otherwise). ``PUT`` replaces the
   template and bumps ``version``; ``DELETE`` deactivates (soft delete) so existing drafts keep their template.
+* ``language`` must be an output language of the firm's legal profile when it is set or changed (422
+  ``validation_error`` with ``fields.language = ["invalid_language"]``); a ``PUT`` keeping the stored language
+  is always accepted. ``?language=`` filters the list.
 * Templates of another firm are indistinguishable from missing ones (404 ``not_found``).
 
 Mounted by ``verdictum.main`` with prefix ``/api``.
@@ -17,12 +20,23 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from verdictum.api.deps import AuthContext, get_auth, get_db, require_firm_role
+from verdictum.languages import ContentLanguage
 from verdictum.models import Template
 from verdictum.schemas.templates import MAX_TAXONOMY_KEY, TemplateIn, TemplateOut, TemplateSectionOut
 from verdictum.services import audit
 from verdictum.services import templates as service
 
 router = APIRouter(tags=["templates"])
+
+
+def _audit_details(template: Template, body: TemplateIn) -> dict[str, object]:
+    return {
+        "version": template.version,
+        "sections": len(body.sections),
+        "is_active": body.is_active,
+        "language": template.language,
+        "is_starter": bool(template.is_starter),
+    }
 
 
 def to_out(template: Template) -> TemplateOut:
@@ -35,6 +49,7 @@ def to_out(template: Template) -> TemplateOut:
         objective=template.objective,
         language=template.language,
         is_active=template.is_active,
+        is_starter=bool(template.is_starter),
         version=template.version,
         sections=[TemplateSectionOut.model_validate(s) for s in service.template_sections(template)],
         updated_at=template.updated_at,
@@ -46,17 +61,20 @@ def list_templates(
     case_type: str | None = Query(None, max_length=MAX_TAXONOMY_KEY),
     procedural_stage: str | None = Query(None, max_length=MAX_TAXONOMY_KEY),
     objective: str | None = Query(None, max_length=MAX_TAXONOMY_KEY),
+    language: ContentLanguage | None = Query(None),
     include_inactive: bool = Query(False),
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> list[TemplateOut]:
-    """Templates of the caller's firm; a filter also matches templates that are not restricted (NULL)."""
+    """Templates of the caller's firm; a taxonomy filter also matches templates that are not restricted
+    (NULL), ``language`` matches exactly."""
     rows = service.list_templates(
         db,
         auth.firm_id,
         case_type=case_type or None,
         procedural_stage=procedural_stage or None,
         objective=objective or None,
+        language=language,
         include_inactive=include_inactive and auth.is_admin,
     )
     return [to_out(t) for t in rows]
@@ -85,7 +103,7 @@ def create_template(
         target_type="template",
         target_id=template.id,
         request=request,
-        details={"version": template.version, "sections": len(body.sections), "is_active": body.is_active},
+        details=_audit_details(template, body),
     )
     db.commit()
     return to_out(template)
@@ -109,7 +127,7 @@ def replace_template(
         target_type="template",
         target_id=template.id,
         request=request,
-        details={"version": template.version, "sections": len(body.sections), "is_active": body.is_active},
+        details=_audit_details(template, body),
     )
     db.commit()
     return to_out(template)

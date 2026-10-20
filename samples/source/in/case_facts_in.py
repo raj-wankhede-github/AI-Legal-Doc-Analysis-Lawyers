@@ -204,14 +204,15 @@ CLIENT_DIRECTOR: Final[str] = "Ms. Anjali Kale"
 CLIENT_ACCOUNTS_MANAGER: Final[str] = "Anil Shinde"
 
 DRAWER: Final[Name] = Name(en="Vikram Kulkarni", hi="विक्रम कुलकर्णी", mr="विक्रम कुलकर्णी")
+# The pre-agreed fallback name (5.1): the first choice, a generic "<surname> Constructions", was replaced
+# because a small business of that name may exist and this one appears in a dishonoured-cheque story.
 DRAWER_BUSINESS: Final[Name] = Name(
-    en="Kulkarni Constructions",
-    hi="कुलकर्णी कंस्ट्रक्शन्स",
-    mr="कुलकर्णी कन्स्ट्रक्शन्स",
+    en="Kalpit Constructions",
+    hi="कल्पित कंस्ट्रक्शन्स",
+    mr="कल्पित कन्स्ट्रक्शन्स",
 )
-DRAWER_BUSINESS_FALLBACK: Final[str] = "Kalpit Constructions"
 DRAWER_ADDRESS: Final[str] = f"Shop No. 3, Baner Road, Pune – {PIN_CODE}"
-DRAWER_EMAIL: Final[str] = "vikram.kulkarni@kulkarni-constructions.example"
+DRAWER_EMAIL: Final[str] = "vikram.kulkarni@kalpit-constructions.example"
 DRAWER_PAN: Final[str] = "AFKXK7310R"
 DRAWER_GSTIN: Final[str] = f"27{DRAWER_PAN}1ZB"
 
@@ -650,8 +651,8 @@ MEMO_LINES: Final[tuple[str, ...]] = (
 # --------------------------------------------------------------------------------------
 # Fragmented-text-layer fixture (5.3): one Chrome-printed Marathi page, the NFC source one line per
 # paragraph. The sentences come from the reply above. The sentence with "तोंडी" is left out on purpose:
-# PDFium (pypdfium2 5.14, Chrome 155, Nirmala UI) returns that word twice ("तोंडीतोंडी"), and this fixture
-# must differ from its source by spacing only.
+# PDFium (pypdfium2 5.14, Chrome 155) returned that word twice ("तोंडीतोंडी") in the first build, and this
+# fixture must differ from its source by spacing only (checked again with Noto Serif Devanagari).
 # --------------------------------------------------------------------------------------
 FRAGMENTATION_PARAGRAPHS_MR: Final[tuple[str, ...]] = (
     REPLY_PARAGRAPHS_MR[0][0],

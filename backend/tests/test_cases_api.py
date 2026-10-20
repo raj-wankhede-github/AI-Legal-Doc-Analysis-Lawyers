@@ -1,4 +1,5 @@
-"""Cases API: create/list/get/update/delete, membership management and the permission matrix."""
+"""Cases API: create/list/get/update/delete, membership management, the permission matrix and the case
+language (``content_language``) per legal profile."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
-from tests.factories import login, make_case, make_document, make_user
+from tests.factories import login, make_case, make_document, make_firm, make_user
 from tests.fixtures.ingestion.builders import World, make_world
 from verdictum import jobs
 from verdictum.models import (
@@ -36,6 +37,7 @@ CASE_KEYS = {
     "procedural_stage",
     "status",
     "client_name",
+    "content_language",
     "my_role",
     "document_count",
     "created_at",
@@ -91,10 +93,17 @@ def test_lawyer_creates_case_and_becomes_owner(db, client):
         "email": world.owner.email,
     }
     assert body["members"] == [{"user": body["created_by"], "role": "owner"}]
+    assert body["content_language"] == "hu"  # the only language of the Hungarian profile
     events = _audit(db, "case.created")
     assert len(events) == 1
     assert events[0].case_id == uuid.UUID(body["id"])
     assert events[0].actor_user_id == world.owner.id
+    assert events[0].details == {
+        "title": "Építő-Mester Kft. kontra Lakóház Beruházó Zrt.",
+        "case_type": "polgari",
+        "procedural_stage": "peren_kivuli",
+        "content_language": "hu",
+    }
 
 
 def test_assistant_cannot_create_cases_but_admin_can(db, make_client):
@@ -115,6 +124,14 @@ def test_assistant_cannot_create_cases_but_admin_can(db, make_client):
         ({"title": "X" * 301, "case_type": "polgari", "procedural_stage": "elsofoku"}, "title"),
         ({"title": "X", "case_type": "Polgári jog", "procedural_stage": "elsofoku"}, "case_type"),
         ({"title": "X", "case_type": "polgari", "procedural_stage": "elsofoku", "firm_id": "x"}, "firm_id"),
+        (
+            {"title": "X", "case_type": "polgari", "procedural_stage": "elsofoku", "content_language": "de"},
+            "content_language",
+        ),
+        (
+            {"title": "X", "case_type": "polgari", "procedural_stage": "elsofoku", "content_language": "en"},
+            "content_language",
+        ),
     ],
 )
 def test_create_validation(db, client, payload, field):
@@ -270,7 +287,16 @@ def test_owner_updates_case(db, client, frozen_time):
 
 @pytest.mark.parametrize(
     "payload",
-    [{"title": None}, {"status": None}, {"case_type": "nincs"}, {"status": "deleted"}, {"bogus": 1}],
+    [
+        {"title": None},
+        {"status": None},
+        {"case_type": "nincs"},
+        {"status": "deleted"},
+        {"bogus": 1},
+        {"content_language": None},
+        {"content_language": "en"},
+        {"content_language": "xx"},
+    ],
 )
 def test_update_validation(db, client, payload):
     world = make_world(db)
@@ -537,3 +563,100 @@ def test_member_can_leave_and_then_loses_access(db, make_client):
     assert _audit(db, "case.member.removed")[0].details == {"role": "viewer", "self_removed": True}
     assert viewer.get(f"/api/cases/{world.case.id}").status_code == 404
     assert viewer.get("/api/cases").json()["total"] == 0
+
+
+# --------------------------------------------------------------------------- case language (legal profiles)
+def _india_lawyer(db, make_client, **firm_fields):
+    firm = make_firm(db, name="Deshmukh & Associates", legal_profile="in", **firm_fields)
+    lawyer = make_user(db, firm, role="lawyer", full_name="Adv. Rohan Kulkarni")
+    return firm, lawyer, _client_for(make_client, lawyer)
+
+
+CHEQUE_CASE = {
+    "title": "Sahyadri Agro Traders (fictional) v. Pawar Hardware (fictional)",
+    "case_type": "cheque_dishonour",
+    "procedural_stage": "pre_litigation",
+}
+
+
+def test_india_case_defaults_to_the_firm_language(db, make_client):
+    _, _, client = _india_lawyer(db, make_client)
+    response = client.post("/api/cases", json=CHEQUE_CASE)
+    assert response.status_code == 201, response.text
+    assert response.json()["content_language"] == "en"
+    _, _, marathi_client = _india_lawyer(db, make_client, default_content_language="mr")
+    assert marathi_client.post("/api/cases", json=CHEQUE_CASE).json()["content_language"] == "mr"
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_india_case_takes_any_of_the_profiles_output_languages(db, make_client, language):
+    _, _, client = _india_lawyer(db, make_client)
+    response = client.post(
+        "/api/cases",
+        json={**CHEQUE_CASE, "title": "धनादेश अनादर प्रकरण – कलम 138", "content_language": language},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["title"], body["content_language"]) == ("धनादेश अनादर प्रकरण – कलम 138", language)
+    (event,) = _audit(db, "case.created")
+    assert event.details is not None and event.details["content_language"] == language
+    listed = client.get("/api/cases").json()["items"][0]
+    assert listed["content_language"] == language
+
+
+def test_india_case_rejects_hungarian(db, make_client):
+    _, _, client = _india_lawyer(db, make_client)
+    response = client.post("/api/cases", json={**CHEQUE_CASE, "content_language": "hu"})
+    assert response.status_code == 422
+    assert response.json()["error"]["details"]["fields"] == {"content_language": ["invalid_language"]}
+    assert db.scalar(select(func.count()).select_from(Case)) == 0
+
+
+def test_hungarian_case_rejects_other_languages_with_invalid_language(db, client):
+    world = make_world(db)
+    login(client, world.owner)
+    payload = {"title": "X", "case_type": "polgari", "procedural_stage": "elsofoku", "content_language": "mr"}
+    response = client.post("/api/cases", json=payload)
+    assert response.json()["error"]["details"]["fields"] == {"content_language": ["invalid_language"]}
+    explicit = client.post("/api/cases", json={**payload, "content_language": "hu"})
+    assert explicit.status_code == 201 and explicit.json()["content_language"] == "hu"
+
+
+def test_case_language_can_be_changed_and_is_audited(db, make_client):
+    firm, lawyer, client = _india_lawyer(db, make_client)
+    case = make_case(db, firm, lawyer, content_language="en")
+    response = client.patch(f"/api/cases/{case.id}", json={"content_language": "hi"})
+    assert response.status_code == 200, response.text
+    assert response.json()["content_language"] == "hi"
+    (event,) = _audit(db, "case.updated")
+    assert event.details == {"fields": ["content_language"], "content_language": "hi"}
+    rejected = client.patch(f"/api/cases/{case.id}", json={"content_language": "hu"})
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["details"]["fields"] == {"content_language": ["invalid_language"]}
+    db.expire_all()
+    assert db.get(Case, case.id).content_language == "hi"
+
+
+def test_stored_language_is_accepted_unchanged_after_a_profile_switch(db, make_client):
+    world = make_world(db)
+    owner = _client_for(make_client, world.owner)
+    admin = _client_for(make_client, world.admin)
+    assert admin.patch("/api/admin/settings", json={"legal_profile": "in"}).status_code == 200
+    # the Hungarian case keeps "hu"; a PATCH that resends it (as the edit form does) is accepted
+    response = owner.patch(
+        f"/api/cases/{world.case.id}", json={"title": "Építő-Mester Kft. ügye", "content_language": "hu"}
+    )
+    assert response.status_code == 200, response.text
+    assert (response.json()["title"], response.json()["content_language"]) == ("Építő-Mester Kft. ügye", "hu")
+    (event,) = _audit(db, "case.updated")
+    assert event.details == {"fields": ["title"]}
+    # moving it to an India language works; moving it back to hu does not
+    assert owner.patch(f"/api/cases/{world.case.id}", json={"content_language": "mr"}).status_code == 200
+    back = owner.patch(f"/api/cases/{world.case.id}", json={"content_language": "hu"})
+    assert back.status_code == 422
+    # new cases of the switched firm get the new default language
+    created = owner.post(
+        "/api/cases", json={"title": "Új", "case_type": "cheque_dishonour", "procedural_stage": "filing"}
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["content_language"] == "en"

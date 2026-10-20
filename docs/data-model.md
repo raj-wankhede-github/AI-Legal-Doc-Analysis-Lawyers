@@ -328,9 +328,9 @@ before a tenant is known)
 | `slug` | varchar(100) | Unique (`uq_firms_slug`). Set by `python -m verdictum.cli create-admin --firm-slug` |
 | `mfa_required` | boolean | Firm-wide MFA enforcement. Users without MFA are sent to enrolment (`mfa_enrollment_required`) |
 | `monthly_ai_budget_usd` | numeric(10,2), null | `NULL` = unlimited, `0` = AI disabled. Checked by `services/usage.check_budget` (HTTP 402 `ai_budget_exceeded`) |
-| `legal_profile` | varchar(8) | `hu` (default) · `in` (`ck_firms_legal_profile`). The jurisdiction pack; its behaviour is defined in code (`verdictum/languages.py`, `PROFILES`), the row stores only the code. Not yet exposed by the API (2026-10-20) |
-| `default_content_language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_firms_default_content_language`). Default language of new cases. Existing firms were backfilled `hu` by migration `0002`; a new row without a value gets its profile's default (`hu` for `hu`, `en` for `in`). Not yet used by the API |
-| `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Not yet read by ingestion |
+| `legal_profile` | varchar(8) | `hu` (default) · `in` (`ck_firms_legal_profile`). The jurisdiction pack; its behaviour is defined in code (`verdictum/languages.py`, `PROFILES`), the row stores only the code. Read and changed in the admin settings (`GET`/`PATCH /api/admin/settings`) and returned in `Me.firm` |
+| `default_content_language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_firms_default_content_language`). Default language of new cases. Existing firms were backfilled `hu` by migration `0002`; a new row without a value gets its profile's default (`hu` for `hu`, `en` for `in`). The default of new cases and uploads; set in the admin settings |
+| `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Ingestion uses vision only when both switches are on (never in demo mode) |
 | `created_at` | timestamptz | |
 
 #### `users`: firm members
@@ -368,7 +368,7 @@ application always filters by `firm_id`.
 | `kind` | varchar(30) | `case_type` · `procedural_stage` · `objective` (`ck_taxonomy_items_kind`) |
 | `key` | varchar(64) | Slug that cases and templates refer to. Unique per `(firm_id, kind, key)`. The admin API accepts 2–40 characters of `a-z`, `0-9` and `_`, starting with a letter or digit. Kind and key cannot be changed after creation |
 | `label_hu`, `label_en` | varchar(200) | UI labels. The admin API accepts 1–100 characters |
-| `label_hi`, `label_mr` | varchar(200), null | Hindi and Marathi labels of India-profile items (migration `0002`); `NULL` for Hungarian items. Not yet returned by the API |
+| `label_hi`, `label_mr` | varchar(200), null | Hindi and Marathi labels of India-profile items (migration `0002`); `NULL` for Hungarian items. Returned by `GET /api/taxonomy` and editable in the admin taxonomy |
 | `sort_order` | integer | |
 | `is_active` | boolean | Inactive keys are rejected for new cases and templates |
 
@@ -439,7 +439,7 @@ sessions".
 | `client_name`, `opposing_party` | varchar(300), null | Used by the template placeholders `{{case.client_name}}` and `{{case.opposing_party}}` |
 | `description` | text, null | |
 | `status` | varchar(20) | `open` (default) · `closed` · `archived` |
-| `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_cases_content_language`, migration `0002`; existing rows `hu`). Default language of new uploads. Not yet used by the API |
+| `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_cases_content_language`, migration `0002`; existing rows `hu`). Default language of new uploads; set on `POST`/`PATCH /api/cases` (defaults to the firm's language) |
 | `created_by_id` | uuid | FK → `users` (NO ACTION) |
 | `created_at`, `updated_at` | timestamptz | `updated_at` is set on every ORM update |
 
@@ -480,8 +480,8 @@ and a member whose role is too low gets `403 forbidden`.
 | `warnings` | JSON | List of warning codes (§7.9) |
 | `page_count` | integer | |
 | `ocr_used` | boolean | |
-| `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_documents_content_language`, migration `0002`; existing rows `hu`). The language of the text, meant to select the OCR models, page labels and search configuration. Ingestion does not use it yet (2026-10-20) |
-| `language` | varchar(10), null | Detected language: `hu` or `en`, a heuristic from function-word counts (`pipeline.detect_language`). Not exposed by the API |
+| `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_documents_content_language`, migration `0002`; existing rows `hu`). The language of the text; it selects the OCR models, the page labels and the search configuration. Set at upload (field `language`, default: the case, then the firm) or with `PATCH /api/documents/{id}` |
+| `language` | varchar(10), null | Detected language: `hu`, `en`, `hi` or `mr` (or `NULL` when unsure), a heuristic from the script and function-word counts (`pipeline.detect_language`). Returned as `detected_language`; a clear disagreement with `content_language` adds the warning `language_mismatch`, and the content language is never changed |
 | `uploaded_by_id` | uuid | FK → `users` (NO ACTION) |
 | `created_at` | timestamptz | |
 | `processed_at` | timestamptz, null | |
@@ -496,7 +496,7 @@ and a member whose role is too low gets `403 forbidden`.
 | `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
 | `document_id` | uuid | FK → `documents` (CASCADE), indexed. Unique together with `page_no` |
 | `page_no` | integer | PDF page number, or the DOCX block number |
-| `label` | varchar(100) | `"{n}. oldal"` for PDF pages. `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks |
+| `label` | varchar(100) | PDF pages in the document's content language: `"{n}. oldal"` (hu), `"Page {n}"` (en), `"पृष्ठ {n}"` (hi, mr). `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks in every language |
 | `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text |
 | `method` | varchar(20) | `text` (PDF text layer) · `ocr` (Tesseract) · `vision` (Claude vision fallback) · `docx` |
 | `ocr_confidence` | float, null | Mean Tesseract word confidence. Below 60 the document gets the `ocr_low_confidence` warning |
@@ -585,10 +585,10 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `name` | varchar(200) | |
 | `description` | text, null | |
 | `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
-| `language` | varchar(5) | Always `hu` in v1. The API schema accepts only `"hu"`; the column CHECK (`ck_templates_language`, migration `0002`) allows `hu` · `en` · `hi` · `mr` |
+| `language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_templates_language`, migration `0002`). The API accepts one of the firm profile's output languages (a stored language is kept on `PUT`); `hu` for every Hungarian template |
 | `sections` | JSON | Ordered section definitions (§7.4) |
 | `is_active` | boolean | `DELETE /api/templates/{id}` only deactivates a template |
-| `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Not yet set by any code path |
+| `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter` |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |
 | `created_at`, `updated_at` | timestamptz | |
@@ -1014,6 +1014,9 @@ A list of machine-readable codes (`services/ingestion/__init__.py`). The fronten
 | `ocr_low_confidence` | Mean Tesseract confidence below 60 on at least one page |
 | `ocr_failed` | OCR failed on a page |
 | `no_text` | No usable text could be extracted |
+| `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |
+| `language_mismatch` | The text looks like another language than the chosen content language (Hindi versus Marathi only on strong evidence; a bilingual page keeps no warning while the chosen language's script is at least 20% of its letters). The language is never changed automatically; `PATCH /api/documents/{id}` re-runs ingestion in another language |
+| `text_layer_suspect` | A Hindi or Marathi PDF page has a broken text layer (words split by spaces, or a legacy Latin-mapped font) that a Tesseract-only re-read (never vision) could not replace |
 
 ### 7.10 `audit_events.details`
 
@@ -1113,7 +1116,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | Item | Detail |
 |---|---|
 | Trigger wording in `0001_initial.py` | The migration docstring says only a superuser could disable the audit triggers. In PostgreSQL the owner of a table may also drop or disable its (non-internal) triggers, and the schema-owner role owns `audit_events`. This document follows PostgreSQL semantics (§6). The application role is not affected either way |
-| No default data for real firms | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its two fictional demo firms. A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates**. An administrator must create taxonomy items (Admin → Settings) before cases can be created. The four default Hungarian templates in `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény) can be installed with `services/templates.install_default_templates` once the taxonomy keys in `REQUIRED_TAXONOMY` exist (otherwise it fails with 422 `invalid_template`), but apart from the demo seed no command or endpoint calls it yet |
+| No default data for real firms | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its two fictional demo firms. A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given (or an admin calls `POST /api/admin/settings/install-defaults`), which installs its legal profile's taxonomy and default templates. An administrator must create taxonomy items (Admin → Settings) before cases can be created. The four default Hungarian templates in `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény) can be installed with `services/templates.install_default_templates` once the taxonomy keys in `REQUIRED_TAXONOMY` exist (otherwise it fails with 422 `invalid_template`), and the profile defaults installation above installs them as well |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
 | Single migration | The whole schema is revision `0001`. Every later change must be a new revision. Do not edit `0001`, which may already be applied |

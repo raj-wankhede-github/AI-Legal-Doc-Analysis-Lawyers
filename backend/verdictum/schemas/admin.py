@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from verdictum.languages import ContentLanguage, LegalProfile
 from verdictum.schemas.auth import Email, FirmRole, Locale
 from verdictum.schemas.common import APIModel, StrictRequest, UserRef, clean_text
 
@@ -130,24 +131,55 @@ class FirmSettings(BaseModel):
     monthly_ai_budget_usd: BudgetAmount | None = Field(
         description="Monthly AI budget in USD; null = unlimited, 0 = AI disabled."
     )
+    legal_profile: LegalProfile = Field(
+        description="Jurisdiction pack: document and output languages, taxonomy, starter templates, prompts."
+    )
+    default_content_language: ContentLanguage = Field(
+        description="Default language of new cases; one of the profile's output languages (HU: hu only)."
+    )
+    ocr_vision_fallback: bool = Field(
+        description="Firm switch for AI vision re-reading of low-confidence scans (the deployment switch "
+        "must be on as well)."
+    )
 
 
 class FirmSettingsUpdate(StrictRequest):
-    """Partial update. ``monthly_ai_budget_usd: null`` explicitly removes the budget (unlimited)."""
+    """Partial update. ``monthly_ai_budget_usd: null`` explicitly removes the budget (unlimited).
+
+    Changing ``legal_profile`` installs the new profile's missing taxonomy items and starter templates, moves
+    a ``default_content_language`` the new profile does not allow to the profile default and, for a profile
+    whose new firms have vision OCR off (``in``), switches ``ocr_vision_fallback`` off unless the same request
+    sets it. Nothing existing is changed or deleted.
+    """
 
     name: FirmName | None = None
     mfa_required: bool | None = None
     monthly_ai_budget_usd: BudgetInput | None = None
+    legal_profile: LegalProfile | None = None
+    default_content_language: ContentLanguage | None = None
+    ocr_vision_fallback: bool | None = None
 
     @model_validator(mode="after")
     def _check(self) -> FirmSettingsUpdate:
         if not self.model_fields_set:
             raise ValueError("provide at least one setting")
-        if "name" in self.model_fields_set and self.name is None:
-            raise ValueError("name must not be null")
-        if "mfa_required" in self.model_fields_set and self.mfa_required is None:
-            raise ValueError("mfa_required must not be null")
+        for name in (
+            "name",
+            "mfa_required",
+            "legal_profile",
+            "default_content_language",
+            "ocr_vision_fallback",
+        ):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} must not be null")
         return self
+
+
+class InstalledDefaultsOut(BaseModel):
+    """What ``POST /admin/settings/install-defaults`` added (empty lists: everything was already there)."""
+
+    taxonomy_keys: list[str] = Field(description="Added taxonomy items as 'kind:key'.")
+    template_names: list[str] = Field(description="Names of the added default (starter) templates.")
 
 
 # =========================================================================== usage
@@ -264,6 +296,8 @@ class AdminTaxonomyItem(APIModel):
     key: str
     label_hu: str
     label_en: str
+    label_hi: str | None
+    label_mr: str | None
     sort_order: int
     is_active: bool
 
@@ -276,16 +310,26 @@ LabelInput = Annotated[str, StringConstraints(max_length=1000)]
 
 
 class TaxonomyCreate(StrictRequest):
+    """New taxonomy item. Hungarian-profile firms need ``label_hu`` and ``label_en``; other profiles need
+    ``label_en`` only (``label_hu`` is ignored and mirrors ``label_en``). ``label_hi``/``label_mr`` are
+    optional."""
+
     kind: TaxonomyKind
     key: KeyInput
-    label_hu: LabelInput
+    label_hu: LabelInput | None = None
     label_en: LabelInput
+    label_hi: LabelInput | None = None
+    label_mr: LabelInput | None = None
     sort_order: SortOrder = 0
 
 
 class TaxonomyUpdate(StrictRequest):
+    """Partial update. ``label_hi``/``label_mr``: ``null`` or an empty string removes the label."""
+
     label_hu: LabelInput | None = None
     label_en: LabelInput | None = None
+    label_hi: LabelInput | None = None
+    label_mr: LabelInput | None = None
     sort_order: SortOrder | None = None
     is_active: bool | None = None
 
@@ -309,6 +353,7 @@ __all__ = [
     "CaseRef",
     "FirmSettings",
     "FirmSettingsUpdate",
+    "InstalledDefaultsOut",
     "InvitationCreate",
     "InvitationCreated",
     "TaxonomyCreate",

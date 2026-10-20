@@ -2,7 +2,8 @@
 
 Request bodies reject unknown fields (:class:`StrictRequest`). Field-level limits are enforced here (422
 ``validation_error``); rules that need the database or the whole template (unique section keys, firm taxonomy,
-kind-specific required text) are enforced by :mod:`verdictum.services.templates`.
+kind-specific required text, the template language allowed by the firm's legal profile) are enforced by
+:mod:`verdictum.services.templates`.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from verdictum.languages import ContentLanguage
 from verdictum.schemas.common import APIModel, StrictRequest
 
 SECTION_KEY_PATTERN = r"^[a-z0-9_]{2,40}$"
@@ -65,15 +67,22 @@ class TemplateSectionIn(StrictRequest):
 
 
 class TemplateIn(StrictRequest):
-    """Body of ``POST /api/templates`` and ``PUT /api/templates/{id}`` (PUT replaces the whole template)."""
+    """Body of ``POST /api/templates`` and ``PUT /api/templates/{id}`` (PUT replaces the whole template).
+
+    ``language`` (the language of the drafted document) must be one of the firm profile's output languages
+    when it is set or changed; ``None`` means the firm's default language on create and "keep" on PUT.
+    ``is_starter`` marks a template shipped with a legal profile; ``None`` means ``false`` on create and
+    "keep" on PUT.
+    """
 
     name: Annotated[SingleLine, Field(max_length=MAX_NAME), AfterValidator(_non_blank)]
     description: Annotated[MultiLine, Field(max_length=MAX_DESCRIPTION)] | None = None
     case_type: TaxonomyKey | None = None
     procedural_stage: TaxonomyKey | None = None
     objective: TaxonomyKey | None = None
-    language: Literal["hu"] = "hu"
+    language: ContentLanguage | None = None
     is_active: bool = True
+    is_starter: bool | None = None
     sections: list[TemplateSectionIn] = Field(min_length=1, max_length=MAX_SECTIONS)
 
 
@@ -95,6 +104,7 @@ class TemplateOut(APIModel):
     objective: str | None
     language: str
     is_active: bool
+    is_starter: bool
     version: int
     sections: list[TemplateSectionOut]
     updated_at: datetime

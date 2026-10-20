@@ -18,7 +18,8 @@ request, see [AI pipeline](ai-pipeline.md#4-how-a-claude-request-is-built).
 > `system_legal_analyst_in`, `analysis_facts_in`, `analysis_issues_in`, `analysis_evidence_in`, `qa_answer_in`,
 > `draft_section_in`, `draft_revise_in` (version `2026-10-20.1`; the same placeholders as their Hungarian
 > counterparts plus `output_language`) and `ocr_transcribe_generic` (placeholder `language_hint`). They are
-> registered, load and are tested, but **no service selects them yet**, so every request still uses the eight
+> registered, load and are tested, and the services select them for India-profile firms
+> (`ocr_transcribe_generic` for English, Hindi and Marathi documents); Hungarian firms still use only the eight
 > Hungarian prompts below. Their Indian-law statements carry "verify" tags and need review by an Indian advocate.
 > A test pins the eight Hungarian files by SHA-256, so they cannot change by accident.
 
@@ -460,11 +461,11 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | Version | `2026-10-17.1` |
 | Purpose | Vision OCR fallback — transcribe one scanned page image to plain text when Tesseract is unavailable or its confidence is low. |
 | Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true` and the provider is not `demo`. Purpose `ocr.vision`, effort fixed at `low`, no system prompt |
-| Output | plain text. The exact answer `[üres oldal]` ("empty page") is mapped to `""` |
+| Output | plain text. The exact answer `[üres oldal]` ("empty page") is mapped to `""` (as is `[blank page]` from `ocr_transcribe_generic`) |
 
 | Placeholder | Filled with |
 |---|---|
-| `language_hint` | `ocr_languages(settings)`: the validated `VERDICTUM_OCR_LANGUAGES`, default `hun+eng`. The provider falls back to `hun` if it is empty |
+| `language_hint` | The document's Tesseract models, `resolve_ocr_languages(settings, content_language)` (`hun+eng` for every Hungarian document). The provider falls back to `hun` if it is empty |
 
 **What it instructs:**
 

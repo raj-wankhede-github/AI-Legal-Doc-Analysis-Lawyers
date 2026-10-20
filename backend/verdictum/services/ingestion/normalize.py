@@ -8,7 +8,11 @@ offsets point into it. The steps, in order:
 * soft hyphens (U+00AD, and PDFium's 0x02 / U+FFFE hyphen markers) at a line end join the word halves;
   anywhere else they are removed;
 * remove NUL and other control characters (except LF) and invisible format characters (zero-width,
-  BOM, bidi overrides that could visually spoof text);
+  BOM, bidi overrides that could visually spoof text). ZWJ and ZWNJ go too, the same way as in search
+  queries (``text.scripts.normalize_query``) and quote verification. In Devanagari they only select a glyph
+  form (an explicit half form, the Marathi "eyelash ra" written as RA + VIRAMA + ZWJ), never another letter.
+  Unicode-correct Marathi writes the eyelash ra as U+0931, which is kept and which search and verification
+  fold to RA, so both spellings still match;
 * convert tabs and Unicode space separators (NBSP, narrow NBSP, ...) to plain spaces, strip each line;
 * join end-of-line hyphenation the Hungarian way:
 
@@ -22,6 +26,10 @@ offsets point into it. The steps, in order:
 * replace characters outside the Basic Multilingual Plane (emoji, ...) with U+FFFD, so character offsets are
   identical in Python (code points) and JavaScript (UTF-16 code units). Legal text does not need them;
 * collapse runs of spaces, keep paragraph breaks (at most one blank line), trim the text.
+
+Devanagari (Hindi, Marathi) passes through unchanged apart from NFC: vowel signs, virama, nukta, the danda
+and Devanagari digits are kept as written (NFC decomposes the nukta letters U+0958-U+095F into letter +
+nukta). Devanagari has no case, so the hyphenation rule keeps the hyphen there.
 
 The module source is kept ASCII-only: special characters are built with :func:`chr`.
 """

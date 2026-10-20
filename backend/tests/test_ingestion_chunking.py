@@ -1,18 +1,33 @@
-"""Chunking: exact offsets, size limit, paragraph awareness, Hungarian sentence boundaries."""
+"""Chunking: exact offsets, size limit, paragraph awareness, Hungarian and Devanagari sentence boundaries."""
 
 from __future__ import annotations
 
+import json
 import math
 import random
+from pathlib import Path
 
 import pytest
 
+from tests.fixtures.ingestion.builders import IN_RECEIPT_HI_DOCX, IN_REPLY_MR_DOCX
 from verdictum.services.ingestion.chunking import (
     MAX_CHUNK_CHARS,
     chunk_page,
     estimate_tokens,
     paragraph_spans,
     sentence_spans,
+)
+from verdictum.services.ingestion.extract_docx import extract_docx
+from verdictum.text import scripts
+from verdictum.text.scripts import VIRAMA, is_mark
+
+IN_DOCUMENTS_FIXTURE = (
+    Path(__file__).resolve().parents[1]
+    / "verdictum"
+    / "ai"
+    / "demo"
+    / "fixtures"
+    / "in_sample_case_documents.json"
 )
 
 
@@ -213,3 +228,136 @@ def test_token_estimate_and_paragraph_spans():
 def test_invalid_max_chars():
     with pytest.raises(ValueError):
         chunk_page("szöveg", max_chars=0)
+
+
+# --------------------------------------------------------------------------- Devanagari
+def test_danda_and_double_danda_end_sentences():
+    text = (
+        "मैं पुष्टि करता हूँ कि सारा माल साइट पर प्राप्त हुआ है। सारा माल अच्छी हालत में प्राप्त हुआ है। "
+        "यह पावती साइट पर तैयार की गई॥ (प्रति आपूर्तिकर्ता को दी गई।) २४.०७.२०२६ को अंतिम खेप आई।"
+    )
+    assert _sentences(text) == [
+        "मैं पुष्टि करता हूँ कि सारा माल साइट पर प्राप्त हुआ है।",
+        "सारा माल अच्छी हालत में प्राप्त हुआ है।",
+        "यह पावती साइट पर तैयार की गई॥",
+        "(प्रति आपूर्तिकर्ता को दी गई।)",
+        "२४.०७.२०२६ को अंतिम खेप आई।",
+    ]
+
+
+def test_danda_before_a_lowercase_latin_word_still_ends_the_sentence():
+    assert _sentences("धनादेश परत आला। and the memo followed.") == ["धनादेश परत आला।", "and the memo followed."]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "पत्र दि. १४.०९.२०२६ रोजी मिळाले.",
+        "रोख रु. ४,५०,०००/- दिले होते.",
+        "धनादेश क्र. ००४५१२ परत आला.",
+        "श्री. रमेश पाटील उपस्थित होते.",
+        "उत्तर ॲड. एस. मोरे यांनी पाठवले.",
+        "अ.क्र. १२ येथे नोंद आहे.",
+        "पो.स्टे. हिंजवडी येथे तक्रार दिली.",
+        "दि. २२.०९.२०२६",
+    ],
+)
+def test_devanagari_abbreviations_and_initials_do_not_end_sentences(text):
+    assert _sentences(text) == [text]
+
+
+def test_marathi_sentences_ending_with_a_period_are_split():
+    paragraph = (
+        "५. माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते. "
+        "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही. "
+        "त्यामुळे नोटिशीत मागितलेली रु. ४,५०,०००/- ही रक्कम चुकीची व वाढवून मागितलेली आहे."
+    )
+    assert _sentences(paragraph) == [
+        "५. माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते.",
+        "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही.",
+        "त्यामुळे नोटिशीत मागितलेली रु. ४,५०,०००/- ही रक्कम चुकीची व वाढवून मागितलेली आहे.",
+    ]
+    mixed = "३. पुरवठा केला, हे खरे आहे. मात्र दराबाबत वाद आहे। धनादेश ००४५१२ परत आला."
+    assert _sentences(mixed) == ["३. पुरवठा केला, हे खरे आहे.", "मात्र दराबाबत वाद आहे।", "धनादेश ००४५१२ परत आला."]
+
+
+def test_period_before_a_devanagari_word_ends_an_english_sentence():
+    assert _sentences("The cheque was returned unpaid. धनादेश परत आला.") == [
+        "The cheque was returned unpaid.",
+        "धनादेश परत आला.",
+    ]
+
+
+def _docx_paragraphs(path: Path) -> list[str]:
+    pages = extract_docx(path.read_bytes(), max_blocks=500).pages
+    return [page.text[start:end] for page in pages for start, end in paragraph_spans(page.text)]
+
+
+def test_indian_sample_sentences_are_never_split():
+    """Every verbatim sentence the IN demo quotes from the Hindi and Marathi DOCX lies in one sentence."""
+    signatures = {
+        entry["filename"]: entry.get("signatures", [])
+        for entry in json.loads(IN_DOCUMENTS_FIXTURE.read_text(encoding="utf-8"))["documents"]
+    }
+    for path in (IN_RECEIPT_HI_DOCX, IN_REPLY_MR_DOCX):
+        paragraphs = _docx_paragraphs(path)
+        sentences = [p[s:e] for p in paragraphs for s, e in sentence_spans(p)]
+        assert len(signatures[path.name]) >= 3
+        for signature in signatures[path.name]:
+            assert any(signature in sentence for sentence in sentences), (path.name, signature)
+        for paragraph in paragraphs:
+            _assert_chunk_invariants(paragraph, max_chars=120)
+
+
+def test_marathi_reply_paragraphs_split_into_their_source_sentences():
+    paragraphs = _docx_paragraphs(IN_REPLY_MR_DOCX)
+    counts = {
+        p[:2]: len(sentence_spans(p)) for p in paragraphs if p[:2] in {"१.", "२.", "४.", "५.", "७.", "८."}
+    }
+    assert counts == {"१.": 1, "२.": 2, "४.": 3, "५.": 3, "७.": 1, "८.": 2}
+    header = [p for p in paragraphs if p.startswith("ॲड.")]
+    assert header and all(len(sentence_spans(p)) == 1 for p in header)  # "ॲड. एस. मोरे (काल्पनिक)"
+
+
+_SYLLABLES = [
+    "क्ष",
+    "त्र",
+    "द्ध",
+    "र्य",
+    "न्या",
+    "य",
+    "ल",
+    "यां",
+    "त",
+    "धना",
+    "देश",
+    "क्रमां",
+    "क",
+    "प्रति",
+    "नि",
+    "धी",
+    "ज़",
+    "ऱ्या",
+]
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_devanagari_hard_cuts_never_split_a_cluster(seed):
+    rng = random.Random(seed)
+    text = "".join(rng.choice(_SYLLABLES) for _ in range(rng.randint(200, 600)))  # no spaces: hard cuts only
+    chunks = _assert_chunk_invariants(text, max_chars=rng.choice([7, 13, 40, 97]))
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert not is_mark(chunk.text[0])  # no chunk starts with a vowel sign, anusvara, nukta or virama
+        assert not chunk.text.endswith(VIRAMA)  # a conjunct is never cut after its virama
+        if chunk.char_start > 0:
+            assert text[chunk.char_start - 1] != VIRAMA
+
+
+def test_devanagari_token_estimate_is_conservative():
+    text = "धनादेश क्रमांक ००४५१२ परत आला।"
+    assert estimate_tokens(text) == scripts.estimate_tokens(text)
+    assert estimate_tokens(text) > math.ceil(len(text) / 3)  # one token per Devanagari code point
+    assert estimate_tokens("Cheque No. 004512") == math.ceil(len("Cheque No. 004512") / 3)
+    chunk = chunk_page(text)[0]
+    assert chunk.token_estimate == scripts.estimate_tokens(text)

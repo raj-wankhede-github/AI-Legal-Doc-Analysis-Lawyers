@@ -117,6 +117,70 @@ describe('findQuoteRanges / highlightQuote', () => {
   });
 });
 
+describe('Devanagari (Hindi and Marathi) quotes', () => {
+  // Pairs computed with the backend's `normalize_for_match` (verification.py), which this module mirrors.
+  it.each([
+    ['धनादेश क्रमांक ००४५१२ दिनांक १४.०९.२०२६', 'धनादेश क्रमांक 004512 दिनांक 14.09.2026'],
+    ['\u0958\u093e\u0928\u0942\u0928\u0940', 'कानूनी'], // precomposed QA
+    ['\u0915\u093c\u093e\u0928\u0942\u0928\u0940', 'कानूनी'], // KA + nukta
+    ['\u0905\u092a\u0941\u0931\u094d\u092f\u093e', 'अपुर्या'], // ऱ -> र
+    ['\u0932\u0921\u093c\u0915\u093f\u092f\u093e\u0901', 'लडकियां'], // nukta, ँ -> ं
+    ['\u0933\u093c', 'ळ'], // ळ + nukta (NFC: ऴ) -> ळ
+    ['\u0929', 'न'], // ऩ -> न
+    ['১২৩ ٤٥ １２', '123 45 12'], // Bengali, Arabic-Indic, fullwidth digits
+    ['रु. ४,५०,०००/-', 'रु. 4,50,000/-'],
+    ['Kötbér 1 500 000 Ft', 'kötbér 1 500 000 ft'], // Hungarian text is not folded
+  ])('normalises %j like the backend', (input, expected) => {
+    expect(normalizeForMatch(input)).toBe(expected);
+  });
+
+  it('highlights a Marathi quote with ASCII digits at the UTF-16 offsets of the Devanagari digits', () => {
+    const text = 'बँकेच्या मेमोनुसार धनादेश क्रमांक ००४५१२ दिनांक १४.०९.२०२६ रोजी परत आला.';
+    const ranges = findQuoteRanges(text, 'धनादेश क्रमांक 004512 दिनांक 14.09.2026');
+    const start = text.indexOf('धनादेश');
+    const end = text.indexOf(' रोजी');
+    expect(ranges).toEqual([{ start, end }]);
+    expect(text.slice(start, end)).toBe('धनादेश क्रमांक ००४५१२ दिनांक १४.०९.२०२६');
+  });
+
+  it('highlights a quote without nukta in text written with a nukta, including the nukta', () => {
+    const text = 'प्रतिवादी ने \u0915\u093c\u093e\u0928\u0942\u0928\u0940 नोटिस की प्राप्ति स्वीकार की।';
+    expect(highlightedTexts(text, 'ने कानूनी नोटिस की प्राप्ति')).toEqual([
+      'ने \u0915\u093c\u093e\u0928\u0942\u0928\u0940 नोटिस की प्राप्ति',
+    ]);
+    // A precomposed QA (U+0958) in the quote matches too.
+    expect(highlightedTexts(text, '\u0958\u093e\u0928\u0942\u0928\u0940 नोटिस')).toEqual([
+      '\u0915\u093c\u093e\u0928\u0942\u0928\u0940 नोटिस',
+    ]);
+  });
+
+  it('matches the eyelash ra (ऱ) and र spellings in both directions', () => {
+    const withRra = 'धनादेश \u0905\u092a\u0941\u0931\u094d\u092f\u093e निधीमुळे वटला नाही.';
+    expect(highlightedTexts(withRra, 'धनादेश अपुर्या निधीमुळे')).toEqual([
+      'धनादेश \u0905\u092a\u0941\u0931\u094d\u092f\u093e निधीमुळे',
+    ]);
+    const withRa = 'धनादेश अपुर्या निधीमुळे वटला नाही.';
+    expect(highlightedTexts(withRa, '\u0905\u092a\u0941\u0931\u094d\u092f\u093e निधीमुळे वटला')).toEqual([
+      'अपुर्या निधीमुळे वटला',
+    ]);
+  });
+
+  it('matches chandrabindu and anusvara spellings', () => {
+    const text = 'सभी \u0932\u0921\u093c\u0915\u093f\u092f\u093e\u0901 गवाह के रूप में उपस्थित थीं।';
+    expect(highlightedTexts(text, 'सभी लडकियां गवाह के रूप में')).toEqual([
+      'सभी \u0932\u0921\u093c\u0915\u093f\u092f\u093e\u0901 गवाह के रूप में',
+    ]);
+  });
+
+  it('keeps vowel signs and the virama with their letter at the edges of a highlight', () => {
+    const text = 'हे प्रकरण पुणे येथील न्यायालयात प्रलंबित आहे.';
+    const [range] = findQuoteRanges(text, 'न्यायालयात प्रलंबित');
+    expect(range).toBeDefined();
+    expect(text.slice(range?.start, range?.end)).toBe('न्यायालयात प्रलंबित');
+    expect(highlightQuote(text, 'न्यायालयात प्रलंबित नाही').found).toBe(false);
+  });
+});
+
 describe('buildHighlightSegments', () => {
   it('merges overlapping ranges, clamps out-of-bounds ranges and preserves the text', () => {
     const text = 'abcdefghij';

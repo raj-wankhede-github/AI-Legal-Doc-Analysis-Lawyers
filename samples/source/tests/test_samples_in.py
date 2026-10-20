@@ -190,14 +190,26 @@ def test_in_nowrap_rule_protects_amounts_dates_cheque_numbers_and_slashed_tokens
     "template", ["01_legal_notice_s138_en.html", "03_cheque_return_memo.html", "deva_text_layer_mr.html"]
 )
 def test_in_templates_render_offline_with_every_placeholder(template: str) -> None:
-    html = bi.render(template)
+    html = bi.render(template, "/* fonts */")
     assert "default-src 'none'" in html and "{{" not in html and "}}" not in html
     assert "font-variant-ligatures: none" not in (IN_SOURCE / "templates" / "base_in.css").read_text(encoding="utf-8")
+    assert bi.FONT_FACE_PLACEHOLDER not in html and "Nirmala" not in html
+    if template != "01_legal_notice_s138_en.html":  # Devanagari pages get the inlined Noto font, nothing else
+        assert "/* fonts */" in html and "font-src data:" in html
+
+
+def test_devanagari_font_files_must_match_the_pinned_release(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="not found"):
+        bi.devanagari_font_face(tmp_path)
+    for name in bi.DEVANAGARI_FONT_FILES:
+        (tmp_path / name).write_bytes(b"not the release file")
+    with pytest.raises(SystemExit, match="SHA-256"):
+        bi.devanagari_font_face(tmp_path)
 
 
 def test_ocr_smoke_template_has_one_paragraph_per_source_line() -> None:
     for fixture in oss.FIXTURES:
-        html = bi.render("ocr_smoke.html", bi.smoke_values(fixture))
+        html = bi.render("ocr_smoke.html", "", bi.smoke_values(fixture))
         assert html.count('<p class="line') == len(fixture.lines) == 15
         assert f'lang="{fixture.content_language}"' in html
 
@@ -259,7 +271,9 @@ def test_docx_builds_are_byte_reproducible_and_tagged_for_devanagari(tmp_path: P
         assert first.read_bytes() == second.read_bytes()
         with zipfile.ZipFile(first) as zf:
             styles = zf.read("word/styles.xml").decode("utf-8")
-            assert 'w:cs="Nirmala UI"' in styles and f'w:bidi="{bidi}"' in styles and 'w:val="en-IN"' in styles
+            assert f'w:cs="{ddi.DEVANAGARI_FONT}"' in styles and ddi.DEVANAGARI_FONT == "Noto Serif Devanagari"
+            assert f'w:bidi="{bidi}"' in styles and 'w:val="en-IN"' in styles
+            assert "Nirmala" not in styles
             assert not any(n.startswith("docProps/thumbnail") for n in zf.namelist())
         report = vs.Report()
         vs._check_docx_security(first, report)
@@ -304,8 +318,15 @@ def test_manifest_describes_the_indian_case() -> None:
     for doc in manifest["documents"]:
         for amount in doc["key_facts"].get("amounts", []):
             assert amount["currency"] == "INR"
+    # Devanagari is embedded only in Noto Serif Devanagari (SIL OFL 1.1), pinned by SHA-256; no proprietary font.
     fonts = manifest["generator"]["tool_versions"]["embedded_fonts"]
-    assert any("Nirmala" in name or "Devanagari" in name for names in fonts.values() for name in names)
+    for label, names in fonts.items():
+        assert not any(marker in name for name in names for marker in bi.PROPRIETARY_FONT_MARKERS), label
+        if not label.startswith("01_"):
+            assert any(name.startswith("NotoSerifDevanagari") for name in names), label
+    font = manifest["generator"]["devanagari_font"]
+    assert (font["family"], font["source"]) == (bi.DEVANAGARI_FONT_FAMILY, bi.DEVANAGARI_FONT_SOURCE)
+    assert font["sha256"] == {name: sha for name, (_, sha) in bi.DEVANAGARI_FONT_FILES.items()}
 
 
 def test_manifest_sentences_are_where_the_manifest_says() -> None:

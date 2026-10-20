@@ -1,14 +1,30 @@
-"""Text extraction: PDF text layer + page labels, OCR (mocked Tesseract, vision fallback), DOCX blocks."""
+"""Text extraction: PDF text layer + page labels, OCR (mocked Tesseract, vision fallback), DOCX blocks.
+
+Languages: per-document Tesseract models (hu ``hun+eng``, en ``eng``, hi ``hin+eng``, mr ``mar+eng``) within
+the deployment allow-list, page labels per language, and suspect Devanagari text layers (fragmented by
+PDFium, or a legacy font) that are re-read with Tesseract only, never with vision. Real Tesseract tests run
+only where the language packs are installed (CI, the Docker image).
+"""
 
 from __future__ import annotations
 
+import hashlib
 import itertools
+import json
 import shutil
+import unicodedata
 
 import pytesseract
 import pytest
+from PIL import Image
+from rapidfuzz.distance import Levenshtein
 
 from tests.fixtures.ingestion.builders import (
+    DEVA_TEXT_LAYER_PDF,
+    DEVA_TEXT_LAYER_SOURCE,
+    IN_NOTICE_EN_PDF,
+    LEGACY_FONT_LINES,
+    OCR_SMOKE_DIR,
     REPO_SAMPLES_DIR,
     SAMPLE_DOCX,
     SAMPLE_PDF,
@@ -19,12 +35,28 @@ from tests.fixtures.ingestion.builders import (
     zip_bytes,
 )
 from verdictum.config import Settings
+from verdictum.languages import LOW_CONFIDENCE_THRESHOLDS
 from verdictum.services.ingestion import IngestionError
 from verdictum.services.ingestion import ocr as ocr_module
 from verdictum.services.ingestion.chunking import chunk_page
 from verdictum.services.ingestion.extract_docx import BLOCK_CHARS, extract_docx
-from verdictum.services.ingestion.extract_pdf import MIN_TEXT_CHARS, extract_pdf
-from verdictum.services.ingestion.ocr import MAX_RENDER_PIXELS, PageOcr, render_scale
+from verdictum.services.ingestion.extract_pdf import (
+    MIN_TEXT_CHARS,
+    extract_pdf,
+    pdf_page_label,
+    text_layer_suspect,
+)
+from verdictum.services.ingestion.normalize import normalize_text
+from verdictum.services.ingestion.ocr import (
+    MAX_RENDER_PIXELS,
+    PageOcr,
+    missing_language_packs,
+    render_scale,
+    resolve_ocr_languages,
+)
+from verdictum.text.scripts import deva_fragmentation, devanagari_share, fold_match, fold_search
+
+FULL_ALLOW_LIST = "hun+eng+hin+mar"
 
 
 def _settings(**overrides) -> Settings:
@@ -245,11 +277,420 @@ def test_real_tesseract_reads_the_scanned_invoice():
         pytest.skip("samples/03_vegszamla_szkennelt.pdf not available")
     available = set(pytesseract.get_languages(config=""))
     languages = "+".join(lang for lang in ("hun", "eng") if lang in available) or "eng"
-    result = extract_pdf(path.read_bytes(), max_pages=10, ocr=PageOcr(_settings(ocr_languages=languages)))
+    ocr = PageOcr(_settings(ocr_languages=languages), languages=languages)
+    result = extract_pdf(path.read_bytes(), max_pages=10, ocr=ocr)
     page = result.pages[0]
     assert page.method == "ocr"
     assert "EM-2026/0147" in page.text
     assert result.ocr_used is True
+
+
+# --------------------------------------------------------------------------- languages
+def _line_words(
+    lines: list[str] | tuple[str, ...], confidence: float
+) -> list[tuple[int, int, int, str, float]]:
+    """Fake Tesseract words: every line its own paragraph (rebuilt with a blank line in between)."""
+    return [
+        (1, paragraph, 1, word, confidence)
+        for paragraph, line in enumerate(lines, start=1)
+        for word in line.split()
+    ]
+
+
+@pytest.mark.parametrize(
+    ("content_language", "tesseract", "label"),
+    [
+        ("hu", "hun+eng", "1. oldal"),
+        ("en", "eng", "Page 1"),
+        ("hi", "hin+eng", "पृष्ठ 1"),
+        ("mr", "mar+eng", "पृष्ठ 1"),
+    ],
+)
+def test_each_document_is_ocred_with_the_models_of_its_language(
+    fake_tesseract, content_language, tesseract, label
+):
+    fake = fake_tesseract(result=_tesseract_data(INVOICE_WORDS))
+    settings = _settings(ocr_languages=FULL_ALLOW_LIST)
+    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, content_language))
+    result = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=ocr, language=content_language)
+    assert fake.calls[0]["lang"] == tesseract  # one or two models, never the whole allow-list
+    assert (result.pages[0].label, result.pages[0].method) == (label, "ocr")
+
+
+def test_bare_page_ocr_keeps_hungarian_models_with_the_full_allow_list(fake_tesseract):
+    fake = fake_tesseract(result=_tesseract_data(INVOICE_WORDS))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST))
+    assert ocr.languages == "hun+eng"
+    extract_pdf(image_pdf(["x"]), max_pages=10, ocr=ocr)
+    assert fake.calls[0]["lang"] == "hun+eng"
+
+
+def test_resolve_ocr_languages_within_the_allow_list():
+    full = _settings(ocr_languages=FULL_ALLOW_LIST)
+    assert [resolve_ocr_languages(full, code) for code in ("hu", "en", "hi", "mr")] == [
+        "hun+eng",
+        "eng",
+        "hin+eng",
+        "mar+eng",
+    ]
+    hungarian_only = _settings(ocr_languages="hun+eng")
+    assert resolve_ocr_languages(hungarian_only, "hi") is None  # eng alone would read Devanagari as garbage
+    assert resolve_ocr_languages(hungarian_only, "en") == "eng"
+    assert resolve_ocr_languages(_settings(ocr_languages="mar"), "mr") == "mar"  # allowed models only
+    assert resolve_ocr_languages(_settings(ocr_languages="hun; rm -rf /"), "hu") == "hun+eng"
+    with pytest.raises(ValueError):
+        resolve_ocr_languages(full, "de")
+
+
+def test_page_ocr_rejects_an_invalid_language_string():
+    with pytest.raises(ValueError):
+        PageOcr(_settings(), languages="hin; rm -rf /")
+
+
+def test_language_without_an_allowed_model_skips_tesseract(fake_tesseract):
+    fake = fake_tesseract(result=_tesseract_data(INVOICE_WORDS))
+    settings = _settings(ocr_languages="hun+eng")
+    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, "hi"))
+    assert ocr.languages is None
+    result = extract_pdf(image_pdf(["x", "y"]), max_pages=10, ocr=ocr, language="hi")
+    assert fake.calls == []
+    assert [(p.label, p.text, p.method) for p in result.pages] == [
+        ("पृष्ठ 1", "", "text"),
+        ("पृष्ठ 2", "", "text"),
+    ]
+    assert result.warnings == ["ocr_language_unavailable"]
+    # With OCR switched off the warning stays the general one.
+    off = PageOcr(_settings(ocr_engine="none"), languages=None)
+    assert extract_pdf(image_pdf(["x"]), max_pages=10, ocr=off, language="hi").warnings == ["ocr_unavailable"]
+
+
+def test_vision_reads_pages_of_a_language_without_a_tesseract_model(fake_tesseract):
+    fake = fake_tesseract(result=_tesseract_data(INVOICE_WORDS))
+    ocr = PageOcr(_settings(), languages=None, vision=lambda png: "धनादेश परत ज्ञापन")
+    result = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=ocr, language="mr")
+    assert fake.calls == []
+    assert (result.pages[0].method, result.pages[0].text, result.warnings) == (
+        "vision",
+        "धनादेश परत ज्ञापन",
+        [],
+    )
+
+
+def test_the_language_threshold_decides_low_confidence(fake_tesseract):
+    fake_tesseract(result=_tesseract_data([(1, 1, 1, "धनादेश", 72.0), (1, 1, 1, "क्रमांक", 68.0)]))
+    assert LOW_CONFIDENCE_THRESHOLDS == {"hu": 60.0, "en": 60.0, "hi": 60.0, "mr": 60.0}
+    default = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=PageOcr(_settings(), languages="mar+eng"))
+    assert default.warnings == []
+    strict = PageOcr(_settings(), languages="mar+eng", threshold=75.0)
+    assert extract_pdf(image_pdf(["x"]), max_pages=10, ocr=strict).warnings == ["ocr_low_confidence"]
+
+
+def test_recognize_without_vision_never_calls_vision(fake_tesseract):
+    def forbidden_vision(png: bytes) -> str:
+        raise AssertionError("vision must not be called")
+
+    def render(dpi: int) -> Image.Image:
+        return Image.new("L", (400, 560), color=255)
+
+    fake_tesseract(result=_tesseract_data([(1, 1, 1, "धूसर", 20.0)]))
+    low = PageOcr(_settings(), languages="hin+eng", vision=forbidden_vision).recognize(
+        render, "", allow_vision=False
+    )
+    assert (low.method, low.text, low.warnings) == ("ocr", "धूसर", ["ocr_low_confidence"])
+    fake_tesseract(error=pytesseract.TesseractNotFoundError())
+    missing = PageOcr(_settings(), languages="hin+eng", vision=forbidden_vision).recognize(
+        render, "", allow_vision=False
+    )
+    assert (missing.method, missing.warnings) == ("text", ["ocr_unavailable"])
+    # The same page with vision allowed goes to vision, as before.
+    allowed = PageOcr(_settings(), languages="hin+eng", vision=lambda png: "स्पष्ट पाठ").recognize(render, "")
+    assert (allowed.method, allowed.text) == ("vision", "स्पष्ट पाठ")
+
+
+def test_page_labels_follow_the_content_language():
+    data = text_pdf([["First page of the legal notice, long enough."], ["Second page of the legal notice."]])
+    ocr = PageOcr(_settings(ocr_engine="none"))
+    for language, labels in (
+        ("hu", ["1. oldal", "2. oldal"]),
+        ("en", ["Page 1", "Page 2"]),
+        ("hi", ["पृष्ठ 1", "पृष्ठ 2"]),
+        ("mr", ["पृष्ठ 1", "पृष्ठ 2"]),
+    ):
+        result = extract_pdf(data, max_pages=10, ocr=ocr, language=language)
+        assert [p.label for p in result.pages] == labels
+    assert pdf_page_label(3) == "3. oldal"  # the default stays Hungarian
+
+
+def test_english_indian_sample_notice_gets_english_labels():
+    result = extract_pdf(
+        IN_NOTICE_EN_PDF.read_bytes(), max_pages=10, ocr=PageOcr(_settings(ocr_engine="none")), language="en"
+    )
+    assert [p.label for p in result.pages] == ["Page 1", "Page 2"]
+    assert "Cheque No. 004512" in result.pages[0].text
+    assert result.warnings == []
+
+
+def test_missing_language_packs(monkeypatch):
+    monkeypatch.setattr(ocr_module.pytesseract, "get_languages", lambda config="": ["eng", "hun", "osd"])
+    assert missing_language_packs(_settings(ocr_languages=FULL_ALLOW_LIST)) == ["hin", "mar"]
+    assert missing_language_packs(_settings(ocr_languages="hun+eng")) == []
+    assert missing_language_packs(_settings(ocr_engine="none", ocr_languages=FULL_ALLOW_LIST)) == []
+
+    def absent(config=""):
+        raise pytesseract.TesseractNotFoundError()
+
+    monkeypatch.setattr(ocr_module.pytesseract, "get_languages", absent)
+    assert missing_language_packs(_settings(ocr_languages=FULL_ALLOW_LIST)) == []
+
+
+# --------------------------------------------------------------------------- suspect text layers
+def _source_lines() -> list[str]:
+    return [line for line in DEVA_TEXT_LAYER_SOURCE.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _no_space(text: str) -> str:
+    return "".join(text.split())
+
+
+def _forbidden_vision(png: bytes) -> str:
+    raise AssertionError("a page with a text layer must never be sent to vision")
+
+
+def test_chrome_printed_marathi_text_layer_is_fragmented():
+    result = extract_pdf(
+        DEVA_TEXT_LAYER_PDF.read_bytes(),
+        max_pages=5,
+        ocr=PageOcr(_settings(ocr_engine="none"), vision=_forbidden_vision),
+        language="mr",
+    )
+    page = result.pages[0]
+    source = "\n".join(_source_lines())
+    assert deva_fragmentation(page.text) >= 0.3  # PDFium put spaces inside the words
+    assert deva_fragmentation(source) <= 0.05
+    assert _no_space(page.text) == _no_space(source)  # the only defect is spacing
+    assert text_layer_suspect(page.text, "mr") == "fragmented"
+    assert (page.method, page.label, result.warnings) == ("text", "पृष्ठ 1", ["text_layer_suspect"])
+
+
+@pytest.mark.parametrize("language", ["hu", "en"])
+def test_latin_languages_never_check_the_text_layer(fake_tesseract, language):
+    fake = fake_tesseract(result=_tesseract_data(_line_words(_source_lines(), 95.0)))
+    result = extract_pdf(
+        DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=PageOcr(_settings()), language=language
+    )
+    assert fake.calls == []
+    assert (result.pages[0].method, result.warnings) == ("text", [])
+
+
+def test_fragmented_layer_is_replaced_by_a_better_tesseract_reading(fake_tesseract):
+    fake = fake_tesseract(result=_tesseract_data(_line_words(_source_lines(), 91.0)))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="mr")
+    page = result.pages[0]
+    assert fake.calls[0]["lang"] == "mar+eng"
+    assert (page.method, page.ocr_confidence, page.label) == ("ocr", 91.0, "पृष्ठ 1")
+    assert page.text == normalize_text("\n\n".join(_source_lines()))
+    assert "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी" in page.text  # whole words again
+    assert result.warnings == []
+    assert result.ocr_used is True
+
+
+def test_low_confidence_reread_keeps_the_layer_and_never_calls_vision(fake_tesseract):
+    """A suspect page of a Hindi document, Tesseract below the threshold: vision is NOT the fallback here."""
+    fake = fake_tesseract(result=_tesseract_data(_line_words(_source_lines(), 41.0)))
+    ocr = PageOcr(_settings(), languages="hin+eng", vision=_forbidden_vision)
+    result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="hi")
+    page = result.pages[0]
+    assert len(fake.calls) == 1
+    assert (page.method, page.ocr_confidence) == ("text", None)
+    assert deva_fragmentation(page.text) >= 0.3  # the PDFium layer is kept
+    assert result.warnings == ["text_layer_suspect"]
+
+
+def test_reread_that_is_not_better_keeps_the_layer(fake_tesseract):
+    fragmented = (
+        extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=PageOcr(_settings(ocr_engine="none")))
+        .pages[0]
+        .text
+    )
+    fake_tesseract(result=_tesseract_data(_line_words(fragmented.splitlines(), 96.0)))
+    ocr = PageOcr(_settings(), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="mr")
+    assert (result.pages[0].method, result.warnings) == ("text", ["text_layer_suspect"])
+
+
+@pytest.mark.parametrize(
+    "error",
+    [pytesseract.TesseractNotFoundError(), RuntimeError("Tesseract process timeout")],
+    ids=["missing", "timeout"],
+)
+def test_reread_failures_keep_the_layer_with_the_suspect_warning_only(fake_tesseract, error):
+    fake_tesseract(error=error)
+    ocr = PageOcr(_settings(), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="mr")
+    assert (result.pages[0].method, result.warnings) == ("text", ["text_layer_suspect"])
+
+
+def test_suspect_layer_without_a_tesseract_model_warns_without_ocr(fake_tesseract):
+    fake = fake_tesseract(result=_tesseract_data(_line_words(_source_lines(), 95.0)))
+    ocr = PageOcr(_settings(ocr_languages="hun+eng"), languages=None, vision=_forbidden_vision)
+    result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="mr")
+    assert fake.calls == []
+    assert result.warnings == ["text_layer_suspect"]
+
+
+HINDI_RECEIPT_LINES = (
+    "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कल्पित कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।",
+    "मैं पुष्टि करता हूँ कि नीचे दी गई तालिका में लिखा सारा माल साइट पर प्राप्त हुआ है।",
+    "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।",
+    "स्टील और सीमेंट की गुणवत्ता की जाँच माल उतारते समय साइट पर ही की गई।",
+)
+ENGLISH_ANNEXURE_LINES = [
+    "ANNEXURE A - Statement of account of the complainant",
+    "The said cheque was returned unpaid on 14.08.2026 with the remark Funds Insufficient.",
+    "No cash receipt is recorded for the customer in the books of account of the company.",
+]
+
+
+def test_legacy_font_layer_is_suspect_but_an_english_annexure_is_not(fake_tesseract):
+    fake = fake_tesseract(result=_tesseract_data(_line_words(HINDI_RECEIPT_LINES, 88.0)))
+    data = text_pdf([list(LEGACY_FONT_LINES), ENGLISH_ANNEXURE_LINES])
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="hin+eng", vision=_forbidden_vision)
+    result = extract_pdf(data, max_pages=5, ocr=ocr, language="hi")
+    legacy, annexure = result.pages
+    assert len(fake.calls) == 1  # only the legacy-font page is read again
+    assert (legacy.method, legacy.ocr_confidence) == ("ocr", 88.0)
+    assert legacy.text.startswith("मैं, राजेश यादव")
+    assert devanagari_share(legacy.text) > 0.9
+    assert (annexure.method, annexure.label) == ("text", "पृष्ठ 2")
+    assert annexure.text.startswith("ANNEXURE A")
+    assert result.warnings == []
+
+
+def test_legacy_font_layer_is_kept_when_ocr_does_not_find_devanagari(fake_tesseract):
+    fake_tesseract(result=_tesseract_data(_line_words(LEGACY_FONT_LINES, 90.0)))
+    ocr = PageOcr(_settings(), languages="hin+eng", vision=_forbidden_vision)
+    result = extract_pdf(text_pdf([list(LEGACY_FONT_LINES)]), max_pages=5, ocr=ocr, language="hi")
+    assert (result.pages[0].method, result.warnings) == ("text", ["text_layer_suspect"])
+    off = extract_pdf(
+        text_pdf([list(LEGACY_FONT_LINES)]),
+        max_pages=5,
+        ocr=PageOcr(_settings(ocr_engine="none")),
+        language="mr",
+    )
+    assert off.warnings == ["text_layer_suspect"]
+
+
+def test_text_layer_suspect_rules():
+    legacy = "\n".join(LEGACY_FONT_LINES)
+    assert text_layer_suspect(legacy, "hi") == "legacy_font"
+    assert text_layer_suspect(legacy, "en") is None  # Latin-script documents are never checked
+    assert text_layer_suspect("\n".join(ENGLISH_ANNEXURE_LINES), "mr") is None
+    assert text_layer_suspect("\n".join(HINDI_RECEIPT_LINES), "hi") is None  # natural Hindi prose
+    assert text_layer_suspect("eSa jkts'k ;kno", "hi") is None  # too few letters to judge
+    reply = (
+        "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात. "
+        "नोटिशीतील मजकूर माझ्या अशिलांना मान्य नाही. सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही."
+    )
+    assert text_layer_suspect(reply, "mr") is None
+
+
+@pytest.mark.skipif(
+    shutil.which("tesseract") is None, reason="Tesseract is not installed (it is in the Docker image)"
+)
+def test_real_tesseract_rereads_the_fragmented_marathi_layer():
+    if "mar" not in set(pytesseract.get_languages(config="")):
+        pytest.skip("the Tesseract Marathi model (mar) is not installed")
+    settings = _settings(ocr_languages=FULL_ALLOW_LIST)
+    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, "mr"), vision=_forbidden_vision)
+    result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="mr")
+    page = result.pages[0]
+    truth = _gate_text(" ".join(_source_lines()))
+    cer_gate = Levenshtein.distance(_gate_text(page.text), truth) / len(truth)
+    print(
+        json.dumps({"method": page.method, "confidence": page.ocr_confidence, "cer_gate": round(cer_gate, 4)})
+    )
+    assert page.method == "ocr", result.warnings
+    assert deva_fragmentation(page.text) <= 0.2
+    # Judged like the OCR proof pages (gate CER within the 5% target). Exact sentences are too strict an
+    # oracle for real OCR: the Debian "fast" mar model reads some dandas as "|" and an occasional word
+    # wrongly (measured in the wave-2 gate: CER 0.021, 3 of 7 sentences verbatim).
+    assert cer_gate <= 0.05
+    ocr_text = fold_match(_no_space(page.text))
+    found = [line for line in _source_lines() if fold_match(_no_space(line)) in ocr_text]
+    assert len(found) >= 2, found
+
+
+# --------------------------------------------------------------------------- real Devanagari OCR (proof)
+def _ocr_smoke_fixtures() -> list[dict]:
+    path = OCR_SMOKE_DIR / "manifest.json"
+    if not path.is_file():
+        return []
+    fixtures: list[dict] = json.loads(path.read_text(encoding="utf-8"))["fixtures"]
+    return fixtures
+
+
+def _gate_text(text: str) -> str:
+    return " ".join(fold_match(normalize_text(text)).split())
+
+
+def _installed_tesseract_languages() -> set[str]:
+    if shutil.which("tesseract") is None:
+        return set()
+    try:
+        return set(pytesseract.get_languages(config=""))
+    except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError, OSError):
+        return set()
+
+
+@pytest.mark.parametrize("fixture", _ocr_smoke_fixtures(), ids=lambda f: f["file"].removesuffix(".pdf"))
+def test_real_tesseract_reads_devanagari_scans(fixture):
+    """The OCR proof pages, judged exactly like ``python -m verdictum.ocr_selftest`` judges them."""
+    if not {"hin", "mar"} <= _installed_tesseract_languages():
+        pytest.skip("the Tesseract Hindi and Marathi models (hin, mar) are not installed")
+    data = (OCR_SMOKE_DIR / fixture["file"]).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == fixture["sha256"]
+    assert len(data) == fixture["size_bytes"]
+    language = fixture["content_language"]
+    settings = _settings(ocr_languages=FULL_ALLOW_LIST)
+    ocr = PageOcr(
+        settings,
+        languages=resolve_ocr_languages(settings, language),
+        threshold=LOW_CONFIDENCE_THRESHOLDS[language],
+    )
+    result = extract_pdf(data, max_pages=5, ocr=ocr, language=language)
+    page = result.pages[0]
+    truth = (OCR_SMOKE_DIR / fixture["ground_truth"]).read_text(encoding="utf-8")
+    gate_ocr, gate_truth = _gate_text(page.text), _gate_text(truth)
+    raw_ocr, raw_truth = " ".join(normalize_text(page.text).split()), " ".join(normalize_text(truth).split())
+    cer_gate = Levenshtein.distance(gate_ocr, gate_truth) / len(gate_truth)
+    cer_raw = Levenshtein.distance(raw_ocr, raw_truth) / len(raw_truth)
+    missing = [token for token in fixture["must_contain"] if token not in fold_search(page.text)]
+    print(
+        json.dumps(
+            {
+                "file": fixture["file"],
+                "language": language,
+                "tesseract": ocr.languages,
+                "confidence": page.ocr_confidence,
+                "cer_gate": round(cer_gate, 4),
+                "cer_raw": round(cer_raw, 4),
+                "missing_tokens": missing,
+            },
+            ensure_ascii=False,
+        )
+    )
+    # Sanity gates (always enforced).
+    assert page.method == "ocr"
+    assert isinstance(page.ocr_confidence, float)
+    letters = sum(1 for ch in page.text if unicodedata.category(ch).startswith("L"))
+    assert letters >= 200
+    assert devanagari_share(page.text) >= 0.6
+    # Phase-2 thresholds, once the manifest sets them.
+    if fixture["max_cer"] is not None:
+        assert cer_gate <= fixture["max_cer"]
+    if fixture["enforce_must_contain"]:
+        assert missing == []
 
 
 # --------------------------------------------------------------------------- DOCX

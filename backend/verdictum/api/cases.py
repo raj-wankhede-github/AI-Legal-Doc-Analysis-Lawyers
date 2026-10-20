@@ -5,7 +5,8 @@ Authorization (spec §4):
 * ``GET /cases``: members see their cases; firm admins see every case of the firm (``my_role`` is ``null``
   where they are not members).
 * ``GET /cases/{id}``: members, plus firm admins (metadata only; this endpoint exposes no document content).
-* ``POST /cases``: firm role ``admin`` or ``lawyer``. The creator becomes the owner.
+* ``POST /cases``: firm role ``admin`` or ``lawyer``. The creator becomes the owner. ``content_language``
+  defaults to the firm's default language and must be one of the legal profile's output languages.
 * ``PATCH`` / ``DELETE /cases/{id}``: case owner (a firm admin who is not the owner gets 403, since the case
   is visible to them).
 * Members: the case owner or a firm admin (also without membership; admins may add themselves, and that is
@@ -69,6 +70,7 @@ def _summary(case: Case, my_role: str | None, document_count: int) -> CaseSummar
         procedural_stage=case.procedural_stage,
         status=case.status,
         client_name=case.client_name,
+        content_language=case.content_language,
         my_role=my_role,
         document_count=document_count,
         created_at=case.created_at,

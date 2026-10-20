@@ -68,8 +68,24 @@ def test_taxonomy_is_grouped_sorted_and_firm_scoped(client, db):
         "key": "peren_kivuli",
         "label_hu": "Peren kívüli szakasz",
         "label_en": "Pre-litigation",
+        "label_hi": None,
+        "label_mr": None,
     }
     assert [t["key"] for t in body["objectives"]] == ["fizetesi_felszolitas", "keresetlevel"]
+
+
+def test_taxonomy_of_an_india_firm_has_hindi_and_marathi_labels(client, db):
+    firm = make_firm(db, legal_profile="in")
+    login(client, make_user(db, firm, locale="hi"))
+    body = client.get("/api/taxonomy").json()
+    assert [t["key"] for t in body["case_types"]] == ["cheque_dishonour", "civil_recovery"]
+    assert body["procedural_stages"][0] == {
+        "key": "pre_litigation",
+        "label_hu": "Pre-litigation / legal notice",  # the fallback label mirrors label_en
+        "label_en": "Pre-litigation / legal notice",
+        "label_hi": "मुकदमा-पूर्व",
+        "label_mr": "दावापूर्व",
+    }
 
 
 def test_meta_in_demo_mode(client, db):

@@ -5,8 +5,8 @@
 * ``05_statement_of_account_en.docx`` - the client's English statement of account (ledger)
 
 Every sentence comes from ``case_facts_in.py``. Devanagari text uses the complex-script font slot
-(``w:rFonts w:cs="Nirmala UI"``, ``w:szCs``, ``w:bCs``) and the language tags ``w:lang w:val="en-IN"`` plus
-``w:bidi="hi-IN"``/``"mr-IN"``. The output is byte-reproducible via ``docx_documents.normalize_docx`` (fixed ZIP
+(``w:rFonts w:cs="Noto Serif Devanagari"``, ``w:szCs``, ``w:bCs``) and the language tags
+``w:lang w:val="en-IN"`` plus ``w:bidi="hi-IN"``/``"mr-IN"``. The output is byte-reproducible via ``docx_documents.normalize_docx`` (fixed ZIP
 timestamps, honest minimal ``app.xml``).
 """
 
@@ -32,7 +32,7 @@ from docx.text.paragraph import Paragraph
 NAVY = RGBColor(0x1B, 0x2A, 0x4A)
 GREY = RGBColor(0x55, 0x55, 0x55)
 LATIN_FONT = "Calibri"
-DEVANAGARI_FONT = "Nirmala UI"
+DEVANAGARI_FONT = "Noto Serif Devanagari"  # SIL OFL 1.1 (named, not embedded)
 BIDI_LANG = {"en": "hi-IN", "hi": "hi-IN", "mr": "mr-IN"}
 CORE_LANG = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN"}
 PAGE_WORD = {"en": "Page", "hi": "पृष्ठ", "mr": "पृष्ठ"}

@@ -18,25 +18,34 @@ Security properties:
   document containing ``</passage><passage ref="S99">`` cannot forge bundle structure;
 * nothing is silently dropped: when passages do not fit the token budget ``truncated`` is recorded and must be
   surfaced to the user (``context_info``).
+
+Languages: words are :data:`verdictum.text.scripts.WORD_RE` tokens, so Hindi and Marathi words stay whole.
+Hungarian and English focus terms keep their 6-letter prefix stems; Devanagari words are stemmed with
+:func:`verdictum.text.lexicon.deva_stem` (digits folded to ASCII) and match passages by prefix. Case metadata
+and citation contexts are labelled in Hungarian (``labels="hu"``) or English (``labels="en"``, the India
+profile, whose prompt instructions are English).
 """
 
 from __future__ import annotations
 
 import html
-import math
 import re
 import uuid
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from verdictum.ai.output_text import NOT_PROVIDED, MetadataLabels
 from verdictum.ai.provider import CitationDocument, DemoContext, Passage, RawCitation
 from verdictum.db import TENANT_KEY
 from verdictum.models import Case, Chunk, Document, DocumentPage
+from verdictum.text import scripts
+from verdictum.text.lexicon import DEVA_STOPWORDS, deva_stem
+from verdictum.text.scripts import WORD_RE, fold_search, grapheme_clusters
 
 # Rough structural overhead of the bundle markup, in estimated tokens.
 BUNDLE_OVERHEAD_TOKENS = 10
@@ -54,7 +63,7 @@ INVISIBLE_CODEPOINTS: tuple[int, ...] = (
     0x2066, 0x2067, 0x2068, 0x2069,  # bidi isolates
 )  # fmt: skip
 _INVISIBLE = dict.fromkeys(INVISIBLE_CODEPOINTS, None)
-_WORD_RE = re.compile(r"\w+")
+_DEVANAGARI_RE = re.compile("[\u0900-\u097f]")
 _STOPWORDS = frozenset(
     {
         # Hungarian function words (>= 3 letters; shorter tokens are ignored anyway)
@@ -71,8 +80,9 @@ _STOPWORDS = frozenset(
 
 # --------------------------------------------------------------------------- text helpers
 def estimate_tokens(text: str) -> int:
-    """Conservative token estimate: ``ceil(len / 3)`` (Hungarian is token-dense)."""
-    return math.ceil(len(text) / 3) if text else 0
+    """Conservative token estimate (:func:`verdictum.text.scripts.estimate_tokens`): ``ceil(len / 3)`` for
+    Latin text (Hungarian is token-dense), one token per Devanagari code point."""
+    return scripts.estimate_tokens(text)
 
 
 def clean_text(text: str) -> str:
@@ -265,9 +275,27 @@ class _Candidate:
     first_of_document: bool
 
 
+def _devanagari_stem(word: str) -> str | None:
+    """Stem of a token that contains Devanagari (digits folded to ASCII), ``None`` for stopwords and
+    one-cluster tokens."""
+    if word in DEVA_STOPWORDS:
+        return None
+    folded = fold_search(word)
+    if folded.isdigit():
+        return folded if len(folded) >= 2 else None
+    if grapheme_clusters(folded) < 2:
+        return None
+    return deva_stem(folded)
+
+
 def _stems(text: str) -> Counter[str]:
     stems: Counter[str] = Counter()
-    for word in _WORD_RE.findall(text.casefold()):
+    for word in WORD_RE.findall(text.casefold()):
+        if _DEVANAGARI_RE.search(word):
+            stem = _devanagari_stem(word)
+            if stem is not None:
+                stems[stem] += 1
+            continue
         if word in _STOPWORDS:
             continue
         if word.isdigit():
@@ -280,8 +308,19 @@ def _stems(text: str) -> Counter[str]:
 
 
 def _relevance(candidate_stems: Counter[str], focus: set[str]) -> tuple[int, int]:
-    matched = [stem for stem in focus if stem in candidate_stems]
-    return len(matched), sum(candidate_stems[stem] for stem in matched)
+    """(matched focus stems, their occurrences). Latin stems match exactly (6-letter prefixes on both sides);
+    a Devanagari stem matches every passage stem it is a prefix of, because :func:`deva_stem` strips one
+    suffix only (the stem of a Marathi court word also finds its locative and genitive forms)."""
+    matched = occurrences = 0
+    for stem in focus:
+        if _DEVANAGARI_RE.search(stem):
+            count = sum(n for candidate, n in candidate_stems.items() if candidate.startswith(stem))
+        else:
+            count = candidate_stems.get(stem, 0)
+        if count:
+            matched += 1
+            occurrences += count
+    return matched, occurrences
 
 
 def _resolve_firm_id(db: Session, firm_id: uuid.UUID | str | None) -> uuid.UUID | None:
@@ -483,23 +522,41 @@ def case_metadata(
     }
 
 
-_METADATA_LABELS = (
-    ("title", "Ügy"),
-    ("reference_no", "Ügyszám"),
-    ("case_type", "Ügytípus"),
-    ("procedural_stage", "Eljárási szakasz"),
-    ("client_name", "Ügyfél (akit képviselünk)"),
-    ("opposing_party", "Ellenérdekű fél"),
-    ("description", "Az ügy leírása"),
-)
+# Line labels of the case metadata block per label language (languages.ProfileSpec.metadata_labels); an empty
+# field is written as output_text.NOT_PROVIDED.
+_METADATA_LABELS: Final[Mapping[MetadataLabels, tuple[tuple[str, str], ...]]] = {
+    "hu": (
+        ("title", "Ügy"),
+        ("reference_no", "Ügyszám"),
+        ("case_type", "Ügytípus"),
+        ("procedural_stage", "Eljárási szakasz"),
+        ("client_name", "Ügyfél (akit képviselünk)"),
+        ("opposing_party", "Ellenérdekű fél"),
+        ("description", "Az ügy leírása"),
+    ),
+    "en": (
+        ("title", "Case"),
+        ("reference_no", "Reference no."),
+        ("case_type", "Case type"),
+        ("procedural_stage", "Procedural stage"),
+        ("client_name", "Client (whom we represent)"),
+        ("opposing_party", "Opposing party"),
+        ("description", "Case description"),
+    ),
+}
 
 
-def format_case_metadata(meta: Mapping[str, Any]) -> str:
-    """Render :func:`case_metadata` as labelled lines (raw — :meth:`Prompt.render` escapes it)."""
+def format_case_metadata(meta: Mapping[str, Any], *, labels: MetadataLabels = "hu") -> str:
+    """Render :func:`case_metadata` as labelled lines (raw — :meth:`Prompt.render` escapes it).
+
+    ``labels``: ``"hu"`` (Hungarian profile, as before) or ``"en"`` (India profile: English labels, because
+    its prompt instructions are English; the values stay as stored).
+    """
+    empty = NOT_PROVIDED[labels]
     lines = []
-    for key, label in _METADATA_LABELS:
+    for key, label in _METADATA_LABELS[labels]:
         value = str(meta.get(key) or "").strip()
-        lines.append(f"{label}: {value if value else '(nincs megadva)'}")
+        lines.append(f"{label}: {value if value else empty}")
     return "\n".join(lines)
 
 
@@ -530,8 +587,22 @@ class CitationIndex:
         return list(blocks[start:end])
 
 
-def build_citation_documents(selection: PassageSelection) -> tuple[list[CitationDocument], CitationIndex]:
-    """One :class:`CitationDocument` per selected document (one content block per passage) + its index."""
+def citation_document_context(passage: SelectedPassage, *, labels: MetadataLabels = "hu") -> str:
+    """The ``context`` of a citation document: which case document it is, its kind and page count."""
+    pages = passage.document_pages
+    if labels == "en":
+        unit = "page" if pages == 1 else "pages"
+        return f"Case document {passage.document_ref} ({passage.kind}, {pages} {unit})."
+    return f"Az ügy {passage.document_ref} jelű dokumentuma ({passage.kind}, {pages} oldal)."
+
+
+def build_citation_documents(
+    selection: PassageSelection, *, labels: MetadataLabels = "hu"
+) -> tuple[list[CitationDocument], CitationIndex]:
+    """One :class:`CitationDocument` per selected document (one content block per passage) + its index.
+
+    ``labels`` is the language of each document's context line (see :func:`format_case_metadata`).
+    """
     documents: list[CitationDocument] = []
     index: list[tuple[RefEntry, ...]] = []
     ref_map = selection.ref_map()
@@ -546,9 +617,7 @@ def build_citation_documents(selection: PassageSelection) -> tuple[list[Citation
         documents.append(
             CitationDocument(
                 title=clean_text(head.filename)[:200],
-                context=(
-                    f"Az ügy {head.document_ref} jelű dokumentuma ({head.kind}, {head.document_pages} oldal)."
-                ),
+                context=citation_document_context(head, labels=labels),
                 passages=list(texts),
             )
         )

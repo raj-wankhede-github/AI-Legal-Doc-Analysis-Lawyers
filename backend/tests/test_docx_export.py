@@ -1,5 +1,7 @@
 """DOCX export: layout, notice, headings, citation markers, sources list, review comments and highlighting,
-placeholder styling, core properties without e-mail addresses, untrusted text and download file names."""
+placeholder styling, core properties without e-mail addresses, untrusted text and download file names, and the
+export of English, Hindi and Marathi drafts (labels, Word language, fonts, dates, page labels, starter
+notice)."""
 
 from __future__ import annotations
 
@@ -12,15 +14,19 @@ from typing import Any
 import pytest
 from docx import Document as load_docx
 from docx.enum.text import WD_COLOR_INDEX
+from docx.oxml.ns import qn
 from docx.shared import Mm, RGBColor
 
 from verdictum.models import Case, Draft, DraftVersion, Firm
 from verdictum.services.docx_export import (
     COMMENT_AUTHOR,
+    EXPORT_LABELS,
     NOTICE,
     build_docx,
     content_disposition,
+    display_label,
     export_filenames,
+    export_language,
     review_reasons,
     xml_safe,
 )
@@ -302,3 +308,206 @@ def test_long_titles_are_truncated():
     ascii_name, utf8_name = export_filenames("é" * 500, 12)
     assert ascii_name == "e" * 120 + "_v12.docx"
     assert utf8_name == "é" * 120 + "_v12.docx"
+
+
+# --------------------------------------------------------------------------- languages (design D18)
+REPLY_MR = "04_reply_notice_mr.docx"
+NOTICE_EN = "01_legal_notice_s138_en.pdf"
+# 20:00 UTC on 1 March is already 2 March in India (and still 1 March in Budapest).
+EVENING_UTC = datetime(2026, 3, 1, 20, 0, tzinfo=UTC)
+
+
+def in_source(quote: str, *, filename: str, label: str, chunk: str) -> dict[str, Any]:
+    return {**source(quote, chunk=chunk), "filename": filename, "label": label}
+
+
+def india_sections(marker: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "key": "heading",
+            "title": "Heading",
+            "kind": "fixed",
+            "paragraphs": [
+                paragraph(
+                    "p-00000011",
+                    f"To,\nVikram Kulkarni\n{marker}",
+                    support="no_source",
+                    needs_review=True,
+                    note="Contains missing information.",
+                )
+            ],
+        },
+        {
+            "key": "transaction",
+            "title": "Transaction",
+            "kind": "ai",
+            "paragraphs": [
+                paragraph(
+                    "p-00000012",
+                    "Cheque No. 004512 for ₹ 4,50,000/- was returned unpaid; the reply calls it a security "
+                    "cheque.",
+                    sources=[
+                        in_source(
+                            "धनादेश क्र. ००४५१२ बाबत उत्तर", filename=REPLY_MR, label="पृष्ठ 1", chunk=CHUNK
+                        ),
+                        in_source("Cheque No. 004512", filename=NOTICE_EN, label="Page 2", chunk=OTHER_CHUNK),
+                    ],
+                ),
+                paragraph("p-00000013", "No source here.", support="no_source", edited=True),
+            ],
+        },
+    ]
+
+
+def export_india(language: str, *, starter: bool = True, marker: str = "[[MISSING: postal address]]") -> Any:
+    firm = Firm(
+        id=uuid.uuid4(), name="Deshpande & Associates, Advocates (fictional)", slug="da", legal_profile="in"
+    )
+    case = Case(
+        id=uuid.uuid4(),
+        firm_id=firm.id,
+        title="Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)",
+        reference_no="DA/2026/0138",
+        case_type="cheque_dishonour",
+        procedural_stage="pre_litigation",
+        created_by_id=uuid.uuid4(),
+    )
+    draft = Draft(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, title="Legal notice – s.138")
+    generation: dict[str, Any] = {
+        "model": "demo-offline",
+        "prompt_version": "draft_section_in@2026-10-20.1",
+        "template_version": 1,
+        "output_language": language,
+    }
+    if starter:
+        generation["starter_template"] = True
+    content = build_content(india_sections(marker), context=None, generation=generation)
+    version = DraftVersion(
+        id=uuid.uuid4(), draft_id=draft.id, version_no=1, source="ai_generate", content=content
+    )
+    data = build_docx(draft=draft, version=version, case=case, firm=firm, exported_at=EVENING_UTC)
+    return load_docx(io.BytesIO(data)), data
+
+
+def style_language(document: Any, name: str = "Normal") -> dict[str, str | None]:
+    """``w:lang`` of a style: ``val`` (Latin text) and ``bidi`` (complex scripts such as Devanagari)."""
+    lang = document.styles[name].element.get_or_add_rPr().find(qn("w:lang"))
+    return {"val": lang.get(qn("w:val")), "bidi": lang.get(qn("w:bidi"))}
+
+
+def style_fonts(document: Any, name: str) -> dict[str, str | None]:
+    rfonts = document.styles[name].element.get_or_add_rPr().find(qn("w:rFonts"))
+    return {slot: rfonts.get(qn(f"w:{slot}")) for slot in ("ascii", "hAnsi", "eastAsia", "cs")}
+
+
+def test_english_draft_export_labels_language_and_fonts() -> None:
+    document, _ = export_india("en")
+    texts = [p.text for p in document.paragraphs]
+    assert texts[0] == "Legal notice – s.138"
+    assert "Case: Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" in texts
+    assert "Reference: DA/2026/0138" in texts
+    assert "Version: v1 (AI generation) · Exported: 2 March 2026" in texts  # the date in India
+    assert "⚠ AI-assisted draft – must be reviewed by an advocate" in texts
+    assert "⚠ Generated from a starter template – must be reviewed by an advocate." in texts
+    headings = [p.text for p in document.paragraphs if p.style.name == "Heading 1"]
+    assert headings == ["Heading", "Transaction", "Missing information", "Sources"]
+    sources = [p.text for p in document.paragraphs if p.text.startswith("[")]
+    assert sources == [
+        f"[1] {REPLY_MR}, Page 1 – “धनादेश क्र. ००४५१२ बाबत उत्तर” ✓ verified",  # पृष्ठ 1 re-rendered
+        f"[2] {NOTICE_EN}, Page 2 – “Cheque No. 004512” ✓ verified",
+    ]
+    comments = [c.text for c in document.comments]
+    assert "To be reviewed: Contains missing information." in comments
+    assert "No verified source supports this paragraph. Paragraph edited by hand." in comments
+    marker = next(r for r in find(document, "To,").runs if r.text.startswith("[[MISSING"))
+    assert marker.bold is True and marker.font.color.rgb == RGBColor(0xC0, 0x00, 0x00)
+    assert (
+        "AI-assisted draft – must be reviewed by an advocate · Page"
+        in document.sections[0].footer.paragraphs[0].text
+    )
+    assert style_language(document) == {"val": "en-IN", "bidi": None}
+    assert style_fonts(document, "Normal") == {
+        "ascii": "Calibri",
+        "hAnsi": "Calibri",
+        "eastAsia": "Calibri",
+        "cs": "Nirmala UI",  # Devanagari runs (quotes, names) render with a Devanagari font
+    }
+    assert style_fonts(document, "Heading 1")["ascii"] == "Cambria"
+    assert style_fonts(document, "Heading 1")["cs"] == "Nirmala UI"
+    props = document.core_properties
+    assert (
+        props.language == "en-IN" and props.category == "Verdictum draft" and props.content_status == "Draft"
+    )
+    assert props.comments == "AI-assisted draft – must be reviewed by an advocate"
+
+
+@pytest.mark.parametrize(
+    ("language", "version_line", "headings", "verified"),
+    [
+        ("hi", "संस्करण: v1 (AI द्वारा निर्मित) · निर्यात: 2 मार्च 2026", ["अनुपलब्ध जानकारी", "स्रोत"], "✓ सत्यापित"),
+        ("mr", "आवृत्ती: v1 (AI निर्मिती) · निर्यात: 2 मार्च 2026", ["अनुपलब्ध माहिती", "स्रोत"], "✓ पडताळलेले"),
+    ],
+)
+def test_devanagari_draft_export(
+    language: str, version_line: str, headings: list[str], verified: str
+) -> None:
+    document, _ = export_india(language, marker="[[अनुपलब्ध: पत्ता]]")
+    texts = [p.text for p in document.paragraphs]
+    assert version_line in texts
+    assert [p.text for p in document.paragraphs if p.style.name == "Heading 1"][2:] == headings
+    sources = [p.text for p in document.paragraphs if p.text.startswith("[")]
+    assert sources[1] == f"[2] {NOTICE_EN}, पृष्ठ 2 – “Cheque No. 004512” {verified}"  # Page 2 re-rendered
+    marker = next(r for r in find(document, "To,").runs if r.text.startswith("[[अनुपलब्ध"))
+    assert marker.text == "[[अनुपलब्ध: पत्ता]]" and marker.bold is True  # a Devanagari keyword is a marker
+    assert style_language(document) == {"val": "en-IN", "bidi": f"{language}-IN"}
+    assert style_fonts(document, "Normal")["cs"] == style_fonts(document, "Title")["cs"] == "Nirmala UI"
+    assert document.core_properties.language == f"{language}-IN"
+    assert len(list(document.comments)) == 2
+
+
+def test_starter_notice_only_for_starter_drafts() -> None:
+    document, _ = export_india("en", starter=False)
+    texts = [p.text for p in document.paragraphs]
+    assert "⚠ AI-assisted draft – must be reviewed by an advocate" in texts
+    assert not any("starter template" in t for t in texts)
+
+
+def test_hungarian_export_keeps_its_language_settings(exported) -> None:
+    document, _ = exported
+    assert style_language(document) == {"val": "hu-HU", "bidi": None}
+    assert style_fonts(document, "Normal") == dict.fromkeys(("ascii", "hAnsi", "eastAsia", "cs"), "Calibri")
+    assert style_fonts(document, "Heading 1")["cs"] == "Cambria"
+    assert not any("Kezdő sablonból" in p.text for p in document.paragraphs)
+    assert export_language(DraftVersion(content={"generation": {"model": "x"}})) == "hu"
+    assert export_language(DraftVersion(content={"generation": {"output_language": "xx"}})) == "hu"
+    assert export_language(DraftVersion(content={"generation": {"output_language": "mr"}})) == "mr"
+
+
+def test_display_label_per_language() -> None:
+    assert display_label("2. oldal", "en") == "Page 2"
+    assert display_label("Page 7", "hi") == "पृष्ठ 7"
+    assert display_label("पृष्ठ 3", "en") == "Page 3"
+    assert display_label("Page 7", "hu") == "Page 7"  # Hungarian drafts keep every stored label
+    assert display_label("¶ 3–5", "mr") == "¶ 3–5"
+    assert display_label(None, "en") is None
+
+
+def test_export_filenames_fall_back_per_language() -> None:
+    assert export_filenames("कायदेशीर नोटीस", 1, language="mr") == ("draft_v1.docx", "कायदेशीर नोटीस_v1.docx")
+    assert export_filenames("...", 2, language="en") == ("draft_v2.docx", "draft_v2.docx")
+    assert export_filenames("कायदेशीर नोटीस", 1) == ("tervezet_v1.docx", "कायदेशीर नोटीस_v1.docx")
+    header = content_disposition("कानूनी नोटिस", 4, language="hi")
+    assert header.startswith("attachment; filename=\"draft_v4.docx\"; filename*=UTF-8''") and header.isascii()
+
+
+def test_review_reasons_per_language() -> None:
+    flagged = {"needs_review": True, "review_note": "यात अनुपलब्ध माहिती आहे.", "support": "unverified"}
+    assert review_reasons("ai", flagged, language="mr") == [
+        "तपासावे: यात अनुपलब्ध माहिती आहे.",
+        "उद्धृत स्रोत दस्तऐवजांमध्ये पडताळता आला नाही.",
+    ]
+    assert review_reasons("ai", {"support": "no_source", "edited": True}, language="en") == [
+        "No verified source supports this paragraph.",
+        "Paragraph edited by hand.",
+    ]
+    assert set(EXPORT_LABELS) == {"hu", "en", "hi", "mr"}

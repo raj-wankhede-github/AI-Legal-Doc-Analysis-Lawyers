@@ -23,7 +23,8 @@ from verdictum.text.lexicon import (
 )
 from verdictum.text.scripts import VIRAMA, WORD_RE, fold_search, grapheme_clusters
 
-# The suffix list as the design states it (order there is not strictly by length).
+# The suffix list as the design states it (order there is not strictly by length), plus "ियां", the anusvara
+# spelling of "ियाँ": search folds chandrabindu to anusvara before stemming (wave-2 gate).
 DESIGN_SUFFIXES = [
     "ांच्या",
     "च्या",
@@ -43,6 +44,7 @@ DESIGN_SUFFIXES = [
     "हून",
     "ियों",
     "ियाँ",
+    "ियां",
     "ाओं",
     "ाएँ",
     "ाएं",
@@ -103,6 +105,10 @@ def test_deva_stem_keeps_two_clusters() -> None:
     for word in words:
         if grapheme_clusters(word) >= 3:
             assert grapheme_clusters(deva_stem(word)) >= 2
+
+
+def test_chandrabindu_plural_stems_like_its_singular_after_search_folding() -> None:
+    assert deva_stem(fold_search("लड़कियाँ")) == deva_stem(fold_search("लड़की")) == "लडक"
 
 
 def test_suffixes_are_unique_and_longest_first() -> None:

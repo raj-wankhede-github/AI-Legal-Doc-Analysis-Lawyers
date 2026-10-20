@@ -54,11 +54,12 @@ inside Chrome-printed Devanagari words and sometimes repeats a syllable, and pyp
 ## Regenerate and verify
 
 ```powershell
-samples/.venv/Scripts/python samples/source/in/build_in.py --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+samples/.venv/Scripts/python samples/source/in/build_in.py --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+    --devanagari-font-dir <folder with the Noto Serif Devanagari TTFs; see samples/in/README.md>
 samples/.venv/Scripts/python samples/source/verify_samples.py --set ocr-smoke
 ```
 
 The generator prints each page with headless Chrome, which shapes Devanagari with HarfBuzz using Noto Serif
-Devanagari or Nirmala UI. It then checks that the text layer shows exactly the source lines, and rasterises the
+Devanagari (SIL OFL 1.1, pinned by SHA-256; see `samples/in/README.md`). It then checks that the text layer shows exactly the source lines, and rasterises the
 page with PDFium. Finally it degrades the image with the seeded `simulate_scan` from `build_samples.py`, so
 the output is reproducible. Pillow never draws Devanagari: it has no raqm shaping.

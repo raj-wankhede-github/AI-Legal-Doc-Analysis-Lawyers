@@ -395,6 +395,7 @@ through `pytesseract`, which looks for the `tesseract` executable on the `PATH`.
 | Situation | Result |
 |---|---|
 | Tesseract with `hun` + `eng` data on the `PATH` | Scanned pages are OCRed at 300 DPI; confidence below 60 adds an `ocr_low_confidence` warning |
+| Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up, and Hindi or Marathi scans get `ocr_failed`; set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
 
@@ -440,7 +441,7 @@ above, or a Windows/macOS build that includes the Hungarian language data) and m
 │   ├── e2e/                     Playwright: screenshots.spec.ts, support/ helpers, README
 │   ├── Dockerfile               SPA build + Caddy runtime
 │   └── vite.config.ts           dev proxy, production CSP meta tag, Vitest config
-├── deploy/                      Caddyfile, postgres/init/01-roles.sh, scripts/backup.sh, scripts/test-pg.sh
+├── deploy/                      Caddyfile, postgres/init/01-roles.sh, scripts/backup.sh, scripts/test-pg.sh, scripts/smoke_languages.py
 ├── samples/                     fictional sample case documents, manifest, generator and its tests
 ├── docs/                        this documentation
 ├── docker-compose.yml, .env.example, Makefile, .editorconfig, .gitattributes

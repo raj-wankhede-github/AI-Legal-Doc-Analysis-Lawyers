@@ -1,8 +1,10 @@
 """Draft generation / revision jobs with scripted fake providers: retry vs. permanent failure, resume after a
-retry, optional sections, usage accounting, source verification and what goes into the prompts."""
+retry, optional sections, usage accounting, source verification and what goes into the prompts, and the legal
+profiles (India drafts in the template language with localised notes and markers; Hungarian unchanged)."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Callable
 from datetime import timedelta
@@ -11,9 +13,16 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from tests.factories import login, make_document, run_jobs
-from tests.test_drafts_helpers import DraftingWorld, section, setup_drafting
+from tests.factories import login, make_document, make_template, run_jobs
+from tests.test_drafts_helpers import (
+    DraftingWorld,
+    all_paragraphs,
+    section,
+    setup_drafting,
+    setup_drafting_in,
+)
 from verdictum.ai.demo import DemoProvider
+from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
     AIRefusalError,
@@ -24,6 +33,9 @@ from verdictum.ai.provider import (
 )
 from verdictum.ai.schemas.common import SourceRef
 from verdictum.ai.schemas.drafting import DraftParagraph, DraftSectionOutput
+from verdictum.languages import MONTH_NAMES
+from verdictum.legal_content import STARTER_DISCLAIMERS
+from verdictum.legal_content.in_templates import S138_NOTICE_EN, S138_NOTICE_MR
 from verdictum.models import AIUsage, AnalysisRun, Document, Draft, DraftVersion, Job
 from verdictum.services import drafting
 
@@ -486,3 +498,233 @@ def test_stale_running_job_marks_failure_through_the_hook(world, db, app, provid
     run_jobs(app)
     stored = reload(db, draft)
     assert stored.generation_state == "failed" and stored.generation_error_code == "stale_lock"
+
+
+# --------------------------------------------------------------------- legal profiles (design D3, D13, D15)
+NOTICE_MR = S138_NOTICE_MR["name"]
+NOTICE_EN = S138_NOTICE_EN["name"]
+NOTICE_MR_AI_KEYS = [s["key"] for s in S138_NOTICE_MR["sections"] if s["kind"] == "ai"]
+MARATHI_TEXT = "आपला धनादेश क्र. ००४५१२ परत आला असून आपला पत्ता [[अनुपलब्ध: पत्ता]] आहे."
+
+
+def marathi_answer(kwargs: dict[str, Any]) -> DraftSectionOutput:
+    """A Marathi model answer with a localised missing-data keyword and a verbatim Marathi source."""
+    passage = next(p for p in kwargs["demo_hint"].passages if "धनादेश क्र. ००४५१२" in p.text)
+    return DraftSectionOutput(
+        paragraphs=[
+            DraftParagraph(
+                text=MARATHI_TEXT,
+                sources=[SourceRef(ref=passage.ref, quote="धनादेश क्र. ००४५१२")],
+                needs_review=False,
+                review_note=None,
+            )
+        ],
+        missing_information=["पत्ता"],
+    )
+
+
+def new_india_draft(world: DraftingWorld, db, template_name: str, instructions: str | None = None) -> Draft:
+    draft = drafting.create_draft(
+        db,
+        firm_id=world.firm.id,
+        case=world.case,
+        template=world.template(template_name),
+        user_id=world.editor.id,
+        title=None,
+        instructions=instructions,
+    )
+    db.commit()
+    return draft
+
+
+def version_content(db, draft, version_no: int = 1) -> dict[str, Any]:
+    db.expire_all()
+    version = db.scalar(
+        select(DraftVersion).where(DraftVersion.draft_id == draft.id, DraftVersion.version_no == version_no)
+    )
+    assert version is not None
+    content: dict[str, Any] = version.content
+    return content
+
+
+def test_india_draft_is_written_in_the_template_language(db, app, provider):
+    world = setup_drafting_in(db, case_language="en")
+    fake = provider(default=marathi_answer)
+    draft = new_india_draft(world, db, NOTICE_MR)
+    run_jobs(app)
+    content = version_content(db, draft)
+
+    assert len(fake.calls) == len(NOTICE_MR_AI_KEYS)
+    for call in fake.calls:
+        assert call["legal_profile"] == "in"
+        assert call["system"] == load_prompt("system_legal_analyst_in").text
+        instruction = call["instruction"]
+        assert "Task: draft one section of an Indian legal document" in instruction
+        assert "Write every free-text field in Marathi (मराठी, Devanagari script)." in instruction
+        assert f"Case: {world.case.title}" in instruction and "Case type: धनादेश अनादर" in instruction
+        assert "Purpose of the document: कायदेशीर नोटीस – " in instruction
+        assert STARTER_DISCLAIMERS["mr"] not in instruction  # a notice for the advocate, not a purpose
+        assert "<lawyer_guidance>\n(none)\n</lawyer_guidance>" in instruction and "(nincs" not in instruction
+        extras = call["demo_hint"].extras
+        assert extras["template"] == {
+            "name": NOTICE_MR,
+            "objective": "legal_notice",
+            "language": "mr",
+            "is_starter": True,
+        }
+        assert (extras["legal_profile"], extras["output_language"]) == ("in", "mr")
+
+    generation = content["generation"]
+    assert generation["output_language"] == "mr" and generation["starter_template"] is True
+    assert generation["prompt_version"].startswith("draft_section_in@")
+    # Fixed sections: the template's Marathi text with the Marathi date and the case data.
+    heading = section(content, "heading")
+    heading_text = "\n".join(p["text"] for p in heading["paragraphs"])
+    assert "आमचा संदर्भ: DA/2026/0138" in heading_text and "Vikram Kulkarni" in heading_text
+    assert any(month in heading_text for month in MONTH_NAMES["mr"])
+    marker = next(p for p in heading["paragraphs"] if "[[MISSING:" in p["text"])
+    assert marker["needs_review"] is True and marker["review_note"] == drafting.DRAFT_TEXTS["mr"].marker_note
+    # AI sections: the Devanagari keyword is stored as [[MISSING: …]] with a Marathi review note.
+    paragraph = section(content, NOTICE_MR_AI_KEYS[0])["paragraphs"][0]
+    assert paragraph["text"] == MARATHI_TEXT.replace("[[अनुपलब्ध: पत्ता]]", "[[MISSING: पत्ता]]")
+    assert paragraph["needs_review"] is True and paragraph["review_note"] == "यात अनुपलब्ध माहिती आहे."
+    assert paragraph["support"] == "supported" and paragraph["sources"][0]["verified"] is True
+    assert "पत्ता" in content["missing_information"]
+    stored = json.dumps(content, ensure_ascii=False)
+    assert "HIÁNYZÓ" not in stored and "Hiányzó" not in stored and "[[अनुपलब्ध" not in stored
+
+
+def test_india_template_language_wins_over_the_case_language(db, app, provider):
+    world = setup_drafting_in(db, case_language="mr")
+    fake = provider()  # the demo generator's output
+    draft = new_india_draft(
+        world, db, NOTICE_EN, instructions="State that the notice was sent by Speed Post."
+    )
+    run_jobs(app)
+    assert fake.calls and all(c["demo_hint"].extras["output_language"] == "en" for c in fake.calls)
+    for call in fake.calls:
+        assert "Write every free-text field in English." in call["instruction"]
+        assert "Case type: Cheque dishonour (NI Act s.138)" in call["instruction"]
+        assert "State that the notice was sent by Speed Post." in call["instruction"]
+    content = version_content(db, draft)
+    assert content["generation"]["output_language"] == "en"
+    heading_text = "\n".join(p["text"] for p in section(content, "heading")["paragraphs"])
+    assert "Our ref.: DA/2026/0138" in heading_text
+    assert any(month in heading_text for month in MONTH_NAMES["en"])
+    for _, paragraph in all_paragraphs(content):
+        if paragraph["needs_review"] and paragraph["review_note"]:
+            assert paragraph["review_note"] != drafting.DEFAULT_MARKER_NOTE  # localised to English
+
+
+def test_india_service_texts_follow_the_draft_language(db, app, provider):
+    world = setup_drafting_in(db, case_language="hi", reference_no="")
+    template = make_template(
+        db,
+        world.firm,
+        name="कानूनी नोटिस (परीक्षण)",
+        language="hi",
+        objective="legal_notice",
+        sections=[
+            {
+                "key": "heading",
+                "title": "शीर्षक",
+                "kind": "fixed",
+                "instructions": "",
+                "fixed_text": "संदर्भ: {{case.reference_no}}\nदिनांक: {{today}}\n{{case.unknown}}",
+                "required": True,
+            },
+            {
+                "key": "facts",
+                "title": "तथ्य",
+                "kind": "ai",
+                "instructions": "Summarise the facts.",
+                "fixed_text": "",
+                "required": False,
+            },
+        ],
+    )
+    provider([AIRefusalError("declined", category="other", usage=usage(stop_reason="refusal"))])
+    draft = drafting.create_draft(
+        db,
+        firm_id=world.firm.id,
+        case=world.case,
+        template=template,
+        user_id=world.editor.id,
+        title=None,
+        instructions=None,
+    )
+    db.commit()
+    run_jobs(app)
+    content = version_content(db, draft)
+    texts = drafting.DRAFT_TEXTS["hi"]
+    heading = section(content, "heading")["paragraphs"][0]
+    assert heading["text"].startswith("संदर्भ: [[MISSING: संदर्भ संख्या]]\nदिनांक: ")
+    assert any(month in heading["text"] for month in MONTH_NAMES["hi"])
+    assert heading["review_note"] == (
+        f"{texts.unknown_placeholder}{{{{case.unknown}}}}; {texts.missing_case_data}case.reference_no"
+    )
+    facts = section(content, "facts")["paragraphs"][0]
+    assert facts["text"] == "[[MISSING: तथ्य – यह खंड AI नहीं लिख सका; इसे हाथ से तैयार करना होगा]]"
+    assert facts["review_note"] == "AI निर्माण विफल रहा (ai_refused); यह खंड हाथ से लिखना होगा।"
+    assert "तथ्य: खंड का प्रारूपण" in content["missing_information"]
+    assert (
+        content["generation"]["output_language"] == "hi" and "starter_template" not in content["generation"]
+    )
+
+
+def test_india_revision_keeps_the_draft_language(db, app, provider):
+    world = setup_drafting_in(db, case_language="en")
+    fake = provider(default=marathi_answer)
+    draft = new_india_draft(world, db, NOTICE_MR)
+    run_jobs(app)
+    world.template(NOTICE_MR).language = "en"  # e.g. the template was changed after the draft was written
+    db.commit()
+    fake.calls.clear()
+    drafting.request_revision(
+        db,
+        draft=reload(db, draft),
+        user_id=world.owner.id,
+        feedback="उत्तरी नोटिशीचा उल्लेख करा.",
+        section_keys=[NOTICE_MR_AI_KEYS[1]],
+    )
+    db.commit()
+    run_jobs(app)
+    (call,) = fake.calls
+    assert call["purpose"] == "draft.revise" and call["legal_profile"] == "in"
+    assert call["system"] == load_prompt("system_legal_analyst_in").text
+    assert "Write every free-text field in Marathi (मराठी, Devanagari script)." in call["instruction"]
+    assert "उत्तरी नोटिशीचा उल्लेख करा." in call["instruction"]
+    extras = call["demo_hint"].extras
+    assert (
+        extras["mode"] == "revise"
+        and extras["output_language"] == "mr"
+        and extras["template"]["language"] == "en"
+    )
+    content = version_content(db, draft, 2)
+    assert content["generation"]["output_language"] == "mr"
+    assert content["generation"]["revise_prompt_version"].startswith("draft_revise_in@")
+    assert content["generation"]["prompt_version"].startswith("draft_section_in@")
+
+
+def test_hungarian_drafting_requests_are_unchanged(world, db, app, provider):
+    fake = provider()
+    new_draft(world, db)
+    run_jobs(app)
+    call = fake.calls[0]
+    assert call["legal_profile"] == "hu" and call["system"] == load_prompt("system_legal_analyst").text
+    extras = call["demo_hint"].extras
+    assert extras["template"] == {
+        "name": world.template("fizetesi_felszolitas").name,
+        "objective": "fizetesi_felszolitas",
+        "language": "hu",
+        "is_starter": False,
+    }
+    assert (extras["legal_profile"], extras["output_language"]) == ("hu", "hu")
+    assert "<lawyer_guidance>\n(nincs)\n</lawyer_guidance>" in call["instruction"]
+    assert (
+        "Write every free-text field" not in call["instruction"]
+        and "output_language" not in call["instruction"]
+    )
+    content = db.scalar(select(DraftVersion)).content
+    assert set(content["generation"]) == {"model", "prompt_version", "template_version"}  # no language key
+    assert content["generation"]["prompt_version"].startswith("draft_section@")

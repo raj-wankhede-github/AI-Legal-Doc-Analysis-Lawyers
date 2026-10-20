@@ -2,6 +2,10 @@
 
 Everything is generated in memory at test time (reportlab, Pillow, python-docx, zipfile). The two copied
 samples (``01_vallalkozasi_szerzodes.pdf``, ``02_atadas_atveteli_jegyzokonyv.docx``) add Hungarian realism.
+Hindi, Marathi and English realism comes from the committed Indian samples (``samples/in``), the OCR proof
+fixtures (``samples/ocr-smoke``) and the Chrome-printed Marathi text-layer fixture (``deva/``). Pillow cannot
+shape Devanagari, so generated image PDFs only carry Latin text; tests that need Devanagari OCR output fake
+Tesseract or use the committed scans.
 """
 
 from __future__ import annotations
@@ -26,6 +30,27 @@ FIXTURES_DIR = Path(__file__).resolve().parent
 SAMPLE_PDF = FIXTURES_DIR / "01_vallalkozasi_szerzodes.pdf"
 SAMPLE_DOCX = FIXTURES_DIR / "02_atadas_atveteli_jegyzokonyv.docx"
 REPO_SAMPLES_DIR = Path(__file__).resolve().parents[4] / "samples"
+IN_SAMPLES_DIR = REPO_SAMPLES_DIR / "in"
+OCR_SMOKE_DIR = REPO_SAMPLES_DIR / "ocr-smoke"
+# One Chrome-printed Marathi page whose PDFium text has spaces inside words, and the NFC source it was printed
+# from (one line per paragraph).
+DEVA_TEXT_LAYER_PDF = FIXTURES_DIR / "deva" / "deva_text_layer_mr.pdf"
+DEVA_TEXT_LAYER_SOURCE = FIXTURES_DIR / "deva" / "deva_text_layer_mr.source.txt"
+# The Indian samples by content language (samples/in/manifest.json).
+IN_NOTICE_EN_PDF = IN_SAMPLES_DIR / "01_legal_notice_s138_en.pdf"
+IN_RECEIPT_HI_DOCX = IN_SAMPLES_DIR / "02_delivery_receipt_hi.docx"
+IN_MEMO_SCAN_PDF = IN_SAMPLES_DIR / "03_cheque_return_memo_scanned.pdf"
+IN_REPLY_MR_DOCX = IN_SAMPLES_DIR / "04_reply_notice_mr.docx"
+IN_STATEMENT_EN_DOCX = IN_SAMPLES_DIR / "05_statement_of_account_en.docx"
+
+# Hindi text as a Kruti Dev style legacy font stores it: Devanagari glyphs on Latin code points. A text layer
+# like this has no Devanagari letters and no English or Hungarian function words.
+LEGACY_FONT_LINES: tuple[str, ...] = (
+    "eSa] jkts'k ;kno] dYfir jsftMsalh lkbV ij dqyd.khZ daLV~D'kUl dk lkbV lqijokbtj gw¡A",
+    'eSa iqf"V djrk gw¡ fd uhps nh xbZ rkfydk esa fy[kk lkjk eky lkbV ij izkIr gqvk gSA',
+    "lkjk eky vPNh gkyr esa izkIr gqvk gS vkSj fdlh Hkh lkeku esa dksbZ deh ;k [kjkch ugha ikbZ xbZA",
+    "LVhy vkSj lhesaV dh xq.koÙkk dh tk¡p eky mrkjrs le; lkbV ij gh dh xbZA",
+)
 
 PDF_MIME = "application/pdf"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -151,25 +176,60 @@ class World:
     case: Case
 
 
-def make_world(db: Session, **case_fields: Any) -> World:
-    firm = make_firm(db)
-    other_firm = make_firm(db)
-    owner = make_user(db, firm, role="lawyer", full_name="Dr. Tulajdonos Anna")
-    editor = make_user(db, firm, role="assistant", full_name="Szerkesztő Béla")
-    viewer = make_user(db, firm, role="lawyer", full_name="Olvasó Csilla")
-    admin = make_user(db, firm, role="admin", full_name="Admin Dénes")
-    stranger = make_user(db, firm, role="lawyer", full_name="Kívülálló Elek")
-    outsider = make_user(db, other_firm, role="admin", full_name="Idegen Ferenc")
-    case = make_case(
-        db,
-        firm,
-        owner,
-        members={editor: "editor", viewer: "viewer"},
-        title="Építő-Mester Kft. kontra Lakóház Beruházó Zrt.",
-        **case_fields,
-    )
+_WORLD_PEOPLE: dict[str, tuple[str, ...]] = {
+    "hu": (
+        "Dr. Tulajdonos Anna",
+        "Szerkesztő Béla",
+        "Olvasó Csilla",
+        "Admin Dénes",
+        "Kívülálló Elek",
+        "Idegen Ferenc",
+    ),
+    "in": (
+        "Adv. Meera Deshpande",
+        "Rohit Patil",
+        "Adv. Sneha Joshi",
+        "Admin Kavita Rao",
+        "Adv. Arjun Nair",
+        "Outsider Farhan Shaikh",
+    ),
+}
+_WORLD_CASE_TITLES = {
+    "hu": "Építő-Mester Kft. kontra Lakóház Beruházó Zrt.",
+    "in": "Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)",
+}
+
+
+def make_world(db: Session, *, legal_profile: str = "hu", **case_fields: Any) -> World:
+    """The world of a firm of ``legal_profile`` (``hu`` or ``in``); ``case_fields`` go to ``make_case``
+    (for example ``content_language``)."""
+    firm = make_firm(db, legal_profile=legal_profile)
+    other_firm = make_firm(db, legal_profile=legal_profile)
+    owner_name, editor_name, viewer_name, admin_name, stranger_name, outsider_name = _WORLD_PEOPLE[
+        legal_profile
+    ]
+    owner = make_user(db, firm, role="lawyer", full_name=owner_name)
+    editor = make_user(db, firm, role="assistant", full_name=editor_name)
+    viewer = make_user(db, firm, role="lawyer", full_name=viewer_name)
+    admin = make_user(db, firm, role="admin", full_name=admin_name)
+    stranger = make_user(db, firm, role="lawyer", full_name=stranger_name)
+    outsider = make_user(db, other_firm, role="admin", full_name=outsider_name)
+    case_fields.setdefault("title", _WORLD_CASE_TITLES[legal_profile])
+    case = make_case(db, firm, owner, members={editor: "editor", viewer: "viewer"}, **case_fields)
     return World(firm, other_firm, owner, editor, viewer, admin, stranger, outsider, case)
 
 
-def upload(client: Any, case_id: object, filename: str, data: bytes, content_type: str = PDF_MIME) -> Any:
-    return client.post(f"/api/cases/{case_id}/documents", files={"file": (filename, data, content_type)})
+def upload(
+    client: Any,
+    case_id: object,
+    filename: str,
+    data: bytes,
+    content_type: str = PDF_MIME,
+    *,
+    language: str | None = None,
+) -> Any:
+    """POST a multipart upload; ``language`` is sent as the form field ``language`` when given."""
+    form = {"language": language} if language is not None else None
+    return client.post(
+        f"/api/cases/{case_id}/documents", files={"file": (filename, data, content_type)}, data=form
+    )

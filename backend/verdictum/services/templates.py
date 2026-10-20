@@ -12,6 +12,11 @@ Fixed-text placeholders (spec §5) are rendered by **plain, single-pass string r
 Dates and missing-value markers follow the template's language (``hu``: ``2026. október 20.`` and
 ``[[HIÁNYZÓ: …]]``; ``en``/``hi``/``mr``: ``20 October 2026`` and ``[[MISSING: …]]`` with the description in
 that language). "Today" is the date in the timezone of the firm's legal profile.
+
+Template language: it must be one of the output languages of the firm's legal profile when it is set or
+changed (Hungarian firms: ``hu`` only). A ``PUT`` that keeps the stored language is accepted even when the
+profile no longer allows it (after a profile switch), so old templates stay editable. ``is_starter`` marks a
+starter template of a legal profile (a lawyer must review it before use).
 """
 
 from __future__ import annotations
@@ -28,7 +33,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from verdictum.errors import AppError, not_found, validation_failed
-from verdictum.languages import MONTH_NAMES, is_content_language, missing_marker, profile_spec
+from verdictum.languages import (
+    MONTH_NAMES,
+    ContentLanguage,
+    is_content_language,
+    missing_marker,
+    profile_spec,
+)
 from verdictum.models import Case, Firm, TaxonomyItem, Template
 from verdictum.schemas.templates import TemplateIn
 from verdictum.services import taxonomy
@@ -233,9 +244,41 @@ def template_sections(template: Template) -> list[dict[str, Any]]:
     return result
 
 
+# --------------------------------------------------------------------------- languages
+def default_output_language(firm: Firm) -> ContentLanguage:
+    """The language of a new case or template that names none: the firm's default language when its legal
+    profile allows it as an output language, otherwise the profile's first output language."""
+    spec = profile_spec(firm.legal_profile)
+    for code in spec.output_languages:
+        if code == firm.default_content_language:
+            return code
+    return spec.output_languages[0]
+
+
+def _firm(db: Session, firm_id: uuid.UUID) -> Firm:
+    firm = db.get(Firm, firm_id)
+    if firm is None:  # templates always belong to an existing firm
+        raise not_found()
+    return firm
+
+
+def template_language(db: Session, firm_id: uuid.UUID, data: TemplateIn, *, stored: str | None = None) -> str:
+    """The language a create (``stored`` is None) or a replacement stores: the requested one, else the stored
+    one (PUT) or the firm's default language (create)."""
+    if data.language is not None:
+        return data.language
+    return stored if stored is not None else default_output_language(_firm(db, firm_id))
+
+
 # --------------------------------------------------------------------------- validation
-def validate_template(db: Session, firm_id: uuid.UUID, data: TemplateIn) -> None:
-    """Rules beyond the request schema. Raises 422 with ``details.fields`` (paths like ``sections.2.key``)."""
+def validate_template(
+    db: Session, firm_id: uuid.UUID, data: TemplateIn, *, stored_language: str | None = None
+) -> None:
+    """Rules beyond the request schema. Raises 422 with ``details.fields`` (paths like ``sections.2.key``).
+
+    ``stored_language`` is the language of the template a ``PUT`` replaces: keeping it is always allowed.
+    Any other language must be an output language of the firm's legal profile (``invalid_language``).
+    """
     seen: dict[str, int] = {}
     for index, section in enumerate(data.sections):
         if section.key in seen:
@@ -253,6 +296,10 @@ def validate_template(db: Session, firm_id: uuid.UUID, data: TemplateIn) -> None
             fields[f"sections.{index}.fixed_text"] = ["required_for_fixed_section"]
         if section.kind == "ai" and not section.instructions:
             fields[f"sections.{index}.instructions"] = ["required_for_ai_section"]
+    language = template_language(db, firm_id, data, stored=stored_language)
+    allowed = profile_spec(_firm(db, firm_id).legal_profile).output_languages
+    if language != stored_language and language not in allowed:
+        fields["language"] = ["invalid_language"]
     if fields:
         raise validation_failed(fields)
 
@@ -278,12 +325,16 @@ def list_templates(
     case_type: str | None = None,
     procedural_stage: str | None = None,
     objective: str | None = None,
+    language: str | None = None,
     include_inactive: bool = False,
 ) -> list[Template]:
-    """Templates of the firm. A filter matches templates with that key **or** with no restriction (NULL)."""
+    """Templates of the firm. A taxonomy filter matches templates with that key **or** with no restriction
+    (NULL); ``language`` matches exactly."""
     stmt = select(Template).where(Template.firm_id == firm_id)
     if not include_inactive:
         stmt = stmt.where(Template.is_active.is_(True))
+    if language:
+        stmt = stmt.where(Template.language == language)
     for column, value in (
         (Template.case_type, case_type),
         (Template.procedural_stage, procedural_stage),
@@ -307,6 +358,7 @@ def create_template(
 ) -> Template:
     """Validate and add a template (flushed, not committed)."""
     validate_template(db, firm_id, data)
+    language = template_language(db, firm_id, data)
     now = utcnow()
     template = Template(
         id=uuid.uuid4(),
@@ -316,9 +368,10 @@ def create_template(
         case_type=data.case_type,
         procedural_stage=data.procedural_stage,
         objective=data.objective,
-        language=data.language,
+        language=language,
         sections=section_dicts(data),
         is_active=data.is_active,
+        is_starter=bool(data.is_starter),
         version=1,
         created_by_id=created_by_id,
         created_at=now,
@@ -330,14 +383,19 @@ def create_template(
 
 
 def replace_template(db: Session, template: Template, data: TemplateIn) -> Template:
-    """Full replacement (``PUT``); bumps ``version``. Drafts keep the version they were generated from."""
-    validate_template(db, template.firm_id, data)
+    """Full replacement (``PUT``); bumps ``version``. Drafts keep the version they were generated from.
+
+    ``language`` and ``is_starter`` left out (``None``) keep their stored values.
+    """
+    validate_template(db, template.firm_id, data, stored_language=template.language)
+    template.language = template_language(db, template.firm_id, data, stored=template.language)
+    if data.is_starter is not None:
+        template.is_starter = data.is_starter
     template.name = data.name
     template.description = data.description or None
     template.case_type = data.case_type
     template.procedural_stage = data.procedural_stage
     template.objective = data.objective
-    template.language = data.language
     template.sections = section_dicts(data)
     template.is_active = data.is_active
     template.version = (template.version or 0) + 1
@@ -406,6 +464,7 @@ __all__ = [
     "RenderedText",
     "create_template",
     "deactivate_template",
+    "default_output_language",
     "format_date",
     "get_template",
     "hu_date",
@@ -417,6 +476,7 @@ __all__ = [
     "render_fixed_text",
     "replace_template",
     "section_dicts",
+    "template_language",
     "template_sections",
     "unknown_placeholders",
     "validate_template",

@@ -12,7 +12,11 @@ Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
   ``messages.create`` and validate ourselves because ``parse()`` validates inside the SDK before returning: a
   ``max_tokens`` truncation or mid-output refusal then surfaces as a bare pydantic ``ValidationError`` with
   ``stop_reason`` and token usage lost (truncated calls would go unbilled). Here ``stop_reason`` is checked
-  first, then the text is validated against the model;
+  first, then the text is validated against the model. For India-profile firms (``legal_profile="in"``) the
+  field descriptions of that schema are replaced (:func:`verdictum.ai.schemas.overrides.schema_for`); the
+  Hungarian schema is sent unchanged;
+* vision OCR uses the ``ocr_transcribe`` prompt for Hungarian documents (unchanged) and
+  ``ocr_transcribe_generic`` for every other content language; both "blank page" answers become ``""``;
 * on the Claude API with ``VERDICTUM_AI_FALLBACKS`` the request goes through ``client.beta.messages`` with
   the ``server-side-fallback-2026-07-01`` beta and ``fallbacks="default"`` (refusals are retried server-side
   on the recommended fallback model). Not available on Bedrock.
@@ -50,6 +54,8 @@ from verdictum.ai.provider import (
     StructuredResult,
     UsageIteration,
 )
+from verdictum.ai.schemas.overrides import schema_for
+from verdictum.languages import VISION_LANGUAGE_HINTS, is_content_language
 
 if TYPE_CHECKING:
     from verdictum.config import Settings
@@ -64,6 +70,9 @@ CLIENT_TIMEOUT_SECONDS = 600.0
 OCR_EFFORT = "low"
 OCR_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 OCR_EMPTY_PAGE_MARKER = "[üres oldal]"
+# The exact "no text on this page" answers of ocr_transcribe (Hungarian) and ocr_transcribe_generic. Both are
+# accepted whichever prompt was sent; nothing else interprets the other transcription markers.
+OCR_EMPTY_PAGE_MARKERS = frozenset({OCR_EMPTY_PAGE_MARKER, "[blank page]"})
 MAX_TITLE_CHARS = 200
 EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -170,6 +179,19 @@ def _text_of(content: Any) -> str:
     return "".join(part for part in parts if isinstance(part, str))
 
 
+def ocr_prompt(content_language: str, language_hint: str) -> str:
+    """The rendered vision OCR prompt for a page of a ``content_language`` document.
+
+    ``hu`` (and an unknown code): ``ocr_transcribe`` with the Tesseract-style hint, exactly as before. Every
+    other language: ``ocr_transcribe_generic`` (neutral markers, Devanagari rules) with the hint the pipeline
+    passes, which comes from ``languages.VISION_LANGUAGE_HINTS``; an empty hint falls back to that table.
+    """
+    if content_language == "hu" or not is_content_language(content_language):
+        return load_prompt("ocr_transcribe").render(language_hint=language_hint or "hun")
+    hint = language_hint or VISION_LANGUAGE_HINTS[content_language] or "English"
+    return load_prompt("ocr_transcribe_generic").render(language_hint=hint)
+
+
 class AnthropicProvider:
     """Claude via the Claude API (``platform="anthropic"``) or Amazon Bedrock (``platform="bedrock"``).
 
@@ -211,7 +233,6 @@ class AnthropicProvider:
         demo_hint: DemoContext | None = None,
         legal_profile: str = "hu",
     ) -> StructuredResult[T]:
-        # legal_profile: every profile currently gets the schema of output_model unchanged.
         content: list[dict[str, Any]] = []
         if bundle.strip():
             content.append({"type": "text", "text": bundle, "cache_control": dict(_EPHEMERAL)})
@@ -219,7 +240,7 @@ class AnthropicProvider:
             content.append({"type": "text", "text": instruction})
         if not content:
             raise ValueError("bundle and instruction are both empty")
-        schema = anthropic.transform_schema(output_model)
+        schema = schema_for(output_model, legal_profile)
         params: dict[str, Any] = {
             "model": self.model,
             "max_tokens": max_tokens,
@@ -295,12 +316,11 @@ class AnthropicProvider:
     def transcribe_page_image(
         self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
     ) -> tuple[str, LLMUsage]:
-        # content_language: every language currently uses the ocr_transcribe prompt.
         if not png_bytes.startswith(_PNG_MAGIC):
             raise AIRequestError("Vision OCR expects a PNG image")
         if len(png_bytes) > OCR_MAX_IMAGE_BYTES:
             raise AIRequestError("Page image is too large for vision OCR")
-        prompt = load_prompt("ocr_transcribe").render(language_hint=language_hint or "hun")
+        prompt = ocr_prompt(content_language, language_hint)
         params: dict[str, Any] = {
             "model": self.model,
             "max_tokens": self.settings.ai_max_output_tokens,
@@ -325,7 +345,7 @@ class AnthropicProvider:
         response, usage = self._send("ocr.vision", params)
         self._check_stop("ocr.vision", response, usage)
         text = _text_of(_get(response, "content")).strip()
-        if text == OCR_EMPTY_PAGE_MARKER:
+        if text in OCR_EMPTY_PAGE_MARKERS:
             text = ""
         return text, usage
 

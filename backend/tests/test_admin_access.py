@@ -10,7 +10,7 @@ import pytest
 
 from tests.factories import enable_mfa, login, make_invitation
 from tests.test_admin_support import World, error_code, make_job, make_world
-from verdictum.models import Firm, Invitation, Job, TaxonomyItem, User
+from verdictum.models import Firm, Invitation, Job, TaxonomyItem, Template, User
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -46,6 +46,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("DELETE", "/api/admin/invitations/{invitation}", None),
     ("GET", "/api/admin/settings", None),
     ("PATCH", "/api/admin/settings", {"name": "Átvett Iroda"}),
+    ("POST", "/api/admin/settings/install-defaults", None),
     ("GET", "/api/admin/usage", None),
     ("GET", "/api/admin/audit", None),
     ("GET", "/api/admin/audit/export.csv", None),
@@ -71,10 +72,11 @@ def _snapshot(world: World) -> dict[str, Any]:
     assert lawyer is not None and firm is not None
     return {
         "lawyer": (lawyer.role, lawyer.is_active, lawyer.mfa_enabled, lawyer.failed_login_count),
-        "firm": (firm.name, firm.mfa_required, firm.monthly_ai_budget_usd),
+        "firm": (firm.name, firm.mfa_required, firm.monthly_ai_budget_usd, firm.legal_profile),
         "invitations": sorted((str(i.id), i.revoked_at) for i in db.query(Invitation).all()),
         "jobs": sorted((str(j.id), j.status, j.attempts) for j in db.query(Job).all()),
         "taxonomy": sorted((t.key, t.label_en, t.is_active) for t in db.query(TaxonomyItem).all()),
+        "templates": db.query(Template).count(),
     }
 
 

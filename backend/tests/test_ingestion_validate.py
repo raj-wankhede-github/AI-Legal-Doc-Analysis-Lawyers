@@ -8,6 +8,9 @@ import zipfile
 import pytest
 
 from tests.fixtures.ingestion.builders import (
+    DEVA_TEXT_LAYER_PDF,
+    IN_SAMPLES_DIR,
+    OCR_SMOKE_DIR,
     REPO_SAMPLES_DIR,
     SAMPLE_DOCX,
     SAMPLE_PDF,
@@ -119,6 +122,23 @@ def test_all_repository_samples_are_positive_controls():
     assert len(files) == 5
     for path in files:
         _validate(path.read_bytes(), path.name)
+
+
+@pytest.mark.skipif(not IN_SAMPLES_DIR.is_dir(), reason="samples/in directory not available")
+def test_indian_samples_and_devanagari_fixtures_are_positive_controls():
+    """Hindi, Marathi and English documents pass the same upload checks (names are ASCII by design)."""
+    files = sorted(p for p in IN_SAMPLES_DIR.iterdir() if p.suffix in {".pdf", ".docx"})
+    assert [p.name[:2] for p in files] == ["01", "02", "03", "04", "05"]
+    files += [*sorted(OCR_SMOKE_DIR.glob("*.pdf")), DEVA_TEXT_LAYER_PDF]
+    for path in files:
+        result = _validate(path.read_bytes(), path.name)
+        assert result.kind == path.suffix.removeprefix(".")
+        assert result.warnings == [], path.name
+
+
+def test_devanagari_filenames_are_kept():
+    assert sanitize_filename("धनादेश परत ज्ञापन.pdf") == "धनादेश परत ज्ञापन.pdf"
+    assert sanitize_filename("उत्तर_नोटीस_मराठी.docx") == "उत्तर_नोटीस_मराठी.docx"
 
 
 def test_pdf_owner_password_only_is_accepted():

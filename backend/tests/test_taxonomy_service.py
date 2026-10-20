@@ -1,4 +1,4 @@
-"""Taxonomy service: validation, uniqueness, firm scoping."""
+"""Taxonomy service: validation, uniqueness, firm scoping, Hindi/Marathi labels and profile seeds."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import pytest
 
 from tests.factories import make_firm
 from verdictum.errors import AppError
+from verdictum.legal_content import TaxonomySeed
+from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
 from verdictum.services import taxonomy
 
 
@@ -87,3 +89,63 @@ def test_grouped_and_seed_items(db):
     assert [i.key for i in groups["case_types"]] == ["polgari"]
     assert [i.key for i in groups["objectives"]] == ["keresetlevel"]
     assert groups["procedural_stages"] == []
+
+
+def test_hindi_and_marathi_labels_are_optional_and_validated(db):
+    firm = make_firm(db, with_taxonomy=False)
+    item = taxonomy.create_item(
+        db,
+        firm.id,
+        kind="objective",
+        key="legal_notice",
+        label_hu="Legal notice",
+        label_en="Legal notice",
+        label_hi=" कानूनी नोटिस ",
+        label_mr="   ",
+    )
+    db.commit()
+    assert (item.label_hi, item.label_mr) == ("कानूनी नोटिस", None)
+    taxonomy.update_item(db, firm.id, item.id, label_mr="कायदेशीर नोटीस")
+    assert item.label_mr == "कायदेशीर नोटीस"
+    taxonomy.update_item(db, firm.id, item.id, label_hi="")  # blank removes the label
+    taxonomy.update_item(db, firm.id, item.id, label_en="Notice")  # None leaves the others alone
+    db.commit()
+    assert (item.label_en, item.label_hi, item.label_mr) == ("Notice", None, "कायदेशीर नोटीस")
+    with pytest.raises(AppError) as excinfo:
+        taxonomy.update_item(db, firm.id, item.id, label_hi="क" * 201)
+    assert excinfo.value.details == {"fields": {"label_hi": ["invalid_label"]}}
+
+
+def test_seed_labels_mirror_label_hu_for_india_seeds():
+    seed = TaxonomySeed("case_type", "bail", {"en": "Bail", "hi": "जमानत", "mr": "जामीन"})
+    assert taxonomy.seed_labels(seed) == {
+        "label_hu": "Bail",
+        "label_en": "Bail",
+        "label_hi": "जमानत",
+        "label_mr": "जामीन",
+    }
+    hungarian = TaxonomySeed("case_type", "polgari", {"hu": "Polgári jog", "en": "Civil law"})
+    assert taxonomy.seed_labels(hungarian)["label_hu"] == "Polgári jog"
+    assert taxonomy.seed_labels(("case_type", "polgari", "Polgári jog", "Civil law")) == {
+        "label_hu": "Polgári jog",
+        "label_en": "Civil law",
+        "label_hi": None,
+        "label_mr": None,
+    }
+
+
+def test_seed_items_accepts_the_india_taxonomy_and_is_idempotent(db):
+    firm = make_firm(db, with_taxonomy=False)
+    created = taxonomy.seed_items(db, firm.id, IN_TAXONOMY)
+    db.commit()
+    assert [(i.kind, i.key) for i in created] == [(s.kind, s.key) for s in IN_TAXONOMY]
+    assert taxonomy.seed_items(db, firm.id, IN_TAXONOMY) == []
+    stages = taxonomy.grouped(db, firm.id)["procedural_stages"]
+    bail = next(i for i in stages if i.key == "bail")
+    assert (bail.label_hu, bail.label_en, bail.label_hi, bail.label_mr) == ("Bail", "Bail", "जमानत", "जामीन")
+    # an existing (kind, key) is never rewritten, even when inactive
+    taxonomy.update_item(db, firm.id, bail.id, label_mr="जामीन अर्ज", is_active=False)
+    db.commit()
+    assert taxonomy.seed_items(db, firm.id, IN_TAXONOMY) == []
+    db.expire_all()
+    assert (bail.label_mr, bail.is_active) == ("जामीन अर्ज", False)

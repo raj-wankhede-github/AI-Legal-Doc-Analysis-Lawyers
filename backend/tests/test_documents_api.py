@@ -1,5 +1,7 @@
 """Documents API: upload validation over HTTP, reading pages/chunks, download (audit + header safety),
-deletion, rate limiting and the per-endpoint permission matrix."""
+deletion, rate limiting, the per-endpoint permission matrix, and the document language: ``content_language``
+and ``detected_language`` in every document response, and ``PATCH /api/documents/{id}`` (process again in
+another language: atomic, rate limited, audited)."""
 
 from __future__ import annotations
 
@@ -11,6 +13,8 @@ from sqlalchemy import func, select
 from tests.factories import login, make_document, run_jobs
 from tests.fixtures.ingestion.builders import (
     DOCX_MIME,
+    IN_NOTICE_EN_PDF,
+    IN_RECEIPT_HI_DOCX,
     SAMPLE_PDF,
     World,
     docx_bytes,
@@ -37,6 +41,8 @@ DOCUMENT_KEYS = {
     "created_at",
     "processed_at",
     "uploaded_by",
+    "content_language",
+    "detected_language",
 }
 PAGE_TEXT = "Első bekezdés a szerződésről.\n\nMásodik bekezdés: a kötbér összege 242 500 Ft naponta."
 
@@ -96,6 +102,7 @@ def test_upload_response_and_audit(db, client):
         "email": world.editor.email,
     }
     assert body["processed_at"] is None
+    assert (body["content_language"], body["detected_language"]) == ("hu", None)
     event = _audit(db, "document.uploaded")[0]
     assert (event.case_id, event.target_id, event.actor_user_id) == (
         world.case.id,
@@ -103,6 +110,7 @@ def test_upload_response_and_audit(db, client):
         world.editor.id,
     )
     assert event.details["filename"] == "Vállalkozási szerződés.pdf"
+    assert event.details["content_language"] == "hu"
     assert len(event.details["sha256"]) == 64
     document = db.get(Document, uuid.UUID(body["id"]))
     assert document.sha256 == event.details["sha256"]
@@ -229,6 +237,7 @@ def test_list_detail_page_and_chunk(app, db, client):
     listing = client.get(f"/api/cases/{world.case.id}/documents").json()
     assert [d["id"] for d in listing] == [first["id"], second["id"]]  # upload order
     assert {d["status"] for d in listing} == {"ready"}
+    assert [(d["content_language"], d["detected_language"]) for d in listing] == [("hu", "hu"), ("hu", None)]
 
     detail = client.get(f"/api/documents/{first['id']}").json()
     assert set(detail) == DOCUMENT_KEYS | {"pages"}
@@ -446,3 +455,226 @@ def test_other_firm_ids_never_leak(db, make_client, settings):
         assert owner.get(url).status_code == 404, url
     assert owner.delete(f"/api/documents/{foreign_document.id}").status_code == 404
     assert upload(owner, foreign_case.id, "a.pdf", text_pdf([["x"]])).status_code == 404
+
+
+# --------------------------------------------------------------------------- language change (PATCH)
+def _patch_language(client, document_id, language):
+    return client.patch(f"/api/documents/{document_id}", json={"content_language": language})
+
+
+def _ingest_jobs(db, document_id) -> list[Job]:
+    db.expire_all()
+    return [
+        job
+        for job in db.scalars(select(Job).where(Job.kind == "document.ingest"))
+        if (job.payload or {}).get("document_id") == str(document_id)
+    ]
+
+
+def _labels(db, document_id) -> list[str]:
+    return list(
+        db.scalars(
+            select(DocumentPage.label)
+            .where(DocumentPage.document_id == document_id)
+            .order_by(DocumentPage.page_no)
+        )
+    )
+
+
+def test_language_change_reprocesses_the_document_and_is_audited(app, db, client):
+    world = make_world(db, legal_profile="in")
+    login(client, world.editor)
+    body = upload(client, world.case.id, IN_NOTICE_EN_PDF.name, IN_NOTICE_EN_PDF.read_bytes(), language="hi")
+    document_id = uuid.UUID(body.json()["id"])
+    run_jobs(app)
+    ready = client.get(f"/api/documents/{document_id}").json()
+    assert (ready["content_language"], ready["detected_language"], ready["warnings"]) == (
+        "hi",
+        "en",
+        ["language_mismatch"],
+    )
+    assert _labels(db, document_id) == ["पृष्ठ 1", "पृष्ठ 2"]
+
+    response = _patch_language(client, document_id, "en")
+    assert response.status_code == 200, response.text
+    changed = response.json()
+    assert set(changed) == DOCUMENT_KEYS
+    assert (changed["status"], changed["content_language"], changed["error_code"]) == ("uploaded", "en", None)
+    queued = [job for job in _ingest_jobs(db, document_id) if job.status == "queued"]
+    assert [job.payload for job in queued] == [{"document_id": str(document_id)}]  # the payload is unchanged
+    event = _audit(db, "document.language_changed")[0]
+    assert (event.actor_user_id, event.case_id, event.target_id) == (
+        world.editor.id,
+        world.case.id,
+        str(document_id),
+    )
+    assert (event.details["from"], event.details["to"]) == ("hi", "en")
+
+    run_jobs(app)
+    done = client.get(f"/api/documents/{document_id}").json()
+    assert (done["status"], done["content_language"], done["detected_language"], done["warnings"]) == (
+        "ready",
+        "en",
+        "en",
+        [],
+    )
+    assert _labels(db, document_id) == ["Page 1", "Page 2"]
+    assert set(db.scalars(select(Chunk.language).where(Chunk.document_id == document_id))) == {"en"}
+
+
+def test_same_language_is_accepted_without_any_change(db, client, settings):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    login(client, world.editor)
+    response = _patch_language(client, document.id, "hu")
+    assert response.status_code == 200
+    assert (response.json()["status"], response.json()["content_language"]) == ("ready", "hu")
+    assert _ingest_jobs(db, document.id) == []
+    assert _audit(db, "document.language_changed") == []
+
+
+@pytest.mark.parametrize("status", ["uploaded", "processing"])
+def test_language_change_while_processing_is_a_conflict(db, client, settings, status):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    document.status = status
+    db.commit()
+    login(client, world.editor)
+    response = _patch_language(client, document.id, "en")
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "conflict")
+    db.expire_all()
+    assert db.get(Document, document.id).content_language == "hu"
+    assert _ingest_jobs(db, document.id) == []
+
+
+def test_double_click_enqueues_exactly_one_job(db, client, settings):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    login(client, world.editor)
+    assert _patch_language(client, document.id, "en").status_code == 200
+    second = _patch_language(client, document.id, "en")
+    assert (second.status_code, second.json()["error"]["code"]) == (409, "conflict")
+    assert [job.status for job in _ingest_jobs(db, document.id)] == ["queued"]
+    assert len(_audit(db, "document.language_changed")) == 1
+
+
+def test_language_change_drops_pending_and_failed_jobs_of_the_document(db, client, settings):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    other = _stored_document(db, settings, world, filename="masik.pdf", data=b"%PDF-1.4 other")
+    document.status, document.error_code = "failed", "file_missing"
+    payload = {"document_id": str(document.id)}
+    failed = jobs.enqueue(
+        db, firm_id=world.firm.id, kind="document.ingest", payload=payload, case_id=world.case.id
+    )
+    failed.status = "failed"
+    stray = jobs.enqueue(
+        db, firm_id=world.firm.id, kind="document.ingest", payload=payload, case_id=world.case.id
+    )
+    done = jobs.enqueue(
+        db, firm_id=world.firm.id, kind="document.ingest", payload=payload, case_id=world.case.id
+    )
+    done.status = "succeeded"
+    keep = jobs.enqueue(
+        db,
+        firm_id=world.firm.id,
+        kind="document.ingest",
+        payload={"document_id": str(other.id)},
+        case_id=world.case.id,
+    )
+    db.commit()
+    failed_id, stray_id, done_id, keep_id = failed.id, stray.id, done.id, keep.id
+    login(client, world.editor)
+    response = _patch_language(client, document.id, "en")
+    assert response.status_code == 200
+    assert (response.json()["status"], response.json()["error_code"]) == ("uploaded", None)
+    remaining = {job.id: job.status for job in _ingest_jobs(db, document.id)}
+    assert failed_id not in remaining and stray_id not in remaining
+    assert remaining.pop(done_id) == "succeeded"  # history stays
+    assert list(remaining.values()) == ["queued"]  # the one new job
+    assert db.get(Job, keep_id) is not None  # other documents' jobs are untouched
+
+
+@pytest.mark.parametrize(
+    ("legal_profile", "body"),
+    [
+        ("hu", {"content_language": "hi"}),  # not a document language of the HU profile
+        ("hu", {"content_language": "xx"}),
+        ("in", {"content_language": "hu"}),
+        ("in", {"content_language": ""}),
+    ],
+)
+def test_language_change_rejects_languages_outside_the_profile(db, client, settings, legal_profile, body):
+    world = make_world(db, legal_profile=legal_profile)
+    document = _stored_document(db, settings, world)
+    document.content_language = "en"
+    db.commit()
+    login(client, world.editor)
+    response = client.patch(f"/api/documents/{document.id}", json=body)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert (error["code"], error["details"]["fields"]) == (
+        "validation_error",
+        {"content_language": ["invalid_language"]},
+    )
+    assert _ingest_jobs(db, document.id) == []
+
+
+@pytest.mark.parametrize("body", [{}, {"content_language": "en", "status": "ready"}, {"content_language": 7}])
+def test_language_change_body_is_strict(db, client, settings, body):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    login(client, world.editor)
+    response = client.patch(f"/api/documents/{document.id}", json=body)
+    assert (response.status_code, response.json()["error"]["code"]) == (422, "validation_error")
+
+
+def test_language_change_uses_the_upload_rate_limit(app, db, client, settings):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    login(client, world.editor)
+    limiter = RateLimiter(app.state.session_factory, settings)
+    for _ in range(100):
+        assert limiter.hit(f"upload:user:{world.editor.id}", 100, 3600).allowed
+    response = _patch_language(client, document.id, "en")
+    assert (response.status_code, response.json()["error"]["code"]) == (429, "rate_limited")
+    assert int(response.headers["Retry-After"]) > 0
+    assert _ingest_jobs(db, document.id) == []
+
+
+def test_language_change_permissions_and_csrf(db, make_client, settings):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    clients = _clients(make_client, world)
+    expected = {"viewer": 403, "admin": 404, "stranger": 404, "outsider": 404}
+    for name, status in expected.items():
+        assert _patch_language(clients[name], document.id, "en").status_code == status, name
+    clients["owner"].auto_csrf = False
+    response = _patch_language(clients["owner"], document.id, "en")
+    assert (response.status_code, response.json()["error"]["code"]) == (403, "csrf_failed")
+    assert (
+        make_client().patch(f"/api/documents/{document.id}", json={"content_language": "en"}).status_code
+        == 401
+    )
+    assert _ingest_jobs(db, document.id) == []
+    assert _patch_language(clients["editor"], document.id, "en").status_code == 200
+
+
+def test_upload_language_field_over_http(app, db, client):
+    world = make_world(db, legal_profile="in")
+    login(client, world.editor)
+    response = upload(
+        client,
+        world.case.id,
+        IN_RECEIPT_HI_DOCX.name,
+        IN_RECEIPT_HI_DOCX.read_bytes(),
+        DOCX_MIME,
+        language="hi",
+    )
+    assert response.status_code == 201, response.text
+    assert (response.json()["content_language"], response.json()["detected_language"]) == ("hi", None)
+    run_jobs(app)
+    detail = client.get(f"/api/documents/{response.json()['id']}").json()
+    assert (detail["content_language"], detail["detected_language"], detail["warnings"]) == ("hi", "hi", [])
+    forbidden = upload(client, world.case.id, "x.pdf", IN_NOTICE_EN_PDF.read_bytes(), language="hu")
+    assert forbidden.json()["error"]["details"]["fields"] == {"language": ["invalid_language"]}

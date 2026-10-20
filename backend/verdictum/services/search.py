@@ -1,17 +1,42 @@
-"""Full-text search over the chunks of one case.
+"""Full-text search over the chunks of one case, per content language.
 
-* **PostgreSQL** matches
-  ``to_tsvector('hungarian', chunks.text) @@ websearch_to_tsquery('hungarian', :q)`` and ranks with
-  ``ts_rank``. The expression is written exactly like the migration's GIN expression index, so the
-  index is used. The query string is always a bound parameter, and ``websearch_to_tsquery`` never raises on
-  syntax.
-* **SQLite** (development / tests) scans the case's chunks in Python. Tokens are casefolded but keep their
-  accents. A query word matches a token exactly, or by a Hungarian-friendly prefix "stem" (``szerződésben``
-  matches ``szerződést``). Scoring is simple: per-term ``1 + log(1 + hits)`` (prefix hits weigh 0.6), mildly
-  normalised by chunk length.
+Every chunk is searched with the profile of its language (``languages.SEARCH_PROFILE_OF``):
 
-Both backends support the ``websearch`` syntax subset: ``"exact phrase"``, ``-excluded``, ``a or b``.
-Words that contain punctuation (``EM-2026/0147``) are matched as phrases.
+* ``hungarian`` (``hu``) and ``english`` (``en``): PostgreSQL matches
+  ``to_tsvector('<config>', chunks.text) @@ websearch_to_tsquery('<config>', :q)`` and ranks with ``ts_rank``;
+  ``websearch_to_tsquery`` never raises on syntax. The Python path uses casefolded tokens that keep their
+  accents: a query word matches a token exactly, or by a Hungarian-friendly prefix "stem" (``szerződésben``
+  matches ``szerződést``).
+* ``deva`` (``hi``, ``mr``): ``to_tsvector('simple', translate(chunks.text, FROM, TO)) @@ to_tsquery('simple',
+  :dq)``. ``translate`` folds Devanagari digits, the danda, chandrabindu, the nukta and the nukta letters
+  (``text.scripts.fold_search``). The tsquery text is built here (:func:`deva_tsquery`): a word is matched
+  as the prefix of its light stem (``lexicon.deva_stem``; ``न्यायालय`` matches ``न्यायालयात``), exactly
+  when it is short or all digits, and an identifier such as ``14.09.2026`` as one quoted operand, which
+  PostgreSQL's parser splits exactly like the stored text. Hindi and Marathi stopwords are skipped.
+
+Every vector expression is written exactly like its migration index (``ix_chunks_fts``, the partial
+``ix_chunks_fts_en`` / ``ix_chunks_fts_deva``). The regconfig names, the ``translate`` arguments and the
+language predicates are SQL constants from this module, never bound parameters: a parameter would defeat
+index-expression matching, could let input reach ``regconfig``, and in a generic plan (psycopg prepares a
+statement after 5 executions) the partial-index predicates could no longer be proved. Only the query strings
+are bound.
+
+A cheap pre-query gives the languages of the case's ready documents. A case whose ready documents are all
+``hu`` runs exactly the statement used before content languages existed. Otherwise there is one ``OR`` branch
+per profile, with the language predicate first, so each row computes only its own language's vector.
+
+**SQLite** (development / tests) scans the case's chunks in Python, with each row's profile (the query is
+parsed lazily, once per profile). Scoring is simple: per-term ``1 + log(1 + hits)`` (prefix hits weigh 0.6),
+mildly normalised by chunk length.
+
+Every profile supports the ``websearch`` syntax subset: ``"exact phrase"``, ``-excluded``, ``a or b``. Words
+that contain punctuation (``EM-2026/0147``) are matched as phrases. An exclusion applies to the whole query,
+``(a | b) & !c``, in the ``deva`` branch and on SQLite; the ``hungarian`` and ``english`` branches on
+PostgreSQL keep ``websearch_to_tsquery``'s precedence, ``a | (b & !c)`` (today's Hungarian behaviour).
+
+Queries are NFC-normalised and stripped of invisible code points first (``text.scripts.normalize_query``),
+like the stored text: a decomposed (macOS) or pasted query compares like a typed one. Stored text is never
+folded; only search keys are.
 
 Results carry a plain-text snippet (~240 characters around the first hit, line breaks shown as spaces, ``…``
 where text was cut) and highlight offsets ``[start, end)`` relative to the snippet. No markup is ever added:
@@ -24,14 +49,36 @@ import heapq
 import math
 import re
 import uuid
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final, Literal
 
-from sqlalchemy import ColumnElement, Row, func, literal_column, select
+from sqlalchemy import (
+    BindParameter,
+    ColumnElement,
+    Row,
+    and_,
+    bindparam,
+    case,
+    func,
+    literal_column,
+    or_,
+    select,
+)
 from sqlalchemy.orm import Session
 
 from verdictum.errors import validation_failed
+from verdictum.languages import CONTENT_LANGUAGES, SEARCH_PROFILE_OF, is_content_language
 from verdictum.models import Chunk, Document, DocumentPage
+from verdictum.text.lexicon import DEVA_STOPWORDS, deva_stem
+from verdictum.text.scripts import (
+    SEARCH_FOLD_FROM,
+    SEARCH_FOLD_TO,
+    WORD_RE,
+    fold_search,
+    normalize_query,
+    sql_unicode_literal,
+)
 
 MAX_QUERY_LENGTH = 200
 DEFAULT_LIMIT = 20
@@ -40,7 +87,18 @@ SNIPPET_CHARS = 240
 _SNAP_CHARS = 24
 _PREFIX_WEIGHT = 0.6
 
-_WORD_RE = re.compile(r"\w+")
+SearchProfile = Literal["hungarian", "english", "deva"]
+# Branch order of the PostgreSQL statement.
+_PROFILES: Final[tuple[SearchProfile, ...]] = ("hungarian", "english", "deva")
+_REGCONFIG: Final[Mapping[SearchProfile, str]] = {
+    "hungarian": "'hungarian'::regconfig",
+    "english": "'english'::regconfig",
+    "deva": "'simple'::regconfig",
+}
+# translate() arguments of the deva vector, identical to the ix_chunks_fts_deva expression (migration 0002).
+_FOLD_FROM_SQL: Final = sql_unicode_literal(SEARCH_FOLD_FROM)
+_FOLD_TO_SQL: Final = sql_unicode_literal(SEARCH_FOLD_TO)
+
 _QUERY_TOKEN_RE = re.compile(r'(-?)"([^"]*)"?|(\S+)')
 _QUOTES = str.maketrans({"„": '"', "“": '"', "”": '"', "«": '"', "»": '"'})
 _SNIPPET_SPACES = str.maketrans({"\n": " ", "\t": " ", "\r": " "})
@@ -52,6 +110,8 @@ STOPWORDS: frozenset[str] = frozenset(
         "with", "at", "as", "it",
     }
 )  # fmt: skip
+# Compared with folded query tokens (the lexicon stores plain NFC words).
+_DEVA_STOPWORDS: Final[frozenset[str]] = frozenset(fold_search(word.casefold()) for word in DEVA_STOPWORDS)
 
 
 @dataclass(frozen=True)
@@ -69,7 +129,12 @@ class SearchHit:
 
 @dataclass(frozen=True)
 class QueryTerm:
-    tokens: tuple[str, ...]  # casefolded; several tokens = phrase
+    tokens: tuple[str, ...]  # casefolded (deva: also fold_search-ed); several tokens = phrase
+    # deva only: per token the stem prefix it also matches (None: exact match only). None for hu/en terms,
+    # which use match_token().
+    prefixes: tuple[str | None, ...] | None = None
+    # deva only: the to_tsquery operands of the term, one per query word, joined with <->.
+    operands: tuple[str, ...] = ()
 
     @property
     def is_phrase(self) -> bool:
@@ -80,10 +145,16 @@ class QueryTerm:
 class ParsedQuery:
     alternatives: list[list[QueryTerm]] = field(default_factory=list)  # OR of ANDs
     excluded: list[QueryTerm] = field(default_factory=list)
+    profile: SearchProfile = "hungarian"
 
     @property
     def is_empty(self) -> bool:
         return not any(self.alternatives)
+
+
+def profile_of(language: str) -> SearchProfile:
+    """Search profile of a content language; an unknown code gives ``hungarian`` (as before)."""
+    return SEARCH_PROFILE_OF[language] if is_content_language(language) else "hungarian"
 
 
 # --------------------------------------------------------------------------- query parsing
@@ -98,7 +169,7 @@ def validate_query(q: str | None) -> str:
 
 
 def _term(text: str, *, phrase: bool) -> QueryTerm | None:
-    tokens = tuple(_WORD_RE.findall(text.casefold()))
+    tokens = tuple(WORD_RE.findall(text.casefold()))
     if not tokens:
         return None
     if len(tokens) == 1 and not phrase and tokens[0] in STOPWORDS:
@@ -106,13 +177,59 @@ def _term(text: str, *, phrase: bool) -> QueryTerm | None:
     return QueryTerm(tokens)
 
 
-def parse_query(query: str) -> ParsedQuery:
-    """Parse the ``websearch`` subset: quoted phrases, ``-exclusion``, ``or``."""
-    parsed = ParsedQuery(alternatives=[[]])
-    for match in _QUERY_TOKEN_RE.finditer(query.translate(_QUOTES)):
+def _tsquery_lexeme(value: str) -> str:
+    """A quoted ``to_tsquery`` operand (``'`` doubled, ``\\`` escaped)."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def _deva_prefix(token: str) -> str | None:
+    """The stem a deva query token also matches as a prefix; ``None`` (exact) for short or digit tokens."""
+    if len(token) < 3 or token.isdigit():
+        return None
+    return deva_stem(token)
+
+
+def _deva_term(text: str, *, phrase: bool) -> QueryTerm | None:
+    tokens: list[str] = []
+    prefixes: list[str | None] = []
+    operands: list[str] = []
+    for word in text.split():
+        key = fold_search(word.casefold())
+        found = list(WORD_RE.finditer(key))
+        if not found:
+            continue
+        if len(found) == 1:
+            token = found[0].group()
+            prefix = _deva_prefix(token)
+            operands.append(_tsquery_lexeme(token) if prefix is None else _tsquery_lexeme(prefix) + ":*")
+            tokens.append(token)
+            prefixes.append(prefix)
+        else:
+            # An identifier (14.09.2026, EM-2026/0147, रु.4,50,000): PostgreSQL's parser does not split it at
+            # every punctuation character (14.09.2026 is one "version" token), so the word is one quoted
+            # operand that to_tsquery parses exactly like the stored text. Its tokens match exactly.
+            operands.append(_tsquery_lexeme(key[found[0].start() : found[-1].end()]))
+            tokens.extend(match.group() for match in found)
+            prefixes.extend([None] * len(found))
+    if not tokens:
+        return None
+    if len(tokens) == 1 and not phrase and tokens[0] in _DEVA_STOPWORDS:
+        return None
+    return QueryTerm(tuple(tokens), tuple(prefixes), tuple(operands))
+
+
+def parse_query(query: str, profile: SearchProfile = "hungarian") -> ParsedQuery:
+    """Parse the ``websearch`` subset (quoted phrases, ``-exclusion``, ``or``) for a search profile.
+
+    The query is normalised first (:func:`~verdictum.text.scripts.normalize_query`). ``hungarian`` and
+    ``english`` share today's tokens and stopwords; ``deva`` folds its tokens and skips Devanagari stopwords.
+    """
+    make_term = _deva_term if profile == "deva" else _term
+    parsed = ParsedQuery(alternatives=[[]], profile=profile)
+    for match in _QUERY_TOKEN_RE.finditer(normalize_query(query).translate(_QUOTES)):
         negate_phrase, phrase, word = match.group(1), match.group(2), match.group(3)
         if phrase is not None:
-            term = _term(phrase, phrase=True)
+            term = make_term(phrase, phrase=True)
             negated = negate_phrase == "-"
         else:
             if word.casefold() == "or":
@@ -120,7 +237,7 @@ def parse_query(query: str) -> ParsedQuery:
                     parsed.alternatives.append([])
                 continue
             negated = word.startswith("-") and len(word) > 1
-            term = _term(word[1:] if negated else word, phrase=False)
+            term = make_term(word[1:] if negated else word, phrase=False)
         if term is None:
             continue
         if negated:
@@ -129,6 +246,49 @@ def parse_query(query: str) -> ParsedQuery:
             parsed.alternatives[-1].append(term)
     parsed.alternatives = [alt for alt in parsed.alternatives if alt]
     return parsed
+
+
+def _grouped(parts: list[str], operator: str) -> str:
+    joined = f" {operator} ".join(parts)
+    return f"( {joined} )" if len(parts) > 1 else joined
+
+
+def deva_tsquery(parsed: ParsedQuery) -> str | None:
+    """``to_tsquery('simple', …)`` text of a ``deva`` query, or ``None`` when nothing is left to search.
+
+    Terms of an alternative are joined with ``&``, alternatives with ``|`` and the words of a phrase with
+    ``<->``; exclusions apply to the whole query: ``( alt1 | alt2 ) & !( excl1 | excl2 )``. The result is a
+    bound parameter.
+    """
+    if parsed.profile != "deva":
+        raise ValueError("deva_tsquery() needs a query parsed with the deva profile")
+    if parsed.is_empty:
+        return None
+    alternatives = [[_grouped(list(term.operands), "<->") for term in alt] for alt in parsed.alternatives]
+    if len(alternatives) == 1:
+        text = "( " + " & ".join(alternatives[0]) + " )"
+    else:
+        text = "( " + " | ".join(_grouped(terms, "&") for terms in alternatives) + " )"
+    if parsed.excluded:
+        text += " & !( " + " | ".join(_grouped(list(t.operands), "<->") for t in parsed.excluded) + " )"
+    return text
+
+
+class _ProfileQueries:
+    """One query, parsed on first use per search profile."""
+
+    def __init__(self, query: str) -> None:
+        self.query = query
+        self._parsed: dict[SearchProfile, ParsedQuery] = {}
+
+    def get(self, profile: SearchProfile) -> ParsedQuery:
+        parsed = self._parsed.get(profile)
+        if parsed is None:
+            parsed = self._parsed[profile] = parse_query(self.query, profile)
+        return parsed
+
+    def for_language(self, language: str) -> ParsedQuery:
+        return self.get(profile_of(language))
 
 
 # --------------------------------------------------------------------------- matching
@@ -140,7 +300,7 @@ def stem(token: str) -> str:
 
 
 def match_token(query_token: str, token: str) -> float:
-    """1.0 for an exact match, :data:`_PREFIX_WEIGHT` for a stem-prefix match, 0 otherwise."""
+    """1.0 for an exact match, :data:`_PREFIX_WEIGHT` for a stem-prefix match, 0 otherwise (hu/en)."""
     if token == query_token:
         return 1.0
     if len(query_token) < 3 or query_token.isdigit():
@@ -148,11 +308,32 @@ def match_token(query_token: str, token: str) -> float:
     return _PREFIX_WEIGHT if token.startswith(stem(query_token)) else 0.0
 
 
-Token = tuple[str, int, int]  # (casefolded token, start, end) in the original text
+def _token_weight(term: QueryTerm, offset: int, token: str) -> float:
+    query_token = term.tokens[offset]
+    if term.prefixes is None:
+        return match_token(query_token, token)
+    if token == query_token:
+        return 1.0
+    prefix = term.prefixes[offset]  # the same rule as the deva tsquery operand ('stem':* or exact)
+    return _PREFIX_WEIGHT if prefix is not None and token.startswith(prefix) else 0.0
 
 
-def tokenize(text: str) -> list[Token]:
-    return [(m.group().casefold(), m.start(), m.end()) for m in _WORD_RE.finditer(text)]
+Token = tuple[str, int, int]  # (casefolded token, start, end) in the original text; deva: folded too
+
+
+def tokenize(text: str, profile: SearchProfile = "hungarian") -> list[Token]:
+    """:data:`~verdictum.text.scripts.WORD_RE` tokens of ``text`` with offsets into the original text.
+
+    ``deva`` tokens are also folded (``fold_search``), so a folded token can be shorter than its span.
+    """
+    if profile != "deva":
+        return [(m.group().casefold(), m.start(), m.end()) for m in WORD_RE.finditer(text)]
+    tokens: list[Token] = []
+    for m in WORD_RE.finditer(text):
+        key = fold_search(m.group().casefold())
+        if key:  # a stray nukta folds to nothing
+            tokens.append((key, m.start(), m.end()))
+    return tokens
 
 
 def _term_hits(term: QueryTerm, tokens: list[Token]) -> list[tuple[int, int, float]]:
@@ -160,8 +341,8 @@ def _term_hits(term: QueryTerm, tokens: list[Token]) -> list[tuple[int, int, flo
     hits: list[tuple[int, int, float]] = []
     for index in range(len(tokens) - size + 1):
         weight = 1.0
-        for offset, query_token in enumerate(term.tokens):
-            token_weight = match_token(query_token, tokens[index + offset][0])
+        for offset in range(size):
+            token_weight = _token_weight(term, offset, tokens[index + offset][0])
             if token_weight == 0.0:
                 weight = 0.0
                 break
@@ -189,7 +370,7 @@ def _merge(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 def match_text(parsed: ParsedQuery, text: str) -> ChunkMatch | None:
     """Score ``text`` against the query (SQLite backend), or ``None`` if it does not match."""
-    tokens = tokenize(text)
+    tokens = tokenize(text, parsed.profile)
     if not tokens:
         return None
     if any(_term_hits(term, tokens) for term in parsed.excluded):
@@ -215,7 +396,7 @@ def match_text(parsed: ParsedQuery, text: str) -> ChunkMatch | None:
 
 def highlight_spans(parsed: ParsedQuery, text: str) -> list[tuple[int, int]]:
     """Spans of every include-term hit in ``text`` (used for PostgreSQL results)."""
-    tokens = tokenize(text)
+    tokens = tokenize(text, parsed.profile)
     spans: list[tuple[int, int]] = []
     for alternative in parsed.alternatives:
         for term in alternative:
@@ -257,7 +438,7 @@ def build_snippet(
     return snippet, highlights
 
 
-# --------------------------------------------------------------------------- backends
+# --------------------------------------------------------------------------- PostgreSQL statement
 _BASE_COLUMNS = (
     Chunk.id,
     Chunk.document_id,
@@ -271,22 +452,124 @@ _BASE_COLUMNS = (
 )
 
 
-def _base_query(firm_id: uuid.UUID, case_id: uuid.UUID) -> Any:
-    """Chunks of the case's ready documents with filename and page label (a ``Select``)."""
+def _base_query(firm_id: uuid.UUID | None, case_id: uuid.UUID | None) -> Any:
+    """Chunks of the case's ready documents with filename and page label (a ``Select``).
+
+    ``None`` leaves that filter out (only for EXPLAIN tests of the index plans; the API always passes both).
+    """
+    conditions: list[ColumnElement[bool]] = []
+    if firm_id is not None:
+        conditions.append(Chunk.firm_id == firm_id)
+    if case_id is not None:
+        conditions.append(Chunk.case_id == case_id)
+    if firm_id is not None:
+        conditions.append(Document.firm_id == firm_id)
+    if case_id is not None:
+        conditions.append(Document.case_id == case_id)
+    conditions.append(Document.status == "ready")
     return (
         select(*_BASE_COLUMNS)
         .join(Document, Document.id == Chunk.document_id)
         .join(DocumentPage, DocumentPage.id == Chunk.page_id)
-        .where(
-            Chunk.firm_id == firm_id,
-            Chunk.case_id == case_id,
-            Document.firm_id == firm_id,
-            Document.case_id == case_id,
-            Document.status == "ready",
-        )
+        .where(*conditions)
     )
 
 
+def _language_predicate(profile: SearchProfile) -> ColumnElement[bool]:
+    """``chunks.language = 'en'`` / ``chunks.language IN ('hi', 'mr')``: literal SQL, equal to the partial
+    index predicates. The codes come from :data:`~verdictum.languages.CONTENT_LANGUAGES`, never from input."""
+    codes: list[ColumnElement[str]] = [
+        literal_column(f"'{code}'") for code in CONTENT_LANGUAGES if SEARCH_PROFILE_OF[code] == profile
+    ]
+    return Chunk.language == codes[0] if len(codes) == 1 else Chunk.language.in_(codes)
+
+
+def _vector(profile: SearchProfile) -> ColumnElement[Any]:
+    config: ColumnElement[Any] = literal_column(_REGCONFIG[profile])
+    if profile == "deva":
+        text: ColumnElement[Any] = func.translate(
+            Chunk.text, literal_column(_FOLD_FROM_SQL), literal_column(_FOLD_TO_SQL)
+        )
+        return func.to_tsvector(config, text)
+    return func.to_tsvector(config, Chunk.text)
+
+
+def _hungarian_statement(
+    query: str, *, firm_id: uuid.UUID | None, case_id: uuid.UUID | None, limit: int
+) -> Any:
+    """The statement used before content languages existed, unchanged (pinned by a golden-string test)."""
+    config: ColumnElement[Any] = literal_column(
+        "'hungarian'::regconfig"
+    )  # constant SQL, identical to the index expression
+    vector = func.to_tsvector(config, Chunk.text)
+    tsquery = func.websearch_to_tsquery(config, query)
+    rank = func.ts_rank(vector, tsquery).label("rank")
+    return (
+        _base_query(firm_id, case_id)
+        .add_columns(rank)
+        .where(vector.op("@@")(tsquery))
+        .order_by(rank.desc(), Document.created_at, Document.id, Chunk.chunk_index)
+        .limit(limit)
+    )
+
+
+def search_statement(
+    query: str,
+    languages: Iterable[str],
+    *,
+    firm_id: uuid.UUID | None,
+    case_id: uuid.UUID | None,
+    limit: int = DEFAULT_LIMIT,
+) -> Any | None:
+    """The PostgreSQL search statement (a ``Select`` with a ``rank`` column) over chunks in ``languages``.
+
+    ``query`` is the normalised query (:func:`~verdictum.text.scripts.normalize_query`). ``languages`` are
+    the content languages of the case's ready documents: exactly ``{"hu"}`` gives today's statement; any other
+    set one ``OR`` branch per search profile present. ``None`` when no branch has anything to search (no
+    languages, or a deva-only case and a stopword-only query). ``firm_id`` and ``case_id`` must be passed;
+    ``None`` is for EXPLAIN tests of the index plans only.
+    """
+    present = set(languages)
+    if present == {"hu"}:
+        return _hungarian_statement(query, firm_id=firm_id, case_id=case_id, limit=limit)
+    profiles = {profile_of(language) for language in present}
+    query_param: BindParameter[str] = bindparam("q", query)
+    branches: list[tuple[ColumnElement[bool], ColumnElement[bool], ColumnElement[Any]]] = []
+    for profile in _PROFILES:
+        if profile not in profiles:
+            continue
+        config: ColumnElement[Any] = literal_column(_REGCONFIG[profile])
+        if profile == "deva":
+            deva_query = deva_tsquery(parse_query(query, "deva"))
+            if deva_query is None:
+                continue  # every word is a stopword
+            tsquery = func.to_tsquery(config, bindparam("dq", deva_query))
+        else:
+            tsquery = func.websearch_to_tsquery(config, query_param)
+        vector = _vector(profile)
+        branches.append(
+            (_language_predicate(profile), vector.op("@@")(tsquery), func.ts_rank(vector, tsquery))
+        )
+    if not branches:
+        return None
+    # ts_rank values of different configurations are only roughly comparable; within a language the order
+    # is unchanged. Only the row's own branch is evaluated (CASE, and the predicate first in each AND).
+    rank_expr: ColumnElement[Any] = (
+        branches[0][2]
+        if len(branches) == 1
+        else case(*((predicate, rank) for predicate, _, rank in branches[:-1]), else_=branches[-1][2])
+    )
+    rank = rank_expr.label("rank")
+    return (
+        _base_query(firm_id, case_id)
+        .add_columns(rank)
+        .where(or_(*(and_(predicate, match) for predicate, match, _ in branches)))
+        .order_by(rank.desc(), Document.created_at, Document.id, Chunk.chunk_index)
+        .limit(limit)
+    )
+
+
+# --------------------------------------------------------------------------- backends
 def _hit(row: Row[Any], score: float, spans: list[tuple[int, int]]) -> SearchHit:
     snippet, highlights = build_snippet(row.text, spans)
     return SearchHit(
@@ -302,33 +585,38 @@ def _hit(row: Row[Any], score: float, spans: list[tuple[int, int]]) -> SearchHit
     )
 
 
-def _search_postgres(
-    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, query: str, parsed: ParsedQuery, limit: int
-) -> list[SearchHit]:
-    config: ColumnElement[Any] = literal_column(
-        "'hungarian'::regconfig"
-    )  # constant SQL, identical to the index expression
-    vector = func.to_tsvector(config, Chunk.text)
-    tsquery = func.websearch_to_tsquery(config, query)
-    rank = func.ts_rank(vector, tsquery).label("rank")
+def _ready_languages(db: Session, firm_id: uuid.UUID, case_id: uuid.UUID) -> set[str]:
+    """Content languages of the case's ready documents (a few hundred documents at most per case)."""
     stmt = (
-        _base_query(firm_id, case_id)
-        .add_columns(rank)
-        .where(vector.op("@@")(tsquery))
-        .order_by(rank.desc(), Document.created_at, Document.id, Chunk.chunk_index)
-        .limit(limit)
+        select(Document.content_language)
+        .where(Document.firm_id == firm_id, Document.case_id == case_id, Document.status == "ready")
+        .distinct()
     )
+    return set(db.scalars(stmt))
+
+
+def _search_postgres(
+    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, queries: _ProfileQueries, limit: int
+) -> list[SearchHit]:
+    languages = _ready_languages(db, firm_id, case_id)
+    stmt = search_statement(queries.query, languages, firm_id=firm_id, case_id=case_id, limit=limit)
+    if stmt is None:
+        return []
     return [
-        _hit(row, round(float(row.rank), 4), highlight_spans(parsed, row.text)) for row in db.execute(stmt)
+        _hit(row, round(float(row.rank), 4), highlight_spans(queries.for_language(row.language), row.text))
+        for row in db.execute(stmt)
     ]
 
 
 def _search_python(
-    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, parsed: ParsedQuery, limit: int
+    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, queries: _ProfileQueries, limit: int
 ) -> list[SearchHit]:
     stmt = _base_query(firm_id, case_id).order_by(Document.created_at, Document.id, Chunk.chunk_index)
     heap: list[tuple[float, int, int, Row[Any], ChunkMatch]] = []
     for order, row in enumerate(db.execute(stmt.execution_options(yield_per=500))):
+        parsed = queries.for_language(row.language)
+        if parsed.is_empty:
+            continue
         match = match_text(parsed, row.text)
         if match is None:
             continue
@@ -345,14 +633,16 @@ def search(
     db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, q: str | None, limit: int = DEFAULT_LIMIT
 ) -> list[SearchHit]:
     """Ranked hits for ``q`` among the ready documents of ``case_id`` (scoped to ``firm_id``)."""
-    query = validate_query(q)
+    query = normalize_query(validate_query(q)).strip()
     limit = max(1, min(int(limit), MAX_LIMIT))
-    parsed = parse_query(query)
-    if db.get_bind().dialect.name == "postgresql":
-        return _search_postgres(db, firm_id, case_id, query, parsed, limit)
-    if parsed.is_empty:
+    if not query:  # nothing but invisible characters
         return []
-    return _search_python(db, firm_id, case_id, parsed, limit)
+    queries = _ProfileQueries(query)
+    if db.get_bind().dialect.name == "postgresql":
+        return _search_postgres(db, firm_id, case_id, queries, limit)
+    if queries.get("hungarian").is_empty and queries.get("deva").is_empty:
+        return []
+    return _search_python(db, firm_id, case_id, queries, limit)
 
 
 __all__ = [
@@ -363,11 +653,16 @@ __all__ = [
     "ParsedQuery",
     "QueryTerm",
     "SearchHit",
+    "SearchProfile",
     "build_snippet",
+    "deva_tsquery",
     "highlight_spans",
     "match_text",
     "parse_query",
+    "profile_of",
     "search",
+    "search_statement",
     "stem",
+    "tokenize",
     "validate_query",
 ]

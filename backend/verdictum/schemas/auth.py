@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from verdictum.languages import ContentLanguage, LegalProfile
 from verdictum.schemas.common import StrictRequest, clean_text, normalize_email
 
 Email = Annotated[str, StringConstraints(max_length=320), AfterValidator(normalize_email)]
@@ -65,9 +66,17 @@ class InvitationAcceptRequest(StrictRequest):
 
 # --------------------------------------------------------------------------- responses
 class FirmBrief(BaseModel):
+    """The user's firm, with what its legal profile allows (upload, case and template language choices)."""
+
     id: uuid.UUID
     name: str
     mfa_required: bool
+    legal_profile: LegalProfile
+    default_content_language: ContentLanguage
+    document_languages: list[ContentLanguage]
+    output_languages: list[ContentLanguage]
+    # The firm's own vision-OCR switch (upload hints); the deployment switch is in /api/meta.
+    ocr_vision_fallback: bool
 
 
 class Me(BaseModel):

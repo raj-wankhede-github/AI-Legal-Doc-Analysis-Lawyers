@@ -17,7 +17,7 @@ Text extraction in the `document.ingest` job (`backend/verdictum/services/ingest
 
 1. **Text layer first.** PDF pages are read with PDFium ([ADR 0010](0010-pypdfium2-instead-of-pymupdf.md)). A page
    with fewer than 25 non-whitespace characters counts as scanned.
-2. **Tesseract** (`VERDICTUM_OCR_ENGINE=tesseract`, languages `VERDICTUM_OCR_LANGUAGES`, default `hun+eng`):
+2. **Tesseract** (`VERDICTUM_OCR_ENGINE=tesseract`, languages `VERDICTUM_OCR_LANGUAGES`, default `hun+eng`; since the Indian languages the default allow-list is `hun+eng+hin+mar` and each document uses only its own language's models, so Hungarian pages still get `hun+eng`):
    the page is rendered at 300 DPI in grayscale (bounded at 35 megapixels), `image_to_data` returns words with
    confidences, text is rebuilt line by line, and the page confidence is the mean word confidence. Tesseract
    runs as a subprocess without a shell, with a 180-second timeout and a validated language string. The backend

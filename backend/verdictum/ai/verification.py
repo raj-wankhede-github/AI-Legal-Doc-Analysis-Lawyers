@@ -7,11 +7,19 @@ Every ``{ref, quote}`` the model returns is checked against the text of the pass
 3. quotes shorter than :data:`MIN_FUZZY_QUOTE_CHARS` normalised characters must match exactly;
 4. otherwise a fuzzy match (rapidfuzz ``partial_ratio`` >= :data:`FUZZY_THRESHOLD`) tolerates OCR noise and
    minor transcription slips — but only if the matched region contains exactly the same numbers and the same
-   number of negations as the quote. Without these guards a one-digit change of an amount ("5 000 000" ->
-   "8 000 000") or an inserted/dropped "nem" scores well above 90 and would be shown as verified.
+   number of negations as the quote, and no Devanagari word of the quote stands in the region with (or
+   without) a negating prefix. Without these guards a one-digit change of an amount ("5 000 000" ->
+   "8 000 000"), an inserted/dropped "nem" / "नाही", or an antonym that differs by one prefix
+   (``वैध``/``अवैध``) scores well above 90 and would be shown as verified.
 
 A quote longer than the passage is compared with the full ``ratio`` (a ``partial_ratio`` would align the
 passage *inside* the quote and verify fabricated text appended to a real sentence).
+
+Matching is script-aware without a language parameter: Devanagari spelling variants that look the same to a
+reader (Devanagari digits, the nukta, chandrabindu, the nukta letters) are folded on both sides
+(``text.scripts.fold_match``), and words are :data:`~verdictum.text.scripts.WORD_RE` tokens, which keep a
+Devanagari word whole. Hungarian and English text contains none of the folded characters, so their outcomes
+are unchanged.
 
 Verification proves that the quoted text exists in the cited passage. Whether it supports the statement is
 for the reviewing lawyer — which is why unverified and unsourced items are flagged in the UI.
@@ -32,6 +40,8 @@ from pydantic import BaseModel
 from rapidfuzz import fuzz
 
 from verdictum.ai.context import INVISIBLE_CODEPOINTS, RefMap
+from verdictum.text.lexicon import DEVA_NEGATING_PREFIXES, HI_NEGATIONS, MR_NEGATIONS
+from verdictum.text.scripts import WORD_RE, fold_match, grapheme_clusters, is_mark, script_counts
 
 FUZZY_THRESHOLD = 90.0
 MIN_FUZZY_QUOTE_CHARS = 12
@@ -48,31 +58,40 @@ _QUOTES_AND_DASHES = str.maketrans(
         **dict.fromkeys("‐‑‒–—―−⁃", "-"),
     }
 )
-_LINE_BREAK_HYPHEN_RE = re.compile(r"(?<=\w)[-‐‑][^\S\n]*\n\s*(?=\w)")
+_WORD_CHAR = WORD_RE.pattern.removesuffix("+")  # one word character: \w plus combining and Devanagari signs
+_LINE_BREAK_HYPHEN_RE = re.compile("(?<=" + _WORD_CHAR + ")[-‐‑][^\\S\\n]*\\n\\s*(?=" + _WORD_CHAR + ")")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _WHITESPACE_RE = re.compile(r"\s+")
 _DIGIT_GROUP_SEPARATOR_RE = re.compile(r"(?<=\d)[ .](?=\d{3}(?!\d))")
+# Indian (4,50,000) and Western (1,250,000) grouping commas; "5,50" and "1.250.000,50" are left alone.
+_GROUPING_COMMA_RE = re.compile(r"(?<=\d),(?=(?:\d{2},)*\d{3}(?!\d))")
 _NUMBER_RE = re.compile(r"\d+")
-_WORD_RE = re.compile(r"\w+")
 NEGATIONS = frozenset(
     {
         "nem", "ne", "sem", "se", "nincs", "nincsen", "nincsenek", "sincs", "sincsenek", "soha", "sosem",
         "semmi", "semmilyen", "sehol", "senki", "nélkül", "hiányában",
         "not", "no", "never", "none", "nor", "without",
     }
+    # Hindi and Marathi (lexicon, verify), folded like the text they are compared with. Devanagari words
+    # cannot collide with Hungarian or English ones.
+    | {fold_match(word) for word in HI_NEGATIONS | MR_NEGATIONS}
 )  # fmt: skip
+_NEGATING_PREFIXES = tuple(fold_match(prefix) for prefix in DEVA_NEGATING_PREFIXES)
 
 
 def normalize_for_match(text: str) -> str:
     """Canonical form for quote matching.
 
-    html-unescape (the bundle is XML-escaped), NFKC, drop soft hyphens and invisible characters, re-join words
-    hyphenated across a line break, unify quote characters and dashes, collapse whitespace, casefold.
-    Diacritics are preserved: ``ő``/``ű`` never match ``o``/``u``.
+    html-unescape (the bundle is XML-escaped), NFKC, drop soft hyphens and invisible characters, fold
+    Devanagari spelling variants (``fold_match``: every decimal digit to ASCII, nukta removed, chandrabindu to
+    anusvara, the nukta letters to their base letters), re-join words hyphenated across a line break, unify
+    quote characters and dashes, collapse whitespace, casefold. Diacritics are preserved: ``ő``/``ű`` never
+    match ``o``/``u``.
     """
     value = html.unescape(text)
     value = unicodedata.normalize("NFKC", value)
     value = value.translate(_INVISIBLE)
+    value = fold_match(value)
     value = value.replace("\r\n", "\n").replace("\r", "\n")
     value = _LINE_BREAK_HYPHEN_RE.sub("", value)
     value = value.translate(_QUOTES_AND_DASHES)
@@ -108,11 +127,40 @@ class VerifiedSource:
 
 
 def _numbers(text: str) -> Counter[str]:
-    return Counter(_NUMBER_RE.findall(_DIGIT_GROUP_SEPARATOR_RE.sub("", text)))
+    """Numbers with their grouping removed: ``5 000 000``, ``5.000.000``, ``4,50,000`` and ``450,000`` each
+    read as one number (``1,500`` is therefore ``1500``, on both sides of the comparison)."""
+    value = _GROUPING_COMMA_RE.sub("", _DIGIT_GROUP_SEPARATOR_RE.sub("", text))
+    return Counter(_NUMBER_RE.findall(value))
 
 
 def _negation_count(text: str) -> int:
-    return sum(1 for word in _WORD_RE.findall(text) if word in NEGATIONS)
+    return sum(1 for word in WORD_RE.findall(text) if word in NEGATIONS)
+
+
+def _devanagari_words(text: str) -> Counter[str]:
+    return Counter(word for word in WORD_RE.findall(text) if script_counts(word)[1])
+
+
+def _has_negating_prefix_swap(quote: str, region: str) -> bool:
+    """True when a Devanagari word of the quote stands in the region with a negating prefix (quote ``वैध``,
+    region ``अवैध``), or without one (quote ``अस्वीकार``, region ``स्वीकार``).
+
+    Compared are the words that the quote and the region do not share (multisets), so a region that has both
+    words, like the quote, passes. The unprefixed word must have at least two grapheme clusters and start
+    with a base letter (not inside a cluster), which keeps short words and accidental splits out.
+    """
+    missing = _devanagari_words(quote) - _devanagari_words(region)
+    if not missing:
+        return False
+    extra = _devanagari_words(region) - _devanagari_words(quote)
+    for word in missing:
+        for prefix in _NEGATING_PREFIXES:
+            if prefix + word in extra and grapheme_clusters(word) >= 2:
+                return True
+            rest = word.removeprefix(prefix)
+            if rest != word and rest in extra and not is_mark(rest[0]) and grapheme_clusters(rest) >= 2:
+                return True
+    return False
 
 
 def _expand_to_words(text: str, start: int, end: int) -> str:
@@ -125,12 +173,15 @@ def _expand_to_words(text: str, start: int, end: int) -> str:
 
 
 def _guards_pass(quote: str, region: str) -> bool:
-    """Numbers and negations must be identical between the quote and the matched region."""
+    """Numbers and negations must be identical between the quote and the matched region, and no Devanagari
+    word may have turned into its negated form (or back)."""
     quote_numbers = _numbers(quote)
     region_numbers = _numbers(region)
     if any(region_numbers[number] < count for number, count in quote_numbers.items()):
         return False
-    return _negation_count(quote) == _negation_count(region)
+    if _negation_count(quote) != _negation_count(region):
+        return False
+    return not _has_negating_prefix_swap(quote, region)
 
 
 def match_score(quote: str, passage: str) -> tuple[bool, float]:

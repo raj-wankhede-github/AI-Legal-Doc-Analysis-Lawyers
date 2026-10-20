@@ -123,7 +123,7 @@ The worker (`backend/verdictum/services/ingestion/pipeline.py`) does the followi
 2. Decrypts the file and re-validates it.
 3. Extracts text page by page:
    - PDF text layer with pypdfium2;
-   - pages without a usable text layer through Tesseract OCR (`VERDICTUM_OCR_LANGUAGES`, default `hun+eng`), with an optional Claude vision fallback for pages Tesseract cannot read or reads with low confidence (`VERDICTUM_OCR_VISION_FALLBACK`, off by default, never used with the demo provider, skipped when the AI budget is used up);
+   - pages without a usable text layer through Tesseract OCR with the document language's models (`hun+eng` for Hungarian; allow-list `VERDICTUM_OCR_LANGUAGES`, default `hun+eng+hin+mar`), with an optional Claude vision fallback for pages Tesseract cannot read or reads with low confidence (`VERDICTUM_OCR_VISION_FALLBACK`, off by default, never used with the demo provider, skipped when the AI budget is used up);
    - DOCX paragraphs and tables.
 4. Normalises the text and splits it into page-local chunks with exact character offsets.
 5. Marks the document `ready`, and records `page_count`, `ocr_used`, the detected language and any warnings.

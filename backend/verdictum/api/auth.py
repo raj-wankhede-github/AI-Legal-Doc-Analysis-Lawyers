@@ -39,6 +39,7 @@ from verdictum.api.deps import (
     user_agent,
 )
 from verdictum.errors import AppError, bad_request, conflict, not_found, too_many_requests
+from verdictum.languages import profile_spec
 from verdictum.models import AuthSession, Firm, User
 from verdictum.schemas.auth import (
     FirmBrief,
@@ -93,6 +94,21 @@ PASSWORD_CHANGE_LIMIT = 5
 PASSWORD_CHANGE_WINDOW_S = 15 * 60
 
 
+def firm_brief(firm: Firm) -> FirmBrief:
+    """The firm part of ``Me``: its legal profile and the languages the profile allows."""
+    spec = profile_spec(firm.legal_profile)
+    return FirmBrief(
+        id=firm.id,
+        name=firm.name,
+        mfa_required=firm.mfa_required,
+        legal_profile=spec.code,
+        default_content_language=firm.default_content_language,
+        document_languages=list(spec.document_languages),
+        output_languages=list(spec.output_languages),
+        ocr_vision_fallback=bool(firm.ocr_vision_fallback),
+    )
+
+
 def build_me(user: User, firm: Firm, session: AuthSession) -> Me:
     """The ``Me`` payload for ``user`` in the context of ``session``."""
     return Me(
@@ -104,7 +120,7 @@ def build_me(user: User, firm: Firm, session: AuthSession) -> Me:
         mfa_enabled=user.mfa_enabled,
         mfa_verified=bool(session.mfa_verified),
         mfa_enrollment_required=bool(firm.mfa_required and not user.mfa_enabled),
-        firm=FirmBrief(id=firm.id, name=firm.name, mfa_required=firm.mfa_required),
+        firm=firm_brief(firm),
     )
 
 

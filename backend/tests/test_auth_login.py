@@ -30,7 +30,16 @@ def test_login_success_sets_hardened_cookies_and_returns_me(client, db):
     assert me["role"] == "lawyer"
     assert me["mfa_verified"] is True
     assert me["mfa_enrollment_required"] is False
-    assert me["firm"] == {"id": str(firm.id), "name": "Kovács & Társai", "mfa_required": False}
+    assert me["firm"] == {
+        "id": str(firm.id),
+        "name": "Kovács & Társai",
+        "mfa_required": False,
+        "legal_profile": "hu",
+        "default_content_language": "hu",
+        "document_languages": ["hu", "en"],
+        "output_languages": ["hu"],
+        "ocr_vision_fallback": True,
+    }
 
     set_cookies = response.headers.get_list("set-cookie")
     session_cookie = next(c for c in set_cookies if c.startswith("vd_session="))
@@ -53,6 +62,24 @@ def test_login_success_sets_hardened_cookies_and_returns_me(client, db):
     me_response = client.get("/api/auth/me")
     assert me_response.status_code == 200
     assert me_response.json()["id"] == str(user.id)
+
+
+def test_me_describes_an_india_profile_firm(client, db):
+    firm = make_firm(db, name="Deshmukh & Associates", legal_profile="in", default_content_language="mr")
+    user = make_user(db, firm, role="lawyer", full_name="Adv. Rohan Kulkarni", locale="mr")
+    body = login(client, user)
+    assert body["user"]["locale"] == "mr"
+    assert body["user"]["firm"] == {
+        "id": str(firm.id),
+        "name": "Deshmukh & Associates",
+        "mfa_required": False,
+        "legal_profile": "in",
+        "default_content_language": "mr",
+        "document_languages": ["en", "hi", "mr"],
+        "output_languages": ["en", "hi", "mr"],
+        "ocr_vision_fallback": False,  # off for new India-profile firms
+    }
+    assert client.get("/api/auth/me").json()["firm"] == body["user"]["firm"]
 
 
 def test_login_cookie_secure_flag_follows_settings(make_settings, make_client, db):

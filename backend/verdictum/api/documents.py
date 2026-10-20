@@ -3,11 +3,14 @@
 All content endpoints require case membership (firm admins without membership get 404 like everybody else):
 
 * viewer: list/read documents, pages, chunks, search, download the original file (audited);
-* editor: upload (rate limited to 100/hour per user);
+* editor: upload (rate limited to 100/hour per user), change a document's language (same bucket: every
+  change runs OCR again);
 * owner: delete a document.
 
 Uploads are parsed only AFTER authentication, CSRF, the rate limit and the case-role check. The endpoint
-reads the multipart body itself, so an unauthorised client never makes the server spool a file.
+reads the multipart body itself, so an unauthorised client never makes the server spool a file. The optional
+multipart field ``language`` is the document's content language (``hu``, ``en``, ``hi``, ``mr``; it must be a
+document language of the firm's legal profile). Without it the case language (or the firm default) is used.
 """
 
 from __future__ import annotations
@@ -36,11 +39,13 @@ from verdictum.api.deps import (
     rate_limit,
 )
 from verdictum.errors import AppError, not_found, validation_failed
+from verdictum.languages import CONTENT_LANGUAGES, is_content_language
 from verdictum.models import Chunk, Document, DocumentPage, User
 from verdictum.schemas.documents import (
     ChunkDetail,
     DocumentDetail,
     DocumentOut,
+    DocumentUpdate,
     PageChunkRef,
     PageDetail,
     PageSummary,
@@ -52,7 +57,12 @@ from verdictum.services import audit
 from verdictum.services import search as search_service
 from verdictum.services.cases import users_by_id
 from verdictum.services.ingestion import SUPPORTED_MIME_TYPES
-from verdictum.services.ingestion.pipeline import accept_upload, delete_blob, delete_document
+from verdictum.services.ingestion.pipeline import (
+    accept_upload,
+    change_content_language,
+    delete_blob,
+    delete_document,
+)
 from verdictum.services.ingestion.validate import sanitize_filename
 from verdictum.services.storage import BlobNotFoundError, StorageError, get_storage
 
@@ -72,7 +82,10 @@ _UPLOAD_OPENAPI: dict[str, Any] = {
                 "schema": {
                     "type": "object",
                     "required": ["file"],
-                    "properties": {"file": {"type": "string", "format": "binary"}},
+                    "properties": {
+                        "file": {"type": "string", "format": "binary"},
+                        "language": {"type": "string", "enum": list(CONTENT_LANGUAGES)},
+                    },
                 }
             }
         },
@@ -96,6 +109,8 @@ def document_out(document: Document, uploader: User | None) -> DocumentOut:
         created_at=document.created_at,
         processed_at=document.processed_at,
         uploaded_by=user_ref(uploader, document.uploaded_by_id),
+        content_language=document.content_language,
+        detected_language=document.language if is_content_language(document.language) else None,
     )
 
 
@@ -136,7 +151,8 @@ async def upload_document(
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> DocumentOut:
-    """Upload a PDF or DOCX (multipart field ``file``). Returns the document with status ``uploaded``."""
+    """Upload a PDF or DOCX (multipart field ``file``, optional field ``language``). Returns the document with
+    status ``uploaded``."""
     case, _ = await run_in_threadpool(get_case_for_user, db, auth, case_id, "editor")
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise validation_failed({"file": ["A multipart/form-data body with a 'file' field is required"]})
@@ -145,6 +161,9 @@ async def upload_document(
         upload = form.get("file")
         if not isinstance(upload, UploadFile):
             raise validation_failed({"file": ["Field required"]})
+        language = form.get("language")
+        if language is not None and not isinstance(language, str):
+            raise validation_failed({"language": ["invalid_language"]})  # a file part, not a value
         document = await run_in_threadpool(
             accept_upload,
             db,
@@ -154,6 +173,7 @@ async def upload_document(
             raw_filename=upload.filename,
             settings=get_settings(request),
             request=request,
+            content_language=language,
         )
     finally:
         await form.close()
@@ -278,6 +298,31 @@ def download_document(
         media_type=media_type,
         headers={"Content-Disposition": content_disposition(document.filename)},
     )
+
+
+@router.patch(
+    "/documents/{document_id}",
+    response_model=DocumentOut,
+    dependencies=[Depends(rate_limit("upload", UPLOAD_RATE_LIMIT, UPLOAD_RATE_WINDOW_S))],
+)
+def update_document(
+    document_id: uuid.UUID,
+    body: DocumentUpdate,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> DocumentOut:
+    """Change the document's content language: the document is processed again (OCR, labels, search).
+
+    The stored language gives 200 without any change. 409 ``conflict`` while the document is being
+    processed. Source links of existing analyses, answers and drafts keep their stored quote and page.
+    """
+    document = load_case_scoped(db, auth, Document, document_id, "editor")
+    if change_content_language(
+        db, document=document, actor=auth.user, content_language=body.content_language, request=request
+    ):
+        db.commit()
+    return _documents_out(db, [document])[0]
 
 
 @router.delete("/documents/{document_id}", status_code=204, response_class=Response)

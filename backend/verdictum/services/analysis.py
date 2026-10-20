@@ -10,7 +10,7 @@ Job side (:func:`run_analysis_job`), one step per run:
 3. prompts ``system_legal_analyst`` + the step prompt, rendered with case metadata, lawyer guidance, the
    context note and — for later steps — the latest *succeeded* earlier results as compact JSON in which only
    verified quotes survive (refs are re-mapped onto this request's passages, see :func:`prior_result_view`);
-4. ``provider.generate_structured`` with the step's output schema;
+4. ``provider.generate_structured`` with the step's output schema and the firm's legal profile;
 5. ``ai.verification.annotate`` → ``result``; ``context_info``, model and prompt version are stored;
 6. an ``AIUsage`` row is recorded for every provider call, also for failed ones (status error / refusal /
    truncated).
@@ -19,6 +19,11 @@ AI errors: :class:`~verdictum.ai.provider.AIRetryableError` → the job is retri
 (:class:`~verdictum.jobs.RetryableJobError`; the run goes back to ``queued``); every other AI error fails the
 run with its code (``ai_refused``, ``ai_output_truncated``, ``ai_misconfigured``, ``ai_request_failed``). The
 job payload holds the run id only; logs and error messages carry ids and codes, never document text.
+
+Legal profiles (:mod:`verdictum.languages`): a Hungarian-profile firm gets exactly the Hungarian prompts,
+focus terms, labels and schema. An India-profile firm gets the ``_in`` prompts (``languages.prompt_id``),
+English metadata labels, taxonomy labels in the output language, the India focus terms
+(:data:`IN_FOCUS_TERMS`) and ``$output_language`` = the case language (``languages.output_language_for``).
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from verdictum import jobs
+from verdictum.ai import output_text
 from verdictum.ai.context import (
     PassageSelection,
     case_metadata,
@@ -50,7 +56,15 @@ from verdictum.ai.provider import AIError, AIRetryableError, get_provider
 from verdictum.ai.schemas.analysis import EvidenceOutput, FactsOutput, IssuesOutput
 from verdictum.ai.verification import annotate
 from verdictum.config import Settings, get_settings
-from verdictum.models import AIUsage, AnalysisRun, Case, Chunk, Document, Job, TaxonomyItem, User
+from verdictum.languages import (
+    OUTPUT_LANGUAGE_NAMES,
+    ContentLanguage,
+    output_language_for,
+    pick_label,
+    profile_spec,
+    prompt_id,
+)
+from verdictum.models import AIUsage, AnalysisRun, Case, Chunk, Document, Firm, Job, TaxonomyItem, User
 from verdictum.services.usage import record_failure, record_usage
 from verdictum.timeutils import utcnow
 
@@ -62,7 +76,7 @@ ACTIVE_STATUSES: Final = ("queued", "running")
 IN_PROGRESS_WINDOW: Final = timedelta(hours=2)
 """A queued/running run younger than this blocks a new run of the same step (double-click / cost guard)."""
 
-NO_GUIDANCE: Final = "(nincs külön ügyvédi iránymutatás)"
+NO_GUIDANCE: Final = output_text.NO_GUIDANCE["hu"]
 NO_PRIOR_RESULT: Final = ""
 MAX_PRIOR_RESULT_CHARS: Final = 120_000
 MAX_ERROR_MESSAGE_CHARS: Final = 500
@@ -136,6 +150,23 @@ STEP_SPECS: Final[dict[str, StepSpec]] = {
     ),
 }
 
+# Focus terms of the India profile (design A.4): English stems plus Hindi and Marathi words of cheque,
+# recovery and evidence matters. Like the Hungarian ones they only matter when the passages do not all fit.
+IN_FOCUS_TERMS: Final[dict[str, tuple[str, ...]]] = {
+    "facts": (
+        "party", "agreement", "invoice", "cheque", "amount", "date", "payment", "notice", "delivery",
+        "धनादेश", "चेक", "रक्कम", "राशि", "दिनांक", "पावती",
+    ),
+    "issues": (
+        "liability", "debt", "dishonour", "security", "limitation", "jurisdiction", "defence", "reply",
+        "दायित्व", "कर्ज", "सुरक्षा", "जबाबदारी",
+    ),
+    "evidence": (
+        "receipt", "acknowledg", "memo", "ledger", "tracking", "witness", "affidavit", "original",
+        "पावती", "प्राप्ति", "साक्षी", "शपथपत्र",
+    ),
+}  # fmt: skip
+
 
 # --------------------------------------------------------------------------- queries
 def case_has_ready_content(db: Session, *, firm_id: uuid.UUID, case_id: uuid.UUID) -> bool:
@@ -189,21 +220,77 @@ def latest_succeeded_run(
     )
 
 
-def taxonomy_label(db: Session, firm_id: uuid.UUID, kind: str, key: str) -> str | None:
-    """Hungarian label of a taxonomy key (``None`` if unknown)."""
-    return db.scalar(
-        select(TaxonomyItem.label_hu).where(
+def taxonomy_label(
+    db: Session, firm_id: uuid.UUID, kind: str, key: str, *, language: str = "hu"
+) -> str | None:
+    """Label of a taxonomy key in ``language`` (``None`` if unknown).
+
+    ``hu``: the Hungarian label, as always. Other languages: ``languages.pick_label`` (``language`` → en →
+    hu).
+    """
+    if language == "hu":
+        return db.scalar(
+            select(TaxonomyItem.label_hu).where(
+                TaxonomyItem.firm_id == firm_id, TaxonomyItem.kind == kind, TaxonomyItem.key == key
+            )
+        )
+    item = db.scalar(
+        select(TaxonomyItem).where(
             TaxonomyItem.firm_id == firm_id, TaxonomyItem.kind == kind, TaxonomyItem.key == key
         )
     )
+    return pick_label(item.as_dict(), language) if item is not None else None
 
 
-def case_prompt_metadata(db: Session, case: Case) -> dict[str, str]:
-    """:func:`verdictum.ai.context.case_metadata` with the firm's Hungarian taxonomy labels."""
+def case_prompt_metadata(db: Session, case: Case, *, language: str = "hu") -> dict[str, str]:
+    """:func:`verdictum.ai.context.case_metadata` with the firm's taxonomy labels in ``language`` (the
+    output language; Hungarian for Hungarian-profile firms)."""
     return case_metadata(
         case,
-        case_type_label=taxonomy_label(db, case.firm_id, "case_type", case.case_type),
-        procedural_stage_label=taxonomy_label(db, case.firm_id, "procedural_stage", case.procedural_stage),
+        case_type_label=taxonomy_label(db, case.firm_id, "case_type", case.case_type, language=language),
+        procedural_stage_label=taxonomy_label(
+            db, case.firm_id, "procedural_stage", case.procedural_stage, language=language
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class LanguageContext:
+    """The legal profile of the case's firm and the language the AI writes in for the case."""
+
+    legal_profile: str
+    output_language: ContentLanguage
+
+    @property
+    def metadata_labels(self) -> output_text.MetadataLabels:
+        """Language of the case metadata labels and the fixed prompt fill-ins (English for India)."""
+        return profile_spec(self.legal_profile).metadata_labels
+
+    @property
+    def output_language_name(self) -> str:
+        """The value of the ``$output_language`` placeholder of the profile's prompts."""
+        return OUTPUT_LANGUAGE_NAMES[self.output_language]
+
+    def prompt_id(self, base: str) -> str:
+        return prompt_id(base, self.legal_profile)
+
+    def demo_extras(self) -> dict[str, str]:
+        """The keys every :class:`~verdictum.ai.provider.DemoContext` carries (design Appendix C)."""
+        return {"legal_profile": self.legal_profile, "output_language": self.output_language}
+
+
+def firm_legal_profile(db: Session, firm_id: uuid.UUID) -> str:
+    """The firm's legal profile code (``hu`` when the firm cannot be loaded)."""
+    firm = db.get(Firm, firm_id)
+    return profile_spec(firm.legal_profile if firm is not None else None).code
+
+
+def language_context(db: Session, case: Case) -> LanguageContext:
+    """Profile and output language for analysis and Q&A of ``case`` (the case language, design D3)."""
+    profile = firm_legal_profile(db, case.firm_id)
+    return LanguageContext(
+        legal_profile=profile,
+        output_language=output_language_for(profile, case_language=case.content_language),
     )
 
 
@@ -232,8 +319,12 @@ def create_analysis_run(
 
 
 # --------------------------------------------------------------------------- prompt building
-def focus_terms_for(step: str, instructions: str | None) -> list[str]:
-    terms = list(STEP_SPECS[step].focus_terms)
+def focus_terms_for(step: str, instructions: str | None, *, legal_profile: str = "hu") -> list[str]:
+    """The step's focus terms for ``legal_profile`` plus the lawyer's guidance."""
+    if profile_spec(legal_profile).code == "in":
+        terms = list(IN_FOCUS_TERMS[step])
+    else:
+        terms = list(STEP_SPECS[step].focus_terms)
     if instructions:
         terms.append(instructions)
     return terms
@@ -316,15 +407,17 @@ class PreparedStep:
     prompt_ref: str
     metadata: dict[str, str]
     prior_views: dict[str, dict[str, Any] | None]
+    languages: LanguageContext = LanguageContext(legal_profile="hu", output_language="hu")
 
 
 def prepare_step(db: Session, *, run: AnalysisRun, case: Case, settings: Settings) -> PreparedStep:
     spec = STEP_SPECS[run.step]
+    languages = language_context(db, case)
     selection = select_passages(
         db,
         case.id,
         budget_tokens=settings.ai_context_token_budget,
-        focus_terms=focus_terms_for(run.step, run.instructions),
+        focus_terms=focus_terms_for(run.step, run.instructions, legal_profile=languages.legal_profile),
         firm_id=case.firm_id,
     )
     chunk_refs = {str(p.chunk_id): p.ref for p in selection.passages}
@@ -334,22 +427,26 @@ def prepare_step(db: Session, *, run: AnalysisRun, case: Case, settings: Setting
         prior_views[prerequisite] = (
             prior_result_view(prior.result, chunk_refs) if prior is not None and prior.result else None
         )
-    metadata = case_prompt_metadata(db, case)
+    metadata = case_prompt_metadata(db, case, language=languages.output_language)
+    labels = languages.metadata_labels
     values: dict[str, Any] = {
-        "case_metadata": format_case_metadata(metadata),
-        "lawyer_guidance": run.instructions or NO_GUIDANCE,
+        "case_metadata": format_case_metadata(metadata, labels=labels),
+        "lawyer_guidance": run.instructions or output_text.NO_GUIDANCE[labels],
         "context_note": context_note(selection),
     }
     for prerequisite in spec.prerequisites:
         values[f"{prerequisite}_result"] = prior_result_text(prior_views[prerequisite])
-    step_prompt = load_prompt(spec.prompt_id)
+    step_prompt = load_prompt(languages.prompt_id(spec.prompt_id))
+    if "output_language" in step_prompt.placeholders:  # the _in prompts; the Hungarian ones have none
+        values["output_language"] = languages.output_language_name
     return PreparedStep(
         selection=selection,
-        system=load_prompt("system_legal_analyst").text,
+        system=load_prompt(languages.prompt_id("system_legal_analyst")).text,
         instruction=step_prompt.render(values),
         prompt_ref=step_prompt.ref,
         metadata=metadata,
         prior_views=prior_views,
+        languages=languages,
     )
 
 
@@ -448,8 +545,10 @@ def run_analysis_job(db: Session, job: Job) -> None:
                     "lawyer_guidance": run.instructions or "",
                     "truncated": prepared.selection.truncated,
                     **{name: view for name, view in prepared.prior_views.items()},
+                    **prepared.languages.demo_extras(),
                 },
             ),
+            legal_profile=prepared.languages.legal_profile,
         )
     except AIRetryableError as exc:
         record_failure(db, error=exc, provider=provider_name, model=model_name, **usage_kwargs)
@@ -528,10 +627,12 @@ def runs_for_case(
 
 __all__ = [
     "ACTIVE_STATUSES",
+    "IN_FOCUS_TERMS",
     "JOB_KIND",
     "RUN_ERROR_MESSAGES",
     "STEPS",
     "STEP_SPECS",
+    "LanguageContext",
     "PreparedStep",
     "StepSpec",
     "case_has_ready_content",
@@ -540,7 +641,9 @@ __all__ = [
     "create_analysis_run",
     "fail_run",
     "find_active_run",
+    "firm_legal_profile",
     "focus_terms_for",
+    "language_context",
     "latest_succeeded_run",
     "prepare_step",
     "prior_result_text",

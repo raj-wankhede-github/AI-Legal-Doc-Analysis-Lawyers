@@ -1,13 +1,43 @@
-"""Search: ranking, Hungarian matching, query syntax, plain-text snippets with highlight offsets, scope."""
+"""Search: ranking, Hungarian matching, query syntax, plain-text snippets with highlight offsets, scope.
+
+The Hindi, Marathi and English sections exercise the per-language profiles (D11) with real Indian legal text
+and the ``samples/in`` documents. Tests without a marker run on SQLite and, with
+``VERDICTUM_TEST_DATABASE_URL``, on PostgreSQL; where the two backends differ by design, the expectation
+depends on the dialect.
+"""
 
 from __future__ import annotations
 
-import pytest
+import unicodedata
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
-from tests.factories import login, make_case, make_document
+import docx
+import pytest
+from sqlalchemy import event
+from sqlalchemy.dialects.postgresql import psycopg
+from sqlalchemy.orm import Session
+
+from tests.factories import login, make_case, make_document, make_firm, make_user
 from tests.fixtures.ingestion.builders import make_world
 from verdictum.errors import AppError
-from verdictum.services.search import build_snippet, parse_query, search, stem
+from verdictum.models import Case, Firm
+from verdictum.services.search import (
+    build_snippet,
+    deva_tsquery,
+    parse_query,
+    profile_of,
+    search,
+    search_statement,
+    stem,
+    tokenize,
+)
+from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, sql_unicode_literal
+
+SAMPLES_IN = Path(__file__).resolve().parents[2] / "samples" / "in"
 
 PENALTY_PAGE = (
     "A kötbér összege napi 242 500 Ft.\n\n"
@@ -216,3 +246,431 @@ def test_postgres_full_text_search(db):
     assert hits[0].highlights
     assert search(db, world.firm.id, world.case.id, "felmondás -közös") == []
     assert len(search(db, world.firm.id, world.case.id, '"napi 242 500"')) == 1
+
+
+# --------------------------------------------------------------------------- languages: helpers
+def _is_postgres(db: Session) -> bool:
+    return db.get_bind().dialect.name == "postgresql"
+
+
+def _case_with(
+    db: Session, *documents: tuple[str, list[str], str], legal_profile: str = "in"
+) -> tuple[Firm, Case]:
+    """A firm and case with one ready document per ``(content_language, pages, filename)``."""
+    firm = make_firm(db, legal_profile=legal_profile)
+    owner = make_user(db, firm)
+    case = make_case(db, firm, owner)
+    for language, pages, filename in documents:
+        make_document(db, case, owner, pages=pages, filename=filename, content_language=language)
+    return firm, case
+
+
+def _snippets(db: Session, firm: Firm, case: Case, query: str) -> set[str]:
+    return {hit.snippet for hit in search(db, firm.id, case.id, query)}
+
+
+@contextmanager
+def _statements(db: Session) -> Iterator[list[tuple[str, Any]]]:
+    """Every SQL statement (and its parameters) the session sends while the block runs."""
+    engine = db.get_bind()
+    captured: list[tuple[str, Any]] = []
+
+    def before(
+        conn: Any, cursor: Any, statement: str, parameters: Any, context: Any, executemany: bool
+    ) -> None:
+        captured.append((statement, parameters))
+
+    event.listen(engine, "before_cursor_execute", before)
+    try:
+        yield captured
+    finally:
+        event.remove(engine, "before_cursor_execute", before)
+
+
+def _pg_sql(statement: Any) -> tuple[str, dict[str, Any]]:
+    compiled = statement.compile(dialect=psycopg.dialect())
+    return str(compiled), dict(compiled.params)
+
+
+def _docx_paragraphs(name: str) -> list[str]:
+    """Paragraph and table-row texts of a ``samples/in`` DOCX (NFC, as ingestion stores them)."""
+    document = docx.Document(str(SAMPLES_IN / name))
+    texts = [paragraph.text for paragraph in document.paragraphs]
+    for table in document.tables:
+        texts.extend(" | ".join(cell.text for cell in row.cells) for row in table.rows)
+    return [unicodedata.normalize("NFC", text.strip()) for text in texts if text.strip()]
+
+
+MR_MEMO = "धनादेश क्रमांक ००४५१२ दिनांक १४.०९.२०२६ रोजी अपुऱ्या निधीमुळे परत आला."
+MR_COURT = "हे प्रकरण पुणे येथील न्यायालयात प्रलंबित आहे."
+HI_REPLY = "प्रतिवादी ने क़ानूनी नोटिस की प्राप्ति स्वीकार की।"
+HI_COMPLAINTS = "शिकायतकर्ता की सभी शिकायतें निराधार हैं।\n\nएक और शिकायत दर्ज की गई।"
+EN_NOTICE = "The cheque No. 004512 dated 14.09.2026 for Rs. 4,50,000 was returned unpaid."
+
+# Today's HU statement (before content languages): a case whose ready documents are all hu still runs it.
+GOLDEN_HU_SQL = (
+    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, "
+    "chunks.language, documents.filename, documents.created_at, document_pages.label, "
+    "ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), "
+    "websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) AS rank \n"
+    "FROM chunks JOIN documents ON documents.id = chunks.document_id "
+    "JOIN document_pages ON document_pages.id = chunks.page_id \n"
+    "WHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID "
+    "AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID "
+    "AND documents.status = %(status_1)s::VARCHAR "
+    "AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ "
+    "websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) "
+    "ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n"
+    " LIMIT %(param_1)s::INTEGER"
+)
+
+
+# --------------------------------------------------------------------------- languages: query building
+def test_profiles_per_content_language() -> None:
+    assert [profile_of(code) for code in ("hu", "en", "hi", "mr")] == ["hungarian", "english", "deva", "deva"]
+    assert profile_of("xx") == "hungarian"
+
+
+def test_deva_query_tokens_are_normalised_and_folded() -> None:
+    # Precomposed QA (U+0958), Devanagari digits, a ZWJ inside a word and chandrabindu, as typed or pasted.
+    precomposed_qa, nukta_and_chandrabindu = (
+        "\u0958\u093e\u0928\u0942\u0928\u0940",
+        "\u0932\u0921\u093c\u0915\u093f\u092f\u093e\u0901",
+    )
+    query = f"{precomposed_qa} ००४५१२ न्याया\u200dलयात {nukta_and_chandrabindu}"
+    parsed = parse_query(query, "deva")
+    assert [t.tokens for t in parsed.alternatives[0]] == [
+        ("कानूनी",),
+        ("004512",),
+        ("न्यायालयात",),
+        ("लडकियां",),
+    ]
+    # The folded plural ending "ियां" (from "ियाँ") is stemmed, so the query also finds the singular लड़की.
+    assert [t.prefixes for t in parsed.alternatives[0]] == [("कानून",), (None,), ("न्यायालय",), ("लडक",)]
+    assert parse_query("आहे है और", "deva").is_empty  # Marathi and Hindi stopwords
+    assert [t.tokens for t in parse_query('"आहे"', "deva").alternatives[0]] == [("आहे",)]  # quoted: kept
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("न्यायालयात धारा १३८ नहीं।", "( 'न्यायालय':* & 'धारा':* & '138' & 'नहीं':* )"),
+        (
+            '"धनादेश क्रमांक" or 14.09.2026 -मेमो',
+            "( ( 'धनादेश':* <-> 'क्रमांक':* ) | '14.09.2026' ) & !( 'मेमो':* )",
+        ),
+        ("धनादेश or नोटीस -मेमो", "( 'धनादेश':* | 'नोटीस':* ) & !( 'मेमो':* )"),  # exclusion is global
+        ("रु.4,50,000/-", "( 'रु.4,50,000' )"),  # an identifier is one operand, parsed like the stored text
+        ("शिकायतों", "( 'शिकायत':* )"),  # Hindi plural -> stem prefix
+        ("it's", "( 'it''s' )"),
+        ("x\\y", "( 'x\\\\y' )"),
+        ("धनादेश आहे", "( 'धनादेश':* )"),
+        ("आहे", None),
+        ("-मेमो", None),
+    ],
+)
+def test_deva_tsquery_text(query: str, expected: str | None) -> None:
+    assert deva_tsquery(parse_query(query, "deva")) == expected
+
+
+def test_deva_tsquery_needs_a_deva_parse() -> None:
+    with pytest.raises(ValueError, match="deva"):
+        deva_tsquery(parse_query("kötbér"))
+
+
+def test_deva_tokenize_keeps_offsets_into_the_original_text() -> None:
+    text = "ने क़ानूनी नोटिस क्र. ००४५१२।"
+    assert [(token, text[start:end]) for token, start, end in tokenize(text, "deva")] == [
+        ("ने", "ने"),
+        ("कानूनी", "क़ानूनी"),
+        ("नोटिस", "नोटिस"),
+        ("क्र", "क्र"),
+        ("004512", "००४५१२"),
+    ]
+    assert tokenize("A kötbér összege", "hungarian") == tokenize("A kötbér összege")
+
+
+def test_nfd_query_parses_like_the_nfc_query() -> None:
+    nfc = "szerződés kötbér"
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert nfd != nfc
+    assert parse_query(nfd) == parse_query(nfc)
+    assert parse_query("szerző\u200bdés") == parse_query("szerződés")  # zero-width space removed
+
+
+# --------------------------------------------------------------------------- languages: the statement
+def test_hu_only_case_compiles_to_todays_statement() -> None:
+    firm_id, case_id = uuid.uuid4(), uuid.uuid4()
+    sql, params = _pg_sql(search_statement("kötbér", {"hu"}, firm_id=firm_id, case_id=case_id, limit=20))
+    assert sql == GOLDEN_HU_SQL
+    assert params["websearch_to_tsquery_1"] == "kötbér"
+
+
+def test_mixed_statement_uses_literal_configs_folds_and_language_predicates() -> None:
+    firm_id, case_id = uuid.uuid4(), uuid.uuid4()
+    statement = search_statement(
+        "धनादेश or cheque -memo", {"en", "mr", "hi", "hu"}, firm_id=firm_id, case_id=case_id, limit=20
+    )
+    sql, params = _pg_sql(statement)
+    fold_from, fold_to = sql_unicode_literal(SEARCH_FOLD_FROM), sql_unicode_literal(SEARCH_FOLD_TO)
+    fold = f"translate(chunks.text, {fold_from}, {fold_to})"
+    where = sql.split("WHERE", 1)[1]
+    hu_arm = "chunks.language = 'hu' AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ "
+    en_arm = "chunks.language = 'en' AND (to_tsvector('english'::regconfig, chunks.text) @@ "
+    deva_arm = f"chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, {fold}) @@ "
+    assert where.index(hu_arm) < where.index(en_arm) < where.index(deva_arm)  # language predicate first
+    assert "to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)" in sql
+    assert "CASE WHEN (chunks.language = 'hu') THEN" in sql and "WHEN (chunks.language = 'en') THEN" in sql
+    # Only the query strings, the scope and the limit are bound: no regconfig, fold table or language code.
+    assert set(params) == {
+        "q",
+        "dq",
+        "firm_id_1",
+        "case_id_1",
+        "firm_id_2",
+        "case_id_2",
+        "status_1",
+        "param_1",
+    }
+    assert params["q"] == "धनादेश or cheque -memo"
+    assert params["dq"] == "( 'धनादेश':* | 'cheque':* ) & !( 'memo':* )"
+
+
+def test_statement_has_one_branch_per_profile_present() -> None:
+    firm_id, case_id = uuid.uuid4(), uuid.uuid4()
+    en_sql, _ = _pg_sql(search_statement("notice", {"en"}, firm_id=firm_id, case_id=case_id))
+    assert "chunks.language = 'en' AND" in en_sql and "CASE" not in en_sql and "'hungarian'" not in en_sql
+    hi_sql, hi_params = _pg_sql(search_statement("धनादेश", {"hi"}, firm_id=firm_id, case_id=case_id))
+    assert "chunks.language IN ('hi', 'mr')" in hi_sql and "websearch_to_tsquery" not in hi_sql
+    assert set(hi_params) == {"dq", "firm_id_1", "case_id_1", "firm_id_2", "case_id_2", "status_1", "param_1"}
+    hu_en_sql, _ = _pg_sql(search_statement("kötbér", {"hu", "en"}, firm_id=firm_id, case_id=case_id))
+    assert "chunks.language = 'hu' AND" in hu_en_sql and "'simple'" not in hu_en_sql
+    # Stopwords only: nothing to search in a deva-only case, but the English branch of a mixed case runs.
+    assert search_statement("आहे", {"mr"}, firm_id=firm_id, case_id=case_id) is None
+    assert search_statement("आहे", {"mr", "en"}, firm_id=firm_id, case_id=case_id) is not None
+    assert search_statement("kötbér", set(), firm_id=firm_id, case_id=case_id) is None  # no ready documents
+
+
+def test_statement_without_scope_is_for_index_plans_only() -> None:
+    sql, params = _pg_sql(search_statement("notice", {"en"}, firm_id=None, case_id=None))
+    assert "firm_id" not in sql and "case_id" not in sql
+    assert set(params) == {"q", "status_1", "param_1"}
+
+
+# --------------------------------------------------------------------------- languages: matching
+def test_marathi_inflection_matches(db: Session) -> None:
+    firm, case = _case_with(db, ("mr", [MR_COURT], "court_mr.docx"))
+    assert _snippets(db, firm, case, "न्यायालय") == {MR_COURT}  # न्यायालय -> न्यायालयात
+    assert _snippets(db, firm, case, "न्यायालयाने") == {MR_COURT}  # stem न्यायालय
+    assert _snippets(db, firm, case, "प्रकरणाची") == {MR_COURT}  # प्रकरणाची -> प्रकरण
+    assert _snippets(db, firm, case, "न्यायाधीश") == set()
+
+
+def test_hindi_plural_matches(db: Session) -> None:
+    firm, case = _case_with(db, ("hi", [HI_COMPLAINTS], "reply_hi.docx"))
+    both = {"शिकायतकर्ता की सभी शिकायतें निराधार हैं।", "एक और शिकायत दर्ज की गई।"}
+    assert _snippets(db, firm, case, "शिकायतों") == both  # plural query: stem शिकायत
+    assert _snippets(db, firm, case, "शिकायत") == both
+
+
+@pytest.mark.parametrize(
+    ("query", "languages"),
+    [
+        ("004512", {"mr", "en"}),
+        # Only the deva profile folds digits: hu and en keep today's tokens (and PostgreSQL statement).
+        ("००४५१२", {"mr"}),
+        ("०04५१2", {"mr"}),
+    ],
+)
+def test_devanagari_and_ascii_digits_match(db: Session, query: str, languages: set[str]) -> None:
+    firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"), ("en", [EN_NOTICE], "notice_en.pdf"))
+    hits = search(db, firm.id, case.id, query)
+    assert {hit.language for hit in hits} == languages
+    marathi = next(hit for hit in hits if hit.language == "mr")
+    assert [marathi.snippet[start:end] for start, end in marathi.highlights] == ["००४५१२"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "कानूनी",  # no nukta
+        "\u0915\u093c\u093e\u0928\u0942\u0928\u0940",  # KA + nukta
+        "\u0958\u093e\u0928\u0942\u0928\u0940",  # precomposed QA (U+0958)
+    ],
+)
+def test_nukta_variants_match_and_highlight_the_original(db: Session, query: str) -> None:
+    firm, case = _case_with(db, ("hi", [unicodedata.normalize("NFC", HI_REPLY)], "reply_hi.docx"))
+    (hit,) = search(db, firm.id, case.id, query)
+    highlighted = [hit.snippet[start:end] for start, end in hit.highlights]
+    assert highlighted == ["\u0915\u093c\u093e\u0928\u0942\u0928\u0940"]  # KA + nukta, as stored
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "अपुर्या",  # RA + virama + YA
+        "\u0905\u092a\u0941\u0931\u094d\u092f\u093e",  # RRA (eyelash ra, U+0931)
+        "अपुर्\u200dया",  # the ZWJ eyelash spelling, pasted
+    ],
+)
+def test_eyelash_ra_spellings_match_each_other(db: Session, query: str) -> None:
+    firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"))
+    (hit,) = search(db, firm.id, case.id, query)
+    highlighted = [hit.snippet[start:end] for start, end in hit.highlights]
+    assert highlighted == ["\u0905\u092a\u0941\u0931\u094d\u092f\u093e"]  # RRA, as stored
+
+
+@pytest.mark.parametrize("joiner", ["\u200d", "\u200c"])
+def test_zero_width_joiner_inside_a_query_word_still_matches(db: Session, joiner: str) -> None:
+    firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"))
+    assert _snippets(db, firm, case, f"धना{joiner}देश") == {MR_MEMO}
+
+
+def test_chandrabindu_and_anusvara_spellings_match(db: Session) -> None:
+    text = unicodedata.normalize("NFC", "सभी लड़कियाँ गवाह के रूप में उपस्थित थीं।")
+    firm, case = _case_with(db, ("hi", [text], "witnesses_hi.docx"))
+    assert _snippets(db, firm, case, "लडकियां") == {text}
+    assert _snippets(db, firm, case, "लड़कियाँ") == {text}
+
+
+def test_devanagari_stopwords_are_skipped(db: Session) -> None:
+    firm, case = _case_with(db, ("mr", ["\n\n".join((MR_MEMO, MR_COURT))], "mr.pdf"))
+    assert search(db, firm.id, case.id, "आहे") == []
+    assert _snippets(db, firm, case, "आहे न्यायालय") == {MR_COURT}
+
+
+def test_devanagari_phrase_and_exclusion(db: Session) -> None:
+    other = "धनादेश मिळाला; क्रमांक नंतर कळवला जाईल."
+    firm, case = _case_with(db, ("mr", ["\n\n".join((MR_MEMO, other))], "mr.pdf"))
+    assert _snippets(db, firm, case, "धनादेश क्रमांक") == {MR_MEMO, other}
+    assert _snippets(db, firm, case, '"धनादेश क्रमांक"') == {MR_MEMO}
+    assert _snippets(db, firm, case, "धनादेश -अपुऱ्या") == {other}
+    assert _snippets(db, firm, case, "14.09.2026") == {MR_MEMO}  # an identifier written in Devanagari digits
+
+
+# "a or b -c": chunks (a + c), (b + c), (a), (b) per branch.
+OR_EXCLUSION_CASES = {
+    "hu": (
+        "felmondás or kötbér -kamat",
+        [
+            "A felmondás és a kamat kérdése.",
+            "A kötbér és a kamat kérdése.",
+            "A felmondás kérdése.",
+            "A kötbér.",
+        ],
+    ),
+    "en": (
+        "dishonour or notice -memo",
+        [
+            "The dishonour memo arrived.",
+            "The notice memo arrived.",
+            "The dishonour was recorded.",
+            "A notice.",
+        ],
+    ),
+    "mr": (
+        "धनादेश or नोटीस -मेमो",
+        ["धनादेश आणि मेमो आला.", "नोटीस आणि मेमो आली.", "धनादेश परत आला.", "नोटीस मिळाली."],
+    ),
+}
+
+
+@pytest.mark.parametrize("language", sorted(OR_EXCLUSION_CASES))
+def test_or_with_exclusion_semantics_per_branch(db: Session, language: str) -> None:
+    query, chunks = OR_EXCLUSION_CASES[language]
+    a_c, _b_c, a_only, b_only = chunks
+    profile = "hu" if language == "hu" else "in"
+    firm, case = _case_with(db, (language, ["\n\n".join(chunks)], "doc.pdf"), legal_profile=profile)
+    found = _snippets(db, firm, case, query)
+    if _is_postgres(db) and language in ("hu", "en"):
+        assert found == {a_c, a_only, b_only}  # websearch_to_tsquery precedence (kept): a | (b & !c)
+    else:
+        assert found == {a_only, b_only}  # deva branch and the Python path: (a | b) & !c
+
+
+def test_mixed_language_case_returns_hits_from_every_language(db: Session) -> None:
+    firm, case = _case_with(
+        db,
+        ("hu", ["A 004512 számú csekket a bank fedezethiány miatt visszaküldte."], "csekk_hu.pdf"),
+        ("en", [EN_NOTICE], "notice_en.pdf"),
+        ("hi", ["चेक संख्या ००४५१२ केवल सुरक्षा के रूप में दिया गया था।"], "reply_hi.docx"),
+        ("mr", [MR_MEMO], "memo_mr.pdf"),
+        legal_profile="hu",
+    )
+    hits = search(db, firm.id, case.id, "004512")
+    assert sorted(hit.language for hit in hits) == ["en", "hi", "hu", "mr"]
+    for hit in hits:
+        assert [hit.snippet[start:end] for start, end in hit.highlights] in (["004512"], ["००४५१२"])
+    # Each branch keeps its own matching: Hungarian stems on hu chunks, English on en, folding on hi/mr.
+    assert {hit.language for hit in search(db, firm.id, case.id, "csekket or cheque or चेक")} == {
+        "hu",
+        "en",
+        "hi",
+    }
+
+
+def test_nfd_hungarian_query_returns_the_same_hits(db: Session) -> None:
+    world = _world_with_documents(db)
+    nfc = search(db, world.firm.id, world.case.id, "szerződés")
+    nfd = search(db, world.firm.id, world.case.id, unicodedata.normalize("NFD", "szerződés"))
+    assert nfc and [hit.chunk_id for hit in nfd] == [hit.chunk_id for hit in nfc]
+    assert [hit.highlights for hit in nfd] == [hit.highlights for hit in nfc]
+
+
+def test_query_of_invisible_characters_finds_nothing(db: Session) -> None:
+    world = _world_with_documents(db)
+    assert search(db, world.firm.id, world.case.id, "\u200b\u200d") == []
+
+
+def test_indian_sample_documents_are_searchable(db: Session) -> None:
+    """The Hindi, Marathi and English DOCX files of ``samples/in`` (python-docx text, chunk per paragraph)."""
+    firm, case = _case_with(
+        db,
+        ("hi", ["\n\n".join(_docx_paragraphs("02_delivery_receipt_hi.docx"))], "02_delivery_receipt_hi.docx"),
+        ("mr", ["\n\n".join(_docx_paragraphs("04_reply_notice_mr.docx"))], "04_reply_notice_mr.docx"),
+        (
+            "en",
+            ["\n\n".join(_docx_paragraphs("05_statement_of_account_en.docx"))],
+            "05_statement_of_account_en.docx",
+        ),
+    )
+
+    def files(query: str) -> set[str]:
+        return {hit.filename for hit in search(db, firm.id, case.id, query, limit=50)}
+
+    assert "04_reply_notice_mr.docx" in files("004512")  # written ००४५१२ in the Marathi reply
+    assert files("4,50,000") >= {
+        "02_delivery_receipt_hi.docx",
+        "04_reply_notice_mr.docx",
+    }  # ₹4,50,000, ४,५०,०००
+    assert files("पावती") >= {"02_delivery_receipt_hi.docx", "04_reply_notice_mr.docx"}
+    assert files("धनादेशाचा") == {"04_reply_notice_mr.docx"}  # an inflected query, stem धनादेश
+    assert files("रेजिडेंसी") == {"02_delivery_receipt_hi.docx"}  # stored with a nukta (रेज़िडेंसी)
+    assert files('"केवळ सुरक्षा"') == {"04_reply_notice_mr.docx"}
+    (reply,) = [hit for hit in search(db, firm.id, case.id, "सुरक्षा म्हणून") if hit.language == "mr"]
+    assert [reply.snippet[start:end] for start, end in reply.highlights] == ["सुरक्षा"]  # म्हणून: a stopword
+    (reply,) = search(db, firm.id, case.id, '"सुरक्षा म्हणून"')  # quoted: the stopword is part of the phrase
+    assert [reply.snippet[start:end] for start, end in reply.highlights] == ["सुरक्षा म्हणून"]
+
+
+# --------------------------------------------------------------------------- languages: PostgreSQL only
+@pytest.mark.postgres
+def test_postgres_hu_only_case_runs_todays_statement(db: Session) -> None:
+    world = _world_with_documents(db)
+    with _statements(db) as statements:
+        hits = search(db, world.firm.id, world.case.id, unicodedata.normalize("NFD", "kötbér"))
+    assert hits
+    (languages_query, _), (sql, params) = statements[0], statements[-1]
+    assert "DISTINCT documents.content_language" in languages_query
+    assert sql == GOLDEN_HU_SQL
+    assert params["websearch_to_tsquery_1"] == "kötbér"  # the bound query is NFC
+
+
+@pytest.mark.postgres
+def test_postgres_mixed_case_binds_no_language_values(db: Session) -> None:
+    firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"), ("en", [EN_NOTICE], "notice_en.pdf"))
+    with _statements(db) as statements:
+        assert search(db, firm.id, case.id, "004512")
+    sql, params = statements[-1]
+    assert "chunks.language IN ('hi', 'mr')" in sql and "chunks.language = 'en'" in sql
+    assert [key for key, value in params.items() if value in ("hu", "en", "hi", "mr")] == []
