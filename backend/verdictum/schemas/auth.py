@@ -17,7 +17,8 @@ PasswordInput = Annotated[str, StringConstraints(min_length=1, max_length=1024)]
 FullName = Annotated[str, StringConstraints(min_length=1, max_length=200), AfterValidator(clean_text)]
 MfaCode = Annotated[str, StringConstraints(min_length=6, max_length=32)]
 FirmRole = Literal["admin", "lawyer", "assistant"]
-Locale = Literal["hu", "en"]
+# UI locale (interface language only; never changes AI output). Mirrors verdictum.languages.UI_LOCALES.
+Locale = Literal["hu", "en", "hi", "mr"]
 
 
 def _non_empty(value: str) -> str:

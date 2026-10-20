@@ -81,9 +81,36 @@ describe('AuthProvider: UI language after sign-in', () => {
 
   it('ignores anything in storage that is not a UI locale', async () => {
     const api = patchMeMock();
-    pickBeforeSignIn('hi');
+    pickBeforeSignIn('xx');
     renderWithProviders(<div>app</div>, { me: makeMe({ locale: 'hu' }) });
     await waitFor(() => expect(i18n.language).toBe('hu'));
     expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(0);
+  });
+
+  it("[hi] loads and applies the account's Hindi language", async () => {
+    const api = patchMeMock();
+    renderWithProviders(<div>app</div>, { me: makeMe({ locale: 'hi' }) });
+    await waitFor(() => expect(i18n.resolvedLanguage).toBe('hi'));
+    expect(i18n.hasResourceBundle('hi', 'common')).toBe(true);
+    expect(i18n.t('nav.cases')).toBe('मामले');
+    expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('hi');
+    expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(0);
+  });
+
+  it('[hi] saves Hindi picked on the sign-in page to the account', async () => {
+    const api = patchMeMock();
+    pickBeforeSignIn('hi');
+    const { queryClient } = renderWithProviders(<div>app</div>, { me: makeMe({ locale: 'en' }) });
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(1));
+    expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ locale: 'hi' });
+    await waitFor(() => expect(queryClient.getQueryData<Me>(['auth', 'me'])?.locale).toBe('hi'));
+    await waitFor(() => expect(i18n.resolvedLanguage).toBe('hi'));
+    expect(signInLanguage()).toBeNull();
+  });
+
+  it("[mr] loads and applies the account's Marathi language", async () => {
+    renderWithProviders(<div>app</div>, { me: makeMe({ locale: 'mr' }) });
+    await waitFor(() => expect(i18n.resolvedLanguage).toBe('mr'));
+    expect(i18n.hasResourceBundle('mr', 'common')).toBe(true);
   });
 });

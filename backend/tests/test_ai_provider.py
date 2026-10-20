@@ -1,12 +1,16 @@
-"""Provider contracts: dataclasses, the error hierarchy and ``get_provider`` selection."""
+"""Provider contracts: dataclasses, the error hierarchy, ``get_provider`` selection and the language keyword
+arguments (``legal_profile``, ``content_language``) that every provider accepts."""
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from typing import Any
 
 import anthropic
 import pytest
+from anthropic.types import Message
+from pydantic import Field
 
 from verdictum.ai import get_provider
 from verdictum.ai.anthropic_provider import AnthropicProvider
@@ -24,6 +28,7 @@ from verdictum.ai.provider import (
     LLMUsage,
     RawCitation,
 )
+from verdictum.ai.schemas.common import OutputModel
 from verdictum.config import Settings
 
 
@@ -108,3 +113,92 @@ def test_get_provider_rejects_unknown_provider(make_settings: Callable[..., Sett
     object.__setattr__(settings, "llm_provider", "openai")
     with pytest.raises(AIConfigurationError):
         get_provider(settings)
+
+
+# --------------------------------------------------------------------------- language keyword arguments
+class _CapturingMessages:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.calls: list[dict[str, Any]] = []
+
+    def create(self, **kwargs: Any) -> Message:
+        self.calls.append(kwargs)
+        return Message.model_validate(
+            {
+                "id": "msg_lang",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [{"type": "text", "text": self.text}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            }
+        )
+
+
+class _CapturingClient:
+    def __init__(self, text: str) -> None:
+        self.messages = _CapturingMessages(text)
+
+
+class _Answer(OutputModel):
+    answer: str = Field(description="x")
+
+
+def _keyword_names(method: Callable[..., Any]) -> dict[str, Any]:
+    return {
+        name: p.default
+        for name, p in inspect.signature(method).parameters.items()
+        if p.kind is p.KEYWORD_ONLY
+    }
+
+
+def test_every_provider_declares_the_language_keywords() -> None:
+    for cls in (LLMProvider, AnthropicProvider, DemoProvider):
+        assert _keyword_names(cls.generate_structured)["legal_profile"] == "hu"
+        assert _keyword_names(cls.transcribe_page_image)["content_language"] == "hu"
+
+
+@pytest.mark.parametrize("legal_profile", ["hu", "in"])
+def test_anthropic_structured_request_is_unchanged_by_the_profile(
+    make_settings: Callable[..., Settings], legal_profile: str
+) -> None:
+    requests = []
+    for kwargs in ({}, {"legal_profile": legal_profile}):
+        client = _CapturingClient('{"answer": "ok"}')
+        provider = AnthropicProvider(
+            make_settings(llm_provider="anthropic", ai_fallbacks=False), client=client
+        )
+        result = provider.generate_structured(
+            purpose="analysis.facts",
+            system="System",
+            bundle="<case_documents></case_documents>",
+            instruction="Facts.",
+            output_model=_Answer,
+            effort="high",
+            max_tokens=1000,
+            **kwargs,
+        )
+        assert result.output.answer == "ok"
+        (request,) = client.messages.calls
+        requests.append(request)
+    assert requests[0] == requests[1]
+    assert requests[0]["output_config"]["format"]["schema"] == anthropic.transform_schema(_Answer)
+
+
+@pytest.mark.parametrize("content_language", ["hu", "en", "hi", "mr"])
+def test_anthropic_transcription_accepts_the_content_language(
+    make_settings: Callable[..., Settings], content_language: str
+) -> None:
+    client = _CapturingClient("पृष्ठ 1 – धनादेश क्रमांक ००४५१२")
+    provider = AnthropicProvider(make_settings(llm_provider="anthropic", ai_fallbacks=False), client=client)
+    text, usage = provider.transcribe_page_image(
+        png_bytes=b"\x89PNG\r\n\x1a\n" + b"\x00" * 32,
+        language_hint="hun+eng",
+        content_language=content_language,
+    )
+    assert text == "पृष्ठ 1 – धनादेश क्रमांक ००४५१२"  # Devanagari digits are kept as written
+    assert usage.output_tokens == 5
+    (request,) = client.messages.calls
+    assert "hun+eng" in request["messages"][0]["content"][1]["text"]

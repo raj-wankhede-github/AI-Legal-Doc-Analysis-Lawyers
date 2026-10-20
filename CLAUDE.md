@@ -1,0 +1,103 @@
+# CLAUDE.md
+
+Guidance for AI coding agents working in this repository. Humans: start with [README.md](README.md) and
+[docs/README.md](docs/README.md).
+
+## What Verdictum is
+
+A self-hosted, multi-tenant legal workspace for law firms: lawyers upload case documents (PDF, DOCX, scans with
+Tesseract OCR), search them, run a guided AI analysis (facts, issues, evidence), ask questions with cited sources,
+and draft documents from firm templates, with every AI statement tied to a verified quote from the case documents.
+It is Hungarian-first (Hungarian legal profile, prompts and documents); an India legal profile with English, Hindi
+and Marathi content is being added. The AI provider is Claude (direct API or Amazon Bedrock) or an offline demo
+provider that needs no API key.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (provider, `demo/`, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` and `text/` (language registry and text utilities), `legal_content/` (India profile data), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
+| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, ...): schema, PostgreSQL RLS, grants, triggers |
+| `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py` |
+| `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
+| `frontend/e2e/` | Playwright screenshot spec (not a functional suite; not run in CI) |
+| `samples/` | Fictional Hungarian sample case; `samples/in/` and `samples/ocr-smoke/` fictional Indian documents and OCR proof pages; generators and checks in `samples/source/` |
+| `docs/` | Architecture, data model, API, security, testing, deployment, ADRs (`docs/adr/`) |
+| `deploy/`, `docker-compose.yml`, `.github/workflows/ci.yml` | Caddy, PostgreSQL roles, scripts, compose stack, CI |
+
+## Commands
+
+Run from the repo root in Git Bash (Windows) or a POSIX shell. `make help` lists the targets. On Windows the
+backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/python`.
+
+| Task | Command |
+|---|---|
+| Set up | `make venv`, then `make install` (backend editable with dev tools, `npm ci`) |
+| Run locally (SQLite, demo AI) | `make dev-api`, `make dev-worker`, `make dev-web` (open `http://localhost:5173`) |
+| Demo data | `make seed` (local database), `make stack-seed` (running Docker stack) |
+| Lint | `make lint` (ruff check + format check, ESLint); fix with `make format` |
+| Types | `make typecheck` (mypy `--strict`, `tsc -b --noEmit`) |
+| Tests, SQLite | `make test-backend` (`ARGS="-k name"` to filter), `make test-frontend`, or `make test` for both |
+| Tests, PostgreSQL 17 | `make test-pg` (whole suite) or `make test-pg ARGS="-m postgres"` (RLS, migrations); needs Docker, uses a throwaway container |
+| Frontend build | `cd frontend && npm run build` |
+| Security scanners | `make security` (bandit, pip-audit, npm audit) |
+| Docker stack | `make up`, `make down`, `make logs`, `make ps` (needs `.env` from `.env.example`) |
+| Sample documents | in a separate virtualenv: `pip install -r samples/source/requirements.txt`, then `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` (without the tooling the tests skip silently; strict mode makes that an error) and `python samples/source/verify_samples.py --set hu` (or `--set in`, `--set ocr-smoke`) |
+| Screenshots | `cd frontend && npm run screenshots` (English set, against a seeded stack; see `frontend/e2e/README.md`) |
+
+Without GNU make, run the recipe from the `Makefile` directly. The full backend suite takes several minutes; use
+`-k` or a test file while iterating, and run the full suites before declaring work done.
+
+## Non-negotiable invariants
+
+- **Tenant isolation, twice.** Every tenant query filters by `firm_id` and case membership in the application
+  (`api/deps.py`: `get_case_for_user`, `load_case_scoped`; anything outside the caller's scope returns 404). On
+  PostgreSQL, Row-Level Security (`ENABLE` + `FORCE`) is the second line: `db.set_tenant` sets `app.firm_id` per
+  transaction. A new tenant table needs an RLS policy and grants in its migration and an entry in `RLS_TABLES` in
+  `tests/test_migrations.py`. Never rely on only one of the two layers.
+- **Every schema change has an Alembic migration** (a new revision; never edit a released one), with a working
+  `downgrade()`. Check with `alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head` and
+  `alembic check` (no drift against the ORM), and run `make test-pg ARGS="-m postgres"`. PostgreSQL databases must
+  be UTF-8.
+- **Hungarian behaviour does not change by accident.** The Hungarian prompt files in
+  `backend/verdictum/ai/prompts/` are pinned by a SHA-256 snapshot (`test_hungarian_prompt_files_are_unchanged`):
+  changing one is a deliberate act with a version bump and an updated snapshot, never a side effect. The same holds
+  for the Hungarian sample files (`samples/*.pdf`, `samples/*.docx`, `samples/manifest.json`) and the Hungarian
+  demo fixtures in `backend/verdictum/ai/demo/fixtures/`.
+- **The Hungarian screenshot set `docs/images/screenshots/` is write-locked.** `npm run screenshots:hu` refuses to
+  overwrite it unless `E2E_OVERWRITE_HU_SET=1` is set; do not set it unless the user asks for a new HU set.
+- **Grounding.** AI output cites its sources; every quote is verified against the stored chunk text
+  (`ai/verification.py`), unverified content is flagged, and missing facts become explicit markers
+  (`[[HIÁNYZÓ: …]]` in Hungarian) instead of invented text. Never weaken these checks to make a test pass.
+- **No secrets in the repository.** No `.env` files, keys, tokens or real client documents; `.env.example` holds
+  placeholders only. All sample data is fictional. Logs never contain document text, passwords, tokens or keys.
+- **Tests are not weakened or deleted to make them pass.** Fix the cause; change a test only when the intended
+  behaviour changes, and say so.
+
+## Languages model
+
+Three independent notions; never derive one from another:
+
+- **UI locale** (`users.locale`: `en`, `hu`, `hi`, `mr`; default `en`): interface language only. It never changes
+  documents, OCR, search or AI output. Hindi and Marathi bundles are machine-translated and lazy-loaded; every key
+  exists in all four bundles (parity test). Translation rules and review status: `docs/translations.md`.
+- **Content language** (`hu`, `en`, `hi`, `mr` on cases, documents and chunks): the language of a document's text.
+  It is meant to select OCR models, page labels and the search configuration.
+- **Legal profile** (`firms.legal_profile`: `hu` or `in`): the jurisdiction pack (taxonomy, templates, prompts,
+  allowed languages, timezone).
+
+The registry for all three is code in `backend/verdictum/languages.py` (`PROFILES`, `profile_spec`); rows store only
+the codes. Shared Unicode handling (invisible code points, Devanagari folding) lives in `backend/verdictum/text/`;
+reuse it instead of writing new normalisation. Existing data is Hungarian (`hu`) everywhere, and a `hu` firm must
+behave exactly as before any multilingual change.
+
+## Working conventions
+
+- Match the surrounding code: naming, docstrings, comment density. Backend is `mypy --strict` and ruff; frontend is
+  strict TypeScript and ESLint. Every user-visible string goes through i18n in all four locale bundles.
+- Use the test factories in `backend/tests/factories.py` (`make_firm`, `make_case`, `make_document`,
+  `make_template`, ...) rather than building rows by hand.
+- Keep documentation true: when a change makes a statement in `README.md` or `docs/` false, fix it in the same
+  change. Statutory or linguistic statements that need expert review carry a "verify" tag.
+- Commit messages are short and descriptive; do not commit generated files, local databases (`backend/data/`) or
+  build output.

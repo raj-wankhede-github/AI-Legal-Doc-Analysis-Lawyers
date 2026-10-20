@@ -1,6 +1,7 @@
 /**
  * Locale-aware formatting helpers. Pass the current UI language (`i18n.resolvedLanguage`)
- * or use {@link useFormatters} so Hungarian users get Hungarian date and number formats.
+ * or use {@link useFormatters} so Hungarian users get Hungarian date and number formats, and
+ * Hindi and Marathi users Indian digit grouping (`12,34,567`) with Devanagari month names.
  */
 import { useTranslation } from 'react-i18next';
 import type { Locale } from '../api/types';
@@ -8,7 +9,13 @@ import { DEFAULT_LANGUAGE, isLocale } from './index';
 
 type DateInput = string | number | Date | null | undefined;
 
-const INTL_LOCALE: Record<Locale, string> = { en: 'en-GB', hu: 'hu-HU' };
+/**
+ * `Intl` locale per UI language. Marathi asks for Latin digits (`-u-nu-latn`): plain `mr-IN` prints
+ * Devanagari digits (`$२२.२९`), while page numbers, `{{count}}` interpolations, number inputs and
+ * stored page labels use Latin digits, so one screen would mix both. Hindi CLDR already uses
+ * Latin digits.
+ */
+const INTL_LOCALE: Record<Locale, string> = { en: 'en-GB', hu: 'hu-HU', hi: 'hi-IN', mr: 'mr-IN-u-nu-latn' };
 
 /** `Intl` locale for a UI language; unknown or missing languages use the default (English). */
 export function intlLocale(language: string | undefined): string {

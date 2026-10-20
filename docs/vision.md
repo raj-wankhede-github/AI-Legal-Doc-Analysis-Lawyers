@@ -92,7 +92,8 @@ The access rules are in `backend/verdictum/api/deps.py` and [workflows.md](workf
    checked source. Whether a source really *supports* a statement remains the lawyer's call.
 2. **Hungarian first for the legal work.** Every screen is fully translated into Hungarian, and each
    user can choose *Magyar* (saved on the account); the interface opens in English by default. Hindi and
-   Marathi are listed as coming soon, with no translations or OCR yet. Prompts instruct the model to
+   Marathi interfaces are selectable as machine translations awaiting native review; Hindi and Marathi
+   documents (OCR, search, prompts) are not supported yet. Prompts instruct the model to
    answer in Hungarian. Page labels follow Hungarian usage (*3. oldal*, *¶ 12–18*; the English
    interface shows *Page 3*). Drafts, and the Hungarian interface, use Hungarian date and amount formats
    (*2026. július 14.*, *43 116 500 Ft*). OCR runs with Hungarian and English language data (`hun+eng`).
@@ -215,7 +216,7 @@ The login page is split in two:
   - templates (*Sablonalapú beadványtervezés*);
   - isolation and encryption (*Irodai szintű adatelkülönítés és titkosítás*).
 - **Right: the sign-in card**, with the language dropdown in the corner (English by default, Magyar,
-  and Hindi and Marathi greyed out as coming soon).
+  Hindi and Marathi; the last two marked *MT* as machine translations).
 
 On small screens the brand panel is hidden, and the tagline appears above the sign-in card instead.
 
@@ -269,8 +270,9 @@ The shell is `frontend/src/layout/AppLayout.tsx`, built on a Mantine AppShell.
 - the Verdictum wordmark;
 - a gold **DEMÓ MÓD** badge whenever the offline demo AI provider is active. Its tooltip explains that
   the Claude API is not switched on;
-- the language dropdown: English (the default) and Magyar, plus Hindi and Marathi greyed out as
-  *Hamarosan* (coming soon). The choice is saved to the user's profile and on the device;
+- the language dropdown: English (the default), Magyar, Hindi and Marathi; Hindi and Marathi carry an
+  *MT* badge (machine translation, native review pending). The choice is saved to the user's profile and on
+  the device;
 - a light/dark mode toggle;
 - the user menu, showing name, firm and role, with *Fiók biztonsága* (account security) and
   *Kijelentkezés* (sign out).
@@ -1050,7 +1052,7 @@ reach. The page then shows only the setup card.
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian cases; price and effort configuration without code; streaming for long outputs; per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 1,250 backend tests, 525 frontend tests, PostgreSQL RLS and migration tests, sample-document tests. | A functional Playwright end-to-end suite in CI; an independent penetration test; review of templates and prompts by a Hungarian lawyer. |
+| Assurance | About 1,600 backend tests, 650 frontend tests, PostgreSQL RLS and migration tests, sample-document tests. | A functional Playwright end-to-end suite in CI; an independent penetration test; review of templates and prompts by a Hungarian lawyer. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1096,10 +1098,10 @@ Verdictum deliberately does **not**:
 **Verified**
 
 - 71 API operations in the OpenAPI schema.
-- About 1,250 backend tests pass on SQLite (1,222 passed, 36 skipped on 2026-10-19). The skipped tests need
-  PostgreSQL (RLS policies, migrations, PostgreSQL full-text search; 35 tests) or a local Tesseract
+- About 1,600 backend tests pass on SQLite (1,576 passed, 39 skipped on 2026-10-20). The skipped tests need
+  PostgreSQL (RLS policies, migrations, PostgreSQL full-text search; 38 tests) or a local Tesseract
   binary (1 test). They run when a PostgreSQL database or Tesseract is available, e.g. in CI.
-- 525 frontend tests in 47 files, and 39 sample-document tests.
+- 651 frontend tests in 48 files, and 92 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass: backend (SQLite, 95% coverage), backend on PostgreSQL, frontend,
   sample documents, and container images (builds, Trivy scan, compose smoke test).

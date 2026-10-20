@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "claim": "The client supplied goods worth ₹ 4,50,000 to the drawer's site under three invoices in July 2026.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "At your request, our client supplied TMT steel bars and cement to your construction site, Kalpit Residency, Hinjewadi (fictional), on 10.07.2026, 17.07.2026 and 24.07.2026 against Invoice Nos. MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426."},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "तीनों बिलों की कुल राशि ₹4,50,000 (चार लाख पचास हज़ार रुपये) है।"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "आपल्या अशिलांनी जुलै २०२६ मध्ये कल्पित रेसिडेन्सी, हिंजवडी (काल्पनिक) या साइटवर स्टील व सिमेंटचा पुरवठा केला, हे खरे आहे."}
+      ],
+      "gap": "The invoices themselves are not in the file; the supply is shown by the notice, the goods receipt and the ledger, and admitted in the reply.",
+      "recommended_evidence": "Copies of invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426 with the delivery challans."
+    },
+    {
+      "claim": "The goods were received at the site in good condition.",
+      "status": "supported",
+      "sources": [
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।"},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "स्टील और सीमेंट की गुणवत्ता की जाँच माल उतारते समय साइट पर ही की गई।"},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "The goods were received at the site by your site supervisor, Mr. Rajesh Yadav, who acknowledged in writing on 24.07.2026 that all the goods had been received in good condition."}
+      ],
+      "gap": "",
+      "recommended_evidence": ""
+    },
+    {
+      "claim": "Cheque No. 004512 for ₹ 4,50,000/- was returned unpaid on 14.08.2026 for insufficient funds.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "The said cheque was returned unpaid on 14.08.2026 with the remark \"Funds Insufficient\", and our client received the cheque return memo from its banker on 17.08.2026."},
+        {"doc": "05_statement_of_account_en.docx", "quote": "Cheque No. 004512 returned unpaid – \"Funds Insufficient\""}
+      ],
+      "gap": "The return memo in the file is only a scan; the original memo issued by the bank is needed.",
+      "recommended_evidence": "The original cheque and the original return memo from Namuna Urban Co-operative Bank Ltd. (fictional)."
+    },
+    {
+      "claim": "The statutory notice was served on the drawer on 14.09.2026.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Sent by Speed Post and by e-mail to vikram.kulkarni@kulkarni-constructions.example on 10.09.2026."},
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात."}
+      ],
+      "gap": "There is no India Post tracking report; the date of service rests on the drawer's admission.",
+      "recommended_evidence": "India Post tracking report and the delivery record of the e-mail."
+    },
+    {
+      "claim": "The drawer paid ₹ 50,000 in cash on 20.08.2026 (the drawer's assertion).",
+      "status": "contradicted",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते."},
+        {"doc": "04_reply_notice_mr.docx", "quote": "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही."},
+        {"doc": "05_statement_of_account_en.docx", "quote": "No cash receipt recorded for the customer between 01.07.2026 and 30.09.2026."}
+      ],
+      "gap": "No receipt exists, and the client's ledger records no cash receipt in the period.",
+      "recommended_evidence": "The client's cash book; a statement of the representative named by the drawer."
+    },
+    {
+      "claim": "The cheque was only a blank security cheque (the drawer's assertion).",
+      "status": "unsupported",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।"}
+      ],
+      "gap": "Nothing in the file supports the assertion; all deliveries preceded the cheque date.",
+      "recommended_evidence": "Any written agreement on the purpose of the cheque (none is in the file)."
+    },
+    {
+      "claim": "The steel supplied was of inferior quality (the drawer's assertion).",
+      "status": "contradicted",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "आपल्या अशिलांनी पुरवलेले TMT स्टील निकृष्ट दर्जाचे होते व ते बांधकामासाठी योग्य नव्हते."},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।"}
+      ],
+      "gap": "Only an oral complaint is alleged; the goods receipt records delivery in good condition.",
+      "recommended_evidence": "Mill test certificates; any written complaint by the drawer (none in the file)."
+    },
+    {
+      "claim": "Rajesh Yadav was authorised to accept the goods for Kulkarni Constructions.",
+      "status": "partially_supported",
+      "sources": [
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।"}
+      ],
+      "gap": "The receipt states his role as site supervisor, but the reply denies his authority and no document shows it.",
+      "recommended_evidence": "Proof of his employment and authority (appointment letter, earlier receipts)."
+    }
+  ],
+  "missing_evidence": [
+    {
+      "description": "India Post tracking report (and the e-mail delivery record) for the notice of 10.09.2026.",
+      "why_needed": "Proves service and fixes the 15-day period and the cause of action independently of the drawer's admission.",
+      "priority": "high"
+    },
+    {
+      "description": "The original cheque and the original return memo of 14.08.2026 (the file holds only a scan).",
+      "why_needed": "Needed to file the complaint and to prove the dishonour (to be verified).",
+      "priority": "high"
+    },
+    {
+      "description": "Copies of invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426.",
+      "why_needed": "They prove the debt and its amount; the file only refers to them.",
+      "priority": "high"
+    },
+    {
+      "description": "Proof of Rajesh Yadav's role and authority as the drawer's site supervisor.",
+      "why_needed": "The drawer denies that he could accept goods or sign receipts; the answer to the quality defence relies on his receipt.",
+      "priority": "medium"
+    },
+    {
+      "description": "The client's cash book and bank statements for August 2026.",
+      "why_needed": "To rebut the alleged cash payment of ₹ 50,000 and to confirm the ledger.",
+      "priority": "medium"
+    }
+  ],
+  "contradictions": [
+    {
+      "description": "Quality: the drawer calls the steel inferior and unfit for construction, while the goods receipt signed at the site confirms that all goods arrived in good condition without any defect.",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "आपल्या अशिलांनी पुरवलेले TMT स्टील निकृष्ट दर्जाचे होते व ते बांधकामासाठी योग्य नव्हते."},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।"}
+      ]
+    },
+    {
+      "description": "Cash payment: the drawer alleges ₹ 50,000 paid in cash on 20.08.2026, while the client's statement of account records no cash receipt in the period.",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते."},
+        {"doc": "05_statement_of_account_en.docx", "quote": "No cash receipt recorded for the customer between 01.07.2026 and 30.09.2026."}
+      ]
+    },
+    {
+      "description": "Purpose of the cheque: the notice says it was issued towards discharge of the liability for the supplies, the reply says it was a blank security cheque.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Towards discharge of the said liability, you issued Cheque No. 004512"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।"}
+      ]
+    }
+  ]
+}

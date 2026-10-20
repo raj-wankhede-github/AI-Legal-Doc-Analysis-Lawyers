@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "case_summary": "Mulshi Valley Building Supplies Pvt. Ltd. (complainant and payee, the firm's client) supplied TMT steel bars and cement to Kalpit Residency, Hinjewadi (fictional), the construction site of Kulkarni Constructions, whose proprietor is Vikram Kulkarni, on 10, 17 and 24 July 2026 under invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426 totalling ₹ 4,50,000. The drawer's site supervisor Rajesh Yadav signed a Hindi goods receipt on 24.07.2026 confirming that all goods arrived in good condition. Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-, drawn on Udaharan Sahakari Bank Ltd. (fictional), was presented on 12.08.2026 and returned unpaid on 14.08.2026 for insufficient funds; the payee received the return memo on 17.08.2026. The firm sent a statutory notice under section 138(b) of the Negotiable Instruments Act, 1881 on 10.09.2026, which the drawer admits having received on 14.09.2026. In a Marathi reply of 22.09.2026 the drawer calls the cheque a blank security cheque, alleges a cash payment of ₹ 50,000 on 20.08.2026 without a receipt, complains about the steel quality, denies the site supervisor's authority and denies the debt. The client's ledger records no cash receipt and a balance of ₹ 4,50,000. The 15-day period ended on 29.09.2026, so the cause of action arose on 30.09.2026 and the complaint must be filed within one month (to be verified).",
+  "parties": [
+    {
+      "name": "Mulshi Valley Building Supplies Pvt. Ltd.",
+      "role": "complainant / payee – the firm's client",
+      "details": "Registered office: Gat No. 12, Paud Road, Pirangut, Taluka Mulshi, Pune – 411000; acts through its Director, Ms. Anjali Kale; banker: Namuna Urban Co-operative Bank Ltd. (fictional), Kothrud Branch.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Under instructions from and on behalf of our client, Mulshi Valley Building Supplies Pvt. Ltd."},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "having its registered office at Gat No. 12, Paud Road, Pirangut, Taluka Mulshi, Pune – 411000, acting through its Director, Ms. Anjali Kale"},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "आपूर्तिकर्ता: Mulshi Valley Building Supplies Pvt. Ltd., Pirangut, Pune"},
+        {"doc": "05_statement_of_account_en.docx", "quote": "For Mulshi Valley Building Supplies Pvt. Ltd."}
+      ]
+    },
+    {
+      "name": "Vikram Kulkarni",
+      "role": "accused / drawer of the cheque – proprietor of Kulkarni Constructions",
+      "details": "Address: Shop No. 3, Baner Road, Pune – 411000; drew Cheque No. 004512 on Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch; represented by Adv. S. More (fictional).",
+      "sources": [
+        {"doc": "05_statement_of_account_en.docx", "quote": "Customer: Kulkarni Constructions (Proprietor: Mr. Vikram Kulkarni), Shop No. 3, Baner Road, Pune – 411000"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझे अशील श्री. विक्रम कुलकर्णी, प्रोप्रायटर, कुलकर्णी कन्स्ट्रक्शन्स"},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "you issued Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-"}
+      ]
+    },
+    {
+      "name": "Rajesh Yadav",
+      "role": "site supervisor of Kulkarni Constructions – possible witness",
+      "details": "Signed the Hindi goods receipt of 24.07.2026 at the site; the drawer's reply denies that he had authority to accept goods or sign receipts.",
+      "sources": [
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "The goods were received at the site by your site supervisor, Mr. Rajesh Yadav"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।"}
+      ]
+    },
+    {
+      "name": "Udaharan Sahakari Bank Ltd. (fictional)",
+      "role": "drawee bank (Hinjewadi Branch)",
+      "details": "The bank on which Cheque No. 004512 was drawn; it returned the cheque unpaid.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "drawn on Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch, in favour of our client"},
+        {"doc": "05_statement_of_account_en.docx", "quote": "Cheque No. 004512 deposited (Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch)"}
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "date": "2026-07-10",
+      "date_precision": "day",
+      "description": "First delivery of TMT steel bars to the drawer's site under invoice MV/2026-27/0411 (₹ 1,62,000); further deliveries followed on 17.07.2026 and 24.07.2026.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "on 10.07.2026, 17.07.2026 and 24.07.2026 against Invoice Nos. MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426"},
+        {"doc": "05_statement_of_account_en.docx", "quote": "Sales: TMT steel bars Fe 500D, 12 mm (2.7 t)"}
+      ]
+    },
+    {
+      "date": "2026-07-24",
+      "date_precision": "day",
+      "description": "Third delivery (invoice MV/2026-27/0426); the drawer's site supervisor Rajesh Yadav signs a Hindi goods receipt confirming that all goods arrived in good condition.",
+      "sources": [
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "अंतिम खेप दिनांक २४.०७.२०२६ को बिल क्रमांक MV/2026-27/0426 के साथ प्राप्त हुई।"},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।"},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "The goods were received at the site by your site supervisor, Mr. Rajesh Yadav, who acknowledged in writing on 24.07.2026 that all the goods had been received in good condition."}
+      ]
+    },
+    {
+      "date": "2026-08-10",
+      "date_precision": "day",
+      "description": "Date of Cheque No. 004512 for ₹ 4,50,000/- drawn on Udaharan Sahakari Bank Ltd. (fictional); according to the drawer it was a blank security cheque handed over in July 2026.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "you issued Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।"}
+      ]
+    },
+    {
+      "date": "2026-08-14",
+      "date_precision": "day",
+      "description": "After presentation on 12.08.2026 the cheque is returned unpaid with the reason 'Funds Insufficient'; the payee receives the return memo on 17.08.2026.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "The said cheque was returned unpaid on 14.08.2026 with the remark \"Funds Insufficient\", and our client received the cheque return memo from its banker on 17.08.2026."},
+        {"doc": "05_statement_of_account_en.docx", "quote": "Cheque No. 004512 returned unpaid – \"Funds Insufficient\""}
+      ]
+    },
+    {
+      "date": "2026-08-20",
+      "date_precision": "day",
+      "description": "The drawer claims to have paid ₹ 50,000 in cash to the payee's representative. No receipt exists and the client's ledger records no cash receipt.",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते."},
+        {"doc": "04_reply_notice_mr.docx", "quote": "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही."},
+        {"doc": "05_statement_of_account_en.docx", "quote": "No cash receipt recorded for the customer between 01.07.2026 and 30.09.2026."}
+      ]
+    },
+    {
+      "date": "2026-09-10",
+      "date_precision": "day",
+      "description": "The firm sends the statutory notice under section 138(b) by Speed Post and e-mail, demanding payment within 15 days of its receipt.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Sent by Speed Post and by e-mail to vikram.kulkarni@kulkarni-constructions.example on 10.09.2026."},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "We therefore call upon you to pay the said amount of ₹ 4,50,000/- to our client within 15 (fifteen) days of the receipt of this notice."}
+      ]
+    },
+    {
+      "date": "2026-09-14",
+      "date_precision": "day",
+      "description": "The drawer receives the notice; his reply admits the date.",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात."}
+      ]
+    },
+    {
+      "date": "2026-09-22",
+      "date_precision": "day",
+      "description": "The drawer replies in Marathi through Adv. S. More (fictional), denies the debt and any offence under section 138.",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "पुणे, दि. २२.०९.२०२६"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझे अशील आपल्या अशिलांचे कोणतेही कायदेशीर देणे लागत नाहीत."},
+        {"doc": "04_reply_notice_mr.docx", "quote": "त्यामुळे निगोशिएबल इन्स्ट्रुमेंट्स ॲक्ट, १८८१ च्या कलम १३८ अन्वये कोणताही गुन्हा घडलेला नाही."}
+      ]
+    },
+    {
+      "date": "2026-09-30",
+      "date_precision": "day",
+      "description": "The 15-day period having ended on 29.09.2026, the cause of action arises. The client's statement of account shows ₹ 4,50,000/- due and no payment after the bounce.",
+      "sources": [
+        {"doc": "05_statement_of_account_en.docx", "quote": "balance due as on 30.09.2026: ₹ 4,50,000/-"},
+        {"doc": "05_statement_of_account_en.docx", "quote": "No payment of any kind has been received from the customer after the return of Cheque No. 004512 on 14.08.2026."}
+      ]
+    }
+  ],
+  "amounts": [
+    {
+      "amount": "4,50,000",
+      "currency": "INR",
+      "description": "Amount of Cheque No. 004512, returned unpaid; demanded in the notice.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "you issued Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-"},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "We therefore call upon you to pay the said amount of ₹ 4,50,000/- to our client"}
+      ]
+    },
+    {
+      "amount": "4,50,000",
+      "currency": "INR",
+      "description": "Total of the three invoices: ₹ 1,62,000 (MV/2026-27/0411), ₹ 1,48,500 (MV/2026-27/0418) and ₹ 1,39,500 (MV/2026-27/0426); the balance due in the client's ledger.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "The total value of the goods supplied under the said three invoices is ₹ 4,50,000/- (Rupees Four Lakh Fifty Thousand only)."},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "तीनों बिलों की कुल राशि ₹4,50,000 (चार लाख पचास हज़ार रुपये) है।"},
+        {"doc": "05_statement_of_account_en.docx", "quote": "balance due as on 30.09.2026: ₹ 4,50,000/-"}
+      ]
+    },
+    {
+      "amount": "50,000",
+      "currency": "INR",
+      "description": "Cash part-payment alleged by the drawer for 20.08.2026; no receipt, not in the ledger.",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते."},
+        {"doc": "05_statement_of_account_en.docx", "quote": "No cash receipt recorded for the customer between 01.07.2026 and 30.09.2026."}
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "description": "The client demands payment of the cheque amount of ₹ 4,50,000/- within 15 days of receipt of the notice; otherwise it will file a complaint under sections 138 and 142 of the Negotiable Instruments Act at Pune.",
+      "claimant": "Mulshi Valley Building Supplies Pvt. Ltd.",
+      "sources": [
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "We therefore call upon you to pay the said amount of ₹ 4,50,000/- to our client within 15 (fifteen) days of the receipt of this notice."},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Take notice that if you fail to pay the said amount within the said period, our client shall be constrained to file a complaint under Sections 138 and 142 of the Negotiable Instruments Act, 1881 before the competent court at Pune, at your risk as to costs and consequences."}
+      ]
+    },
+    {
+      "description": "The drawer claims that the cheque was a blank, signed security cheque and was not issued for a legally enforceable debt.",
+      "claimant": "Vikram Kulkarni",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "सदर धनादेश कोणत्याही कायदेशीर देण्यापोटी देण्यात आला नव्हता।"}
+      ]
+    },
+    {
+      "description": "The drawer claims a cash payment of ₹ 50,000 on 20.08.2026 and says that the amount demanded is wrong and inflated.",
+      "claimant": "Vikram Kulkarni",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते."},
+        {"doc": "04_reply_notice_mr.docx", "quote": "त्यामुळे नोटिशीत मागितलेली रु. ४,५०,०००/- ही रक्कम चुकीची व वाढवून मागितलेली आहे."}
+      ]
+    },
+    {
+      "description": "The drawer claims that the steel was of inferior quality, that the site supervisor had no authority, and that he owes nothing.",
+      "claimant": "Vikram Kulkarni",
+      "sources": [
+        {"doc": "04_reply_notice_mr.docx", "quote": "आपल्या अशिलांनी पुरवलेले TMT स्टील निकृष्ट दर्जाचे होते व ते बांधकामासाठी योग्य नव्हते."},
+        {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझे अशील आपल्या अशिलांचे कोणतेही कायदेशीर देणे लागत नाहीत."}
+      ]
+    }
+  ],
+  "documents": {
+    "01_legal_notice_s138_en.pdf": {
+      "doc_type": "legal notice under section 138(b) NI Act",
+      "summary": "The firm's statutory demand notice of 10.09.2026 to the drawer: supplies under three invoices, Cheque No. 004512 returned unpaid on 14.08.2026, demand to pay ₹ 4,50,000/- within 15 days, otherwise a complaint under sections 138/142 at Pune. Sent by Speed Post and e-mail."
+    },
+    "02_delivery_receipt_hi.docx": {
+      "doc_type": "goods receipt (Hindi)",
+      "summary": "Hindi goods receipt of 24.07.2026 signed by the site supervisor Rajesh Yadav: a table of the three deliveries (₹4,50,000) and the confirmation that all goods arrived in good condition without shortage or defect."
+    },
+    "03_cheque_return_memo_scanned.pdf": {
+      "doc_type": "cheque return memo (scanned, Marathi/English)",
+      "summary": "Scanned return memo of Namuna Urban Co-operative Bank Ltd. (fictional): Cheque No. 004512 for ₹ 4,50,000/- returned unpaid on 14.08.2026, reason 'अपुरा निधी / Funds Insufficient'. Only a scan; the original is needed."
+    },
+    "04_reply_notice_mr.docx": {
+      "doc_type": "reply to the legal notice (Marathi)",
+      "summary": "The drawer's reply of 22.09.2026 through Adv. S. More (fictional): admits receipt of the notice on 14.09.2026 and the supplies, but calls the cheque a blank security cheque, alleges a cash payment of ₹ 50,000 without a receipt, complains about the steel quality, denies the supervisor's authority and the debt."
+    },
+    "05_statement_of_account_en.docx": {
+      "doc_type": "statement of account (ledger)",
+      "summary": "The client's ledger for 01.07.2026 to 30.09.2026: three invoices, the deposit and return of Cheque No. 004512, a balance of ₹ 4,50,000/-, no cash receipt and no payment after the bounce. The invoices themselves are not attached."
+    }
+  },
+  "open_questions": [
+    "Where is the India Post tracking report for the notice sent on 10.09.2026? The drawer's admission of receipt on 14.09.2026 is the only proof of service in the file.",
+    "Is the original cheque return memo of 14.08.2026 available? The file holds only a scan, and the complaint needs the bank's memo (to be verified).",
+    "Copies of invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426 are not in the file. Are they signed or acknowledged by the drawer?",
+    "Was Rajesh Yadav employed by Kulkarni Constructions as site supervisor and authorised to accept deliveries (appointment letter, attendance register, earlier receipts)?",
+    "Did the client's representative receive any cash from the drawer on 20.08.2026? The cash book and the representative's statement should confirm the ledger.",
+    "When exactly does the one-month period of section 142(1)(b) end: 29.10.2026 or 30.10.2026? File by 29.10.2026 to be safe (to be verified).",
+    "Does the drawer admit his signature on the cheque? The presumption of section 139 applies once the signature is admitted (to be verified)."
+  ]
+}

@@ -211,7 +211,7 @@ Every non-2xx response has the same shape (`backend/verdictum/errors.py`):
 **Fields:**
 
 - `code` is a stable snake_case identifier. Clients branch on it.
-- `message` is English and safe to display. The SPA shows a translated text per `code` instead (`frontend/src/i18n/locales/{hu,en}/errors.json`).
+- `message` is English and safe to display. The SPA shows a translated text per `code` instead (`frontend/src/i18n/locales/{en,hu,hi,mr}/errors.json`).
 - `details` is either `null` or an object whose shape depends on the code (see the [catalogue](#3-error-code-catalogue)).
 - `request_id` matches the `X-Request-ID` response header and the server's log lines.
 
@@ -324,7 +324,7 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`PATCH /api/auth/me`**
 
-- **Body:** `{full_name?, locale?: "hu" | "en"}`.
+- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr"}`.
 - **Audit:** `user.updated` (`self_service: true`).
 
 **`POST /api/auth/password`**
@@ -393,7 +393,7 @@ The token is the 256-bit random value from the invite link `{VERDICTUM_PUBLIC_UR
 
 **`POST /api/invitations/{token}/accept`**
 
-- **Body:** `{full_name, password, locale?}`. The password policy is the same as in [2.2](#22-authentication-and-account-apiauth). `locale` (`en` or `hu`, optional) is the UI language the invitee used on the invitation page; any other value is `422 validation_error`.
+- **Body:** `{full_name, password, locale?}`. The password policy is the same as in [2.2](#22-authentication-and-account-apiauth). `locale` (`en`, `hu`, `hi` or `mr`, optional) is the UI language the invitee used on the invitation page; any other value is `422 validation_error`.
 - **Effects:**
   - Creates the user with MFA off and with that locale, or `en` (the default for new accounts) when it is omitted.
   - Claims the invitation with a conditional `UPDATE`, so the token works exactly once even under concurrent requests.
@@ -414,7 +414,7 @@ Router: `backend/verdictum/api/users.py`
 
 - **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
 - **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en}`.
-- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb}`. The SPA uses it for the demo-mode badge in the header and for the upload size limit.
+- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback}`. The SPA uses it for the demo-mode badge in the header and for the upload size limit. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`false` with the demo provider).
 
 ### 2.5 Cases and members
 
@@ -560,7 +560,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`GET /api/cases/{case_id}/search`**
 
 - **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
-- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score}]}`. Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
+- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`; `hu` for every document uploaded so far). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
 - **Engine:** PostgreSQL uses Hungarian full-text search (`websearch_to_tsquery('hungarian', …)`). The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
 - **Errors:** `422` for an empty query.
 

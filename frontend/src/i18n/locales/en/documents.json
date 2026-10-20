@@ -4,6 +4,13 @@
   "page_label": "Page {{page}}",
   "upload": "Upload document",
   "upload_hint": "PDF or DOCX file; scanned documents are processed with optical character recognition (OCR).",
+  "upload_language": {
+    "label": "Document language",
+    "hint": "Used for OCR, search and page labels.",
+    "ocr_unavailable": "Scanned pages in {{language}} cannot be read in this deployment (no OCR language pack). Text-layer PDFs and Word files are fine.",
+    "vision_hint": "Scanned pages that OCR reads with low confidence are re-read by AI vision (charged per page).",
+    "vision_off_hint": "AI re-reading of low-confidence scans is switched off here; such pages are flagged for review."
+  },
   "fields": {
     "filename": "File name",
     "status": "Status",
@@ -12,6 +19,7 @@
     "uploaded_by": "Uploaded by",
     "uploaded_at": "Uploaded",
     "ocr": "Text recognition (OCR)",
+    "language": "Language",
     "actions": "Actions"
   },
   "empty": "No documents have been uploaded to this case yet.",
@@ -25,15 +33,33 @@
   },
   "ocr_badge": "OCR",
   "ocr_hint": "The text was extracted with optical character recognition. Check important details against the original document.",
+  "language_badge_title": "Document language: {{language}}",
+  "change_language": {
+    "action": "Change language…",
+    "title": "Change document language",
+    "text": "The document will be processed again with the new language (OCR, search and page labels). Source links in existing analyses, answers and drafts will open the page instead of the exact passage.",
+    "label": "New language",
+    "submit": "Process again",
+    "done": "The document is being processed again.",
+    "busy": "The document is being processed. Try again when it is ready.",
+    "rerun_as": "Re-run OCR as {{language}}",
+    "detected": "Detected language: {{language}}"
+  },
   "warnings": {
     "ocr_unavailable": "Text recognition unavailable",
     "ocr_low_confidence": "Uncertain text recognition",
+    "ocr_language_unavailable": "OCR language not available",
+    "language_mismatch": "Language may be wrong",
+    "text_layer_suspect": "Text layer may be unreadable",
     "duplicate_document": "Possible duplicate",
     "unknown": "Warning"
   },
   "warning_hints": {
     "ocr_unavailable": "The text of some scanned pages could not be extracted because text recognition is unavailable. These pages stay empty and are not included in analyses.",
     "ocr_low_confidence": "Text recognition of the scanned pages was uncertain. Check amounts, dates and names against the original document.",
+    "ocr_language_unavailable": "This deployment has no OCR model for the document's language. Pages with a text layer were kept; scanned pages have no text.",
+    "language_mismatch": "The text is in a different script than the selected document language. Check the language and process the document again.",
+    "text_layer_suspect": "The PDF's text layer looks broken (words split apart, or a legacy font that is not real Devanagari text), and OCR could not replace it. Search and quotes on these pages may be unreliable.",
     "duplicate_document": "The same file is already among the documents of this case.",
     "unknown": "A warning was raised during processing ({{code}})."
   },
@@ -77,6 +103,7 @@
     "title": "Search the documents",
     "label": "Search term",
     "placeholder": "e.g. late completion penalty, certificate of completion",
+    "placeholder_in": "e.g. dishonour, धनादेश, 004512",
     "submit": "Search",
     "clear": "Clear search",
     "min_length": "Enter at least {{min}} characters.",

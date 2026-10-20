@@ -4,6 +4,8 @@ Run from the repository root (any Python with the packages in ``requirements.txt
 
     python samples/source/verify_samples.py            # all checks, exit code 1 on failure
     python samples/source/verify_samples.py --word     # also measure DOCX pages with MS Word (Windows)
+    python samples/source/verify_samples.py --set in   # the Indian set (samples/in), see in/verify_in.py
+    python samples/source/verify_samples.py --set ocr-smoke   # the Devanagari OCR proof fixtures
 
 Checks
 ------
@@ -470,15 +472,37 @@ def _print(lines: Iterable[str], prefix: str) -> None:
         print(f"{prefix} {line}")
 
 
+def _run_set(name: str, samples_dir: Path, *, check_manifest: bool, word: bool) -> Report:
+    """``--set in`` / ``--set ocr-smoke``: the Indian sample set (``samples/in`` and the fragmentation fixture)
+    or the Devanagari OCR proof fixtures (``samples/ocr-smoke``); the checks live in ``in/verify_in.py``."""
+    in_source = HERE / "in"
+    if str(in_source) not in sys.path:
+        sys.path.insert(0, str(in_source))
+    import verify_in
+
+    if name == "in":
+        return verify_in.run_checks_in(samples_dir / "in", check_manifest=check_manifest, word=word)
+    return verify_in.run_checks_ocr_smoke(samples_dir / "ocr-smoke", check_manifest=check_manifest)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--samples-dir", type=Path, default=SAMPLES_DIR)
     parser.add_argument("--no-manifest", action="store_true", help="skip manifest.json checks")
     parser.add_argument("--word", action="store_true", help="measure DOCX page counts with MS Word (Windows)")
+    parser.add_argument(
+        "--set",
+        choices=("hu", "in", "ocr-smoke"),
+        default="hu",
+        help="sample set: hu (samples/, default), in (samples/in) or ocr-smoke (samples/ocr-smoke)",
+    )
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    report = run_checks(args.samples_dir, check_manifest=not args.no_manifest, word=args.word)
+    if args.set != "hu":
+        report = _run_set(args.set, args.samples_dir, check_manifest=not args.no_manifest, word=args.word)
+    else:
+        report = run_checks(args.samples_dir, check_manifest=not args.no_manifest, word=args.word)
     _print(report.info, "[info]")
     _print(report.errors, "[FAIL]")
     print(f"{'OK' if not report.errors else 'FAILED'}: {len(report.errors)} problem(s)")

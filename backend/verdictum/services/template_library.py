@@ -41,9 +41,10 @@ class TemplateSpec(TypedDict):
     case_type: str | None
     procedural_stage: str | None
     objective: str | None
-    language: Literal["hu"]
+    language: Literal["hu", "en", "hi", "mr"]
     sections: list[SectionSpec]
     is_active: NotRequired[bool]
+    is_starter: NotRequired[bool]
 
 
 GROUNDING_RULE = (

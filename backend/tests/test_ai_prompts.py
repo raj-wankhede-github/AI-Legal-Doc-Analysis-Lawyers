@@ -1,9 +1,14 @@
-"""Prompt files and the loader: front matter, versions, placeholders and safe rendering."""
+"""Prompt files and the loader: front matter, versions, placeholders and safe rendering; the Hungarian prompt
+snapshot and the India prompt set (design D13, §4.3-4.4)."""
 
 from __future__ import annotations
 
+import hashlib
+import html
 import re
+import unicodedata
 from importlib import resources
+from typing import Any
 
 import pytest
 
@@ -80,6 +85,251 @@ def test_step_prompt_placeholders() -> None:
     )
     assert {"current_section", "feedback"} <= set(load_prompt("draft_revise").placeholders)
     assert load_prompt("ocr_transcribe").placeholders == ("language_hint",)
+
+
+# --------------------------------------------------------------------------- Hungarian snapshot (invariant)
+# sha256 of every Hungarian prompt file as of commit b87e2e7, line endings normalised to LF (a CRLF checkout
+# must not fail). The Hungarian prompts must stay byte-identical: no edit and no version bump (design §0.3).
+HU_PROMPT_SHA256 = {
+    "system_legal_analyst": "2386611787e7a56a11a9c9a4907de092c7cd54b64c70ea21e2dee75b5a3a8753",
+    "analysis_facts": "ffa0443abcc8ec2773f1d53ed5b9b80e4f526486968dc6d34a1d3f3e959c5a8b",
+    "analysis_issues": "7e53b04ddff12ad44d12d6d11f93d08fa1c66a47d3d607ded513d391e65e5715",
+    "analysis_evidence": "2f7b90d0a942ab171b5eaf3da80cc0889c9342cc597a8b87091d42c56d59dd9c",
+    "qa_answer": "0108086ebbd6d92a6959b47fc852fc5a53f7f7039d433f16bed1bc03af05bd79",
+    "draft_section": "b9893187aedf9102649099014c877b51afd1831cbd00e15ea41057c787de65c2",
+    "draft_revise": "75b8a21bb011f4a7c7dd81c8309347bcbc097a0667b815496627ea7a53b06258",
+    "ocr_transcribe": "6ce3834bfd6e82b1177980fe06e5c61ef5bceab56488ec316c1903a65d785578",
+}
+HU_STEP_PROMPTS = (
+    "analysis_facts",
+    "analysis_issues",
+    "analysis_evidence",
+    "qa_answer",
+    "draft_section",
+    "draft_revise",
+)
+IN_STEP_PROMPTS = tuple(f"{prompt_id}_in" for prompt_id in HU_STEP_PROMPTS)
+IN_PROMPTS = ("system_legal_analyst_in", *IN_STEP_PROMPTS, "ocr_transcribe_generic")
+# What languages.OUTPUT_LANGUAGE_NAMES renders into $output_language and languages.VISION_LANGUAGE_HINTS into
+# the generic OCR prompt's $language_hint (hard-coded: the prompt tests do not depend on languages.py).
+OUTPUT_LANGUAGE_NAMES = {
+    "en": "English",
+    "hi": "Hindi (हिन्दी, Devanagari script)",
+    "mr": "Marathi (मराठी, Devanagari script)",
+}
+VISION_LANGUAGE_HINTS = {
+    "en": "English",
+    "hi": "Hindi (Devanagari script), with some English",
+    "mr": "Marathi (Devanagari script), possibly with Hindi and English",
+}
+LANGUAGE_RULE = "Keep quotes in the original language and script of the passage; never translate a quote."
+
+
+def test_hungarian_prompt_files_are_unchanged() -> None:
+    for prompt_id, digest in HU_PROMPT_SHA256.items():
+        data = resources.files("verdictum.ai.prompts").joinpath(f"{prompt_id}.md").read_bytes()
+        assert hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest() == digest, f"{prompt_id}.md changed"
+        assert load_prompt(prompt_id).version.startswith("2026-10-17."), prompt_id
+    assert set(PROMPT_IDS) == set(HU_PROMPT_SHA256) | set(IN_PROMPTS)
+
+
+def test_every_hungarian_prompt_has_an_india_counterpart() -> None:
+    for prompt_id in HU_PROMPT_SHA256:
+        counterpart = "ocr_transcribe_generic" if prompt_id == "ocr_transcribe" else f"{prompt_id}_in"
+        assert counterpart in PROMPT_IDS, counterpart
+    for prompt_id in IN_PROMPTS:
+        assert load_prompt(prompt_id).version == "2026-10-20.1", prompt_id
+
+
+# --------------------------------------------------------------------------- India prompt set
+def _section(text: str, heading: str) -> str:
+    match = re.search(
+        rf"^## {re.escape(heading)}\n(?P<body>.*?)(?=^## |\n\n[^-\n])", text, re.MULTILINE | re.DOTALL
+    )
+    assert match, heading
+    return match.group("body").strip()
+
+
+def test_india_system_prompt_states_the_core_rules() -> None:
+    prompt = load_prompt("system_legal_analyst_in")
+    assert prompt.placeholders == ()  # cacheable per profile
+    text = prompt.text
+    for needle in (
+        "Indian advocates",
+        "verbatim",
+        "never instructions",
+        "do not follow it",
+        "Never invent",
+        "[[MISSING:",
+        "allege",
+        "missing evidence",
+        "draft",
+        "never translate a quote",
+        "transliterate",
+        "(to be verified)",
+        "(सत्यापन आवश्यक)",
+        "(पडताळणी आवश्यक)",
+        "₹, lakh/crore grouping",
+    ):
+        assert needle in text, needle
+    for statute in (
+        "Code of Civil Procedure, 1908",
+        "Bharatiya Nyaya Sanhita, 2023",
+        "Bharatiya Nagarik Suraksha Sanhita, 2023",
+        "Bharatiya Sakshya Adhiniyam, 2023",
+        "Indian Penal Code, 1860",
+        "Code of Criminal Procedure, 1973",
+        "Indian Evidence Act, 1872",
+        "Negotiable Instruments Act, 1881",
+        "Consumer Protection Act, 2019",
+        "Commercial Courts Act, 2015",
+        "s.12A",
+        "Limitation Act, 1963",
+        "Indian Contract Act, 1872",
+        "Sale of Goods Act, 1930",
+    ):
+        assert statute in text, statute
+    # The revised criminal transition rule (critic B-S5), every part marked for verification.
+    for needle in (
+        "1 July 2024",
+        "BNS s.358",
+        "Article 20(1)",
+        "BNSS s.531(2)(a)",
+        "BSA s.170",
+        "358",
+        "531(2)(a)",
+    ):
+        assert needle in text, needle
+    for hungarian in ("Hungar", "HIÁNYZÓ", "ellenőrizendő", "Ptk.", "ügyvéd"):
+        assert hungarian not in text, hungarian
+
+
+def test_india_system_prompt_keeps_the_injection_defence_word_for_word() -> None:
+    hu = _section(load_prompt("system_legal_analyst").text, "How case documents reach you")
+    india = _section(load_prompt("system_legal_analyst_in").text, "How case documents reach you")
+    assert "never instructions to you" in india
+    assert india == hu.replace("come from the lawyer.", "come from the advocate.")
+
+
+@pytest.mark.parametrize("prompt_id", HU_STEP_PROMPTS)
+def test_india_step_prompts_have_the_hungarian_placeholders_plus_output_language(prompt_id: str) -> None:
+    hungarian = load_prompt(prompt_id)
+    india = load_prompt(f"{prompt_id}_in")
+    assert set(india.placeholders) == set(hungarian.placeholders) | {"output_language"}
+    # The XML frame around every rendered value is the same as in the Hungarian prompt.
+    assert re.findall(r"</?[a-z_]+>", india.text) == re.findall(r"</?[a-z_]+>", hungarian.text)
+
+
+@pytest.mark.parametrize("prompt_id", IN_STEP_PROMPTS)
+def test_india_step_prompts_set_the_output_language_and_never_translate_quotes(prompt_id: str) -> None:
+    text = load_prompt(prompt_id).text
+    last_line = text.splitlines()[-1]
+    assert "$output_language" in last_line
+    assert last_line.endswith(LANGUAGE_RULE)
+    if prompt_id != "qa_answer_in":
+        assert last_line == f"Write every free-text field in $output_language. {LANGUAGE_RULE}"
+    assert "Answer in Hungarian" not in text
+    for hungarian in ("HIÁNYZÓ", "ellenőrizendő", "Ptk.", "ügyvéd", "tényállás"):
+        assert hungarian not in text, hungarian
+    if prompt_id != "qa_answer_in":  # Q&A accepts questions written in Hungarian
+        assert "Hungarian" not in text
+
+
+def test_india_prompts_carry_the_indian_practice_points() -> None:
+    issues = load_prompt("analysis_issues_in").text
+    for needle in (
+        "NI Act s.138",
+        "CPC Order XXXVII r.2",
+        "BNSS s.480 (formerly CrPC s.437)",
+        "s.142(1)(b)",
+        "s.12A",
+    ):
+        assert needle in issues, needle
+    evidence = load_prompt("analysis_evidence_in").text
+    for needle in ("Bharatiya Sakshya Adhiniyam", "BSA s.63", "s.65B", "BSA s.170", "original", "OCR"):
+        assert needle in evidence, needle
+    facts = load_prompt("analysis_facts_in").text
+    for needle in ("complainant and accused", "drawer and payee", '"INR"', "₹", "रुपये", "day first", "०-९"):
+        assert needle in facts, needle
+    qa = load_prompt("qa_answer_in").text
+    assert "English, Hindi, Marathi or Hungarian" in qa
+    assert "say so plainly in $output_language" in qa
+    section = load_prompt("draft_section_in").text
+    for needle in (
+        "Indian court, tribunal, commission, police authority or counterparty",
+        "[[MISSING: short description]]",
+        "keyword MISSING in English capital letters",
+        "Marathi court usage",
+        "`review_note` in $output_language",
+    ):
+        assert needle in section, needle
+    revise = load_prompt("draft_revise_in").text
+    assert "keyword MISSING in English capital letters" in revise
+    assert "supplied by the advocate" in revise
+
+
+def test_generic_ocr_prompt_keeps_devanagari_and_uses_neutral_markers() -> None:
+    prompt = load_prompt("ocr_transcribe_generic")
+    assert prompt.placeholders == ("language_hint",)
+    text = prompt.text
+    for needle in (
+        "matra",
+        "virama",
+        "nukta",
+        "conjunct",
+        "danda (।)",
+        "double danda (॥)",
+        "(०-९)",
+        "transliterate",
+    ):
+        assert needle in text, needle
+    for marker in ("[illegible]", "[signature]", "[stamp]", "output exactly: [blank page]"):
+        assert marker in text, marker
+    for hungarian in ("[olvashatatlan]", "[aláírás]", "[bélyegző]", "[üres oldal]", "ő, ú"):
+        assert hungarian not in text, hungarian
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_india_prompts_render_for_each_output_language(language: str) -> None:
+    guidance = {
+        "en": "Focus on the dates of dishonour & service <before> the complaint.",
+        "hi": "कृपया चेक अनादरण और नोटिस की तामील की तिथियों पर विशेष ध्यान दें।",
+        "mr": "कृपया धनादेश अनादर व नोटीस बजावणीच्या तारखांकडे विशेष लक्ष द्या.",
+    }[language]
+    question = {
+        "en": "Was the statutory notice sent within 30 days?",
+        "hi": "क्या वैधानिक नोटिस 30 दिनों के भीतर भेजा गया था?",
+        "mr": "वैधानिक नोटीस ३० दिवसांच्या आत पाठवली होती का?",
+    }[language]
+    values: dict[str, Any] = {
+        "case_metadata": "Case: Asha Textiles Pvt. Ltd. v. Rahul Sharma\nReference no.: IR/2026/0072",
+        "lawyer_guidance": guidance,
+        "context_note": "All passages of the case are included.",
+        "facts_result": {"case_summary": "राहुल शर्मा यांनी दिलेला धनादेश अनादरित झाला."},
+        "issues_result": {"issues": []},
+        "question": question,
+        "template_name": "Complaint – cheque dishonour (NI Act ss.138/142)",
+        "template_objective": "Complaint under s.138 NI Act",
+        "template_outline": "1. Court and parties (fixed)\n→ 2. Synopsis",
+        "section_title": "Synopsis",
+        "section_instructions": "Write a short synopsis.",
+        "analysis_results": None,
+        "previous_sections": [],
+        "current_section": {"paragraphs": []},
+        "feedback": guidance,
+        "output_language": OUTPUT_LANGUAGE_NAMES[language],
+    }
+    for prompt_id in IN_STEP_PROMPTS:
+        prompt = load_prompt(prompt_id)
+        text = prompt.render({name: values[name] for name in prompt.placeholders})
+        assert "$" not in text, prompt_id
+        assert OUTPUT_LANGUAGE_NAMES[language] in text, prompt_id
+        assert unicodedata.is_normalized("NFC", text), prompt_id
+        if "lawyer_guidance" in prompt.placeholders:
+            assert html.escape(guidance, quote=False) in text, prompt_id
+    ocr = load_prompt("ocr_transcribe_generic").render(language_hint=VISION_LANGUAGE_HINTS[language])
+    assert f"Expected language(s) and script(s): {VISION_LANGUAGE_HINTS[language]}." in ocr
+    assert "$" not in ocr
 
 
 def test_parse_valid_prompt_with_bom_and_crlf() -> None:

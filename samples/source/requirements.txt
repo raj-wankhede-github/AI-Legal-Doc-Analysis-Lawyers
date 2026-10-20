@@ -1,6 +1,8 @@
 # Tooling for regenerating / verifying the sample documents only (not an app dependency).
 # Also requires Google Chrome or Chromium (headless printing) and the Times New Roman + Arial
 # fonts (on Linux the metric-compatible Liberation Serif / Liberation Sans are used instead).
+# The Indian set (in/build_in.py) also needs a Devanagari font: Noto Serif Devanagari (OFL, recommended)
+# or Nirmala UI (Windows; used for the committed files) or Lohit Devanagari (Linux).
 python-docx==1.2.0
 pypdf==6.21.0
 pypdfium2==5.14.0

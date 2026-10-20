@@ -101,10 +101,10 @@ export function ProfileCard({ me }: ProfileCardProps) {
               const value = event.currentTarget.value;
               if (isLocale(value)) setLocale(value);
             }}
-            // Same choices as the header dropdown: Hindi and Marathi are listed but disabled.
+            // Same choices as the header dropdown.
             data={LANGUAGE_CHOICES.map(({ value, available }) => ({
               value,
-              label: available ? tc(`languages.${value}`) : `${tc(`languages.${value}`)} · ${tc('languages.coming_soon')}`,
+              label: tc(`languages.${value}`),
               disabled: !available,
             }))}
           />

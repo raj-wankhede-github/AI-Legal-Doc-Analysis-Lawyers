@@ -232,7 +232,7 @@ def _title_block(
     _labelled(
         document,
         "Verzió",
-        f"v{version.version_no} ({source}) · Exportálva: {hu_date(local_today(exported_at))}",
+        f"v{version.version_no} ({source}) · Exportálva: {hu_date(local_today('hu', now=exported_at))}",
     )
     notice = document.add_paragraph()
     notice.paragraph_format.space_before = Pt(8)

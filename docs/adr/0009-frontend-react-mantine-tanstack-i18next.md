@@ -84,6 +84,20 @@ This section records a later change to the i18n row of the decision; the rest of
   them.
 - The legal work stays Hungarian-first: Hungarian documents, OCR (`hun+eng`), search, prompts and DOCX output.
 
+## Amendment (2026-10-20): Hindi and Marathi interface
+
+This section records a later change; the amendment above describes the state of 2026-10-19.
+
+- Hindi (`hi`) and Marathi (`mr`) are selectable UI languages. Their texts are machine translations awaiting review
+  by a native speaker, so the dropdown marks them with an *MT* badge. Review status, rules and glossary:
+  [translations.md](../translations.md).
+- `en` and `hu` stay static imports. `hi` and `mr` are lazy chunks (`import.meta.glob`), loaded by
+  `ensureLanguageLoaded` before every language switch, so English and Hungarian users do not download them.
+- Devanagari text uses the self-hosted Noto Sans Devanagari font (`@fontsource/noto-sans-devanagari`, OFL-1.1),
+  declared with a `unicode-range`, so it is fetched only for Devanagari text and CSP `font-src 'self'` still holds.
+- The backend accepts the four values in `users.locale` (migration `0002`).
+- The UI language still never changes the language of documents, OCR, search or AI output.
+
 ## References
 
 - `frontend/src/router.tsx`, `frontend/src/api/client.ts`, `frontend/src/api/queryClient.ts`,

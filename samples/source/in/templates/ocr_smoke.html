@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="{{smoke.lang}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{{smoke.title}}</title>
+<style>
+/* @@BASE_CSS@@ */
+/* OCR proof page (5.3): one column of left-aligned lines, body text 15 pt, nothing else on a line.
+   The ground truth is the list of source lines, so every line must render as exactly one line. */
+@page { size: A4; margin: 22mm 20mm 20mm 22mm; }
+body { font-size: 15pt; line-height: 2.0; }
+p.line { margin: 0 0 3pt; }
+p.last { margin-top: 18pt; font-size: 13pt; }
+</style>
+</head>
+<body>
+<p class="line">{{smoke.l1}}</p>
+<p class="line">{{smoke.l2}}</p>
+<p class="line">{{smoke.l3}}</p>
+<p class="line">{{smoke.l4}}</p>
+<p class="line">{{smoke.l5}}</p>
+<p class="line">{{smoke.l6}}</p>
+<p class="line">{{smoke.l7}}</p>
+<p class="line">{{smoke.l8}}</p>
+<p class="line">{{smoke.l9}}</p>
+<p class="line">{{smoke.l10}}</p>
+<p class="line">{{smoke.l11}}</p>
+<p class="line">{{smoke.l12}}</p>
+<p class="line">{{smoke.l13}}</p>
+<p class="line">{{smoke.l14}}</p>
+<p class="line last">{{smoke.l15}}</p>
+</body>
+</html>

@@ -29,6 +29,7 @@
     "label": "Ügyvédi iránymutatás",
     "description": "Nem kötelező. Jelölje meg, mire összpontosítson az elemzés (pl. jogcím, vitatott tények, ügyféltől kapott információ). Az iratok tartalmát nem írja felül.",
     "placeholder": "Pl. Vizsgálja kiemelten a kötbérigény jogalapját és a beszámítás lehetőségét.",
+    "placeholder_in": "Pl. Vizsgálja kiemelten a biztosítéki csekkre hivatkozó védekezést és az állítólagos készpénzfizetést.",
     "counter": "{{count}} / {{max}} karakter",
     "too_long": "Az iránymutatás legfeljebb {{max}} karakter lehet."
   },
@@ -103,6 +104,7 @@
     "amount": "Összeg",
     "amount_description": "Megnevezés",
     "currency_huf": "Ft",
+    "currency_inr": "INR",
     "claims": "A felek állításai és követelései",
     "claims_hint": "A felek előadása – nem megállapított tény.",
     "unknown_claimant": "Meg nem nevezett fél",

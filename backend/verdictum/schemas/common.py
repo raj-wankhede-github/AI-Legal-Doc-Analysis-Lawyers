@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from verdictum.languages import ContentLanguage
+
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _EMAIL_RE = re.compile(r"^[^@\s<>\"'(),;:\\\[\]]{1,64}@" + _LABEL + r"(?:\." + _LABEL + r")+$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -80,6 +82,11 @@ class MetaResponse(BaseModel):
     demo_mode: bool
     ocr_engine: str
     max_upload_mb: int
+    # Content languages whose scanned pages Tesseract can read in this deployment (upload hints only:
+    # text-layer PDFs and DOCX files need no OCR model).
+    ocr_content_languages: list[ContentLanguage]
+    # Deployment-level vision fallback (off with the demo provider); each firm has its own switch as well.
+    ocr_vision_fallback: bool
 
 
 class HealthResponse(BaseModel):

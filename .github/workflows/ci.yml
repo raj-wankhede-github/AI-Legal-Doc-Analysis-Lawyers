@@ -181,6 +181,8 @@ jobs:
       - name: Install tooling
         run: python -m pip install -r samples/source/requirements.txt
       - name: Verify samples
+        env:
+          VERDICTUM_SAMPLES_STRICT: "1" # missing tooling fails the job instead of skipping every test
         run: python -m pytest samples/source/tests -q
 
   # --------------------------------------------------------------------------------------------- frontend

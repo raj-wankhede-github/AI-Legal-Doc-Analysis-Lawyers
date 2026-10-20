@@ -3,21 +3,28 @@
  * display order. Labels are the `common:languages.<value>` keys (native name, English name in
  * brackets for scripts other than Latin).
  *
- * Only `available` entries are UI locales ({@link UI_LOCALES}, used by `isLocale` and the i18next
- * setup). Hindi and Marathi are listed as "coming soon" and can never be selected: there are no
- * translations, backend locale values or OCR languages for them yet.
+ * All four are UI locales ({@link UI_LOCALES}, used by `isLocale` and the i18next setup). English
+ * and Hungarian are bundled with the app; Hindi and Marathi are loaded on first use
+ * (`ensureLanguageLoaded` in `./index`). `review: 'machine'` marks a machine translation that
+ * still awaits review by a native speaker: the pickers show an "MT" badge for it (status per
+ * namespace in docs/translations.md).
  */
 import type { Locale } from '../api/types';
 
-export type LanguageChoice =
-  | { readonly value: Locale; readonly available: true }
-  | { readonly value: 'hi' | 'mr'; readonly available: false };
+export interface LanguageChoice {
+  readonly value: Locale;
+  readonly available: true;
+  /** Native name for the closed language dropdown (the list shows `common:languages.<value>`). */
+  readonly nativeName: string;
+  /** `'machine'`: machine-translated, native-speaker review pending. */
+  readonly review?: 'machine';
+}
 
 export const LANGUAGE_CHOICES: readonly LanguageChoice[] = [
-  { value: 'en', available: true },
-  { value: 'hu', available: true },
-  { value: 'hi', available: false },
-  { value: 'mr', available: false },
+  { value: 'en', available: true, nativeName: 'English' },
+  { value: 'hu', available: true, nativeName: 'Magyar' },
+  { value: 'hi', available: true, nativeName: 'हिन्दी', review: 'machine' },
+  { value: 'mr', available: true, nativeName: 'मराठी', review: 'machine' },
 ];
 
 /** The selectable UI locales (the `available` choices), in display order. */

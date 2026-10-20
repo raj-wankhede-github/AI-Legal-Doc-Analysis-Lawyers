@@ -58,6 +58,7 @@
     "instructions_label": "Lawyer guidance",
     "instructions_hint": "Optional. For example: what the draft should emphasise and which claims it should assert.",
     "instructions_placeholder": "E.g. also claim late-payment interest and the recovery cost lump sum.",
+    "instructions_placeholder_in": "E.g. State that the complaint is filed within one month of the cause of action.",
     "ai_notice": "The AI works only from the processed case documents; missing facts are left open with [[HIÁNYZÓ: …]] markers.",
     "submit": "Generate draft",
     "started": "Draft generation has started. You can follow the progress in the list."
@@ -166,6 +167,7 @@
     "title": "Revise with AI",
     "feedback_label": "Feedback for the AI",
     "feedback_placeholder": "E.g. give more weight to the handover of 14 July 2026 in the facts and use a firmer tone.",
+    "feedback_placeholder_in": "E.g. Add that the drawer's reply admits receipt of the notice.",
     "feedback_required": "Describe what the AI should change.",
     "sections_label": "Sections to revise",
     "sections_hint": "If you select none, every AI-written section is revised. Template text stays unchanged.",

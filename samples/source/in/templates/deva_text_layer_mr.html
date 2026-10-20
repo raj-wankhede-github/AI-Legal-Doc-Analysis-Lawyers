@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Devanagari text layer (fragmentation test fixture)</title>
+<style>
+/* @@BASE_CSS@@ */
+/* A Chrome-printed Marathi text-layer PDF. PDFium returns its text with spaces inside words (critic B-M1);
+   ingestion must detect that (D10). The source text is deva_text_layer_mr.source.txt. */
+@page { size: A4; margin: 22mm 22mm 22mm 24mm; }
+body { font-size: 13pt; line-height: 1.7; }
+p { margin: 0 0 8pt; }
+p.fiction { margin-top: 16pt; font-size: 11pt; color: #333; }
+</style>
+</head>
+<body>
+<p>{{frag.p1}}</p>
+<p>{{frag.p2}}</p>
+<p>{{frag.p3}}</p>
+<p>{{frag.p4}}</p>
+<p>{{frag.p5}}</p>
+<p>{{frag.p6}}</p>
+<p class="fiction">{{frag.p7}}</p>
+</body>
+</html>

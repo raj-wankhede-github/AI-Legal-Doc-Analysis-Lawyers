@@ -5,6 +5,9 @@
   ``CREATE DATABASE`` / ``CREATE ROLE`` (e.g. the ``postgres`` superuser of a throwaway container). Each test
   works in its own temporary database (dropped afterwards), so it never touches the shared test database.
 
+Revision 0002 (languages and legal profile) is covered both ways: existing rows are backfilled to today's
+Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema.
+
 The helpers here are also used by ``test_postgres_rls.py``.
 """
 
@@ -19,6 +22,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -27,16 +31,18 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import DateTime, Uuid, bindparam, create_engine, inspect, text
 from sqlalchemy.engine import URL, Connection, Engine, make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
 import verdictum.models  # noqa: F401 - registers every table
-from verdictum.db import Base
+from verdictum.db import Base, JSONType
+from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search, sql_unicode_literal
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
+HEAD = "0002"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -61,6 +67,26 @@ RLS_EXEMPT_TABLES = frozenset(
 )
 APP_TABLES = RLS_TABLES | RLS_EXEMPT_TABLES
 FTS_INDEX = "ix_chunks_fts"
+FTS_EN = "ix_chunks_fts_en"
+FTS_DEVA = "ix_chunks_fts_deva"
+# Expected DDL of revision 0002 (PostgreSQL). The translate() arguments are the application's fold constants.
+FTS_EN_DDL = f"CREATE INDEX {FTS_EN} ON chunks USING GIN (to_tsvector('english', text)) WHERE language = 'en'"
+FTS_DEVA_DDL = (
+    f"CREATE INDEX {FTS_DEVA} ON chunks USING GIN (to_tsvector('simple', translate(text, "
+    f"{sql_unicode_literal(SEARCH_FOLD_FROM)}, {sql_unicode_literal(SEARCH_FOLD_TO)}))) "
+    "WHERE language IN ('hi', 'mr')"
+)
+LANGS = "('hu', 'en', 'hi', 'mr')"
+CHECKS_0002 = (
+    "ALTER TABLE firms ADD CONSTRAINT ck_firms_legal_profile CHECK (legal_profile IN ('hu', 'in'))",
+    "ALTER TABLE firms ADD CONSTRAINT ck_firms_default_content_language "
+    f"CHECK (default_content_language IN {LANGS})",
+    f"ALTER TABLE users ADD CONSTRAINT ck_users_locale CHECK (locale IN {LANGS})",
+    f"ALTER TABLE cases ADD CONSTRAINT ck_cases_content_language CHECK (content_language IN {LANGS})",
+    f"ALTER TABLE documents ADD CONSTRAINT ck_documents_content_language CHECK (content_language IN {LANGS})",
+    f"ALTER TABLE chunks ADD CONSTRAINT ck_chunks_language CHECK (language IN {LANGS})",
+    f"ALTER TABLE templates ADD CONSTRAINT ck_templates_language CHECK (language IN {LANGS})",
+)
 
 
 # --------------------------------------------------------------------------- helpers (shared)
@@ -137,9 +163,12 @@ def temporary_roles(*prefixes: str) -> Iterator[list[PgRole]]:
 
 @contextmanager
 def temporary_database(
-    *, owner: PgRole | None = None, connect_roles: tuple[PgRole, ...] = ()
+    *, owner: PgRole | None = None, connect_roles: tuple[PgRole, ...] = (), encoding: str | None = None
 ) -> Iterator[URL]:
-    """Create an empty database (optionally owned by ``owner``); yield its admin URL; drop it afterwards."""
+    """Create an empty database (optionally owned by ``owner``); yield its admin URL; drop it afterwards.
+
+    ``encoding`` (e.g. ``"LATIN2"``) creates it from ``template0`` with that encoding and the C locale.
+    """
     admin = pg_admin_url()
     name = f"vdtest_{uuid.uuid4().hex[:16]}"
     engine = _admin_engine(admin)
@@ -147,6 +176,9 @@ def temporary_database(
         with engine.connect() as conn:
             try:
                 owner_clause = f' OWNER "{owner.name}"' if owner else ""
+                if encoding is not None:
+                    # Fixed test values only (never external input).
+                    owner_clause += f" ENCODING '{encoding}' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0"
                 conn.execute(text(f'CREATE DATABASE "{name}"{owner_clause}'))
             except DBAPIError as exc:
                 pytest.skip(f"test database role cannot CREATE DATABASE: {type(exc.orig).__name__}")
@@ -190,6 +222,135 @@ def user_tables(connection: Connection) -> set[str]:
     return set(inspect(connection).get_table_names())
 
 
+def schema_snapshot(connection: Connection) -> dict[str, Any]:
+    """Columns, keys, constraints and indexes of every application table, as the inspector reflects them."""
+    insp = inspect(connection)
+    snapshot: dict[str, Any] = {}
+    for table in sorted(insp.get_table_names()):
+        if table == "alembic_version":
+            continue
+        snapshot[table] = {
+            "columns": [
+                (col["name"], str(col["type"]), col["nullable"], col.get("default"))
+                for col in insp.get_columns(table)
+            ],
+            "pk": insp.get_pk_constraint(table)["constrained_columns"],
+            "fks": sorted(
+                (
+                    fk["name"],
+                    tuple(fk["constrained_columns"]),
+                    fk["referred_table"],
+                    tuple(fk["referred_columns"]),
+                    tuple(sorted((fk.get("options") or {}).items())),
+                )
+                for fk in insp.get_foreign_keys(table)
+            ),
+            "uniques": sorted(
+                (u["name"], tuple(u["column_names"])) for u in insp.get_unique_constraints(table)
+            ),
+            "checks": sorted((c["name"], c["sqltext"]) for c in insp.get_check_constraints(table)),
+            "indexes": sorted(
+                (
+                    ix["name"],
+                    tuple(str(c) for c in ix["column_names"]),
+                    bool(ix["unique"]),
+                    tuple(ix.get("expressions") or ()),
+                )
+                for ix in insp.get_indexes(table)
+            ),
+        }
+    return snapshot
+
+
+def pg_catalog_snapshot(connection: Connection, role: str) -> dict[str, Any]:
+    """PostgreSQL objects the inspector does not cover: index DDL, RLS flags, policies, triggers, grants."""
+    queries = {
+        "indexdefs": "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1",
+        "rls": (
+            "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' "
+            "ORDER BY 1"
+        ),
+        "policies": "SELECT tablename, policyname, cmd, qual, with_check FROM pg_policies ORDER BY 1, 2",
+        "triggers": "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1",
+        "grants": (
+            "SELECT table_name, privilege_type FROM information_schema.role_table_grants "
+            "WHERE grantee = :role ORDER BY 1, 2"
+        ),
+    }
+    return {
+        key: [tuple(row) for row in connection.execute(text(sql), {"role": role} if ":role" in sql else {})]
+        for key, sql in queries.items()
+    }
+
+
+# Rows of a database at revision 0001, written with plain SQL (the ORM already has the 0002 columns).
+SEED_IDS = {
+    name: uuid.uuid4() for name in ("firm", "user", "item", "case", "document", "page", "chunk", "tpl")
+}
+_SEED_SQL = (
+    "INSERT INTO firms (id, name, slug, mfa_required, created_at) "
+    "VALUES (:firm, 'Kovács & Társai', 'kovacs', false, :now)",
+    "INSERT INTO users (id, firm_id, email, full_name, password_hash, role, locale, is_active, mfa_enabled, "
+    "failed_login_count, created_at) VALUES (:user, :firm, 'anna@kovacs.example.hu', 'Dr. Kovács Anna', "
+    "'x', 'admin', 'hu', true, false, 0, :now)",
+    "INSERT INTO taxonomy_items (id, firm_id, kind, key, label_hu, label_en, sort_order, is_active) "
+    "VALUES (:item, :firm, 'case_type', 'polgari', 'Polgári jog', 'Civil law', 0, true)",
+    "INSERT INTO cases (id, firm_id, title, case_type, procedural_stage, status, created_by_id, created_at, "
+    "updated_at) VALUES (:case, :firm, 'Építő-Mester Kft. kontra Lakóház Zrt.', 'polgari', 'elsofoku', "
+    "'open', :user, :now, :now)",
+    "INSERT INTO documents (id, firm_id, case_id, filename, mime_type, size_bytes, sha256, storage_key, "
+    "status, warnings, page_count, ocr_used, language, uploaded_by_id, created_at) "
+    "VALUES (:document, :firm, :case, 'szerzodes.pdf', 'application/pdf', 10, 'ab', 'cd', 'ready', "
+    ":warnings, 1, false, 'hu', :user, :now)",
+    "INSERT INTO document_pages (id, firm_id, document_id, page_no, label, text, method) "
+    "VALUES (:page, :firm, :document, 1, '1. oldal', 'A vállalkozási díj 5 000 000 Ft.', 'text')",
+    "INSERT INTO chunks (id, firm_id, case_id, document_id, page_id, page_no, chunk_index, text, char_start, "
+    "char_end, token_estimate) VALUES (:chunk, :firm, :case, :document, :page, 1, 0, "
+    "'A vállalkozási díj 5 000 000 Ft.', 0, 32, 11)",
+    "INSERT INTO templates (id, firm_id, name, language, sections, is_active, version, created_at, "
+    "updated_at) VALUES (:tpl, :firm, 'Fizetési felszólítás', 'hu', :sections, true, 1, :now, :now)",
+)
+
+
+def seed_0001_rows(connection: Connection) -> None:
+    params: dict[str, Any] = {**SEED_IDS, "now": datetime(2026, 10, 1, 9, tzinfo=UTC), "warnings": []}
+    params["sections"] = [
+        {"key": "fejlec", "title": "Fejléc", "kind": "fixed", "fixed_text": "{{firm.name}}"}
+    ]
+    for sql in _SEED_SQL:
+        names = {name for name in params if f":{name}" in sql}
+        binds = [bindparam(name, type_=Uuid()) for name in names if name in SEED_IDS]
+        binds += [bindparam("now", type_=DateTime(timezone=True))] if "now" in names else []
+        binds += [bindparam(name, type_=JSONType) for name in ("warnings", "sections") if name in names]
+        connection.execute(text(sql).bindparams(*binds), {name: params[name] for name in names})
+
+
+def assert_backfilled(connection: Connection) -> None:
+    """Every pre-0002 row behaves as before: Hungarian profile, content and chunks; vision unchanged."""
+
+    def one(sql: str) -> tuple[Any, ...]:
+        return tuple(connection.execute(text(sql)).one())
+
+    assert one("SELECT legal_profile, default_content_language, ocr_vision_fallback FROM firms") == (
+        "hu",
+        "hu",
+        True,
+    )
+    assert one("SELECT content_language FROM cases") == ("hu",)
+    assert one("SELECT content_language, language FROM documents") == ("hu", "hu")
+    assert one("SELECT language, text FROM chunks") == ("hu", "A vállalkozási díj 5 000 000 Ft.")
+    assert one("SELECT is_starter, language FROM templates") == (False, "hu")
+    assert one("SELECT label_hu, label_en, label_hi, label_mr FROM taxonomy_items") == (
+        "Polgári jog",
+        "Civil law",
+        None,
+        None,
+    )
+    assert one("SELECT locale FROM users") == ("hu",)
+    assert one("SELECT label FROM document_pages") == ("1. oldal",)
+
+
 # --------------------------------------------------------------------------- always-on tests
 def test_offline_sql_contains_postgres_hardening() -> None:
     cfg = alembic_config(
@@ -215,6 +376,42 @@ def test_offline_sql_contains_postgres_hardening() -> None:
     rw_grant = next(line for line in sql.splitlines() if "GRANT SELECT, INSERT, UPDATE, DELETE" in line)
     assert "audit_events" not in rw_grant and "alembic_version" not in rw_grant
     assert "Pw-9f3kQz-never-logged" not in sql  # the URL/password never ends up in generated SQL
+    # 0002 adds objects only: no new table, policy or grant
+    assert sql.count("CREATE TABLE") == len(APP_TABLES) + 1  # + alembic_version
+    assert sql.count("CREATE POLICY tenant_isolation") == len(RLS_TABLES)
+
+
+def test_offline_sql_of_0002() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x")
+    command.upgrade(cfg, "0001:0002", sql=True)
+    sql = offline_sql(cfg)
+
+    # The UTF-8 guard is a DO block (works offline) and the first statement of the revision.
+    guard = sql.index("IF current_setting('server_encoding') <> 'UTF8' THEN")
+    assert "DO $$" in sql[:guard]
+    assert "RAISE EXCEPTION 'Verdictum migration 0002 needs a UTF8 database" in sql
+    assert guard < sql.index("ALTER TABLE")
+    assert f"{FTS_EN_DDL};" in sql
+    assert f"{FTS_DEVA_DDL};" in sql
+    for check in CHECKS_0002:
+        assert f"{check};" in sql
+    assert "ALTER TABLE users DROP CONSTRAINT ck_users_locale" in sql
+    for column in (
+        "firms ADD COLUMN legal_profile VARCHAR(8) DEFAULT 'hu' NOT NULL",
+        "firms ADD COLUMN default_content_language VARCHAR(5) DEFAULT 'hu' NOT NULL",
+        "firms ADD COLUMN ocr_vision_fallback BOOLEAN DEFAULT true NOT NULL",  # existing firms: as today
+        "cases ADD COLUMN content_language VARCHAR(5) DEFAULT 'hu' NOT NULL",
+        "documents ADD COLUMN content_language VARCHAR(5) DEFAULT 'hu' NOT NULL",
+        "chunks ADD COLUMN language VARCHAR(5) DEFAULT 'hu' NOT NULL",
+        "templates ADD COLUMN is_starter BOOLEAN DEFAULT false NOT NULL",
+        "taxonomy_items ADD COLUMN label_hi VARCHAR(200)",
+        "taxonomy_items ADD COLUMN label_mr VARCHAR(200)",
+    ):
+        assert f"ALTER TABLE {column};" in sql
+    # ix_chunks_fts and the RLS/grant setup of 0001 are untouched
+    assert FTS_INDEX + " " not in sql
+    assert "POLICY" not in sql and "GRANT" not in sql and "CREATE TABLE" not in sql
+    assert "UPDATE alembic_version SET version_num='0002'" in sql
 
 
 def test_offline_sql_downgrade_reverses_everything() -> None:
@@ -224,12 +421,39 @@ def test_offline_sql_downgrade_reverses_everything() -> None:
     assert "REVOKE ALL ON TABLE" in sql
     assert "DROP TRIGGER IF EXISTS audit_events_append_only ON audit_events" in sql
     assert "DROP FUNCTION IF EXISTS audit_events_reject_change()" in sql
-    assert f"DROP INDEX IF EXISTS {FTS_INDEX}" in sql
+    for index in (FTS_INDEX, FTS_EN, FTS_DEVA):
+        assert f"DROP INDEX IF EXISTS {index}" in sql
     for table in RLS_TABLES:
         assert f"DROP POLICY IF EXISTS tenant_isolation ON {table}" in sql
         assert f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY" in sql
     for table in APP_TABLES:
         assert f"DROP TABLE {table}" in sql
+
+
+def test_offline_sql_downgrade_of_0002() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x")
+    command.downgrade(cfg, "0002:0001", sql=True)
+    sql = offline_sql(cfg)
+    assert sql.index(f"DROP INDEX IF EXISTS {FTS_DEVA}") < sql.index("ALTER TABLE")
+    # Hindi/Marathi users fall back to English before the old CHECK comes back.
+    update = sql.index("UPDATE users SET locale = 'en' WHERE locale IN ('hi', 'mr')")
+    assert update < sql.index(
+        "ALTER TABLE users ADD CONSTRAINT ck_users_locale CHECK (locale IN ('hu', 'en'))"
+    )
+    for table, column in (
+        ("firms", "legal_profile"),
+        ("firms", "default_content_language"),
+        ("firms", "ocr_vision_fallback"),
+        ("cases", "content_language"),
+        ("documents", "content_language"),
+        ("chunks", "language"),
+        ("templates", "is_starter"),
+        ("taxonomy_items", "label_hi"),
+        ("taxonomy_items", "label_mr"),
+    ):
+        assert f"ALTER TABLE {table} DROP COLUMN {column};" in sql
+    assert "DROP TABLE" not in sql and f"DROP INDEX IF EXISTS {FTS_INDEX};" not in sql
+    assert "UPDATE alembic_version SET version_num='0001'" in sql
 
 
 @pytest.mark.parametrize("role", ["public", "pg_monitor", "Robert'); DROP TABLE x;--", "current_user", ""])
@@ -263,6 +487,98 @@ def test_sqlite_upgrade_matches_models_and_downgrades(tmp_path: Path) -> None:
         engine.dispose()
 
 
+def _sqlite(tmp_path: Path, name: str) -> tuple[Config, Engine]:
+    url = f"sqlite:///{(tmp_path / name).as_posix()}"
+    return alembic_config(url), create_engine(url, poolclass=NullPool)
+
+
+def test_sqlite_0002_adds_no_table_and_downgrades_to_the_exact_0001_schema(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0001.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip.db")
+    try:
+        command.upgrade(reference_cfg, "0001")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected)  # RLS table set unchanged
+            upgraded = schema_snapshot(conn)
+        assert upgraded["firms"]["checks"] == [
+            ("ck_firms_default_content_language", f"default_content_language IN {LANGS}"),
+            ("ck_firms_legal_profile", "legal_profile IN ('hu', 'in')"),
+        ]
+        # the batch rebuild of users keeps its other named CHECK
+        assert upgraded["users"]["checks"] == [
+            ("ck_users_locale", f"locale IN {LANGS}"),
+            ("ck_users_role", "role IN ('admin', 'lawyer', 'assistant')"),
+        ]
+        command.downgrade(cfg, "0001")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
+        command.upgrade(cfg, "head")  # and the cycle works again
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
+def test_sqlite_existing_rows_are_backfilled_and_survive_the_round_trip(tmp_path: Path) -> None:
+    cfg, engine = _sqlite(tmp_path, "seeded.db")
+    try:
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "head")
+        with engine.begin() as conn:
+            assert_backfilled(conn)
+            conn.execute(text("UPDATE users SET locale = 'mr'"))
+            conn.execute(text("UPDATE firms SET legal_profile = 'in', default_content_language = 'mr'"))
+        command.downgrade(cfg, "0001")
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT locale FROM users")).scalar_one() == "en"  # documented data loss
+            # the table rebuilds (SQLite batch mode) cascade into no child row
+            for table in (
+                "firms",
+                "users",
+                "taxonomy_items",
+                "cases",
+                "documents",
+                "document_pages",
+                "chunks",
+            ):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
+            assert conn.execute(text("SELECT count(*) FROM templates")).scalar_one() == 1
+    finally:
+        engine.dispose()
+
+
+def test_sqlite_check_constraints_reject_unknown_codes(tmp_path: Path) -> None:
+    cfg, engine = _sqlite(tmp_path, "checks.db")
+    try:
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "head")
+        for statement in (
+            "UPDATE firms SET legal_profile = 'de'",
+            "UPDATE firms SET default_content_language = 'de'",
+            "UPDATE users SET locale = 'de'",
+            "UPDATE cases SET content_language = 'de'",
+            "UPDATE documents SET content_language = 'de'",
+            "UPDATE chunks SET language = 'de'",
+            "UPDATE templates SET language = 'de'",
+        ):
+            with pytest.raises(DBAPIError), engine.begin() as conn:
+                conn.execute(text(statement))
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE users SET locale = 'hi'"))
+            conn.execute(text("UPDATE chunks SET language = 'mr'"))
+    finally:
+        engine.dispose()
+
+
 # --------------------------------------------------------------------------- PostgreSQL
 @pytest.mark.postgres
 def test_postgres_upgrade_head_matches_models_except_fts_index() -> None:
@@ -274,8 +590,12 @@ def test_postgres_upgrade_head_matches_models_except_fts_index() -> None:
             with engine.connect() as conn:
                 assert user_tables(conn) == APP_TABLES | {"alembic_version"}
                 diffs = _flatten(metadata_diffs(conn))
-            # The only difference to the ORM is the migration-only expression index ...
-            assert [(d[0], d[1].name) for d in diffs] == [("remove_index", FTS_INDEX)], diffs
+            # The only differences to the ORM are the migration-only expression indexes ...
+            assert sorted((d[0], d[1].name) for d in diffs) == [
+                ("remove_index", FTS_INDEX),
+                ("remove_index", FTS_DEVA),
+                ("remove_index", FTS_EN),
+            ], diffs
             # ... which alembic/env.py hides from autogenerate, so `alembic check` is clean.
             command.check(cfg)
         finally:
@@ -331,10 +651,36 @@ def test_postgres_hardening_objects_exist() -> None:
                 }
                 assert triggers == {"audit_events_append_only", "audit_events_no_truncate"}
 
-                indexdef = conn.execute(
-                    text("SELECT indexdef FROM pg_indexes WHERE indexname = :n"), {"n": FTS_INDEX}
+                indexdefs = dict(
+                    conn.execute(
+                        text(
+                            "SELECT indexname, indexdef FROM pg_indexes WHERE indexname LIKE 'ix_chunks_fts%'"
+                        )
+                    ).all()
+                )
+                assert set(indexdefs) == {FTS_INDEX, FTS_EN, FTS_DEVA}
+                assert indexdefs[FTS_INDEX].endswith("USING gin (to_tsvector('hungarian'::regconfig, text))")
+                assert indexdefs[FTS_EN].endswith(
+                    "USING gin (to_tsvector('english'::regconfig, text)) "
+                    "WHERE ((language)::text = 'en'::text)"
+                )
+                deva = indexdefs[FTS_DEVA]
+                assert "USING gin (to_tsvector('simple'::regconfig, translate(text, " in deva
+                assert (
+                    "WHERE ((language)::text = ANY ((ARRAY['hi'::character varying, 'mr'::character" in deva
+                )
+                # translate() in the index expression folds exactly like text.scripts.fold_search
+                qa = "\N{DEVANAGARI LETTER KA}\N{DEVANAGARI SIGN NUKTA}"  # QA after NFC (decomposed)
+                eyelash_ra = "\N{DEVANAGARI LETTER RRA}\N{DEVANAGARI VOWEL SIGN AA}"
+                sample = f"धनादेश क्रमांक ००४५१२ {qa}ानून हा\N{DEVANAGARI SIGN CANDRABINDU} {eyelash_ra}।"
+                folded = conn.execute(
+                    text(
+                        f"SELECT translate(:t, {sql_unicode_literal(SEARCH_FOLD_FROM)}, "
+                        f"{sql_unicode_literal(SEARCH_FOLD_TO)})"
+                    ),
+                    {"t": sample},
                 ).scalar_one()
-                assert "USING gin (to_tsvector('hungarian'::regconfig, text))" in indexdef
+                assert folded == fold_search(sample) == "धनादेश क्रमांक 004512 कानून हां रा "
 
                 grants: dict[str, set[str]] = {}
                 for row in conn.execute(
@@ -417,12 +763,94 @@ def test_postgres_concurrent_upgrades_serialise() -> None:
         ]
         outputs = [proc.communicate(timeout=180)[0].decode("utf-8", "replace") for proc in procs]
         assert [proc.returncode for proc in procs] == [0, 0], outputs
-        # Exactly one process applied the revision; the other found it already applied.
+        # Exactly one process applied the revisions; the other found them already applied.
         assert sum("Running upgrade  -> 0001" in out for out in outputs) == 1, outputs
+        assert sum("Running upgrade 0001 -> 0002" in out for out in outputs) == 1, outputs
         assert str(db_url.password) not in "".join(outputs)  # the URL/password is never logged
         engine = create_engine(db_url, poolclass=NullPool)
         try:
             with engine.connect() as conn:
+                assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == HEAD
+        finally:
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0002_restores_the_exact_0001_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0001")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "head")
+        command.downgrade(cfg, "0001")
+        reference = create_engine(reference_url, poolclass=NullPool)
+        engine = create_engine(db_url, poolclass=NullPool)
+        try:
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
                 assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
+            command.upgrade(cfg, "head")  # the cycle works again, grants and policies included
+            with engine.connect() as conn:
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert catalog["policies"] == expected[1]["policies"]
+                assert catalog["grants"] == expected[1]["grants"]
+                assert {name for name, _ in catalog["indexdefs"]} - {
+                    name for name, _ in expected[1]["indexdefs"]
+                } == {
+                    FTS_EN,
+                    FTS_DEVA,
+                }
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_existing_rows_are_backfilled_and_locales_fall_back_on_downgrade() -> None:
+    with temporary_database() as db_url:
+        cfg = alembic_config(db_url)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "head")
+            with engine.begin() as conn:
+                assert_backfilled(conn)
+                conn.execute(text("UPDATE users SET locale = 'hi'"))
+                conn.execute(text("UPDATE chunks SET language = 'mr', text = 'धनादेश क्रमांक ००४५१२ परत आला।'"))
+                for statement in ("UPDATE users SET locale = 'de'", "UPDATE firms SET legal_profile = 'xx'"):
+                    with pytest.raises(DBAPIError), conn.begin_nested():
+                        conn.execute(text(statement))
+            command.downgrade(cfg, "0001")
+            with engine.connect() as conn:
+                assert conn.execute(text("SELECT locale FROM users")).scalar_one() == "en"
+                assert (
+                    conn.execute(text("SELECT text FROM chunks")).scalar_one()
+                    == "धनादेश क्रमांक ००४५१२ परत आला।"
+                )
+        finally:
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_migration_0002_requires_a_utf8_database() -> None:
+    with temporary_database(encoding="LATIN2") as db_url:
+        cfg = alembic_config(db_url)
+        command.upgrade(cfg, "0001")
+        with pytest.raises(DBAPIError, match="needs a UTF8 database \\(server_encoding is LATIN2\\)"):
+            command.upgrade(cfg, "head")
+        engine = create_engine(db_url, poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                # the migration transaction rolled back: still exactly at 0001
+                assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
+                columns = {col["name"] for col in inspect(conn).get_columns("firms")}
+                assert "legal_profile" not in columns and "ocr_vision_fallback" not in columns
         finally:
             engine.dispose()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import select
 
 from tests.factories import DEFAULT_PASSWORD, login, make_firm, make_user
@@ -34,6 +35,32 @@ def test_update_profile(client, db):
     assert stored.role == "lawyer"
     event = db.scalars(select(AuditEvent).where(AuditEvent.action == "user.updated")).one()
     assert event.details["fields"] == ["full_name", "locale"]
+
+
+@pytest.mark.parametrize("locale", ["hi", "mr", "en", "hu"])
+def test_every_ui_language_can_be_selected(client, db, locale):
+    """Hindi and Marathi are full UI languages (the interface only; AI output does not depend on them)."""
+    user = make_user(db, make_firm(db))
+    login(client, user)
+    response = client.patch("/api/auth/me", json={"locale": locale})
+    assert response.status_code == 200, response.text
+    assert response.json()["locale"] == locale
+    assert client.get("/api/auth/me").json()["locale"] == locale
+    db.expire_all()
+    assert db.get(User, user.id).locale == locale
+
+
+@pytest.mark.parametrize("locale", ["de", "HI", "mr-IN", "", None, 3])
+def test_unknown_ui_languages_are_rejected(client, db, locale):
+    user = make_user(db, make_firm(db), locale="mr")
+    login(client, user)
+    response = client.patch("/api/auth/me", json={"locale": locale})
+    if locale is None:  # "no change" (the field is optional)
+        assert response.status_code == 200 and response.json()["locale"] == "mr"
+        return
+    assert response.status_code == 422
+    db.expire_all()
+    assert db.get(User, user.id).locale == "mr"
 
 
 def test_password_change_rotates_session_and_revokes_others(make_client, db):

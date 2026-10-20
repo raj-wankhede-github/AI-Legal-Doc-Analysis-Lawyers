@@ -344,6 +344,7 @@ def search_case(
                 snippet=hit.snippet,
                 highlights=hit.highlights,
                 score=hit.score,
+                language=hit.language,
             )
             for hit in hits
         ]

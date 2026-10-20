@@ -135,9 +135,12 @@ Each method is synchronous, because callers are background jobs or the synchrono
 
 | Method | Used by | Returns |
 |---|---|---|
-| `generate_structured(purpose, system, bundle, instruction, output_model, effort, max_tokens, demo_hint)` | analysis, drafting | `StructuredResult(output: <pydantic model>, usage: LLMUsage)` |
+| `generate_structured(purpose, system, bundle, instruction, output_model, effort, max_tokens, demo_hint, legal_profile)` | analysis, drafting | `StructuredResult(output: <pydantic model>, usage: LLMUsage)` |
 | `answer_with_citations(purpose, system, documents, question, effort, demo_hint)` | Q&A | `CitedAnswer(blocks: list[CitedTextBlock], usage)`. Each block has `text` and `citations: list[RawCitation]` |
-| `transcribe_page_image(png_bytes, language_hint)` | vision OCR | `(text, LLMUsage)` |
+| `transcribe_page_image(png_bytes, language_hint, content_language)` | vision OCR | `(text, LLMUsage)` |
+
+`legal_profile` (default `hu`) and `content_language` (default `hu`) are accepted for the planned India profile but
+not yet used: every provider still sends today's Hungarian request, and no caller passes them yet (2026-10-20).
 
 Supporting types, all in `ai/provider.py`:
 

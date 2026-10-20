@@ -35,5 +35,11 @@
     "fee": "Mekkora a vállalkozói díj, és mikor volt esedékes a végszámla?",
     "defects": "Milyen hibákat rögzítettek az átadás-átvételi jegyzőkönyvben?",
     "penalty": "Mit tartalmaz a szerződés a késedelmi kötbérről?"
+  },
+  "examples_in": {
+    "dishonour": "Mikor és miért érkezett vissza kifizetetlenül a csekk?",
+    "notice": "Mikor kézbesítették a jogi felszólítást a csekk kibocsátójának?",
+    "security": "Állítja-e a kibocsátó, hogy a csekk csak biztosítéki csekk volt?",
+    "cash": "Van-e bizonyíték az állítólagos 50 000 ₹ készpénzfizetésre?"
   }
 }

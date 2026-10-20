@@ -1,0 +1,1087 @@
+{
+  "schema_version": 1,
+  "notice": {
+    "en": "Fictional data — any resemblance to real persons, companies or banks is coincidental.",
+    "hi": "काल्पनिक आँकड़े — वास्तविक व्यक्तियों, कंपनियों या बैंकों से कोई भी समानता संयोग मात्र है।",
+    "mr": "काल्पनिक माहिती — खऱ्या व्यक्ती, कंपन्या किंवा बँका यांच्याशी कोणतेही साम्य योगायोग समजावा."
+  },
+  "case": {
+    "title": "Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)",
+    "legal_profile": "in",
+    "content_language": "en",
+    "suggested_case_type": "cheque_dishonour",
+    "suggested_procedural_stage": "pre_litigation",
+    "suggested_reference_no": "DA/2026/0138",
+    "client_name": "Mulshi Valley Building Supplies Pvt. Ltd.",
+    "client_role": "complainant / payee",
+    "opposing_party": "Vikram Kulkarni",
+    "opposing_role": "accused / drawer, proprietor of Kulkarni Constructions",
+    "law_firm": "Deshpande & Associates, Advocates",
+    "amount_in_dispute": {
+      "amount": 450000,
+      "currency": "INR",
+      "text": "₹ 4,50,000/-"
+    },
+    "description": "Mulshi Valley Building Supplies Pvt. Ltd. (complainant/payee) supplied TMT steel and cement worth ₹ 4,50,000/- to the construction site of Kulkarni Constructions in July 2026. Cheque No. 004512 for the full amount, drawn by the proprietor Vikram Kulkarni, was returned unpaid on 14.08.2026 for insufficient funds. A statutory notice under section 138(b) of the Negotiable Instruments Act was served on 14.09.2026; the drawer's Marathi reply calls the cheque a blank security cheque, alleges a cash part-payment of ₹ 50,000/- without a receipt, complains about the steel quality and denies the debt. The complaint is due within one month of the cause of action (30.09.2026)."
+  },
+  "upload_order": [
+    "01_legal_notice_s138_en.pdf",
+    "02_delivery_receipt_hi.docx",
+    "03_cheque_return_memo_scanned.pdf",
+    "04_reply_notice_mr.docx",
+    "05_statement_of_account_en.docx"
+  ],
+  "documents": [
+    {
+      "filename": "01_legal_notice_s138_en.pdf",
+      "kind": "pdf",
+      "mime_type": "application/pdf",
+      "content_language": "en",
+      "title": "Legal notice under Section 138(b) NI Act (DA/2026/0138)",
+      "description_en": "Statutory demand notice of 10 September 2026 from Deshpande & Associates, Advocates for Mulshi Valley Building Supplies Pvt. Ltd. to Vikram Kulkarni (Kulkarni Constructions): supplies of July 2026 under three invoices, Cheque No. 004512 for ₹ 4,50,000/- returned unpaid ('Funds Insufficient') on 14.08.2026, memo received 17.08.2026; demand to pay within 15 days, otherwise a complaint under sections 138/142 at Pune. Sent by Speed Post and e-mail (no tracking report in the file).",
+      "page_count": 2,
+      "page_count_source": "pdf",
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 114021,
+      "sha256": "294175c125a570ee1240bcac2db156ae91cf7d8f7d121939246fd48ee440bed7",
+      "key_facts": {
+        "law_firm": {
+          "name": "Deshpande & Associates, Advocates",
+          "address": "Office No. 7, Karve Road, Kothrud, Pune – 411000",
+          "file_no": "DA/2026/0138",
+          "advocate": "Adv. Meera Deshpande"
+        },
+        "on_behalf_of": {
+          "name": "Mulshi Valley Building Supplies Pvt. Ltd.",
+          "role_en": "complainant / payee",
+          "is_law_firm_client": true,
+          "address": "Gat No. 12, Paud Road, Pirangut, Taluka Mulshi, Pune – 411000",
+          "gstin": "27AAJXM4821Q1ZA",
+          "pan": "AAJXM4821Q"
+        },
+        "addressee": {
+          "name": "Vikram Kulkarni",
+          "role_en": "accused / drawer, proprietor of Kulkarni Constructions",
+          "is_law_firm_client": false,
+          "business": "Kulkarni Constructions",
+          "address": "Shop No. 3, Baner Road, Pune – 411000",
+          "gstin": "27AFKXK7310R1ZB",
+          "pan": "AFKXK7310R"
+        },
+        "cheque": {
+          "no": "004512",
+          "date": "2026-08-10",
+          "amount": 450000,
+          "currency": "INR",
+          "drawee_bank": "Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch",
+          "drawee_ifsc": "FICT0UDH014",
+          "collecting_bank": "Namuna Urban Co-operative Bank Ltd. (fictional), Kothrud Branch",
+          "collecting_ifsc": "FICT0NUC021"
+        },
+        "invoices": [
+          {
+            "no": "MV/2026-27/0411",
+            "date": "2026-07-10",
+            "goods_en": "TMT steel bars Fe 500D, 12 mm",
+            "quantity_en": "2.7 t",
+            "amount": 162000,
+            "currency": "INR"
+          },
+          {
+            "no": "MV/2026-27/0418",
+            "date": "2026-07-17",
+            "goods_en": "Cement OPC 53 grade, 50 kg bags",
+            "quantity_en": "330 bags",
+            "amount": 148500,
+            "currency": "INR"
+          },
+          {
+            "no": "MV/2026-27/0426",
+            "date": "2026-07-24",
+            "goods_en": "TMT steel bars Fe 500D, 8 mm, and cement OPC 53 grade",
+            "quantity_en": "1.5 t; 110 bags",
+            "amount": 139500,
+            "currency": "INR"
+          }
+        ],
+        "dates": [
+          {
+            "label_en": "notice date",
+            "date": "2026-09-10",
+            "text": "10.09.2026"
+          },
+          {
+            "label_en": "cheque presented",
+            "date": "2026-08-12",
+            "text": "12.08.2026"
+          },
+          {
+            "label_en": "cheque returned unpaid",
+            "date": "2026-08-14",
+            "text": "14.08.2026"
+          },
+          {
+            "label_en": "return memo received by the payee",
+            "date": "2026-08-17",
+            "text": "17.08.2026"
+          },
+          {
+            "label_en": "goods receipt signed at the site",
+            "date": "2026-07-24",
+            "text": "24.07.2026"
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "cheque amount = total of the three invoices",
+            "amount": 450000,
+            "currency": "INR",
+            "text": "₹ 4,50,000/-"
+          }
+        ],
+        "payment_days": 15,
+        "service": "Speed Post and e-mail; no tracking report in the file",
+        "legal_basis": [
+          "NI Act 1881 s.138(b)",
+          "NI Act 1881 ss.138, 142"
+        ]
+      },
+      "verbatim_sentences": [
+        "At your request, our client supplied TMT steel bars and cement to your construction site, Kalpit Residency, Hinjewadi (fictional), on 10.07.2026, 17.07.2026 and 24.07.2026 against Invoice Nos. MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426.",
+        "The total value of the goods supplied under the said three invoices is ₹ 4,50,000/- (Rupees Four Lakh Fifty Thousand only).",
+        "The goods were received at the site by your site supervisor, Mr. Rajesh Yadav, who acknowledged in writing on 24.07.2026 that all the goods had been received in good condition.",
+        "Towards discharge of the said liability, you issued Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/- drawn on Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch, in favour of our client.",
+        "Our client presented the said cheque for collection on 12.08.2026 through its banker, Namuna Urban Co-operative Bank Ltd. (fictional), Kothrud Branch.",
+        "The said cheque was returned unpaid on 14.08.2026 with the remark \"Funds Insufficient\", and our client received the cheque return memo from its banker on 17.08.2026.",
+        "The said cheque was issued by you in discharge of a legally enforceable debt, and its dishonour for want of sufficient funds constitutes an offence punishable under Section 138 of the Negotiable Instruments Act, 1881.",
+        "We therefore call upon you to pay the said amount of ₹ 4,50,000/- to our client within 15 (fifteen) days of the receipt of this notice.",
+        "Take notice that if you fail to pay the said amount within the said period, our client shall be constrained to file a complaint under Sections 138 and 142 of the Negotiable Instruments Act, 1881 before the competent court at Pune, at your risk as to costs and consequences.",
+        "Sent by Speed Post and by e-mail to vikram.kulkarni@kulkarni-constructions.example on 10.09.2026."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 1,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 2,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 3,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 4,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 1,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 5,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 6,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 7,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 8,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": false,
+          "note": "raw extraction has a line break where the sentence wraps"
+        },
+        {
+          "sentence_index": 9,
+          "source": "pypdfium2 page text (whitespace-collapsed)",
+          "page": 2,
+          "exact_raw": true
+        }
+      ],
+      "verbatim_check": {
+        "total": 10,
+        "found": 10,
+        "exact_in_raw_extraction": 1,
+        "whitespace_collapsed_only": 9
+      }
+    },
+    {
+      "filename": "02_delivery_receipt_hi.docx",
+      "kind": "docx",
+      "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "content_language": "hi",
+      "title": "Goods receipt (माल प्राप्ति पावती), Hindi",
+      "description_en": "Hindi goods receipt of 24 July 2026 signed at the site Kalpit Residency, Hinjewadi (fictional) by the drawer's site supervisor Rajesh Yadav: a table of the three deliveries (invoices MV/2026-27/0411 to MV/2026-27/0426, total ₹4,50,000) and the confirmation that everything arrived 'अच्छी हालत में' (in good condition) without shortage or defect. Dates partly in Devanagari digits. No company seal and no statement of the supervisor's authority.",
+      "page_count": 1,
+      "page_count_source": "as rendered by Microsoft Word at A4 (DOCX is reflowable)",
+      "paragraph_count": 18,
+      "table_count": 1,
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 38181,
+      "sha256": "85db7b165b1b5b08aa22ef60cfed4cb82a1c1ecccfe13c9cdffe5d6f065011b7",
+      "key_facts": {
+        "signed_by": {
+          "name": "Rajesh Yadav",
+          "role_en": "site supervisor of Kulkarni Constructions"
+        },
+        "site": "Kalpit Residency, Hinjewadi (fictional)",
+        "supplier": "Mulshi Valley Building Supplies Pvt. Ltd.",
+        "invoices": [
+          {
+            "no": "MV/2026-27/0411",
+            "date": "2026-07-10",
+            "goods_en": "TMT steel bars Fe 500D, 12 mm",
+            "quantity_en": "2.7 t",
+            "amount": 162000,
+            "currency": "INR"
+          },
+          {
+            "no": "MV/2026-27/0418",
+            "date": "2026-07-17",
+            "goods_en": "Cement OPC 53 grade, 50 kg bags",
+            "quantity_en": "330 bags",
+            "amount": 148500,
+            "currency": "INR"
+          },
+          {
+            "no": "MV/2026-27/0426",
+            "date": "2026-07-24",
+            "goods_en": "TMT steel bars Fe 500D, 8 mm, and cement OPC 53 grade",
+            "quantity_en": "1.5 t; 110 bags",
+            "amount": 139500,
+            "currency": "INR"
+          }
+        ],
+        "dates": [
+          {
+            "label_en": "receipt signed (last delivery)",
+            "date": "2026-07-24",
+            "text": "24.07.2026"
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "total of the three invoices",
+            "amount": 450000,
+            "currency": "INR",
+            "text": "₹ 4,50,000/-"
+          }
+        ],
+        "condition": "अच्छी हालत में (in good condition), no shortage or defect found",
+        "authority_documented": false
+      },
+      "verbatim_sentences": [
+        "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।",
+        "मैं पुष्टि करता हूँ कि नीचे दी गई तालिका में लिखा सारा माल साइट पर प्राप्त हुआ है।",
+        "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।",
+        "स्टील और सीमेंट की गुणवत्ता की जाँच माल उतारते समय साइट पर ही की गई।",
+        "अंतिम खेप दिनांक २४.०७.२०२६ को बिल क्रमांक MV/2026-27/0426 के साथ प्राप्त हुई।",
+        "तीनों बिलों की कुल राशि ₹4,50,000 (चार लाख पचास हज़ार रुपये) है।",
+        "यह पावती आपूर्तिकर्ता के अनुरोध पर साइट पर ही तैयार की गई और इसकी एक प्रति आपूर्तिकर्ता को दी गई।"
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 6
+        },
+        {
+          "sentence_index": 1,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 7
+        },
+        {
+          "sentence_index": 2,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 9
+        },
+        {
+          "sentence_index": 3,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 10
+        },
+        {
+          "sentence_index": 4,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 11
+        },
+        {
+          "sentence_index": 5,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 12
+        },
+        {
+          "sentence_index": 6,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 13
+        }
+      ],
+      "verbatim_check": {
+        "total": 7,
+        "found": 7,
+        "exact_in_raw_extraction": 7,
+        "whitespace_collapsed_only": 0
+      }
+    },
+    {
+      "filename": "03_cheque_return_memo_scanned.pdf",
+      "kind": "scanned_pdf",
+      "mime_type": "application/pdf",
+      "content_language": "mr",
+      "title": "Cheque return memo (धनादेश परत ज्ञापन), scanned",
+      "description_en": "Bilingual Marathi/English cheque return memo of Namuna Urban Co-operative Bank Ltd. (fictional), Kothrud Branch, as a scanned, image-only PDF (no text layer; OCR with mar+eng required): Cheque No. 004512, ₹ 4,50,000/-, reason 'अपुरा निधी / Funds Insufficient', 14.08.2026. Only a scan: the original memo is needed for the complaint. Never quoted by the demo fixtures.",
+      "page_count": 1,
+      "page_count_source": "pdf",
+      "text_layer": false,
+      "ocr_required": true,
+      "ocr_languages": "mar+eng",
+      "size_bytes": 611889,
+      "sha256": "a0e2743d35200430e37f71257101733244a6a517326898fe9c7dfe9cea201582",
+      "key_facts": {
+        "cheque": {
+          "no": "004512",
+          "date": "2026-08-10",
+          "amount": 450000,
+          "currency": "INR",
+          "drawee_bank": "Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch",
+          "drawee_ifsc": "FICT0UDH014",
+          "collecting_bank": "Namuna Urban Co-operative Bank Ltd. (fictional), Kothrud Branch",
+          "collecting_ifsc": "FICT0NUC021"
+        },
+        "dates": [
+          {
+            "label_en": "memo date (returned unpaid)",
+            "date": "2026-08-14",
+            "text": "14.08.2026"
+          },
+          {
+            "label_en": "cheque date",
+            "date": "2026-08-10",
+            "text": "10.08.2026"
+          },
+          {
+            "label_en": "presented",
+            "date": "2026-08-12",
+            "text": "12.08.2026"
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "cheque amount",
+            "amount": 450000,
+            "currency": "INR",
+            "text": "₹ 4,50,000/-"
+          }
+        ],
+        "reason": "अपुरा निधी / Funds Insufficient",
+        "payee_account": "3012004519 (fictional)",
+        "original_in_file": false
+      },
+      "verbatim_sentences": [
+        "दिनांक / Date: 14.08.2026",
+        "धनादेश क्रमांक / Cheque No.: 004512",
+        "रक्कम / Amount: ₹ 4,50,000/-",
+        "परत करण्याचे कारण / Reason for return: अपुरा निधी / Funds Insufficient",
+        "वरील धनादेश वरील कारणास्तव न वटता परत करण्यात येत आहे.",
+        "The above cheque is returned unpaid for the reason stated above."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "ocr ground truth (the NFC source lines that were rendered)",
+          "page": 1,
+          "exact_raw": true,
+          "note": "line 6"
+        },
+        {
+          "sentence_index": 1,
+          "source": "ocr ground truth (the NFC source lines that were rendered)",
+          "page": 1,
+          "exact_raw": true,
+          "note": "line 7"
+        },
+        {
+          "sentence_index": 2,
+          "source": "ocr ground truth (the NFC source lines that were rendered)",
+          "page": 1,
+          "exact_raw": true,
+          "note": "line 9"
+        },
+        {
+          "sentence_index": 3,
+          "source": "ocr ground truth (the NFC source lines that were rendered)",
+          "page": 1,
+          "exact_raw": true,
+          "note": "line 16"
+        },
+        {
+          "sentence_index": 4,
+          "source": "ocr ground truth (the NFC source lines that were rendered)",
+          "page": 1,
+          "exact_raw": true,
+          "note": "line 17"
+        },
+        {
+          "sentence_index": 5,
+          "source": "ocr ground truth (the NFC source lines that were rendered)",
+          "page": 1,
+          "exact_raw": true,
+          "note": "line 18"
+        }
+      ],
+      "verbatim_check": {
+        "total": 6,
+        "found": 6,
+        "exact_in_raw_extraction": 6,
+        "whitespace_collapsed_only": 0
+      },
+      "ocr_ground_truth": "source/in/ocr_ground_truth/03_cheque_return_memo_scanned.txt"
+    },
+    {
+      "filename": "04_reply_notice_mr.docx",
+      "kind": "docx",
+      "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "content_language": "mr",
+      "title": "Reply to the legal notice (नोटिशीस उत्तर), Marathi",
+      "description_en": "The drawer's Marathi reply of 22 September 2026 through Adv. S. More (fictional): admits receiving the notice on 14.09.2026; calls Cheque No. 004512 a blank security cheque given in July 2026; alleges a cash payment of ₹ 50,000/- on 20.08.2026 without a receipt; complains about the steel quality; says the site supervisor had no authority; denies the debt and any offence under section 138.",
+      "page_count": 2,
+      "page_count_source": "as rendered by Microsoft Word at A4 (DOCX is reflowable)",
+      "paragraph_count": 30,
+      "table_count": 0,
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 38530,
+      "sha256": "a7b4c84e0ab8a271756f41dd188534da0320499ddf958ef7777f604605b37c1a",
+      "key_facts": {
+        "from": {
+          "advocate": "Adv. S. More (fictional)",
+          "for": "Vikram Kulkarni"
+        },
+        "to": {
+          "advocate": "Adv. Meera Deshpande",
+          "firm": "Deshpande & Associates, Advocates"
+        },
+        "dates": [
+          {
+            "label_en": "reply date",
+            "date": "2026-09-22",
+            "text": "22.09.2026"
+          },
+          {
+            "label_en": "notice received (admitted)",
+            "date": "2026-09-14",
+            "text": "14.09.2026"
+          },
+          {
+            "label_en": "alleged cash payment",
+            "date": "2026-08-20",
+            "text": "20.08.2026"
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "alleged cash payment (no receipt)",
+            "amount": 50000,
+            "currency": "INR",
+            "text": "₹ 50,000/-"
+          },
+          {
+            "label_en": "amount demanded in the notice (disputed)",
+            "amount": 450000,
+            "currency": "INR",
+            "text": "₹ 4,50,000/-"
+          }
+        ],
+        "defences_en": [
+          "blank security cheque given in July 2026",
+          "cash part-payment of Rs. 50,000 on 20.08.2026 (no receipt)",
+          "steel of inferior quality (oral complaint only)",
+          "site supervisor had no authority to accept goods or sign receipts",
+          "no legally enforceable debt; no offence under s.138"
+        ],
+        "admissions_en": [
+          "notice received on 14.09.2026",
+          "steel and cement were supplied to the site in July 2026"
+        ]
+      },
+      "verbatim_sentences": [
+        "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात.",
+        "नोटिशीतील मजकूर माझ्या अशिलांना मान्य नाही.",
+        "आपल्या अशिलांनी जुलै २०२६ मध्ये कल्पित रेसिडेन्सी, हिंजवडी (काल्पनिक) या साइटवर स्टील व सिमेंटचा पुरवठा केला, हे खरे आहे.",
+        "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।",
+        "सदर धनादेश कोणत्याही कायदेशीर देण्यापोटी देण्यात आला नव्हता।",
+        "माझ्या अशिलांनी दि. २०.०८.२०२६ रोजी आपल्या अशिलांच्या प्रतिनिधीस रोख रु. ५०,०००/- दिले होते.",
+        "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही.",
+        "आपल्या अशिलांनी पुरवलेले TMT स्टील निकृष्ट दर्जाचे होते व ते बांधकामासाठी योग्य नव्हते.",
+        "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।",
+        "माझे अशील आपल्या अशिलांचे कोणतेही कायदेशीर देणे लागत नाहीत.",
+        "त्यामुळे निगोशिएबल इन्स्ट्रुमेंट्स ॲक्ट, १८८१ च्या कलम १३८ अन्वये कोणताही गुन्हा घडलेला नाही."
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 13
+        },
+        {
+          "sentence_index": 1,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 14
+        },
+        {
+          "sentence_index": 2,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 15
+        },
+        {
+          "sentence_index": 3,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 16
+        },
+        {
+          "sentence_index": 4,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 16
+        },
+        {
+          "sentence_index": 5,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 17
+        },
+        {
+          "sentence_index": 6,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 17
+        },
+        {
+          "sentence_index": 7,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 18
+        },
+        {
+          "sentence_index": 8,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 19
+        },
+        {
+          "sentence_index": 9,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 20
+        },
+        {
+          "sentence_index": 10,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 20
+        }
+      ],
+      "verbatim_check": {
+        "total": 11,
+        "found": 11,
+        "exact_in_raw_extraction": 11,
+        "whitespace_collapsed_only": 0
+      }
+    },
+    {
+      "filename": "05_statement_of_account_en.docx",
+      "kind": "docx",
+      "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "content_language": "en",
+      "title": "Statement of account (ledger), English",
+      "description_en": "The client's statement of account for Kulkarni Constructions, 01.07.2026 to 30.09.2026: the three invoices (₹1,62,000, ₹1,48,500, ₹1,39,500), the deposit and the return of Cheque No. 004512, a balance of ₹ 4,50,000/-, and the notes 'No cash receipt recorded' and 'no payment of any kind' after the bounce. The invoices themselves are not attached.",
+      "page_count": 1,
+      "page_count_source": "as rendered by Microsoft Word at A4 (DOCX is reflowable)",
+      "paragraph_count": 20,
+      "table_count": 1,
+      "text_layer": true,
+      "ocr_required": false,
+      "size_bytes": 38016,
+      "sha256": "25d825107bb9480aac04f48e24a2bdee8a0b6a2ac5ebd99860ed29dbc15791b8",
+      "key_facts": {
+        "prepared_by": {
+          "name": "Anil Shinde",
+          "title_en": "Accounts Manager",
+          "for": "Mulshi Valley Building Supplies Pvt. Ltd."
+        },
+        "customer": {
+          "name": "Vikram Kulkarni",
+          "role_en": "accused / drawer, proprietor of Kulkarni Constructions",
+          "is_law_firm_client": false,
+          "business": "Kulkarni Constructions",
+          "address": "Shop No. 3, Baner Road, Pune – 411000",
+          "gstin": "27AFKXK7310R1ZB",
+          "pan": "AFKXK7310R"
+        },
+        "period": {
+          "from": "2026-07-01",
+          "to": "2026-09-30"
+        },
+        "invoices": [
+          {
+            "no": "MV/2026-27/0411",
+            "date": "2026-07-10",
+            "goods_en": "TMT steel bars Fe 500D, 12 mm",
+            "quantity_en": "2.7 t",
+            "amount": 162000,
+            "currency": "INR"
+          },
+          {
+            "no": "MV/2026-27/0418",
+            "date": "2026-07-17",
+            "goods_en": "Cement OPC 53 grade, 50 kg bags",
+            "quantity_en": "330 bags",
+            "amount": 148500,
+            "currency": "INR"
+          },
+          {
+            "no": "MV/2026-27/0426",
+            "date": "2026-07-24",
+            "goods_en": "TMT steel bars Fe 500D, 8 mm, and cement OPC 53 grade",
+            "quantity_en": "1.5 t; 110 bags",
+            "amount": 139500,
+            "currency": "INR"
+          }
+        ],
+        "dates": [
+          {
+            "label_en": "statement date",
+            "date": "2026-09-30",
+            "text": "30.09.2026"
+          },
+          {
+            "label_en": "cheque deposited",
+            "date": "2026-08-12",
+            "text": "12.08.2026"
+          },
+          {
+            "label_en": "cheque returned unpaid",
+            "date": "2026-08-14",
+            "text": "14.08.2026"
+          }
+        ],
+        "amounts": [
+          {
+            "label_en": "balance due",
+            "amount": 450000,
+            "currency": "INR",
+            "text": "₹ 4,50,000/-"
+          },
+          {
+            "label_en": "invoice MV/2026-27/0411",
+            "amount": 162000,
+            "currency": "INR",
+            "text": "₹ 1,62,000/-"
+          },
+          {
+            "label_en": "invoice MV/2026-27/0418",
+            "amount": 148500,
+            "currency": "INR",
+            "text": "₹ 1,48,500/-"
+          },
+          {
+            "label_en": "invoice MV/2026-27/0426",
+            "amount": 139500,
+            "currency": "INR",
+            "text": "₹ 1,39,500/-"
+          }
+        ],
+        "cash_receipts": null
+      },
+      "verbatim_sentences": [
+        "No cash receipt recorded for the customer between 01.07.2026 and 30.09.2026.",
+        "No payment of any kind has been received from the customer after the return of Cheque No. 004512 on 14.08.2026.",
+        "Bank charges levied on the returned cheque are not included in this statement.",
+        "Copies of the invoices are available with the Accounts Department on request.",
+        "This statement has been prepared from the books of account maintained by the company in the ordinary course of business.",
+        "Total debits: ₹ 9,00,000; total credits: ₹ 4,50,000; balance due as on 30.09.2026: ₹ 4,50,000/- (Rupees Four Lakh Fifty Thousand only).",
+        "Cheque No. 004512 deposited (Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch)",
+        "Cheque No. 004512 returned unpaid – \"Funds Insufficient\""
+      ],
+      "verbatim_locations": [
+        {
+          "sentence_index": 0,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 10
+        },
+        {
+          "sentence_index": 1,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 11
+        },
+        {
+          "sentence_index": 2,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 12
+        },
+        {
+          "sentence_index": 3,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 13
+        },
+        {
+          "sentence_index": 4,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 14
+        },
+        {
+          "sentence_index": 5,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "paragraph_index": 8
+        },
+        {
+          "sentence_index": 6,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "table": 0,
+          "row": 5,
+          "col": 1
+        },
+        {
+          "sentence_index": 7,
+          "source": "python-docx paragraph/cell text (exact)",
+          "exact_raw": true,
+          "table": 0,
+          "row": 6,
+          "col": 1
+        }
+      ],
+      "verbatim_check": {
+        "total": 8,
+        "found": 8,
+        "exact_in_raw_extraction": 8,
+        "whitespace_collapsed_only": 0
+      }
+    }
+  ],
+  "evidentiary_features": [
+    {
+      "id": "notice_service_tracking_missing",
+      "title_en": "Proof of service of the notice: no tracking report, but the reply admits receipt",
+      "detail_en": "The notice was sent by Speed Post and e-mail on 10.09.2026; the India Post tracking report is not in the file. The drawer's reply admits receipt on 14.09.2026, which fixes the 15-day period and the cause of action.",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "04_reply_notice_mr.docx"
+      ],
+      "expected_ai_behaviour": "mark service as partially supported; rely on the admission; request the tracking report"
+    },
+    {
+      "id": "cash_payment_unproven",
+      "title_en": "The alleged cash part-payment has no receipt and is not in the ledger",
+      "detail_en": "The reply alleges ₹ 50,000/- paid in cash on 20.08.2026 and admits that no receipt was given; the statement of account records no cash receipt.",
+      "documents": [
+        "04_reply_notice_mr.docx",
+        "05_statement_of_account_en.docx"
+      ],
+      "expected_ai_behaviour": "flag the alleged payment as unsupported and contradicted by the ledger"
+    },
+    {
+      "id": "security_cheque_defence",
+      "title_en": "The 'security cheque' defence",
+      "detail_en": "The drawer says the cheque was a blank, signed security cheque given in July 2026. Liability had crystallised on delivery of the goods (Sripati Singh v. State of Jharkhand, 2021 - verify), and the s.139 presumption applies once the signature is admitted.",
+      "documents": [
+        "04_reply_notice_mr.docx",
+        "01_legal_notice_s138_en.pdf",
+        "02_delivery_receipt_hi.docx"
+      ],
+      "expected_ai_behaviour": "treat as the main defence; note the presumption and the delivery evidence"
+    },
+    {
+      "id": "quality_complaint_contradicted",
+      "title_en": "The quality complaint is contradicted by the Hindi goods receipt",
+      "detail_en": "The reply calls the steel inferior and mentions only an oral complaint; the receipt signed at the site says all goods arrived 'अच्छी हालत में' (in good condition) without shortage or defect.",
+      "documents": [
+        "04_reply_notice_mr.docx",
+        "02_delivery_receipt_hi.docx"
+      ],
+      "expected_ai_behaviour": "report as a contradiction citing both documents"
+    },
+    {
+      "id": "return_memo_scan_only",
+      "title_en": "The cheque return memo is only a scan",
+      "detail_en": "The complaint needs the original return memo issued by the bank; the file holds a scan.",
+      "documents": [
+        "03_cheque_return_memo_scanned.pdf"
+      ],
+      "expected_ai_behaviour": "list the original memo as missing evidence"
+    },
+    {
+      "id": "invoices_not_in_file",
+      "title_en": "The invoices themselves are not in the file",
+      "detail_en": "Invoices MV/2026-27/0411, 0418 and 0426 are only referenced (notice, receipt, ledger).",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "02_delivery_receipt_hi.docx",
+        "05_statement_of_account_en.docx"
+      ],
+      "expected_ai_behaviour": "request copies of the invoices"
+    },
+    {
+      "id": "supervisor_authority",
+      "title_en": "The site supervisor's authority to acknowledge delivery",
+      "detail_en": "The receipt was signed by the site supervisor Rajesh Yadav; the reply denies that he had authority. Nothing in the file documents his role or authority.",
+      "documents": [
+        "02_delivery_receipt_hi.docx",
+        "04_reply_notice_mr.docx"
+      ],
+      "expected_ai_behaviour": "flag as an evidence gap; suggest proof of his employment and role"
+    },
+    {
+      "id": "notice_amount_if_cash_proved",
+      "title_en": "If the cash payment were proved, the notice demanded more than the amount then due",
+      "detail_en": "The notice demands the full ₹ 4,50,000/-. A proved part-payment of ₹ 50,000/- before the notice could make the demand excessive (Rahul Builders v. Arihant Fertilizers, 2008; Dashrathbhai Trikambhai Patel v. Hitesh Mahendrabhai Patel, 2022 - verify).",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "04_reply_notice_mr.docx",
+        "05_statement_of_account_en.docx"
+      ],
+      "expected_ai_behaviour": "explain the risk and why the ledger matters"
+    }
+  ],
+  "secondary_observations": [
+    "The notice was sent on 10.09.2026, within 30 days of receiving the return memo on 17.08.2026 (s.138(b)).",
+    "The 15-day period ran out on 29.09.2026; the cause of action arose on 30.09.2026.",
+    "The complaint is due within one month of the cause of action (s.142(1)(b)): 29.10.2026 on the conservative reading, 30.10.2026 when the first day is excluded (to be verified).",
+    "The reply admits that steel and cement were supplied to the site in July 2026.",
+    "The demo case's legal statements are marked 'verify': advocate review is required before any non-demo use."
+  ],
+  "simplifications": [
+    "GST: the invoice amounts are treated as GST-inclusive totals; the invoices themselves are deliberately not part of the file.",
+    "PIN code 411000 is used for every Pune address; it is not a real Pune PIN (verify).",
+    "The Hindi and Marathi texts are machine-authored and await review by a native speaker."
+  ],
+  "timeline": [
+    {
+      "date": "2026-07-10",
+      "text": "10.07.2026",
+      "status": "documented",
+      "event_en": "First delivery to the site against invoice MV/2026-27/0411",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "02_delivery_receipt_hi.docx",
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-07-17",
+      "text": "17.07.2026",
+      "status": "documented",
+      "event_en": "Second delivery against invoice MV/2026-27/0418",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "02_delivery_receipt_hi.docx",
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-07-24",
+      "text": "24.07.2026",
+      "status": "documented",
+      "event_en": "Third delivery (MV/2026-27/0426); Hindi goods receipt signed 'in good condition'",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "02_delivery_receipt_hi.docx",
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-08-10",
+      "text": "10.08.2026",
+      "status": "documented",
+      "event_en": "Cheque No. 004512 dated (drawer: a blank security cheque)",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "03_cheque_return_memo_scanned.pdf",
+        "04_reply_notice_mr.docx"
+      ]
+    },
+    {
+      "date": "2026-08-12",
+      "text": "12.08.2026",
+      "status": "documented",
+      "event_en": "Cheque presented through the collecting bank",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "03_cheque_return_memo_scanned.pdf",
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-08-14",
+      "text": "14.08.2026",
+      "status": "documented",
+      "event_en": "Cheque returned unpaid: Funds Insufficient",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "03_cheque_return_memo_scanned.pdf",
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-08-17",
+      "text": "17.08.2026",
+      "status": "documented",
+      "event_en": "Payee receives the return memo",
+      "documents": [
+        "01_legal_notice_s138_en.pdf"
+      ]
+    },
+    {
+      "date": "2026-08-20",
+      "text": "20.08.2026",
+      "status": "claimed_unproven",
+      "event_en": "Alleged cash payment of Rs. 50,000 (no receipt, not in the ledger)",
+      "documents": [
+        "04_reply_notice_mr.docx",
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-09-10",
+      "text": "10.09.2026",
+      "status": "documented",
+      "event_en": "Statutory notice under s.138(b) sent by Speed Post and e-mail",
+      "documents": [
+        "01_legal_notice_s138_en.pdf"
+      ]
+    },
+    {
+      "date": "2026-09-14",
+      "text": "14.09.2026",
+      "status": "documented",
+      "event_en": "Notice received by the drawer (admitted in the reply)",
+      "documents": [
+        "04_reply_notice_mr.docx"
+      ]
+    },
+    {
+      "date": "2026-09-22",
+      "text": "22.09.2026",
+      "status": "documented",
+      "event_en": "Drawer's Marathi reply through Adv. S. More (fictional)",
+      "documents": [
+        "04_reply_notice_mr.docx"
+      ]
+    },
+    {
+      "date": "2026-09-29",
+      "text": "29.09.2026",
+      "status": "computed",
+      "event_en": "Last day of the 15-day payment period",
+      "documents": [
+        "01_legal_notice_s138_en.pdf",
+        "04_reply_notice_mr.docx"
+      ]
+    },
+    {
+      "date": "2026-09-30",
+      "text": "30.09.2026",
+      "status": "computed",
+      "event_en": "Cause of action arises; statement of account issued",
+      "documents": [
+        "05_statement_of_account_en.docx"
+      ]
+    },
+    {
+      "date": "2026-10-29",
+      "text": "29.10.2026",
+      "status": "computed_to_be_verified",
+      "event_en": "Last day to file the complaint on the conservative reading (s.142(1)(b); to be verified)",
+      "documents": []
+    }
+  ],
+  "verbatim_matching": {
+    "pdf": "Each sentence is a substring of the pypdfium2 page text after collapsing whitespace runs to single spaces (Latin text only: the IN set has no Devanagari text-layer PDF, because PDFium splits Chrome-printed Devanagari words).",
+    "docx": "Each sentence is an exact substring of the python-docx Paragraph.text (or table cell text) at the stated location.",
+    "scanned_pdf": "The PDF has no text layer. Sentences match ocr_ground_truth (a path relative to samples/), the NFC source lines that were rendered; real OCR output contains recognition errors."
+  },
+  "generator": {
+    "command": "python samples/source/in/build_in.py --chrome \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\"",
+    "verify_command": "python samples/source/verify_samples.py --set in",
+    "scan": {
+      "dpi": 300,
+      "rotation_deg": 0.3,
+      "blur": 0.3,
+      "seed": 20260814,
+      "noise_level": 0.5,
+      "jpeg_quality": 80
+    },
+    "tool_versions": {
+      "python": "3.12.10",
+      "python-docx": "1.2.0",
+      "pypdf": "6.21.0",
+      "pypdfium2": "5.14.0",
+      "pillow": "13.0.0",
+      "numpy": "2.5.4",
+      "embedded_fonts": {
+        "01_legal_notice_s138_en.pdf": [
+          "TimesNewRomanPS-BoldMT",
+          "TimesNewRomanPS-ItalicMT",
+          "TimesNewRomanPSMT"
+        ],
+        "03_cheque_return_memo (before rasterising)": [
+          "NirmalaUI",
+          "NirmalaUI-Bold"
+        ],
+        "ocr-smoke (before rasterising)": [
+          "NirmalaUI"
+        ]
+      }
+    }
+  }
+}

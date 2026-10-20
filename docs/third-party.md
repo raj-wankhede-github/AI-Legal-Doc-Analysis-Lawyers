@@ -60,7 +60,7 @@ follows three rules:
 |---|---|---|---|
 | Backend runtime (closure of `verdictum`'s dependencies, as resolved on the Windows development machine; see §3 for the Linux differences) | 48 Python distributions (17 direct) | `psycopg` 3.3.6 and `psycopg-binary` 3.3.6: **LGPL-3.0-only** | Used unmodified, as a separately installed and replaceable Python package |
 | Backend dev environment (all of `backend/.venv`) | 92 distributions | `certifi` 2026.7.22 and `pathspec` 1.1.1: **MPL-2.0** | Development and test tooling only, not in the runtime closure (see §5) |
-| Frontend production closure (`package-lock.json`, non-dev) | 120 npm packages | none | All permissive, plus the OFL-1.1 Inter font |
+| Frontend production closure (`package-lock.json`, non-dev) | 121 npm packages | none | All permissive, plus the OFL-1.1 Inter and Noto Sans Devanagari fonts |
 | Frontend installed tree (`node_modules`) | 359 installed packages (344 top-level, plus 15 nested copies) | `lightningcss` 1.33.0 and its platform binary: **MPL-2.0** | Build-time only, through Vite. Not shipped in the bundle. |
 | Backend image system packages | Debian 12 base + 57 packages from the Tesseract install | LGPL libraries and `libgomp` (GPL-3+ with the GCC Runtime Library Exception) | Unmodified distribution packages used by the separate `tesseract` program, not by Verdictum's code (see §9) |
 
@@ -213,6 +213,7 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | Package | Requirement | Installed | Licence | Used for |
 |---|---|---|---|---|
 | @fontsource/inter | `^5.3.0` | 5.3.0 | OFL-1.1 | Self-hosted Inter font (see [§8](#8-fonts)) |
+| @fontsource/noto-sans-devanagari | `^5.3.0` | 5.3.0 | OFL-1.1 | Self-hosted Noto Sans Devanagari font for Hindi and Marathi text (see [§8](#8-fonts)) |
 | @mantine/core | `^9.7.2` | 9.7.2 | MIT | UI component library |
 | @mantine/hooks | `^9.7.2` | 9.7.2 | MIT | UI hooks |
 | @mantine/charts | `^9.7.2` | 9.7.2 | MIT | Charts on the usage and costs page (built on recharts) |
@@ -223,7 +224,7 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | @tanstack/react-query | `^5.104.3` | 5.104.3 | MIT | Server state, caching and polling of job-backed resources |
 | dayjs | `^1.11.23` | 1.11.23 | MIT | Dates, with the Hungarian locale (`frontend/src/i18n/index.ts`) |
 | diff | `^9.0.0` | 9.0.0 | BSD-3-Clause | Word diff between draft versions |
-| i18next | `^26.4.7` | 26.4.7 | MIT | Internationalisation (Hungarian and English) |
+| i18next | `^26.4.7` | 26.4.7 | MIT | Internationalisation (English, Hungarian, Hindi and Marathi) |
 | react-i18next | `^17.0.20` | 17.0.20 | MIT | React bindings for i18next |
 | qrcode | `^1.5.4` | 1.5.4 | MIT | Renders the TOTP enrolment QR code in the browser (`frontend/src/features/account/qr.ts`); no external QR service is used |
 | react | `^19.3.1` | 19.3.1 | MIT | UI library |
@@ -231,7 +232,7 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | react-router | `^7.18.4` | 7.18.4 | MIT | Routing |
 | recharts | `^3.10.1` | 3.10.1 | MIT | Chart engine used by @mantine/charts |
 
-**Production dependency closure.** `frontend/package-lock.json` resolves these 18 packages to **120 packages**.
+**Production dependency closure.** `frontend/package-lock.json` resolves these 19 packages to **121 packages**.
 Entries marked `dev` or `devOptional` are excluded from that count. Their licences are:
 
 | Licence | Packages |
@@ -240,7 +241,7 @@ Entries marked `dev` or `devOptional` are excluded from that count. Their licenc
 | ISC | 18 |
 | BSD-3-Clause | 3 (`d3-ease`, `diff`, `react-transition-group`) |
 | 0BSD | 1 (`tslib`) |
-| OFL-1.1 | 1 (`@fontsource/inter`) |
+| OFL-1.1 | 2 (`@fontsource/inter`, `@fontsource/noto-sans-devanagari`) |
 | MIT OR CC0-1.0 | 1 (`type-fest`) |
 | MIT AND ISC | 1 (`victory-vendor`) |
 
@@ -292,10 +293,12 @@ The web image installs dependencies with `npm ci --ignore-scripts`, so dependenc
 | Font | Where | Licence | How it is used |
 |---|---|---|---|
 | **Inter** (`@fontsource/inter` 5.3.0) | Web UI | SIL Open Font License 1.1 | Self-hosted: the `latin` and `latin-ext` subsets, weights 400, 500, 600 and 700, imported in `frontend/src/styles/global.css` and bundled into the build. It is served from the same origin (CSP `font-src 'self' data:`), so no font CDN is contacted. |
+| **Noto Sans Devanagari** (`@fontsource/noto-sans-devanagari` 5.3.0) | Web UI, Hindi and Marathi text | SIL Open Font License 1.1 | Self-hosted: the `devanagari` subset only, weights 400, 500, 600 and 700 (woff2 about 53 kB per weight), declared with its `unicode-range` in `frontend/src/styles/global.css`, so the browser fetches it only for text that contains Devanagari characters. Second in the font stack after Inter (`frontend/src/theme.ts`). Same origin, so CSP `font-src 'self'` holds. |
 | System fonts (`system-ui`, Segoe UI, Roboto, Helvetica Neue, Arial; monospace `JetBrains Mono`, `ui-monospace`, …) | Web UI fallbacks (`frontend/src/theme.ts`) | n/a | Referenced by name only. Not bundled; a font is used only if it is installed on the viewer's device. |
 | Calibri (body text), Cambria (headings) | Exported DOCX (`BODY_FONT` and `HEADING_FONT` in `backend/verdictum/services/docx_export.py`) | n/a | Referenced by name only and **not embedded**. Word uses the installed fonts or substitutes others. |
 | DejaVu (`fonts-dejavu-core`) | Backend image | Bitstream Vera-derived licence (free) | Pulled in by `fontconfig` as a dependency of the Tesseract install. Never served to users. |
-| Times New Roman (subsets) | `samples/*.pdf` | Font vendor's terms | The sample PDFs were printed with headless Chrome and **embed subsets** of Times New Roman, as PDF printing normally does. If the sample files are to be distributed more widely, consider regenerating them with the metric-compatible Liberation fonts (SIL OFL 1.1), which `samples/README.md` already names as the Linux substitute. |
+| Times New Roman (subsets) | `samples/*.pdf`, `samples/in/01_legal_notice_s138_en.pdf` | Font vendor's terms | The sample PDFs were printed with headless Chrome and **embed subsets** of Times New Roman, as PDF printing normally does. If the sample files are to be distributed more widely, consider regenerating them with the metric-compatible Liberation fonts (SIL OFL 1.1), which `samples/README.md` already names as the Linux substitute. |
+| Nirmala UI (Windows system font) | `backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.pdf` (embedded subset); named as the complex-script font in `samples/in/*.docx` (not embedded) | Microsoft font licence; the font's embedding flag (`fsType` 0x0008) permits editable embedding | Used by the generator in `samples/source/in/` on Windows, the only Devanagari font on the machine that built the files. The scanned and OCR-proof PDFs are images and embed no font. Noto Serif Devanagari (OFL) is the documented open alternative for regenerating them (`samples/source/requirements.txt`). |
 
 ---
 
@@ -406,7 +409,7 @@ gap 15).
 |---|---|---|
 | Python runtime | Walked the dependency closure of the installed `verdictum` distribution through `importlib.metadata`, evaluating environment markers and extras, and read each distribution's `License-Expression`, `License` or classifier metadata. | 48 distributions. Copyleft: `psycopg` and `psycopg-binary` (LGPL-3.0-only). |
 | Python, whole dev environment | Licence metadata of every distribution in `backend/.venv` | Additionally `certifi` and `pathspec` (MPL-2.0), both development-only (§5) |
-| npm runtime | `frontend/package-lock.json`, with entries marked `dev` or `devOptional` excluded | 120 packages, all permissive or OFL (§6) |
+| npm runtime | `frontend/package-lock.json`, with entries marked `dev` or `devOptional` excluded | 121 packages, all permissive or OFL (§6) |
 | npm, whole tree | A licence scan of the installed `node_modules`: 359 packages (344 top-level, plus 15 nested copies). The 25 lockfile entries for other platforms' optional binaries are not installed. | `lightningcss` and its platform binary (MPL-2.0), build-time only (§7) |
 | Backend image OS packages | Simulated `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng` on `python:3.12-slim-bookworm`, followed by reading `/usr/share/doc/*/copyright` after a real install in a throwaway container | 57 packages. The LGPL and GCC-exception libraries listed in §9 are used by the separate `tesseract` process. |
 
@@ -427,7 +430,7 @@ These are practical notes for the client's own licence review. They are not lega
 | Python packages in the image | Each installed distribution keeps its licence files in its `dist-info` folder inside the virtualenv. | In place |
 | Debian packages in the image | Licence texts live in `/usr/share/doc/<package>/copyright`. | In place |
 | LGPL `psycopg` | Used unmodified; a user can replace it with another build of the same library, since it is a separate Python package. Keep its licence text, which is shipped in its `dist-info`. | In place |
-| OFL-1.1 font (Inter) | Bundling with software is permitted. The font may not be sold on its own, and its licence must be kept. | Keep the licence with the third-party notices |
+| OFL-1.1 fonts (Inter, Noto Sans Devanagari) | Bundling with software is permitted. The font may not be sold on its own, and its licence must be kept. | Keep the licence with the third-party notices |
 | Apache-2.0 `NOTICE` files | Include any `NOTICE` content of Apache-2.0 components in the third-party notices. | **Open**, together with the notices file above |
 | Project `LICENSE` | Verdictum's own licence terms | **Open.** To be agreed with the client. |
 | SBOM | CycloneDX or SPDX per release | **Open** (see §9) |

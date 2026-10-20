@@ -185,7 +185,9 @@ def test_search_endpoint(db, client):
         "snippet",
         "highlights",
         "score",
+        "language",
     }
+    assert item["language"] == "hu"
     assert all(isinstance(pair, list) and len(pair) == 2 for pair in item["highlights"])
     start, end = item["highlights"][0]
     assert item["snippet"][start:end] == "kötbér"

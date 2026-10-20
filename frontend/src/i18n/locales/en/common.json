@@ -26,9 +26,20 @@
     "en": "English",
     "hu": "Magyar",
     "hi": "हिन्दी (Hindi)",
-    "mr": "मराठी (Marathi)",
-    "coming_soon": "Coming soon"
+    "mr": "मराठी (Marathi)"
   },
+  "content_languages": {
+    "hu": "Hungarian",
+    "en": "English",
+    "hi": "Hindi",
+    "mr": "Marathi"
+  },
+  "legal_profiles": {
+    "hu": "Hungary (HU)",
+    "in": "India (IN)"
+  },
+  "languages_review_badge": "MT",
+  "languages_review_hint": "Machine translation – awaiting review by a native speaker.",
   "demo_mode": "DEMO MODE",
   "demo_mode_hint": "AI responses are produced by an offline demo provider; the Claude API is not enabled.",
   "ai_review_notice": "All AI-generated content is subject to review by a lawyer.",
@@ -116,6 +127,7 @@
     "not_verified": "Unverified quote",
     "quote": "Cited quote",
     "quote_not_found": "The cited quote could not be found exactly in this passage. Please check the text manually.",
+    "passage_replaced": "This passage was replaced when the document was processed again. The stored quote is shown; open the page to find it.",
     "unknown_source": "Unknown source",
     "unknown_source_hint": "The model referred to a source that is not among the case documents.",
     "open_in_document": "Open in document",

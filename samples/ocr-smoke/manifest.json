@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "file": "hi_clean.pdf",
+      "content_language": "hi",
+      "ground_truth": "hi_clean.gt.txt",
+      "target_cer": 0.05,
+      "max_cer": null,
+      "must_contain": [
+        "004512",
+        "चेक",
+        "बैंक",
+        "न्यायालय",
+        "शिकायत"
+      ],
+      "enforce_must_contain": false,
+      "sha256": "849aa4577ab4109e948c151353011a388a72b5cbea90db525f6f119d729164cd",
+      "size_bytes": 751960
+    },
+    {
+      "file": "mr_clean.pdf",
+      "content_language": "mr",
+      "ground_truth": "mr_clean.gt.txt",
+      "target_cer": 0.05,
+      "max_cer": null,
+      "must_contain": [
+        "004512",
+        "धनादेश",
+        "आरोपीने",
+        "न्यायालयात",
+        "रक्कम"
+      ],
+      "enforce_must_contain": false,
+      "sha256": "ccb1a9761a38c1bbcf0622cbb3eeece72ec03e153d6ee19783042b111a0d2aef",
+      "size_bytes": 746869
+    },
+    {
+      "file": "mr_degraded.pdf",
+      "content_language": "mr",
+      "ground_truth": "mr_degraded.gt.txt",
+      "target_cer": null,
+      "max_cer": null,
+      "must_contain": [
+        "004512",
+        "धनादेश",
+        "आरोपीने",
+        "न्यायालयात",
+        "रक्कम"
+      ],
+      "enforce_must_contain": false,
+      "sha256": "532231f3f98030f876be87d16a84b936ec31c282f294881fe5a0bc3b3c80fe30",
+      "size_bytes": 334169
+    }
+  ]
+}

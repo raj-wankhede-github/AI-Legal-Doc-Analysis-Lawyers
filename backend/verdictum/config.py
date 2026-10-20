@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     bedrock_region: str = "eu-central-1"
 
     ocr_engine: Literal["tesseract", "none"] = "tesseract"
+    # Tesseract model allow-list. PageOcr still passes the whole list to Tesseract for every page, so the
+    # default stays exactly the Hungarian models (languages.TESSERACT_LANGUAGES["hu"]). It may widen (to
+    # hun+eng+hin+mar) only in the same change that selects the models per document content language
+    # (languages.tesseract_languages_for); test_config pins this.
     ocr_languages: str = "hun+eng"
     ocr_vision_fallback: bool = False
 

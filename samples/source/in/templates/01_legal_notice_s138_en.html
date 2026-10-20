@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Legal notice under Section 138(b) – {{firm.file_no}}</title>
+<style>
+/* @@BASE_CSS@@ */
+@page {
+  size: A4;
+  margin: 18mm 21mm 22mm 23mm;
+  @bottom-center {
+    content: "{{firm.file_no}} | {{notice.en}} | Page " counter(page) " of " counter(pages);
+    font-family: "Times New Roman", "Liberation Serif", serif;
+    font-size: 8.5pt;
+    color: #555;
+  }
+}
+body {
+  font-family: "Times New Roman", "Liberation Serif", "Tinos", serif;
+  font-size: 12pt;
+  line-height: 1.55;
+  text-align: justify;
+  /* Latin-only document: no "fi" ligature glyphs in the text layer (Devanagari templates keep GSUB on). */
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "clig" 0, "dlig" 0;
+}
+.letterhead { border-bottom: 1.6pt solid #7a1f1f; padding-bottom: 5pt; margin-bottom: 14pt; text-align: center; }
+.letterhead .firm { font-size: 17pt; letter-spacing: 1.2pt; color: #7a1f1f; font-weight: bold; margin: 0; }
+.letterhead .addr { font-size: 10pt; color: #333; margin: 2pt 0 0; }
+.meta { display: flex; justify-content: space-between; margin-bottom: 10pt; }
+.meta p { margin: 0; }
+.mode { font-weight: bold; text-decoration: underline; margin: 0 0 8pt; text-align: left; }
+.to p { margin: 0; text-align: left; }
+.subject { font-weight: bold; margin: 12pt 0 10pt; text-align: left; }
+.num { display: flex; gap: 3mm; margin: 0 0 7pt; }
+.num .no { flex: none; width: 7mm; text-align: right; }
+.num .tx { flex: 1; }
+.sign { margin-top: 18pt; width: 80mm; margin-left: auto; text-align: left; }
+.sign p { margin: 0; text-align: left; }
+.sent { margin-top: 14pt; font-size: 10.5pt; font-style: italic; text-align: left; }
+</style>
+</head>
+<body>
+<div class="letterhead">
+  <p class="firm">{{firm.name_upper}}</p>
+  <p class="addr">{{firm.address}} | {{firm.email}}</p>
+</div>
+
+<div class="meta">
+  <p>Ref.: {{firm.file_no}}</p>
+  <p>Date: {{notice.date}}</p>
+</div>
+
+<p class="mode">BY SPEED POST AND E-MAIL</p>
+
+<div class="to">
+  <p>To,</p>
+  <p>Mr. {{drawer.name}},</p>
+  <p>Proprietor, {{drawer.business}},</p>
+  <p>{{drawer.address}}.</p>
+  <p>E-mail: {{drawer.email}}</p>
+</div>
+
+<p class="subject">{{notice.subject}}</p>
+
+<p>Sir,</p>
+
+<p>{{notice.intro}}</p>
+
+<div class="num"><span class="no">1.</span><span class="tx">{{notice.p1}}</span></div>
+<div class="num"><span class="no">2.</span><span class="tx">{{notice.p2}}</span></div>
+<div class="num"><span class="no">3.</span><span class="tx">{{notice.p3}}</span></div>
+<div class="num"><span class="no">4.</span><span class="tx">{{notice.p4}}</span></div>
+<div class="num"><span class="no">5.</span><span class="tx">{{notice.p5}}</span></div>
+<div class="num"><span class="no">6.</span><span class="tx">{{notice.p6}}</span></div>
+<div class="num"><span class="no">7.</span><span class="tx">{{notice.p7}}</span></div>
+<div class="num"><span class="no">8.</span><span class="tx">{{notice.p8}}</span></div>
+<div class="num"><span class="no">9.</span><span class="tx">{{notice.p9}}</span></div>
+<div class="num"><span class="no">10.</span><span class="tx">{{notice.p10}}</span></div>
+<div class="num"><span class="no">11.</span><span class="tx">{{notice.p11}}</span></div>
+<div class="num"><span class="no">12.</span><span class="tx">{{notice.p12}}</span></div>
+<div class="num"><span class="no">13.</span><span class="tx">{{notice.p13}}</span></div>
+<div class="num"><span class="no">14.</span><span class="tx">{{notice.p14}}</span></div>
+
+<p>{{notice.closing}}</p>
+
+<div class="sign keep">
+  <p>Yours faithfully,</p>
+  <p>&nbsp;</p>
+  <p><b>{{advocate.name}}</b></p>
+  <p>for {{firm.name}}</p>
+  <p>Advocate for {{client.name}}</p>
+</div>
+
+<p class="sent">{{notice.sent}}</p>
+</body>
+</html>

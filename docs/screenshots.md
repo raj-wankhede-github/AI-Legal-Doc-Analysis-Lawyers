@@ -9,8 +9,9 @@ This page has two screenshot galleries of Verdictum v0.1.0, one for each interfa
   is saved on the user's account and on the device. **This set was captured before the language dropdown
   replaced the HU/EN switch**, when Hungarian was still the default, so it shows the old two-button switch.
 
-Hindi and Marathi are listed in the language dropdown as *Coming soon*, greyed out and not selectable: there
-are no Hindi or Marathi translations or OCR language data yet ([screenshot 23](#language-menu)).
+Since 2026-10-20, Hindi and Marathi can be selected in the language dropdown as machine translations awaiting
+native review, marked *MT* ([translations.md](translations.md)). Both galleries were captured before that; the
+English set's [screenshot 23](#language-menu) still shows them greyed out as *Coming soon*.
 
 Both galleries follow the order a lawyer works through a case: sign in, open a case, add documents, run the
 guided analysis, ask questions, draft, then the templates, administration and account pages. The
@@ -328,9 +329,10 @@ the image; two-step verification was not switched on.
 
 The open language dropdown in the header. The sign-in page has the same dropdown, and the profile's
 *Interface language* field offers the same choices. *English* is selected and *Magyar* (Hungarian) can be
-chosen. *हिन्दी (Hindi)* and *मराठी (Marathi)* are listed greyed out with a *Coming soon* hint and cannot be
-selected by mouse or keyboard: there are no Hindi or Marathi translations, account language values or OCR
-language data yet. In the signed-in app the choice is saved on the user's account and on the device. In this
+chosen. *हिन्दी (Hindi)* and *मराठी (Marathi)* are listed greyed out with a *Coming soon* hint: this shot was
+taken on 2026-10-19, before they became selectable. Since 2026-10-20 they can be chosen and carry an *MT* badge
+(machine translation, native review pending). In the signed-in app the choice is saved on the user's account and
+on the device. In this
 close-up the page content below the header is left out (hidden while the image was taken), so the crop does not
 cut through the dashboard behind the list.
 

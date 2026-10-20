@@ -7,6 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -17,26 +18,65 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.engine.default import DefaultExecutionContext
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from verdictum.db import Base, JSONType, utcnow_default
+from verdictum.languages import UI_LOCALES, profile_spec
 
 FIRM_ROLES = ("admin", "lawyer", "assistant")
-LOCALES = ("hu", "en")
+LOCALES = UI_LOCALES
 # The interface language of a newly created account (CLI admin, accepted invitation, demo seed). Every code
 # path that creates a user passes it explicitly; ``users.locale`` deliberately has no server default.
 DEFAULT_LOCALE = "en"
 TAXONOMY_KINDS = ("case_type", "procedural_stage", "objective")
 
 
+def _vision_fallback_default(context: DefaultExecutionContext) -> bool:
+    """Default of ``firms.ocr_vision_fallback`` for a new row: the default of the row's legal profile.
+
+    A creation path that sets ``legal_profile="in"`` but forgets the flag gets ``False`` (fails closed); one
+    that sets neither gets the Hungarian default.
+    """
+    parameters: dict[str, Any] = context.get_current_parameters()  # type: ignore[no-untyped-call]
+    return profile_spec(parameters.get("legal_profile")).vision_fallback_default
+
+
+def _content_language_default(context: DefaultExecutionContext) -> str:
+    """Default of ``firms.default_content_language`` for a new row: the default of the row's legal profile.
+
+    A creation path that sets ``legal_profile="in"`` but forgets the language gets ``en``, never ``hu`` (which
+    the India profile does not allow); one that sets neither gets ``hu`` as before.
+    """
+    parameters: dict[str, Any] = context.get_current_parameters()  # type: ignore[no-untyped-call]
+    return profile_spec(parameters.get("legal_profile")).default_content_language
+
+
 class Firm(Base):
     __tablename__ = "firms"
+    __table_args__ = (
+        CheckConstraint("legal_profile IN ('hu', 'in')", name="legal_profile"),
+        CheckConstraint(
+            "default_content_language IN ('hu', 'en', 'hi', 'mr')", name="default_content_language"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(100), unique=True)
     mfa_required: Mapped[bool] = mapped_column(Boolean, default=False)
     monthly_ai_budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), default=None)
+    # Jurisdiction pack (verdictum.languages.PROFILES) and the default language of new cases. Existing rows
+    # were backfilled 'hu' by the server default; new rows get their profile's default language.
+    legal_profile: Mapped[str] = mapped_column(String(8), default="hu", server_default="hu")
+    default_content_language: Mapped[str] = mapped_column(
+        String(5), default=_content_language_default, server_default="hu"
+    )
+    # Per-firm vision-OCR switch (the deployment setting stays the master switch). Existing rows were
+    # backfilled true by the server default; new rows get their profile's default.
+    ocr_vision_fallback: Mapped[bool] = mapped_column(
+        Boolean, default=_vision_fallback_default, server_default=sa.true()
+    )
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     def __repr__(self) -> str:
@@ -47,7 +87,7 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('admin', 'lawyer', 'assistant')", name="role"),
-        CheckConstraint("locale IN ('hu', 'en')", name="locale"),
+        CheckConstraint("locale IN ('hu', 'en', 'hi', 'mr')", name="locale"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -86,10 +126,19 @@ class TaxonomyItem(Base):
     firm_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(30))
     key: Mapped[str] = mapped_column(String(64))
+    # label_hu is required; for items of non-HU profiles it doubles as the fallback label (mirrors label_en).
     label_hu: Mapped[str] = mapped_column(String(200))
     label_en: Mapped[str] = mapped_column(String(200))
+    label_hi: Mapped[str | None] = mapped_column(String(200), default=None)
+    label_mr: Mapped[str | None] = mapped_column(String(200), default=None)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     def as_dict(self) -> dict[str, Any]:
-        return {"key": self.key, "label_hu": self.label_hu, "label_en": self.label_en}
+        return {
+            "key": self.key,
+            "label_hu": self.label_hu,
+            "label_en": self.label_en,
+            "label_hi": self.label_hi,
+            "label_mr": self.label_mr,
+        }

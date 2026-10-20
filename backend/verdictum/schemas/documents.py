@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from verdictum.languages import ContentLanguage
 from verdictum.schemas.common import UserRef
 
 DocumentStatus = Literal["uploaded", "processing", "ready", "failed"]
@@ -78,6 +79,7 @@ class SearchHitOut(BaseModel):
     snippet: str
     highlights: list[tuple[int, int]]
     score: float
+    language: ContentLanguage
 
 
 class SearchResponse(BaseModel):

@@ -1,4 +1,5 @@
-"""Fixed-text placeholder rendering (injection safety) and the default template library."""
+"""Fixed-text placeholder rendering (injection safety, dates and markers per language) and the default
+template library."""
 
 from __future__ import annotations
 
@@ -17,6 +18,8 @@ from verdictum.services.drafting import render_fixed_section
 from verdictum.services.template_library import DEFAULT_TEMPLATES, REQUIRED_TAXONOMY
 from verdictum.services.templates import (
     ALLOWED_PLACEHOLDERS,
+    MISSING_VALUE_LABELS,
+    format_date,
     hu_date,
     install_default_templates,
     local_today,
@@ -144,8 +147,88 @@ def test_fixed_section_paragraphs_and_flags():
 def test_hungarian_dates_follow_the_budapest_calendar():
     assert hu_date(date(2026, 3, 1)) == "2026. március 1."
     # 23:30 UTC on 17 October is already 18 October in Budapest (CEST, UTC+2)
-    assert local_today(datetime(2026, 10, 17, 23, 30, tzinfo=UTC)) == date(2026, 10, 18)
-    assert local_today(datetime(2026, 1, 5, 22, 59, tzinfo=UTC)) == date(2026, 1, 5)
+    assert local_today("hu", now=datetime(2026, 10, 17, 23, 30, tzinfo=UTC)) == date(2026, 10, 18)
+    assert local_today("hu", now=datetime(2026, 1, 5, 22, 59, tzinfo=UTC)) == date(2026, 1, 5)
+    assert local_today(now=datetime(2026, 10, 17, 23, 30, tzinfo=UTC)) == date(2026, 10, 18)  # default: hu
+
+
+def test_indian_dates_follow_the_kolkata_calendar():
+    # 19:00 UTC is 00:30 the next day in India (IST, UTC+5:30) but still the same day in Budapest
+    moment = datetime(2026, 10, 19, 19, 0, tzinfo=UTC)
+    assert local_today("in", now=moment) == date(2026, 10, 20)
+    assert local_today("hu", now=moment) == date(2026, 10, 19)
+    assert local_today("in", now=datetime(2026, 10, 19, 18, 29, tzinfo=UTC)) == date(2026, 10, 19)
+    assert local_today("unknown", now=moment) == date(2026, 10, 19)  # unknown profile: Hungarian calendar
+
+
+def test_local_today_reads_the_application_clock(frozen_time):
+    frozen_time.set(datetime(2026, 10, 19, 19, 0, tzinfo=UTC))
+    assert local_today() == date(2026, 10, 19)
+    assert local_today("in") == date(2026, 10, 20)
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("hu", "2026. október 20."),
+        ("en", "20 October 2026"),
+        ("hi", "20 अक्टूबर 2026"),
+        ("mr", "20 ऑक्टोबर 2026"),
+        ("xx", "2026. október 20."),
+    ],
+)
+def test_format_date_per_language(language, expected):
+    assert format_date(date(2026, 10, 20), language) == expected
+
+
+def test_format_date_uses_latin_digits_and_every_month():
+    for month in range(1, 13):
+        value = date(2026, month, 1)
+        assert format_date(value, "hu") == hu_date(value)
+        for language in ("en", "hi", "mr"):
+            text = format_date(value, language)
+            assert text.startswith("1 ") and text.endswith(" 2026")
+    assert format_date(date(2026, 2, 9), "hi") == "9 फ़रवरी 2026"
+    assert format_date(date(2026, 7, 31), "mr") == "31 जुलै 2026"
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("hu", "Ügyszám: [[HIÁNYZÓ: ügyszám]] / [[HIÁNYZÓ: az ügyfél neve]]"),
+        ("en", "Ügyszám: [[MISSING: reference number]] / [[MISSING: client's name]]"),
+        ("hi", "Ügyszám: [[MISSING: संदर्भ संख्या]] / [[MISSING: मुवक्किल का नाम]]"),
+        ("mr", "Ügyszám: [[MISSING: संदर्भ क्रमांक]] / [[MISSING: अशिलाचे नाव]]"),
+        ("xx", "Ügyszám: [[HIÁNYZÓ: ügyszám]] / [[HIÁNYZÓ: az ügyfél neve]]"),
+    ],
+)
+def test_missing_value_markers_follow_the_template_language(language, expected):
+    values = dict(VALUES, **{"case.reference_no": None, "case.client_name": None})
+    rendered = render_fixed_text(
+        "Ügyszám: {{case.reference_no}} / {{case.client_name}}", values, language=language
+    )
+    assert rendered.text == expected
+    assert rendered.missing_values == ("case.reference_no", "case.client_name")
+
+
+def test_missing_value_labels_cover_every_placeholder_and_language():
+    assert set(MISSING_VALUE_LABELS) == {"hu", "en", "hi", "mr"}
+    for labels in MISSING_VALUE_LABELS.values():
+        assert set(labels) == set(ALLOWED_PLACEHOLDERS)
+        assert all(label.strip() for label in labels.values())
+
+
+def test_hungarian_rendering_is_unchanged():
+    """Golden strings: the default (Hungarian) rendering is byte-identical to the one before languages."""
+    values = dict(VALUES, **{"case.reference_no": None, "firm.name": None, "today": None})
+    rendered = render_fixed_text("{{firm.name}} – {{case.reference_no}} – {{today}} – {{case.title}}", values)
+    assert rendered.text == (
+        "[[HIÁNYZÓ: az iroda neve]] – [[HIÁNYZÓ: ügyszám]] – [[HIÁNYZÓ: dátum]] – "
+        "Építő-Mester Kft. kontra Lakóház Beruházó Zrt."
+    )
+    assert render_fixed_text("{{case.title}}", values, language="hu") == render_fixed_text(
+        "{{case.title}}", values
+    )
 
 
 def test_placeholder_values_from_case_and_firm(db, frozen_time):
@@ -161,6 +244,26 @@ def test_placeholder_values_from_case_and_firm(db, frozen_time):
         "today": "2026. március 2.",
         "firm.name": "Teszt & Társa Iroda",
     }
+    assert placeholder_values(case, firm, language="hu") == values
+
+
+@pytest.mark.parametrize(
+    ("language", "today"),
+    [("en", "3 March 2026"), ("hi", "3 मार्च 2026"), ("mr", "3 मार्च 2026")],
+)
+def test_placeholder_values_of_an_indian_firm(db, frozen_time, language, today):
+    # 20:00 UTC on 2 March is already 3 March in India
+    frozen_time.set(datetime(2026, 3, 2, 20, 0, tzinfo=UTC))
+    firm = make_firm(db, name="Udaharan & Associates (fictional)", legal_profile="in")
+    owner = make_user(db, firm)
+    case = make_case(db, firm, owner, title="Udaharan Traders v. Namuna Stores", reference_no="NI/2026/0045")
+    values = placeholder_values(case, firm, language=language)
+    assert values["today"] == today
+    assert values["case.reference_no"] == "NI/2026/0045"
+    assert values["firm.name"] == "Udaharan & Associates (fictional)"
+    assert placeholder_values(case, firm, language=language, today=date(2026, 10, 20))[
+        "today"
+    ] == format_date(date(2026, 10, 20), language)
 
 
 # --------------------------------------------------------------------------- default template library

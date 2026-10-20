@@ -41,6 +41,16 @@ PROMPT_IDS: tuple[str, ...] = (
     "draft_section",
     "draft_revise",
     "ocr_transcribe",
+    # India legal profile (``languages.prompt_id(base, "in")`` adds the suffix) and the vision OCR prompt for
+    # every content language other than Hungarian.
+    "system_legal_analyst_in",
+    "analysis_facts_in",
+    "analysis_issues_in",
+    "analysis_evidence_in",
+    "qa_answer_in",
+    "draft_section_in",
+    "draft_revise_in",
+    "ocr_transcribe_generic",
 )
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")

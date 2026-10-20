@@ -24,7 +24,8 @@ fi
 
 name="verdictum-test-pg-$$"
 password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-cleanup() { docker rm -f "$name" > /dev/null 2>&1 || true; }
+# -v: also remove the image's anonymous data volume (`docker rm -f` alone would leave one behind per run).
+cleanup() { docker rm -f -v "$name" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 docker run -d --rm --name "$name" \

@@ -8,6 +8,10 @@ Fixed-text placeholders (spec §5) are rendered by **plain, single-pass string r
   reported so the paragraph can be flagged; ``{% … %}`` blocks are plain text;
 * replacement values are never re-scanned, so a case title containing ``{{firm.name}}`` stays literal;
 * there is no template engine, no attribute lookup and no evaluation anywhere.
+
+Dates and missing-value markers follow the template's language (``hu``: ``2026. október 20.`` and
+``[[HIÁNYZÓ: …]]``; ``en``/``hi``/``mr``: ``20 October 2026`` and ``[[MISSING: …]]`` with the description in
+that language). "Today" is the date in the timezone of the firm's legal profile.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from verdictum.errors import AppError, not_found, validation_failed
+from verdictum.languages import MONTH_NAMES, is_content_language, missing_marker, profile_spec
 from verdictum.models import Case, Firm, TaxonomyItem, Template
 from verdictum.schemas.templates import TemplateIn
 from verdictum.services import taxonomy
@@ -40,13 +45,41 @@ ALLOWED_PLACEHOLDERS: tuple[str, ...] = (
 )
 # A placeholder candidate: ``{{`` + up to 100 characters without braces + ``}}``. Bounded, linear-time.
 _PLACEHOLDER_RE = re.compile(r"\{\{([^{}\n]{0,100})\}\}")
-MISSING_VALUE_LABELS: dict[str, str] = {
-    "case.title": "az ügy megnevezése",
-    "case.reference_no": "ügyszám",
-    "case.client_name": "az ügyfél neve",
-    "case.opposing_party": "az ellenérdekű fél neve",
-    "firm.name": "az iroda neve",
-    "today": "dátum",
+# What a missing placeholder value is called inside the marker, per template language. The hi and mr labels
+# are machine-written and need native review (verify).
+MISSING_VALUE_LABELS: dict[str, dict[str, str]] = {
+    "hu": {
+        "case.title": "az ügy megnevezése",
+        "case.reference_no": "ügyszám",
+        "case.client_name": "az ügyfél neve",
+        "case.opposing_party": "az ellenérdekű fél neve",
+        "firm.name": "az iroda neve",
+        "today": "dátum",
+    },
+    "en": {
+        "case.title": "case title",
+        "case.reference_no": "reference number",
+        "case.client_name": "client's name",
+        "case.opposing_party": "opposing party's name",
+        "firm.name": "firm name",
+        "today": "date",
+    },
+    "hi": {
+        "case.title": "मामले का शीर्षक",
+        "case.reference_no": "संदर्भ संख्या",
+        "case.client_name": "मुवक्किल का नाम",
+        "case.opposing_party": "विरोधी पक्ष का नाम",
+        "firm.name": "फर्म का नाम",
+        "today": "दिनांक",
+    },
+    "mr": {
+        "case.title": "प्रकरणाचे शीर्षक",
+        "case.reference_no": "संदर्भ क्रमांक",
+        "case.client_name": "अशिलाचे नाव",
+        "case.opposing_party": "विरुद्ध पक्षाचे नाव",
+        "firm.name": "फर्मचे नाव",
+        "today": "दिनांक",
+    },
 }
 HU_MONTHS = (
     "január",
@@ -62,7 +95,6 @@ HU_MONTHS = (
     "november",
     "december",
 )
-LOCAL_TIMEZONE = "Europe/Budapest"
 TAXONOMY_FIELDS: tuple[tuple[str, str], ...] = (
     ("case_type", "case_type"),
     ("procedural_stage", "procedural_stage"),
@@ -71,11 +103,14 @@ TAXONOMY_FIELDS: tuple[tuple[str, str], ...] = (
 
 
 # --------------------------------------------------------------------------- dates
-def local_today(now: datetime | None = None) -> date:
-    """Today's date in Hungary (the firm's legal calendar), from the application clock."""
+def local_today(profile: str = "hu", *, now: datetime | None = None) -> date:
+    """Today's date in the legal calendar of ``profile`` (its timezone), from the application clock.
+
+    ``hu``: Europe/Budapest; ``in``: Asia/Kolkata. ``now`` replaces the clock (for a stored timestamp).
+    """
     current = now or utcnow()
     try:
-        return current.astimezone(ZoneInfo(LOCAL_TIMEZONE)).date()
+        return current.astimezone(ZoneInfo(profile_spec(profile).timezone)).date()
     except ZoneInfoNotFoundError:  # pragma: no cover - tzdata missing on the host
         return current.date()
 
@@ -83,6 +118,17 @@ def local_today(now: datetime | None = None) -> date:
 def hu_date(value: date) -> str:
     """Hungarian long date: ``2026. október 17.``"""
     return f"{value.year}. {HU_MONTHS[value.month - 1]} {value.day}."
+
+
+def format_date(value: date, language: str) -> str:
+    """Long date in ``language`` with Latin digits.
+
+    ``hu``: ``2026. október 20.``; ``en``: ``20 October 2026``; ``hi``: ``20 अक्टूबर 2026``; ``mr``:
+    ``20 ऑक्टोबर 2026``. An unknown language gives the Hungarian form.
+    """
+    if language == "hu" or not is_content_language(language):
+        return hu_date(value)
+    return f"{value.day} {MONTH_NAMES[language][value.month - 1]} {value.year}"
 
 
 # --------------------------------------------------------------------------- placeholders
@@ -93,8 +139,13 @@ class RenderedText:
     missing_values: tuple[str, ...]
 
 
-def placeholder_values(case: Case, firm: Firm, *, today: date | None = None) -> dict[str, str | None]:
-    """Values of the allowlisted placeholders (``None`` = not set on the case)."""
+def placeholder_values(
+    case: Case, firm: Firm, *, language: str = "hu", today: date | None = None
+) -> dict[str, str | None]:
+    """Values of the allowlisted placeholders (``None`` = not set on the case).
+
+    ``{{today}}`` is the firm's local date written in ``language`` (the template's language).
+    """
 
     def opt(value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None
@@ -104,17 +155,19 @@ def placeholder_values(case: Case, firm: Firm, *, today: date | None = None) -> 
         "case.reference_no": opt(case.reference_no),
         "case.client_name": opt(case.client_name),
         "case.opposing_party": opt(case.opposing_party),
-        "today": hu_date(today or local_today()),
+        "today": format_date(today or local_today(firm.legal_profile), language),
         "firm.name": opt(firm.name),
     }
 
 
-def render_fixed_text(text: str, values: Mapping[str, str | None]) -> RenderedText:
+def render_fixed_text(text: str, values: Mapping[str, str | None], *, language: str = "hu") -> RenderedText:
     """Replace allowlisted ``{{placeholders}}`` in one pass (see module docstring).
 
-    A placeholder whose value is missing (e.g. a case without ``reference_no``) becomes a
-    ``[[HIÁNYZÓ: …]]`` marker so the lawyer sees the gap. Unknown placeholders stay verbatim.
+    A placeholder whose value is missing (e.g. a case without ``reference_no``) becomes a missing-data marker
+    in ``language`` (``[[HIÁNYZÓ: ügyszám]]``, ``[[MISSING: reference number]]``) so the lawyer sees the gap.
+    Unknown placeholders stay verbatim.
     """
+    labels = MISSING_VALUE_LABELS.get(language, MISSING_VALUE_LABELS["hu"])
     unknown: list[str] = []
     missing: list[str] = []
 
@@ -126,7 +179,7 @@ def render_fixed_text(text: str, values: Mapping[str, str | None]) -> RenderedTe
         value = values[name]
         if value is None:
             missing.append(name)
-            return f"[[HIÁNYZÓ: {MISSING_VALUE_LABELS.get(name, name)}]]"
+            return missing_marker(language, labels.get(name, name))
         return value
 
     rendered = _PLACEHOLDER_RE.sub(replace, text)
@@ -353,6 +406,7 @@ __all__ = [
     "RenderedText",
     "create_template",
     "deactivate_template",
+    "format_date",
     "get_template",
     "hu_date",
     "install_default_templates",

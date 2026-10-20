@@ -1,0 +1,253 @@
+# UI translations
+
+This document tracks the interface translations of the Verdictum web client: which languages exist, how complete
+and how reviewed they are, the rules a translator follows, the fixed legal terms, and how a native speaker reviews
+a machine translation.
+
+> **Status (as of 2026-10-20).** The interface is available in English, Hungarian, Hindi and Marathi. The Hindi and
+> Marathi texts are **machine-translated (2026-10-20) and awaiting review by a native speaker.** Until that review
+> is done, the language dropdown marks both with an *MT* badge. Legal terms in Hindi and Marathi must also be checked
+> by an Indian advocate before any client demo in India (DESIGN Q8, Q9).
+
+The UI language only changes the interface. It never changes the language of documents, OCR, search or AI output.
+Those follow the document and case language (the content language).
+
+Related documents: [Architecture §8.5 Internationalisation](architecture.md#85-internationalisation) ·
+[Building blocks](building-blocks.md) · [Development](development.md) · [Third-party components](third-party.md)
+(fonts) · [Glossary](glossary.md)
+
+## Contents
+
+1. [Languages and review status](#1-languages-and-review-status)
+2. [Where the texts live and how they load](#2-where-the-texts-live-and-how-they-load)
+3. [Translation rules](#3-translation-rules)
+4. [Fixed legal and product terms](#4-fixed-legal-and-product-terms)
+5. [Review procedure for a native speaker](#5-review-procedure-for-a-native-speaker)
+6. [Checks that run in the test suite](#6-checks-that-run-in-the-test-suite)
+7. [Fonts, digits and formats](#7-fonts-digits-and-formats)
+8. [Bundle sizes](#8-bundle-sizes)
+
+---
+
+## 1. Languages and review status
+
+| Code | Language | Shown in the dropdown as | Loading | Translation | Review status |
+|---|---|---|---|---|---|
+| `en` | English | English | bundled | source text | — (the reference) |
+| `hu` | Hungarian | Magyar | bundled | human translation | complete |
+| `hi` | Hindi | हिन्दी (Hindi) + *MT* | lazy chunk | machine-translated 2026-10-20 | **native review pending** |
+| `mr` | Marathi | मराठी (Marathi) + *MT* | lazy chunk | machine-translated 2026-10-20 | **native review pending** |
+
+Status per namespace. Every namespace has the same keys in all four languages; the counts are keys per language.
+Update the two right-hand columns when a reviewer signs off a namespace (section 5).
+
+| Namespace | Keys | Contents | `hi` status | `mr` status |
+|---|---:|---|---|---|
+| `common` | 128 | navigation, roles, statuses, source passages, language names | MT, review pending | MT, review pending |
+| `auth` | 55 | sign-in, two-step verification, invitations | MT, review pending | MT, review pending |
+| `errors` | 91 | API error codes, password rules | MT, review pending | MT, review pending |
+| `cases` | 156 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
+| `documents` | 120 | upload, document language, warnings, search, viewer | MT, review pending | MT, review pending |
+| `analysis` | 118 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
+| `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
+| `drafts` | 182 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
+| `templates` | 97 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
+| `admin` | 374 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
+| `account` | 83 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
+| **Total** | **1,441** | | | |
+
+The 1,441 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
+selectable. Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b).
+
+## 2. Where the texts live and how they load
+
+- Files: `frontend/src/i18n/locales/<language>/<namespace>.json`, eleven namespaces per language
+  (`frontend/src/i18n/index.ts`, `NAMESPACES`).
+- The dropdown entries are defined in `frontend/src/i18n/languages.ts` (`LANGUAGE_CHOICES`). `review: 'machine'`
+  shows the *MT* badge with the tooltip `common:languages_review_hint`.
+- English and Hungarian are imported statically, so they never flash untranslated keys.
+- Hindi and Marathi are loaded on first use with `import.meta.glob('./locales/{hi,mr}/*.json')`, one chunk per
+  namespace. `ensureLanguageLoaded(language)` registers all eleven namespaces before the language is switched. Every
+  switch goes through it: the dropdown, the profile, the account language after sign-in, and a language remembered
+  on the device. Until a bundle has loaded, i18next shows the English text.
+- The review status is kept in this document, not in the JSON files: the parity test rejects extra keys and files.
+- Plurals: the bundles use no `_one` / `_other` keys today. If plural keys are added, Hindi and Marathi use the CLDR
+  categories `one` and `other`, and Hindi `one` includes 0.
+
+## 3. Translation rules
+
+These apply to every new or changed string.
+
+- Translate from the English text (`locales/en`), never from another translation.
+- Keep the key set identical to English. Keep every `{{placeholder}}` exactly as in English (names unchanged, none
+  added or dropped). Word order around a placeholder may change.
+- Register:
+  - Hindi uses the formal *आप* and polite imperatives (*करें*, *चुनें*), never *तुम* or *तू*.
+  - Marathi uses the formal *आपण* and polite forms.
+  - Hungarian uses the formal *Ön* register of the existing bundle.
+- Artificial intelligence:
+  - Hindi and Marathi keep **"AI"** in Latin letters (not *एआई*, *एआय* or a spelled-out term).
+  - Hungarian writes **"MI"**, never "AI" (as in the Hungarian text of the EU AI Act).
+- Brand and product names stay untranslated: Verdictum, Claude, Word, Microsoft Authenticator, Google Authenticator,
+  1Password.
+- Codes and abbreviations stay as they are: OCR, PDF, DOCX, CSV, JSON, UTC, USD, HUF, INR, the version tag `v3`, the
+  badge *MT*.
+- Digits are Latin (0-9), also in Hindi and Marathi, so that page numbers, counts and amounts look the same
+  everywhere (section 7).
+- Markers are copied verbatim: `[[HIÁNYZÓ: …]]` in the template hints is the marker the Hungarian drafting engine
+  writes and must stay recognisable.
+- Language names in the dropdown (`common:languages.*`) are each written in their own language and are the same in
+  every bundle. Language names used as data labels (`common:content_languages.*`, `templates:languages.*`) are
+  translated into the UI language.
+- Examples inside placeholders (`*_placeholder*`) may keep their proper names, reference numbers and e-mail
+  addresses.
+
+## 4. Fixed legal and product terms
+
+Use these terms consistently. Every Hindi and Marathi legal term is marked **verify**: an Indian advocate and a
+native speaker must confirm it before a release. The case-type, stage and objective labels come from the India
+taxonomy (DESIGN 4.1); the backend stores them in the category labels, and the UI shows them from there.
+
+### 4.1 Product terms
+
+| English | Hindi | Marathi | Hungarian |
+|---|---|---|---|
+| case | मामला (pl. मामले) | प्रकरण (pl. प्रकरणे) | ügy |
+| document | दस्तावेज़ | दस्तऐवज | dokumentum |
+| draft | मसौदा (pl. मसौदे) | मसुदा (pl. मसुदे) | tervezet |
+| template | टेम्पलेट | नमुना (pl. नमुने) | sablon |
+| lawyer / advocate (role, reviewer) | अधिवक्ता | वकील | ügyvéd |
+| client | मुवक्किल | अशील | ügyfél |
+| opposing party | विरोधी पक्ष | विरुद्ध पक्ष | ellenérdekű fél |
+| legal issues | विधिक मुद्दे | कायदेशीर मुद्दे | jogi kérdések |
+| evidence | साक्ष्य | पुरावा (pl. पुरावे) | bizonyíték |
+| source / cited quote | स्रोत / उद्धृत अंश | स्रोत / उद्धृत मजकूर | forrás / hivatkozott idézet |
+| two-step verification | द्वि-चरणीय सत्यापन | द्वि-स्तरीय पडताळणी | kétlépcsős azonosítás |
+| legal profile | विधिक प्रोफ़ाइल | कायदेशीर प्रोफाइल | jogi profil |
+| starter template | प्रारंभिक टेम्पलेट | प्रारंभिक नमुना | kiinduló sablon |
+| case roles: owner / editor / viewer | स्वामी / संपादक / दर्शक | मालक / संपादक / वाचक | – |
+| page (stored label) | पृष्ठ | पृष्ठ | oldal |
+| passage | – | उतारा | – |
+| version | संस्करण (tag `v3`) | आवृत्ती (tag `v3`) | verzió |
+| audit log | – | लेखापरीक्षण नोंदवही | napló |
+| budget | – | अंदाजपत्रक | költségkeret |
+| e.g. | उदा. | उदा. | pl. |
+
+A dash means the term has no fixed entry for that language yet; use the word the bundle already uses. Marathi
+inflects वकील in the oblique case as वकिलां- (for example वकिलांकडून).
+
+### 4.2 Indian legal terms (DESIGN 4.1, all **verify**)
+
+| English | Hindi | Marathi |
+|---|---|---|
+| Civil – recovery of money | दीवानी – धन वसूली | दिवाणी – रक्कम वसुली |
+| Cheque dishonour (NI Act s.138) | चेक अनादरण (एनआई अधिनियम धारा 138) | धनादेश अनादर (एनआय कायदा कलम 138) |
+| Commercial dispute | वाणिज्यिक विवाद | वाणिज्यिक वाद |
+| Consumer dispute | उपभोक्ता विवाद | ग्राहक वाद |
+| Criminal | आपराधिक | फौजदारी |
+| Property and tenancy | संपत्ति एवं किरायेदारी | मालमत्ता व भाडेकरू |
+| Family and matrimonial | पारिवारिक एवं वैवाहिक | कौटुंबिक व वैवाहिक |
+| Labour and employment | श्रम एवं रोजगार | कामगार व रोजगार |
+| Pre-litigation / legal notice | मुकदमा-पूर्व / कानूनी नोटिस | दावापूर्व / कायदेशीर नोटीस |
+| Pre-institution mediation (CCA s.12A) | संस्थापन-पूर्व मध्यस्थता (धारा 12A) | दावापूर्व मध्यस्थी (कलम 12A) |
+| Filing / institution | दाखिल करना | दाखल करणे |
+| Pleadings | अभिवचन | अभिवचने |
+| Evidence and trial | साक्ष्य एवं विचारण | पुरावा व सुनावणी |
+| Arguments and judgment | बहस एवं निर्णय | युक्तिवाद व निकाल |
+| Appeal / revision | अपील / पुनरीक्षण | अपील / फेरतपासणी |
+| Execution | निष्पादन | अंमलबजावणी (दरखास्त) |
+| Bail | जमानत | जामीन |
+| Legal notice | कानूनी नोटिस | कायदेशीर नोटीस |
+| Complaint under s.138 NI Act | धारा 138 एनआई अधिनियम के अंतर्गत परिवाद | एनआय कायदा कलम 138 अंतर्गत फिर्याद |
+| Plaint | वादपत्र | दावा (वादपत्र) |
+| Written statement | लिखित कथन | लेखी कैफियत |
+| Bail application | जमानत आवेदन | जामीन अर्ज |
+| Consumer complaint | उपभोक्ता शिकायत | ग्राहक तक्रार |
+| Legal opinion | विधिक राय | कायदेशीर अभिप्राय |
+| cheque | चेक | धनादेश |
+| drawer (of a cheque) | चेक जारीकर्ता | धनादेश देणारी व्यक्ती |
+| dishonour (of a cheque) | अनादरण | अनादर / धनादेश न वटणे |
+| complaint (criminal) | परिवाद | फिर्याद |
+| cause of action | – | वादकारण |
+| set-off | – | वजावट |
+| court | न्यायालय | न्यायालय |
+
+## 5. Review procedure for a native speaker
+
+1. Work namespace by namespace, starting with `common`, `auth` and `errors` (the strings every user sees).
+2. Open the English file and the translation side by side
+   (`frontend/src/i18n/locales/en/<namespace>.json` and `…/hi/<namespace>.json` or `…/mr/<namespace>.json`). Check:
+   - meaning;
+   - formal register;
+   - the legal terms of section 4;
+   - that every `{{placeholder}}` is still there;
+   - that the text fits its place (buttons and badges are short).
+3. Look at the text in the running app: pick the language in the header dropdown. Long words in buttons, table
+   headers and badges are the usual problems.
+4. Edit the JSON files only. Do not add or remove keys; ask a developer when a string needs a new key.
+5. Run the checks: `cd frontend && npx vitest run src/i18n -t "\[hi\]"` (or `"\[mr\]"`). They must pass.
+6. Update the namespace row in section 1 to "reviewed <date>, <reviewer initials>".
+7. When every namespace of a language is reviewed, remove `review: 'machine'` from that language in
+   `frontend/src/i18n/languages.ts` (the *MT* badge disappears), update the status note at the top of this document,
+   and update the language row in section 1.
+
+## 6. Checks that run in the test suite
+
+- `frontend/src/i18n/__tests__/parity.test.ts`. Test names carry the language (`[en]`, `[hu]`, `[hi]`, `[mr]`), so
+  `-t "\[hi\]"` runs the checks of one language:
+  - exactly the four bundles `en`, `hu`, `hi`, `mr` exist (named *[mr] bundle present*);
+  - every language has every namespace and exactly the English keys;
+  - every value is a non-empty string with the English placeholders;
+  - every error code the UI needs is translated;
+  - every Hindi and Marathi string contains a Devanagari letter. The exceptions: the English text has no letters
+    (for example `{{current}} / {{total}}`), or the key is listed in `LATIN_ALLOWED_KEYS` (brand and language
+    names, codes such as OCR, UTC and currency codes, the version tag, e-mail and proper-name examples).
+- `frontend/src/i18n/__tests__/terminology.test.ts`:
+  - Hungarian writes "MI", never "AI";
+  - Hindi and Marathi keep "AI" and the brand names Verdictum and Claude;
+  - Hindi and Marathi use the formal register (आप, आपण) and the legal terms of section 4 (`[hi] legal terms`,
+    `[mr] legal terms`).
+- `frontend/src/i18n/__tests__/lazyLoad.test.ts`: a Hindi bundle loads on demand with all eleven namespaces, the
+  English text shows until it arrives, and a later language switch wins over a slower earlier one.
+- `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi.
+
+## 7. Fonts, digits and formats
+
+- Font: Devanagari text uses **Noto Sans Devanagari** (`@fontsource/noto-sans-devanagari`, SIL Open Font License
+  1.1). It is self-hosted, so the Content-Security-Policy `font-src 'self'` still holds. Only the Devanagari subset at
+  weights 400, 500, 600 and 700 is bundled, declared with its `unicode-range` in
+  `frontend/src/styles/global.css`. The browser therefore downloads it only for text that contains Devanagari
+  characters, never for an English or Hungarian screen. Inter stays first in the font stack
+  (`frontend/src/theme.ts`), so Latin text keeps Inter. Headless Linux Chromium (CI, Docker screenshots) renders
+  Devanagari with it instead of empty boxes.
+- Line height: Devanagari content gets `line-height: 1.75`, so vowel signs above and below the headline are not
+  clipped. It applies to elements with `lang="hi"` or `lang="mr"` and to passage text in a Hindi or Marathi UI.
+- Numbers and dates use `Intl` (`frontend/src/i18n/format.ts`):
+
+  | UI language | `Intl` locale | Example number | Example date |
+  |---|---|---|---|
+  | `en` | `en-GB` | 1,234,567.5 | 20 Oct 2026 |
+  | `hu` | `hu-HU` | 1 234 567,5 | 2026. okt. 20. |
+  | `hi` | `hi-IN` | 12,34,567.5 | 20 अक्टू॰ 2026 |
+  | `mr` | `mr-IN-u-nu-latn` | 12,34,567.5 | 20 ऑक्टो, 2026 |
+
+  Plain `mr-IN` would print Devanagari digits (`$२२.२९`). Page numbers, `{{count}}` values, number inputs and stored
+  page labels use Latin digits, so `-u-nu-latn` keeps one screen from mixing both. Hindi CLDR already uses Latin
+  digits.
+- dayjs registers the `hi` and `mr` locales; the active one follows the UI language.
+
+## 8. Bundle sizes
+
+Production build (`npm run build`), measured on 2026-10-20. "Before" is release `b87e2e7` (English and Hungarian
+only); "after" adds the 72 new keys in English and Hungarian, the Hindi and Marathi bundles, the lazy loader and the
+Devanagari font. Gzip sizes are per file at level 9, added up.
+
+| What | Before | After | Note |
+|---|---:|---:|---|
+| JavaScript loaded on first visit (entry and its preloaded chunks) | 889.2 kB (279.0 kB gzip) | 905.0 kB (283.6 kB gzip) | +15.8 kB: the new keys in the static `en` and `hu` bundles, the loader, the dayjs `hi` and `mr` locales |
+| CSS loaded on first visit | 268.4 kB (38.7 kB gzip) | 270.0 kB (39.0 kB gzip) | four `@font-face` rules, the Devanagari line height |
+| Hindi bundle (11 lazy chunks) | — | 137.8 kB (35.0 kB gzip) | loaded only when Hindi is chosen |
+| Marathi bundle (11 lazy chunks) | — | 138.4 kB (34.7 kB gzip) | loaded only when Marathi is chosen |
+| Noto Sans Devanagari, woff2 (4 weights) | — | 211.7 kB | about 53 kB per weight; fetched only for Devanagari text (woff fallbacks are also emitted) |
+| All JavaScript in `dist/assets` | 1,815.7 kB | 2,107.8 kB | includes the lazy chunks |

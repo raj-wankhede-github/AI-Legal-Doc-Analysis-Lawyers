@@ -307,15 +307,14 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(await within(card).findByText('Adja meg a nevét.')).toBeInTheDocument();
     await user.type(name, 'Dr. Szabó Péter Pál');
     const language = within(card).getByLabelText('A felület nyelve');
-    // English first; Hindi and Marathi are listed but cannot be chosen yet.
+    // English first; all four languages can be chosen.
     expect(within(language).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'English',
       'Magyar',
-      'हिन्दी (Hindi) · Hamarosan',
-      'मराठी (Marathi) · Hamarosan',
+      'हिन्दी (Hindi)',
+      'मराठी (Marathi)',
     ]);
-    expect(within(language).getByRole('option', { name: /Hindi/ })).toBeDisabled();
-    expect(within(language).getByRole('option', { name: /Marathi/ })).toBeDisabled();
+    for (const option of within(language).getAllByRole('option')) expect(option).toBeEnabled();
     await user.selectOptions(language, 'en');
     await user.click(within(card).getByRole('button', { name: 'Profil mentése' }));
     await waitFor(() =>
@@ -324,6 +323,19 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     // The saved locale switches the UI language (the notice may appear in either language).
     expect(await screen.findByRole('heading', { level: 2, name: 'Account security' })).toBeInTheDocument();
     expect(await screen.findByText(/^(A profil elmentve\.|Your profile was saved\.)$/)).toBeInTheDocument();
+  });
+
+  it('saves Hindi as the interface language and switches the UI to Hindi', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/auth/me', (request) => jsonResponse({ ...makeMe(), ...(request.body as object) }));
+    const { user } = render();
+    const card = screen.getByTestId('profile-card');
+    await user.selectOptions(within(card).getByLabelText('A felület nyelve'), 'hi');
+    await user.click(within(card).getByRole('button', { name: 'Profil mentése' }));
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ locale: 'hi' }));
+    // The saved locale loads the Hindi bundle and switches the UI language.
+    expect(await screen.findByRole('heading', { level: 2, name: 'खाता सुरक्षा' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('profile-card')).getByLabelText('इंटरफ़ेस की भाषा')).toHaveValue('hi');
   });
 
   it('lists sessions with the current one marked and revokes another', async () => {

@@ -29,6 +29,7 @@
     "label": "Lawyer's guidance",
     "description": "Optional. Tell the analysis what to focus on (e.g. legal basis, disputed facts, information received from the client). It does not override the documents.",
     "placeholder": "E.g. Focus on the legal basis of the penalty claim and the possibility of set-off.",
+    "placeholder_in": "E.g. Focus on the security-cheque defence and the alleged cash payment.",
     "counter": "{{count}} / {{max}} characters",
     "too_long": "The guidance may be at most {{max}} characters long."
   },
@@ -103,6 +104,7 @@
     "amount": "Amount",
     "amount_description": "Description",
     "currency_huf": "HUF",
+    "currency_inr": "INR",
     "claims": "Assertions and claims of the parties",
     "claims_hint": "What the parties assert – not established facts.",
     "unknown_claimant": "Unnamed party",
