@@ -148,7 +148,7 @@ flowchart TB
 |---|---|---|---|---|
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
 | SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; Hungarian and English | `frontend/src/` | Static files |
-| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (71 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
+| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (73 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
 | `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
 | `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, Hungarian full-text search, RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
@@ -265,7 +265,7 @@ sequenceDiagram
     W->>FS: get, decrypt and verify the GCM tag
     W->>W: re-validate, read the text layer page by page
     opt page with fewer than 25 visible characters
-        W->>T: render at 300 DPI, image_to_data with hun+eng
+        W->>T: render at 300 DPI, image_to_data with the document language's models (hu: hun+eng)
         opt Tesseract unavailable or failed, or confidence below 60, and fallback enabled
             W->>V: transcribe_page_image with a PNG, budget checked per page
         end

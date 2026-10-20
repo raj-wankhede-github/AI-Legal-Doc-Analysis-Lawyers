@@ -1,7 +1,9 @@
-"""Q&A API: answers with resolved citations, permissions, validation, budget, AI errors, audit."""
+"""Q&A API: answers with resolved citations, permissions, validation, budget, AI errors, audit, and the legal
+profiles (India prompts and answers in the case language; Hungarian requests exactly as before)."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -15,7 +17,10 @@ from sqlalchemy.orm import Session
 
 from tests.conftest import ApiClient
 from tests.factories import login, make_case, make_document, make_firm, make_user
+from tests.test_drafts_helpers import add_in_sample_documents, in_manifest
+from verdictum.ai.context import format_case_metadata
 from verdictum.ai.demo import DemoProvider
+from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
     AIError,
@@ -31,6 +36,7 @@ from verdictum.ai.provider import (
     get_provider,
 )
 from verdictum.config import Settings
+from verdictum.languages import OUTPUT_LANGUAGE_NAMES
 from verdictum.models import AIUsage, AuditEvent, Case, Chunk, Document, Firm, QAExchange, User
 from verdictum.services import qa as qa_service
 from verdictum.timeutils import utcnow
@@ -362,3 +368,108 @@ def test_answer_processing_failure_still_records_the_cost(
     usage = db.scalar(select(AIUsage))
     assert usage is not None and usage.status == "error" and usage.cost_usd > 0
     assert db.scalar(select(QAExchange)) is None
+
+
+# --------------------------------------------------------------------- legal profiles (design D3, D13, D15)
+def india_case(db: Session, *, case_language: str) -> tuple[User, Case]:
+    """An India-profile firm with the Indian sample case (English, Hindi and Marathi documents)."""
+    firm = make_firm(db, legal_profile="in")
+    owner = make_user(db, firm)
+    info = in_manifest()["case"]
+    case = make_case(
+        db,
+        firm,
+        owner,
+        title=info["title"],
+        client_name=info["client_name"],
+        opposing_party=info["opposing_party"],
+        case_type="cheque_dishonour",
+        procedural_stage="pre_litigation",
+        content_language=case_language,
+    )
+    add_in_sample_documents(db, case, owner)
+    return owner, case
+
+
+@pytest.mark.parametrize(
+    ("case_language", "question"),
+    [
+        ("en", "धनादेश केव्हा परत आला?"),  # a Marathi question in an English case is answered in English
+        ("mr", "When was the cheque returned unpaid?"),
+        ("hi", "चेक कब लौटाया गया?"),
+    ],
+)
+def test_india_firm_asks_with_the_india_prompts_in_the_case_language(
+    db: Session,
+    as_user: Callable[[User], ApiClient],
+    monkeypatch: pytest.MonkeyPatch,
+    case_language: str,
+    question: str,
+) -> None:
+    owner, case = india_case(db, case_language=case_language)
+    provider = ScriptedProvider(blocks=[CitedTextBlock("Answer.", [RawCitation(0, 0, 1, "x")])])
+    use_provider(monkeypatch, provider)
+    response = ask(as_user(owner), case.id, question)
+    assert response.status_code == 200, response.text
+    exchange = db.scalar(select(QAExchange).where(QAExchange.case_id == case.id))
+    assert exchange is not None and exchange.prompt_version is not None
+    assert exchange.prompt_version.startswith("qa_answer_in@")
+
+    (call,) = provider.calls
+    assert call["system"] == load_prompt("system_legal_analyst_in").text
+    rendered = call["question"]
+    language_name = OUTPUT_LANGUAGE_NAMES[case_language]
+    assert (
+        f"Answer in {language_name}" in rendered and f"Write the whole answer in {language_name}." in rendered
+    )
+    assert f"<question>\n{question}\n</question>" in rendered
+    assert f"Case: {case.title}" in rendered and "Opposing party: Vikram Kulkarni" in rendered
+    assert "Ügy:" not in rendered and "$output_language" not in rendered
+    documents: list[CitationDocument] = call["documents"]
+    assert len(documents) == 4  # the scanned memo has no text without OCR
+    assert all(re.fullmatch(r"Document D\d, \d+ passages?", d.context) for d in documents)
+    assert any("धनादेश" in passage for d in documents for passage in d.passages)
+    assert call["demo_hint"].extras == {
+        "question": question,
+        "legal_profile": "in",
+        "output_language": case_language,
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        ("धनादेशाची रक्कम ₹ 4,50,000/- आहे.", True),  # amount
+        ("आरोपीने रुपयांची रोख रक्कम दिल्याचा दावा केला आहे", True),  # rupee word, no digit
+        ("धनादेश ऑगस्टमध्ये परत आला।", True),  # Marathi month name with an inflection
+        ("चेक अगस्त में लौटा।", True),  # Hindi month name
+        ("होय.", False),
+    ],
+)
+def test_india_answers_flag_uncited_facts_in_hindi_and_marathi(
+    db: Session,
+    as_user: Callable[[User], ApiClient],
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    flagged: bool,
+) -> None:
+    owner, case = india_case(db, case_language="mr")
+    use_provider(monkeypatch, ScriptedProvider(blocks=[CitedTextBlock(text, [])]))
+    body = ask(as_user(owner), case.id, "धनादेश केव्हा परत आला?").json()
+    assert body["has_uncited_content"] is flagged
+
+
+def test_hungarian_firm_question_prompt_is_unchanged(
+    world: World, as_user: Callable[[User], ApiClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = ScriptedProvider(blocks=[CitedTextBlock("Rendben.", [])])
+    use_provider(monkeypatch, provider)
+    question = "Mennyi a késedelmi kötbér?"
+    assert ask(as_user(world.editor), world.case.id, question).status_code == 200
+    (call,) = provider.calls
+    hint = call["demo_hint"]
+    assert call["system"] == load_prompt("system_legal_analyst").text
+    assert call["question"] == load_prompt("qa_answer").render(
+        case_metadata=format_case_metadata(hint.case), question=question
+    )
+    assert hint.extras == {"question": question, "legal_profile": "hu", "output_language": "hu"}

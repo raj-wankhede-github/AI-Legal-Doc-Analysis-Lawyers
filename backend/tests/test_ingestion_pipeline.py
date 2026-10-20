@@ -1,4 +1,9 @@
-"""The ingestion pipeline end to end: upload → ``document.ingest`` job → pages/chunks with exact offsets."""
+"""The ingestion pipeline end to end: upload → ``document.ingest`` job → pages/chunks with exact offsets.
+
+Content languages: the upload field and its defaults, Tesseract models and thresholds per language, page
+labels, chunk languages, detection (hu, en, hi, mr) and the ``language_mismatch`` warning, vision gating by
+the deployment and the firm switch. Indian cases use the committed Hindi, Marathi and English samples.
+"""
 
 from __future__ import annotations
 
@@ -7,11 +12,17 @@ from pathlib import Path
 
 import pytesseract
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from tests.factories import login, run_jobs
+from tests.factories import login, make_case, make_firm, run_jobs
 from tests.fixtures.ingestion.builders import (
     DOCX_MIME,
+    IN_MEMO_SCAN_PDF,
+    IN_NOTICE_EN_PDF,
+    IN_RECEIPT_HI_DOCX,
+    IN_REPLY_MR_DOCX,
+    IN_STATEMENT_EN_DOCX,
+    REPO_SAMPLES_DIR,
     SAMPLE_DOCX,
     SAMPLE_PDF,
     docx_bytes,
@@ -22,16 +33,34 @@ from tests.fixtures.ingestion.builders import (
 )
 from verdictum import jobs
 from verdictum.ai.provider import AIRetryableError, LLMUsage
-from verdictum.models import AIUsage, Chunk, Document, DocumentPage, Job
+from verdictum.models import AIUsage, AuditEvent, Chunk, Document, DocumentPage, Job
 from verdictum.services.ingestion import ocr as ocr_module
 from verdictum.services.ingestion import pipeline
+from verdictum.services.ingestion.extract_pdf import ExtractedPage
 from verdictum.services.storage import LocalEncryptedStorage
 
+FULL_ALLOW_LIST = "hun+eng+hin+mar"
+MEMO_GROUND_TRUTH = (
+    REPO_SAMPLES_DIR / "source" / "in" / "ocr_ground_truth" / "03_cheque_return_memo_scanned.txt"
+)
 
-def _upload_ok(client, case_id, filename, data, content_type="application/pdf") -> dict:
-    response = upload(client, case_id, filename, data, content_type)
+
+def _upload_ok(client, case_id, filename, data, content_type="application/pdf", *, language=None) -> dict:
+    response = upload(client, case_id, filename, data, content_type, language=language)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _mime(path: Path) -> str:
+    return DOCX_MIME if path.suffix == ".docx" else "application/pdf"
+
+
+def _ingest(app, db, client, world, path: Path, language: str | None = None) -> Document:
+    """Upload a committed sample as the world's editor and run the ingestion job."""
+    login(client, world.editor)
+    body = _upload_ok(client, world.case.id, path.name, path.read_bytes(), _mime(path), language=language)
+    run_jobs(app)
+    return _document(db, body["id"])
 
 
 def _pages(db, document_id):
@@ -87,6 +116,7 @@ def test_pdf_upload_is_ingested_with_page_references(app, db, client):
         False,
         "hu",
     )
+    assert (document.content_language, document.warnings) == ("hu", [])
     assert document.processed_at is not None
     assert document.error_code is None
     pages, chunks = _assert_page_references(db, document.id)
@@ -95,6 +125,7 @@ def test_pdf_upload_is_ingested_with_page_references(app, db, client):
     ]
     assert {p.method for p in pages.values()} == {"text"}
     assert len(chunks) >= 4
+    assert {c.language for c in chunks} == {"hu"}
     first_page = min(pages.values(), key=lambda p: p.page_no)
     assert "Építő-Mester Kft." in first_page.text
 
@@ -327,11 +358,14 @@ class FakeVisionProvider:
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
         self.calls = 0
+        self.requests: list[tuple[str, str]] = []  # (language_hint, content_language)
 
-    def transcribe_page_image(self, *, png_bytes: bytes, language_hint: str) -> tuple[str, LLMUsage]:
+    def transcribe_page_image(
+        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+    ) -> tuple[str, LLMUsage]:
         self.calls += 1
+        self.requests.append((language_hint, content_language))
         assert png_bytes.startswith(b"\x89PNG")
-        assert language_hint == "hun+eng"
         if self.error is not None:
             raise self.error
         usage = LLMUsage(
@@ -348,7 +382,9 @@ class FakeVisionProvider:
         return "VÉGSZÁMLA\nSzámlaszám: EM-2026/0147", usage
 
 
-def _vision_setup(app, db, client, settings, monkeypatch):
+def _vision_setup(
+    app, db, client, settings, monkeypatch, *, legal_profile="hu", language=None, firm_vision=None
+):
     settings.ocr_engine = "tesseract"
     settings.ocr_vision_fallback = True
     settings.llm_provider = "anthropic"
@@ -357,15 +393,16 @@ def _vision_setup(app, db, client, settings, monkeypatch):
         raise pytesseract.TesseractNotFoundError()
 
     monkeypatch.setattr(ocr_module.pytesseract, "image_to_data", missing)
-    world = make_world(db)
+    world = make_world(db, legal_profile=legal_profile)
+    if firm_vision is not None:
+        world.firm.ocr_vision_fallback = firm_vision
+        db.commit()
     login(client, world.editor)
-    body = _upload_ok(client, world.case.id, "szkennelt.pdf", image_pdf(["x"]))
+    body = _upload_ok(client, world.case.id, "szkennelt.pdf", image_pdf(["x"]), language=language)
     return world, uuid.UUID(body["id"])
 
 
-def test_vision_fallback_records_ai_usage(app, db, client, settings, monkeypatch):
-    world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
-    provider = FakeVisionProvider()
+def _process(app, world, document_id, settings, provider) -> None:
     with app.state.session_factory() as session:
         pipeline.process_document(
             session,
@@ -375,6 +412,13 @@ def test_vision_fallback_records_ai_usage(app, db, client, settings, monkeypatch
             provider_factory=lambda s: provider,
         )
         session.commit()
+
+
+def test_vision_fallback_records_ai_usage(app, db, client, settings, monkeypatch):
+    world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
+    provider = FakeVisionProvider()
+    _process(app, world, document_id, settings, provider)
+    assert provider.requests == [("hun+eng", "hu")]  # the Hungarian prompt input is unchanged
     document = _document(db, document_id)
     assert (document.status, document.ocr_used, document.warnings) == ("ready", True, [])
     page = _pages(db, document_id)[0]
@@ -445,6 +489,260 @@ def test_vision_skipped_when_budget_is_exhausted(app, db, client, settings, monk
     assert "ocr_unavailable" in _document(db, document_id).warnings
 
 
+def test_hungarian_vision_hint_stays_hun_eng_with_the_full_allow_list(app, db, client, settings, monkeypatch):
+    settings.ocr_languages = FULL_ALLOW_LIST
+    world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
+    provider = FakeVisionProvider()
+    _process(app, world, document_id, settings, provider)
+    assert provider.requests == [("hun+eng", "hu")]
+
+
+@pytest.mark.parametrize(
+    ("language", "hint"),
+    [
+        ("en", "English"),
+        ("hi", "Hindi (Devanagari script), with some English"),
+        ("mr", "Marathi (Devanagari script), possibly with Hindi and English"),
+    ],
+)
+def test_vision_hint_and_content_language_per_language(
+    app, db, client, settings, monkeypatch, language, hint
+):
+    settings.ocr_languages = FULL_ALLOW_LIST
+    world, document_id = _vision_setup(
+        app, db, client, settings, monkeypatch, legal_profile="in", language=language, firm_vision=True
+    )
+    provider = FakeVisionProvider()
+    _process(app, world, document_id, settings, provider)
+    assert provider.requests == [(hint, language)]
+    page = _pages(db, document_id)[0]
+    assert page.method == "vision"
+    assert page.label == {"en": "Page 1", "hi": "पृष्ठ 1", "mr": "पृष्ठ 1"}[language]
+
+
+def test_vision_is_skipped_when_the_firm_switch_is_off(app, db, client, settings, monkeypatch):
+    world, document_id = _vision_setup(app, db, client, settings, monkeypatch, firm_vision=False)
+    provider = FakeVisionProvider()
+    _process(app, world, document_id, settings, provider)  # the deployment switch is on
+    assert provider.calls == 0
+    assert _document(db, document_id).warnings == ["ocr_unavailable", "no_text"]
+    assert db.scalar(select(func.count()).select_from(AIUsage)) == 0
+
+
+def test_new_indian_firms_have_vision_off_and_hungarian_firms_on(app, db, client, settings, monkeypatch):
+    assert make_firm(db, legal_profile="in").ocr_vision_fallback is False  # flag not given: profile default
+    assert make_firm(db).ocr_vision_fallback is True  # neither given: today's behaviour
+    settings.ocr_languages = FULL_ALLOW_LIST
+    world, document_id = _vision_setup(
+        app, db, client, settings, monkeypatch, legal_profile="in", language="mr"
+    )
+    provider = FakeVisionProvider()
+    _process(app, world, document_id, settings, provider)
+    assert provider.calls == 0
+    assert _document(db, document_id).warnings == ["ocr_unavailable", "no_text"]
+
+
+# --------------------------------------------------------------------------- content languages
+def test_indian_samples_get_their_language_labels_and_chunk_languages(app, db, client):
+    world = make_world(db, legal_profile="in")
+    expected = [
+        (IN_NOTICE_EN_PDF, "en", ["Page 1", "Page 2"]),
+        (IN_RECEIPT_HI_DOCX, "hi", ["¶ 1–12", "¶ 13–22"]),
+        (IN_REPLY_MR_DOCX, "mr", ["¶ 1–12", "¶ 13–24", "¶ 25–30"]),
+        (IN_STATEMENT_EN_DOCX, "en", ["¶ 1–12", "¶ 13–24", "¶ 25–28"]),
+    ]
+    for path, language, labels in expected:
+        document = _ingest(app, db, client, world, path, language)
+        assert (document.status, document.content_language, document.language, document.warnings) == (
+            "ready",
+            language,
+            language,
+            [],
+        ), path.name
+        pages, chunks = _assert_page_references(db, document.id)
+        assert [p.label for p in sorted(pages.values(), key=lambda p: p.page_no)] == labels
+        assert {c.language for c in chunks} == {language}
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.action == "document.uploaded", AuditEvent.target_id == str(document.id)
+            )
+        )
+        assert event.details["content_language"] == language
+    reply = _ingest(app, db, client, world, IN_REPLY_MR_DOCX, "mr")
+    text = "\n\n".join(p.text for p in _pages(db, reply.id))
+    assert "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी" in text  # Devanagari digits stored as written
+
+
+def test_upload_language_defaults_to_the_case_then_the_firm(app, db, client):
+    marathi_case_world = make_world(db, legal_profile="in", content_language="mr")
+    assert _ingest(app, db, client, marathi_case_world, IN_REPLY_MR_DOCX).content_language == "mr"
+    legacy_case = make_case(  # e.g. a case from before a hu -> in profile switch
+        db, marathi_case_world.firm, marathi_case_world.owner, members={marathi_case_world.editor: "editor"},
+        content_language="hu",
+    )  # fmt: skip
+    login(client, marathi_case_world.editor)
+    body = _upload_ok(client, legacy_case.id, "notice.pdf", IN_NOTICE_EN_PDF.read_bytes())
+    assert body["content_language"] == "en"  # "hu" is no document language of the IN profile: firm default
+    hungarian = make_world(db)
+    assert _ingest(app, db, client, hungarian, SAMPLE_PDF).content_language == "hu"
+
+
+@pytest.mark.parametrize(
+    ("legal_profile", "language"),
+    [("hu", "hi"), ("hu", "mr"), ("hu", "xx"), ("hu", ""), ("hu", "HU"), ("in", "hu"), ("in", "de")],
+)
+def test_invalid_or_forbidden_upload_language_is_rejected(app, db, client, settings, legal_profile, language):
+    world = make_world(db, legal_profile=legal_profile)
+    login(client, world.editor)
+    response = upload(client, world.case.id, "notice.pdf", IN_NOTICE_EN_PDF.read_bytes(), language=language)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert (error["code"], error["details"]["fields"]) == (
+        "validation_error",
+        {"language": ["invalid_language"]},
+    )
+    assert db.scalar(select(func.count()).select_from(Document)) == 0
+    assert db.scalar(select(func.count()).select_from(Job)) == 0
+    assert list(Path(settings.storage_dir).rglob("*.vde")) == []
+
+
+@pytest.mark.parametrize(
+    ("legal_profile", "path", "language", "detected"),
+    [
+        ("hu", IN_NOTICE_EN_PDF, "hu", "en"),  # Hungarian versus English: today's markers
+        ("in", IN_RECEIPT_HI_DOCX, "en", "hi"),  # Devanagari text, Latin language
+        ("in", IN_STATEMENT_EN_DOCX, "mr", "en"),  # Latin text, Devanagari language
+        ("in", IN_REPLY_MR_DOCX, "hi", "mr"),  # Marathi uploaded as Hindi: 28 Marathi markers, 0 Hindi
+        ("in", IN_RECEIPT_HI_DOCX, "mr", "hi"),  # Hindi uploaded as Marathi: 22 Hindi markers, 1 Marathi
+    ],
+)
+def test_language_mismatch_is_a_warning_and_never_switches(
+    app, db, client, legal_profile, path, language, detected
+):
+    world = make_world(db, legal_profile=legal_profile)
+    document = _ingest(app, db, client, world, path, language)
+    assert (document.status, document.content_language, document.language) == ("ready", language, detected)
+    assert document.warnings == ["language_mismatch"]
+    assert {c.language for c in _chunks(db, document.id)} == {language}  # searched as chosen
+
+
+def test_weak_hindi_marathi_evidence_gives_no_warning(app, db, client):
+    world = make_world(db, legal_profile="in")
+    short_marathi = docx_bytes(
+        [
+            "सदर धनादेश कोणत्याही कायदेशीर देण्यापोटी देण्यात आला नव्हता आणि ती रक्कम चुकीची आहे.",
+            "माझ्या अशिलांनी रोख रक्कम दिली होती, परंतु पावती देण्यात आली नाही व हिशोब मान्य नाही.",
+        ]
+    )
+    login(client, world.editor)
+    body = _upload_ok(client, world.case.id, "reply.docx", short_marathi, DOCX_MIME, language="hi")
+    run_jobs(app)
+    document = _document(db, body["id"])
+    assert document.language == "mr"  # shown as the detected language ...
+    assert document.warnings == []  # ... but 7 markers are too weak for a Hindi/Marathi warning
+
+
+def test_hungarian_samples_are_detected_as_hungarian_without_a_warning(app, db, client):
+    world = make_world(db)
+    for name, detected, warnings in (
+        ("01_vallalkozasi_szerzodes.pdf", "hu", []),
+        ("02_atadas_atveteli_jegyzokonyv.docx", "hu", []),
+        ("03_vegszamla_szkennelt.pdf", None, ["ocr_unavailable", "no_text"]),
+        ("04_levelezes.docx", "hu", []),
+        ("05_fizetesi_felszolitas.pdf", "hu", []),
+    ):
+        document = _ingest(app, db, client, world, REPO_SAMPLES_DIR / name)
+        assert (document.content_language, document.language, document.warnings) == ("hu", detected, warnings)
+
+
+def test_scanned_marathi_memo_uses_marathi_models_and_threshold(app, db, client, settings, monkeypatch):
+    settings.ocr_engine = "tesseract"
+    settings.ocr_languages = FULL_ALLOW_LIST
+    calls: list[str] = []
+    words = ["धनादेश", "परत", "ज्ञापन", "/", "Cheque", "Return", "Memo", "004512", "अपुरा", "निधी"]
+    data = {
+        "block_num": [1] * len(words),
+        "par_num": [1] * len(words),
+        "line_num": [1] * 3 + [2] * 4 + [3] * 3,
+        "text": words,
+        "conf": [88] * len(words),
+    }
+
+    def fake_image_to_data(image, **kwargs):
+        calls.append(kwargs["lang"])
+        return data
+
+    monkeypatch.setattr(ocr_module.pytesseract, "image_to_data", fake_image_to_data)
+    world = make_world(db, legal_profile="in")
+    document = _ingest(app, db, client, world, IN_MEMO_SCAN_PDF, "mr")
+    assert calls == ["mar+eng"]
+    page = _pages(db, document.id)[0]
+    assert (page.method, page.label, page.ocr_confidence) == ("ocr", "पृष्ठ 1", 88.0)
+    assert page.text == "धनादेश परत ज्ञापन\n/ Cheque Return Memo\n004512 अपुरा निधी"
+    assert (document.ocr_used, document.warnings) == (True, [])
+    assert {c.language for c in _chunks(db, document.id)} == {"mr"}
+    # The threshold comes from the language table (calibrated per language).
+    monkeypatch.setitem(pipeline.LOW_CONFIDENCE_THRESHOLDS, "mr", 90.0)
+    jobs.enqueue(db, firm_id=world.firm.id, kind="document.ingest", payload={"document_id": str(document.id)})
+    db.commit()
+    run_jobs(app)
+    assert _document(db, document.id).warnings == ["ocr_low_confidence"]
+
+
+@pytest.mark.parametrize(
+    ("language", "expected_models", "label"), [("hu", "hun+eng", "1. oldal"), ("en", "eng", "Page 1")]
+)
+def test_default_allow_list_ocrs_each_document_with_its_own_models(
+    app, db, client, settings, monkeypatch, language, expected_models, label
+):
+    """The default allow-list holds all four models; a Hungarian scan is still read with exactly hun+eng."""
+    settings.ocr_engine = "tesseract"
+    monkeypatch.delenv("VERDICTUM_OCR_LANGUAGES", raising=False)
+    settings.ocr_languages = type(settings)(_env_file=None).ocr_languages
+    assert settings.ocr_languages == FULL_ALLOW_LIST
+    calls: list[str] = []
+    data = {"block_num": [1], "par_num": [1], "line_num": [1], "text": ["EM-2026/0147"], "conf": [90]}
+
+    def fake_image_to_data(image, **kwargs):
+        calls.append(kwargs["lang"])
+        return data
+
+    monkeypatch.setattr(ocr_module.pytesseract, "image_to_data", fake_image_to_data)
+    world = make_world(db)
+    login(client, world.editor)
+    body = _upload_ok(client, world.case.id, "scan.pdf", image_pdf(["x"]), language=language)
+    run_jobs(app)
+    document = _document(db, body["id"])
+    assert calls == [expected_models]
+    assert (document.content_language, document.ocr_used) == (language, True)
+    assert _pages(db, document.id)[0].label == label
+
+
+def test_language_without_an_allowed_tesseract_model(app, db, client, settings, monkeypatch):
+    settings.ocr_engine = "tesseract"
+    settings.ocr_languages = "hun+eng"  # a deployment without the hin/mar models
+    calls: list[str] = []
+    monkeypatch.setattr(ocr_module.pytesseract, "image_to_data", lambda image, **kw: calls.append(kw["lang"]))
+    world = make_world(db, legal_profile="in")
+    document = _ingest(app, db, client, world, IN_MEMO_SCAN_PDF, "mr")
+    assert calls == []
+    assert document.warnings == ["ocr_language_unavailable", "no_text"]
+
+
+def test_reprocessing_resets_language_warnings(app, db, client):
+    world = make_world(db, legal_profile="in")
+    document = _ingest(app, db, client, world, IN_RECEIPT_HI_DOCX, "en")
+    assert document.warnings == ["language_mismatch"]
+    document.content_language = "hi"
+    db.commit()
+    jobs.enqueue(db, firm_id=world.firm.id, kind="document.ingest", payload={"document_id": str(document.id)})
+    db.commit()
+    run_jobs(app)
+    document = _document(db, document.id)
+    assert (document.warnings, document.language) == ([], "hi")
+    assert {c.language for c in _chunks(db, document.id)} == {"hi"}
+
+
 # --------------------------------------------------------------------------- helpers
 def test_heartbeat_refreshes_the_job_lock(app, db, frozen_time):
     world = make_world(db)
@@ -463,13 +761,45 @@ def test_heartbeat_refreshes_the_job_lock(app, db, frozen_time):
         (["A Felek a szerződést az alábbi feltételekkel kötik meg, és a Vállalkozó vállalja."], "hu"),
         (["The parties agree that the contractor shall be paid in full by the customer."], "en"),
         (["12345 67890"], None),
+        (["सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी नहीं पाई गई।"], "hi"),
+        (["माझे अशील मान्य करतात की नोटीस मिळाली आहे, परंतु रक्कम मान्य नाही व ते वाद आहेत आणि असे आहे."], "mr"),
+        (["धनादेश क्रमांक ००४५१२ परत"], None),  # Devanagari, but too few markers
     ],
 )
 def test_detect_language(texts, expected):
-    from verdictum.services.ingestion.extract_pdf import ExtractedPage
-
     pages = [ExtractedPage(page_no=i + 1, label="", text=t, method="text") for i, t in enumerate(texts)]
     assert pipeline.detect_language(pages) == expected
+
+
+def _evidence(text: str) -> pipeline.LanguageEvidence:
+    return pipeline.language_evidence([ExtractedPage(page_no=1, label="", text=text, method="ocr")])
+
+
+def test_bilingual_marathi_english_memo_is_not_a_mismatch():
+    """The scanned bank memo is a bilingual form: mostly Latin letters, but 29 % Devanagari."""
+    evidence = _evidence(MEMO_GROUND_TRUTH.read_text(encoding="utf-8"))
+    assert evidence.detected == "en"
+    assert evidence.dominant_script == "latin"
+    assert 0.2 <= evidence.devanagari_share < 0.5
+    assert pipeline.language_mismatch(evidence, "mr") is False
+    assert pipeline.language_mismatch(evidence, "en") is False
+
+
+def test_language_mismatch_rules():
+    english = " ".join(
+        ["The said cheque was returned unpaid by the bank and the payee is entitled to costs."] * 6
+    )
+    assert pipeline.language_mismatch(_evidence(english), "en") is False
+    assert pipeline.language_mismatch(_evidence(english), "hi") is True  # no Devanagari at all
+    assert pipeline.language_mismatch(_evidence(english), "hu") is True
+    receipt = " ".join(
+        ["सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।"] * 4
+    )
+    assert pipeline.language_mismatch(_evidence(receipt), "hi") is False
+    assert pipeline.language_mismatch(_evidence(receipt), "mr") is True  # 20 Hindi markers, 4 Marathi ("या")
+    assert pipeline.language_mismatch(_evidence(receipt), "en") is True
+    short = _evidence("धनादेश क्रमांक ००४५१२ परत आला")  # too little text for any rule
+    assert all(pipeline.language_mismatch(short, code) is False for code in ("hu", "en", "hi", "mr"))
 
 
 def test_failure_after_storing_removes_the_blob(app, db, client, settings, monkeypatch):

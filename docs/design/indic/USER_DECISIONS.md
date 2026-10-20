@@ -1,0 +1,37 @@
+# User decisions (2026-10-20) — binding for the design and implementation
+
+Approved by the user ("go with your recommendations for all three"), on top of the OCR design summary given in chat.
+
+## OCR design approved in chat
+1. OCR language is per document. Firms get allowed document languages plus a default: HU firm = hu, en; IN firm = en, hi, mr. The upload dialog picks the language from the firm's list, defaulting from the case, then the firm. `VERDICTUM_OCR_LANGUAGES` becomes the deployment-wide upper bound / allow-list (`hun+eng+hin+mar` in Docker).
+2. At most two Tesseract languages per document, taken from a fixed mapping and never from user input: hu → `hun+eng` (unchanged), en → `eng`, hi → `hin+eng`, mr → `mar+eng`.
+3. Docker installs Debian `tesseract-ocr-hin` and `tesseract-ocr-mar` (tessdata "fast").
+4. Vision fallback:
+   - The flow is the same as today.
+   - Low-confidence threshold per language. All languages start at 60; calibrate hi/mr on the samples.
+   - The vision prompt becomes language-aware: keep Devanagari exactly (matras, halant, nukta, danda, Devanagari digits); no translation or transliteration; language-appropriate or neutral markers instead of the Hungarian `[olvashatatlan]`/`[üres oldal]`. Check every consumer of those markers.
+   - Per-firm on/off switch.
+   - Demo mode keeps it off.
+5. Devanagari text handling:
+   - NFC normalisation is kept, and ZWJ/ZWNJ removal is kept, applied identically to chunks and quotes.
+   - Stored text keeps Devanagari digits as written; search and the quote-number guard fold ०–९ to 0–9.
+   - The danda `।` and double danda `॥` end sentences in chunking.
+   - Page labels are stored in the document language (`पृष्ठ N` for hi/mr) and displayed in the UI language.
+6. Language detection extended to hi/mr (script + marker words). A mismatch with the chosen language gives a document warning plus a "re-run OCR as …" action. The language never switches silently.
+7. Proof: fictional scanned Marathi + Hindi pages (clean) and one degraded page, with ground truth. CI checks `tesseract --list-langs` contains hin and mar, and runs a CER test inside the built api image (e.g. CER ≤ 5% on clean scans).
+
+## The three open questions — user chose the recommendations
+- **Q1 Model quality:** start with the standard Debian (fast) models. Measure "best" models on the Devanagari samples, and switch only if measurably better (then download pinned by SHA-256 in the Dockerfile).
+- **Q2 Vision fallback default for new IN firms:** OFF by default. The firm admin switches it on; the monthly AI budget still applies. Reasons: cost, and page images leaving the server (DPDP Act 2023). Existing HU behaviour: keep today's effective behaviour for existing HU firms (backfill so nothing changes for them).
+- **Q3 Auto-detect at upload:** NO auto-detect option for now. Explicit language choice only, plus the mismatch warning from point 6.
+
+## Other user statements
+- Hindi and Marathi must be fully selectable UI languages (not greyed out). The UI language is only the interface translation, independent of document language.
+- Do not write code until the user approves the full design.
+
+## Approval (2026-10-20, later): "approved, go with your recommendation on new hungarian firms"
+- Q23: new HU firms default to vision fallback ON (today's behaviour); new IN firms OFF.
+- Test with sample Hindi, English and Marathi documents; test locally on Docker.
+- Work in phases: test each phase, commit, push to GitHub, and merge into main (PR per phase, merge when CI is green). Do not build everything first and test at the end.
+- Update README.md, docs/architecture.md, CLAUDE.md (create it; none exists) and other docs where relevant.
+- Collect questions for the user and ask them at the end; meanwhile apply the recommended default and keep building, so the code can be adjusted after the answers.

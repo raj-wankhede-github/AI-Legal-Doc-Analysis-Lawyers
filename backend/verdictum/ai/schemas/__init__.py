@@ -23,8 +23,11 @@ from verdictum.ai.schemas.drafting import (
     DraftParagraph,
     DraftSectionOutput,
     has_missing_marker,
+    missing_marker_prefix,
     missing_markers,
+    normalize_missing_markers,
 )
+from verdictum.ai.schemas.overrides import apply_description_overrides, schema_for
 
 __all__ = [
     "MISSING_MARKER_RE",
@@ -45,6 +48,10 @@ __all__ = [
     "Point",
     "SourceRef",
     "TimelineEvent",
+    "apply_description_overrides",
     "has_missing_marker",
+    "missing_marker_prefix",
     "missing_markers",
+    "normalize_missing_markers",
+    "schema_for",
 ]

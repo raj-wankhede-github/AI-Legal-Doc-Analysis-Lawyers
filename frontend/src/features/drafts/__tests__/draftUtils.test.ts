@@ -7,6 +7,7 @@ import {
   diffVersions,
   draftEditorPath,
   flaggedParagraphDomIds,
+  hasMissingMarker,
   mergeReplacements,
   paragraphFlag,
   paragraphKey,
@@ -71,6 +72,46 @@ describe('splitMissingMarkers', () => {
   it('returns an empty list for empty text and a single segment without markers', () => {
     expect(splitMissingMarkers('')).toEqual([]);
     expect(splitMissingMarkers('Nincs jelölés.')).toEqual([{ text: 'Nincs jelölés.', missing: false }]);
+  });
+
+  it('splits the [[MISSING: …]] markers of English, Hindi and Marathi drafts', () => {
+    expect(splitMissingMarkers('To: Vikram Kulkarni, [[MISSING: postal address of the drawer]].')).toEqual([
+      { text: 'To: Vikram Kulkarni, ', missing: false },
+      { text: '[[MISSING: postal address of the drawer]]', missing: true },
+      { text: '.', missing: false },
+    ]);
+    expect(splitMissingMarkers('न्यायालय: [[ missing : न्यायालयाचे नाव]]')).toEqual([
+      { text: 'न्यायालय: ', missing: false },
+      { text: '[[ missing : न्यायालयाचे नाव]]', missing: true },
+    ]);
+  });
+
+  it('recognises a localised Hindi or Marathi keyword like the backend (MISSING_MARKER_RE)', () => {
+    const text = 'पता: [[अनुपलब्ध: पत्ता]]; दिनांक: [[माहिती उपलब्ध नाही: तारीख]]।';
+    expect(splitMissingMarkers(text)).toEqual([
+      { text: 'पता: ', missing: false },
+      { text: '[[अनुपलब्ध: पत्ता]]', missing: true },
+      { text: '; दिनांक: ', missing: false },
+      { text: '[[माहिती उपलब्ध नाही: तारीख]]', missing: true },
+      { text: '।', missing: false },
+    ]);
+    // ZWNJ / ZWJ may sit inside a Devanagari keyword (written as code points: they are invisible).
+    const zwnj = String.fromCharCode(0x200c);
+    const zwj = String.fromCharCode(0x200d);
+    expect(hasMissingMarker(`[[अनु${zwnj}पलब्ध: पत्ता]]`)).toBe(true);
+    expect(splitMissingMarkers(`[[माहि${zwj}ती नाही: तारीख]]`)).toEqual([
+      { text: `[[माहि${zwj}ती नाही: तारीख]]`, missing: true },
+    ]);
+    expect(hasMissingMarker('[[HIÁNYZÓ: összeg]]')).toBe(true);
+  });
+
+  it('does not treat other bracketed text or plain Devanagari text as a marker', () => {
+    expect(hasMissingMarker('[[Note: x]]')).toBe(false);
+    expect(hasMissingMarker('[MISSING: x]')).toBe(false);
+    expect(hasMissingMarker('धनादेश क्रमांक 004512 दि. 14.08.2026 रोजी परत आला.')).toBe(false);
+    // A keyword is at most 40 characters long.
+    expect(hasMissingMarker(`[[${'क'.repeat(41)}: x]]`)).toBe(false);
+    expect(hasMissingMarker(`[[${'क'.repeat(40)}: x]]`)).toBe(true);
   });
 });
 

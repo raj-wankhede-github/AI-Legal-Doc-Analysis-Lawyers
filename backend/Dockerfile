@@ -8,7 +8,7 @@
 #   migrate              alembic upgrade head                (needs VERDICTUM_MIGRATION_DATABASE_URL)
 #
 # Build stage: resolves and installs wheels only (no compilers, no sdist build scripts).
-# Runtime stage: Python + Tesseract (hun, eng) + the virtualenv + application source; runs as uid 10001.
+# Runtime stage: Python + Tesseract (hun, eng, hin, mar) + the virtualenv + application source; runs as uid 10001.
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
@@ -47,14 +47,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VERDICTUM_ENV=production \
     VERDICTUM_STORAGE_DIR=/data/storage \
     VERDICTUM_OCR_ENGINE=tesseract \
-    VERDICTUM_OCR_LANGUAGES=hun+eng
+    VERDICTUM_OCR_LANGUAGES=hun+eng+hin+mar
 
-# OCR engine + Hungarian/English models. No recommends (keeps compilers, docs and X11 out of the image).
+# OCR engine + Tesseract (hun, eng, hin, mar) models (Debian "fast" tessdata); each document is OCR'd only with
+# the models of its content language. No recommends (keeps compilers, docs and X11 out of the image).
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng \
+ && apt-get install --yes --no-install-recommends \
+            tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
- && tesseract --list-langs | grep -qx hun \
+ && langs="$(tesseract --list-langs 2>/dev/null)" \
+ && for l in hun eng hin mar; do printf '%s\n' "$langs" | grep -qx "$l" || { echo "missing tessdata: $l" >&2; exit 1; }; done \
  && python -m pip uninstall --yes --root-user-action=ignore pip \
  && groupadd --system --gid 10001 verdictum \
  && useradd --system --uid 10001 --gid verdictum --home-dir /nonexistent --no-create-home \

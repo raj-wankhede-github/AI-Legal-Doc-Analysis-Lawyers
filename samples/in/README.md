@@ -20,7 +20,7 @@ machine-authored and need review by a native speaker. The legal statements in th
 | | |
 |---|---|
 | Client (complainant / payee) | Mulshi Valley Building Supplies Pvt. Ltd., Pirangut, Taluka Mulshi, Pune |
-| Opposing party (accused / drawer) | Vikram Kulkarni, proprietor of Kulkarni Constructions, Pune |
+| Opposing party (accused / drawer) | Vikram Kulkarni, proprietor of Kalpit Constructions, Pune |
 | Law firm | Deshpande & Associates, Advocates (Adv. Meera Deshpande), Pune |
 | Amount | ₹ 4,50,000 (three invoices: ₹ 1,62,000 + ₹ 1,48,500 + ₹ 1,39,500) |
 
@@ -54,8 +54,8 @@ machine-authored and need review by a native speaker. The legal statements in th
 | 5 | `05_statement_of_account_en.docx` | DOCX | en | The client's ledger: three invoices, the deposited and returned cheque, „No cash receipt recorded” (1 page in Word) |
 
 **Why the Marathi reply is a DOCX** (design critic B-M1): PDFium returns Chrome-printed Devanagari with spaces
-inside words, and occasionally a repeated syllable. On this machine it returned „तोंडी” as „तोंडीतोंडी” and
-„नोंदवली” as „नोंदवनोंली”. A Devanagari text-layer PDF would make quotes, search and language detection depend
+inside words, and occasionally a repeated syllable. On this machine (with the first build's font) it returned
+„तोंडी” as „तोंडीतोंडी” and „नोंदवली” as „नोंदवनोंली”. A Devanagari text-layer PDF would make quotes, search and language detection depend
 on that defect. DOCX text extracts exactly. The defect itself is handled by ingestion and tested with a
 dedicated fixture, `backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.pdf`. That fixture's text avoids
 the repeated-syllable words, so it differs from its source by spacing only. **No ground truth, verbatim
@@ -101,17 +101,18 @@ interactive portals were not queried directly.
 |---|---|---|---|---|
 | demo law firm | Deshpande & Associates, Advocates | `"Deshpande & Associates" advocates Pune`, `"Deshpande and Associates" Pune law firm`, `"Deshpande & Associates" India` | No firm of that name. Individual advocates named Deshpande practise in Pune; a „Rahul Deshpande & Associates” (Goa, consultancy) is a different name. | **kept** (fallback „Kalpit Legal Chambers” also has no match) |
 | client (payee) | Mulshi Valley Building Supplies Pvt. Ltd. | `"Mulshi Valley Building Supplies"`, registry aggregators | No match. Only unrelated „Valley Building Supplies” companies in Canada, and Mulshi Dam. | **kept** |
-| drawer's business | Kulkarni Constructions | `"Kulkarni Constructions" Pune`, `… Maharashtra contractor`, `… Hinjewadi builder` | No firm of exactly that name. Kulkarni-led builders exist under other names (D S Kulkarni Developers, V R Kulkarni and Associates, Kulkarni Schemes, and small contractors in Solapur, Bhusawal and Chhatrapati Sambhajinagar). | **kept**; the name is generic, see the open question below (fallback „Kalpit Constructions”: no match either) |
+| drawer's business | Kulkarni Constructions (first choice) | `"Kulkarni Constructions" Pune`, `… Maharashtra contractor`, `… Hinjewadi builder` | No firm of exactly that name. Kulkarni-led builders exist under other names (D S Kulkarni Developers, V R Kulkarni and Associates, Kulkarni Schemes, and small contractors in Solapur, Bhusawal and Chhatrapati Sambhajinagar). | **replaced** by the pre-agreed fallback „Kalpit Constructions” (no match), see below |
 | drawer's site | Kalpit Residency, Hinjewadi (fictional) | `"Kalpit Residency" Hinjewadi` | No match. Similar names exist elsewhere: Shree Kalp Residency (Chakan), Kalpataru Residency (Hyderabad), Kapil Residency (Balewadi). | kept |
 | drawee bank | Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch | `"Udaharan Sahakari Bank"` | No match. | kept |
 | collecting bank | Namuna Urban Co-operative Bank Ltd. (fictional), Kothrud Branch | `"Namuna Urban Co-operative Bank"` | No match. | kept |
 | consumer-case defendant | Namuna Motors (fictional) | `"Namuna Motors"` | No match. Nagarjuna Motors and Nassau Motor Company are different names. | kept |
 
 The firm slug and e-mail domain therefore stay `deshpande-advocates` / `deshpande-advocates.example`.
-**Open question:** "Kulkarni Constructions" is the drawer's business, in a negative story (a dishonoured
-cheque), and the name is generic enough that an unregistered proprietorship of that name may exist somewhere.
-Switching to the fallback „Kalpit Constructions” takes one line in `source/in/case_facts_in.py`
-(`DRAWER_BUSINESS`) plus a rebuild, and the WP9 seed constants follow.
+The drawer's business appears in a negative story (a dishonoured cheque), and "Kulkarni Constructions" is
+generic enough that an unregistered proprietorship of that name may exist somewhere. It was therefore replaced
+by the fallback **„Kalpit Constructions”** (Hindi „कल्पित कंस्ट्रक्शन्स”, Marathi „कल्पित कन्स्ट्रक्शन्स”, e-mail
+domain `kalpit-constructions.example`; `DRAWER_BUSINESS` in `source/in/case_facts_in.py`) before the set was
+regenerated. The drawer himself is still the fictional person Vikram Kulkarni.
 
 ## Why these fixtures are safe
 
@@ -132,13 +133,28 @@ Switching to the fallback „Kalpit Constructions” takes one line in `source/i
 
 * Headless Chrome shapes Devanagari with HarfBuzz. `templates/base_in.css` does **not** disable ligatures,
   because conjuncts, the reph and matras need GSUB shaping. The Latin-only notice (01) disables them itself.
-* Font stack: `Noto Serif Devanagari, Noto Sans Devanagari, Nirmala UI, Lohit Devanagari`.
-  * Noto Serif Devanagari (OFL) is recommended.
-  * This set was generated with **Nirmala UI**, the only Devanagari font on the build machine. Its OS/2
-    `fsType` is 0x0008 (editable embedding), so embedding a subset is allowed. The embedded fonts are recorded
-    in `manifest.json` → `generator.tool_versions.embedded_fonts`.
+* Devanagari font: **Noto Serif Devanagari** v2.006 (SIL Open Font License 1.1), and nothing else. The font
+  stack is `"Noto Serif Devanagari", serif`; no proprietary Devanagari font (such as Nirmala UI) is listed, so
+  Chrome cannot fall back to one, and `build_in.py` stops if one is embedded.
+  * Source: the official release
+    <https://github.com/notofonts/devanagari/releases/download/NotoSerifDevanagari-v2.006/NotoSerifDevanagari-v2.006.zip>
+    (zip SHA-256 `b823456dfaf6ef8b438eeb906da42effe01927add1e3416ecc86c99c5f1cf098`), files `full/ttf/`:
+
+    | File | SHA-256 |
+    |---|---|
+    | `NotoSerifDevanagari-Regular.ttf` | `e3aafe3baf7d8601b2c895fd10ee74ad6b108dad0f7617c3211f6fc7d7d2aada` |
+    | `NotoSerifDevanagari-Bold.ttf` | `4e0bcf1dced06476ca166344e6e6b56288ff47e89b7d03326578d559e7437387` |
+
+  * The font is not installed system-wide. `build_in.py --devanagari-font-dir <folder>` checks both files
+    against these hashes (pinned in `DEVANAGARI_FONT_FILES`) and inlines them into the HTML as `@font-face`
+    `data:` URLs; the Devanagari templates allow only `font-src data:`. Subsets are embedded in the PDFs, as
+    the OFL permits. The embedded fonts are recorded in `manifest.json` → `generator.tool_versions.embedded_fonts`,
+    the font source and hashes in `generator.devanagari_font`.
+  * PDFium also repeats a syllable in some bold Noto text before rasterising (the memo's „अपुरा” as
+    „अपुरापुरा”). The build's text-layer check ignores such repeats only; any other difference stops the build.
 * DOCX (python-docx):
-  * Devanagari uses the complex-script slot: `w:rFonts w:cs="Nirmala UI"`, `w:szCs`, `w:bCs`;
+  * Devanagari uses the complex-script slot: `w:rFonts w:cs="Noto Serif Devanagari"`, `w:szCs`, `w:bCs` (the
+    font is named, not embedded; Word substitutes a Devanagari font where it is not installed);
   * language tags `w:lang w:val="en-IN" w:bidi="hi-IN"/"mr-IN"`;
   * ZIPs are normalised (fixed timestamps), so the builds are byte-reproducible.
 * Scans: `simulate_scan` from `build_samples.py`, with the memo's own parameters. These are 300 DPI,
@@ -151,14 +167,16 @@ Run from the repository root, with the venv of `samples/README.md` and Chrome. G
 Windows step; CI only verifies the committed bytes.
 
 ```powershell
-samples/.venv/Scripts/python samples/source/in/build_in.py --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+samples/.venv/Scripts/python samples/source/in/build_in.py --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+    --devanagari-font-dir <folder with the two Noto Serif Devanagari TTFs above>
 samples/.venv/Scripts/python samples/source/verify_samples.py --set in
 samples/.venv/Scripts/python samples/source/verify_samples.py --set ocr-smoke
 samples/.venv/Scripts/python samples/source/verify_samples.py --set in --word    # DOCX page counts via MS Word
 samples/.venv/Scripts/python -m pytest samples/source/tests -q
 ```
 
-Two consecutive builds on Windows 10 with Chrome 155 and Nirmala UI gave identical bytes for all 16 outputs.
+Two consecutive builds on Windows 10 with Chrome 155.0.8059.80 and Noto Serif Devanagari v2.006 gave identical
+bytes for all 16 outputs.
 A different Chrome version or font can shift line breaks. In that case, rebuild and commit the refreshed
 manifests.
 

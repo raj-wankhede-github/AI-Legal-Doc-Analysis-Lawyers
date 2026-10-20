@@ -15,6 +15,10 @@ Flow:
    Text is then normalised (:mod:`.normalize`) and split into page-local chunks with exact offsets
    (:mod:`.chunking`).
 
+Every document has a content language (``hu``, ``en``, ``hi``, ``mr``), chosen at upload. It selects the
+Tesseract models, the page labels and the search configuration. Ingestion never changes it; the detected
+language is stored separately and only raises a warning when it disagrees.
+
 Everything that touches PDFium goes through :data:`PDFIUM_LOCK`. PDFium is not thread-safe, and uploads
 (threadpool) and the embedded worker can run at the same time.
 """
@@ -34,9 +38,31 @@ WARNING_OCR_LOW_CONFIDENCE = "ocr_low_confidence"
 WARNING_OCR_FAILED = "ocr_failed"
 WARNING_PDF_ACTIVE_CONTENT = "pdf_active_content"
 WARNING_NO_TEXT = "no_text"
+WARNING_OCR_LANGUAGE_UNAVAILABLE = "ocr_language_unavailable"  # no Tesseract model for the language
+WARNING_LANGUAGE_MISMATCH = "language_mismatch"  # the text looks like another language than the chosen one
+WARNING_TEXT_LAYER_SUSPECT = "text_layer_suspect"  # broken Devanagari text layer that OCR could not replace
+# Warnings that ingestion computes (and therefore resets when a document is processed again).
 INGESTION_WARNINGS: frozenset[str] = frozenset(
-    {WARNING_OCR_UNAVAILABLE, WARNING_OCR_LOW_CONFIDENCE, WARNING_OCR_FAILED, WARNING_NO_TEXT}
+    {
+        WARNING_OCR_UNAVAILABLE,
+        WARNING_OCR_LOW_CONFIDENCE,
+        WARNING_OCR_FAILED,
+        WARNING_NO_TEXT,
+        WARNING_OCR_LANGUAGE_UNAVAILABLE,
+        WARNING_LANGUAGE_MISMATCH,
+        WARNING_TEXT_LAYER_SUSPECT,
+    }
 )
+
+# Frequent Latin-script function words: language detection (Hungarian versus English) and the legacy-font
+# check of Devanagari PDFs (a page with these words is an English or Hungarian page, not a broken font).
+HU_MARKERS: frozenset[str] = frozenset(
+    {"a", "az", "és", "hogy", "nem", "egy", "szerint", "valamint", "továbbá", "által", "illetve", "amely",
+     "pedig", "vagy", "részére", "kell", "napján", "felek", "számú", "alapján"}
+)  # fmt: skip
+EN_MARKERS: frozenset[str] = frozenset(
+    {"the", "and", "of", "to", "in", "is", "that", "for", "with", "by", "this", "shall", "be", "are", "on"}
+)  # fmt: skip
 
 # Serialises every PDFium call in the process (see module docstring). Re-entrant so helpers can nest.
 PDFIUM_LOCK = threading.RLock()
@@ -63,16 +89,21 @@ def unique(items: list[str]) -> list[str]:
 
 __all__ = [
     "DOCX_MIME",
+    "EN_MARKERS",
+    "HU_MARKERS",
     "INGESTION_WARNINGS",
     "PDFIUM_LOCK",
     "PDF_MIME",
     "SUPPORTED_MIME_TYPES",
     "WARNING_DUPLICATE",
+    "WARNING_LANGUAGE_MISMATCH",
     "WARNING_NO_TEXT",
     "WARNING_OCR_FAILED",
+    "WARNING_OCR_LANGUAGE_UNAVAILABLE",
     "WARNING_OCR_LOW_CONFIDENCE",
     "WARNING_OCR_UNAVAILABLE",
     "WARNING_PDF_ACTIVE_CONTENT",
+    "WARNING_TEXT_LAYER_SUSPECT",
     "IngestionError",
     "unique",
 ]

@@ -1,9 +1,10 @@
 /* Shared print styles for the Indian Verdictum sample set (injected by build_in.py).
    Unlike base.css, ligatures are NOT disabled: Devanagari conjuncts, half forms, the reph and the
    matras need OpenType GSUB shaping (akhn, rphf, half, pres, blws, abvs). Fonts are local only (no
-   network). Devanagari: Noto Serif/Sans Devanagari (OFL) when installed, otherwise Nirmala UI
-   (Windows; OS/2 fsType 0x0008, editable embedding) or Lohit Devanagari (Linux). The embedded font
-   is recorded in the manifests. */
+   network). Devanagari: Noto Serif Devanagari (SIL OFL 1.1) only; build_in.py inlines the pinned font
+   files as @font-face data: URLs (templates with Devanagari allow font-src data:). No other Devanagari
+   font is listed, so Chrome cannot fall back to a proprietary one. The embedded fonts are recorded in
+   the manifests. */
 html {
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -11,7 +12,7 @@ html {
 body {
   margin: 0;
   color: #111;
-  font-family: "Noto Serif Devanagari", "Noto Sans Devanagari", "Nirmala UI", "Lohit Devanagari", serif;
+  font-family: "Noto Serif Devanagari", serif;
   font-size: 12pt;
   line-height: 1.5;
   hyphens: manual;

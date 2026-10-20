@@ -15,14 +15,14 @@
     "client_name": "Mulshi Valley Building Supplies Pvt. Ltd.",
     "client_role": "complainant / payee",
     "opposing_party": "Vikram Kulkarni",
-    "opposing_role": "accused / drawer, proprietor of Kulkarni Constructions",
+    "opposing_role": "accused / drawer, proprietor of Kalpit Constructions",
     "law_firm": "Deshpande & Associates, Advocates",
     "amount_in_dispute": {
       "amount": 450000,
       "currency": "INR",
       "text": "₹ 4,50,000/-"
     },
-    "description": "Mulshi Valley Building Supplies Pvt. Ltd. (complainant/payee) supplied TMT steel and cement worth ₹ 4,50,000/- to the construction site of Kulkarni Constructions in July 2026. Cheque No. 004512 for the full amount, drawn by the proprietor Vikram Kulkarni, was returned unpaid on 14.08.2026 for insufficient funds. A statutory notice under section 138(b) of the Negotiable Instruments Act was served on 14.09.2026; the drawer's Marathi reply calls the cheque a blank security cheque, alleges a cash part-payment of ₹ 50,000/- without a receipt, complains about the steel quality and denies the debt. The complaint is due within one month of the cause of action (30.09.2026)."
+    "description": "Mulshi Valley Building Supplies Pvt. Ltd. (complainant/payee) supplied TMT steel and cement worth ₹ 4,50,000/- to the construction site of Kalpit Constructions in July 2026. Cheque No. 004512 for the full amount, drawn by the proprietor Vikram Kulkarni, was returned unpaid on 14.08.2026 for insufficient funds. A statutory notice under section 138(b) of the Negotiable Instruments Act was served on 14.09.2026; the drawer's Marathi reply calls the cheque a blank security cheque, alleges a cash part-payment of ₹ 50,000/- without a receipt, complains about the steel quality and denies the debt. The complaint is due within one month of the cause of action (30.09.2026)."
   },
   "upload_order": [
     "01_legal_notice_s138_en.pdf",
@@ -38,13 +38,13 @@
       "mime_type": "application/pdf",
       "content_language": "en",
       "title": "Legal notice under Section 138(b) NI Act (DA/2026/0138)",
-      "description_en": "Statutory demand notice of 10 September 2026 from Deshpande & Associates, Advocates for Mulshi Valley Building Supplies Pvt. Ltd. to Vikram Kulkarni (Kulkarni Constructions): supplies of July 2026 under three invoices, Cheque No. 004512 for ₹ 4,50,000/- returned unpaid ('Funds Insufficient') on 14.08.2026, memo received 17.08.2026; demand to pay within 15 days, otherwise a complaint under sections 138/142 at Pune. Sent by Speed Post and e-mail (no tracking report in the file).",
+      "description_en": "Statutory demand notice of 10 September 2026 from Deshpande & Associates, Advocates for Mulshi Valley Building Supplies Pvt. Ltd. to Vikram Kulkarni (Kalpit Constructions): supplies of July 2026 under three invoices, Cheque No. 004512 for ₹ 4,50,000/- returned unpaid ('Funds Insufficient') on 14.08.2026, memo received 17.08.2026; demand to pay within 15 days, otherwise a complaint under sections 138/142 at Pune. Sent by Speed Post and e-mail (no tracking report in the file).",
       "page_count": 2,
       "page_count_source": "pdf",
       "text_layer": true,
       "ocr_required": false,
-      "size_bytes": 114021,
-      "sha256": "294175c125a570ee1240bcac2db156ae91cf7d8f7d121939246fd48ee440bed7",
+      "size_bytes": 114032,
+      "sha256": "63632d2d4f415e8dfd43ac2fa28234d69e3c58d5ea98c0f0a39616078b2de621",
       "key_facts": {
         "law_firm": {
           "name": "Deshpande & Associates, Advocates",
@@ -62,9 +62,9 @@
         },
         "addressee": {
           "name": "Vikram Kulkarni",
-          "role_en": "accused / drawer, proprietor of Kulkarni Constructions",
+          "role_en": "accused / drawer, proprietor of Kalpit Constructions",
           "is_law_firm_client": false,
-          "business": "Kulkarni Constructions",
+          "business": "Kalpit Constructions",
           "address": "Shop No. 3, Baner Road, Pune – 411000",
           "gstin": "27AFKXK7310R1ZB",
           "pan": "AFKXK7310R"
@@ -157,7 +157,7 @@
         "The said cheque was issued by you in discharge of a legally enforceable debt, and its dishonour for want of sufficient funds constitutes an offence punishable under Section 138 of the Negotiable Instruments Act, 1881.",
         "We therefore call upon you to pay the said amount of ₹ 4,50,000/- to our client within 15 (fifteen) days of the receipt of this notice.",
         "Take notice that if you fail to pay the said amount within the said period, our client shall be constrained to file a complaint under Sections 138 and 142 of the Negotiable Instruments Act, 1881 before the competent court at Pune, at your risk as to costs and consequences.",
-        "Sent by Speed Post and by e-mail to vikram.kulkarni@kulkarni-constructions.example on 10.09.2026."
+        "Sent by Speed Post and by e-mail to vikram.kulkarni@kalpit-constructions.example on 10.09.2026."
       ],
       "verbatim_locations": [
         {
@@ -250,12 +250,12 @@
       "table_count": 1,
       "text_layer": true,
       "ocr_required": false,
-      "size_bytes": 38181,
-      "sha256": "85db7b165b1b5b08aa22ef60cfed4cb82a1c1ecccfe13c9cdffe5d6f065011b7",
+      "size_bytes": 38204,
+      "sha256": "1a7c6ab1fc94f80f2feeb593493e8a19e12bf18a2fc841bd23f81fe0353cb607",
       "key_facts": {
         "signed_by": {
           "name": "Rajesh Yadav",
-          "role_en": "site supervisor of Kulkarni Constructions"
+          "role_en": "site supervisor of Kalpit Constructions"
         },
         "site": "Kalpit Residency, Hinjewadi (fictional)",
         "supplier": "Mulshi Valley Building Supplies Pvt. Ltd.",
@@ -304,7 +304,7 @@
         "authority_documented": false
       },
       "verbatim_sentences": [
-        "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।",
+        "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कल्पित कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।",
         "मैं पुष्टि करता हूँ कि नीचे दी गई तालिका में लिखा सारा माल साइट पर प्राप्त हुआ है।",
         "सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।",
         "स्टील और सीमेंट की गुणवत्ता की जाँच माल उतारते समय साइट पर ही की गई।",
@@ -375,8 +375,8 @@
       "text_layer": false,
       "ocr_required": true,
       "ocr_languages": "mar+eng",
-      "size_bytes": 611889,
-      "sha256": "a0e2743d35200430e37f71257101733244a6a517326898fe9c7dfe9cea201582",
+      "size_bytes": 617958,
+      "sha256": "4128f89c091b421ee84be0631e25ec85b395a66a6058cdc9cd8366449d1bf80c",
       "key_facts": {
         "cheque": {
           "no": "004512",
@@ -490,8 +490,8 @@
       "table_count": 0,
       "text_layer": true,
       "ocr_required": false,
-      "size_bytes": 38530,
-      "sha256": "a7b4c84e0ab8a271756f41dd188534da0320499ddf958ef7777f604605b37c1a",
+      "size_bytes": 38563,
+      "sha256": "be7a0cbb91939680593f97a9b4eca3a43c9fe8921fb81dc04dd1dd8c29d55be9",
       "key_facts": {
         "from": {
           "advocate": "Adv. S. More (fictional)",
@@ -638,15 +638,15 @@
       "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "content_language": "en",
       "title": "Statement of account (ledger), English",
-      "description_en": "The client's statement of account for Kulkarni Constructions, 01.07.2026 to 30.09.2026: the three invoices (₹1,62,000, ₹1,48,500, ₹1,39,500), the deposit and the return of Cheque No. 004512, a balance of ₹ 4,50,000/-, and the notes 'No cash receipt recorded' and 'no payment of any kind' after the bounce. The invoices themselves are not attached.",
+      "description_en": "The client's statement of account for Kalpit Constructions, 01.07.2026 to 30.09.2026: the three invoices (₹1,62,000, ₹1,48,500, ₹1,39,500), the deposit and the return of Cheque No. 004512, a balance of ₹ 4,50,000/-, and the notes 'No cash receipt recorded' and 'no payment of any kind' after the bounce. The invoices themselves are not attached.",
       "page_count": 1,
       "page_count_source": "as rendered by Microsoft Word at A4 (DOCX is reflowable)",
       "paragraph_count": 20,
       "table_count": 1,
       "text_layer": true,
       "ocr_required": false,
-      "size_bytes": 38016,
-      "sha256": "25d825107bb9480aac04f48e24a2bdee8a0b6a2ac5ebd99860ed29dbc15791b8",
+      "size_bytes": 38050,
+      "sha256": "d786ef0b29c257767e85f752c2bd593381280b94c1810a51816f78a6b534647e",
       "key_facts": {
         "prepared_by": {
           "name": "Anil Shinde",
@@ -655,9 +655,9 @@
         },
         "customer": {
           "name": "Vikram Kulkarni",
-          "role_en": "accused / drawer, proprietor of Kulkarni Constructions",
+          "role_en": "accused / drawer, proprietor of Kalpit Constructions",
           "is_law_firm_client": false,
-          "business": "Kulkarni Constructions",
+          "business": "Kalpit Constructions",
           "address": "Shop No. 3, Baner Road, Pune – 411000",
           "gstin": "27AFKXK7310R1ZB",
           "pan": "AFKXK7310R"
@@ -1051,8 +1051,17 @@
     "scanned_pdf": "The PDF has no text layer. Sentences match ocr_ground_truth (a path relative to samples/), the NFC source lines that were rendered; real OCR output contains recognition errors."
   },
   "generator": {
-    "command": "python samples/source/in/build_in.py --chrome \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\"",
+    "command": "python samples/source/in/build_in.py --chrome \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --devanagari-font-dir <NotoSerifDevanagari full/ttf>",
     "verify_command": "python samples/source/verify_samples.py --set in",
+    "devanagari_font": {
+      "family": "Noto Serif Devanagari",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://github.com/notofonts/devanagari/releases/download/NotoSerifDevanagari-v2.006/NotoSerifDevanagari-v2.006.zip",
+      "sha256": {
+        "NotoSerifDevanagari-Regular.ttf": "e3aafe3baf7d8601b2c895fd10ee74ad6b108dad0f7617c3211f6fc7d7d2aada",
+        "NotoSerifDevanagari-Bold.ttf": "4e0bcf1dced06476ca166344e6e6b56288ff47e89b7d03326578d559e7437387"
+      }
+    },
     "scan": {
       "dpi": 300,
       "rotation_deg": 0.3,
@@ -1075,11 +1084,11 @@
           "TimesNewRomanPSMT"
         ],
         "03_cheque_return_memo (before rasterising)": [
-          "NirmalaUI",
-          "NirmalaUI-Bold"
+          "NotoSerifDevanagari-Bold",
+          "NotoSerifDevanagari-Regular"
         ],
         "ocr-smoke (before rasterising)": [
-          "NirmalaUI"
+          "NotoSerifDevanagari-Regular"
         ]
       }
     }

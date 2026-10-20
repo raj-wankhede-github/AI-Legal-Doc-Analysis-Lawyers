@@ -14,6 +14,12 @@ Notable rules:
   PostgreSQL alike.
 * The audit CSV export pages through the log with keyset pagination, one short transaction per batch, so a
   slow download never holds a database transaction open.
+* Switching the firm's legal profile is non-destructive: it installs the new profile's missing taxonomy and
+  starter templates, moves a default language the new profile does not allow to the profile default, and for
+  a profile whose new firms have vision OCR off (``in``) switches the firm's vision fallback off unless the
+  same request sets it. A switch never turns vision on (``firm.legal_profile_changed``).
+* Taxonomy labels: Hungarian-profile firms need ``label_hu`` and ``label_en``; other profiles need
+  ``label_en``, and ``label_hu`` mirrors it. ``label_hi``/``label_mr`` are optional everywhere.
 """
 
 from __future__ import annotations
@@ -28,7 +34,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import BigInteger, ColumnElement, Date, and_, case, cast, func, or_, select, update
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
@@ -39,6 +45,7 @@ from verdictum.api.deps import AuthContext, Pagination
 from verdictum.config import Settings
 from verdictum.db import set_tenant
 from verdictum.errors import AppError, conflict, not_found, validation_failed
+from verdictum.languages import ProfileSpec, profile_spec
 from verdictum.models import (
     AIUsage,
     AnalysisRun,
@@ -76,6 +83,9 @@ from verdictum.schemas.common import UserRef, clean_text
 from verdictum.security.sessions import generate_token, hash_token, revoke_user_sessions
 from verdictum.services import audit, drafting, taxonomy, usage
 from verdictum.timeutils import utcnow
+
+if TYPE_CHECKING:
+    from verdictum.services.legal_profiles import InstalledDefaults
 
 logger = logging.getLogger("verdictum.admin")
 
@@ -480,6 +490,69 @@ def firm_settings(firm: Firm) -> FirmSettings:
         name=firm.name,
         mfa_required=bool(firm.mfa_required),
         monthly_ai_budget_usd=Decimal(budget) if budget is not None else None,
+        legal_profile=profile_spec(firm.legal_profile).code,
+        default_content_language=firm.default_content_language,
+        ocr_vision_fallback=bool(firm.ocr_vision_fallback),
+    )
+
+
+def _check_default_language(firm: Firm, body: FirmSettingsUpdate, spec: ProfileSpec) -> None:
+    """422 unless a requested default language is an output language of the (new) profile.
+
+    The stored value is accepted unchanged as long as the profile does not change.
+    """
+    language = body.default_content_language
+    if "default_content_language" not in body.model_fields_set or language is None:
+        return
+    unchanged = language == firm.default_content_language and spec.code == firm.legal_profile
+    if not unchanged and language not in spec.output_languages:
+        raise validation_failed({"default_content_language": ["invalid_language"]})
+
+
+def _switch_profile(
+    db: Session,
+    auth: AuthContext,
+    firm: Firm,
+    body: FirmSettingsUpdate,
+    spec: ProfileSpec,
+    *,
+    request: Request | None,
+) -> None:
+    """Apply a legal profile switch to the locked ``firm`` and record ``firm.legal_profile_changed``.
+
+    Side effects of the switch (not requested in the same PATCH) are reported in the audit details: a default
+    language the new profile does not allow becomes the profile default, and vision OCR is switched off when
+    new firms of the profile have it off. Then the profile's missing defaults are installed.
+    """
+    from verdictum.services import legal_profiles  # it imports _lock_firm from this module
+
+    fields = body.model_fields_set
+    details: dict[str, Any] = {"from": firm.legal_profile, "to": spec.code}
+    firm.legal_profile = spec.code
+    if (
+        "default_content_language" not in fields
+        and firm.default_content_language not in spec.output_languages
+    ):
+        details["default_content_language"] = {
+            "from": firm.default_content_language,
+            "to": spec.default_content_language,
+        }
+        firm.default_content_language = spec.default_content_language
+    if "ocr_vision_fallback" not in fields and not spec.vision_fallback_default and firm.ocr_vision_fallback:
+        details["ocr_vision_fallback"] = {"from": True, "to": False}
+        firm.ocr_vision_fallback = False
+    installed = legal_profiles.install_missing_defaults(db, firm, created_by_id=auth.user_id)
+    details["taxonomy_keys"] = installed.taxonomy_keys
+    details["template_names"] = installed.template_names
+    audit.record(
+        db,
+        action="firm.legal_profile_changed",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="firm",
+        target_id=firm.id,
+        request=request,
+        details=details,
     )
 
 
@@ -490,6 +563,11 @@ def update_settings(
 
     Enabling ``mfa_required`` does not end anybody's session: users without MFA (including the calling
     administrator) are limited to MFA enrolment by the regular authentication gate from their next request on.
+
+    A ``legal_profile`` change is audited separately as ``firm.legal_profile_changed`` (see the module
+    docstring); the other fields of the same request still go into ``settings.updated``. 422
+    ``{fields: {default_content_language: ["invalid_language"]}}`` when the default language is not an output
+    language of the (new) profile.
     """
     # lock + re-read (the request already loaded the firm; another admin may have changed it since)
     firm = db.scalar(
@@ -501,6 +579,10 @@ def update_settings(
     if firm is None:  # the firm of an authenticated user always exists
         raise not_found()
     fields = body.model_fields_set
+    spec = profile_spec(body.legal_profile if body.legal_profile is not None else firm.legal_profile)
+    _check_default_language(firm, body, spec)
+    if spec.code != firm.legal_profile:
+        _switch_profile(db, auth, firm, body, spec, request=request)
     changes: dict[str, dict[str, Any]] = {}
     if "name" in fields and body.name is not None and body.name != firm.name:
         changes["name"] = {"from": firm.name, "to": body.name}
@@ -522,6 +604,14 @@ def update_settings(
                 "to": str(new_budget) if new_budget is not None else None,
             }
             firm.monthly_ai_budget_usd = new_budget
+    language = body.default_content_language
+    if language is not None and language != firm.default_content_language:
+        changes["default_content_language"] = {"from": firm.default_content_language, "to": language}
+        firm.default_content_language = language
+    vision = body.ocr_vision_fallback
+    if vision is not None and vision != bool(firm.ocr_vision_fallback):
+        changes["ocr_vision_fallback"] = {"from": bool(firm.ocr_vision_fallback), "to": vision}
+        firm.ocr_vision_fallback = vision
     if changes:
         audit.record(
             db,
@@ -535,6 +625,15 @@ def update_settings(
         )
     db.commit()
     return firm
+
+
+def install_defaults(db: Session, auth: AuthContext, *, request: Request | None = None) -> InstalledDefaults:
+    """Install the current legal profile's missing defaults (audited ``firm.defaults_installed``). Commits."""
+    from verdictum.services import legal_profiles  # it imports _lock_firm from this module
+
+    installed = legal_profiles.install_profile_defaults(db, auth.firm, actor=auth.user, request=request)
+    db.commit()
+    return installed
 
 
 # =========================================================================== usage
@@ -1196,6 +1295,24 @@ def _taxonomy_label(field: str, value: str) -> str:
     return cleaned
 
 
+def _optional_taxonomy_label(field: str, value: str | None) -> str | None:
+    """``label_hi``/``label_mr``: ``None`` or blank means no label, otherwise 1-100 characters."""
+    cleaned = clean_text(value) if value is not None else ""
+    if not cleaned:
+        return None
+    if len(cleaned) > TAXONOMY_LABEL_MAX:
+        raise validation_failed({field: ["invalid_label"]})
+    return cleaned
+
+
+def _mirrors_label_hu(firm: Firm) -> bool:
+    """Firms of non-Hungarian profiles do not maintain ``label_hu``: it mirrors ``label_en``."""
+    return profile_spec(firm.legal_profile).code != "hu"
+
+
+_TAXONOMY_AUDIT_FIELDS = ("label_hu", "label_en", "label_hi", "label_mr", "sort_order", "is_active")
+
+
 def list_taxonomy(db: Session, firm_id: uuid.UUID, *, kind: str | None = None) -> list[TaxonomyItem]:
     """Every taxonomy item of the firm, including inactive ones."""
     return taxonomy.list_items(db, firm_id, kind=kind, include_inactive=True)
@@ -1206,12 +1323,20 @@ def create_taxonomy_item(
 ) -> TaxonomyItem:
     """Create a taxonomy item: key ``^[a-z0-9_]{2,40}$`` starting with a letter or digit; labels 1-100 chars.
 
-    The key rule is checked here and again (more loosely) by :mod:`verdictum.services.taxonomy`.
+    The key rule is checked here and again (more loosely) by :mod:`verdictum.services.taxonomy`. Hungarian
+    firms need ``label_hu`` and ``label_en``; other profiles need ``label_en`` (``label_hu`` is ignored and
+    mirrors it). ``label_hi`` and ``label_mr`` are optional.
     """
     if not TAXONOMY_KEY_RE.fullmatch(body.key):
         raise validation_failed({"key": ["invalid_key"]})
-    label_hu = _taxonomy_label("label_hu", body.label_hu)
-    label_en = _taxonomy_label("label_en", body.label_en)
+    if _mirrors_label_hu(auth.firm):
+        label_en = _taxonomy_label("label_en", body.label_en)
+        label_hu = label_en
+    else:
+        label_hu = _taxonomy_label("label_hu", body.label_hu or "")
+        label_en = _taxonomy_label("label_en", body.label_en)
+    label_hi = _optional_taxonomy_label("label_hi", body.label_hi)
+    label_mr = _optional_taxonomy_label("label_mr", body.label_mr)
     item = taxonomy.create_item(
         db,
         auth.firm_id,
@@ -1219,6 +1344,8 @@ def create_taxonomy_item(
         key=body.key,
         label_hu=label_hu,
         label_en=label_en,
+        label_hi=label_hi,
+        label_mr=label_mr,
         sort_order=body.sort_order,
     )
     audit.record(
@@ -1229,7 +1356,12 @@ def create_taxonomy_item(
         target_type="taxonomy_item",
         target_id=item.id,
         request=request,
-        details={"kind": item.kind, "key": item.key},
+        details={
+            "kind": item.kind,
+            "key": item.key,
+            **({"label_hi": item.label_hi} if item.label_hi else {}),
+            **({"label_mr": item.label_mr} if item.label_mr else {}),
+        },
     )
     db.commit()
     return item
@@ -1243,29 +1375,35 @@ def update_taxonomy_item(
     *,
     request: Request | None = None,
 ) -> TaxonomyItem:
-    """Partial update of labels, order and the active flag (kind and key are immutable)."""
+    """Partial update of labels, order and the active flag (kind and key are immutable).
+
+    ``label_hi``/``label_mr`` set to ``null`` or blank remove the label. In firms of non-Hungarian profiles
+    ``label_hu`` is ignored and follows ``label_en``.
+    """
     item = taxonomy.get_item(db, auth.firm_id, item_id)
-    before = {
-        "label_hu": item.label_hu,
-        "label_en": item.label_en,
-        "sort_order": item.sort_order,
-        "is_active": item.is_active,
-    }
+    before = {name: getattr(item, name) for name in _TAXONOMY_AUDIT_FIELDS}
+    label_en = _taxonomy_label("label_en", body.label_en) if body.label_en is not None else None
+    if _mirrors_label_hu(auth.firm):
+        label_hu = label_en
+    else:
+        label_hu = _taxonomy_label("label_hu", body.label_hu) if body.label_hu is not None else None
+    optional: dict[str, str | None] = {}
+    for name in ("label_hi", "label_mr"):
+        if name in body.model_fields_set:
+            # "" tells the taxonomy service to remove the label
+            optional[name] = _optional_taxonomy_label(name, getattr(body, name)) or ""
     taxonomy.update_item(
         db,
         auth.firm_id,
         item_id,
-        label_hu=_taxonomy_label("label_hu", body.label_hu) if body.label_hu is not None else None,
-        label_en=_taxonomy_label("label_en", body.label_en) if body.label_en is not None else None,
+        label_hu=label_hu,
+        label_en=label_en,
+        label_hi=optional.get("label_hi"),
+        label_mr=optional.get("label_mr"),
         sort_order=body.sort_order,
         is_active=body.is_active,
     )
-    after = {
-        "label_hu": item.label_hu,
-        "label_en": item.label_en,
-        "sort_order": item.sort_order,
-        "is_active": item.is_active,
-    }
+    after = {name: getattr(item, name) for name in _TAXONOMY_AUDIT_FIELDS}
     changes = {k: {"from": before[k], "to": after[k]} for k in before if before[k] != after[k]}
     if changes:
         audit.record(

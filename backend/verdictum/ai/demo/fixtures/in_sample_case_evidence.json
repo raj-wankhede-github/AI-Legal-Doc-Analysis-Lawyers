@@ -37,7 +37,7 @@
       "claim": "The statutory notice was served on the drawer on 14.09.2026.",
       "status": "partially_supported",
       "sources": [
-        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Sent by Speed Post and by e-mail to vikram.kulkarni@kulkarni-constructions.example on 10.09.2026."},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Sent by Speed Post and by e-mail to vikram.kulkarni@kalpit-constructions.example on 10.09.2026."},
         {"doc": "04_reply_notice_mr.docx", "quote": "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात."}
       ],
       "gap": "There is no India Post tracking report; the date of service rests on the drawer's admission.",
@@ -74,10 +74,10 @@
       "recommended_evidence": "Mill test certificates; any written complaint by the drawer (none in the file)."
     },
     {
-      "claim": "Rajesh Yadav was authorised to accept the goods for Kulkarni Constructions.",
+      "claim": "Rajesh Yadav was authorised to accept the goods for Kalpit Constructions.",
       "status": "partially_supported",
       "sources": [
-        {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कल्पित कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
         {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।"}
       ],
       "gap": "The receipt states his role as site supervisor, but the reply denies his authority and no document shows it.",

@@ -20,6 +20,15 @@ Failure handling: :class:`AIRetryableError` → the job is retried with backoff 
 other AI errors and permanent problems → ``generation_state = "failed"`` with ``generation_error_code``. AI
 sections marked ``required: false`` tolerate refusals, truncation and unusable output: they get a single
 flagged ``[[HIÁNYZÓ: …]]`` paragraph and generation continues.
+
+Languages (design D3, D13): a Hungarian-profile firm drafts exactly as before (Hungarian prompts, notes and
+markers). An India-profile firm uses the ``_in`` prompts and writes in the template's language when the
+profile allows it, else in the case language (``languages.output_language_for``). Fixed sections are rendered
+in the template's language. The notes the service writes into a draft follow the draft's language
+(:data:`verdictum.ai.output_text.DRAFT_TEXTS`), missing-data markers with a Devanagari keyword are stored as
+``[[MISSING: …]]`` (:func:`~verdictum.ai.schemas.drafting.normalize_missing_markers`), and the output
+language is recorded in ``content.generation.output_language`` (only for non-Hungarian drafts; a draft
+without it is Hungarian).
 """
 
 from __future__ import annotations
@@ -47,6 +56,16 @@ from verdictum.ai.context import (
     render_bundle,
     select_passages,
 )
+from verdictum.ai.output_text import (
+    DEFAULT_MARKER_NOTE,
+    DRAFT_TEXTS,
+    LAWYER_FLAG_NOTE,
+    NOT_PROVIDED,
+    NOTHING,
+    DraftTexts,
+    MetadataLabels,
+    draft_texts,
+)
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
@@ -55,10 +74,25 @@ from verdictum.ai.provider import (
     LLMProvider,
     get_provider,
 )
-from verdictum.ai.schemas.drafting import DraftSectionOutput, has_missing_marker, missing_markers
+from verdictum.ai.schemas.drafting import (
+    DraftSectionOutput,
+    has_missing_marker,
+    missing_markers,
+    normalize_missing_markers,
+)
 from verdictum.ai.verification import prompt_view, support_of, verify_sources
 from verdictum.config import Settings, get_settings
 from verdictum.errors import AppError, conflict, forbidden, validation_failed
+from verdictum.languages import (
+    OUTPUT_LANGUAGE_NAMES,
+    ContentLanguage,
+    is_content_language,
+    missing_marker,
+    output_language_for,
+    profile_spec,
+    prompt_id,
+)
+from verdictum.legal_content import STARTER_DISCLAIMERS
 from verdictum.models import (
     AnalysisRun,
     Case,
@@ -67,10 +101,10 @@ from verdictum.models import (
     DraftVersion,
     Firm,
     Job,
-    TaxonomyItem,
     Template,
 )
 from verdictum.schemas.drafts import DraftVersionCreate
+from verdictum.services.analysis import taxonomy_label
 from verdictum.services.templates import placeholder_values, render_fixed_text, template_sections
 from verdictum.services.usage import record_failure, record_usage
 from verdictum.timeutils import utcnow
@@ -79,8 +113,6 @@ logger = logging.getLogger("verdictum.drafting")
 
 GENERATE_KIND = "draft.generate"
 REVISE_KIND = "draft.revise"
-DEFAULT_MARKER_NOTE = "Hiányzó adatot tartalmaz."
-LAWYER_FLAG_NOTE = "Az ügyvéd felülvizsgálatra jelölte."
 MAX_PARAGRAPHS_PER_SECTION = 60
 MAX_PARAGRAPH_CHARS = 20_000
 MAX_REVIEW_NOTE = 1000
@@ -96,6 +128,13 @@ _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _INLINE_REF_RE = re.compile(r"\s*\[\s*S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*\s*\]")
 _BLANK_LINES_RE = re.compile(r"\n[ \t]*\n+")
 _WHITESPACE_RE = re.compile(r"\s+")
+
+
+def content_language_of(content: Mapping[str, Any] | None) -> str:
+    """The language a stored version was written in: ``generation.output_language``, else ``hu``."""
+    generation = content.get("generation") if isinstance(content, Mapping) else None
+    value = generation.get("output_language") if isinstance(generation, Mapping) else None
+    return value if is_content_language(value) else "hu"
 
 
 # =========================================================================== content helpers
@@ -240,28 +279,33 @@ def make_paragraph(
 
 
 def render_fixed_section(
-    spec: Mapping[str, Any], values: Mapping[str, str | None], taken: set[str]
+    spec: Mapping[str, Any], values: Mapping[str, str | None], taken: set[str], *, language: str = "hu"
 ) -> dict[str, Any]:
     """A fixed template section → paragraphs (support ``no_source``, not flagged unless a placeholder is
-    unknown or a case field it needs is empty)."""
+    unknown or a case field it needs is empty).
+
+    ``language`` is the template's language: it writes the missing-value markers and the review notes.
+    """
+    texts = draft_texts(language)
     paragraphs: list[dict[str, Any]] = []
     for block in _BLANK_LINES_RE.split(str(spec.get("fixed_text") or "")):
         raw = block.strip("\n")
         if not raw.strip():
             continue
-        rendered = render_fixed_text(raw, values)
+        rendered = render_fixed_text(raw, values, language=language)
+        text = normalize_missing_markers(rendered.text, language)
         notes: list[str] = []
         if rendered.unknown_placeholders:
-            notes.append("Ismeretlen helyőrző a sablonban: " + ", ".join(rendered.unknown_placeholders))
+            notes.append(texts.unknown_placeholder + ", ".join(rendered.unknown_placeholders))
         if rendered.missing_values:
-            notes.append("Az ügy adataiból hiányzik: " + ", ".join(rendered.missing_values))
-        needs = bool(notes) or has_missing_marker(rendered.text)
+            notes.append(texts.missing_case_data + ", ".join(rendered.missing_values))
+        needs = bool(notes) or has_missing_marker(text)
         if needs and not notes:
-            notes.append(DEFAULT_MARKER_NOTE)
+            notes.append(texts.marker_note)
         paragraphs.append(
             make_paragraph(
                 new_paragraph_id(taken),
-                rendered.text,
+                text,
                 needs_review=needs,
                 review_note="; ".join(notes) if notes else None,
             )
@@ -282,15 +326,19 @@ def ai_section_from_output(
     taken: set[str],
     *,
     keep: Sequence[Mapping[str, Any]] = (),
+    language: str = "hu",
 ) -> dict[str, Any]:
     """Verified section dict from model output. ``keep``: paragraphs of the base version — a returned
-    paragraph with identical text is kept as it was (id, sources, flags, edited)."""
+    paragraph with identical text is kept as it was (id, sources, flags, edited). ``language`` is the
+    draft's output language: markers with a Devanagari keyword become ``[[MISSING: …]]`` and the default
+    review note is written in it."""
+    marker_note = draft_texts(language).marker_note
     ref_map = selection.ref_map()
     chunk_texts = selection.chunk_texts()
     unchanged = {str(p.get("text")): p for p in keep}
     paragraphs: list[dict[str, Any]] = []
     for item in output.paragraphs[:MAX_PARAGRAPHS_PER_SECTION]:
-        text = clean_model_text(item.text)
+        text = normalize_missing_markers(clean_model_text(item.text), language)
         if not text:
             continue
         previous = unchanged.pop(text, None)
@@ -302,8 +350,10 @@ def ai_section_from_output(
         verified = verify_sources([s.model_dump() for s in item.sources], ref_map, chunk_texts)
         needs = bool(item.needs_review) or has_missing_marker(text)
         note = _clip(item.review_note, MAX_REVIEW_NOTE)
+        if note == DEFAULT_MARKER_NOTE:
+            note = marker_note  # set by the schema validator, which writes the Hungarian note
         if needs and not note:
-            note = DEFAULT_MARKER_NOTE if has_missing_marker(text) else None
+            note = marker_note if has_missing_marker(text) else None
         paragraphs.append(
             make_paragraph(
                 new_paragraph_id(taken),
@@ -324,10 +374,14 @@ def ai_section_from_output(
     }
 
 
-def failed_optional_section(spec: Mapping[str, Any], code: str, taken: set[str]) -> dict[str, Any]:
-    """Placeholder for an optional AI section the model could not write (refusal, truncation, bad output)."""
+def failed_optional_section(
+    spec: Mapping[str, Any], code: str, taken: set[str], *, language: str = "hu"
+) -> dict[str, Any]:
+    """Placeholder for an optional AI section the model could not write (refusal, truncation, bad output),
+    written in the draft's ``language``."""
+    texts = draft_texts(language)
     title = str(spec.get("title") or spec.get("key"))
-    text = f"[[HIÁNYZÓ: {title} – a szakaszt az MI nem tudta elkészíteni, kézi kidolgozás szükséges]]"
+    text = missing_marker(language, texts.failed_section.format(title=title))
     return {
         "key": spec["key"],
         "title": spec["title"],
@@ -337,10 +391,10 @@ def failed_optional_section(spec: Mapping[str, Any], code: str, taken: set[str])
                 new_paragraph_id(taken),
                 text,
                 needs_review=True,
-                review_note=f"Az MI-generálás sikertelen ({code}); a szakaszt kézzel kell elkészíteni.",
+                review_note=texts.failed_note.format(code=code),
             )
         ],
-        "missing_information": [f"{title}: a szakasz kidolgozása"],
+        "missing_information": [texts.failed_missing.format(title=title)],
     }
 
 
@@ -524,25 +578,31 @@ class EditResult:
 
 
 def _apply_flags(
-    paragraph: dict[str, Any], *, old_text: str, text_changed: bool, requested: bool | None
+    paragraph: dict[str, Any],
+    *,
+    old_text: str,
+    text_changed: bool,
+    requested: bool | None,
+    language: str = "hu",
 ) -> None:
+    texts = draft_texts(language)
     old_needs = bool(paragraph.get("needs_review"))
     old_note = paragraph.get("review_note")
     text = str(paragraph.get("text", ""))
     if has_missing_marker(text):
         paragraph["needs_review"] = True
-        paragraph["review_note"] = old_note or DEFAULT_MARKER_NOTE
+        paragraph["review_note"] = old_note or texts.marker_note
     elif requested is False:
         paragraph["needs_review"] = False
         paragraph["review_note"] = None
     elif requested is True:
         paragraph["needs_review"] = True
-        paragraph["review_note"] = old_note or LAWYER_FLAG_NOTE
+        paragraph["review_note"] = old_note or texts.lawyer_flag_note
     elif (
         text_changed
         and old_needs
         and has_missing_marker(old_text)
-        and old_note in (None, "", DEFAULT_MARKER_NOTE)
+        and old_note in (None, "", texts.marker_note)
     ):
         # The only reason for the flag was a placeholder the lawyer has now filled in.
         paragraph["needs_review"] = False
@@ -566,6 +626,7 @@ def apply_manual_edit(
         raise conflict("version_conflict", "The base version does not exist", {"current_version_no": 0})
 
     content = copy.deepcopy(base.content or {})
+    language = content_language_of(content)
     sections: list[dict[str, Any]] = [s for s in content.get("sections", []) if isinstance(s, dict)]
     by_key = {str(s.get("key")): s for s in sections}
     seen_ids: set[str] = set()
@@ -601,7 +662,13 @@ def apply_manual_edit(
             if text_changed:
                 paragraph["text"] = item.text
                 paragraph["edited"] = True
-            _apply_flags(paragraph, old_text=old_text, text_changed=text_changed, requested=item.needs_review)
+            _apply_flags(
+                paragraph,
+                old_text=old_text,
+                text_changed=text_changed,
+                requested=item.needs_review,
+                language=language,
+            )
             after = (paragraph["text"], bool(paragraph.get("needs_review")), paragraph.get("review_note"))
             if before != after:
                 changed += 1
@@ -761,14 +828,12 @@ def _job_request(draft: Draft, job: Job, kind: str) -> dict[str, Any]:
     return request
 
 
-def _taxonomy_label(db: Session, firm_id: uuid.UUID, kind: str, key: str | None) -> str | None:
+def _taxonomy_label(
+    db: Session, firm_id: uuid.UUID, kind: str, key: str | None, *, language: str = "hu"
+) -> str | None:
     if not key:
         return None
-    return db.scalar(
-        select(TaxonomyItem.label_hu).where(
-            TaxonomyItem.firm_id == firm_id, TaxonomyItem.kind == kind, TaxonomyItem.key == key
-        )
-    )
+    return taxonomy_label(db, firm_id, kind, key, language=language)
 
 
 def _strip_sources(value: Any) -> Any:
@@ -866,6 +931,49 @@ class _Run:
     base_selection: PassageSelection | None = None
     usage_ids: list[str] = field(default_factory=list)
     model: str | None = None
+    # The firm's legal profile, the language the AI writes the draft in and the language fixed sections are
+    # rendered in (the template's language; for Hungarian firms all three are "hu").
+    legal_profile: str = "hu"
+    output_language: ContentLanguage = "hu"
+    fixed_language: str = "hu"
+
+    @property
+    def prompt_labels(self) -> MetadataLabels:
+        """Language of the prompt instructions and their fill-ins (``en`` for the India profile)."""
+        return profile_spec(self.legal_profile).metadata_labels
+
+    def prompt_id(self, base: str) -> str:
+        return prompt_id(base, self.legal_profile)
+
+    def language_values(self, prompt_placeholders: Sequence[str]) -> dict[str, Any]:
+        """``$output_language`` for the profile's prompts that have it (the Hungarian ones do not)."""
+        if "output_language" not in prompt_placeholders:
+            return {}
+        return {"output_language": OUTPUT_LANGUAGE_NAMES[self.output_language]}
+
+    def language_extras(self) -> dict[str, Any]:
+        """The language keys of every drafting :class:`DemoContext` (design Appendix C)."""
+        return {"legal_profile": self.legal_profile, "output_language": self.output_language}
+
+    def template_extras(self, name: str) -> dict[str, Any]:
+        """``extras["template"]``: name, objective, language and starter flag of the draft's template."""
+        template = self.template
+        return {
+            "name": name,
+            "objective": template.objective if template is not None else None,
+            "language": template.language if template is not None else self.output_language,
+            "is_starter": bool(template.is_starter) if template is not None else False,
+        }
+
+    def adopt_language(self, language: object) -> None:
+        """Revisions keep the language the draft was generated in while the profile still allows it."""
+        if (
+            is_content_language(language)
+            and language != self.output_language
+            and language in profile_spec(self.legal_profile).output_languages
+        ):
+            self.output_language = language
+            self.meta = _case_meta(self.db, self.case, language)
 
     def selection_for(self, focus: Sequence[str]) -> PassageSelection:
         if self.base_selection is None:
@@ -889,7 +997,7 @@ class _Run:
         self, *, instruction: str, selection: PassageSelection, extras: dict[str, Any]
     ) -> DraftSectionOutput:
         """One provider call; usage is recorded and committed whatever the outcome."""
-        system = load_prompt("system_legal_analyst").text
+        system = load_prompt(self.prompt_id("system_legal_analyst")).text
         effort = self.settings.ai_effort_draft
         try:
             result = self.provider.generate_structured(
@@ -901,6 +1009,7 @@ class _Run:
                 effort=effort,
                 max_tokens=self.settings.ai_max_output_tokens,
                 demo_hint=demo_context(selection, case=self.meta, extras=extras),
+                legal_profile=self.legal_profile,
             )
         except AIError as exc:
             row = record_failure(
@@ -929,6 +1038,17 @@ class _Run:
         return result.output
 
 
+def _case_meta(db: Session, case: Case, language: str) -> dict[str, str]:
+    """Case metadata for the prompts and the demo context, taxonomy labels in ``language``."""
+    return case_metadata(
+        case,
+        case_type_label=_taxonomy_label(db, case.firm_id, "case_type", case.case_type, language=language),
+        procedural_stage_label=_taxonomy_label(
+            db, case.firm_id, "procedural_stage", case.procedural_stage, language=language
+        ),
+    )
+
+
 def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
     draft = _load_draft(db, job)
     if draft is None:
@@ -952,11 +1072,15 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
         user_id = draft.created_by_id
     settings = get_settings()
     provider = get_provider(settings)
-    meta = case_metadata(
-        case,
-        case_type_label=_taxonomy_label(db, case.firm_id, "case_type", case.case_type),
-        procedural_stage_label=_taxonomy_label(db, case.firm_id, "procedural_stage", case.procedural_stage),
+    profile = profile_spec(firm.legal_profile).code
+    template_language = template.language if template is not None else None
+    output_language = output_language_for(
+        profile, case_language=case.content_language, template_language=template_language
     )
+    fixed_language: str = output_language
+    if profile != "hu" and is_content_language(template_language):
+        fixed_language = template_language  # e.g. a Hungarian template kept after a switch to India
+    meta = _case_meta(db, case, output_language)
     if draft.generation_state != "running" or draft.generation_error_code is not None:
         draft.generation_state = "running"  # e.g. an administrator retried a failed job
         draft.generation_error_code = None
@@ -973,6 +1097,9 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
         purpose=purpose,
         request=request,
         meta=meta,
+        legal_profile=profile,
+        output_language=output_language,
+        fixed_language=fixed_language,
     )
 
 
@@ -990,19 +1117,30 @@ def _ensure_passages(run: _Run) -> PassageSelection:
     return selection
 
 
+def _without_disclaimer(description: str) -> str:
+    """``description`` without a leading starter-template disclaimer (it is for the advocate, not a purpose
+    of the document)."""
+    for disclaimer in STARTER_DISCLAIMERS.values():
+        if description.startswith(disclaimer):
+            return description[len(disclaimer) :].strip()
+    return description
+
+
 def _template_meta(run: _Run) -> tuple[str, str]:
     template = run.template
     name = template.name if template is not None else run.draft.title
     objective = (
-        _taxonomy_label(run.db, run.case.firm_id, "objective", template.objective)
+        _taxonomy_label(
+            run.db, run.case.firm_id, "objective", template.objective, language=run.output_language
+        )
         if template is not None
         else None
     )
-    description = (template.description or "") if template is not None else ""
+    description = _without_disclaimer(template.description or "") if template is not None else ""
     purpose = objective or ""
     if description:
         purpose = f"{purpose} – {description}" if purpose else description
-    return name, purpose or "(nincs megadva)"
+    return name, purpose or NOT_PROVIDED[run.prompt_labels]
 
 
 def _persist_partial(run: _Run, *, done: int, total: int, partial: dict[str, Any]) -> None:
@@ -1040,10 +1178,11 @@ def run_generation(db: Session, job: Job) -> None:
     partial = _load_partial(run, fingerprint={"template_version": run.template.version})
     done_sections: dict[str, Any] = partial["sections"]
     taken = paragraph_ids(done_sections.values())
-    values = placeholder_values(run.case, run.firm)
+    values = placeholder_values(run.case, run.firm, language=run.fixed_language)
     template_name, template_purpose = _template_meta(run)
     analysis = analysis_context(db, run.case)
-    prompt = load_prompt("draft_section")
+    prompt = load_prompt(run.prompt_id("draft_section"))
+    nothing = NOTHING[run.prompt_labels]
     draft.template_version = run.template.version
     _persist_partial(run, done=len(done_sections), total=total, partial=partial)
 
@@ -1052,31 +1191,33 @@ def run_generation(db: Session, job: Job) -> None:
         if key in done_sections:
             continue
         if spec["kind"] == "fixed":
-            section = render_fixed_section(spec, values, taken)
+            section = render_fixed_section(spec, values, taken, language=run.fixed_language)
         else:
             previous = [done_sections[s["key"]] for s in run.specs[:index] if s["key"] in done_sections]
             selection = run.selection_for([spec["title"], spec["instructions"][:FOCUS_INSTRUCTIONS_CHARS]])
             previous_view = previous_sections_view(previous)
             instruction = prompt.render(
-                case_metadata=format_case_metadata(run.meta),
+                case_metadata=format_case_metadata(run.meta, labels=run.prompt_labels),
                 template_name=template_name,
                 template_objective=template_purpose,
                 template_outline=template_outline(run.specs, key),
                 section_title=spec["title"],
                 section_instructions=spec["instructions"],
-                lawyer_guidance=draft.instructions or "(nincs)",
-                analysis_results=analysis or "(nincs)",
-                previous_sections=previous_view or "(nincs)",
+                lawyer_guidance=draft.instructions or nothing,
+                analysis_results=analysis or nothing,
+                previous_sections=previous_view or nothing,
                 context_note=context_note(selection),
+                **run.language_values(prompt.placeholders),
             )
             extras = {
                 "mode": "generate",
-                "template": {"name": template_name, "objective": run.template.objective},
+                "template": run.template_extras(template_name),
                 "section": {"key": key, "title": spec["title"], "instructions": spec["instructions"]},
                 "lawyer_instructions": draft.instructions or "",
                 "previous_sections": previous_view,
                 "analysis": analysis,
                 "firm_name": run.firm.name,
+                **run.language_extras(),
             }
             try:
                 output = run.call(instruction=instruction, selection=selection, extras=extras)
@@ -1084,9 +1225,9 @@ def run_generation(db: Session, job: Job) -> None:
                 if not _optional_failure(spec, exc):
                     _persist_partial(run, done=len(done_sections), total=total, partial=partial)
                     raise
-                section = failed_optional_section(spec, exc.code, taken)
+                section = failed_optional_section(spec, exc.code, taken, language=run.output_language)
             else:
-                section = ai_section_from_output(spec, output, selection, taken)
+                section = ai_section_from_output(spec, output, selection, taken, language=run.output_language)
             if selection.truncated:
                 partial["truncated"] = True
         done_sections[key] = section
@@ -1094,6 +1235,15 @@ def run_generation(db: Session, job: Job) -> None:
 
     base = run.base_selection or selection
     sections = [done_sections[s["key"]] for s in run.specs]
+    generation: dict[str, Any] = {
+        "model": run.model or run.provider.model,
+        "prompt_version": prompt.ref,
+        "template_version": run.template.version,
+    }
+    if run.output_language != "hu":
+        generation["output_language"] = run.output_language  # the DOCX export reads it (design D18)
+    if run.template.is_starter:
+        generation["starter_template"] = True  # the export adds the "review by an advocate" notice
     content = build_content(
         sections,
         context={
@@ -1101,11 +1251,7 @@ def run_generation(db: Session, job: Job) -> None:
             "total_passages": base.total,
             "truncated": bool(base.truncated or partial.get("truncated")),
         },
-        generation={
-            "model": run.model or run.provider.model,
-            "prompt_version": prompt.ref,
-            "template_version": run.template.version,
-        },
+        generation=generation,
     )
     _store_version(
         db,
@@ -1161,6 +1307,7 @@ def run_revision(db: Session, job: Job) -> None:
     targets = [str(k) for k in request.get("section_keys") or []]
     base_content = copy.deepcopy(base.content or {})
     base_sections: list[dict[str, Any]] = [s for s in base_content.get("sections", []) if isinstance(s, dict)]
+    run.adopt_language(content_language_of(base_content))
     selection = _ensure_passages(run)
     total = len(targets)
     partial = _load_partial(run, fingerprint={"base_version_no": base_no})
@@ -1171,7 +1318,8 @@ def run_revision(db: Session, job: Job) -> None:
         {"key": s.get("key"), "title": s.get("title"), "kind": s.get("kind")} for s in base_sections
     ]
     template_name, _ = _template_meta(run)
-    prompt = load_prompt("draft_revise")
+    prompt = load_prompt(run.prompt_id("draft_revise"))
+    nothing = NOTHING[run.prompt_labels]
     _persist_partial(run, done=len(revised), total=total, partial=partial)
 
     for section in base_sections:
@@ -1190,25 +1338,24 @@ def run_revision(db: Session, job: Job) -> None:
         selection = run.selection_for([spec["title"], feedback, instructions[:FOCUS_INSTRUCTIONS_CHARS]])
         current = _current_section_view(section, selection)
         instruction = prompt.render(
-            case_metadata=format_case_metadata(run.meta),
+            case_metadata=format_case_metadata(run.meta, labels=run.prompt_labels),
             template_name=template_name,
             template_outline=template_outline(outline_specs, key),
             section_title=str(spec["title"]),
-            section_instructions=spec["instructions"] or "(nincs)",
+            section_instructions=spec["instructions"] or nothing,
             current_section=current,
             feedback=feedback,
             context_note=context_note(selection),
+            **run.language_values(prompt.placeholders),
         )
         extras = {
             "mode": "revise",
-            "template": {
-                "name": template_name,
-                "objective": run.template.objective if run.template else None,
-            },
+            "template": run.template_extras(template_name),
             "section": {"key": key, "title": spec["title"], "instructions": spec["instructions"]},
             "feedback": feedback,
             "current_section": current,
             "firm_name": run.firm.name,
+            **run.language_extras(),
         }
         try:
             output = run.call(instruction=instruction, selection=selection, extras=extras)
@@ -1216,10 +1363,15 @@ def run_revision(db: Session, job: Job) -> None:
             if not _optional_failure(spec, exc):
                 _persist_partial(run, done=len(revised), total=total, partial=partial)
                 raise
-            new_section = failed_optional_section(spec, exc.code, taken)
+            new_section = failed_optional_section(spec, exc.code, taken, language=run.output_language)
         else:
             new_section = ai_section_from_output(
-                spec, output, selection, taken, keep=section.get("paragraphs", [])
+                spec,
+                output,
+                selection,
+                taken,
+                keep=section.get("paragraphs", []),
+                language=run.output_language,
             )
         revised[key] = new_section
         _persist_partial(run, done=len(revised), total=total, partial=partial)
@@ -1233,6 +1385,8 @@ def run_revision(db: Session, job: Job) -> None:
     }
     generation = dict(base_content.get("generation") or {})
     generation.update(model=run.model or run.provider.model, revise_prompt_version=prompt.ref)
+    if run.output_language != "hu":
+        generation["output_language"] = run.output_language
     content = build_content(sections, context=context, generation=generation)
     _store_version(
         db,
@@ -1278,8 +1432,11 @@ jobs.register_handler(REVISE_KIND, on_failure=_mark_failed)(run_revision)
 
 __all__ = [
     "DEFAULT_MARKER_NOTE",
+    "DRAFT_TEXTS",
     "GENERATE_KIND",
+    "LAWYER_FLAG_NOTE",
     "REVISE_KIND",
+    "DraftTexts",
     "EditResult",
     "ai_section_from_output",
     "analysis_context",
@@ -1288,8 +1445,10 @@ __all__ = [
     "change_status",
     "clean_model_text",
     "compute_review",
+    "content_language_of",
     "create_draft",
     "delete_draft",
+    "draft_texts",
     "ensure_documents_ready",
     "ensure_not_final",
     "ensure_not_running",

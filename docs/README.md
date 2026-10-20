@@ -28,6 +28,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | [building-blocks.md](building-blocks.md) | The building-block view at three levels: containers; backend and frontend packages; and the ingestion pipeline, AI layer, drafting and auth/security in detail. For each block: its responsibility, key files, interfaces, dependencies and owning tests. |
 | [data-model.md](data-model.md) | ER diagrams for all 19 tables, a catalogue of every table, tenant scoping and Row-Level Security, the shapes of the JSON columns (analysis results, draft versions and more), and retention and deletion behaviour. |
 | [adr/README.md](adr/README.md) | 14 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
+| [design/indic/README.md](design/indic/README.md) | The design of the Hindi, Marathi and India legal profile work (decisions, schema, test plan, work packages) and its status per phase. A planning document: where it disagrees with the code or these docs, the code and these docs are right. |
 
 ### AI
 
@@ -41,7 +42,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | Document | What it covers |
 |---|---|
 | [development.md](development.md) | Local setup on Windows, macOS and Linux; running the API, worker and web app; demo mode; creating the first firm and admin with the real CLI; project structure; coding conventions; i18n rules; checklists for common changes. |
-| [api.md](api.md) | The HTTP API reference (71 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
+| [api.md](api.md) | The HTTP API reference (73 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
 | [testing.md](testing.md) | Test strategy, what each suite covers, the catalogue of security tests, and how to run everything (SQLite, PostgreSQL with RLS and migrations, frontend, linters and scanners). Also the CI pipeline, test data, coverage and known gaps. |
 | [deployment.md](deployment.md) | Production deployment with Docker Compose: every environment variable, TLS with Caddy, database roles and migrations, choosing the Claude API or Bedrock, bootstrapping the first admin, scaling, and backup and restore. |
 | [operations.md](operations.md) | The maintenance runbook: health and readiness, logs and request ids, the job monitor, usage and budgets, user administration, key rotation, dependency updates, upgrades, data deletion requests, troubleshooting and incident response basics. |

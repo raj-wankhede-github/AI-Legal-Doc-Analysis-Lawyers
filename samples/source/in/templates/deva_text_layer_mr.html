@@ -2,9 +2,10 @@
 <html lang="mr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:">
 <title>Devanagari text layer (fragmentation test fixture)</title>
 <style>
+/* @@DEVANAGARI_FONT_FACE@@ */
 /* @@BASE_CSS@@ */
 /* A Chrome-printed Marathi text-layer PDF. PDFium returns its text with spaces inside words (critic B-M1);
    ingestion must detect that (D10). The source text is deva_text_layer_mr.source.txt. */

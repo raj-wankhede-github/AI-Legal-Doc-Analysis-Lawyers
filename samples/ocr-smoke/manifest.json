@@ -15,8 +15,8 @@
         "शिकायत"
       ],
       "enforce_must_contain": false,
-      "sha256": "849aa4577ab4109e948c151353011a388a72b5cbea90db525f6f119d729164cd",
-      "size_bytes": 751960
+      "sha256": "b20abf1158971e40de3aa2056318f111fb841b9363d22160e15d91e4ea8fbc25",
+      "size_bytes": 722964
     },
     {
       "file": "mr_clean.pdf",
@@ -32,8 +32,8 @@
         "रक्कम"
       ],
       "enforce_must_contain": false,
-      "sha256": "ccb1a9761a38c1bbcf0622cbb3eeece72ec03e153d6ee19783042b111a0d2aef",
-      "size_bytes": 746869
+      "sha256": "35bf0fed4dda512e9278434e9a29b88693cf483c4bf8c3a7ea78de8a6042aea3",
+      "size_bytes": 719073
     },
     {
       "file": "mr_degraded.pdf",
@@ -49,8 +49,8 @@
         "रक्कम"
       ],
       "enforce_must_contain": false,
-      "sha256": "532231f3f98030f876be87d16a84b936ec31c282f294881fe5a0bc3b3c80fe30",
-      "size_bytes": 334169
+      "sha256": "dd17cdf6351cf5a7d7658630f168230231a696a26ec1555b3e5e14f1cf4f0b62",
+      "size_bytes": 326223
     }
   ]
 }

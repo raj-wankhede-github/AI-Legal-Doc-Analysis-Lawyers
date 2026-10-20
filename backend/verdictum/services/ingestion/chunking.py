@@ -18,15 +18,31 @@ Sentence splitting is Hungarian-aware. A period does not end a sentence when:
 * it follows a number or ordinal (``2026. július 14.``, ``3.1. pont``, ``6:155. §``), a Roman numeral or an
   initial;
 * the next word starts in lowercase.
+
+Devanagari (Hindi, Marathi):
+
+* the danda and the double danda end a sentence when a letter (of any case), a digit or an opener follows;
+* after a period, a caseless letter (Devanagari has no case) counts like an uppercase letter;
+* a period after a Devanagari abbreviation (:data:`~verdictum.text.lexicon.DEVA_ABBREVIATIONS`: ``दि.``,
+  ``रु.``, ``क्र.``, ``ॲड.``, ``अ.क्र.``, …) or after a single grapheme cluster (an initial, or an unlisted
+  one-cluster abbreviation) does not end a sentence, so ``दि. १४.०९.२०२६`` or ``रु. ४,५०,०००/-`` stay
+  together. Two-cluster words such as ``आहे.`` do end a sentence (Marathi often ends sentences with a period);
+* a hard cut never separates a vowel sign, anusvara, nukta or virama from its letter and never splits a
+  conjunct.
+
+Hungarian text has no danda and no caseless letters, so Hungarian splitting is unchanged.
 """
 
 from __future__ import annotations
 
-import math
 import re
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
+
+from verdictum.text import scripts
+from verdictum.text.lexicon import DEVA_ABBREVIATIONS
+from verdictum.text.scripts import VIRAMA, WORD_RE, grapheme_clusters, is_mark
 
 MAX_CHUNK_CHARS = 1200
 
@@ -54,13 +70,15 @@ ABBREVIATIONS: frozenset[str] = frozenset(
     }
 )  # fmt: skip
 
+_DANDAS = "\N{DEVANAGARI DANDA}\N{DEVANAGARI DOUBLE DANDA}"
 _PARAGRAPH_BREAK_RE = re.compile(r"\n[ \t]*\n\s*")
-_SENTENCE_END_RE = re.compile(r"[.!?…]+[\"”’»)\]]*(?=\s)")
+_SENTENCE_END_RE = re.compile(r"[.!?…" + _DANDAS + r"]+[\"”’»)\]]*(?=\s)")
 _OPENERS = frozenset("„“\"'«‘([{•–—-*§")
 _LEADING_PUNCT = "(\"'„“«‘[{"
 _NUMERIC_RE = re.compile(r"\d+(?:[.,:/-]\d+)*")
 _ROMAN_RE = re.compile(r"(?=[IVXLCDM])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
 _INITIALS_RE = re.compile(r"(?:[^\W\d_]\.)*[^\W\d_]")
+_DEVANAGARI_RE = re.compile("[\N{DEVANAGARI SIGN INVERTED CANDRABINDU}-\N{DEVANAGARI LETTER BBA}]")
 
 Span = tuple[int, int]
 
@@ -79,8 +97,9 @@ class ChunkSpan:
 
 
 def estimate_tokens(text: str) -> int:
-    """``ceil(len / 3)``. Hungarian text is token-dense, so this estimate is deliberately conservative."""
-    return math.ceil(len(text) / 3)
+    """:func:`verdictum.text.scripts.estimate_tokens`: ``ceil(len / 3)`` for Latin text (Hungarian is
+    token-dense, so this is deliberately conservative) plus one token per Devanagari code point."""
+    return scripts.estimate_tokens(text)
 
 
 # --------------------------------------------------------------------------- spans
@@ -116,18 +135,42 @@ def _token_before(text: str, start: int, position: int) -> str:
     return text[index:position].lstrip(_LEADING_PUNCT)
 
 
+def _starts_sentence(ch: str) -> bool:
+    """Can ``ch`` begin a new sentence after a period? A caseless letter (Devanagari) counts as uppercase."""
+    return ch.isupper() or ch.isdigit() or ch in _OPENERS or unicodedata.category(ch) == "Lo"
+
+
+def _is_devanagari_abbreviation(token: str) -> bool:
+    """Does the period after ``token`` belong to a Devanagari abbreviation or initial?
+
+    ``token`` is the whitespace-delimited text that ends at the period. Its last word must end right there.
+    Multi-part forms (``अ.क्र``) are compared as a whole, everything else by that last word.
+    """
+    words = WORD_RE.findall(token)
+    if not words or not token.endswith(words[-1]) or not _DEVANAGARI_RE.search(words[-1]):
+        return False
+    word = words[-1]
+    if token in DEVA_ABBREVIATIONS or word in DEVA_ABBREVIATIONS:
+        return True
+    return grapheme_clusters(word) == 1  # "रु.", "दि.", initials: one cluster never ends a sentence
+
+
 def _is_sentence_boundary(text: str, start: int, match: re.Match[str], next_index: int) -> bool:
     following = text[next_index]
+    punctuation = match.group().rstrip('"”’»)]')
+    if punctuation[-1] in _DANDAS:
+        return following.isalpha() or following.isdigit() or following in _OPENERS
     if following.islower():
         return False
-    if not (following.isupper() or following.isdigit() or following in _OPENERS):
+    if not _starts_sentence(following):
         return False
-    punctuation = match.group().rstrip('"”’»)]')
     if punctuation[-1] in "!?…":
         return True  # "!" / "?" / "…" end a sentence (unless the next word is lowercase, checked above)
     token = _token_before(text, start, match.start())
     if not token:
         return True
+    if _is_devanagari_abbreviation(token):
+        return False  # "दि. १४.०९.२०२६", "रु. ४,५०,०००/-", "क्र. ००४५१२", "श्री. रमेश"
     folded = token.casefold()
     if folded in ABBREVIATIONS:
         return False
@@ -160,9 +203,10 @@ def sentence_spans(text: str, start: int = 0, end: int | None = None) -> list[Sp
 
 
 def _safe_cut(text: str, start: int, cut: int) -> int:
-    """Move a hard cut left so it never separates a base character from its combining marks."""
+    """Move a hard cut left so it never separates a base character from its combining marks (accents,
+    Devanagari vowel signs, anusvara, nukta, virama) and never splits a conjunct (a letter after a virama)."""
     position = cut
-    while position > start + 1 and unicodedata.combining(text[position]):
+    while position > start + 1 and (is_mark(text[position]) or text[position - 1] == VIRAMA):
         position -= 1
     return position if position > start else cut
 

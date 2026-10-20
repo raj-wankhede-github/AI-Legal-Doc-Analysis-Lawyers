@@ -3,7 +3,7 @@
 This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
 
 - **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
-- **Size:** 71 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-17.
+- **Size:** 73 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-20.
 - **Interactive docs:** Swagger UI at `/api/docs` and the schema at `/api/openapi.json`. Both exist only when `VERDICTUM_ENV` is not `production` (`backend/verdictum/main.py`).
 - **Clients:** the React SPA is the only client. Its typed wrappers live in `frontend/src/api/*.ts`, and its request helper (cookies, CSRF header, error parsing) is `frontend/src/api/client.ts`.
 - **Same origin only:** the API sends no CORS headers. In development the Vite dev server proxies `/api` to the backend (`frontend/vite.config.ts`); in the Docker deployment Caddy serves the SPA and forwards `/api/*` to the API container (`deploy/Caddyfile`).
@@ -503,16 +503,17 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 | GET | `/api/documents/{document_id}` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/documents/{document_id}/pages/{page_no}` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/documents/{document_id}/file` | Full; case `viewer+` | — | — | 200 |
+| PATCH | `/api/documents/{document_id}` | Full; case `editor+` | yes | `upload` | 200 |
 | DELETE | `/api/documents/{document_id}` | Full; case `owner` | yes | — | 204 |
 | GET | `/api/chunks/{chunk_id}` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/cases/{case_id}/search` | Full; case `viewer+` | — | — | 200 |
 
 **`POST /api/cases/{case_id}/documents`**
 
-- **Body:** `multipart/form-data` with exactly one `file` field, PDF or DOCX. The body is parsed only after authentication, CSRF, the rate limit and the case-role check have passed, so unauthorised clients never make the server spool a file.
+- **Body:** `multipart/form-data` with exactly one `file` field, PDF or DOCX, and an optional `language` field (the content language: `hu`, `en`, `hi` or `mr`, one the firm's legal profile allows for documents). Without it the case's language is used, then the firm's default. The body is parsed only after authentication, CSRF, the rate limit and the case-role check have passed, so unauthorised clients never make the server spool a file.
 - **Validation:** the file is checked by magic bytes, extension, PDF structure (pypdfium2) and DOCX ZIP safety rules (`backend/verdictum/services/ingestion/validate.py`).
 - **Storage:** the file is encrypted at rest. The `document.ingest` job is enqueued in the same transaction.
-- **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by}`.
+- **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by, content_language, detected_language}`. The content language selects the OCR models, the page labels (`N. oldal`, `Page N`, `पृष्ठ N`) and the search configuration; `detected_language` is the heuristic result after ingestion (or `null`). Ingestion never changes the content language; a clear disagreement adds the warning `language_mismatch`.
 - **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`.
 - **Errors:**
 
@@ -524,7 +525,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
   | `too_many_pages` | 422 | More than `VERDICTUM_MAX_PAGES` (default 500); `details.page_count`, `details.max_pages` |
   | `macro_not_allowed` | 422 | Macro-enabled extension (`.docm`, `.dotm`), VBA project, macro content type or remote template in a DOCX. (JavaScript or embedded files in a PDF only add the warning `pdf_active_content`.) |
   | `archive_suspicious` | 422 | DOCX ZIP fails the safety rules (ratios, sizes, entry names, encrypted entries) |
-  | `validation_error` | 422 | Not multipart, or no `file` field |
+  | `validation_error` | 422 | Not multipart, or no `file` field; `fields.language = ["invalid_language"]` for an unknown language or one the firm's profile does not allow |
 
 - **Audit:** `document.uploaded` (with the SHA-256 and `duplicate_of`).
 
@@ -548,6 +549,13 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 - **Errors:** `404` if the blob is missing, `500 internal_error` if the integrity check (AES-GCM) fails.
 - **Audit:** every download is recorded as `document.downloaded`.
 
+**`PATCH /api/documents/{document_id}`**
+
+- **Body:** `{content_language}`. Processes the document again in another language (the "re-run OCR as …" action for a `language_mismatch` warning).
+- **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document fall back to its page.
+- **Errors:** `409 conflict` while the document is being processed; `422` with `fields.content_language = ["invalid_language"]`; `429` shares the upload limit.
+- **Audit:** `document.language_changed` (`{filename, from, to}`).
+
 **`DELETE /api/documents/{document_id}`**
 
 - **Effects:** deletes the pages, the chunks, any queued or failed ingest job for the document, and the row. The blob is removed after the commit.
@@ -560,8 +568,8 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`GET /api/cases/{case_id}/search`**
 
 - **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
-- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`; `hu` for every document uploaded so far). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
-- **Engine:** PostgreSQL uses Hungarian full-text search (`websearch_to_tsquery('hungarian', …)`). The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
+- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
+- **Engine:** each passage is searched in its own language. For Hungarian and English passages PostgreSQL uses `websearch_to_tsquery` with the `hungarian` or `english` configuration (a case whose ready documents are all Hungarian runs exactly the earlier statement). Hindi and Marathi passages use the `simple` configuration over a Devanagari-folded text (digits, danda, nukta, chandrabindu): words match by stem prefix, short or numeric words exactly, identifiers such as `14.09.2026` as one unit, and Hindi/Marathi stopwords are dropped; there an exclusion applies to the whole query, while Hungarian/English keep `websearch_to_tsquery`'s precedence (`a or b -c` = `a | (b & !c)`). Every query is NFC-normalised and stripped of invisible characters first. Devanagari digits in a query match only Hindi and Marathi passages. The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
 - **Errors:** `422` for an empty query.
 
 ### 2.7 Guided analysis
@@ -800,6 +808,7 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 | DELETE | `/api/admin/invitations/{invitation_id}` | yes | — | 204 |
 | GET | `/api/admin/settings` | — | — | 200 |
 | PATCH | `/api/admin/settings` | yes | — | 200 |
+| POST | `/api/admin/settings/install-defaults` | yes | — | 200 |
 | GET | `/api/admin/usage` | — | — | 200 |
 | GET | `/api/admin/audit` | — | — | 200 |
 | GET | `/api/admin/audit/export.csv` | — | `audit-export:user` | 200 |
@@ -847,12 +856,17 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 **Firm settings**
 
 - **`GET /admin/settings`**
-  - **Returns:** `{name, mfa_required, monthly_ai_budget_usd}`.
+  - **Returns:** `{name, mfa_required, monthly_ai_budget_usd, legal_profile, default_content_language, ocr_vision_fallback}`.
 - **`PATCH /admin/settings`**
   - **Body:** a partial update.
     - `monthly_ai_budget_usd`: 0–100,000 with 2 decimal places. `null` means unlimited; `0` disables AI.
     - `mfa_required`: enabling it does not end any session. Users without MFA are limited to enrolment from their next request on.
-  - **Audit:** `settings.updated`, with before and after values.
+    - `legal_profile` (`hu`, `in`), `default_content_language` (one of the profile's output languages, otherwise `422 invalid_language`) and `ocr_vision_fallback` (the firm's switch for vision OCR); none of them may be `null`.
+  - **Profile switch:** non-destructive. A default language the new profile does not allow is corrected, vision OCR is switched off on `hu` → `in` unless the same request sets it (a switch never turns it on), and the new profile's missing taxonomy items and starter templates are installed.
+  - **Audit:** `settings.updated`, with before and after values; a profile switch also records `firm.legal_profile_changed` (`from`, `to`, the installed `taxonomy_keys` and `template_names`, and any automatic correction).
+- **`POST /admin/settings/install-defaults`**
+  - **Effects:** installs the firm's legal-profile taxonomy items and default (starter) templates that are missing; nothing existing is changed.
+  - **Returns:** `{taxonomy_keys: ["kind:key", …], template_names: [...]}` (what was added). **Audit:** `firm.defaults_installed` when something was added.
 
 **Usage and costs**
 
@@ -1042,6 +1056,9 @@ Analysis runs map any code they do not know to `internal_error`, with a fixed En
 | `ocr_low_confidence` | The Tesseract confidence was below 60 and no vision fallback replaced it |
 | `ocr_failed` | Tesseract raised an error on a page and no vision fallback replaced it |
 | `no_text` | No text could be extracted at all |
+| `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |
+| `language_mismatch` | The text looks like another language than the chosen content language (Hindi versus Marathi only on strong evidence; a bilingual page keeps no warning while the chosen language's script is at least 20% of its letters). The language is never changed automatically; `PATCH /api/documents/{id}` re-runs ingestion in another language |
+| `text_layer_suspect` | A Hindi or Marathi PDF page has a broken text layer (words split by spaces, or a legacy Latin-mapped font) that a Tesseract-only re-read (never vision) could not replace |
 | `pdf_active_content` | The PDF contains JavaScript actions or embedded files. They are never executed or extracted; only the text is used. |
 
 ---

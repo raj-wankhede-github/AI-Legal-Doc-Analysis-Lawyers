@@ -1,4 +1,5 @@
-"""The ``analysis.run`` job: demo happy path for all steps, AI failure handling, grounding and safety."""
+"""The ``analysis.run`` job: demo happy path for all steps, AI failure handling, grounding and safety, and the
+legal profiles (India prompts in the case language; Hungarian requests exactly as before)."""
 
 from __future__ import annotations
 
@@ -20,7 +21,10 @@ from sqlalchemy.orm import Session
 
 from tests.conftest import ApiClient
 from tests.factories import login, make_case, make_document, make_firm, make_user, run_jobs
+from tests.test_drafts_helpers import add_in_sample_documents, in_manifest
+from verdictum.ai.context import format_case_metadata
 from verdictum.ai.demo import DemoProvider
+from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
     AIError,
@@ -34,7 +38,8 @@ from verdictum.ai.provider import (
 )
 from verdictum.ai.schemas.analysis import FactsOutput, Party
 from verdictum.ai.schemas.common import SourceRef
-from verdictum.models import AIUsage, AnalysisRun, Case, Chunk, Document, Job, User
+from verdictum.languages import OUTPUT_LANGUAGE_NAMES
+from verdictum.models import AIUsage, AnalysisRun, Case, Chunk, Document, Job, TaxonomyItem, User
 from verdictum.services import analysis as analysis_service
 from verdictum.timeutils import utcnow
 
@@ -607,3 +612,161 @@ def test_post_processing_failure_still_records_the_cost(
     assert usage is not None and usage.status == "error" and usage.error_code == "internal_error"
     job = db.scalar(select(Job).where(Job.kind == "analysis.run"))
     assert job is not None and job.status == "failed" and "kötbér" not in (job.last_error or "")
+
+
+# --------------------------------------------------------------------- legal profiles (design D3, D13, D15)
+# Labels of the factory IN taxonomy subset (tests/factories.py) per output language.
+IN_CASE_TYPE = {"en": "Cheque dishonour (NI Act s.138)", "hi": "चेक अनादरण", "mr": "धनादेश अनादर"}
+IN_STAGE = {"en": "Pre-litigation / legal notice", "hi": "मुकदमा-पूर्व", "mr": "दावापूर्व"}
+
+
+def india_world(db: Session, make_client: Callable[..., ApiClient], *, case_language: str) -> World:
+    """An India-profile firm with the Indian sample case (English, Hindi and Marathi documents)."""
+    firm = make_firm(db, legal_profile="in")
+    owner = make_user(db, firm)
+    info = in_manifest()["case"]
+    case = make_case(
+        db,
+        firm,
+        owner,
+        title=info["title"],
+        reference_no=info["suggested_reference_no"],
+        client_name=info["client_name"],
+        opposing_party=info["opposing_party"],
+        case_type="cheque_dishonour",
+        procedural_stage="pre_litigation",
+        content_language=case_language,
+    )
+    add_in_sample_documents(db, case, owner)
+    client = make_client()
+    login(client, owner)
+    return World(owner=owner, case=case, client=client)
+
+
+@pytest.mark.parametrize("case_language", ["en", "hi", "mr"])
+def test_india_firm_gets_the_india_prompts_in_the_case_language(
+    app: FastAPI,
+    db: Session,
+    make_client: Callable[..., ApiClient],
+    monkeypatch: pytest.MonkeyPatch,
+    case_language: str,
+) -> None:
+    india = india_world(db, make_client, case_language=case_language)
+    spy = SpyProvider()
+    use_provider(monkeypatch, spy)
+    run_id = request_step(india, "facts")
+    assert run_jobs(app) == 1
+    body = detail(india, run_id)
+    assert body["status"] == "succeeded" and body["prompt_version"].startswith("analysis_facts_in@")
+
+    (call,) = spy.calls
+    assert call["legal_profile"] == "in"
+    assert call["system"] == load_prompt("system_legal_analyst_in").text
+    instruction = call["instruction"]
+    language_name = OUTPUT_LANGUAGE_NAMES[case_language]
+    assert f"Write every free-text field in {language_name}." in instruction
+    assert "$output_language" not in instruction
+    # English metadata labels; taxonomy labels in the output language.
+    assert f"Case: {india.case.title}" in instruction
+    assert f"Case type: {IN_CASE_TYPE[case_language]}" in instruction
+    assert f"Procedural stage: {IN_STAGE[case_language]}" in instruction
+    assert "Opposing party: Vikram Kulkarni" in instruction
+    assert "(no specific guidance from the advocate)" in instruction
+    assert "Ügy:" not in instruction and "nincs" not in instruction
+    # The bundle carries the Hindi and Marathi passages verbatim with their stored page labels.
+    assert 'page="पृष्ठ 1"' in call["bundle"] and 'page="Page 1"' in call["bundle"]
+    assert "धनादेश" in call["bundle"] and "पावती" in call["bundle"]
+    hint: DemoContext = call["demo_hint"]
+    assert hint.extras["legal_profile"] == "in" and hint.extras["output_language"] == case_language
+    assert hint.case["case_type"] == IN_CASE_TYPE[case_language]
+
+
+def test_all_three_india_steps_use_the_india_prompts(
+    app: FastAPI, db: Session, make_client: Callable[..., ApiClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    india = india_world(db, make_client, case_language="en")
+    spy = SpyProvider()
+    use_provider(monkeypatch, spy)
+    for step in ("facts", "issues", "evidence"):
+        run_id = request_step(india, step, instructions="Focus on the security-cheque defence.")
+        run_jobs(app)
+        body = detail(india, run_id)
+        assert body["status"] == "succeeded" and body["prompt_version"].startswith(f"analysis_{step}_in@")
+    assert [call["legal_profile"] for call in spy.calls] == ["in"] * 3
+    issues_call = spy.calls[1]
+    assert "<facts_result>\n\n</facts_result>" not in issues_call["instruction"]
+    assert "Focus on the security-cheque defence." in issues_call["instruction"]
+    assert "Write every free-text field in English." in spy.calls[2]["instruction"]
+    assert issues_call["bundle"] == spy.calls[0]["bundle"]  # the cached prefix is shared by every step
+
+
+def test_hungarian_firm_sends_exactly_the_hungarian_request(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spy = SpyProvider()
+    use_provider(monkeypatch, spy)
+    run_id = request_step(world, "facts")
+    run_jobs(app)
+    assert detail(world, run_id)["prompt_version"].startswith("analysis_facts@")
+    (call,) = spy.calls
+    assert call["legal_profile"] == "hu"
+    assert call["system"] == load_prompt("system_legal_analyst").text
+    hint: DemoContext = call["demo_hint"]
+    expected = load_prompt("analysis_facts").render(
+        case_metadata=format_case_metadata(hint.case),
+        lawyer_guidance=analysis_service.NO_GUIDANCE,
+        context_note="All 5 passages of the case documents are included.",
+    )
+    assert call["instruction"] == expected  # the prompt and its values exactly as before
+    assert "Ügytípus: Polgári jog" in call["instruction"] and "output_language" not in call["instruction"]
+    assert hint.extras["legal_profile"] == "hu" and hint.extras["output_language"] == "hu"
+    assert 'page="1. oldal"' in call["bundle"]
+
+
+def test_focus_terms_per_profile() -> None:
+    assert analysis_service.focus_terms_for("facts", None) == list(
+        analysis_service.STEP_SPECS["facts"].focus_terms
+    )
+    assert analysis_service.focus_terms_for("issues", "kötbér", legal_profile="hu")[-1] == "kötbér"
+    india = analysis_service.focus_terms_for("evidence", "पावती आणि साक्षी", legal_profile="in")
+    assert india == [*analysis_service.IN_FOCUS_TERMS["evidence"], "पावती आणि साक्षी"]
+    for step in analysis_service.STEPS:
+        terms = analysis_service.IN_FOCUS_TERMS[step]
+        assert any(term.isascii() for term in terms) and any(not term.isascii() for term in terms)
+
+
+def test_output_language_and_taxonomy_labels_per_profile(db: Session) -> None:
+    india = make_firm(db, legal_profile="in")
+    owner = make_user(db, india)
+    # A Hungarian case kept after a profile switch: the India profile has no Hungarian output -> English.
+    kept = make_case(db, india, owner, content_language="hu")
+    assert analysis_service.language_context(db, kept).output_language == "en"
+    marathi = make_case(db, india, owner, content_language="mr")
+    context = analysis_service.language_context(db, marathi)
+    assert (context.legal_profile, context.output_language) == ("in", "mr")
+    assert context.metadata_labels == "en" and context.prompt_id("qa_answer") == "qa_answer_in"
+    assert context.output_language_name == "Marathi (मराठी, Devanagari script)"
+    label = analysis_service.taxonomy_label
+    assert label(db, india.id, "case_type", "cheque_dishonour", language="mr") == "धनादेश अनादर"
+    assert (
+        label(db, india.id, "case_type", "cheque_dishonour", language="en")
+        == "Cheque dishonour (NI Act s.138)"
+    )
+    assert label(db, india.id, "case_type", "no_such_key", language="hi") is None
+    item = db.scalar(
+        select(TaxonomyItem).where(TaxonomyItem.firm_id == india.id, TaxonomyItem.key == "filing")
+    )
+    assert item is not None
+    item.label_hi = None
+    db.commit()
+    assert label(db, india.id, "procedural_stage", "filing", language="hi") == "Filing / institution"  # -> en
+
+    hungary = make_firm(db)
+    lawyer = make_user(db, hungary)
+    english_case = make_case(db, hungary, lawyer, content_language="en")
+    assert analysis_service.language_context(db, english_case).output_language == "hu"  # HU output only
+    assert label(db, hungary.id, "case_type", "polgari") == "Polgári jog"
+    assert analysis_service.language_context(db, english_case).demo_extras() == {
+        "legal_profile": "hu",
+        "output_language": "hu",
+    }

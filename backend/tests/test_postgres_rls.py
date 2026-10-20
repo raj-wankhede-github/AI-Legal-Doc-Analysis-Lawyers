@@ -9,7 +9,9 @@ Setup (once per module, in a temporary database — never the shared test databa
 
 The tests then connect as the application role (as the API and the worker do in production) and check
 isolation, fail-closed behaviour without a tenant, cross-tenant write rejection, the audit-log rules, the
-``verdictum.db`` ``after_begin`` hook, and finally an end-to-end API + worker flow on the RLS database.
+full-text search plans per search profile (hungarian, english, deva) on the statement the search service
+builds, the ``verdictum.db`` ``after_begin`` hook, and finally an end-to-end API + worker flow on the RLS
+database.
 
 Requires ``VERDICTUM_TEST_DATABASE_URL`` with a role allowed to CREATE DATABASE / CREATE ROLE.
 """
@@ -17,6 +19,8 @@ Requires ``VERDICTUM_TEST_DATABASE_URL`` with a role allowed to CREATE DATABASE 
 from __future__ import annotations
 
 import io
+import re
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -31,7 +35,6 @@ from sqlalchemy.engine import URL, Connection, Engine
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, QueuePool
-from sqlalchemy.sql.elements import ColumnElement
 
 from tests.conftest import ApiClient, build_test_settings
 from tests.factories import run_jobs
@@ -46,6 +49,7 @@ from tests.test_migrations import (
 from verdictum import cli
 from verdictum.config import override_settings
 from verdictum.db import make_engine, make_session_factory, set_tenant
+from verdictum.languages import page_label
 from verdictum.main import create_app
 from verdictum.models import (
     AIUsage,
@@ -65,12 +69,27 @@ from verdictum.models import (
     Template,
     User,
 )
+from verdictum.services.search import search_statement
+from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, sql_unicode_literal
 from verdictum.worker import run_maintenance
 
 pytestmark = pytest.mark.postgres
 
 ADMIN_PASSWORD = "Rls-Admin-Passphrase-2026!"
 RLS_VIOLATION = "row-level security"
+# One ready document per non-Hungarian content language and firm (the Hungarian one is seeded below).
+SEARCH_TEXTS: dict[str, str] = {
+    "en": "The cheque No. 004512 was dishonoured and the statutory notice was served ({label}).",
+    "hi": "चेक संख्या ००४५१२ अपर्याप्त निधि के कारण अनादरित हुआ ({label})।",
+    "mr": "धनादेश क्रमांक ००४५१२ अपुऱ्या निधीमुळे न्यायालयात परत आला ({label}).",
+}
+# Per search profile: the content languages of a case, the query, and the chunk languages it must find.
+SEARCH_PROFILES: dict[str, tuple[set[str], str, set[str]]] = {
+    "hungarian": ({"hu"}, "vállalkozási díj", {"hu"}),
+    "english": ({"en"}, "dishonoured notice", {"en"}),
+    "deva": ({"hi", "mr"}, "००४५१२", {"hi", "mr"}),
+}
+FTS_INDEX_OF = {"hungarian": "ix_chunks_fts", "english": "ix_chunks_fts_en", "deva": "ix_chunks_fts_deva"}
 
 
 # --------------------------------------------------------------------------- fixtures
@@ -80,6 +99,7 @@ class SeededFirm:
     user_id: uuid.UUID
     case_id: uuid.UUID
     rows: dict[str, set[uuid.UUID]]  # table -> ids of this firm's rows
+    chunks_by_language: dict[str, set[uuid.UUID]]  # content language -> chunk ids
 
 
 @dataclass(frozen=True)
@@ -201,12 +221,64 @@ def _seed_firm(session: Session, label: str) -> SeededFirm:
     ]
     session.add_all(rows)
     session.flush()
+    chunks_by_language = {"hu": {obj.id for obj in rows if isinstance(obj, Chunk)}}
+    for language, template_text in SEARCH_TEXTS.items():
+        text_value = template_text.format(label=label)
+        language_document = Document(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            case_id=case.id,
+            filename=f"notice_{language}.pdf",
+            mime_type="application/pdf",
+            size_bytes=10,
+            sha256=uuid.uuid4().hex * 2,
+            storage_key=uuid.uuid4().hex,
+            status="ready",
+            content_language=language,
+            uploaded_by_id=user.id,
+        )
+        session.add(language_document)
+        session.flush()
+        language_page = DocumentPage(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            document_id=language_document.id,
+            page_no=1,
+            label=page_label(language, 1),
+            text=text_value,
+            method="text",
+        )
+        session.add(language_page)
+        session.flush()
+        language_chunk = Chunk(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            case_id=case.id,
+            document_id=language_document.id,
+            page_id=language_page.id,
+            page_no=1,
+            chunk_index=0,
+            text=text_value,
+            char_start=0,
+            char_end=len(text_value),
+            language=language,
+        )
+        session.add(language_chunk)
+        session.flush()
+        rows.extend([language_document, language_page, language_chunk])
+        chunks_by_language[language] = {language_chunk.id}
     by_table: dict[str, set[uuid.UUID]] = {}
     for obj in [user, case, document, page, usage, template, draft, *rows]:
         by_table.setdefault(obj.__table__.name, set()).add(obj.id)
     session.commit()
     set_tenant(session, None)
-    return SeededFirm(firm_id=firm.id, user_id=user.id, case_id=case.id, rows=by_table)
+    return SeededFirm(
+        firm_id=firm.id,
+        user_id=user.id,
+        case_id=case.id,
+        rows=by_table,
+        chunks_by_language=chunks_by_language,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -440,34 +512,73 @@ def test_app_role_cannot_assume_the_owner_role(rls_env: RlsEnv) -> None:
         _assert_rejected(lambda: conn.execute(text(f'SET ROLE "{rls_env.owner.name}"')), "permission denied")
 
 
-def _fts_query(case_id: uuid.UUID | None) -> Any:
-    config: ColumnElement[Any] = literal_column("'hungarian'::regconfig")  # as in services/search.py
-    vector = func.to_tsvector(config, Chunk.text)
-    query = select(Chunk.id).where(vector.op("@@")(func.websearch_to_tsquery(config, "vállalkozási díj")))
-    return query.where(Chunk.case_id == case_id) if case_id is not None else query
+def _fts_query(profile: str, firm: SeededFirm | None) -> Any:
+    """The search service's statement for ``profile``'s query: scoped to ``firm``'s case, or unscoped."""
+    languages, query, _ = SEARCH_PROFILES[profile]
+    statement = search_statement(
+        query,
+        languages,
+        firm_id=firm.firm_id if firm is not None else None,
+        case_id=firm.case_id if firm is not None else None,
+    )
+    assert statement is not None
+    return statement
+
+
+def _expected_chunks(profile: str, *firms: SeededFirm) -> set[uuid.UUID]:
+    _, _, languages = SEARCH_PROFILES[profile]
+    return {chunk for firm in firms for language in languages for chunk in firm.chunks_by_language[language]}
 
 
 def _plan(conn: Connection, query: Any) -> str:
-    compiled = query.compile(conn, compile_kwargs={"literal_binds": True})
+    compiled = query.compile(conn)
     conn.execute(text("SET LOCAL enable_seqscan = off"))
-    return "\n".join(conn.execute(text(f"EXPLAIN {compiled}")).scalars())
+    return "\n".join(conn.exec_driver_sql(f"EXPLAIN {compiled}", dict(compiled.params)).scalars())
 
 
-def test_fts_search_under_rls_uses_an_index(rls_env: RlsEnv) -> None:
-    """Search works under RLS and never needs a sequential scan.
+def _generic_plan(conn: Connection, query: Any) -> str:
+    """``EXPLAIN (GENERIC_PLAN)`` (PostgreSQL 16+): the plan without parameter values, as a prepared statement
+    gets it after psycopg's automatic prepare. Literal SQL predicates still prove the partial indexes then."""
+    names: list[str] = []
 
-    The GIN expression index ``ix_chunks_fts`` is usable only where RLS does not apply: ``@@``
-    (``ts_match_vq``) is not LEAKPROOF, so PostgreSQL will not evaluate it inside an index scan ahead of the
-    policy qual. Case-scoped search (the only kind the API offers) is served by ``ix_chunks_case_id``
-    (``uuid_eq`` is leakproof) with the text match as a filter.
+    def positional(match: re.Match[str]) -> str:
+        if match.group(1) not in names:
+            names.append(match.group(1))
+        return f"${names.index(match.group(1)) + 1}"
+
+    sql = re.sub(r"%\((\w+)\)s", positional, str(query.compile(conn)))
+    conn.execute(text("SET LOCAL enable_seqscan = off"))
+    return "\n".join(conn.exec_driver_sql(f"EXPLAIN (GENERIC_PLAN) {sql}").scalars())
+
+
+def _uses_index(plan: str, index: str) -> bool:
+    return re.search(rf"\b{index}\b", plan) is not None  # ix_chunks_fts must not match ix_chunks_fts_en
+
+
+@pytest.mark.parametrize("profile", sorted(SEARCH_PROFILES))
+def test_fts_search_under_rls_uses_an_index(rls_env: RlsEnv, profile: str) -> None:
+    """Search works under RLS for every search profile and never needs a sequential scan.
+
+    The GIN expression indexes (``ix_chunks_fts`` and the partial ``ix_chunks_fts_en``/``_deva``) are usable
+    only where RLS does not apply: ``@@`` (``ts_match_vq``) is not LEAKPROOF, so PostgreSQL will not evaluate
+    it inside an index scan ahead of the policy qual. Case-scoped search (the only kind the API offers) is
+    served by a btree index on the scope (``uuid_eq`` is leakproof): ``ix_chunks_case_id``, or
+    ``ix_chunks_firm_id`` since the service's statement filters on both (the planner picks either on these
+    few rows), with the language predicate and the text match as a filter.
     """
-    a = rls_env.firm_a
+    a, b = rls_env.firm_a, rls_env.firm_b
     with rls_env.app_engine.connect() as conn, conn.begin():
         _set_tenant_sql(conn, a.firm_id)
-        assert set(conn.execute(_fts_query(a.case_id)).scalars()) == a.rows["chunks"]
-        assert set(conn.execute(_fts_query(rls_env.firm_b.case_id)).scalars()) == set()
-        plan = _plan(conn, _fts_query(a.case_id))
-    assert "ix_chunks_case_id" in plan and "Seq Scan" not in plan, plan
+        assert {row.id for row in conn.execute(_fts_query(profile, a))} == _expected_chunks(profile, a)
+        assert list(conn.execute(_fts_query(profile, b))) == []  # the other firm's case: invisible
+        plan = _plan(conn, _fts_query(profile, a))
+    assert "Seq Scan" not in plan, plan
+    assert re.search(
+        r"Index Scan (?:using|on) ix_chunks_(?:case_id|firm_id) on chunks|"
+        r"Bitmap Index Scan on ix_chunks_(?:case_id|firm_id)\b",
+        plan,
+    ), plan
+    assert not any(_uses_index(plan, index) for index in FTS_INDEX_OF.values()), plan
 
     leak = rls_env.app_engine.connect()
     try:
@@ -479,10 +590,88 @@ def test_fts_search_under_rls_uses_an_index(rls_env: RlsEnv) -> None:
         leak.close()
 
 
-def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv) -> None:
+@pytest.mark.parametrize("profile", sorted(SEARCH_PROFILES))
+def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv, profile: str) -> None:
+    """Outside RLS each profile's query is served by its own GIN index (:data:`FTS_INDEX_OF`).
+
+    Checked on the statement the search service compiles, also once psycopg has prepared it (after 5
+    executions) and in the generic plan, where only the literal language predicates can prove the partial
+    indexes.
+    """
+    statement = _fts_query(profile, None)
     with rls_env.admin_engine.connect() as conn, conn.begin():  # superuser: RLS does not apply
-        plan = _plan(conn, _fts_query(None))
-    assert "ix_chunks_fts" in plan, plan
+        results = [{row.id for row in conn.execute(statement)} for _ in range(6)]
+        prepared = conn.execute(
+            text("SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE :pattern"),
+            {"pattern": "%to_tsvector%"},
+        ).scalar_one()
+        plan = _plan(conn, statement)
+        generic = _generic_plan(conn, statement)
+    assert all(found == results[0] for found in results)
+    assert _expected_chunks(profile, rls_env.firm_a, rls_env.firm_b) <= results[0]
+    assert prepared >= 1  # psycopg's automatic prepare kicked in
+    assert _uses_index(plan, FTS_INDEX_OF[profile]), plan
+    assert _uses_index(generic, FTS_INDEX_OF[profile]), generic
+
+
+def test_bound_language_predicate_would_lose_the_partial_index(rls_env: RlsEnv) -> None:
+    """Negative control (critic A-N1): the same English arm with the language as a bound parameter cannot use
+    ``ix_chunks_fts_en`` in a generic plan, because ``language = $1`` does not prove ``language = 'en'``."""
+    config = literal_column("'english'::regconfig")  # as in the service; only the language is bound
+    vector = func.to_tsvector(config, Chunk.text)
+    bound = select(Chunk.id).where(
+        Chunk.language == "en", vector.op("@@")(func.websearch_to_tsquery(config, "dishonoured"))
+    )
+    with rls_env.admin_engine.connect() as conn, conn.begin():
+        literal = _generic_plan(conn, _fts_query("english", None))
+        plan = _generic_plan(conn, bound)
+    assert _uses_index(literal, "ix_chunks_fts_en"), literal
+    assert not _uses_index(plan, "ix_chunks_fts_en"), plan
+
+
+def test_fts_mixed_language_statement_is_index_served_outside_rls(rls_env: RlsEnv) -> None:
+    """Each OR branch is indexable on its own (``language = 'en'`` proves ``ix_chunks_fts_en``, ``language IN
+    ('hi', 'mr')`` proves ``ix_chunks_fts_deva``), so a case with every language needs no sequential scan.
+
+    On these few rows the planner prefers a nested loop from ``documents``; with nested loops switched off it
+    must reach the chunks through a ``BitmapOr`` of the three GIN indexes, in the generic plan too.
+    """
+    statement = search_statement(
+        "vállalkozási or dishonoured or ००४५१२", {"hu", "en", "hi", "mr"}, firm_id=None, case_id=None
+    )
+    with rls_env.admin_engine.connect() as conn, conn.begin():
+        found = {row.id for row in conn.execute(statement)}
+        plan = _generic_plan(conn, statement)
+        conn.execute(text("SET LOCAL enable_nestloop = off"))
+        bitmap_or = _generic_plan(conn, statement)
+    every_language = {
+        chunk
+        for firm in (rls_env.firm_a, rls_env.firm_b)
+        for chunks in firm.chunks_by_language.values()
+        for chunk in chunks
+    }
+    assert every_language <= found
+    assert "Seq Scan" not in plan, plan
+    assert "BitmapOr" in bitmap_or and "Seq Scan" not in bitmap_or, bitmap_or
+    assert all(_uses_index(bitmap_or, index) for index in FTS_INDEX_OF.values()), bitmap_or
+
+
+def test_simple_parser_keeps_devanagari_words_whole(rls_env: RlsEnv) -> None:
+    """The arbiter for the database locale (design Q2): the ``simple`` parser keeps virama, nukta and matra
+    words whole and treats the danda as a blank; the search fold turns Devanagari digits into ASCII ones."""
+    value = unicodedata.normalize("NFC", "न्यायालयात धारा १३८ नहीं। क़ानून")
+    fold = (
+        f"translate(:value, {sql_unicode_literal(SEARCH_FOLD_FROM)}, {sql_unicode_literal(SEARCH_FOLD_TO)})"
+    )
+    with rls_env.app_engine.connect() as conn:
+        tokens = conn.execute(
+            text("SELECT token FROM ts_debug('simple', :value) WHERE alias <> 'blank'"), {"value": value}
+        ).scalars()
+        folded = conn.execute(
+            text(f"SELECT tsvector_to_array(to_tsvector('simple', {fold}))"), {"value": value}
+        ).scalar_one()
+    assert list(tokens) == ["न्यायालयात", "धारा", "१३८", "नहीं", "क़ानून"]
+    assert set(folded) == {"न्यायालयात", "धारा", "138", "नहीं", "कानून"}
 
 
 # --------------------------------------------------------------------------- the application's hook

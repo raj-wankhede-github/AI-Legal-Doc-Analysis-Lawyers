@@ -10,10 +10,17 @@ document's pages and chunks. Steps:
 
 1. mark the document ``processing`` (committed, so the UI can show it);
 2. decrypt the blob and re-validate it (magic bytes against the MIME type, PDF/ZIP checks);
-3. extract the pages (:mod:`.extract_pdf` with OCR, or :mod:`.extract_docx`). During long OCR runs the job's
-   ``locked_at`` is refreshed, so the job is not considered stale;
-4. replace ``DocumentPage`` / ``Chunk`` rows and set ``ready``, ``page_count``, ``ocr_used``, ``warnings``,
-   ``language`` and ``processed_at``.
+3. extract the pages (:mod:`.extract_pdf` with OCR, or :mod:`.extract_docx`) in the document's content
+   language: its Tesseract models and low-confidence threshold, its page labels. During long OCR runs the
+   job's ``locked_at`` is refreshed, so the job is not considered stale;
+4. replace ``DocumentPage`` / ``Chunk`` rows (chunks carry the content language) and set ``ready``,
+   ``page_count``, ``ocr_used``, ``warnings``, ``language`` (the detected language) and ``processed_at``.
+
+Content language: chosen at upload (the ``language`` field; default: the case language when the firm's
+profile allows it for documents, else the firm default). Ingestion never changes it. When the detected
+language or the script of the text disagrees with it, the document gets ``language_mismatch``; only
+:func:`change_content_language` (``PATCH /api/documents/{id}``, an explicit and audited user action)
+changes it and processes the document again.
 
 Errors:
 
@@ -28,13 +35,13 @@ Errors:
 from __future__ import annotations
 
 import logging
-import re
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from typing import IO
+from dataclasses import dataclass
+from typing import IO, Final
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -42,13 +49,26 @@ from starlette.requests import Request
 from verdictum import jobs
 from verdictum.ai.provider import AIError, LLMProvider, get_provider
 from verdictum.config import Settings, get_settings
-from verdictum.errors import AppError
+from verdictum.errors import AppError, conflict, validation_failed
+from verdictum.languages import (
+    LOW_CONFIDENCE_THRESHOLDS,
+    SCRIPT_OF,
+    VISION_LANGUAGE_HINTS,
+    ContentLanguage,
+    ProfileSpec,
+    Script,
+    is_content_language,
+    profile_spec,
+)
 from verdictum.models import Case, Chunk, Document, DocumentPage, Firm, Job, User
 from verdictum.security.crypto import DecryptionError
 from verdictum.services import audit
 from verdictum.services.ingestion import (
+    EN_MARKERS,
+    HU_MARKERS,
     INGESTION_WARNINGS,
     WARNING_DUPLICATE,
+    WARNING_LANGUAGE_MISMATCH,
     WARNING_NO_TEXT,
     IngestionError,
     unique,
@@ -56,7 +76,12 @@ from verdictum.services.ingestion import (
 from verdictum.services.ingestion.chunking import chunk_page
 from verdictum.services.ingestion.extract_docx import extract_docx
 from verdictum.services.ingestion.extract_pdf import ExtractedPage, ExtractionResult, extract_pdf
-from verdictum.services.ingestion.ocr import PageOcr, VisionFn, ocr_languages
+from verdictum.services.ingestion.ocr import (
+    DEFAULT_LANGUAGES,
+    PageOcr,
+    VisionFn,
+    resolve_ocr_languages,
+)
 from verdictum.services.ingestion.validate import (
     check_extension,
     detect_kind,
@@ -69,23 +94,30 @@ from verdictum.services.ingestion.validate import (
 )
 from verdictum.services.storage import BlobNotFoundError, StorageBackend, StorageError, get_storage
 from verdictum.services.usage import check_budget, record_failure, record_usage
+from verdictum.text.lexicon import HI_MARKERS, MR_MARKERS
+from verdictum.text.scripts import WORD_RE, devanagari_share, dominant_script, script_counts
 from verdictum.timeutils import utcnow
 
 logger = logging.getLogger("verdictum.ingestion")
 
 INGEST_JOB_KIND = "document.ingest"
 HEARTBEAT_INTERVAL_S = 60.0
+# A document's language can be changed (and the document processed again) only in these states.
+REPROCESSABLE_STATUSES: Final[tuple[str, ...]] = ("ready", "failed")
 
 ProviderFactory = Callable[[Settings], LLMProvider]
 
-_WORD_RE = re.compile(r"\w+")
-_HU_MARKERS = frozenset(
-    {"a", "az", "és", "hogy", "nem", "egy", "szerint", "valamint", "továbbá", "által", "illetve", "amely",
-     "pedig", "vagy", "részére", "kell", "napján", "felek", "számú", "alapján"}
-)  # fmt: skip
-_EN_MARKERS = frozenset(
-    {"the", "and", "of", "to", "in", "is", "that", "for", "with", "by", "this", "shall", "be", "are", "on"}
-)  # fmt: skip
+# Language detection (D10): the first pages, each cut to a prefix, are enough and keep it cheap.
+DETECTION_MAX_PAGES = 20
+DETECTION_MAX_CHARS = 20_000
+DETECTION_MIN_MARKERS = 5  # fewer function-word hits: no detected language
+DEVANAGARI_DETECTION_SHARE = 0.5  # at least this share of Devanagari letters: Hindi or Marathi
+# Hindi versus Marathi share one script: a mismatch warning needs strong evidence.
+HI_MR_MISMATCH_MIN_MARKERS = 10
+HI_MR_MISMATCH_RATIO = 2.0
+# A cross-script mismatch is not raised while the chosen language's own script still makes up this share
+# of the letters: bilingual Indian forms (the Marathi/English bank memo) are legitimately either language.
+MIXED_SCRIPT_MIN_SHARE = 0.2
 
 
 # --------------------------------------------------------------------------- upload
@@ -95,6 +127,34 @@ def delete_blob(storage: StorageBackend, firm_id: uuid.UUID, storage_key: str) -
         storage.delete(firm_id, storage_key)
     except (StorageError, OSError):
         logger.error("blob deletion failed", extra={"firm_id": str(firm_id), "storage_key": storage_key})
+
+
+def _firm_profile(db: Session, firm_id: uuid.UUID) -> tuple[Firm | None, ProfileSpec]:
+    firm = db.get(Firm, firm_id)
+    return firm, profile_spec(firm.legal_profile if firm is not None else None)
+
+
+def _invalid_language(field: str) -> AppError:
+    return validation_failed({field: ["invalid_language"]})
+
+
+def upload_language(db: Session, case: Case, content_language: str | None) -> ContentLanguage:
+    """The content language of a new document of ``case``.
+
+    ``content_language`` (the upload field ``language``) must be a document language of the firm's profile,
+    else 422 ``invalid_language``. Without it: the case language when the profile allows it for documents,
+    else the firm default (else the profile default).
+    """
+    firm, spec = _firm_profile(db, case.firm_id)
+    if content_language is not None:
+        if not is_content_language(content_language) or content_language not in spec.document_languages:
+            raise _invalid_language("language")
+        return content_language
+    candidates = (case.content_language, firm.default_content_language if firm is not None else None)
+    for candidate in candidates:
+        if is_content_language(candidate) and candidate in spec.document_languages:
+            return candidate
+    return spec.default_content_language
 
 
 def _register_document(
@@ -112,6 +172,7 @@ def _register_document(
     page_count: int,
     duplicate_of: uuid.UUID | None,
     request: Request | None,
+    content_language: ContentLanguage,
 ) -> Document:
     """Document row + ingestion job + audit event, committed together."""
     now = utcnow()
@@ -129,6 +190,7 @@ def _register_document(
         warnings=warnings,
         page_count=page_count,
         ocr_used=False,
+        content_language=content_language,
         uploaded_by_id=actor.id,
         created_at=now,
     )
@@ -156,6 +218,7 @@ def _register_document(
             "size_bytes": size,
             "sha256": digest,
             "duplicate_of": str(duplicate_of) if duplicate_of is not None else None,
+            "content_language": content_language,
         },
     )
     db.commit()
@@ -172,15 +235,18 @@ def accept_upload(
     settings: Settings,
     request: Request | None = None,
     storage: StorageBackend | None = None,
+    content_language: str | None = None,
 ) -> Document:
     """Validate, encrypt and register an upload, then enqueue its ingestion. Commits.
 
-    Raises AppError on rejection.
+    ``content_language`` is the document language chosen at upload (``None``: the default of
+    :func:`upload_language`). Raises AppError on rejection.
     """
     filename = sanitize_filename(raw_filename)
     if not filename:
         raise unsupported_file_type("filename")
     check_extension(filename)  # cheap rejection before copying the body
+    language = upload_language(db, case, content_language)
     store = storage or get_storage(settings)
     spooled = spool_upload(source, max_bytes=settings.max_upload_bytes)
     try:
@@ -219,6 +285,7 @@ def accept_upload(
             page_count=info.page_count or 0,
             duplicate_of=duplicate_of,
             request=request,
+            content_language=language,
         )
     except BaseException:
         db.rollback()
@@ -226,9 +293,35 @@ def accept_upload(
         raise
     logger.info(
         "document uploaded",
-        extra={"document_id": str(document_id), "case_id": str(case.id), "size_bytes": size},
+        extra={
+            "document_id": str(document_id),
+            "case_id": str(case.id),
+            "size_bytes": size,
+            "content_language": language,
+        },
     )
     return document
+
+
+def _drop_pending_ingest_jobs(db: Session, document: Document) -> int:
+    """Delete the queued and failed ``document.ingest`` jobs of ``document`` (not committed).
+
+    Returns how many were deleted. Used when a document is deleted and when its language changes.
+    """
+    pending = db.scalars(
+        select(Job).where(
+            Job.firm_id == document.firm_id,
+            Job.case_id == document.case_id,
+            Job.kind == INGEST_JOB_KIND,
+            Job.status.in_(("queued", "failed")),
+        )
+    )
+    dropped = 0
+    for job in pending:
+        if (job.payload or {}).get("document_id") == str(document.id):
+            db.delete(job)
+            dropped += 1
+    return dropped
 
 
 def delete_document(db: Session, *, document: Document, actor: User, request: Request | None = None) -> str:
@@ -246,17 +339,7 @@ def delete_document(db: Session, *, document: Document, actor: User, request: Re
         .where(DocumentPage.document_id == document.id, DocumentPage.firm_id == document.firm_id)
         .execution_options(synchronize_session=False)
     )
-    pending = db.scalars(
-        select(Job).where(
-            Job.firm_id == document.firm_id,
-            Job.case_id == document.case_id,
-            Job.kind == INGEST_JOB_KIND,
-            Job.status.in_(("queued", "failed")),
-        )
-    )
-    for job in pending:
-        if (job.payload or {}).get("document_id") == str(document.id):
-            db.delete(job)
+    _drop_pending_ingest_jobs(db, document)
     audit.record(
         db,
         action="document.deleted",
@@ -271,6 +354,75 @@ def delete_document(db: Session, *, document: Document, actor: User, request: Re
     storage_key = document.storage_key
     db.delete(document)
     return storage_key
+
+
+def _document_busy() -> AppError:
+    return conflict("conflict", "The document is being processed")
+
+
+def change_content_language(
+    db: Session,
+    *,
+    document: Document,
+    actor: User,
+    content_language: str,
+    request: Request | None = None,
+) -> bool:
+    """Set ``document``'s content language and process it again (``PATCH /api/documents/{id}``).
+
+    Not committed. Returns ``False`` for the stored language (nothing is written). Otherwise one conditional
+    ``UPDATE`` moves the document from ``ready``/``failed`` to ``uploaded``; when it matches no row (a
+    concurrent request or the worker got there first) the result is 409 ``conflict``, so a double click
+    enqueues one job. The document's queued and failed ingest jobs are dropped, one new ``document.ingest``
+    job is enqueued and the change is audited (``document.language_changed {from, to}``). Raises 409 while
+    the document is uploaded or processing, and 422 ``invalid_language`` for a language the firm's profile
+    does not allow.
+    """
+    if document.status not in REPROCESSABLE_STATUSES:
+        raise _document_busy()
+    previous = document.content_language
+    if content_language == previous:
+        return False
+    _, spec = _firm_profile(db, document.firm_id)
+    if not is_content_language(content_language) or content_language not in spec.document_languages:
+        raise _invalid_language("content_language")
+    result = db.execute(
+        update(Document)
+        .where(
+            Document.id == document.id,
+            Document.firm_id == document.firm_id,
+            Document.status.in_(REPROCESSABLE_STATUSES),
+        )
+        .values(content_language=content_language, status="uploaded", error_code=None)
+        .execution_options(synchronize_session=False)
+    )
+    if int(getattr(result, "rowcount", 0) or 0) == 0:
+        raise _document_busy()
+    _drop_pending_ingest_jobs(db, document)
+    jobs.enqueue(
+        db,
+        firm_id=document.firm_id,
+        kind=INGEST_JOB_KIND,
+        payload={"document_id": str(document.id)},
+        case_id=document.case_id,
+    )
+    audit.record(
+        db,
+        action="document.language_changed",
+        actor=actor,
+        firm_id=document.firm_id,
+        target_type="document",
+        target_id=document.id,
+        case_id=document.case_id,
+        request=request,
+        details={"filename": document.filename, "from": previous, "to": content_language},
+    )
+    db.expire(document, ["content_language", "status", "error_code"])
+    logger.info(
+        "document language changed",
+        extra={"document_id": str(document.id), "previous": previous, "content_language": content_language},
+    )
+    return True
 
 
 # --------------------------------------------------------------------------- job helpers
@@ -301,39 +453,127 @@ def _load_blob(storage: StorageBackend, document: Document) -> bytes:
         ) from None
 
 
-def detect_language(pages: Sequence[ExtractedPage]) -> str | None:
-    """``"hu"`` / ``"en"`` from function-word counts on the first pages (``None``: too little text)."""
-    hungarian = english = 0
-    for page in pages[:20]:
-        for token in _WORD_RE.findall(page.text[:20_000].casefold()):
-            if token in _HU_MARKERS:
-                hungarian += 1
-            elif token in _EN_MARKERS:
-                english += 1
-    if hungarian + english < 5:
-        return None
-    return "hu" if hungarian >= english else "en"
+@dataclass(frozen=True)
+class LanguageEvidence:
+    """Function-word hits and script statistics of a document's first pages (see :func:`detect_language`)."""
+
+    hungarian: int
+    english: int
+    hindi: int
+    marathi: int
+    latin_share: float  # Latin letters / all letters
+    devanagari_share: float  # Devanagari letters / all letters
+    dominant_script: Script | None  # None below 200 Latin + Devanagari letters
+
+    @property
+    def detected(self) -> ContentLanguage | None:
+        """The detected language, or ``None`` when there are fewer than 5 marker hits.
+
+        Text with at least half Devanagari letters is Hindi or Marathi (the more frequent markers); any other
+        text is Hungarian or English, exactly as before content languages existed.
+        """
+        if self.devanagari_share >= DEVANAGARI_DETECTION_SHARE:
+            if self.hindi + self.marathi < DETECTION_MIN_MARKERS:
+                return None
+            return "mr" if self.marathi > self.hindi else "hi"
+        if self.hungarian + self.english < DETECTION_MIN_MARKERS:
+            return None
+        return "hu" if self.hungarian >= self.english else "en"
+
+    def share_of(self, script: Script) -> float:
+        return self.devanagari_share if script == "deva" else self.latin_share
+
+
+def language_evidence(pages: Sequence[ExtractedPage]) -> LanguageEvidence:
+    """Count the detection markers and letters on the first pages of an extraction result."""
+    sample = "\n".join(page.text[:DETECTION_MAX_CHARS] for page in pages[:DETECTION_MAX_PAGES])
+    hungarian = english = hindi = marathi = 0
+    for token in WORD_RE.findall(sample.casefold()):
+        if token in HU_MARKERS:
+            hungarian += 1
+        elif token in EN_MARKERS:
+            english += 1
+        elif token in HI_MARKERS:
+            hindi += 1
+        elif token in MR_MARKERS:
+            marathi += 1
+    latin, _ = script_counts(sample)
+    letters = sum(1 for ch in sample if ch.isalpha())
+    return LanguageEvidence(
+        hungarian=hungarian,
+        english=english,
+        hindi=hindi,
+        marathi=marathi,
+        latin_share=latin / letters if letters else 0.0,
+        devanagari_share=devanagari_share(sample),
+        dominant_script=dominant_script(sample),
+    )
+
+
+def detect_language(pages: Sequence[ExtractedPage]) -> ContentLanguage | None:
+    """``hu`` / ``en`` / ``hi`` / ``mr`` from function-word counts on the first pages (``None``: unsure)."""
+    return language_evidence(pages).detected
+
+
+def language_mismatch(evidence: LanguageEvidence, content_language: ContentLanguage) -> bool:
+    """Does the text contradict the chosen ``content_language``? (Only a warning; nothing is switched.)
+
+    * Another script: the dominant script (at least 200 letters) or the detected language's script is not
+      the chosen language's script, unless that script still has :data:`MIXED_SCRIPT_MIN_SHARE` of the
+      letters (bilingual documents).
+    * Same script, Hungarian versus English: the detected language differs (today's markers).
+    * Same script, Hindi versus Marathi: only with strong evidence (at least 10 marker hits, 2:1).
+    """
+    script = SCRIPT_OF[content_language]
+    detected = evidence.detected
+    other_script = (evidence.dominant_script is not None and evidence.dominant_script != script) or (
+        detected is not None and SCRIPT_OF[detected] != script
+    )
+    if other_script:
+        return evidence.share_of(script) < MIXED_SCRIPT_MIN_SHARE
+    if detected is None or detected == content_language:
+        return False
+    if script == "latin":
+        return True
+    hits = {"hi": evidence.hindi, "mr": evidence.marathi}
+    found, other = hits[detected], hits["mr" if detected == "hi" else "hi"]
+    return found + other >= HI_MR_MISMATCH_MIN_MARKERS and found >= HI_MR_MISMATCH_RATIO * other
+
+
+def _content_language(document: Document) -> ContentLanguage:
+    value = document.content_language
+    return value if is_content_language(value) else "hu"
 
 
 def _vision_transcriber(
     db: Session, document: Document, settings: Settings, provider_factory: ProviderFactory
 ) -> VisionFn | None:
-    """Vision OCR callback (records AI usage), or ``None`` when the fallback is disabled or in demo mode."""
+    """Vision OCR callback (records AI usage), or ``None`` when the fallback is off.
+
+    It is on only when the deployment switch (``VERDICTUM_OCR_VISION_FALLBACK``) **and** the firm's switch
+    (``firms.ocr_vision_fallback``) are on and the provider is not the demo provider. The language hint is
+    the Tesseract string for Hungarian documents (``hun+eng``, today's prompt) and a readable language name
+    for the other languages; the provider also gets the content language (it picks the prompt).
+    """
     if not settings.ocr_vision_fallback or settings.llm_provider == "demo":
         return None
-    languages = ocr_languages(settings)
+    firm = db.get(Firm, document.firm_id)
+    if firm is None or not firm.ocr_vision_fallback:
+        return None
+    content_language = _content_language(document)
+    hint = (
+        VISION_LANGUAGE_HINTS[content_language]
+        or resolve_ocr_languages(settings, content_language)
+        or DEFAULT_LANGUAGES
+    )
     cached: list[LLMProvider] = []
 
     def transcribe(png: bytes) -> str | None:
-        firm = db.get(Firm, document.firm_id)
-        if firm is not None:
-            try:
-                check_budget(db, firm)
-            except AppError:
-                logger.warning(
-                    "AI budget exhausted; vision OCR skipped", extra={"document_id": str(document.id)}
-                )
-                return None
+        try:
+            check_budget(db, firm)
+        except AppError:
+            logger.warning("AI budget exhausted; vision OCR skipped", extra={"document_id": str(document.id)})
+            return None
         try:
             provider = cached[0] if cached else provider_factory(settings)
         except AIError as exc:
@@ -344,7 +584,9 @@ def _vision_transcriber(
         if provider.name == "demo":
             return None
         try:
-            text, usage = provider.transcribe_page_image(png_bytes=png, language_hint=languages)
+            text, usage = provider.transcribe_page_image(
+                png_bytes=png, language_hint=hint, content_language=content_language
+            )
         except AIError as exc:
             record_failure(
                 db,
@@ -407,7 +649,10 @@ def _revalidate(data: bytes, document: Document, settings: Settings) -> str:
 
 
 def replace_pages(db: Session, document: Document, result: ExtractionResult) -> int:
-    """Replace the document's pages and chunks with ``result`` (idempotent). Returns the chunk count."""
+    """Replace the document's pages and chunks with ``result`` (idempotent). Returns the chunk count.
+
+    Every chunk gets the document's content language (``chunks.language``, used by search).
+    """
     db.execute(
         delete(Chunk)
         .where(Chunk.document_id == document.id, Chunk.firm_id == document.firm_id)
@@ -434,6 +679,7 @@ def replace_pages(db: Session, document: Document, result: ExtractionResult) -> 
         db.add(row)
         pages.append((row, extracted))
     db.flush()  # pages before chunks (chunks reference page ids)
+    language = _content_language(document)
     chunk_index = 0
     for row, extracted in pages:
         for span in chunk_page(extracted.text):
@@ -450,6 +696,7 @@ def replace_pages(db: Session, document: Document, result: ExtractionResult) -> 
                     char_start=span.char_start,
                     char_end=span.char_end,
                     token_estimate=span.token_estimate,
+                    language=language,
                 )
             )
             chunk_index += 1
@@ -482,8 +729,12 @@ def process_document(
 
     data = _load_blob(storage or get_storage(settings), document)
     kind = _revalidate(data, document, settings)
+    content_language = _content_language(document)
     ocr = PageOcr(
-        settings, vision=_vision_transcriber(db, document, settings, provider_factory or get_provider)
+        settings,
+        vision=_vision_transcriber(db, document, settings, provider_factory or get_provider),
+        languages=resolve_ocr_languages(settings, content_language),
+        threshold=LOW_CONFIDENCE_THRESHOLDS[content_language],
     )
     try:
         if kind == "pdf":
@@ -492,6 +743,7 @@ def process_document(
                 max_pages=settings.max_pages,
                 ocr=ocr,
                 progress=(lambda _page_no: heartbeat()) if heartbeat is not None else None,
+                language=content_language,
             )
         else:
             result = extract_docx(data, max_blocks=settings.max_pages)
@@ -504,10 +756,13 @@ def process_document(
     warnings.extend(result.warnings)
     if not any(page.text.strip() for page in result.pages):
         warnings.append(WARNING_NO_TEXT)
+    evidence = language_evidence(result.pages)
+    if language_mismatch(evidence, content_language):
+        warnings.append(WARNING_LANGUAGE_MISMATCH)
     document.warnings = unique(warnings)
     document.page_count = len(result.pages)
     document.ocr_used = result.ocr_used
-    document.language = detect_language(result.pages)
+    document.language = evidence.detected
     document.status = "ready"
     document.error_code = None
     document.processed_at = utcnow()
@@ -520,6 +775,8 @@ def process_document(
             "chunks": chunk_count,
             "ocr_used": document.ocr_used,
             "warnings": document.warnings,
+            "content_language": content_language,
+            "detected_language": document.language,
         },
     )
     return document
@@ -566,13 +823,19 @@ def handle_ingest_job(db: Session, job: Job) -> None:
 
 __all__ = [
     "INGEST_JOB_KIND",
+    "REPROCESSABLE_STATUSES",
+    "LanguageEvidence",
     "accept_upload",
+    "change_content_language",
     "delete_blob",
     "delete_document",
     "detect_language",
     "handle_ingest_job",
+    "language_evidence",
+    "language_mismatch",
     "make_heartbeat",
     "mark_document_failed",
     "process_document",
     "replace_pages",
+    "upload_language",
 ]

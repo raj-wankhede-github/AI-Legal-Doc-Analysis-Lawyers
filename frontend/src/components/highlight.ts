@@ -2,11 +2,12 @@
  * Quote highlighting for source passages.
  *
  * The AI cites passages with quotes that may differ cosmetically from the stored page text
- * (typographic quotes, dashes, case, whitespace, line-break hyphenation, NFC vs NFD accents).
- * We normalise both strings the same way the backend verifier does (spec §8
- * `normalize_for_match`), search in normalised space and map the hit back to offsets in the
- * ORIGINAL text. The UI then renders plain string slices, wrapping hits in `<mark>` elements —
- * no HTML is ever parsed or injected.
+ * (typographic quotes, dashes, case, whitespace, line-break hyphenation, NFC vs NFD accents,
+ * and in Hindi/Marathi text Devanagari vs ASCII digits, the nukta, chandrabindu vs anusvara and
+ * the nukta letters ऩ ऱ ऴ). We normalise both strings the same way the backend verifier does
+ * (spec §8 `normalize_for_match`, including `text.scripts.fold_match`), search in normalised
+ * space and map the hit back to offsets in the ORIGINAL text. The UI then renders plain string
+ * slices, wrapping hits in `<mark>` elements — no HTML is ever parsed or injected.
  */
 
 export interface HighlightSegment {
@@ -38,6 +39,29 @@ const QUOTE_CHARS = new Set([
 const DASH_CHARS = new Set(['‐', '‑', '‒', '–', '—', '―', '−', '⁃']);
 const INVISIBLE_CHARS = new Set(['­', '​', '‌', '‍', '⁠', '﻿']);
 const WHITESPACE = /\s/u;
+
+/** Devanagari sign nukta: removed, as the backend's `fold_match` does. */
+const NUKTA = '\u093c';
+/** Devanagari spelling variants folded like the backend's `fold_match`. */
+const DEVANAGARI_VARIANTS = new Map([
+  ['\u0901', '\u0902'], // chandrabindu -> anusvara
+  ['\u0929', '\u0928'], // ऩ -> न (NFC composes न + nukta into it)
+  ['\u0931', '\u0930'], // ऱ -> र
+  ['\u0934', '\u0933'], // ऴ -> ळ
+]);
+const DECIMAL_DIGIT = /\p{Nd}/u;
+
+/**
+ * ASCII value of a decimal digit of any script (`४` -> `4`), like Python's `unicodedata.decimal`.
+ * Unicode assigns decimal digits in contiguous runs of ten, from 0 to 9; after NFKC every run is
+ * also separated from the next, so the distance to the run's start is the digit's value.
+ */
+function asciiDigit(char: string): string {
+  const codePoint = char.codePointAt(0) ?? 0;
+  let zero = codePoint;
+  while (codePoint - zero < 9 && DECIMAL_DIGIT.test(String.fromCodePoint(zero - 1))) zero -= 1;
+  return String(codePoint - zero);
+}
 
 /** One base character plus any combining marks (so NFD accents compose under NFKC). */
 const CLUSTER = /[\s\S]\p{M}*/uy;
@@ -78,10 +102,13 @@ export function decodeBasicEntities(value: string): string {
 function normalizeCluster(cluster: string): string {
   let result = '';
   for (const char of cluster.normalize('NFKC')) {
-    if (INVISIBLE_CHARS.has(char)) continue;
-    if (WHITESPACE.test(char)) result += ' ';
+    if (INVISIBLE_CHARS.has(char) || char === NUKTA) continue;
+    const variant = DEVANAGARI_VARIANTS.get(char);
+    if (variant !== undefined) result += variant;
+    else if (WHITESPACE.test(char)) result += ' ';
     else if (QUOTE_CHARS.has(char)) result += '"';
     else if (DASH_CHARS.has(char)) result += '-';
+    else if (char > '\u007f' && DECIMAL_DIGIT.test(char)) result += asciiDigit(char);
     else result += char.toLowerCase();
   }
   return result;

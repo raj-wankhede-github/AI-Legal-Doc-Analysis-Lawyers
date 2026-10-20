@@ -2,7 +2,8 @@
 
 Usage (from the repository root, same venv as ``build_samples.py``; see samples/in/README.md)::
 
-    python samples/source/in/build_in.py --chrome "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    python samples/source/in/build_in.py --chrome "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" \\
+        --devanagari-font-dir <folder with NotoSerifDevanagari-Regular.ttf and -Bold.ttf>
     python samples/source/verify_samples.py --set in
     python samples/source/verify_samples.py --set ocr-smoke
 
@@ -20,11 +21,18 @@ degraded with ``simulate_scan`` (seeded, reproducible). Ground truth is always w
 strings, never from a PDF text layer. Before a page is rasterised, its text layer is checked: the
 whitespace-free PDFium text must equal the whitespace-free source and every source line must be one rendered
 line. Generation is a manual Windows step; CI only verifies the committed bytes.
+
+Devanagari is set in Noto Serif Devanagari (SIL OFL 1.1) only. The two font files are read from
+``--devanagari-font-dir``, checked against the SHA-256 values below and embedded in the HTML as ``data:`` URLs
+(``font-src data:``), so no font is installed system-wide and no proprietary Devanagari font is embedded.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import difflib
+import hashlib
 import json
 import shutil
 import sys
@@ -54,34 +62,99 @@ MEMO_SCAN = oss.ScanParams(dpi=300, rotation_deg=0.3, blur=0.3, noise_seed=20260
 SCAN_SUBJECT = "Simulated scan (image-only PDF, no text layer)."
 MIME = bs.MIME
 
+# The Devanagari font (design Q14): the static TTFs of the official release, pinned by SHA-256. The source
+# and the hashes are also recorded in samples/in/README.md.
+DEVANAGARI_FONT_FAMILY = "Noto Serif Devanagari"
+DEVANAGARI_FONT_SOURCE = (
+    "https://github.com/notofonts/devanagari/releases/download/NotoSerifDevanagari-v2.006/"
+    "NotoSerifDevanagari-v2.006.zip"
+)
+DEVANAGARI_FONT_FILES: dict[str, tuple[int, str]] = {  # file in the zip's full/ttf/ -> (font-weight, SHA-256)
+    "NotoSerifDevanagari-Regular.ttf": (400, "e3aafe3baf7d8601b2c895fd10ee74ad6b108dad0f7617c3211f6fc7d7d2aada"),
+    "NotoSerifDevanagari-Bold.ttf": (700, "4e0bcf1dced06476ca166344e6e6b56288ff47e89b7d03326578d559e7437387"),
+}
+FONT_FACE_PLACEHOLDER = "/* @@DEVANAGARI_FONT_FACE@@ */"
+PROPRIETARY_FONT_MARKERS = ("Nirmala", "Mangal", "Aparajita", "Kokila", "Utsaah")
+
 
 # --------------------------------------------------------------------------------------
 # Rendering helpers
 # --------------------------------------------------------------------------------------
-def render(template: str, values: dict[str, str] | None = None) -> str:
-    return bs.render_template(
+def devanagari_font_face(font_dir: Path) -> str:
+    """``@font-face`` rules for Noto Serif Devanagari with the pinned font files inlined as ``data:`` URLs."""
+    rules: list[str] = []
+    for name, (weight, expected) in DEVANAGARI_FONT_FILES.items():
+        path = font_dir / name
+        if not path.is_file():
+            raise SystemExit(f"{name} not found in {font_dir} (download: {DEVANAGARI_FONT_SOURCE})")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise SystemExit(f"{name}: SHA-256 differs from the pinned release file ({DEVANAGARI_FONT_SOURCE})")
+        rules.append(
+            f'@font-face {{ font-family: "{DEVANAGARI_FONT_FAMILY}"; font-style: normal; font-weight: {weight}; '
+            f'src: url(data:font/ttf;base64,{base64.b64encode(data).decode("ascii")}) format("truetype"); }}'
+        )
+    return "\n".join(rules)
+
+
+def render(template: str, font_face: str, values: dict[str, str] | None = None) -> str:
+    html = bs.render_template(
         template,
         templates_dir=TEMPLATES,
         values=f.placeholders() if values is None else values,
         base_css=BASE_CSS,
         nowrap=bs.NOWRAP_IN_RE,
     )
+    return html.replace(FONT_FACE_PLACEHOLDER, font_face)
 
 
-def print_pdf(chrome: str, template: str, out: Path, tmp: Path, values: dict[str, str] | None = None) -> None:
+def print_pdf(
+    chrome: str, template: str, out: Path, tmp: Path, font_face: str, values: dict[str, str] | None = None
+) -> None:
     html_path = tmp / (out.stem + ".html")
-    html_path.write_text(render(template, values), encoding="utf-8")
+    html_path.write_text(render(template, font_face, values), encoding="utf-8")
     bs.chrome_print_pdf(chrome, html_path, out, tmp / "chrome-profile")
 
 
+def check_fonts(name: str, fonts: list[str], *, devanagari: bool) -> None:
+    """No proprietary Devanagari font is embedded; Devanagari pages embed Noto Serif Devanagari."""
+    bad = [font for font in fonts if any(marker in font for marker in PROPRIETARY_FONT_MARKERS)]
+    if bad:
+        raise SystemExit(f"{name}: proprietary font embedded: {bad}")
+    if devanagari and not any(font.startswith("NotoSerifDevanagari") for font in fonts):
+        raise SystemExit(f"{name}: Noto Serif Devanagari is not embedded (fonts: {fonts})")
+
+
+def repeated_syllables(layer: str, source: str) -> int | None:
+    """How many PDFium syllable repeats separate ``layer`` from ``source`` (both whitespace-free).
+
+    PDFium sometimes returns a Chrome-printed Devanagari syllable twice ("अपुरा" as "अपुरापुरा"; with Noto
+    Serif Devanagari only in bold text). Such a repeat is an extraction artefact, not a rendering error: the
+    page shows the source. An insertion counts as a repeat when it occurs in the source within 12 code points
+    of its position. ``None`` when anything else differs (a missing, changed or new character).
+    """
+    repeats = 0
+    for op, i1, _i2, j1, j2 in difflib.SequenceMatcher(None, source, layer, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        if op != "insert" or layer[j1:j2] not in source[max(0, i1 - 12) : i1 + 12]:
+            return None
+        repeats += 1
+    return repeats
+
+
 def check_text_layer(pdf: Path, lines: tuple[str, ...]) -> None:
-    """The rendered page shows exactly ``lines``: same characters (ignoring whitespace), one line each."""
+    """The rendered page shows exactly ``lines``: same characters (ignoring whitespace and PDFium's syllable
+    repeats, :func:`repeated_syllables`), one line each."""
     pages = vs.pdf_pages_pdfium(pdf)
     if len(pages) != 1:
         raise SystemExit(f"{pdf.name}: must render to exactly one page, got {len(pages)}")
     layer = unicodedata.normalize("NFC", pages[0])
-    if vi.strip_ws(layer) != vi.strip_ws("".join(lines)):
+    repeats = repeated_syllables(vi.strip_ws(layer), vi.strip_ws("".join(lines)))
+    if repeats is None:
         raise SystemExit(f"{pdf.name}: rendered text differs from the source strings (beyond whitespace)")
+    if repeats:
+        print(f"{pdf.name}: text layer matches the source; {repeats} PDFium syllable repeat(s) ignored")
     rendered_lines = [line for line in layer.replace("\r\n", "\n").split("\n") if line.strip()]
     if len(rendered_lines) != len(lines):
         raise SystemExit(f"{pdf.name}: {len(rendered_lines)} rendered lines for {len(lines)} source lines (wrapping?)")
@@ -124,9 +197,9 @@ def _at(day: Any, hh: int, mm: int) -> datetime:
 # --------------------------------------------------------------------------------------
 # Builders
 # --------------------------------------------------------------------------------------
-def build_notice(chrome: str, in_dir: Path, tmp: Path) -> None:
+def build_notice(chrome: str, in_dir: Path, tmp: Path, font_face: str) -> None:
     out = in_dir / "01_legal_notice_s138_en.pdf"
-    print_pdf(chrome, "01_legal_notice_s138_en.html", out, tmp)
+    print_pdf(chrome, "01_legal_notice_s138_en.html", out, tmp, font_face)
     bs.finalize_pdf_metadata(
         out,
         title=f"Legal notice under Section 138(b) NI Act – Cheque No. {f.CHEQUE_NO}",
@@ -138,9 +211,9 @@ def build_notice(chrome: str, in_dir: Path, tmp: Path) -> None:
     print(f"built {out.name}")
 
 
-def build_memo(chrome: str, in_dir: Path, tmp: Path) -> None:
+def build_memo(chrome: str, in_dir: Path, tmp: Path, font_face: str) -> None:
     text_pdf = tmp / "03_cheque_return_memo_textlayer.pdf"
-    print_pdf(chrome, "03_cheque_return_memo.html", text_pdf, tmp)
+    print_pdf(chrome, "03_cheque_return_memo.html", text_pdf, tmp, font_face)
     check_text_layer(text_pdf, f.MEMO_LINES)
     write_text(vi.memo_ground_truth_path(), vi.memo_ground_truth_text())
     out = in_dir / "03_cheque_return_memo_scanned.pdf"
@@ -174,12 +247,13 @@ def smoke_values(fixture: oss.SmokeFixture) -> dict[str, str]:
     return values
 
 
-def build_ocr_smoke(chrome: str, smoke_dir: Path, tmp: Path) -> None:
+def build_ocr_smoke(chrome: str, smoke_dir: Path, tmp: Path, font_face: str) -> None:
     smoke_dir.mkdir(parents=True, exist_ok=True)
     entries: list[dict[str, Any]] = []
     for fixture in oss.FIXTURES:
         text_pdf = tmp / f"{fixture.stem}_textlayer.pdf"
-        print_pdf(chrome, "ocr_smoke.html", text_pdf, tmp, smoke_values(fixture))
+        print_pdf(chrome, "ocr_smoke.html", text_pdf, tmp, font_face, smoke_values(fixture))
+        check_fonts(fixture.pdf, vi.embedded_fonts(text_pdf), devanagari=True)
         check_text_layer(text_pdf, fixture.lines)
         pdf = smoke_dir / fixture.pdf
         scan(
@@ -210,10 +284,11 @@ def build_ocr_smoke(chrome: str, smoke_dir: Path, tmp: Path) -> None:
     print("wrote ocr-smoke/manifest.json")
 
 
-def build_fragmentation_fixture(chrome: str, tmp: Path) -> None:
+def build_fragmentation_fixture(chrome: str, tmp: Path, font_face: str) -> None:
     out = vi.DEVA_FIXTURE_PDF
     out.parent.mkdir(parents=True, exist_ok=True)
-    print_pdf(chrome, "deva_text_layer_mr.html", out, tmp)
+    print_pdf(chrome, "deva_text_layer_mr.html", out, tmp, font_face)
+    check_fonts(out.name, vi.embedded_fonts(out), devanagari=True)
     bs.finalize_pdf_metadata(
         out,
         title="Devanagari text layer (fragmentation test fixture)",
@@ -360,8 +435,14 @@ def build_manifest(in_dir: Path, fonts: dict[str, list[str]]) -> dict[str, Any]:
         },
         "generator": {
             "command": 'python samples/source/in/build_in.py --chrome "C:\\Program Files\\Google\\Chrome\\'
-            'Application\\chrome.exe"',
+            'Application\\chrome.exe" --devanagari-font-dir <NotoSerifDevanagari full/ttf>',
             "verify_command": "python samples/source/verify_samples.py --set in",
+            "devanagari_font": {
+                "family": DEVANAGARI_FONT_FAMILY,
+                "license": "SIL Open Font License 1.1",
+                "source": DEVANAGARI_FONT_SOURCE,
+                "sha256": {name: sha for name, (_, sha) in DEVANAGARI_FONT_FILES.items()},
+            },
             "scan": {
                 "dpi": MEMO_SCAN.dpi,
                 "rotation_deg": MEMO_SCAN.rotation_deg,
@@ -378,15 +459,16 @@ def build_manifest(in_dir: Path, fonts: dict[str, list[str]]) -> dict[str, Any]:
 # --------------------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------------------
-def build(chrome: str, keep_build: Path | None) -> None:
+def build(chrome: str, font_dir: Path, keep_build: Path | None) -> None:
     in_dir, smoke_dir = vi.IN_DIR, vi.OCR_SMOKE_DIR
     in_dir.mkdir(parents=True, exist_ok=True)
+    font_face = devanagari_font_face(font_dir)
     with tempfile.TemporaryDirectory(prefix="verdictum-samples-in-") as tmp_name:
         tmp = Path(tmp_name)
-        build_notice(chrome, in_dir, tmp)
-        build_memo(chrome, in_dir, tmp)
-        build_ocr_smoke(chrome, smoke_dir, tmp)
-        build_fragmentation_fixture(chrome, tmp)
+        build_notice(chrome, in_dir, tmp, font_face)
+        build_memo(chrome, in_dir, tmp, font_face)
+        build_ocr_smoke(chrome, smoke_dir, tmp, font_face)
+        build_fragmentation_fixture(chrome, tmp, font_face)
         fonts = {
             "01_legal_notice_s138_en.pdf": vi.embedded_fonts(in_dir / "01_legal_notice_s138_en.pdf"),
             "03_cheque_return_memo (before rasterising)": vi.embedded_fonts(
@@ -394,6 +476,8 @@ def build(chrome: str, keep_build: Path | None) -> None:
             ),
             "ocr-smoke (before rasterising)": vi.embedded_fonts(tmp / "mr_clean_textlayer.pdf"),
         }
+        for name, embedded in fonts.items():
+            check_fonts(name, embedded, devanagari=not name.startswith("01_"))
         if keep_build is not None:
             keep_build.mkdir(parents=True, exist_ok=True)
             for item in tmp.iterdir():
@@ -407,11 +491,17 @@ def build(chrome: str, keep_build: Path | None) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--chrome", help="path to Chrome/Chromium (default: auto-detect or $CHROME_PATH)")
+    parser.add_argument(
+        "--devanagari-font-dir",
+        type=Path,
+        required=True,
+        help=f"folder with {' and '.join(DEVANAGARI_FONT_FILES)} (from {DEVANAGARI_FONT_SOURCE}, full/ttf/)",
+    )
     parser.add_argument("--keep-build", type=Path, help="copy intermediate HTML/PDF files to this directory")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    build(bs.find_chrome(args.chrome), args.keep_build)
+    build(bs.find_chrome(args.chrome), args.devanagari_font_dir, args.keep_build)
     failed = 0
     for name, report in (("in", vi.run_checks_in()), ("ocr-smoke", vi.run_checks_ocr_smoke())):
         vi.print_report(report)

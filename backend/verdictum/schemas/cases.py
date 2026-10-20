@@ -1,4 +1,9 @@
-"""Case and case-membership API schemas (spec §5 "Cases")."""
+"""Case and case-membership API schemas (spec §5 "Cases").
+
+``content_language`` is the case language: the default language of new documents and, in India-profile firms,
+the language of AI analysis and answers. It must be one of the firm profile's output languages (checked by
+:mod:`verdictum.services.cases`; Hungarian firms: ``hu`` only).
+"""
 
 from __future__ import annotations
 
@@ -9,6 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, StringConstraints
 
+from verdictum.languages import ContentLanguage
 from verdictum.schemas.common import Paginated, StrictRequest, UserRef, clean_text
 
 CaseStatus = Literal["open", "closed", "archived"]
@@ -50,6 +56,8 @@ class CaseCreate(StrictRequest):
     client_name: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
     opposing_party: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
     description: Annotated[Description | None, AfterValidator(_empty_to_none)] = None
+    # Omitted: the firm's default content language (when the profile allows it as an output language).
+    content_language: ContentLanguage | None = None
 
 
 class CaseUpdate(StrictRequest):
@@ -63,6 +71,7 @@ class CaseUpdate(StrictRequest):
     opposing_party: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
     description: Annotated[Description | None, AfterValidator(_empty_to_none)] = None
     status: CaseStatus | None = None
+    content_language: ContentLanguage | None = None
 
 
 class MemberCreate(StrictRequest):
@@ -83,6 +92,7 @@ class CaseSummary(BaseModel):
     procedural_stage: str
     status: CaseStatus
     client_name: str | None
+    content_language: ContentLanguage
     my_role: CaseRole | None
     document_count: int
     created_at: datetime
@@ -112,7 +122,9 @@ class CaseDetail(CaseSummary):
 CaseList = Paginated[CaseSummary]
 
 # Fields of CaseUpdate that may not be set to null (the column is NOT NULL).
-NON_NULLABLE_UPDATE_FIELDS = frozenset({"title", "case_type", "procedural_stage", "status"})
+NON_NULLABLE_UPDATE_FIELDS = frozenset(
+    {"title", "case_type", "procedural_stage", "status", "content_language"}
+)
 
 __all__ = [
     "NON_NULLABLE_UPDATE_FIELDS",

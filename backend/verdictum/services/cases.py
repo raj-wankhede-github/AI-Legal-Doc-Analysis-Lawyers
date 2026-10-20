@@ -4,6 +4,11 @@ Authorization is decided by the API layer (``api/deps.get_case_for_user``). This
 caller is allowed to act. Every query still filters on ``firm_id`` (defence in depth). Mutating functions add
 an audit event to the session and leave committing to the caller. The exception is :func:`delete_case`, which
 must commit before blobs are removed.
+
+The case language (``content_language``) must be one of the output languages of the firm's legal profile
+(``verdictum.languages``; Hungarian firms: ``hu`` only). Without one, a new case gets the firm's default
+language. An update that resends the stored language is accepted even when the profile no longer allows it
+(after a profile switch), so old cases stay editable.
 """
 
 from __future__ import annotations
@@ -18,7 +23,8 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from verdictum.errors import AppError, conflict, not_found
+from verdictum.errors import AppError, conflict, not_found, validation_failed
+from verdictum.languages import profile_spec
 from verdictum.models import (
     AnalysisRun,
     Case,
@@ -28,6 +34,7 @@ from verdictum.models import (
     DocumentPage,
     Draft,
     DraftVersion,
+    Firm,
     Job,
     QAExchange,
     User,
@@ -35,6 +42,7 @@ from verdictum.models import (
 from verdictum.services import audit, taxonomy
 from verdictum.services.ingestion.pipeline import delete_blob
 from verdictum.services.storage import StorageBackend
+from verdictum.services.templates import default_output_language
 from verdictum.timeutils import utcnow
 
 logger = logging.getLogger("verdictum.cases")
@@ -194,8 +202,29 @@ def _check_taxonomy(db: Session, firm_id: uuid.UUID, values: Mapping[str, str]) 
         raise AppError("validation_error", 422, "Invalid request", {"fields": fields})
 
 
+def _firm(db: Session, firm_id: uuid.UUID) -> Firm:
+    firm = db.get(Firm, firm_id)
+    if firm is None:  # the firm of an authenticated user always exists
+        raise not_found()
+    return firm
+
+
+def _check_language(firm: Firm, language: str, *, stored: str | None = None) -> None:
+    """422 ``{fields: {content_language: ["invalid_language"]}}`` unless the profile allows ``language`` as an
+    output language; the stored value of the case is always accepted unchanged."""
+    if language == stored:
+        return
+    if language not in profile_spec(firm.legal_profile).output_languages:
+        raise validation_failed({"content_language": ["invalid_language"]})
+
+
 def create_case(db: Session, *, actor: User, data: Mapping[str, Any], request: Request | None = None) -> Case:
     """Create a case with ``actor`` as owner (not committed)."""
+    firm = _firm(db, actor.firm_id)
+    language = data.get("content_language")
+    if language is None:
+        language = default_output_language(firm)
+    _check_language(firm, language)
     _check_taxonomy(db, actor.firm_id, data)
     now = utcnow()
     case = Case(
@@ -209,6 +238,7 @@ def create_case(db: Session, *, actor: User, data: Mapping[str, Any], request: R
         opposing_party=data.get("opposing_party"),
         description=data.get("description"),
         status="open",
+        content_language=language,
         created_by_id=actor.id,
         created_at=now,
         updated_at=now,
@@ -235,7 +265,12 @@ def create_case(db: Session, *, actor: User, data: Mapping[str, Any], request: R
         target_id=case.id,
         case_id=case.id,
         request=request,
-        details={"title": case.title, "case_type": case.case_type, "procedural_stage": case.procedural_stage},
+        details={
+            "title": case.title,
+            "case_type": case.case_type,
+            "procedural_stage": case.procedural_stage,
+            "content_language": case.content_language,
+        },
     )
     return case
 
@@ -244,6 +279,8 @@ def update_case(
     db: Session, *, case: Case, actor: User, changes: Mapping[str, Any], request: Request | None = None
 ) -> list[str]:
     """Apply ``changes`` (already validated field values). Returns the names of the fields that changed."""
+    if "content_language" in changes:
+        _check_language(_firm(db, case.firm_id), changes["content_language"], stored=case.content_language)
     taxonomy_changes = {
         name: value
         for name, value in changes.items()
@@ -266,7 +303,11 @@ def update_case(
             target_id=case.id,
             case_id=case.id,
             request=request,
-            details={"fields": sorted(changed), **({"status": case.status} if "status" in changed else {})},
+            details={
+                "fields": sorted(changed),
+                **({"status": case.status} if "status" in changed else {}),
+                **({"content_language": case.content_language} if "content_language" in changed else {}),
+            },
         )
     return changed
 

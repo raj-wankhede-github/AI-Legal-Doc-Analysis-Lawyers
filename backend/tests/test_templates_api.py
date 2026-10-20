@@ -1,4 +1,5 @@
-"""Templates API: CRUD, validation, permissions, tenant isolation, filtering and audit."""
+"""Templates API: CRUD, validation, permissions, tenant isolation, filtering, audit, and the template
+language and starter flag per legal profile."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from tests.factories import login, make_firm, make_user
+from tests.factories import login, make_firm, make_template, make_user
 from tests.test_drafts_helpers import EXTRA_TAXONOMY, setup_drafting
 from verdictum.models import AuditEvent, TaxonomyItem, Template
 from verdictum.services import taxonomy
@@ -73,10 +74,12 @@ def test_every_firm_user_lists_the_default_templates(world, make_client):
             "objective",
             "language",
             "is_active",
+            "is_starter",
             "version",
             "sections",
             "updated_at",
         }
+        assert {(t["language"], t["is_starter"]) for t in items} == {("hu", False)}
         assert set(first["sections"][0]) == {"key", "title", "kind", "instructions", "fixed_text", "required"}
 
 
@@ -136,6 +139,7 @@ def test_create_template_is_admin_only_and_audited(world, admin_client, make_cli
     assert response.status_code == 201, response.text
     created = response.json()
     assert created["version"] == 1 and created["is_active"] is True and created["language"] == "hu"
+    assert created["is_starter"] is False
     assert created["sections"][1] == {
         "key": "tenyallas",
         "title": "Tényállás",
@@ -146,6 +150,13 @@ def test_create_template_is_admin_only_and_audited(world, admin_client, make_cli
     }
     event = db.scalar(select(AuditEvent).where(AuditEvent.action == "template.created"))
     assert event is not None and event.target_id == created["id"] and event.actor_user_id == world.admin.id
+    assert event.details == {
+        "version": 1,
+        "sections": 2,
+        "is_active": True,
+        "language": "hu",
+        "is_starter": False,
+    }
 
 
 def test_template_writes_require_csrf(world, admin_client):
@@ -181,6 +192,9 @@ AI = {"key": "tenyallas", "title": "Tényállás", "kind": "ai", "instructions":
         ({"name": ""}, "name"),
         ({"name": "x" * 201}, "name"),
         ({"language": "en"}, "language"),
+        ({"language": "mr"}, "language"),
+        ({"language": "de"}, "language"),
+        ({"is_starter": "sometimes"}, "is_starter"),
         ({"unexpected": True}, "unexpected"),
         ({"sections": [dict(AI, evaluate="{{7*7}}")]}, "sections.0.evaluate"),
     ],
@@ -344,3 +358,129 @@ def test_extra_taxonomy_fixture_matches_library(world, db):
         (i.kind, i.key) for i in db.scalars(select(TaxonomyItem).where(TaxonomyItem.firm_id == world.firm.id))
     }
     assert {(kind, key) for kind, key, _, _ in EXTRA_TAXONOMY} <= keys
+
+
+def test_language_outside_the_hungarian_profile_reports_invalid_language(world, admin_client):
+    response = admin_client.post("/api/templates", json=body(language="en"))
+    assert response.status_code == 422
+    assert response.json()["error"]["details"]["fields"] == {"language": ["invalid_language"]}
+
+
+# --------------------------------------------------------------------------- India profile
+MARATHI_SECTIONS = [
+    {
+        "key": "heading",
+        "title": "शीर्षक",
+        "kind": "fixed",
+        "fixed_text": "{{firm.name}}\nसंदर्भ क्रमांक: {{case.reference_no}}\nदिनांक: {{today}}",
+    },
+    {
+        "key": "facts",
+        "title": "वस्तुस्थिती",
+        "kind": "ai",
+        "instructions": "State the dishonour of the cheque with verbatim sources.",
+    },
+]
+
+
+@pytest.fixture
+def india(db, make_client):
+    firm = make_firm(db, name="Deshmukh & Associates", legal_profile="in")
+    admin = make_user(db, firm, role="admin", full_name="Adv. Priya Deshmukh")
+    client = make_client()
+    login(client, admin)
+    return firm, client
+
+
+def _india_body(**overrides: Any) -> dict[str, Any]:
+    data = body(
+        name="कायदेशीर नोटीस (फर्मचा नमुना)",
+        description="धनादेश अनादर – कलम 138 अंतर्गत नोटीस",
+        case_type="cheque_dishonour",
+        procedural_stage="pre_litigation",
+        objective="legal_notice",
+        sections=copy.deepcopy(MARATHI_SECTIONS),
+    )
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_india_firm_creates_templates_in_its_output_languages(india, language):
+    _, client = india
+    response = client.post("/api/templates", json=_india_body(language=language))
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert (created["language"], created["is_starter"]) == (language, False)
+    assert created["name"] == "कायदेशीर नोटीस (फर्मचा नमुना)"
+    assert created["sections"][0]["fixed_text"].startswith("{{firm.name}}\nसंदर्भ क्रमांक")
+
+
+def test_india_template_without_language_gets_the_firm_default(india):
+    _, client = india
+    response = client.post("/api/templates", json=_india_body())
+    assert response.status_code == 201, response.text
+    assert response.json()["language"] == "en"
+
+
+def test_india_firm_cannot_create_hungarian_templates(india, db):
+    _, client = india
+    response = client.post("/api/templates", json=_india_body(language="hu"))
+    assert response.status_code == 422
+    assert response.json()["error"]["details"]["fields"] == {"language": ["invalid_language"]}
+
+
+def test_is_starter_on_create_and_put(india, db):
+    _, client = india
+    created = client.post("/api/templates", json=_india_body(language="mr", is_starter=True)).json()
+    assert created["is_starter"] is True
+    replacement = _india_body(name="कायदेशीर नोटीस (सुधारित)")
+    kept = client.put(f"/api/templates/{created['id']}", json=replacement)
+    assert kept.status_code == 200, kept.text
+    # PUT without language or is_starter keeps both
+    assert (kept.json()["language"], kept.json()["is_starter"], kept.json()["version"]) == ("mr", True, 2)
+    reviewed = client.put(f"/api/templates/{created['id']}", json={**replacement, "is_starter": False})
+    assert reviewed.json()["is_starter"] is False
+    events = db.scalars(select(AuditEvent).where(AuditEvent.action == "template.updated")).all()
+    assert sorted((e.details["language"], e.details["is_starter"]) for e in events) == [
+        ("mr", False),
+        ("mr", True),
+    ]
+    created_event = db.scalar(select(AuditEvent).where(AuditEvent.action == "template.created"))
+    assert created_event is not None and created_event.details["is_starter"] is True
+
+
+def test_language_filter(india, db):
+    firm, client = india
+    make_template(db, firm, name="Notice EN", language="en")
+    make_template(db, firm, name="नोटिस HI", language="hi")
+    make_template(db, firm, name="नोटीस MR", language="mr", is_starter=True)
+    assert [t["name"] for t in client.get("/api/templates", params={"language": "mr"}).json()] == ["नोटीस MR"]
+    assert len(client.get("/api/templates").json()) == 3
+    assert client.get("/api/templates", params={"language": "hu"}).json() == []
+    assert client.get("/api/templates", params={"language": "xx"}).status_code == 422
+
+
+def test_stored_hungarian_language_survives_a_profile_switch(world, admin_client):
+    switched = admin_client.patch("/api/admin/settings", json={"legal_profile": "in"})
+    assert switched.status_code == 200, switched.text
+    template = world.template("keresetlevel")
+    current = admin_client.get(f"/api/templates/{template.id}").json()
+    payload = {k: v for k, v in current.items() if k not in ("id", "version", "updated_at")}
+    assert payload["language"] == "hu"
+    # unchanged stored language: still editable
+    kept = admin_client.put(f"/api/templates/{template.id}", json={**payload, "name": "Keresetlevél (régi)"})
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()["language"], kept.json()["name"]) == ("hu", "Keresetlevél (régi)")
+    # a new Hungarian template is not allowed any more; without a language it gets the new firm default
+    assert admin_client.post("/api/templates", json=body(language="hu")).status_code == 422
+    assert admin_client.post("/api/templates", json=body()).json()["language"] == "en"
+    # moving the old template to English is allowed; moving it back to Hungarian is not
+    moved = admin_client.put(f"/api/templates/{template.id}", json={**payload, "language": "en"})
+    assert moved.status_code == 200 and moved.json()["language"] == "en"
+    back = admin_client.put(f"/api/templates/{template.id}", json={**payload, "language": "hu"})
+    assert back.status_code == 422
+    assert back.json()["error"]["details"]["fields"] == {"language": ["invalid_language"]}
+    # the switch installed the nine India starter templates next to the Hungarian ones
+    starters = [t for t in admin_client.get("/api/templates").json() if t["is_starter"]]
+    assert len(starters) == 9 and {t["language"] for t in starters} == {"en", "hi", "mr"}

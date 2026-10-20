@@ -77,15 +77,21 @@ export function aiSections(content: DraftContent | null | undefined): DraftSecti
 }
 
 // ---------------------------------------------------------------------------------------------
-// [[HIÁNYZÓ: …]] markers
+// Missing-data markers: [[HIÁNYZÓ: …]], [[MISSING: …]] or a Devanagari keyword ([[अनुपलब्ध: …]])
 // ---------------------------------------------------------------------------------------------
 
-/** Same pattern as the backend's `MISSING_MARKER_RE` (case-insensitive, Unicode). */
-const MISSING_MARKER_SOURCE = String.raw`\[\[\s*hiányzó\s*:([^\]]*)\]\]`;
+/**
+ * Same pattern as the backend's `MISSING_MARKER_RE` (case-insensitive, Unicode): the keyword `hiányzó`
+ * (Hungarian drafts), `missing` (other languages) or a keyword that starts with a Devanagari letter, because
+ * Hindi and Marathi drafts may translate it (`[[अनुपलब्ध: पत्ता]]`). Up to 40 Devanagari letters, spaces, ZWNJ
+ * and ZWJ make up such a keyword (ZWJ as an alternative, not in the character class, where it would read as a
+ * joined sequence).
+ */
+const MISSING_MARKER_SOURCE = String.raw`\[\[\s*(?:hiányzó|missing|[\u0900-\u097F](?:[\u0900-\u097F\u200C ]|\u200D){0,39})\s*:([^\]]*)\]\]`;
 
 export interface MarkedSegment {
   text: string;
-  /** True for a `[[HIÁNYZÓ: …]]` marker. */
+  /** True for a missing-data marker (`[[HIÁNYZÓ: …]]`, `[[MISSING: …]]`, Devanagari keyword). */
   missing: boolean;
 }
 

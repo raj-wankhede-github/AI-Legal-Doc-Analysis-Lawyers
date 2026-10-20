@@ -2,13 +2,14 @@
 <html lang="mr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:">
 <title>{{memo.title}}</title>
 <style>
+/* @@DEVANAGARI_FONT_FACE@@ */
 /* @@BASE_CSS@@ */
 /* Single column, one source line per rendered line, left-aligned (the ground truth is MEMO_LINES). */
 @page { size: A4; margin: 18mm 18mm 18mm 20mm; }
-body { font-family: "Nirmala UI", "Noto Sans Devanagari", "Lohit Devanagari", Arial, sans-serif; font-size: 13pt; line-height: 1.9; }
+body { font-size: 13pt; line-height: 1.9; }
 p.bank { font-size: 15pt; font-weight: bold; }
 p.branch { border-bottom: 1.4pt solid #000; padding-bottom: 4pt; margin-bottom: 12pt; }
 p.title { font-size: 16pt; font-weight: bold; margin: 0 0 12pt; }

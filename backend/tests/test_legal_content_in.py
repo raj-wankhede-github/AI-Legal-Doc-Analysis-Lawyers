@@ -226,12 +226,11 @@ def test_template_passes_the_request_schema_and_its_limits(spec: TemplateSpec) -
         assert len(section["fixed_text"]) <= MAX_FIXED_TEXT
         # Nothing is cleaned away by the request schema (control characters, surrounding whitespace).
         assert TemplateSectionIn.model_validate(dict(section)).model_dump() == dict(section)
-    # Everything except the widened fields (language, is_starter: WP8 widens the API) already passes the
-    # complete template body schema unchanged.
-    body = {k: v for k, v in spec.items() if k not in ("language", "is_starter")}
-    data = TemplateIn.model_validate(body)
+    # The complete spec, language and is_starter included, passes the template body schema unchanged.
+    data = TemplateIn.model_validate(dict(spec))
     assert data.name == spec["name"]
     assert data.description == spec["description"]
+    assert (data.language, data.is_starter) == (spec["language"], spec["is_starter"])
     assert data.model_dump()["sections"] == [dict(s) for s in spec["sections"]]
 
 

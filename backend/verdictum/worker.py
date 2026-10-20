@@ -4,6 +4,9 @@ Polls the job table, runs due jobs (see :mod:`verdictum.jobs`), recovers stale l
 housekeeping (expired rate-limit buckets, long-expired sessions). Stops gracefully on SIGINT/SIGTERM.
 :class:`EmbeddedWorker` runs the same loop in a daemon thread inside the API process (dev convenience,
 ``VERDICTUM_WORKER_EMBEDDED=true``).
+
+At start-up the worker logs ``ocr.language_pack_missing`` once when a Tesseract model of the OCR allow-list
+(``VERDICTUM_OCR_LANGUAGES``) is not installed: OCR of that language would fail on every page.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from verdictum.jobs import load_handlers, run_pending_jobs
 from verdictum.logging import configure_logging
 from verdictum.models import AuthSession
 from verdictum.security.rate_limit import purge_expired
+from verdictum.services.ingestion.ocr import missing_language_packs, ocr_languages
 from verdictum.timeutils import utcnow
 
 logger = logging.getLogger("verdictum.worker")
@@ -53,6 +57,16 @@ def run_maintenance(session_factory: sessionmaker[Session]) -> dict[str, int]:
     return {"rate_limit_buckets": buckets, "sessions": sessions}
 
 
+def check_ocr_language_packs(settings: Settings) -> list[str]:
+    """Log the allowed Tesseract models that are not installed (nothing when Tesseract is absent or off)."""
+    missing = missing_language_packs(settings)
+    if missing:
+        logger.warning(
+            "ocr.language_pack_missing", extra={"missing": missing, "allowed": ocr_languages(settings)}
+        )
+    return missing
+
+
 def worker_loop(
     session_factory: sessionmaker[Session],
     settings: Settings,
@@ -67,6 +81,7 @@ def worker_loop(
     last_maintenance = 0.0
     iterations = 0
     logger.info("worker started", extra={"worker_id": wid})
+    check_ocr_language_packs(settings)
     while not stop_event.is_set():
         processed = 0
         try:

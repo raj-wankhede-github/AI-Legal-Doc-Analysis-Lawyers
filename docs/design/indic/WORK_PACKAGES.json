@@ -1,0 +1,575 @@
+[
+  {
+    "name": "WP1a-core-contracts",
+    "wave": 1,
+    "goal": "Language registry, text utilities, ORM + migration 0002 (with UTF-8 guard), shared signatures (provider kwargs, template-service functions, SearchHit.language, meta fields, Locale), complete test factory API, OCR allow-list default.",
+    "owns": [
+      "backend/verdictum/languages.py",
+      "backend/verdictum/text/__init__.py",
+      "backend/verdictum/text/scripts.py",
+      "backend/verdictum/text/lexicon.py",
+      "backend/alembic/versions/0002_languages_and_legal_profile.py",
+      "backend/alembic/env.py",
+      "backend/verdictum/models/tenancy.py",
+      "backend/verdictum/models/cases.py",
+      "backend/verdictum/models/documents.py",
+      "backend/verdictum/models/drafting.py",
+      "backend/verdictum/models/__init__.py",
+      "backend/verdictum/config.py",
+      "backend/verdictum/services/templates.py",
+      "backend/verdictum/services/search.py",
+      "backend/verdictum/schemas/documents.py",
+      "backend/verdictum/api/documents.py",
+      "backend/verdictum/api/users.py",
+      "backend/verdictum/schemas/common.py",
+      "backend/verdictum/schemas/auth.py",
+      "backend/verdictum/ai/provider.py",
+      "backend/verdictum/ai/anthropic_provider.py",
+      "backend/verdictum/ai/demo/__init__.py",
+      "backend/verdictum/services/ingestion/normalize.py",
+      "backend/tests/conftest.py",
+      "backend/tests/factories.py",
+      "backend/tests/test_languages.py",
+      "backend/tests/test_text_scripts.py",
+      "backend/tests/test_text_lexicon.py",
+      "backend/tests/test_search_language_field.py",
+      "backend/tests/test_factories_languages.py",
+      "backend/tests/test_migrations.py",
+      "backend/tests/test_templates_render.py",
+      "backend/tests/test_invitations.py",
+      "backend/tests/test_account.py",
+      "backend/tests/test_users_api.py",
+      "backend/tests/test_config.py",
+      "backend/tests/test_ai_provider.py",
+      "backend/tests/test_ai_demo.py",
+      "backend/data/verdictum.db"
+    ],
+    "reads": [
+      "DESIGN.md sections 0.3, 1 (D1-D9, D11 contracts), 2, Appendix A, Appendix C",
+      "backend/verdictum/**",
+      "backend/tests/**"
+    ],
+    "depends_on": [],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q --ignore=tests/test_ai_prompts.py --ignore=tests/test_legal_content_in.py --ignore=tests/test_ai_schema_overrides_in.py",
+      "cd backend && VERDICTUM_DATABASE_URL=sqlite:///<scratch>/mig.db .venv/Scripts/python -m alembic upgrade head && VERDICTUM_DATABASE_URL=sqlite:///<scratch>/mig.db .venv/Scripts/python -m alembic downgrade 0001 && VERDICTUM_DATABASE_URL=sqlite:///<scratch>/mig.db .venv/Scripts/python -m alembic upgrade head && VERDICTUM_DATABASE_URL=sqlite:///<scratch>/mig.db .venv/Scripts/python -m alembic check",
+      "cd backend && VERDICTUM_DATABASE_URL=postgresql+psycopg://x:y@localhost/x .venv/Scripts/python -m alembic upgrade 0001:0002 --sql  # shows ix_chunks_fts_en, ix_chunks_fts_deva, the CHECKs and the UTF8 DO block",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent <owned files under verdictum/>",
+      "optional (Docker running): make test-pg ARGS=\"-m postgres tests/test_migrations.py\""
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: config.py only the OCR default; services/templates.py only placeholder_values, render_fixed_text, local_today, format_date, MISSING_VALUE_LABELS; services/search.py only _BASE_COLUMNS + SearchHit.language; schemas/documents.py only SearchHitOut.language; api/documents.py only the search_case mapping; api/users.py only /meta; schemas/common.py only MetaResponse; schemas/auth.py only Locale; provider files only the new kwargs (accepted and ignored); normalize.py only the INVISIBLE_CODEPOINTS import; backend/data/verdictum.db is gitignored: rename it to verdictum.db.pre-0002.bak, never delete. Order: text/* -> languages.py -> models + migration -> signatures -> factories + tests. The UTF-8 guard is a DO block (works offline). Fold literals: 17 'from' chars (nukta last) and 16 'to' chars. ORM default of firms.ocr_vision_fallback is the profile-aware callable. HU behaviour byte-identical."
+  },
+  {
+    "name": "WP2a-frontend-i18n-hi",
+    "wave": 1,
+    "goal": "Four selectable UI languages with lazy hi/mr loading, Devanagari font, Intl formatting, Appendix B keys in en and hu, the complete Hindi bundle, docs/translations.md.",
+    "owns": [
+      "frontend/src/i18n/locales/en/*.json",
+      "frontend/src/i18n/locales/hu/*.json",
+      "frontend/src/i18n/locales/hi/*.json",
+      "frontend/src/i18n/index.ts",
+      "frontend/src/i18n/languages.ts",
+      "frontend/src/i18n/format.ts",
+      "frontend/src/i18n/__tests__/parity.test.ts",
+      "frontend/src/i18n/__tests__/format.test.ts",
+      "frontend/src/i18n/__tests__/terminology.test.ts",
+      "frontend/src/i18n/__tests__/lazyLoad.test.ts",
+      "frontend/src/components/LanguageSwitch.tsx",
+      "frontend/src/components/__tests__/LanguageSwitch.test.tsx",
+      "frontend/src/features/account/ProfileCard.tsx",
+      "frontend/src/auth/AuthProvider.tsx",
+      "frontend/src/auth/__tests__/AuthProvider.test.tsx",
+      "frontend/src/pages/__tests__/AccountSecurityPage.test.tsx",
+      "frontend/src/api/types.ts",
+      "frontend/src/theme.ts",
+      "frontend/src/styles/global.css",
+      "frontend/package.json",
+      "frontend/package-lock.json",
+      "docs/translations.md"
+    ],
+    "reads": [
+      "DESIGN.md D17, 3.3 (WP2a), 4.1 (legal terms), Appendix B",
+      "frontend/src/**"
+    ],
+    "depends_on": [],
+    "acceptance": [
+      "cd frontend && npx vitest run src/i18n src/components/__tests__/LanguageSwitch.test.tsx src/auth src/pages/__tests__/AccountSecurityPage.test.tsx -t \"^(?!.*\\[mr\\])\"",
+      "cd frontend && npm run lint && npm run typecheck && npm run build"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: en/hu locale files only the Appendix B additions; ProfileCard.tsx only the 'Coming soon' removal; AuthProvider.tsx only the ensureLanguageLoaded call; api/types.ts only the Locale line. hi/mr are loaded with import.meta.glob (no new dependency), en/hu stay static. Parity tests are named per language ('[hi] ...', '[mr] ...'); the language-set test is named '[mr] bundle present'. A build error inside locales/mr means WP2b is mid-write: rerun after WP2b reports done. Devanagari check is key-based (LATIN_ALLOWED_KEYS). Translation: from en, formal register, Latin digits, 'AI' stays 'AI', brand names untranslated, flagged machine-translated."
+  },
+  {
+    "name": "WP2b-frontend-i18n-mr",
+    "wave": 1,
+    "goal": "The complete Marathi bundle (all en keys at b87e2e7 plus Appendix B), machine-translated and flagged.",
+    "owns": [
+      "frontend/src/i18n/locales/mr/*.json"
+    ],
+    "reads": [
+      "DESIGN.md D17, 4.1 (Marathi legal terms), Appendix B",
+      "frontend/src/i18n/locales/en/*.json"
+    ],
+    "depends_on": [],
+    "acceptance": [
+      "cd frontend && npx vitest run src/i18n/__tests__/parity.test.ts -t \"\\[mr\\]\"  # once WP2a's parity test exists",
+      "until then: node -e key-set and {{placeholder}} comparison of every mr file against en plus Appendix B keys, result in the final report"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. 11 files, written whole (one Write per file). Formal register (आपण), Marathi terms from 4.1 (धनादेश, फिर्याद, वकील, न्यायालय), Latin digits, brand names untranslated."
+  },
+  {
+    "name": "WP3-indian-legal-content",
+    "wave": 1,
+    "goal": "IN taxonomy, 9 starter-template rows, 8 new prompt files (incl. revised criminal transition rule), schema description overrides; data only.",
+    "owns": [
+      "backend/verdictum/legal_content/__init__.py",
+      "backend/verdictum/legal_content/in_taxonomy.py",
+      "backend/verdictum/legal_content/in_templates.py",
+      "backend/verdictum/ai/prompts/system_legal_analyst_in.md",
+      "backend/verdictum/ai/prompts/analysis_facts_in.md",
+      "backend/verdictum/ai/prompts/analysis_issues_in.md",
+      "backend/verdictum/ai/prompts/analysis_evidence_in.md",
+      "backend/verdictum/ai/prompts/qa_answer_in.md",
+      "backend/verdictum/ai/prompts/draft_section_in.md",
+      "backend/verdictum/ai/prompts/draft_revise_in.md",
+      "backend/verdictum/ai/prompts/ocr_transcribe_generic.md",
+      "backend/verdictum/ai/schemas/descriptions_in.py",
+      "backend/verdictum/ai/prompts/loader.py",
+      "backend/verdictum/services/template_library.py",
+      "backend/tests/test_legal_content_in.py",
+      "backend/tests/test_ai_schema_overrides_in.py",
+      "backend/tests/test_ai_prompts.py"
+    ],
+    "reads": [
+      "DESIGN.md section 4, D13, D14",
+      "backend/verdictum/ai/prompts/*.md (HU originals)",
+      "backend/verdictum/ai/schemas/*.py",
+      "backend/verdictum/services/template_library.py"
+    ],
+    "depends_on": [],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_legal_content_in.py tests/test_ai_schema_overrides_in.py tests/test_ai_prompts.py",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent <owned files under verdictum/>",
+      "git diff --exit-code -- 'backend/verdictum/ai/prompts/*.md'"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: loader.py only PROMPT_IDS; template_library.py only TemplateSpec typing. Do not import verdictum.languages (hard-code ('en','hi','mr') in tests). Every statutory or case-law statement keeps its 'verify' tag. Starter disclaimer first in every description; is_starter True."
+  },
+  {
+    "name": "WP4-samples-in",
+    "wave": 1,
+    "goal": "Organisation-name collision check, fictional IN sample set (01 EN PDF, 02 HI DOCX, 03 scanned MR PDF, 04 MR DOCX, 05 EN DOCX), OCR proof fixtures with source-string ground truth (manifest phase 1), Chrome-printed fragmentation fixture, IN demo fixtures.",
+    "owns": [
+      "samples/source/in/**",
+      "samples/in/**",
+      "samples/ocr-smoke/**",
+      "backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.pdf",
+      "backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.source.txt",
+      "samples/source/tests/test_samples_in.py",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_documents.json",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_facts.json",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_issues.json",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_evidence.json",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_notes.json",
+      "samples/source/build_samples.py",
+      "samples/source/verify_samples.py",
+      "samples/source/requirements.txt",
+      "samples/README.md"
+    ],
+    "reads": [
+      "DESIGN.md section 5 (5.1-5.5), D15",
+      "samples/source/**",
+      "backend/verdictum/ai/demo/analysis.py (fixture models, lines 359-472)",
+      "backend/verdictum/ai/demo/fixtures/sample_case_*.json"
+    ],
+    "depends_on": [],
+    "acceptance": [
+      "cd samples/source && ../../backend/.venv/Scripts/python -m pytest -q tests",
+      "backend/.venv/Scripts/python samples/source/verify_samples.py --set in && backend/.venv/Scripts/python samples/source/verify_samples.py --set ocr-smoke",
+      "git diff --exit-code -- samples/*.pdf samples/*.docx samples/manifest.json samples/source/ocr_ground_truth",
+      "regenerate twice: identical bytes (same machine and fonts)",
+      "every fixture quote is found in DOCX or Latin-PDF extraction (none from a Devanagari PDF text layer)"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: build_samples.py only simulate_scan keyword parameters (HU defaults unchanged), IN no-wrap, exported helpers; verify_samples.py only the --set {hu,in,ocr-smoke} option and IN checks (default hu unchanged); requirements.txt only a font note; samples/README.md only a pointer to samples/in. Order: collision check (5.1; record in samples/in/README.md, use the fallback names on a match) -> case_facts_in.py -> generators -> fixtures. Ground truth (.gt.txt) only from NFC source strings, never PDFium/pypdf. OCR fixtures: single column, no tables, no right-aligned text sharing a line. manifest phase 1: max_cer null, target_cer 0.05 for clean pages, enforce_must_contain false. missing_optional_notes goes to in_sample_case_notes.json (extra='forbid' on the documents fixture). Samples tests do not import verdictum."
+  },
+  {
+    "name": "WP1b-ingestion-ocr-documents",
+    "wave": 2,
+    "goal": "Per-document OCR language and PageOcr default, Tesseract-only suspect-text-layer check (fragmentation and legacy font), labels, detection and mismatch warning, Devanagari chunking with abbreviations, upload language field, atomic rate-limited language PATCH, worker pack check.",
+    "owns": [
+      "backend/verdictum/services/ingestion/__init__.py",
+      "backend/verdictum/services/ingestion/ocr.py",
+      "backend/verdictum/services/ingestion/extract_pdf.py",
+      "backend/verdictum/services/ingestion/chunking.py",
+      "backend/verdictum/services/ingestion/normalize.py",
+      "backend/verdictum/services/ingestion/pipeline.py",
+      "backend/verdictum/api/documents.py",
+      "backend/verdictum/schemas/documents.py",
+      "backend/verdictum/worker.py",
+      "backend/tests/fixtures/ingestion/builders.py",
+      "backend/tests/test_ingestion_extract.py",
+      "backend/tests/test_ingestion_pipeline.py",
+      "backend/tests/test_ingestion_chunking.py",
+      "backend/tests/test_ingestion_normalize.py",
+      "backend/tests/test_ingestion_validate.py",
+      "backend/tests/test_documents_api.py",
+      "backend/tests/test_postgres_document_language.py",
+      "backend/tests/test_worker_ocr_packs.py"
+    ],
+    "reads": [
+      "DESIGN.md D2, D4-D10, 3.1, 3.2 (WP1b), 6.1 (WP1b), Appendix A, Appendix C",
+      "backend/verdictum/languages.py",
+      "backend/verdictum/text/**",
+      "samples/in/**",
+      "samples/ocr-smoke/**",
+      "backend/tests/fixtures/ingestion/deva/**"
+    ],
+    "depends_on": [
+      "WP1a-core-contracts",
+      "WP4-samples-in"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_ingestion_extract.py tests/test_ingestion_pipeline.py tests/test_ingestion_chunking.py tests/test_ingestion_normalize.py tests/test_ingestion_validate.py tests/test_documents_api.py tests/test_worker_ocr_packs.py",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent <owned files under verdictum/>",
+      "optional (Docker running): make test-pg ARGS=\"-m postgres tests/test_postgres_document_language.py\""
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. PageOcr(settings) defaults to resolve_ocr_languages(settings, 'hu') (= hun+eng), never the allow-list; process_document passes the resolved string. recognize(render, text_layer, *, allow_vision=True); the suspect-layer re-check uses allow_vision=False and must never call vision. PATCH: one conditional UPDATE WHERE status IN ('ready','failed'), 409 on 0 rows, drop queued/failed ingest jobs via _drop_pending_ingest_jobs (factored out of delete_document), upload rate-limit bucket. Real-Tesseract tests skip unless hin/mar are installed; they read samples/ocr-smoke/manifest.json exactly like ocr_selftest."
+  },
+  {
+    "name": "WP6-search-and-verification",
+    "wave": 2,
+    "goal": "Per-language search (hungarian/english/simple+Devanagari fold) with normalize_query, literal language predicates, partial-index plans and stated 'a or b -c' semantics; verification folding, Devanagari negations and negating-prefix guard; frontend highlight mirror.",
+    "owns": [
+      "backend/verdictum/services/search.py",
+      "backend/verdictum/ai/verification.py",
+      "backend/tests/test_search_service.py",
+      "backend/tests/test_search_language_field.py",
+      "backend/tests/test_postgres_rls.py",
+      "backend/tests/test_ai_verification.py",
+      "frontend/src/components/highlight.ts",
+      "frontend/src/components/__tests__/highlight.test.ts"
+    ],
+    "reads": [
+      "DESIGN.md D8, D11, D12, 6.1 (WP6), Appendix A",
+      "backend/verdictum/languages.py",
+      "backend/verdictum/text/**"
+    ],
+    "depends_on": [
+      "WP1a-core-contracts"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_search_service.py tests/test_search_language_field.py tests/test_ai_verification.py",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent verdictum/services/search.py verdictum/ai/verification.py",
+      "cd frontend && npx vitest run src/components/__tests__/highlight.test.ts && npx eslint src/components/highlight.ts src/components/__tests__/highlight.test.ts",
+      "optional (Docker running): make test-pg ARGS=\"-m postgres tests/test_search_service.py tests/test_postgres_rls.py\""
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. The HU-only statement must stay byte-identical (golden string test). Regconfig names, translate() literals and language predicates are literal SQL, never bound parameters. EXPLAIN tests run on the service-compiled statement after 6 executions. HU demo regression tests run at the gate, not here."
+  },
+  {
+    "name": "WP7-ai-prompts-and-services",
+    "wave": 2,
+    "goal": "Output-language rules, IN prompt selection, schema description overrides, transcription prompt selection, Devanagari-keyword missing markers with normalisation, DOCX export per language, DemoContext extras contract.",
+    "owns": [
+      "backend/verdictum/ai/context.py",
+      "backend/verdictum/ai/anthropic_provider.py",
+      "backend/verdictum/ai/schemas/overrides.py",
+      "backend/verdictum/ai/schemas/drafting.py",
+      "backend/verdictum/ai/schemas/__init__.py",
+      "backend/verdictum/ai/output_text.py",
+      "backend/verdictum/services/analysis.py",
+      "backend/verdictum/services/qa.py",
+      "backend/verdictum/services/drafting.py",
+      "backend/verdictum/services/docx_export.py",
+      "backend/tests/test_ai_context.py",
+      "backend/tests/test_analysis_job.py",
+      "backend/tests/test_analysis_api.py",
+      "backend/tests/test_qa_api.py",
+      "backend/tests/test_qa_citations.py",
+      "backend/tests/test_drafts_jobs.py",
+      "backend/tests/test_drafts_helpers.py",
+      "backend/tests/test_drafts_api.py",
+      "backend/tests/test_drafts_lifecycle.py",
+      "backend/tests/test_docx_export.py",
+      "backend/tests/test_ai_schemas.py",
+      "backend/tests/test_ai_anthropic_provider.py",
+      "frontend/src/features/drafts/draftUtils.ts",
+      "frontend/src/features/drafts/__tests__/draftUtils.test.ts"
+    ],
+    "reads": [
+      "DESIGN.md D3, D6 (prompt/markers), D13, D14, D15 (extras), D18, 4.3, 4.4, A.4, Appendix C",
+      "backend/verdictum/languages.py",
+      "backend/verdictum/legal_content/**",
+      "backend/verdictum/ai/prompts/*_in.md",
+      "backend/verdictum/ai/schemas/descriptions_in.py"
+    ],
+    "depends_on": [
+      "WP1a-core-contracts",
+      "WP3-indian-legal-content"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_ai_context.py tests/test_analysis_job.py tests/test_analysis_api.py tests/test_qa_api.py tests/test_qa_citations.py tests/test_drafts_jobs.py tests/test_drafts_helpers.py tests/test_drafts_api.py tests/test_drafts_lifecycle.py tests/test_docx_export.py tests/test_ai_schemas.py tests/test_ai_anthropic_provider.py",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent <owned files under verdictum/>",
+      "cd frontend && npx vitest run src/features/drafts/__tests__/draftUtils.test.ts && npx eslint src/features/drafts/draftUtils.ts"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: ai/schemas/__init__.py only exports. HU firms send byte-identical requests (same prompt refs, instruction text and schema; legal_profile='hu'). MISSING_MARKER_RE adds only a Devanagari-keyword alternative; normalize_missing_markers is a no-op for 'hu'. Template-service functions come from WP1a (wave 1), not WP8."
+  },
+  {
+    "name": "WP8-tenancy-profile-api",
+    "wave": 2,
+    "goal": "Legal-profile services and API (tenant precondition, firm lock, vision rule on hu->in), install defaults, case/template language API, taxonomy hi/mr labels, Me.firm, CLI --legal-profile/--install-defaults with set_tenant.",
+    "owns": [
+      "backend/verdictum/services/legal_profiles.py",
+      "backend/verdictum/legal_content/hu_taxonomy.py",
+      "backend/verdictum/services/admin.py",
+      "backend/verdictum/services/taxonomy.py",
+      "backend/verdictum/services/cases.py",
+      "backend/verdictum/services/templates.py",
+      "backend/verdictum/schemas/admin.py",
+      "backend/verdictum/schemas/auth.py",
+      "backend/verdictum/schemas/cases.py",
+      "backend/verdictum/schemas/templates.py",
+      "backend/verdictum/schemas/common.py",
+      "backend/verdictum/api/admin.py",
+      "backend/verdictum/api/auth.py",
+      "backend/verdictum/api/cases.py",
+      "backend/verdictum/api/templates.py",
+      "backend/verdictum/api/users.py",
+      "backend/verdictum/cli.py",
+      "backend/tests/test_admin_settings.py",
+      "backend/tests/test_admin_taxonomy.py",
+      "backend/tests/test_taxonomy_service.py",
+      "backend/tests/test_auth_login.py",
+      "backend/tests/test_cases_api.py",
+      "backend/tests/test_templates_api.py",
+      "backend/tests/test_users_api.py",
+      "backend/tests/test_cli_worker.py",
+      "backend/tests/test_admin_audit.py",
+      "backend/tests/test_legal_profiles.py",
+      "backend/tests/test_postgres_profiles.py"
+    ],
+    "reads": [
+      "DESIGN.md D1, D2 (template rule), D6 (profile switch), D16, D19, 3.1, 6.1 (WP8), Appendix C",
+      "backend/verdictum/languages.py",
+      "backend/verdictum/legal_content/**",
+      "backend/verdictum/seed.py (TAXONOMY source for hu_taxonomy.py)",
+      "backend/tests/test_migrations.py (temporary_roles/temporary_database/alembic_config helpers)"
+    ],
+    "depends_on": [
+      "WP1a-core-contracts",
+      "WP3-indian-legal-content"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_admin_settings.py tests/test_admin_taxonomy.py tests/test_taxonomy_service.py tests/test_auth_login.py tests/test_cases_api.py tests/test_templates_api.py tests/test_users_api.py tests/test_cli_worker.py tests/test_admin_audit.py tests/test_legal_profiles.py",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent <owned files under verdictum/>",
+      "optional (Docker running): make test-pg ARGS=\"-m postgres tests/test_postgres_profiles.py\"; the wave-2 gate runs it in any case (only proof of critic A-M1)"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: schemas/common.py only TaxItem; api/users.py only the taxonomy endpoint; services/templates.py: the validation widening only (the four functions belong to WP1a's contract and must keep their signatures). install_profile_defaults raises TenantNotSetError unless db.info[TENANT_KEY] == str(firm.id), and starts with admin._lock_firm. create_admin calls set_tenant right after the firm flush. hu->in switch sets ocr_vision_fallback=false unless set in the same PATCH; never switches it on. Template/case PUT/PATCH accept an unchanged stored language outside the profile. Firm default language must be in output_languages (HU: 'hu' only)."
+  },
+  {
+    "name": "WP5-docker-ci",
+    "wave": 3,
+    "goal": "Image with hin/mar packs and build guard, compose/env allow-list defaults, CI steps (packs + Devanagari OCR smoke in the built image, branch trigger), standalone python -m verdictum.ocr_selftest.",
+    "owns": [
+      "backend/Dockerfile",
+      "docker-compose.yml",
+      ".env.example",
+      ".github/workflows/ci.yml",
+      "Makefile",
+      "backend/verdictum/ocr_selftest.py",
+      "backend/tests/test_ocr_selftest.py"
+    ],
+    "reads": [
+      "DESIGN.md D5, 5.3, 6.3, 6.4, Appendix D",
+      "backend/verdictum/services/ingestion/ocr.py",
+      "backend/verdictum/services/ingestion/extract_pdf.py",
+      "samples/ocr-smoke/**"
+    ],
+    "depends_on": [
+      "WP1b-ingestion-ocr-documents",
+      "WP4-samples-in"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_ocr_selftest.py",
+      "cd backend && .venv/Scripts/python -m ruff check verdictum/ocr_selftest.py tests/test_ocr_selftest.py && .venv/Scripts/python -m ruff format --check verdictum/ocr_selftest.py tests/test_ocr_selftest.py",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent verdictum/ocr_selftest.py",
+      "cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke  # on this Windows machine (no Tesseract): exit 1, message 'tesseract binary not found', no backend/data file created",
+      "docker compose --env-file .env.example config --quiet",
+      "backend/.venv/Scripts/python -c \"import yaml; yaml.safe_load(open('.github/workflows/ci.yml', encoding='utf-8'))\""
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: Makefile only a new ocr-smoke target (builds verdictum-indic-verify/api:indic, runs the two docker commands of 6.3, prints Appendix D clean-up, never deletes). ocr_selftest is NOT a cli.py subcommand: own main(argv), parses args first, builds Settings(_env_file=None, env='test', ...), never creates a DB engine, writes only to the temp dir. Sanity gates always on (packs present, method 'ocr', >=200 letters and devanagari_share>=0.6 for hi/mr); CER and must_contain gated only when the manifest sets max_cer/enforce_must_contain (phase 2, WP11). No image build in this package (WP11 does it). CI push trigger 'feature/**' on this branch only."
+  },
+  {
+    "name": "WP9-demo-and-seed",
+    "wave": 3,
+    "goal": "IN demo provider outputs (sample recognition, generic IN heuristics, Q&A per output language, composers for T4/T5, language-aware generic composer), IN seed firm and case with add-on mode, HU outputs byte-identical.",
+    "owns": [
+      "backend/verdictum/ai/demo/analysis.py",
+      "backend/verdictum/ai/demo/qa.py",
+      "backend/verdictum/ai/demo/drafting.py",
+      "backend/verdictum/ai/demo/__init__.py",
+      "backend/verdictum/ai/demo/fixtures/sample_case_documents.json",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_documents.json",
+      "backend/verdictum/ai/demo/fixtures/in_sample_case_notes.json",
+      "backend/verdictum/seed.py",
+      "backend/tests/golden/hu_demo_analysis.json",
+      "backend/tests/golden/hu_demo_qa.json",
+      "backend/tests/golden/hu_demo_drafts.json",
+      "backend/tests/test_demo_analysis.py",
+      "backend/tests/test_demo_qa.py",
+      "backend/tests/test_drafts_demo.py",
+      "backend/tests/test_demo_sample_fixtures.py",
+      "backend/tests/test_demo_sample_fixtures_in.py",
+      "backend/tests/test_seed.py",
+      "backend/tests/test_ai_demo.py"
+    ],
+    "reads": [
+      "DESIGN.md D15, 5.1, 5.2, 5.5, 6.1 (WP9), Appendix C",
+      "samples/in/**",
+      "samples/source/in/case_facts_in.py",
+      "backend/verdictum/legal_content/**",
+      "backend/verdictum/services/legal_profiles.py"
+    ],
+    "depends_on": [
+      "WP1b-ingestion-ocr-documents",
+      "WP3-indian-legal-content",
+      "WP4-samples-in",
+      "WP7-ai-prompts-and-services",
+      "WP8-tenancy-profile-api"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest -q tests/test_demo_analysis.py tests/test_demo_qa.py tests/test_drafts_demo.py tests/test_demo_sample_fixtures.py tests/test_demo_sample_fixtures_in.py tests/test_seed.py tests/test_ai_demo.py",
+      "cd backend && .venv/Scripts/python -m ruff check <owned .py files> && .venv/Scripts/python -m ruff format --check <owned .py files>",
+      "cd backend && .venv/Scripts/python -m mypy --follow-imports=silent <owned files under verdictum/>",
+      "cd backend && VERDICTUM_DATABASE_URL=sqlite:///<scratch>/seed.db .venv/Scripts/python -m verdictum.seed && VERDICTUM_DATABASE_URL=sqlite:///<scratch>/seed.db .venv/Scripts/python -m verdictum.seed  # both exit 0"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. First step: record golden snapshots of today's HU demo outputs into backend/tests/golden/ before editing any demo module. sample_case_documents.json: only add missing_optional_notes with the current HU note. Merge in_sample_case_notes.json into in_sample_case_documents.json, then delete the notes file. FIRM_C names come from case_facts_in.py (after the collision check). The IN firm calls set_tenant before install_profile_defaults. Per-firm completion markers; add-on mode; seed.TAXONOMY derived from legal_content.hu_taxonomy with identical tuples. IN composers only for T4 and T5."
+  },
+  {
+    "name": "WP10-frontend-ui",
+    "wave": 3,
+    "goal": "Document-language upload choice and change flow, SourceDrawer 404 fallback, case/template language UI, firm settings (profile, default language, vision switch with confirm), taxonomy labels, page labels, IN e2e screenshot code.",
+    "owns": [
+      "frontend/src/api/types.ts",
+      "frontend/src/api/auth.ts",
+      "frontend/src/api/documents.ts",
+      "frontend/src/api/cases.ts",
+      "frontend/src/api/templates.ts",
+      "frontend/src/api/admin.ts",
+      "frontend/src/api/__tests__/**",
+      "frontend/src/components/SourceDrawer.tsx",
+      "frontend/src/components/SourceChip.tsx",
+      "frontend/src/components/sourceView.ts",
+      "frontend/src/components/__tests__/SourceDrawer.test.tsx",
+      "frontend/src/features/documents/**",
+      "frontend/src/features/cases/**",
+      "frontend/src/features/templates/**",
+      "frontend/src/features/admin/**",
+      "frontend/src/features/qa/**",
+      "frontend/src/features/account/**",
+      "frontend/src/features/drafts/**",
+      "frontend/src/pages/**",
+      "frontend/src/i18n/pageLabel.ts",
+      "frontend/src/i18n/__tests__/pageLabel.test.ts",
+      "frontend/src/i18n/locales/*/*.json",
+      "frontend/src/test/fixtures.ts",
+      "frontend/src/test/utils.tsx",
+      "frontend/src/test/setup.ts",
+      "frontend/src/test/fetchMock.ts",
+      "frontend/e2e/**",
+      "frontend/playwright.config.ts",
+      "frontend/package.json"
+    ],
+    "reads": [
+      "DESIGN.md 3.1, 3.3 (WP10), 6.2, D7, D17, Appendix B",
+      "backend/verdictum/schemas/**",
+      "frontend/src/**"
+    ],
+    "depends_on": [
+      "WP2a-frontend-i18n-hi",
+      "WP2b-frontend-i18n-mr",
+      "WP1b-ingestion-ocr-documents",
+      "WP6-search-and-verification",
+      "WP7-ai-prompts-and-services",
+      "WP8-tenancy-profile-api"
+    ],
+    "acceptance": [
+      "cd frontend && npm run lint && npm run typecheck && npm test && npm run build",
+      "cd frontend && node e2e/run-screenshots.js en --list",
+      "cd frontend && E2E_FIRM=in node e2e/run-screenshots.js en --list && E2E_FIRM=in node e2e/run-screenshots.js mr --list"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: locale JSON only keys that turn out to be missing (each addition in all four languages, machine-translated); package.json scripts only; features/drafts/draftUtils.ts keeps WP7's MISSING regex unchanged. KNOWN_WARNINGS gains exactly the three new codes. SourceDrawer: on 404 for the chunk show the stored quote, common source.passage_replaced and a link to documentPagePath(caseId, documentId, pageNo). HU screenshot write lock unchanged; IN output under docs/images/screenshots-in/ (en full set; hi: 01, 09, 13; mr: 04, 06, 11)."
+  },
+  {
+    "name": "WP11-integration-calibration-screenshots",
+    "wave": 4,
+    "goal": "Full verification, image build and measured OCR proof (manifest phase 2: max_cer, must_contain), hi/mr confidence thresholds, dockerised demo stack, IN screenshot sets and EN shot 23, then a clean machine.",
+    "owns": [
+      "samples/ocr-smoke/manifest.json",
+      "samples/source/in/ocr_smoke_sources.py",
+      "samples/ocr-smoke/*.pdf",
+      "samples/ocr-smoke/*.gt.txt",
+      "backend/verdictum/languages.py",
+      "docs/images/screenshots-in/**",
+      "docs/images/screenshots-en/23-language-menu.png",
+      "<scratchpad>/ocr_measurements.json"
+    ],
+    "reads": [
+      "DESIGN.md 5.3, 6.2, 6.3, 6.4, 7.0, Appendix D",
+      "everything"
+    ],
+    "depends_on": [
+      "WP1a-core-contracts",
+      "WP1b-ingestion-ocr-documents",
+      "WP2a-frontend-i18n-hi",
+      "WP2b-frontend-i18n-mr",
+      "WP3-indian-legal-content",
+      "WP4-samples-in",
+      "WP5-docker-ci",
+      "WP6-search-and-verification",
+      "WP7-ai-prompts-and-services",
+      "WP8-tenancy-profile-api",
+      "WP9-demo-and-seed",
+      "WP10-frontend-ui"
+    ],
+    "acceptance": [
+      "make lint typecheck test-backend test-frontend && (cd frontend && npm run build) && (cd samples/source && ../../backend/.venv/Scripts/python -m pytest -q tests)",
+      "make test-pg ARGS=\"-m postgres\"",
+      "docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL -v \"$PWD/samples/ocr-smoke:/fixtures:ro\" verdictum-indic-verify/api:indic python -m verdictum.ocr_selftest --fixtures /fixtures  # exit 0 with phase-2 manifest",
+      "git status --porcelain docs/images/screenshots  # empty: HU set untouched",
+      "Appendix D difference check: no leftover container, volume or image from this work; build cache pruned only if it was empty before"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Partial ownership: manifest.json only max_cer and enforce_must_contain; ocr_smoke_sources.py, *.pdf and *.gt.txt only if a clean page misses 5% (one fixture iteration, then stop and report to the user); languages.py only LOW_CONFIDENCE_THRESHOLDS['hi'|'mr']. max_cer = min(0.05, ceil((measured_gate_cer + 0.02) * 100) / 100). Docker strictly per Appendix D: project -p verdictum-indic-verify, image prefix verdictum-indic-verify, env file in the scratchpad (never .env in the repo), snapshot before, remove only the difference. Review every screenshot for tofu, clipped matras and the fictional notice."
+  },
+  {
+    "name": "WP12-docs-adr",
+    "wave": 5,
+    "goal": "Documentation per section 8 with final numbers: README, docs/*, ADR 0015 and amendments, translations status, samples and e2e READMEs.",
+    "owns": [
+      "README.md",
+      "docs/**/*.md",
+      "frontend/README.md",
+      "frontend/e2e/README.md",
+      "samples/README.md",
+      "samples/in/README.md"
+    ],
+    "reads": [
+      "DESIGN.md (all), section 8",
+      "<scratchpad>/ocr_measurements.json",
+      "everything"
+    ],
+    "depends_on": [
+      "WP11-integration-calibration-screenshots"
+    ],
+    "acceptance": [
+      "cd backend && .venv/Scripts/python -m pytest --collect-only -q | tail -1  # numbers in docs match",
+      "cd frontend && npx vitest run  # summary numbers in docs match",
+      "every relative link in changed docs resolves (git ls-files check); no 'Hindi/Marathi coming soon' remains",
+      "git diff --stat touches only owned files"
+    ],
+    "notes": "Follow DESIGN.md 7.0: edit only owned files ('only X' limits the change inside a file); record hand-offs in the final report; no git command that changes the index, working tree or refs; acceptance is scoped to own files; factories.py/conftest.py are frozen after WP1a; interfaces per Appendices A and C. Keep every 'verify' tag. ADR 0015 status Proposed; amendments to 0002, 0006, 0007, 0009 are appended sections, never rewrites. Document the UTF-8 database requirement, the dev-DB reset, the DPDP Act/Rules status (verify), fail-closed vision for IN firms, and the OCR proof numbers from WP11."
+  }
+]

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "case_summary": "Mulshi Valley Building Supplies Pvt. Ltd. (complainant and payee, the firm's client) supplied TMT steel bars and cement to Kalpit Residency, Hinjewadi (fictional), the construction site of Kulkarni Constructions, whose proprietor is Vikram Kulkarni, on 10, 17 and 24 July 2026 under invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426 totalling ₹ 4,50,000. The drawer's site supervisor Rajesh Yadav signed a Hindi goods receipt on 24.07.2026 confirming that all goods arrived in good condition. Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-, drawn on Udaharan Sahakari Bank Ltd. (fictional), was presented on 12.08.2026 and returned unpaid on 14.08.2026 for insufficient funds; the payee received the return memo on 17.08.2026. The firm sent a statutory notice under section 138(b) of the Negotiable Instruments Act, 1881 on 10.09.2026, which the drawer admits having received on 14.09.2026. In a Marathi reply of 22.09.2026 the drawer calls the cheque a blank security cheque, alleges a cash payment of ₹ 50,000 on 20.08.2026 without a receipt, complains about the steel quality, denies the site supervisor's authority and denies the debt. The client's ledger records no cash receipt and a balance of ₹ 4,50,000. The 15-day period ended on 29.09.2026, so the cause of action arose on 30.09.2026 and the complaint must be filed within one month (to be verified).",
+  "case_summary": "Mulshi Valley Building Supplies Pvt. Ltd. (complainant and payee, the firm's client) supplied TMT steel bars and cement to Kalpit Residency, Hinjewadi (fictional), the construction site of Kalpit Constructions, whose proprietor is Vikram Kulkarni, on 10, 17 and 24 July 2026 under invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426 totalling ₹ 4,50,000. The drawer's site supervisor Rajesh Yadav signed a Hindi goods receipt on 24.07.2026 confirming that all goods arrived in good condition. Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-, drawn on Udaharan Sahakari Bank Ltd. (fictional), was presented on 12.08.2026 and returned unpaid on 14.08.2026 for insufficient funds; the payee received the return memo on 17.08.2026. The firm sent a statutory notice under section 138(b) of the Negotiable Instruments Act, 1881 on 10.09.2026, which the drawer admits having received on 14.09.2026. In a Marathi reply of 22.09.2026 the drawer calls the cheque a blank security cheque, alleges a cash payment of ₹ 50,000 on 20.08.2026 without a receipt, complains about the steel quality, denies the site supervisor's authority and denies the debt. The client's ledger records no cash receipt and a balance of ₹ 4,50,000. The 15-day period ended on 29.09.2026, so the cause of action arose on 30.09.2026 and the complaint must be filed within one month (to be verified).",
   "parties": [
     {
       "name": "Mulshi Valley Building Supplies Pvt. Ltd.",
@@ -15,20 +15,20 @@
     },
     {
       "name": "Vikram Kulkarni",
-      "role": "accused / drawer of the cheque – proprietor of Kulkarni Constructions",
+      "role": "accused / drawer of the cheque – proprietor of Kalpit Constructions",
       "details": "Address: Shop No. 3, Baner Road, Pune – 411000; drew Cheque No. 004512 on Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch; represented by Adv. S. More (fictional).",
       "sources": [
-        {"doc": "05_statement_of_account_en.docx", "quote": "Customer: Kulkarni Constructions (Proprietor: Mr. Vikram Kulkarni), Shop No. 3, Baner Road, Pune – 411000"},
-        {"doc": "04_reply_notice_mr.docx", "quote": "माझे अशील श्री. विक्रम कुलकर्णी, प्रोप्रायटर, कुलकर्णी कन्स्ट्रक्शन्स"},
+        {"doc": "05_statement_of_account_en.docx", "quote": "Customer: Kalpit Constructions (Proprietor: Mr. Vikram Kulkarni), Shop No. 3, Baner Road, Pune – 411000"},
+        {"doc": "04_reply_notice_mr.docx", "quote": "माझे अशील श्री. विक्रम कुलकर्णी, प्रोप्रायटर, कल्पित कन्स्ट्रक्शन्स"},
         {"doc": "01_legal_notice_s138_en.pdf", "quote": "you issued Cheque No. 004512 dated 10.08.2026 for ₹ 4,50,000/-"}
       ]
     },
     {
       "name": "Rajesh Yadav",
-      "role": "site supervisor of Kulkarni Constructions – possible witness",
+      "role": "site supervisor of Kalpit Constructions – possible witness",
       "details": "Signed the Hindi goods receipt of 24.07.2026 at the site; the drawer's reply denies that he had authority to accept goods or sign receipts.",
       "sources": [
-        {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कुलकर्णी कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
+        {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कल्पित कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
         {"doc": "01_legal_notice_s138_en.pdf", "quote": "The goods were received at the site by your site supervisor, Mr. Rajesh Yadav"},
         {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।"}
       ]
@@ -96,7 +96,7 @@
       "date_precision": "day",
       "description": "The firm sends the statutory notice under section 138(b) by Speed Post and e-mail, demanding payment within 15 days of its receipt.",
       "sources": [
-        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Sent by Speed Post and by e-mail to vikram.kulkarni@kulkarni-constructions.example on 10.09.2026."},
+        {"doc": "01_legal_notice_s138_en.pdf", "quote": "Sent by Speed Post and by e-mail to vikram.kulkarni@kalpit-constructions.example on 10.09.2026."},
         {"doc": "01_legal_notice_s138_en.pdf", "quote": "We therefore call upon you to pay the said amount of ₹ 4,50,000/- to our client within 15 (fifteen) days of the receipt of this notice."}
       ]
     },
@@ -219,7 +219,7 @@
     "Where is the India Post tracking report for the notice sent on 10.09.2026? The drawer's admission of receipt on 14.09.2026 is the only proof of service in the file.",
     "Is the original cheque return memo of 14.08.2026 available? The file holds only a scan, and the complaint needs the bank's memo (to be verified).",
     "Copies of invoices MV/2026-27/0411, MV/2026-27/0418 and MV/2026-27/0426 are not in the file. Are they signed or acknowledged by the drawer?",
-    "Was Rajesh Yadav employed by Kulkarni Constructions as site supervisor and authorised to accept deliveries (appointment letter, attendance register, earlier receipts)?",
+    "Was Rajesh Yadav employed by Kalpit Constructions as site supervisor and authorised to accept deliveries (appointment letter, attendance register, earlier receipts)?",
     "Did the client's representative receive any cash from the drawer on 20.08.2026? The cash book and the representative's statement should confirm the ledger.",
     "When exactly does the one-month period of section 142(1)(b) end: 29.10.2026 or 30.10.2026? File by 29.10.2026 to be safe (to be verified).",
     "Does the drawer admit his signature on the cheque? The presumption of section 139 applies once the signature is admitted (to be verified)."

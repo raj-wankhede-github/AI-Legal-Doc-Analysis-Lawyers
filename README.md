@@ -20,11 +20,11 @@ a provider abstraction (Claude API, Amazon Bedrock in an EU region, or an offlin
 
 | | |
 |---|---|
-| **API** | 71 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 1,615 pytest tests in 66 modules: on SQLite 1,576 passed and 39 skipped (environment-gated), 0 failed |
-| **Frontend tests** | 651 Vitest tests in 48 files, all passing |
+| **API** | 73 HTTP operations under `/api` ([reference](docs/api.md)) |
+| **Backend tests** | 1,996 pytest tests in 70 modules: on SQLite 1,939 passed and 57 skipped (environment-gated), 0 failed |
+| **Frontend tests** | 669 Vitest tests in 48 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
-| **Languages** | Interface in English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Documents, search, OCR, prompts and Word export are Hungarian-first |
+| **Languages** | Interface in English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Documents, search, OCR, prompts and Word export are Hungarian-first; firms with the India legal profile work with English, Hindi and Marathi documents (backend and API today, screens in phase 3; see [Status and roadmap](#status-and-roadmap)) |
 | **Decisions** | 14 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
 
 ---
@@ -193,7 +193,7 @@ flowchart LR
 | Client need | What Verdictum delivers |
 |---|---|
 | **A secure, separate workspace for each firm** | Each firm is a tenant. Firm roles are *admin*, *lawyer* and *assistant*; each case also has its own team with the roles *owner*, *editor* and *viewer*. Onboarding is by invitation only. Firm admins manage case teams but **cannot read case content without being a member**. An admin can add themselves to a case, and that is audited. Isolation is enforced in the application and again by PostgreSQL Row-Level Security. |
-| **Take in case documents, including scans** | PDF and DOCX upload with strict validation. Text is extracted per page; near-empty pages are OCR'd with Tesseract (`hun+eng`), with an optional Claude vision fallback. Pages carry Hungarian labels (*3. oldal*, "page 3"), which the English interface shows as *Page 3*. Search uses PostgreSQL's `hungarian` full-text configuration. |
+| **Take in case documents, including scans** | PDF and DOCX upload with strict validation. Text is extracted per page; near-empty pages are OCR'd with Tesseract using the document's language (`hun+eng` for Hungarian; `eng`, `hin+eng` or `mar+eng` for English, Hindi or Marathi documents), with an optional Claude vision fallback. Hungarian pages carry Hungarian labels (*3. oldal*, "page 3"), which the English interface shows as *Page 3*. Search uses PostgreSQL full-text search in each document's language (`hungarian` for Hungarian documents). |
 | **Extract and organise the case** | Analysis step 1 (*tényállás*, the facts): parties, timeline, amounts, each side's claims, a document overview and open questions. Parties, timeline events, amounts and claims each cite the passages they come from. |
 | **Guided AI analysis** | Three steps: facts, then legal issues (legal basis, strength of the client's position, arguments for and against, evidence needed), then evidence and gaps (support per assertion, missing evidence, contradictions). The lawyer can add guidance per run. Each run records its model, prompt version, author and cost. |
 | **Answers with source references** | Q&A uses Claude's native citations, resolved to the stored page and passage. A source drawer shows the quoted text in context. Uncited content is flagged. |
@@ -310,10 +310,10 @@ independent penetration test. Before production use, work through the
 
 | Suite | Scope | Result (2026-10-17, updated 2026-10-20) |
 |---|---|---|
-| Backend, `backend/tests/` (66 test modules, 1,615 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **1,576 passed, 39 skipped, 0 failed** on SQLite (2026-10-20). Of the skips, 38 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search) and 1 needs a local Tesseract binary. |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **1,614 passed, 1 skipped** (2026-10-20, local `make test-pg`; the skip needs a local Tesseract binary). The 38 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard) all pass. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **651 tests in 48 files**, all passing |
-| Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 92 tests (39 + 53), passing |
+| Backend, `backend/tests/` (70 test modules, 1,996 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **1,939 passed, 57 skipped, 0 failed** on SQLite (2026-10-20). Of the skips, 52 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 5 need a local Tesseract binary with the `hin` and `mar` models (they pass in a Linux container with them). |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **1,991 passed, 5 skipped** (2026-10-20, local `make test-pg`; the skips need a local Tesseract binary with `hin` and `mar`). The 52 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard, per-language search plans, concurrent profile and language changes) all pass. |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **669 tests in 48 files**, all passing |
+| Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 93 tests (39 + 54), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. |
 | Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content | **23 passed** for the English set (2026-10-19, local run); the Hungarian set was captured earlier that day, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
@@ -513,7 +513,7 @@ What each provider receives, and how costs are priced and budgeted:
 │   ├── alembic/                  migrations: 0001_initial (schema, RLS policies, audit triggers, grants),
 │   │                             0002 (legal profile, content languages, hi/mr locales, per-language FTS)
 │   ├── tests/                    pytest suite (66 test modules plus shared helpers and fixtures)
-│   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun+eng)
+│   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun, eng, hin, mar)
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
@@ -523,7 +523,7 @@ What each provider receives, and how costs are priced and budgeted:
 ├── deploy/
 │   ├── Caddyfile                 TLS, Host validation, security headers, /api proxy, SPA, redacted access log
 │   ├── postgres/init/01-roles.sh owner and application roles (NOSUPERUSER, NOBYPASSRLS)
-│   └── scripts/                  backup.sh (pg_dump + document store), test-pg.sh
+│   └── scripts/                  backup.sh (pg_dump + document store), test-pg.sh, smoke_languages.py
 ├── samples/                      five fictional Hungarian case documents, manifest.json, generator and checks;
 │                                 in/ and ocr-smoke/: fictional Indian documents (English, Hindi, Marathi)
 ├── docs/                         documentation (start at docs/README.md); screenshots in images/screenshots-en/
@@ -571,14 +571,42 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   production. The Playwright spec `frontend/e2e/screenshots.spec.ts` captured the
   [screenshots](docs/screenshots.md) from the Docker stack: 23 of the English interface and 22 of the Hungarian
   interface.
+- **Hindi, Marathi and the India legal profile, phases 1 and 2** (2026-10-20; design and status in
+  [docs/design/indic/](docs/design/indic/README.md)). Built on the backend and API, tested with real English, Hindi
+  and Marathi documents in the Docker stack:
+  - a legal profile per firm (`hu` or `in`), and a content language per case and document (`hu`, `en`, `hi`, `mr`),
+    with migration `0002`;
+  - Tesseract OCR with the document's own models (`hin+eng`, `mar+eng`; `hun+eng` unchanged for Hungarian), page
+    labels in the document language (*पृष्ठ 1*), a language-mismatch warning and re-processing in another
+    language;
+  - full-text search in Devanagari (Devanagari and Latin digits match each other) and quote verification that
+    rejects a changed number or an added negation;
+  - India starter categories and templates, India prompts, and installation of a profile's defaults through
+    `create-admin --install-defaults` or the admin API;
+  - the Hindi and Marathi interface (machine-translated), and fictional Indian sample documents with OCR ground
+    truth.
+
+**Upcoming: Hindi, Marathi and India profile, phases 3 to 5** (planned, not started):
+
+- **Phase 3:** Hindi and Marathi OCR packs and an OCR accuracy check in CI; a seeded Indian demo firm with the
+  sample case; the screens for choosing the language at upload, changing a document's language and the firm's
+  profile settings; missing-data hints that follow the firm's profile; the code review of phase 2.
+- **Phase 4:** OCR calibration on the Devanagari samples (per-language confidence thresholds, a comparison with
+  the larger `tessdata_best` models, target character error rate at most 5%), a functional Playwright run, and an
+  Indian screenshot set.
+- **Phase 5:** the full documentation pass, an ADR for the multilingual model, and the final `CLAUDE.md`.
+
+Until phase 3, the web app has no control for these settings: uploads take the language of the case or the firm,
+and a firm gets the India profile with `create-admin --legal-profile in` or through the admin settings API.
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):
 
 1. **Evaluate with the real Claude API** on representative Hungarian cases, and verify the Bedrock path against
    AWS (EU region).
-2. **Install path for the default categories and templates in new firms** (a UI action or a CLI command). Today
-   only the demo seed installs them, and only for its demo firms.
+2. **A button for installing the default categories and templates.** The CLI (`create-admin --install-defaults`)
+   and the admin API (`POST /api/admin/settings/install-defaults`) install them today; the settings screen gets
+   the button in phase 3.
 3. **Functional Playwright end-to-end tests** of the core workflows (sign-in with MFA, upload, analysis, Q&A,
    drafting, Word export), run in CI.
 4. **Independent security review and penetration test.**

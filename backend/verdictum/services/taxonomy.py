@@ -2,6 +2,10 @@
 
 Keys are immutable slugs referenced by cases and templates; labels, order and the active flag can change.
 All functions are firm-scoped: an item of another firm behaves exactly like a missing one.
+
+Labels: ``label_hu`` and ``label_en`` are required, ``label_hi`` and ``label_mr`` are optional. For items of
+non-Hungarian legal profiles ``label_hu`` doubles as the fallback label and mirrors ``label_en``. Displays
+pick a label with :func:`verdictum.languages.pick_label` (requested language, then ``en``, then ``hu``).
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from verdictum.errors import AppError, conflict, not_found
+from verdictum.legal_content import TaxonomySeed
 from verdictum.models import TAXONOMY_KINDS, TaxonomyItem
 
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
@@ -33,6 +38,13 @@ def _check_label(field: str, value: str) -> str:
     if not cleaned or len(cleaned) > 200:
         raise AppError("validation_error", 422, "Invalid label", {"fields": {field: ["invalid_label"]}})
     return cleaned
+
+
+def _optional_label(field: str, value: str | None) -> str | None:
+    """An optional label (``label_hi``, ``label_mr``): ``None`` or a blank string means "no label"."""
+    if value is None or not value.strip():
+        return None
+    return _check_label(field, value)
 
 
 def list_items(
@@ -81,6 +93,8 @@ def create_item(
     key: str,
     label_hu: str,
     label_en: str,
+    label_hi: str | None = None,
+    label_mr: str | None = None,
     sort_order: int = 0,
 ) -> TaxonomyItem:
     """Create an item (flushes; caller commits). 409 ``taxonomy_key_exists`` on duplicates.
@@ -99,6 +113,8 @@ def create_item(
         key=key,
         label_hu=_check_label("label_hu", label_hu),
         label_en=_check_label("label_en", label_en),
+        label_hi=_optional_label("label_hi", label_hi),
+        label_mr=_optional_label("label_mr", label_mr),
         sort_order=sort_order,
         is_active=True,
     )
@@ -124,15 +140,25 @@ def update_item(
     *,
     label_hu: str | None = None,
     label_en: str | None = None,
+    label_hi: str | None = None,
+    label_mr: str | None = None,
     sort_order: int | None = None,
     is_active: bool | None = None,
 ) -> TaxonomyItem:
-    """Partial update (key and kind are immutable). Caller commits."""
+    """Partial update (key and kind are immutable). Caller commits.
+
+    ``None`` leaves a field unchanged. For the optional ``label_hi`` and ``label_mr`` a blank string removes
+    the label.
+    """
     item = get_item(db, firm_id, item_id)
     if label_hu is not None:
         item.label_hu = _check_label("label_hu", label_hu)
     if label_en is not None:
         item.label_en = _check_label("label_en", label_en)
+    if label_hi is not None:
+        item.label_hi = _optional_label("label_hi", label_hi)
+    if label_mr is not None:
+        item.label_mr = _optional_label("label_mr", label_mr)
     if sort_order is not None:
         item.sort_order = sort_order
     if is_active is not None:
@@ -140,16 +166,49 @@ def update_item(
     return item
 
 
+def seed_labels(item: TaxonomySeed | tuple[str, str, str, str]) -> dict[str, str | None]:
+    """The label columns of a seed item: ``label_hu``, ``label_en``, ``label_hi`` and ``label_mr``.
+
+    A :class:`~verdictum.legal_content.TaxonomySeed` without a Hungarian label (India profile) gets
+    ``label_hu`` mirrored from ``label_en``. A legacy ``(kind, key, label_hu, label_en)`` tuple has no Hindi
+    or Marathi label.
+    """
+    if isinstance(item, TaxonomySeed):
+        label_en = item.labels["en"]
+        return {
+            "label_hu": item.labels.get("hu") or label_en,
+            "label_en": label_en,
+            "label_hi": item.labels.get("hi"),
+            "label_mr": item.labels.get("mr"),
+        }
+    _, _, label_hu, label_en = item
+    return {"label_hu": label_hu, "label_en": label_en, "label_hi": None, "label_mr": None}
+
+
 def seed_items(
-    db: Session, firm_id: uuid.UUID, items: Sequence[tuple[str, str, str, str]]
+    db: Session, firm_id: uuid.UUID, items: Sequence[TaxonomySeed | tuple[str, str, str, str]]
 ) -> list[TaxonomyItem]:
-    """Idempotently create ``(kind, key, label_hu, label_en)`` items in order (used by seed/CLI)."""
+    """Idempotently create items in order (used by the seed, the CLI and ``services.legal_profiles``).
+
+    ``items`` are :class:`~verdictum.legal_content.TaxonomySeed` rows or legacy ``(kind, key, label_hu,
+    label_en)`` tuples. An existing ``(kind, key)``, active or not, is left exactly as it is.
+    """
     created: list[TaxonomyItem] = []
-    for order, (kind, key, label_hu, label_en) in enumerate(items):
+    for order, item in enumerate(items):
+        kind, key = (item.kind, item.key) if isinstance(item, TaxonomySeed) else (item[0], item[1])
         if not is_valid_key(db, firm_id, kind, key, active_only=False):
+            labels = seed_labels(item)
             created.append(
                 create_item(
-                    db, firm_id, kind=kind, key=key, label_hu=label_hu, label_en=label_en, sort_order=order
+                    db,
+                    firm_id,
+                    kind=kind,
+                    key=key,
+                    label_hu=labels["label_hu"] or "",
+                    label_en=labels["label_en"] or "",
+                    label_hi=labels["label_hi"],
+                    label_mr=labels["label_mr"],
+                    sort_order=order,
                 )
             )
     return created

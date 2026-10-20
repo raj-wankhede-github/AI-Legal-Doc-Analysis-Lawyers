@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from verdictum.languages import ContentLanguage
-from verdictum.schemas.common import UserRef
+from verdictum.schemas.common import StrictRequest, UserRef
 
 DocumentStatus = Literal["uploaded", "processing", "ready", "failed"]
 PageMethod = Literal["text", "ocr", "vision", "docx"]
@@ -29,6 +29,21 @@ class DocumentOut(BaseModel):
     created_at: datetime
     processed_at: datetime | None
     uploaded_by: UserRef
+    # Chosen at upload (OCR models, page labels, search); changed only with PATCH /api/documents/{id}.
+    content_language: ContentLanguage
+    # Heuristic result after extraction (None: unsure). A clear disagreement with content_language is flagged
+    # with the warning language_mismatch (the UI offers "re-run OCR as …" when the profile allows it).
+    detected_language: ContentLanguage | None
+
+
+class DocumentUpdate(StrictRequest):
+    """``PATCH /api/documents/{id}``: process the document again in another language.
+
+    Any string is accepted here: the language is checked against the firm's legal profile, and an unknown or
+    forbidden value gives 422 ``{fields: {content_language: ["invalid_language"]}}``.
+    """
+
+    content_language: str
 
 
 class PageSummary(BaseModel):
@@ -91,6 +106,7 @@ __all__ = [
     "DocumentDetail",
     "DocumentOut",
     "DocumentStatus",
+    "DocumentUpdate",
     "PageChunkRef",
     "PageDetail",
     "PageMethod",

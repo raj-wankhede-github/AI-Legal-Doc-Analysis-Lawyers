@@ -9,7 +9,13 @@ import pytest
 
 from verdictum.ai.context import PassageSelection, SelectedPassage
 from verdictum.ai.provider import CitedTextBlock, RawCitation
-from verdictum.services.qa import citation_count, group_citation_documents, looks_factual, resolve_answer
+from verdictum.services.qa import (
+    citation_context,
+    citation_count,
+    group_citation_documents,
+    looks_factual,
+    resolve_answer,
+)
 
 DOC_A, DOC_B = uuid.uuid4(), uuid.uuid4()
 
@@ -165,3 +171,47 @@ def test_has_uncited_content_considers_only_blocks_without_citations() -> None:
     assert resolve_answer(blocks, index, documents).has_uncited_content is False
     blocks.append(CitedTextBlock("A Megrendelő 2026. március 18-án adta át a terveket.", []))
     assert resolve_answer(blocks, index, documents).has_uncited_content is True
+
+
+# --------------------------------------------------------------------------- India profile
+def test_citation_context_in_english_for_the_india_profile() -> None:
+    assert citation_context("D2", 7) == "Dokumentum D2, 7 szakasz"
+    assert citation_context("D2", 7, labels="en") == "Document D2, 7 passages"
+    assert citation_context("D1", 1, labels="en") == "Document D1, 1 passage"
+    documents, index = group_citation_documents(SELECTION, labels="en")
+    assert [d.context for d in documents] == ["Document D1, 3 passages", "Document D2, 2 passages"]
+    hungarian, _ = group_citation_documents(SELECTION)
+    assert [d.passages for d in documents] == [d.passages for d in hungarian]
+    assert [len(blocks) for blocks in index.documents] == [3, 2]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("The cheque was returned on 14.08.2026.", True),
+        ("चेक १४.०८.२०२६ को लौटा।", True),  # Devanagari digits are digits
+        ("धनादेश ऑगस्टमध्ये परत आला", True),
+        ("नोटीस सप्टेंबर महिन्यात मिळाली", True),
+        ("आरोपीने रुपयांची रोख रक्कम दिल्याचा दावा केला", True),
+        ("Rs. paid in cash", True),
+        ("The claim is about five lakh", True),
+        ("Paid in August", True),
+        ("मई में", True),
+        ("मे महिन्यात", True),
+        ("करोड़ों का दावा", True),  # nukta spelling and the folded spelling both match
+        ("Yes.", False),
+        ("होय. नाही.", False),
+        ("घर में है।", False),  # में (in) is not the Marathi month मे
+        ("हाँ। ठीक है।", False),  # the danda ends short sentences
+    ],
+)
+def test_looks_factual_for_india_answers(text: str, expected: bool) -> None:
+    assert looks_factual(text, legal_profile="in") is expected
+
+
+def test_looks_factual_for_hungarian_answers_is_unchanged() -> None:
+    assert looks_factual("A díj 2026. március 18-án esedékes.") is True
+    assert looks_factual("Augusztusban fizetett.") is False  # the Hungarian rule does not know this form
+    assert looks_factual("Paid in August") is False  # English words are not Hungarian date words
+    assert looks_factual("Igen.") is False
+    assert looks_factual("Az összeg forintban értendő.") is True and looks_factual("Fizetett.") is False

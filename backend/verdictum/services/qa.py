@@ -4,10 +4,12 @@ Flow of :func:`ask_question`:
 
 1. select passages with the question as focus (``settings.ai_context_token_budget``);
 2. group them per document into :class:`~verdictum.ai.provider.CitationDocument` s — passages in order, one
-   citable content block each; ``title`` = file name, ``context`` = ``"Dokumentum D2, 7 szakasz"`` — and keep
-   the grouping as a :class:`~verdictum.ai.context.CitationIndex`;
+   citable content block each; ``title`` = file name, ``context`` = ``"Dokumentum D2, 7 szakasz"`` (India
+   profile: ``"Document D2, 7 passages"``) — and keep the grouping as a
+   :class:`~verdictum.ai.context.CitationIndex`;
 3. ``provider.answer_with_citations`` (effort ``settings.ai_effort_qa``) with the rendered ``qa_answer``
-   prompt;
+   prompt (India profile: ``qa_answer_in`` and ``system_legal_analyst_in``; the answer is written in the case
+   language, whatever language the question is in — design D3);
 4. map every raw citation (``document_index``, ``start_block_index`` … ``end_block_index - 1``) back to chunk
    ids through that grouping; citations outside the request are dropped and logged (ids/indexes only);
 5. ``has_uncited_content``: some non-blank answer block without citations contains a factual-looking sentence
@@ -39,6 +41,7 @@ from verdictum.ai.context import (
     format_case_metadata,
     select_passages,
 )
+from verdictum.ai.output_text import MetadataLabels
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
@@ -53,8 +56,9 @@ from verdictum.ai.provider import (
 from verdictum.config import Settings
 from verdictum.errors import AppError
 from verdictum.models import Case, QAExchange, User
-from verdictum.services.analysis import case_prompt_metadata
+from verdictum.services.analysis import case_prompt_metadata, language_context
 from verdictum.services.usage import record_failure, record_usage
+from verdictum.text.scripts import fold_match
 from verdictum.timeutils import utcnow
 
 logger = logging.getLogger("verdictum.services.qa")
@@ -72,18 +76,42 @@ _DATE_OR_AMOUNT_WORD_RE = re.compile(
     r"|forint\w*|ft|huf|eur|euró\w*|usd|dollár\w*)\b|[€$]",
     re.IGNORECASE,
 )
+# India profile (answers in English, Hindi or Marathi): the danda also ends a sentence, and the date and
+# amount words are English, Hindi and Marathi month names, rupee words and lakh/crore. ``\b`` does not work
+# after a Devanagari vowel sign (it is not a word character), so Devanagari words are matched from a word
+# start with any inflection after them; the two short month names मई/मे must stand alone. The text is
+# folded with ``fold_match`` first (nukta removed), so spellings with and without nukta both match.
+_IN_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…।॥])\s+|\n+")
+_IN_DATE_OR_AMOUNT_WORD_RE = re.compile(
+    r"(?<![\w\u0900-\u0963\u0966-\u097f])(?:"
+    r"(?:january|february|march|april|may|june|july|august|september|october|november|december"
+    r"|rupees?|rs|inr|lakhs?|crores?|usd|eur)(?!\w)"
+    r"|(?:मई|मे)(?![\w\u0900-\u0963\u0966-\u097f])"
+    r"|जनवरी|फरवरी|मार्च|अप्रैल|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर"
+    r"|जानेवारी|फेब्रुवारी|एप्रिल|जुलै|ऑगस्ट|सप्टेंबर|ऑक्टोबर|नोव्हेंबर|डिसेंबर"
+    r"|रुपय|रुपए|रुपया|रु\.|लाख|करोड|कोटी"
+    r")|[₹€$]",
+    re.IGNORECASE,
+)
 
 
 # --------------------------------------------------------------------------- request building
-def citation_context(document_ref: str, passage_count: int) -> str:
+def citation_context(document_ref: str, passage_count: int, *, labels: MetadataLabels = "hu") -> str:
+    """The ``context`` of a citation document (``labels="en"`` for the India profile)."""
+    if labels == "en":
+        unit = "passage" if passage_count == 1 else "passages"
+        return f"Document {document_ref}, {passage_count} {unit}"
     return f"Dokumentum {document_ref}, {passage_count} szakasz"
 
 
-def group_citation_documents(selection: PassageSelection) -> tuple[list[CitationDocument], CitationIndex]:
+def group_citation_documents(
+    selection: PassageSelection, *, labels: MetadataLabels = "hu"
+) -> tuple[list[CitationDocument], CitationIndex]:
     """One :class:`CitationDocument` per selected document plus the index that maps citations back.
 
     Passage order is preserved and nothing is dropped between building the request and resolving its
-    citations (``select_passages`` only returns passages with citable text).
+    citations (``select_passages`` only returns passages with citable text). ``labels`` is the language of
+    the context line (:func:`citation_context`).
     """
     ref_map = selection.ref_map()
     documents: list[CitationDocument] = []
@@ -97,7 +125,11 @@ def group_citation_documents(selection: PassageSelection) -> tuple[list[Citation
         if current is None:
             return
         documents.append(
-            CitationDocument(title=title, context=citation_context(current, len(texts)), passages=list(texts))
+            CitationDocument(
+                title=title,
+                context=citation_context(current, len(texts), labels=labels),
+                passages=list(texts),
+            )
         )
         index.append(tuple(entries))
 
@@ -114,16 +146,23 @@ def group_citation_documents(selection: PassageSelection) -> tuple[list[Citation
 
 
 # --------------------------------------------------------------------------- answer resolution
-def looks_factual(text: str) -> bool:
-    """True if ``text`` contains a sentence with digits, a date/amount word, or longer than 60 characters."""
-    for sentence in _SENTENCE_SPLIT_RE.split(text):
+def looks_factual(text: str, *, legal_profile: str = "hu") -> bool:
+    """True if ``text`` contains a sentence with digits, a date/amount word, or longer than 60 characters.
+
+    The sentence split and the date/amount words follow ``legal_profile`` (Hungarian words for ``hu``;
+    English, Hindi and Marathi words and the danda for ``in``). Any Unicode digit counts, Devanagari too.
+    """
+    india = legal_profile == "in"
+    splitter = _IN_SENTENCE_SPLIT_RE if india else _SENTENCE_SPLIT_RE
+    words = _IN_DATE_OR_AMOUNT_WORD_RE if india else _DATE_OR_AMOUNT_WORD_RE
+    for sentence in splitter.split(text):
         stripped = sentence.strip()
         if not stripped:
             continue
         if (
             len(stripped) > FACTUAL_SENTENCE_CHARS
             or _DIGIT_RE.search(stripped)
-            or _DATE_OR_AMOUNT_WORD_RE.search(stripped)
+            or words.search(fold_match(stripped) if india else stripped)
         ):
             return True
     return False
@@ -143,8 +182,12 @@ def resolve_answer(
     documents: Sequence[CitationDocument],
     *,
     case_id: uuid.UUID | None = None,
+    legal_profile: str = "hu",
 ) -> ResolvedAnswer:
-    """Resolve raw citations to ``{chunk_id, document_id, filename, page_no, label, cited_text}``."""
+    """Resolve raw citations to ``{chunk_id, document_id, filename, page_no, label, cited_text}``.
+
+    ``legal_profile`` selects the words :func:`looks_factual` checks uncited blocks for.
+    """
     resolved_blocks: list[dict[str, Any]] = []
     citation_count = 0
     dropped = 0
@@ -186,7 +229,7 @@ def resolve_answer(
                     }
                 )
         citation_count += len(citations)
-        if not citations and block.text.strip() and looks_factual(block.text):
+        if not citations and block.text.strip() and looks_factual(block.text, legal_profile=legal_profile):
             uncited_factual = True
         resolved_blocks.append({"text": block.text, "citations": citations})
     return ResolvedAnswer(
@@ -214,7 +257,8 @@ def app_error_for(exc: AIError) -> AppError:
 # --------------------------------------------------------------------------- main entry point
 def ask_question(db: Session, *, case: Case, actor: User, question: str, settings: Settings) -> QAExchange:
     """Answer ``question`` from the case documents; returns the (added, not committed) ``QAExchange``."""
-    metadata = case_prompt_metadata(db, case)
+    languages = language_context(db, case)
+    metadata = case_prompt_metadata(db, case, language=languages.output_language)
     selection = select_passages(
         db,
         case.id,
@@ -224,10 +268,17 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
     )
     if not selection.passages:
         raise AppError("no_documents_ready", 409, "The case has no processed documents to answer from.")
-    documents, index = group_citation_documents(selection)
-    prompt = load_prompt("qa_answer")
-    rendered = prompt.render(case_metadata=format_case_metadata(metadata), question=question)
-    system = load_prompt("system_legal_analyst").text
+    labels = languages.metadata_labels
+    documents, index = group_citation_documents(selection, labels=labels)
+    prompt = load_prompt(languages.prompt_id("qa_answer"))
+    values: dict[str, Any] = {
+        "case_metadata": format_case_metadata(metadata, labels=labels),
+        "question": question,
+    }
+    if "output_language" in prompt.placeholders:  # qa_answer_in; the Hungarian prompt has none
+        values["output_language"] = languages.output_language_name
+    rendered = prompt.render(values)
+    system = load_prompt(languages.prompt_id("system_legal_analyst")).text
     # Nothing is pending: end the read transaction so no connection idles in a transaction during the call.
     db.commit()
 
@@ -248,7 +299,9 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
             documents=documents,
             question=rendered,
             effort=settings.ai_effort_qa,
-            demo_hint=demo_context(selection, case=metadata, extras={"question": question}),
+            demo_hint=demo_context(
+                selection, case=metadata, extras={"question": question, **languages.demo_extras()}
+            ),
         )
     except AIError as exc:
         record_failure(db, error=exc, provider=provider_name, model=model_name, **usage_kwargs)
@@ -257,7 +310,9 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
         raise app_error_for(exc) from exc
 
     try:
-        resolved = resolve_answer(answer.blocks, index, documents, case_id=case.id)
+        resolved = resolve_answer(
+            answer.blocks, index, documents, case_id=case.id, legal_profile=languages.legal_profile
+        )
     except Exception as exc:
         # The call was answered (and billed): keep its cost on record even though the answer is unusable.
         record_usage(db, usage=answer.usage, status="error", error_code="internal_error", **usage_kwargs)

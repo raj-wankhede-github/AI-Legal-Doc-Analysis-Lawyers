@@ -463,7 +463,7 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
 - Scanned pages are OCR-processed and get an **OCR** badge.
 - Warnings are shown under the file name:
   - *Szövegfelismerés nem érhető el*: OCR is not installed. This happens on a developer machine
-    without Tesseract; the Docker image includes Tesseract `hun+eng`.
+    without Tesseract; the Docker image includes Tesseract (`hun`, `eng`, `hin`, `mar`).
   - *Bizonytalan szövegfelismerés*: OCR confidence is low.
   - *Lehetséges másolat*: the same file already exists in the case.
 - A rejected or failed file shows a translated error, e.g. an encrypted PDF, macros in a Word file, or
@@ -1097,11 +1097,11 @@ Verdictum deliberately does **not**:
 
 **Verified**
 
-- 71 API operations in the OpenAPI schema.
-- About 1,600 backend tests pass on SQLite (1,576 passed, 39 skipped on 2026-10-20). The skipped tests need
-  PostgreSQL (RLS policies, migrations, PostgreSQL full-text search; 38 tests) or a local Tesseract
-  binary (1 test). They run when a PostgreSQL database or Tesseract is available, e.g. in CI.
-- 651 frontend tests in 48 files, and 92 sample-document tests.
+- 73 API operations in the OpenAPI schema.
+- About 2,000 backend tests pass on SQLite (1,939 passed, 57 skipped on 2026-10-20). The skipped tests need
+  PostgreSQL (RLS policies, migrations, PostgreSQL full-text search, concurrency; 52 tests) or a local
+  Tesseract binary with the Hindi and Marathi models (5 tests). They run when a PostgreSQL database or Tesseract is available, e.g. in CI.
+- 669 frontend tests in 48 files, and 93 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass: backend (SQLite, 95% coverage), backend on PostgreSQL, frontend,
   sample documents, and container images (builds, Trivy scan, compose smoke test).

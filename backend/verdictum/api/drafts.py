@@ -394,7 +394,9 @@ def export_docx(
         content=data,
         media_type=docx_export.DOCX_MEDIA_TYPE,
         headers={
-            "Content-Disposition": docx_export.content_disposition(draft.title, version.version_no),
+            "Content-Disposition": docx_export.content_disposition(
+                draft.title, version.version_no, language=docx_export.export_language(version)
+            ),
             "X-Content-Type-Options": "nosniff",
         },
     )

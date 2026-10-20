@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from verdictum.config import DEV_MASTER_KEY, Settings, get_settings, override_settings
 from verdictum.languages import tesseract_languages_for
 from verdictum.main import StartupConfigurationError, create_app
-from verdictum.services.ingestion.ocr import PageOcr
+from verdictum.services.ingestion.ocr import PageOcr, resolve_ocr_languages
 
 
 def _strong_key() -> str:
@@ -41,14 +41,17 @@ def test_defaults_are_development_with_dev_key():
 
 
 def test_default_ocr_allow_list_keeps_hungarian_ocr_unchanged(monkeypatch):
-    """PageOcr passes the whole allow-list to Tesseract, so the default must be exactly the Hungarian models:
-    a wider default (hun+eng+hin+mar) would OCR Hungarian scans with Devanagari models as well, and fail on
-    hosts without them. It widens only together with per-document model selection, which keeps the second
-    assertion true."""
+    """The default allow-list holds all four models, but each document is OCR'd only with the models of its
+    content language: a Hungarian document (and a bare PageOcr) still gets exactly hun+eng, an English one
+    eng, so Hungarian scans are never read with the Devanagari models."""
     monkeypatch.delenv("VERDICTUM_OCR_LANGUAGES", raising=False)
     s = Settings(_env_file=None)
-    assert s.ocr_languages == "hun+eng"
+    assert s.ocr_languages == "hun+eng+hin+mar"
     assert PageOcr(s).languages == tesseract_languages_for(s.ocr_languages, "hu") == "hun+eng"
+    assert resolve_ocr_languages(s, "hu") == "hun+eng"
+    assert resolve_ocr_languages(s, "en") == "eng"
+    assert resolve_ocr_languages(s, "hi") == "hin+eng"
+    assert resolve_ocr_languages(s, "mr") == "mar+eng"
 
 
 def test_env_parsing_of_origins_and_flags(monkeypatch):

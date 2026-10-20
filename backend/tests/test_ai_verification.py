@@ -1,23 +1,32 @@
-"""Grounding verification: normalisation, exact/fuzzy matching, fabrication guards and ``annotate``."""
+"""Grounding verification: normalisation, exact/fuzzy matching, fabrication guards and ``annotate``.
+
+The Hindi and Marathi cases use the scripts and spelling variants of real Indian legal documents (Devanagari
+digits, lakh grouping, nukta and chandrabindu variants, one-prefix antonyms such as ``वैध``/``अवैध``).
+"""
 
 from __future__ import annotations
 
 import copy
+import unicodedata
 import uuid
 from typing import Any
 
 import pytest
+from rapidfuzz import fuzz
 
+from verdictum.ai import verification
 from verdictum.ai.context import RefEntry, RefMap
 from verdictum.ai.schemas import FactsOutput
 from verdictum.ai.verification import (
     FUZZY_THRESHOLD,
     MAX_SOURCES_PER_ITEM,
+    NEGATIONS,
     annotate,
     match_score,
     normalize_for_match,
     verify_source,
 )
+from verdictum.text.lexicon import HI_NEGATIONS, MR_NEGATIONS
 
 DOC_ID = uuid.uuid4()
 CONTRACT = (
@@ -192,6 +201,176 @@ def test_empty_or_non_string_quote_is_unverified() -> None:
 
 def test_overlong_quotes_need_an_exact_match() -> None:
     assert match_score("x" * 1500, "y" * 3000) == (False, 0.0)
+
+
+# --------------------------------------------------------------------------- Hindi and Marathi
+# Sentences in the style of the Indian sample case (a dishonoured cheque, s.138 NI Act).
+MR_MEMO = "धनादेश क्रमांक ००४५१२ दिनांक १४.०९.२०२६ रोजी रु. ४,५०,०००/- रकमेचा होता."
+MR_BANK = "बँकेने कळवले की धनादेश अपुऱ्या निधीमुळे वटला नाही आणि परत आला."
+MR_CONTRACT = "उभय पक्षांमधील दिनांक 10.01.2026 रोजीचा करार अवैध असल्याचे न्यायालयाने स्पष्ट केले."
+MR_DEBT = "आरोपीने दिलेला धनादेश हा कायदेशीर देणे फेडण्यासाठी दिला होता असे तक्रारदाराचे म्हणणे आहे."
+HI_BANK = "बैंक ने बताया कि चेक अपर्याप्त निधि के कारण भुनाया नहीं गया और वापस कर दिया गया।"
+HI_REPLY = "प्रतिवादी ने नोटिस में लिखा कि यह चेक केवल सुरक्षा के रूप में दिया गया था और भुगतान का दावा अस्वीकार है।"
+HI_CONTRACT = "शिकायतकर्ता के अनुसार यह अनुबंध पूरी तरह वैध है और दोनों पक्षों पर बाध्यकारी है।"
+EN_NOTICE = "The cheque for Rs. 4,50,000 dated 14.09.2026 was returned unpaid by the bank."
+
+
+def test_hungarian_text_is_untouched_by_devanagari_folding() -> None:
+    for text in (CONTRACT, NOTICE, OCR_PAGE):
+        folded = normalize_for_match(text)
+        assert folded == normalize_for_match(unicodedata.normalize("NFC", text))
+        assert all(not "ऀ" <= ch <= "ॿ" for ch in folded)
+    assert normalize_for_match("a díj 1,5 millió, azaz 1 500 000 Ft") == "a díj 1,5 millió, azaz 1 500 000 ft"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("०१२३४५६७८९", "0123456789"),  # Devanagari digits
+        ("धनादेश क्रमांक ००४५१२", "धनादेश क्रमांक 004512"),
+        ("\u0958\u093e\u0928\u0942\u0928", "कानून"),  # precomposed QA (NFKC: KA + nukta)
+        ("\u0915\u093c\u093e\u0928\u0942\u0928", "कानून"),  # KA + nukta
+        ("\u0905\u092a\u0941\u0931\u094d\u092f\u093e", "अपुर्या"),  # RRA (eyelash ra) -> RA
+        ("\u0933\u093c", "ळ"),  # LLA + nukta -> NFC LLLA (U+0934) -> LLA
+        ("\u0932\u0921\u093c\u0915\u093f\u092f\u093e\u0901", "लडकियां"),  # nukta out, chandrabindu -> anusvara
+        ("आला।  परत॥", "आला। परत॥"),  # danda kept (matching folds only spelling variants)
+        ("न्याया\u200dलय", "न्यायालय"),  # ZWJ removed
+    ],
+)
+def test_devanagari_normalisation(raw: str, expected: str) -> None:
+    assert normalize_for_match(raw) == expected
+
+
+def test_devanagari_and_ascii_digits_are_equivalent() -> None:
+    quote = "धनादेश क्रमांक 004512 दिनांक 14.09.2026 रोजी रु. 4,50,000/- रकमेचा होता"
+    assert match_score(quote, MR_MEMO) == (True, 100.0)
+    assert match_score("क्रमांक ००४५१२ दिनांक", "धनादेश क्रमांक 004512 दिनांक") == (True, 100.0)
+    changed = "धनादेश क्रमांक 004512 दिनांक 14.09.2026 रोजी रु. 4,80,000/- रकमेचा होता"
+    verified, score = match_score(changed, MR_MEMO)
+    assert score >= FUZZY_THRESHOLD and verified is False  # a changed digit still fails the number guard
+
+
+def test_lakh_and_western_grouping_commas_read_as_the_same_number() -> None:
+    western = "The cheque for Rs. 450,000 dated 14.09.2026 was returned unpaid by the bank"
+    verified, score = match_score(western, EN_NOTICE)
+    assert FUZZY_THRESHOLD <= score < 100 and verified is True
+    wrong = "The cheque for Rs. 4,80,000 dated 14.09.2026 was returned unpaid by the bank"
+    verified, score = match_score(wrong, EN_NOTICE)
+    assert score >= FUZZY_THRESHOLD and verified is False
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("4,50,000", ["450000"]),
+        ("1,250,000", ["1250000"]),
+        ("5 000 000 és 5.000.000", ["5000000", "5000000"]),
+        ("5,50", ["5", "50"]),  # a decimal comma stays
+        ("1.250.000,50", ["1250000", "50"]),
+        ("1,500", ["1500"]),  # the one Hungarian side effect (documented): on both sides of the comparison
+    ],
+)
+def test_number_guard_reads_grouped_numbers(text: str, numbers: list[str]) -> None:
+    assert sorted(verification._numbers(text).elements()) == sorted(numbers)
+
+
+def test_hungarian_three_decimals_read_as_a_grouped_number_on_both_sides() -> None:
+    passage = "A felek a kötbér mértékét napi 1,500 százalékban állapították meg a szerződésben."
+    same = "A felek a kötbér mértékét napi 1,500 százalékban állapították meg a szerzödésben"
+    assert match_score(same, passage)[0] is True  # 1,500 == 1500 on both sides, OCR slip tolerated
+    changed = "A felek a kötbér mértékét napi 1,600 százalékban állapították meg a szerzödésben"
+    assert match_score(changed, passage)[0] is False
+
+
+def test_devanagari_negations_are_in_the_guard() -> None:
+    assert {"नहीं", "नाही", "न", "ना", "नको", "नसून"} <= NEGATIONS
+    assert all(word in NEGATIONS for word in HI_NEGATIONS | MR_NEGATIONS)
+
+
+@pytest.mark.parametrize(
+    ("passage", "dropped"),
+    [
+        (MR_BANK, "बँकेने कळवले की धनादेश अपुऱ्या निधीमुळे वटला आणि परत आला"),
+        (HI_BANK, "बैंक ने बताया कि चेक अपर्याप्त निधि के कारण भुनाया गया और वापस कर दिया गया"),
+    ],
+)
+def test_dropped_devanagari_negation_is_rejected(passage: str, dropped: str) -> None:
+    verified, score = match_score(dropped, passage)
+    assert score >= FUZZY_THRESHOLD and verified is False
+    assert match_score(passage.rstrip("।."), passage) == (True, 100.0)
+
+
+def test_inserted_devanagari_negation_is_rejected() -> None:
+    inserted = "आरोपीने दिलेला धनादेश हा कायदेशीर देणे फेडण्यासाठी दिला नाही होता असे तक्रारदाराचे म्हणणे"
+    verified, score = match_score(inserted, MR_DEBT)
+    assert score >= FUZZY_THRESHOLD and verified is False
+
+
+@pytest.mark.parametrize(
+    ("passage", "antonym"),
+    [
+        (MR_CONTRACT, ("अवैध", "वैध")),  # passage says invalid, the quote says valid
+        (HI_CONTRACT, ("वैध", "अवैध")),  # passage says valid, the quote says invalid
+        (HI_REPLY, ("अस्वीकार", "स्वीकार")),  # rejected / accepted
+        (MR_DEBT, ("कायदेशीर", "बेकायदेशीर")),  # legal / illegal
+    ],
+)
+def test_negating_prefix_antonym_is_rejected(passage: str, antonym: tuple[str, str]) -> None:
+    original, swapped = antonym
+    quote = passage.rstrip("।.").replace(f" {original} ", f" {swapped} ")
+    assert quote != passage.rstrip("।.")
+    assert fuzz.partial_ratio(normalize_for_match(quote), normalize_for_match(passage)) >= FUZZY_THRESHOLD
+    verified, score = match_score(quote, passage)
+    assert score >= FUZZY_THRESHOLD and verified is False
+
+
+def test_correct_devanagari_word_with_an_ocr_slip_still_verifies() -> None:
+    # The same sentence with the correct word and one OCR slip elsewhere (केले -> कले) goes through the guards.
+    quote = "उभय पक्षांमधील दिनांक 10.01.2026 रोजीचा करार अवैध असल्याचे न्यायालयाने स्पष्ट कले"
+    verified, score = match_score(quote, MR_CONTRACT)
+    assert FUZZY_THRESHOLD <= score < 100 and verified is True
+
+
+def test_region_with_both_the_word_and_its_antonym_verifies() -> None:
+    passage = "करारातील पहिली अट वैध असून दुसरी अट अवैध असल्याचे न्यायालयाने ठरवले आहे."
+    quote = "करारातील पहिली अट वैध असून दुसरी अट अवैध असल्याचे न्यायालयाने ठरवल आहे"  # OCR slip only
+    verified, score = match_score(quote, passage)
+    assert FUZZY_THRESHOLD <= score < 100 and verified is True
+
+
+def test_fragmented_region_and_its_verbatim_quote_verify() -> None:
+    # PDFium text of a Chrome-printed Devanagari PDF splits words apart; quote and region come from the same
+    # stored passage, so the split negation (ना ही) is on both sides.
+    passage = (
+        "बँके ने कळ वले की धना देश क्रमां क ००४५१२ दि नां क १४.०९.२०२६ रो जीचा अपुऱ्या निधी मुळे वट ला ना ही "
+        "आणि तो त्याच दि वशी परत आला असे बँके च्या मेमो मध्ये नमूद आहे."
+    )
+    verbatim = (
+        "धना देश क्रमां क ००४५१२ दि नां क १४.०९.२०२६ रो जीचा अपुऱ्या निधी मुळे वट ला ना ही आणि तो त्याच दि वशी परत आला"
+    )
+    assert match_score(verbatim, passage) == (True, 100.0)
+    # ASCII digits, ऱ as र and one OCR slip (निधी -> निधि): fuzzy, and ना ही is on both sides.
+    slipped = (
+        "धना देश क्रमां क 004512 दि नां क 14.09.2026 रो जीचा अपुर्या निधि मुळे वट ला ना ही आणि तो त्याच दि वशी परत आला"
+    )
+    verified, score = match_score(slipped, passage)
+    assert FUZZY_THRESHOLD <= score < 100 and verified is True
+    dropped = slipped.replace(" ना ही ", " ")
+    verified, score = match_score(dropped, passage)
+    assert score >= FUZZY_THRESHOLD and verified is False
+
+
+def test_nukta_tolerant_ocr_quotes_verify() -> None:
+    passage = "प्रतिवादी ने क़ानूनी नोटिस की प्राप्ति स्वीकार की और लड़कियाँ गवाह थीं।"
+    assert match_score("ने कानूनी नोटिस की प्राप्ति", passage) == (True, 100.0)  # no nukta in the quote
+    assert match_score("\u0958\u093e\u0928\u0942\u0928\u0940 नोटिस", passage) == (True, 100.0)  # precomposed
+    assert match_score("स्वीकार की और लडकियां गवाह", passage) == (True, 100.0)  # chandrabindu as anusvara
+    assert match_score("निधीमुळे वटला नाही आणि", "धनादेश अपुऱ्या निधीमुळे वटला नाही आणि परत आला") == (
+        True,
+        100.0,
+    )
+    eyelash = "धनादेश \u0905\u092a\u0941\u0931\u094d\u092f\u093e निधीमुळे वटला"
+    assert match_score("धनादेश अपुर्या निधीमुळे वटला", eyelash) == (True, 100.0)  # ऱ vs र
 
 
 # --------------------------------------------------------------------------- annotate
