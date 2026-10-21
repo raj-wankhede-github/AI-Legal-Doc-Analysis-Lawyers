@@ -28,6 +28,7 @@ import {
   type AdminTaxonomyItem,
   type UpdateTaxonomyItemRequest,
 } from '../../api/admin';
+import { taxonomyLabel } from '../../api/auth';
 import { isApiError } from '../../api/client';
 import type { TaxonomyKind } from '../../api/types';
 import { ErrorAlert } from '../../components/ErrorAlert';
@@ -96,15 +97,16 @@ function AddItemForm({ kind, nextSortOrder }: { kind: TaxonomyKind; nextSortOrde
     event.preventDefault();
     setSubmitted(true);
     if (!keyOk || !huOk || !enOk || create.isPending) return;
-    const label = cleanLabel(labelHu);
+    const labels = { label_hu: cleanLabel(labelHu), label_en: cleanLabel(labelEn) };
     try {
       await create.mutateAsync({
         kind,
         key,
-        label_hu: label,
-        label_en: cleanLabel(labelEn),
+        ...labels,
         sort_order: Math.min(nextSortOrder, TAXONOMY_SORT_MAX),
       });
+      // The notification is interface text: the label in the UI language (English unless it is Hungarian).
+      const label = taxonomyLabel(labels, i18n.resolvedLanguage ?? i18n.language);
       notifySuccess(i18n.t('admin:taxonomy.added', { label }));
       create.reset();
       setKey('');
@@ -271,8 +273,7 @@ function KindPanel({ kind, items }: { kind: TaxonomyKind; items: AdminTaxonomyIt
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const sorted = [...items].sort((a, b) => a.sort_order - b.sort_order || a.key.localeCompare(b.key));
   const nextSortOrder = sorted.reduce((max, item) => Math.max(max, item.sort_order), 0) + 10;
-  const labelOf = (item: AdminTaxonomyItem): string =>
-    language.startsWith('en') ? item.label_en || item.label_hu : item.label_hu || item.label_en;
+  const labelOf = (item: AdminTaxonomyItem): string => taxonomyLabel(item, language) || item.key;
 
   const toggle = async (item: AdminTaxonomyItem): Promise<void> => {
     setTogglingId(item.id);

@@ -9,6 +9,7 @@ Runs on SQLite with the offline demo provider and OCR off (the scanned invoice i
 from __future__ import annotations
 
 import io
+import re
 import shutil
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
@@ -327,6 +328,17 @@ def test_the_illustrative_history_dates_the_demo_on_past_working_days(
         select(AIUsage).where(AIUsage.firm_id == firm.id, AIUsage.model != seed.ILLUSTRATIVE_MODEL_LABEL)
     ).all()
     assert demo_rows and all(row.cost_usd == 0 for row in demo_rows)
+    # the usage report's model column: no Hungarian label is seeded (the UI shows the suffix in its language)
+    models = set(db.scalars(select(AIUsage.model).where(AIUsage.firm_id == firm.id)))
+    assert seed.ILLUSTRATIVE_MODEL_LABEL in models
+    assert [model for model in models if re.search("[áéíóöőúüűÁÉÍÓÖŐÚÜŰ]", model)] == []
+
+
+def test_illustrative_usage_label_is_english() -> None:
+    # The frontend recognises this suffix (`illustrativeModel` in features/admin/adminUtils.ts) and shows it
+    # in the UI language; databases seeded before 2026-10-21 store the Hungarian "(illusztratív)", which it
+    # also recognises.
+    assert seed.ILLUSTRATIVE_MODEL_LABEL == "claude-opus-5-5 (illustrative)"
 
 
 def test_timeline_counts_working_days_and_keeps_order() -> None:

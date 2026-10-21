@@ -199,6 +199,7 @@
       "table_label": "Recent AI calls",
       "empty": "There were no AI calls in this period.",
       "system_user": "System",
+      "illustrative_model": "{{model}} (illustrative)",
       "columns": {
         "time": "Time",
         "purpose": "Purpose",

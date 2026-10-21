@@ -219,6 +219,9 @@ export interface AdminTaxonomyItem {
   key: string;
   label_hu: string;
   label_en: string;
+  /** Set only for India-profile items. */
+  label_hi?: string | null;
+  label_mr?: string | null;
   sort_order: number;
   is_active: boolean;
 }

@@ -60,7 +60,7 @@ Dr. Kovács Anna.
 - **Fictional data.** All firms, people, companies and cases are fictional. The data was loaded by the demo seed
   (`make stack-seed`; see [Demo data](#demo-data-evaluation-only)). The seed also gives the demo an
   **illustrative history**: the records are dated over the past weeks, and the AI usage and cost figures in the
-  usage report and on the dashboard are illustrative demo figures (rows labelled *illusztratív*), not real
+  usage report and on the dashboard are illustrative demo figures (rows labelled *illustrative*), not real
   Claude bills.
 - **Only the interface is translated.** The sample case is Hungarian, so its documents, the AI output and the
   template texts stay Hungarian in the English interface. Page references are interface text: the English
@@ -152,7 +152,7 @@ acceptance), named as exhibit A/2. In version 3 the lawyer filled in the fee-pay
 The administrator's usage report: the monthly budget, AI calls, tokens, the daily cost and a breakdown by
 purpose. In the English interface amounts use decimal points (US$22.29 / US$50.00); in Hungarian they read
 *50,00 USD*. Totals and budgets have two decimals, per-purpose and per-call costs four (US$4.9940). The cost figures are **illustrative demo data** written by the seed (Claude token counts priced
-with the app's price table, rows labelled *illusztratív*); the demo provider's own calls cost nothing.
+with the app's price table, rows labelled *illustrative*); the demo provider's own calls cost nothing.
 
 ![Usage and costs page with the monthly budget, usage tiles, a daily chart and a breakdown by purpose](docs/images/screenshots-en/19-admin-usage.png)
 

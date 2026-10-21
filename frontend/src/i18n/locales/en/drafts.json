@@ -59,7 +59,7 @@
     "instructions_hint": "Optional. For example: what the draft should emphasise and which claims it should assert.",
     "instructions_placeholder": "E.g. also claim late-payment interest and the recovery cost lump sum.",
     "instructions_placeholder_in": "E.g. State that the complaint is filed within one month of the cause of action.",
-    "ai_notice": "The AI works only from the processed case documents; missing facts are left open with [[HIÁNYZÓ: …]] markers.",
+    "ai_notice": "The AI works only from the processed case documents; missing facts are left open with missing-data markers ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts).",
     "submit": "Generate draft",
     "started": "Draft generation has started. You can follow the progress in the list."
   },
@@ -115,7 +115,7 @@
     "sources": "Sources",
     "text_label": "{{section}} – paragraph {{index}}",
     "reviewed": "I checked this, the flag can be cleared",
-    "reviewed_marker_hint": "A paragraph containing a [[HIÁNYZÓ: …]] marker stays flagged.",
+    "reviewed_marker_hint": "A paragraph containing a missing-data marker ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts) stays flagged.",
     "remove_hint": "If left empty, the paragraph is deleted when you save.",
     "too_long": "At most {{max}} characters."
   },

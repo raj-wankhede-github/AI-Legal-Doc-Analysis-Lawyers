@@ -22,7 +22,7 @@ request schemas and audit events as the API:
 Outside production, unless ``--no-history`` is given, the demo also gets an illustrative history so that the
 screens look like a firm at work rather than data created in one minute: the seeded rows are moved to
 deterministic working days of the last seven weeks (the audit log keeps its real times), the users get
-plausible last sign-in times, and AI usage rows labelled ``… (illusztratív)`` (illustrative Claude token
+plausible last sign-in times, and AI usage rows labelled ``… (illustrative)`` (illustrative Claude token
 counts and costs of about USD 20 over three weeks; no API call is made) fill the usage and budget pages.
 
 Background jobs run inline (:func:`verdictum.jobs.run_pending_jobs`, limited to the two demo firms, so the
@@ -377,7 +377,7 @@ MANUAL_EDIT_DONE: Final[Moment] = (4, 9, 35)
 
 # Illustrative AI usage (history only): what three weeks of Claude use on the sample case could cost.
 ILLUSTRATIVE_MODEL: Final = "claude-opus-5-5"
-ILLUSTRATIVE_MODEL_LABEL: Final = f"{ILLUSTRATIVE_MODEL} (illusztratív)"
+ILLUSTRATIVE_MODEL_LABEL: Final = f"{ILLUSTRATIVE_MODEL} (illustrative)"
 ILLUSTRATIVE_DAYS: Final = 15
 ILLUSTRATIVE_RANDOM_SEED: Final = 20260412
 ILLUSTRATIVE_PROFILES: Final[Mapping[str, tuple[tuple[int, int], ...]]] = {
@@ -1162,7 +1162,7 @@ class Seeder:
     # ------------------------------------------------------------------ illustrative history (not production)
     def seed_illustrative_usage(self, db: Session, seeded: SeededFirm, case: Case) -> None:
         """AI usage rows for the last three weeks, with the token counts and the cost (``ai.pricing``) a
-        Claude model could have had. The model column says ``(illusztratív)``; no API call is made."""
+        Claude model could have had. The model column says ``(illustrative)``; no API call is made."""
         rng = random.Random(ILLUSTRATIVE_RANDOM_SEED)  # noqa: S311 - deterministic demo figures, not security
         users = (seeded.users[LAWYER_A], seeded.users[LAWYER_A], seeded.users[ADMIN_A])
         total = Decimal(0)

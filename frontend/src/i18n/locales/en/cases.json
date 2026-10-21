@@ -46,7 +46,7 @@
     "success": "The case has been created."
   },
   "form": {
-    "title_placeholder": "e.g. Építő-Mester Kft. v. Lakóház Beruházó Zrt.",
+    "title_placeholder": "e.g. Example Builders Ltd v. Sample Developments plc",
     "title_placeholder_in": "e.g. Complainant Pvt. Ltd. v. Accused (Cheque No. 000000)",
     "reference_no_placeholder": "e.g. KT/2026/0412",
     "reference_no_placeholder_in": "e.g. ABC/2026/0001",

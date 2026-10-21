@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { AdminTaxonomyItem, FirmSettings } from '../../api/admin';
+import type { Locale } from '../../api/types';
 import { makeSettings, makeTaxonomyItems } from '../../features/admin/__tests__/adminFixtures';
+import i18n, { setLanguage } from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
@@ -17,6 +19,13 @@ function setup(settings: FirmSettings = makeSettings(), taxonomy: AdminTaxonomyI
 
 function render(mfaEnabled = true) {
   return renderWithProviders(<AdminSettingsPage />, { me: makeAdmin({ mfa_enabled: mfaEnabled, mfa_verified: mfaEnabled }) });
+}
+
+/** An administrator whose account language is `locale` (the account language applies after sign-in). */
+function renderInLanguage(locale: Locale) {
+  return renderWithProviders(<AdminSettingsPage />, {
+    me: makeAdmin({ locale, mfa_enabled: true, mfa_verified: true }),
+  });
 }
 
 describe('AdminSettingsPage — firm settings', () => {
@@ -164,6 +173,32 @@ describe('AdminSettingsPage — taxonomy', () => {
     });
     expect(await screen.findByText('Új elem hozzáadva: Gazdasági jog')).toBeInTheDocument();
     expect(within(form).getByLabelText('Magyar megnevezés')).toHaveValue('');
+  });
+
+  it('names items by their English label in the English interface', async () => {
+    await i18n.changeLanguage('en');
+    const api = setup();
+    api.on('POST', '/api/admin/taxonomy', (request) =>
+      jsonResponse({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', is_active: true, ...(request.body as object) }, { status: 201 }),
+    );
+    const { user } = renderInLanguage('en');
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    expect(within(panel).getByRole('switch', { name: 'Employment law active' })).toBeInTheDocument();
+    const form = within(panel).getByRole('form', { name: 'Add a new item' });
+    await user.type(within(form).getByLabelText('Hungarian label'), 'Gazdasági jog');
+    await user.type(within(form).getByLabelText('English label'), 'Commercial law');
+    await user.click(within(form).getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('New item added: Commercial law')).toBeInTheDocument();
+  });
+
+  it('names items by their English label, never the Hungarian one, in the Hindi interface', async () => {
+    await setLanguage('hi');
+    setup();
+    renderInLanguage('hi');
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    expect(i18n.resolvedLanguage).toBe('hi');
+    expect(within(panel).getByRole('switch', { name: 'Employment law सक्रिय' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Civil law संपादित करें' })).toBeInTheDocument();
   });
 
   it('maps a duplicate key from the server onto the key field', async () => {

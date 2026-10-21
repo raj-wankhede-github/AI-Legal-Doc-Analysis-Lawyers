@@ -14,7 +14,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiPath } from './client';
-import type { Id, IsoDateTime } from './types';
+import type { ContentLanguage, Id, IsoDateTime } from './types';
 
 // ---------------------------------------------------------------------------------------------
 // Limits mirrored from backend/verdictum/schemas/templates.py
@@ -83,7 +83,12 @@ export interface TemplateInput {
   case_type: string | null;
   procedural_stage: string | null;
   objective: string | null;
-  language: 'hu';
+  /**
+   * Language of the drafts made from the template (content, not interface): one of the firm's
+   * output languages, or the stored one. `null` lets the backend choose: the firm's default
+   * language on create, the stored language on replace.
+   */
+  language: ContentLanguage | null;
   is_active: boolean;
   sections: TemplateSection[];
 }

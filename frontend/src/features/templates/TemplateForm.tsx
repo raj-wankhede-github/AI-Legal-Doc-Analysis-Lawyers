@@ -27,6 +27,7 @@ import {
   useUpdateTemplate,
   type Template,
 } from '../../api/templates';
+import { useAuth } from '../../auth/context';
 import { ConfirmButton, ErrorAlert, notifySuccess } from '../../components';
 import { UnsavedChangesDialog } from '../drafts/UnsavedChangesDialog';
 import { useUnsavedChangesGuard } from '../drafts/useUnsavedChangesGuard';
@@ -34,12 +35,14 @@ import { PlaceholderHelp } from './PlaceholderHelp';
 import { SectionEditor } from './SectionEditor';
 import { TaxonomySelect } from './TaxonomySelect';
 import {
+  defaultTemplateLanguage,
   emptySection,
   emptyTemplateForm,
   formFromTemplate,
   isFormDirty,
   newSectionUid,
   serverFieldErrors,
+  templateLanguageOptions,
   toTemplateInput,
   validateTemplateForm,
   type FieldError,
@@ -48,7 +51,7 @@ import {
   type TemplateFormValues,
 } from './templateModel';
 
-type TextField = 'name' | 'description' | 'case_type' | 'procedural_stage' | 'objective';
+type TextField = 'name' | 'description' | 'case_type' | 'procedural_stage' | 'objective' | 'language';
 
 type Action =
   | { type: 'field'; field: TextField; value: string }
@@ -100,8 +103,9 @@ export interface TemplateFormProps {
 export function TemplateForm({ template }: TemplateFormProps) {
   const { t } = useTranslation('templates');
   const navigate = useNavigate();
+  const firm = useAuth().me?.firm;
   const [initial] = useState<TemplateFormValues>(() =>
-    template ? formFromTemplate(template) : emptyTemplateForm(),
+    template ? formFromTemplate(template) : emptyTemplateForm(defaultTemplateLanguage(firm)),
   );
   const [values, dispatch] = useReducer(reducer, initial);
   const [submitted, setSubmitted] = useState(false);
@@ -119,6 +123,11 @@ export function TemplateForm({ template }: TemplateFormProps) {
 
   const message = (error: FieldError | undefined): string | undefined =>
     error ? t(`validation.${error.code}`, { max: error.max }) : undefined;
+  // The drafts' language is content: its options follow the firm's legal profile, its labels the UI language.
+  const languageOptions = templateLanguageOptions(firm, values.language).map((code) => ({
+    value: code,
+    label: t(`languages.${code}`, { defaultValue: code }),
+  }));
 
   const update = (action: Action): void => {
     if (Object.keys(serverErrors).length > 0) setServerErrors({});
@@ -224,9 +233,13 @@ export function TemplateForm({ template }: TemplateFormProps) {
                 <Group gap="xl" align="flex-end" wrap="wrap">
                   <NativeSelect
                     label={t('fields.language')}
-                    data={[{ value: 'hu', label: t('languages.hu') }]}
-                    value="hu"
-                    disabled
+                    data={languageOptions}
+                    value={values.language}
+                    onChange={(event) =>
+                      update({ type: 'field', field: 'language', value: event.currentTarget.value })
+                    }
+                    error={message(errors['language'])}
+                    disabled={languageOptions.length <= 1}
                     w={180}
                   />
                   <Switch

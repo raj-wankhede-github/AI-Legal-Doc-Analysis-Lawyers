@@ -270,8 +270,15 @@ status (*Active*) and the last change.
 The editor of the statement-of-claim template. It has the basic data (name, description, case type, procedural
 stage, objective, language, active switch), the placeholders that fixed text may use (for example
 `{{case.reference_no}}`) and the first of its 12 sections, which the AI writes (*AI-written*). The template
-language is Hungarian; it is the language of the drafts, not of the interface. Saving a template increases its
-version number, and each draft records the template version it was made from.
+language is Hungarian; it is the language of the drafts, not of the interface, and the select offers the draft
+languages of the firm's legal profile (Hungarian profile: Hungarian only; India profile: English, Hindi and
+Marathi), plus the template's stored language when that is another one. Saving a template increases its version
+number, and each draft records the template version it was made from.
+
+**Not yet re-captured (2026-10-21):** in this image the placeholder card still shows two Hungarian examples in
+the English interface: the missing-data marker `[[HIÁNYZÓ: …]]` alone and the date *2026. október 17.* The
+interface now names both markers (*[[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts*) and gives the date
+example in English (*17 October 2026*), noting that the date is written in the template's language.
 
 ![Template editor with basic data, the list of placeholders and the first section](images/screenshots-en/17-template-editor.png)
 
@@ -295,8 +302,10 @@ failed calls; below are the daily cost chart and the breakdown by purpose. Amoun
 large numbers are grouped with commas (2,654,995 input tokens). Totals and budgets are shown with two decimals;
 the costs per purpose have four (US$4.9940, US$4.9793, …), so the column lines up. **These are illustrative demo figures**: the
 seed wrote usage rows with plausible Claude token counts for three weeks of work on the sample case, priced with
-the app's price table and labelled `claude-opus-5-5 (illusztratív)` in the list of recent calls further down
-the page. No API call was made; the demo provider's own calls are recorded at zero cost.
+the app's price table and labelled *claude-opus-5-5 (illustrative)* in the list of recent calls further down the
+page (the label is interface text in the UI language, *illusztratív* in Hungarian, also on stacks seeded before
+2026-10-21, which store the Hungarian label). No API call was made; the demo provider's own calls are recorded at
+zero cost.
 
 ![Usage and costs page with the budget card in US dollars, six tiles, a daily cost chart and a breakdown by purpose](images/screenshots-en/19-admin-usage.png)
 

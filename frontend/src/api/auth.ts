@@ -33,6 +33,7 @@ import type {
   Tax,
   Taxonomy,
   TaxonomyKind,
+  TaxonomyLabels,
   UpdateMeRequest,
   UserResponse,
 } from './types';
@@ -310,10 +311,19 @@ const TAXONOMY_FIELD: Record<TaxonomyKind, keyof Taxonomy> = {
   objective: 'objectives',
 };
 
-/** Localised label of a taxonomy item (English falls back to Hungarian when missing). */
-export function taxonomyLabel(item: Tax | undefined, language: string): string | undefined {
+/**
+ * Label of a taxonomy item in the UI language: the label in that language, else the English one,
+ * else the Hungarian one (the backend's `TaxItem` chain). Hindi and Marathi therefore fall back to
+ * English, never to Hungarian; Hungarian falls back to English, and any other language is English.
+ */
+export function taxonomyLabel(item: TaxonomyLabels | undefined, language: string): string | undefined {
   if (!item) return undefined;
-  return language.startsWith('en') ? item.label_en || item.label_hu : item.label_hu || item.label_en;
+  const own: Record<string, string | null | undefined> = {
+    hu: item.label_hu,
+    hi: item.label_hi,
+    mr: item.label_mr,
+  };
+  return own[language.slice(0, 2)] || item.label_en || item.label_hu;
 }
 
 /** Finds a taxonomy item by kind and key. */

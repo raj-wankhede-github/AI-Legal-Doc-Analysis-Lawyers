@@ -1,7 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UsageBudget, UsageReport } from '../../api/admin';
+import type { Locale } from '../../api/types';
 import { CASE_ID, makeUsageReport, plain } from '../../features/admin/__tests__/adminFixtures';
+import i18n from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
@@ -170,6 +172,34 @@ describe('AdminUsagePage', () => {
     const legend = screen.getByTestId('usage-by-purpose-legend');
     expect(within(legend).getByText('Kérdés-válasz').closest('tr')).toHaveTextContent('75%');
   });
+
+  it.each<[Locale, string, RegExp]>([
+    ['hu', 'claude-opus-5-5 (illusztratív)', /illustrative/],
+    ['en', 'claude-opus-5-5 (illustrative)', /illusztratív/],
+  ])(
+    "[%s] labels the seed's illustrative usage rows in the interface language, whichever label is stored",
+    async (locale, shown, absent) => {
+      await i18n.changeLanguage(locale);
+      const [first, second] = makeUsageReport().recent;
+      setup(
+        makeUsageReport({
+          recent: [
+            { ...first!, model: 'claude-opus-5-5 (illustrative)' },
+            // Databases seeded before 2026-10-21 store the Hungarian label.
+            { ...second!, model: 'claude-opus-5-5 (illusztratív)' },
+            { ...first!, id: '77777777-7777-4777-8777-777777777703', model: 'demo' },
+          ],
+        }),
+      );
+      renderWithProviders(<AdminUsagePage />, { me: makeAdmin({ locale }) });
+      const rows = await screen.findAllByTestId('usage-call-row');
+      expect(rows).toHaveLength(3);
+      expect(within(rows[0]!).getByText(shown)).toBeInTheDocument();
+      expect(within(rows[1]!).getByText(shown)).toBeInTheDocument();
+      expect(within(rows[2]!).getByText('demo')).toBeInTheDocument();
+      expect(screen.getByTestId('usage-recent')).not.toHaveTextContent(absent);
+    },
+  );
 
   it('translates server errors', async () => {
     installFetchMock().on('GET', '/api/admin/usage', () =>

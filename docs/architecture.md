@@ -576,10 +576,18 @@ glossary and rules are in [translations.md](translations.md). The backend never 
 the UI to show verbatim; it returns codes. Domain output (analysis, answers, drafts) is Hungarian by prompt
 design, whatever the UI language. Users pick their language in a dropdown (`components/LanguageSwitch.tsx`);
 it is stored on the account (`users.locale`, `en` for new accounts) and on the device (`localStorage` key
-`verdictum.lang`). After sign-in the account's language applies, unless one was picked on a sign-in page in the
-same tab (`sessionStorage`): that choice is saved to the account instead. `users.locale` accepts `en`, `hu`, `hi`
-and `mr` (migration `0002`). The UI language is independent of the language of documents, OCR, search and AI
-output.
+`verdictum.lang`). Without a language stored on the device the UI starts in English; the browser's language is
+never detected, so a browser set to Hungarian also starts in English. After sign-in the account's language
+applies, unless one was picked on a sign-in page in the same tab (`sessionStorage`): that choice is saved to the
+account instead. `users.locale` accepts `en`, `hu`, `hi` and `mr` (migration `0002`). The UI language is
+independent of the language of documents, OCR, search and AI output. Firm categories (case types, stages,
+objectives) are shown in the UI language with the chain UI language → English → Hungarian (`taxonomyLabel` in
+`api/auth.ts`, the backend's `TaxItem` order), so the Hindi and Marathi interfaces fall back to English, never to
+Hungarian. The template editor's language is the drafts' content language: it offers the output languages of the
+firm's legal profile, plus the template's stored language when that is another one, with option labels in the UI
+language. The demo seed's illustrative usage rows store the model as `claude-opus-5-5 (illustrative)` (older
+databases: `(illusztratív)`); the usage report shows that suffix in the UI language (`illustrativeModel` in
+`features/admin/adminUtils.ts`).
 
 ### 8.6 Logging, request ids and audit
 

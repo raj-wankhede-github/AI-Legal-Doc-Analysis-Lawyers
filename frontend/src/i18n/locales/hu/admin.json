@@ -199,6 +199,7 @@
       "table_label": "Legutóbbi MI-hívások",
       "empty": "Ebben az időszakban nem volt MI-hívás.",
       "system_user": "Rendszer",
+      "illustrative_model": "{{model}} (illusztratív)",
       "columns": {
         "time": "Időpont",
         "purpose": "Cél",

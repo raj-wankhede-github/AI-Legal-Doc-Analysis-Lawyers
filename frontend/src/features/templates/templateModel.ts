@@ -18,6 +18,7 @@ import {
   type TemplateFilters,
   type TemplateInput,
 } from '../../api/templates';
+import { CONTENT_LANGUAGES, type ContentLanguage, type MeFirm } from '../../api/types';
 import { cleanLine, cleanMultiline } from '../drafts/draftUtils';
 
 export interface SectionFormValue {
@@ -38,6 +39,8 @@ export interface TemplateFormValues {
   case_type: string;
   procedural_stage: string;
   objective: string;
+  /** Language of the drafts (content language code); '' = not known yet, the backend picks the firm default. */
+  language: string;
   is_active: boolean;
   sections: SectionFormValue[];
 }
@@ -74,13 +77,15 @@ export function emptySection(uid: string): SectionFormValue {
   return { uid, key: '', title: '', kind: 'ai', instructions: '', fixed_text: '', required: true };
 }
 
-export function emptyTemplateForm(): TemplateFormValues {
+/** A new template's form; `language` is the firm's default ({@link defaultTemplateLanguage}). */
+export function emptyTemplateForm(language: string = ''): TemplateFormValues {
   return {
     name: '',
     description: '',
     case_type: '',
     procedural_stage: '',
     objective: '',
+    language,
     is_active: true,
     sections: [emptySection(newSectionUid())],
   };
@@ -93,9 +98,39 @@ export function formFromTemplate(template: Template): TemplateFormValues {
     case_type: template.case_type ?? '',
     procedural_stage: template.procedural_stage ?? '',
     objective: template.objective ?? '',
+    language: template.language,
     is_active: template.is_active,
     sections: template.sections.map((section) => ({ uid: newSectionUid(), ...section })),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Template language (content language of the drafts, not the interface language)
+// ---------------------------------------------------------------------------------------------
+
+function isContentLanguage(value: string): value is ContentLanguage {
+  return (CONTENT_LANGUAGES as readonly string[]).includes(value);
+}
+
+/**
+ * Language of a new template, as the backend's `default_output_language`: the firm's default
+ * content language when its legal profile allows it for drafts, else the profile's first output
+ * language ('' when the firm is unknown; the backend then picks the same default).
+ */
+export function defaultTemplateLanguage(firm: MeFirm | null | undefined): string {
+  if (!firm) return '';
+  const allowed = firm.output_languages ?? [];
+  return allowed.includes(firm.default_content_language) ? firm.default_content_language : (allowed[0] ?? '');
+}
+
+/**
+ * Languages the template-language select offers: the firm profile's output languages, plus the
+ * template's current language (a stored language may always be kept).
+ */
+export function templateLanguageOptions(firm: MeFirm | null | undefined, current: string): string[] {
+  const options: string[] = [...(firm?.output_languages ?? [])];
+  if (current && !options.includes(current)) options.push(current);
+  return options;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -179,7 +214,7 @@ export function toTemplateInput(values: TemplateFormValues): TemplateInput {
     case_type: values.case_type || null,
     procedural_stage: values.procedural_stage || null,
     objective: values.objective || null,
-    language: 'hu',
+    language: isContentLanguage(values.language) ? values.language : null,
     is_active: values.is_active,
     sections: values.sections.map((section) => ({
       key: section.key.trim(),
@@ -210,7 +245,7 @@ const SERVER_CODES: Record<string, ValidationCode> = {
   unknown_taxonomy_key: 'unknown_taxonomy',
 };
 
-const FIELD_PATH = /^(name|description|case_type|procedural_stage|objective|sections(\.\d{1,2}\.(key|title|kind|instructions|fixed_text|required))?)$/;
+const FIELD_PATH = /^(name|description|case_type|procedural_stage|objective|language|sections(\.\d{1,2}\.(key|title|kind|instructions|fixed_text|required))?)$/;
 
 /**
  * Maps a 422 response (`details.fields = {"sections.2.key": ["duplicate_section_key"], …}`) onto

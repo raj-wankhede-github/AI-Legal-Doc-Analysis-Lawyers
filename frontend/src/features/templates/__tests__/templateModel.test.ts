@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/client';
+import { makeFirm, makeIndiaFirm } from '../../../test/fixtures';
 import { makeTemplate } from '../../drafts/__tests__/draftFixtures';
 import {
+  defaultTemplateLanguage,
   emptySection,
+  emptyTemplateForm,
   filtersFromSearch,
   formFromTemplate,
   isFormDirty,
   serverFieldErrors,
+  templateLanguageOptions,
   toTemplateInput,
   unknownPlaceholders,
   validateTemplateForm,
@@ -16,6 +20,41 @@ import {
 function form(overrides: Partial<TemplateFormValues> = {}): TemplateFormValues {
   return { ...formFromTemplate(makeTemplate()), ...overrides };
 }
+
+describe('template language (content language of the drafts)', () => {
+  it('defaults a new template to the firm default, as the backend does', () => {
+    expect(defaultTemplateLanguage(makeFirm())).toBe('hu');
+    expect(defaultTemplateLanguage(makeIndiaFirm())).toBe('en');
+    expect(defaultTemplateLanguage(makeIndiaFirm({ default_content_language: 'mr' }))).toBe('mr');
+    // A default the profile does not allow for drafts falls back to the profile's first output language.
+    expect(defaultTemplateLanguage(makeIndiaFirm({ default_content_language: 'hu' }))).toBe('en');
+    expect(defaultTemplateLanguage(undefined)).toBe('');
+  });
+
+  it("offers the profile's output languages plus the stored language", () => {
+    expect(templateLanguageOptions(makeFirm(), 'hu')).toEqual(['hu']);
+    expect(templateLanguageOptions(makeIndiaFirm(), 'en')).toEqual(['en', 'hi', 'mr']);
+    expect(templateLanguageOptions(makeIndiaFirm(), 'hu')).toEqual(['en', 'hi', 'mr', 'hu']);
+    expect(templateLanguageOptions(undefined, '')).toEqual([]);
+  });
+
+  it('sends the form language, or null (backend default) when none is known', () => {
+    expect(toTemplateInput(form({ language: 'hi' })).language).toBe('hi');
+    expect(toTemplateInput(form({ language: '' })).language).toBeNull();
+    expect(toTemplateInput(form({ language: 'xx' })).language).toBeNull();
+    expect(emptyTemplateForm('en').language).toBe('en');
+    expect(formFromTemplate(makeTemplate({ language: 'mr' })).language).toBe('mr');
+  });
+
+  it('maps an invalid_language error onto the language field', () => {
+    const error = new ApiError({
+      status: 422,
+      code: 'validation_error',
+      details: { fields: { language: ['invalid_language'] } },
+    });
+    expect(serverFieldErrors(error)).toEqual({ language: { code: 'invalid' } });
+  });
+});
 
 describe('validateTemplateForm (mirrors backend rules)', () => {
   it('accepts a valid template', () => {

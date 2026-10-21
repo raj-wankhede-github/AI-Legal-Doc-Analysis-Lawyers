@@ -1,6 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
+import i18n, { setLanguage } from '../../i18n';
 import { errorResponse, installFetchMock } from '../../test/fetchMock';
 import { makeMe, makeMfaPendingMe, makeTaxonomy } from '../../test/fixtures';
 import { createTestQueryClient, TestProviders } from '../../test/utils';
@@ -70,5 +71,40 @@ describe('meta and taxonomy hooks', () => {
     expect(result.current('objective', null)).toBe('');
     const taxonomy = makeTaxonomy();
     expect(taxonomyLabel(findTaxonomyItem(taxonomy, 'procedural_stage', 'elsofoku'), 'en')).toBe('First instance');
+  });
+
+  it('labels taxonomy items in the UI language, falling back to English before Hungarian', () => {
+    const hungarianItem = { label_hu: 'Polgári jog', label_en: 'Civil law', label_hi: null, label_mr: null };
+    expect(taxonomyLabel(hungarianItem, 'hu')).toBe('Polgári jog');
+    expect(taxonomyLabel(hungarianItem, 'en')).toBe('Civil law');
+    // Hindi and Marathi are translations of the English interface: English, never Hungarian.
+    expect(taxonomyLabel(hungarianItem, 'hi')).toBe('Civil law');
+    expect(taxonomyLabel(hungarianItem, 'mr')).toBe('Civil law');
+    expect(taxonomyLabel({ label_hu: 'Polgári jog', label_en: 'Civil law' }, 'hi')).toBe('Civil law');
+    expect(taxonomyLabel(hungarianItem, 'de')).toBe('Civil law');
+
+    const indiaItem = {
+      label_hu: 'Criminal',
+      label_en: 'Criminal',
+      label_hi: 'आपराधिक',
+      label_mr: 'फौजदारी',
+    };
+    expect(taxonomyLabel(indiaItem, 'hi')).toBe('आपराधिक');
+    expect(taxonomyLabel(indiaItem, 'mr')).toBe('फौजदारी');
+    expect(taxonomyLabel(indiaItem, 'en')).toBe('Criminal');
+    expect(taxonomyLabel({ ...indiaItem, label_mr: '' }, 'mr')).toBe('Criminal');
+
+    // The Hungarian label is the last resort only.
+    expect(taxonomyLabel({ label_hu: 'Munkajog', label_en: '' }, 'hi')).toBe('Munkajog');
+    expect(taxonomyLabel(undefined, 'hi')).toBeUndefined();
+  });
+
+  it('labels taxonomy pickers in English in the Hindi interface of a Hungarian firm', async () => {
+    await setLanguage('hi');
+    expect(i18n.resolvedLanguage).toBe('hi');
+    installFetchMock().on('GET', '/api/taxonomy', makeTaxonomy());
+    const { result } = renderHook(() => useTaxonomyLabel(), { wrapper: wrapper(makeMe({ locale: 'hi' })) });
+    await waitFor(() => expect(result.current('case_type', 'polgari')).toBe('Civil law'));
+    expect(result.current('procedural_stage', 'elsofoku')).toBe('First instance');
   });
 });
