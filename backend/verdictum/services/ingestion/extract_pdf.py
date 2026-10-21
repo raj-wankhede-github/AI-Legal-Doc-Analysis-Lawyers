@@ -22,6 +22,12 @@ Such a page is read again with Tesseract only (``recognize(..., allow_vision=Fal
 paid call). The OCR text replaces the layer when its confidence reaches the language threshold and it is
 better (less fragmented, or mostly Devanagari for a legacy font). Otherwise the layer is kept and the
 document gets ``text_layer_suspect``.
+
+OCR punctuation (Hindi documents only). Every page read by OCR (Tesseract or vision, also a re-read suspect
+page) gets its text from :func:`ocr_page_text`, the one place where OCR page text becomes stored page text.
+For a Hindi document it turns a ``|`` that OCR read for a danda back into ``।`` (``||`` into ``॥``;
+:func:`~verdictum.text.scripts.restore_ocr_danda`). Marathi ends sentences with the full stop, so Marathi OCR
+text is left as read, and Hungarian and English OCR text is never changed. Text layers are never changed.
 """
 
 from __future__ import annotations
@@ -33,7 +39,7 @@ from typing import Any, Literal
 import pypdfium2 as pdfium
 from PIL import Image
 
-from verdictum.languages import SCRIPT_OF, is_content_language, page_label
+from verdictum.languages import OCR_DANDA_LANGUAGES, SCRIPT_OF, is_content_language, page_label
 from verdictum.services.ingestion import (
     EN_MARKERS,
     HU_MARKERS,
@@ -49,6 +55,7 @@ from verdictum.text.scripts import (
     WORD_RE,
     deva_fragmentation,
     devanagari_share,
+    restore_ocr_danda,
 )
 
 MIN_TEXT_CHARS = 25
@@ -87,6 +94,15 @@ class ExtractionResult:
 def pdf_page_label(page_no: int, language: str = "hu") -> str:
     """Stored label of PDF page ``page_no`` in ``language`` (``"3. oldal"``, ``"Page 3"``, ``"पृष्ठ 3"``)."""
     return page_label(language, page_no)
+
+
+def ocr_page_text(text: str, method: str, language: str) -> str:
+    """The stored text of a page that ``method`` produced: OCR text (``ocr``, ``vision``) of a Hindi document
+    gets the danda back where OCR read a ``|`` (:func:`~verdictum.text.scripts.restore_ocr_danda`). Text-layer
+    pages and every other language are returned unchanged."""
+    if method in ("ocr", "vision") and language in OCR_DANDA_LANGUAGES:
+        return restore_ocr_danda(text)
+    return text
 
 
 # --------------------------------------------------------------------------- suspect text layers
@@ -196,20 +212,19 @@ def _extract_page(pdf: Any, index: int, ocr: PageOcr, warnings: list[str], langu
                 return ExtractedPage(page_no=page_no, label=label, text=text, method="text")
             render = _make_renderer(page, float(width), float(height))
             page_text, method, confidence = _recheck_suspect_page(ocr, render, text, kind, warnings)
-            return ExtractedPage(
-                page_no=page_no, label=label, text=page_text, method=method, ocr_confidence=confidence
-            )
-        outcome = ocr.recognize(_make_renderer(page, float(width), float(height)), text)
+        else:
+            outcome = ocr.recognize(_make_renderer(page, float(width), float(height)), text)
+            warnings.extend(outcome.warnings)
+            page_text, method, confidence = outcome.text, outcome.method, outcome.confidence
     finally:
         with PDFIUM_LOCK:
             page.close()
-    warnings.extend(outcome.warnings)
     return ExtractedPage(
         page_no=page_no,
         label=label,
-        text=outcome.text,
-        method=outcome.method,
-        ocr_confidence=outcome.confidence,
+        text=ocr_page_text(page_text, method, language),
+        method=method,
+        ocr_confidence=confidence,
     )
 
 
@@ -252,6 +267,7 @@ __all__ = [
     "ExtractionResult",
     "SuspectKind",
     "extract_pdf",
+    "ocr_page_text",
     "pdf_page_label",
     "text_layer_suspect",
 ]

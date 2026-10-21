@@ -5,7 +5,8 @@ samples (``01_vallalkozasi_szerzodes.pdf``, ``02_atadas_atveteli_jegyzokonyv.doc
 Hindi, Marathi and English realism comes from the committed Indian samples (``samples/in``), the OCR proof
 fixtures (``samples/ocr-smoke``) and the Chrome-printed Marathi text-layer fixture (``deva/``). Pillow cannot
 shape Devanagari, so generated image PDFs only carry Latin text; tests that need Devanagari OCR output fake
-Tesseract or use the committed scans.
+Tesseract or use the committed scans. A generated text layer can carry Devanagari (``unicode_text_pdf``, a
+hand-written PDF with a ``/ToUnicode`` map).
 """
 
 from __future__ import annotations
@@ -91,6 +92,60 @@ def text_pdf(pages: list[list[str]], *, encrypt: tuple[str, str] | None = None) 
         pdf.showPage()
     pdf.save()
     return buffer.getvalue()
+
+
+def unicode_text_pdf(lines: list[str]) -> bytes:
+    """A one-page PDF whose text layer is ``lines`` in any script, for example real Devanagari.
+
+    reportlab's Helvetica cannot carry Devanagari, so this writes the PDF by hand: a simple font in which
+    every distinct character of ``lines`` gets its own one-byte code, mapped back to that character by a
+    ``/ToUnicode`` CMap. PDFium extracts the text exactly as given (no glyphs are drawn: there is no font
+    file).
+    """
+    chars = sorted({ch for line in lines for ch in line} - {" "})
+    if len(chars) > 0xFF - 0x20:
+        raise ValueError("too many distinct characters for a one-byte code")
+    code = {" ": 0x20} | {ch: 0x21 + index for index, ch in enumerate(chars)}
+    entries = [f"<{code[ch]:02X}> <{ord(ch):04X}>" for ch in [" ", *chars]]
+    bfchar = "".join(
+        f"{len(part)} beginbfchar\n" + "\n".join(part) + "\nendbfchar\n"
+        for part in (entries[start : start + 100] for start in range(0, len(entries), 100))
+    )
+    cmap = (
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+        "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        f"{bfchar}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    ).encode("ascii")
+    shows = "\n0 -16 Td\n".join("<" + "".join(f"{code[ch]:02X}" for ch in line) + "> Tj" for line in lines)
+    content = f"BT\n/F1 11 Tf\n56 800 Td\n{shows}\nET".encode("ascii")
+    widths = " ".join(["278"] + ["500"] * len(chars))
+    # 5.5 pt per character at 11 pt: the page is made wide enough, PDFium drops text outside the page.
+    page_width = max(595, 112 + 6 * max((len(line) for line in lines), default=0))
+    font = (
+        f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar {0x20 + len(chars)} "
+        f"/Widths [{widths}] /ToUnicode 6 0 R >>"
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d 842] /Resources << /Font << /F1 4 0 R >> >> "
+        b"/Contents 5 0 R >>" % page_width,
+        font.encode("ascii"),
+        b"<< /Length %d >>\nstream\n%b\nendstream" % (len(content), content),
+        b"<< /Length %d >>\nstream\n%b\nendstream" % (len(cmap), cmap),
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%b\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
 
 
 def image_pdf(page_texts: list[str]) -> bytes:

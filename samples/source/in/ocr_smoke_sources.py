@@ -7,8 +7,9 @@ User decision 7: clean fictional Hindi and Marathi scans plus one degraded Marat
 * Layout (critic B-S4): one column of left-aligned lines, each rendered on exactly one line (``nowrap``;
   ``build_in.py`` checks the line count of the text layer before rasterising). No tables, no right-aligned or
   centred text sharing a line, no headers or footers; the fictional notice is the last line.
-* Content: matras, conjuncts (क्ष, त्र, द्ध, र्य), nukta letters, the danda, Devanagari and Latin digits, rupee
-  amounts with lakh grouping, and one English line.
+* Content: matras, conjuncts (क्ष, त्र, द्ध, र्य), nukta letters, sentence ends (the danda on the Hindi page,
+  the full stop on the Marathi pages), Devanagari and Latin digits, rupee amounts with lakh grouping, and one
+  English line.
 * ``manifest.json`` phase 1 (WP4): ``target_cer`` 0.05 for the clean pages and ``null`` for the degraded page,
   ``max_cer`` ``null`` everywhere and ``enforce_must_contain`` false. WP11 sets the phase-2 values after one
   measurement in the built image.
@@ -92,11 +93,11 @@ MR_LINES: Final[tuple[str, ...]] = (
     f"धनादेश क्रमांक {f.CHEQUE_NO} ची रक्कम ₹ {f.in_number(f.CHEQUE_AMOUNT)} होती.",
     "अपुरा निधी या कारणाने बँकेने धनादेश परत केला.",
     "आरोपीने पंधरा दिवसांत रक्कम दिली नाही.",
-    "साक्षीदाराची साक्ष पुढील तारखेला घेतली जाईल।",
-    "नोटिशीची प्रत स्पीड पोस्टने पाठवली होती।",
+    "साक्षीदाराची साक्ष पुढील तारखेला घेतली जाईल.",
+    "नोटिशीची प्रत स्पीड पोस्टने पाठवली होती.",
     "पत्र मिळाल्याचे आरोपीने स्वतः मान्य केले आहे.",
     "वाद शुद्ध तथ्यांच्या आधारे निकाली काढावा.",
-    f"पुढील कार्यवाही {f.deva_digits(f.dmy(f.COMPLAINT_LAST_DATE_CONSERVATIVE))} रोजी होणार आहे।",
+    f"पुढील कार्यवाही {f.deva_digits(f.dmy(f.COMPLAINT_LAST_DATE_CONSERVATIVE))} रोजी होणार आहे.",
     "आरोपीची फ़ाइल न्यायालयात सादर केली आहे.",
     f"एकूण थकबाकी ₹ {f.deva_digits(f.in_number(f.CHEQUE_AMOUNT))} असून व्याज वेगळे आहे.",
     "The payee relies on the cheque return memo.",

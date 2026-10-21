@@ -1,6 +1,6 @@
 ---
 id: draft_section_in
-version: 2026-10-20.1
+version: 2026-10-21.1
 purpose: Template-based drafting (India profile) — write one AI section of an Indian legal document from the case documents, the firm's template section, the advocate's guidance and earlier verified analysis.
 placeholders: case_metadata, template_name, template_objective, template_outline, section_title, section_instructions, lawyer_guidance, analysis_results, previous_sections, context_note, output_language
 ---

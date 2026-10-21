@@ -32,10 +32,11 @@ from tests.fixtures.ingestion.builders import (
     image_pdf,
     minimal_docx_entries,
     text_pdf,
+    unicode_text_pdf,
     zip_bytes,
 )
 from verdictum.config import Settings
-from verdictum.languages import LOW_CONFIDENCE_THRESHOLDS
+from verdictum.languages import LOW_CONFIDENCE_THRESHOLDS, OCR_DANDA_LANGUAGES
 from verdictum.services.ingestion import IngestionError
 from verdictum.services.ingestion import ocr as ocr_module
 from verdictum.services.ingestion.chunking import chunk_page
@@ -43,6 +44,7 @@ from verdictum.services.ingestion.extract_docx import BLOCK_CHARS, extract_docx
 from verdictum.services.ingestion.extract_pdf import (
     MIN_TEXT_CHARS,
     extract_pdf,
+    ocr_page_text,
     pdf_page_label,
     text_layer_suspect,
 )
@@ -407,6 +409,97 @@ def test_recognize_without_vision_never_calls_vision(fake_tesseract):
     assert (allowed.method, allowed.text) == ("vision", "स्पष्ट पाठ")
 
 
+# --------------------------------------------------------------------------- OCR danda (Hindi documents only)
+# Tesseract's "fast" models can read a danda as "|" (the Debian mar model did on the earlier Marathi fixtures;
+# on the Hindi proof page hi_clean the real hin model read all 12 dandas as "।", 2026-10-21), and so can a
+# vision model. These tests fake that reading. Four lines: a Hindi sentence ending in "|", one ending in "||",
+# a Latin table row and a Hindi table row without borders.
+BAR_WORDS = [
+    (1, 1, 1, "चेक", 91.0),
+    (1, 1, 1, "वापस", 91.0),
+    (1, 1, 1, "आया", 91.0),
+    (1, 1, 1, "|", 91.0),
+    (1, 1, 2, "नोटिस", 91.0),
+    (1, 1, 2, "भेजा", 91.0),
+    (1, 1, 2, "गया", 91.0),
+    (1, 1, 2, "||", 91.0),
+    (1, 1, 3, "Total", 91.0),
+    (1, 1, 3, "|", 91.0),
+    (1, 1, 3, "4,50,000", 91.0),
+    (1, 1, 4, "नाम", 91.0),
+    (1, 1, 4, "|", 91.0),
+    (1, 1, 4, "पता", 91.0),
+    (1, 1, 4, "|", 91.0),
+    (1, 1, 4, "फोन", 91.0),
+]
+# As read: what every other language keeps.
+BAR_TEXT = "चेक वापस आया |\nनोटिस भेजा गया ||\nTotal | 4,50,000\nनाम | पता | फोन"
+
+
+def test_only_hindi_is_an_ocr_danda_language():
+    assert set(OCR_DANDA_LANGUAGES) == {"hi"}
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("hi", "चेक वापस आया।\nनोटिस भेजा गया॥\nTotal | 4,50,000\nनाम | पता | फोन"),  # the table row stays
+        ("mr", BAR_TEXT),  # Marathi ends sentences with ".": a "|" is left as read
+        ("en", BAR_TEXT),
+        ("hu", BAR_TEXT),
+    ],
+)
+def test_tesseract_bar_becomes_the_danda_in_hindi_documents_only(fake_tesseract, language, expected):
+    fake_tesseract(result=_tesseract_data(BAR_WORDS))
+    settings = _settings(ocr_languages=FULL_ALLOW_LIST)
+    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, language))
+    page = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=ocr, language=language).pages[0]
+    assert (page.method, page.text, page.ocr_confidence) == ("ocr", expected, 91.0)
+
+
+@pytest.mark.parametrize(("language", "danda"), [("hi", True), ("mr", False), ("en", False), ("hu", False)])
+def test_vision_bar_becomes_the_danda_in_hindi_documents_only(fake_tesseract, language, danda):
+    fake_tesseract(error=pytesseract.TesseractNotFoundError())
+    ocr = PageOcr(_settings(), languages=None, vision=lambda png: "चेक वापस आया |\nसमाप्त ||")
+    page = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=ocr, language=language).pages[0]
+    expected = "चेक वापस आया।\nसमाप्त॥" if danda else "चेक वापस आया |\nसमाप्त ||"
+    assert (page.method, page.text) == ("vision", expected)
+
+
+def test_reread_legacy_font_page_gets_the_danda_back(fake_tesseract):
+    """A suspect text layer replaced by Tesseract is OCR text too: its bars become dandas (Hindi)."""
+    read_as_bars = [line.replace("।", " |") for line in HINDI_RECEIPT_LINES]
+    fake_tesseract(result=_tesseract_data(_line_words(read_as_bars, 88.0)))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="hin+eng", vision=_forbidden_vision)
+    page = extract_pdf(text_pdf([list(LEGACY_FONT_LINES)]), max_pages=5, ocr=ocr, language="hi").pages[0]
+    assert (page.method, page.text) == ("ocr", "\n\n".join(HINDI_RECEIPT_LINES))
+
+
+def test_text_layers_and_docx_text_are_never_changed():
+    text = "चेक वापस आया |\nTotal | 4,50,000"
+    for method in ("text", "docx"):
+        assert ocr_page_text(text, method, "hi") == text
+    for language in ("mr", "en", "hu"):
+        assert ocr_page_text(text, "ocr", language) == text
+        assert ocr_page_text(text, "vision", language) == text
+    assert ocr_page_text(text, "ocr", "hi") == "चेक वापस आया।\nTotal | 4,50,000"
+
+
+def test_a_hindi_text_layer_keeps_its_bars_through_extract_pdf(fake_tesseract):
+    """The whole path, not only ocr_page_text: a good Hindi text layer is stored as extracted."""
+    fake = fake_tesseract(result=_tesseract_data([(1, 1, 1, "पाठ", 99.0)]))
+    # One bar on the first line: the same line read by OCR would get the danda.
+    lines = ["चेक वापस आया | नोटिस भेजा गया।", *HINDI_RECEIPT_LINES]
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="hin+eng", vision=_forbidden_vision)
+    result = extract_pdf(unicode_text_pdf(lines), max_pages=5, ocr=ocr, language="hi")
+    page = result.pages[0]
+    assert fake.calls == []  # a good text layer is never read again
+    assert (page.method, page.label, result.warnings, result.ocr_used) == ("text", "पृष्ठ 1", [], False)
+    assert page.text == "\n".join(lines)
+    assert page.text.startswith("चेक वापस आया | नोटिस")
+    assert ocr_page_text(page.text, "ocr", "hi").startswith("चेक वापस आया। नोटिस")
+
+
 def test_page_labels_follow_the_content_language():
     data = text_pdf([["First page of the legal notice, long enough."], ["Second page of the legal notice."]])
     ocr = PageOcr(_settings(ocr_engine="none"))
@@ -613,8 +706,9 @@ def test_real_tesseract_rereads_the_fragmented_marathi_layer():
     assert page.method == "ocr", result.warnings
     assert deva_fragmentation(page.text) <= 0.2
     # Judged like the OCR proof pages (gate CER within the 5% target). Exact sentences are too strict an
-    # oracle for real OCR: the Debian "fast" mar model reads some dandas as "|" and an occasional word
-    # wrongly (measured in the wave-2 gate: CER 0.021, 3 of 7 sentences verbatim).
+    # oracle for real OCR: the Debian "fast" mar model reads an occasional word wrongly (measured in the
+    # wave-2 gate on the earlier version of the fixture, whose sentences still ended with dandas that the
+    # model read as "|": CER 0.021, 3 of 7 sentences verbatim; the fixture now ends them with ".").
     assert cer_gate <= 0.05
     ocr_text = fold_match(_no_space(page.text))
     found = [line for line in _source_lines() if fold_match(_no_space(line)) in ocr_text]

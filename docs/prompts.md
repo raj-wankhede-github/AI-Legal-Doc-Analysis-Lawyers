@@ -14,10 +14,13 @@ request, see [AI pipeline](ai-pipeline.md#4-how-a-claude-request-is-built).
 > Hungarian legal wording in the prompts, the case-metadata labels and the template instructions still needs
 > review by a Hungarian lawyer. See [Evaluation guidance](#evaluation-guidance).
 >
-> **India profile (as of 2026-10-20).** Eight further prompt files exist for the planned India legal profile:
+> **India profile (as of 2026-10-21).** Eight further prompt files exist for the planned India legal profile:
 > `system_legal_analyst_in`, `analysis_facts_in`, `analysis_issues_in`, `analysis_evidence_in`, `qa_answer_in`,
-> `draft_section_in`, `draft_revise_in` (version `2026-10-20.1`; the same placeholders as their Hungarian
-> counterparts plus `output_language`) and `ocr_transcribe_generic` (placeholder `language_hint`). They are
+> `draft_section_in`, `draft_revise_in` (version `2026-10-21.1`; the same placeholders as their Hungarian
+> counterparts plus `output_language`) and `ocr_transcribe_generic` (version `2026-10-20.1`, placeholder
+> `language_hint`). Version `2026-10-21.1` added one rule to `system_legal_analyst_in`: in text the model writes,
+> Marathi sentences end with the full stop ".", Hindi sentences with the danda "।" (quotes keep the document's
+> punctuation); the six step prompts were bumped with it. All eight are
 > registered, load and are tested, and the services select them for India-profile firms
 > (`ocr_transcribe_generic` for English, Hindi and Marathi documents); Hungarian firms still use only the eight
 > Hungarian prompts below. Their Indian-law statements carry "verify" tags and need review by an Indian advocate.

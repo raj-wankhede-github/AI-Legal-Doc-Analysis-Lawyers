@@ -672,7 +672,8 @@ def test_postgres_hardening_objects_exist() -> None:
                 # translate() in the index expression folds exactly like text.scripts.fold_search
                 qa = "\N{DEVANAGARI LETTER KA}\N{DEVANAGARI SIGN NUKTA}"  # QA after NFC (decomposed)
                 eyelash_ra = "\N{DEVANAGARI LETTER RRA}\N{DEVANAGARI VOWEL SIGN AA}"
-                sample = f"धनादेश क्रमांक ००४५१२ {qa}ानून हा\N{DEVANAGARI SIGN CANDRABINDU} {eyelash_ra}।"
+                # A mixed probe; the danda ends a Hindi word (Marathi ends sentences with the full stop).
+                sample = f"धनादेश क्रमांक ००४५१२ {qa}ानून हा\N{DEVANAGARI SIGN CANDRABINDU} {eyelash_ra} नहीं।"
                 folded = conn.execute(
                     text(
                         f"SELECT translate(:t, {sql_unicode_literal(SEARCH_FOLD_FROM)}, "
@@ -680,7 +681,7 @@ def test_postgres_hardening_objects_exist() -> None:
                     ),
                     {"t": sample},
                 ).scalar_one()
-                assert folded == fold_search(sample) == "धनादेश क्रमांक 004512 कानून हां रा "
+                assert folded == fold_search(sample) == "धनादेश क्रमांक 004512 कानून हां रा नहीं "
 
                 grants: dict[str, set[str]] = {}
                 for row in conn.execute(
@@ -823,7 +824,7 @@ def test_postgres_existing_rows_are_backfilled_and_locales_fall_back_on_downgrad
             with engine.begin() as conn:
                 assert_backfilled(conn)
                 conn.execute(text("UPDATE users SET locale = 'hi'"))
-                conn.execute(text("UPDATE chunks SET language = 'mr', text = 'धनादेश क्रमांक ००४५१२ परत आला।'"))
+                conn.execute(text("UPDATE chunks SET language = 'mr', text = 'धनादेश क्रमांक ००४५१२ परत आला.'"))
                 for statement in ("UPDATE users SET locale = 'de'", "UPDATE firms SET legal_profile = 'xx'"):
                     with pytest.raises(DBAPIError), conn.begin_nested():
                         conn.execute(text(statement))
@@ -832,7 +833,7 @@ def test_postgres_existing_rows_are_backfilled_and_locales_fall_back_on_downgrad
                 assert conn.execute(text("SELECT locale FROM users")).scalar_one() == "en"
                 assert (
                     conn.execute(text("SELECT text FROM chunks")).scalar_one()
-                    == "धनादेश क्रमांक ००४५१२ परत आला।"
+                    == "धनादेश क्रमांक ००४५१२ परत आला."
                 )
         finally:
             engine.dispose()

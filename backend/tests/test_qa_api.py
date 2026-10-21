@@ -441,7 +441,7 @@ def test_india_firm_asks_with_the_india_prompts_in_the_case_language(
     [
         ("धनादेशाची रक्कम ₹ 4,50,000/- आहे.", True),  # amount
         ("आरोपीने रुपयांची रोख रक्कम दिल्याचा दावा केला आहे", True),  # rupee word, no digit
-        ("धनादेश ऑगस्टमध्ये परत आला।", True),  # Marathi month name with an inflection
+        ("धनादेश ऑगस्टमध्ये परत आला.", True),  # Marathi month name with an inflection
         ("चेक अगस्त में लौटा।", True),  # Hindi month name
         ("होय.", False),
     ],

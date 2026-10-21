@@ -138,7 +138,10 @@ def test_every_hungarian_prompt_has_an_india_counterpart() -> None:
         counterpart = "ocr_transcribe_generic" if prompt_id == "ocr_transcribe" else f"{prompt_id}_in"
         assert counterpart in PROMPT_IDS, counterpart
     for prompt_id in IN_PROMPTS:
-        assert load_prompt(prompt_id).version == "2026-10-20.1", prompt_id
+        # 2026-10-21: the punctuation rule in system_legal_analyst_in; the step prompts that depend on it were
+        # bumped with it (only their refs are stored with results). The OCR prompt has no system prompt.
+        expected = "2026-10-20.1" if prompt_id == "ocr_transcribe_generic" else "2026-10-21.1"
+        assert load_prompt(prompt_id).version == expected, prompt_id
 
 
 # --------------------------------------------------------------------------- India prompt set
@@ -170,6 +173,8 @@ def test_india_system_prompt_states_the_core_rules() -> None:
         "(सत्यापन आवश्यक)",
         "(पडताळणी आवश्यक)",
         "₹, lakh/crore grouping",
+        'Marathi sentences end with the full stop ".", Hindi sentences with the danda "।".',
+        "quotes keep the punctuation of the document",
     ):
         assert needle in text, needle
     for statute in (

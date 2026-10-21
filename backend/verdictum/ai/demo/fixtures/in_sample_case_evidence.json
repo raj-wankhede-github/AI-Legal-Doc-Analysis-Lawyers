@@ -58,7 +58,7 @@
       "claim": "The cheque was only a blank security cheque (the drawer's assertion).",
       "status": "unsupported",
       "sources": [
-        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।"}
+        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता."}
       ],
       "gap": "Nothing in the file supports the assertion; all deliveries preceded the cheque date.",
       "recommended_evidence": "Any written agreement on the purpose of the cheque (none is in the file)."
@@ -78,7 +78,7 @@
       "status": "partially_supported",
       "sources": [
         {"doc": "02_delivery_receipt_hi.docx", "quote": "मैं, राजेश यादव, कल्पित रेज़िडेंसी, हिंजवडी (काल्पनिक) साइट पर कल्पित कंस्ट्रक्शन्स का साइट सुपरवाइज़र हूँ।"},
-        {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता।"}
+        {"doc": "04_reply_notice_mr.docx", "quote": "साइटवरील पर्यवेक्षक श्री. राजेश यादव यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही पावती देण्याचा अधिकार नव्हता."}
       ],
       "gap": "The receipt states his role as site supervisor, but the reply denies his authority and no document shows it.",
       "recommended_evidence": "Proof of his employment and authority (appointment letter, earlier receipts)."
@@ -130,7 +130,7 @@
       "description": "Purpose of the cheque: the notice says it was issued towards discharge of the liability for the supplies, the reply says it was a blank security cheque.",
       "sources": [
         {"doc": "01_legal_notice_s138_en.pdf", "quote": "Towards discharge of the said liability, you issued Cheque No. 004512"},
-        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।"}
+        {"doc": "04_reply_notice_mr.docx", "quote": "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता."}
       ]
     }
   ]

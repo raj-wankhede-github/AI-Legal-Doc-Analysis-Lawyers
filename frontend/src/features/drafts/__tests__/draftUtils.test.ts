@@ -87,13 +87,14 @@ describe('splitMissingMarkers', () => {
   });
 
   it('recognises a localised Hindi or Marathi keyword like the backend (MISSING_MARKER_RE)', () => {
-    const text = 'पता: [[अनुपलब्ध: पत्ता]]; दिनांक: [[माहिती उपलब्ध नाही: तारीख]]।';
+    // A mixed probe; the danda ends a Hindi clause (Marathi ends sentences with the full stop).
+    const text = 'पता: [[अनुपलब्ध: पत्ता]]; दिनांक: [[माहिती उपलब्ध नाही: तारीख]] बाद में भरें।';
     expect(splitMissingMarkers(text)).toEqual([
       { text: 'पता: ', missing: false },
       { text: '[[अनुपलब्ध: पत्ता]]', missing: true },
       { text: '; दिनांक: ', missing: false },
       { text: '[[माहिती उपलब्ध नाही: तारीख]]', missing: true },
-      { text: '।', missing: false },
+      { text: ' बाद में भरें।', missing: false },
     ]);
     // ZWNJ / ZWJ may sit inside a Devanagari keyword (written as code points: they are invisible).
     const zwnj = String.fromCharCode(0x200c);

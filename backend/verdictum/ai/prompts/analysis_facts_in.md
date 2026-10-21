@@ -1,6 +1,6 @@
 ---
 id: analysis_facts_in
-version: 2026-10-20.1
+version: 2026-10-21.1
 purpose: Guided analysis step 1 (India profile) — extract and organise the facts of the case from the case documents.
 placeholders: case_metadata, lawyer_guidance, context_note, output_language
 ---

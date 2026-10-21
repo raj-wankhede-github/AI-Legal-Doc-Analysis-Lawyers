@@ -21,8 +21,8 @@ a provider abstraction (Claude API, Amazon Bedrock in an EU region, or an offlin
 | | |
 |---|---|
 | **API** | 73 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 1,996 pytest tests in 70 modules: on SQLite 1,939 passed and 57 skipped (environment-gated), 0 failed |
-| **Frontend tests** | 669 Vitest tests in 48 files, all passing |
+| **Backend tests** | 2,039 pytest tests in 70 modules: on SQLite 1,982 passed and 57 skipped (environment-gated), 0 failed |
+| **Frontend tests** | 671 Vitest tests in 48 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface in English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Documents, search, OCR, prompts and Word export are Hungarian-first; firms with the India legal profile work with English, Hindi and Marathi documents (backend and API today, screens in phase 3; see [Status and roadmap](#status-and-roadmap)) |
 | **Decisions** | 14 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
@@ -308,12 +308,12 @@ independent penetration test. Before production use, work through the
 
 ## Testing and quality
 
-| Suite | Scope | Result (2026-10-17, updated 2026-10-20) |
+| Suite | Scope | Result (2026-10-17, updated 2026-10-21) |
 |---|---|---|
-| Backend, `backend/tests/` (70 test modules, 1,996 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **1,939 passed, 57 skipped, 0 failed** on SQLite (2026-10-20). Of the skips, 52 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 5 need a local Tesseract binary with the `hin` and `mar` models (they pass in a Linux container with them). |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **1,991 passed, 5 skipped** (2026-10-20, local `make test-pg`; the skips need a local Tesseract binary with `hin` and `mar`). The 52 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard, per-language search plans, concurrent profile and language changes) all pass. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **669 tests in 48 files**, all passing |
-| Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 93 tests (39 + 54), passing |
+| Backend, `backend/tests/` (70 test modules, 2,039 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **1,982 passed, 57 skipped, 0 failed** on SQLite (2026-10-21). Of the skips, 52 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 5 need a local Tesseract binary with the `hin` and `mar` models (they pass in a Linux container with them). |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,034 passed, 5 skipped** (2026-10-21, local `deploy/scripts/test-pg.sh`; the skips need a local Tesseract binary with `hin` and `mar`). The 52 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard, per-language search plans, concurrent profile and language changes) all pass. |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **671 tests in 48 files**, all passing |
+| Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 94 tests (39 + 55), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. |
 | Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content | **23 passed** for the English set (2026-10-19, local run); the Hungarian set was captured earlier that day, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |

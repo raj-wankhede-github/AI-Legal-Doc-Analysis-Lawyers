@@ -525,6 +525,12 @@ def test_output_texts_cover_every_language() -> None:
         assert not any(re.search("[áéíóöőúüű]", v) for v in values), language  # no Hungarian left
         devanagari = sum(bool(re.search("[ऀ-ॿ]", v)) for v in values)
         assert devanagari == (len(values) if language != "en" else 0), language
+        # Sentence ends: Marathi uses the full stop (as English), Hindi the danda.
+        full_stop = {"hi": "।", "mr": ".", "en": "."}[language]
+        for note in (texts.marker_note, texts.lawyer_flag_note, texts.failed_note):
+            assert note.endswith(full_stop), (language, note)
+        if language == "mr":
+            assert not any("।" in v or "॥" in v for v in values)
     assert output_text.draft_texts("xx") is hungarian
     for mapping in (output_text.NOTHING, output_text.NOT_PROVIDED, output_text.NO_GUIDANCE):
         assert set(mapping) == {"hu", "en"} and mapping["en"].isascii()

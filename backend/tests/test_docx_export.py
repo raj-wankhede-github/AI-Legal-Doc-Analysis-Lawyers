@@ -511,3 +511,12 @@ def test_review_reasons_per_language() -> None:
         "Paragraph edited by hand.",
     ]
     assert set(EXPORT_LABELS) == {"hu", "en", "hi", "mr"}
+
+
+def test_marathi_labels_end_sentences_with_the_full_stop_and_hindi_labels_with_the_danda() -> None:
+    sentences = ("no_sources", "review_paragraph", "unverified_quote", "no_verified_source", "edited")
+    marathi, hindi = EXPORT_LABELS["mr"], EXPORT_LABELS["hi"]
+    for name in sentences:
+        assert str(getattr(marathi, name)).endswith("."), name
+        assert str(getattr(hindi, name)).endswith("।"), name
+    assert not [value for value in vars(marathi).values() if "।" in str(value) or "॥" in str(value)]

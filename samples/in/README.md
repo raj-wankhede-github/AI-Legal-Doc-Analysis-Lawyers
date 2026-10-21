@@ -10,7 +10,9 @@ inputs for the IN demo firm, the Hindi/Marathi ingestion, search and verificatio
 screenshots. As in the Hungarian set (`samples/`), the documents deliberately contain evidence gaps and
 contradictions, so that the guided AI analysis has something real to find. The Hindi and Marathi texts are
 machine-authored and need review by a native speaker. The legal statements in the demo outputs are marked
-"verify" and need review by an advocate.
+"verify" and need review by an advocate. Both reviews are agreed with the product owner but still pending
+(2026-10-21). Hindi sentences end with the danda `।`, Marathi sentences with the full stop `.` (product owner,
+2026-10-21); `case_facts_in.py` and `verify_samples.py --set in` enforce it.
 
 ## The case
 
@@ -50,7 +52,7 @@ machine-authored and need review by a native speaker. The legal statements in th
 | 1 | `01_legal_notice_s138_en.pdf` | text PDF (Chrome, Times New Roman) | en | The statutory notice of 10.09.2026 (2 pages) |
 | 2 | `02_delivery_receipt_hi.docx` | DOCX | hi | Hindi goods receipt (माल प्राप्ति पावती) with a table of deliveries; dates partly in Devanagari digits (`दिनांक २४.०७.२०२६`), `बिल क्रमांक MV/2026-27/0426`, `₹4,50,000` (1 page in Word) |
 | 3 | `03_cheque_return_memo_scanned.pdf` | **scanned, image-only PDF**, 300 DPI | mr | Bilingual Marathi/English bank return memo (धनादेश परत ज्ञापन / Cheque Return Memo); OCR with `mar+eng` |
-| 4 | `04_reply_notice_mr.docx` | DOCX | mr | The drawer's reply of 22.09.2026, with negations (नाही, नव्हता), Devanagari digits (`धनादेश क्रमांक ००४५१२`), abbreviations (दि., रु., क्र., ॲड., श्री.), danda sentence ends and an eyelash ra (`होणाऱ्या`) (2 pages in Word) |
+| 4 | `04_reply_notice_mr.docx` | DOCX | mr | The drawer's reply of 22.09.2026, with negations (नाही, नव्हता), Devanagari digits (`धनादेश क्रमांक ००४५१२`), abbreviations (दि., रु., क्र., ॲड., श्री.), sentence ends with the full stop `.` (Marathi usage; no danda) and an eyelash ra (`होणाऱ्या`) (2 pages in Word) |
 | 5 | `05_statement_of_account_en.docx` | DOCX | en | The client's ledger: three invoices, the deposited and returned cheque, „No cash receipt recorded” (1 page in Word) |
 
 **Why the Marathi reply is a DOCX** (design critic B-M1): PDFium returns Chrome-printed Devanagari with spaces
@@ -96,6 +98,20 @@ Done on **2026-10-20, before any file was generated**. Web searches covered each
 plus "Pune", and company-registry aggregators (Tofler, Zauba Corp, InstaFinancials, D&B listings). The RBI list
 of urban co-operative banks and the MCA company-name search were checked only through web search; their
 interactive portals were not queried directly.
+
+**Pending manual check (decided 2026-10-21, owned by the product owner's team):** search the official
+registers by hand, the MCA company and LLP master data for the company names and the RBI lists of banks
+(scheduled, urban co-operative and other co-operative banks) for the bank names, and record the date and result
+here:
+
+* Mulshi Valley Building Supplies Pvt. Ltd. (MCA);
+* Kalpit Constructions (MCA; in the story an unregistered proprietorship);
+* Deshpande & Associates, Advocates (MCA, LLP);
+* Namuna Motors (MCA);
+* Udaharan Sahakari Bank Ltd. (RBI);
+* Namuna Urban Co-operative Bank Ltd. (RBI).
+
+Until then the web-search record below is the collision check of record.
 
 | Role | Name | Searches | Result | Decision |
 |---|---|---|---|---|
@@ -176,7 +192,10 @@ samples/.venv/Scripts/python -m pytest samples/source/tests -q
 ```
 
 Two consecutive builds on Windows 10 with Chrome 155.0.8059.80 and Noto Serif Devanagari v2.006 gave identical
-bytes for all 16 outputs.
+bytes for all 16 outputs. After the Marathi full-stop change (2026-10-21) the set was rebuilt three times with
+Chrome 155.0.8059.86: the runs gave identical bytes, only the Marathi outputs changed (04, `mr_clean` and
+`mr_degraded` with their ground truth, the fragmentation fixture with its source, and the two manifests), and every
+other output stayed byte-identical to the 155.0.8059.80 build.
 A different Chrome version or font can shift line breaks. In that case, rebuild and commit the refreshed
 manifests.
 

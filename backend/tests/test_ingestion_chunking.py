@@ -246,7 +246,7 @@ def test_danda_and_double_danda_end_sentences():
 
 
 def test_danda_before_a_lowercase_latin_word_still_ends_the_sentence():
-    assert _sentences("धनादेश परत आला। and the memo followed.") == ["धनादेश परत आला।", "and the memo followed."]
+    assert _sentences("चेक वापस आया। and the memo followed.") == ["चेक वापस आया।", "and the memo followed."]
 
 
 @pytest.mark.parametrize(
@@ -277,8 +277,16 @@ def test_marathi_sentences_ending_with_a_period_are_split():
         "सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही.",
         "त्यामुळे नोटिशीत मागितलेली रु. ४,५०,०००/- ही रक्कम चुकीची व वाढवून मागितलेली आहे.",
     ]
-    mixed = "३. पुरवठा केला, हे खरे आहे. मात्र दराबाबत वाद आहे। धनादेश ००४५१२ परत आला."
-    assert _sentences(mixed) == ["३. पुरवठा केला, हे खरे आहे.", "मात्र दराबाबत वाद आहे।", "धनादेश ००४५१२ परत आला."]
+
+
+def test_a_page_mixing_the_full_stop_and_the_danda_is_split_at_both():
+    """A Hindi page that also uses the full stop (Hindi ends sentences with the danda, Marathi with ".")."""
+    mixed = "३. माल की आपूर्ति हुई, यह सही माना गया. लेकिन दर पर विवाद है। चेक ००४५१२ वापस आया."
+    assert _sentences(mixed) == [
+        "३. माल की आपूर्ति हुई, यह सही माना गया.",
+        "लेकिन दर पर विवाद है।",
+        "चेक ००४५१२ वापस आया.",
+    ]
 
 
 def test_period_before_a_devanagari_word_ends_an_english_sentence():
@@ -355,7 +363,7 @@ def test_devanagari_hard_cuts_never_split_a_cluster(seed):
 
 
 def test_devanagari_token_estimate_is_conservative():
-    text = "धनादेश क्रमांक ००४५१२ परत आला।"
+    text = "धनादेश क्रमांक ००४५१२ परत आला."
     assert estimate_tokens(text) == scripts.estimate_tokens(text)
     assert estimate_tokens(text) > math.ceil(len(text) / 3)  # one token per Devanagari code point
     assert estimate_tokens("Cheque No. 004512") == math.ceil(len("Cheque No. 004512") / 3)

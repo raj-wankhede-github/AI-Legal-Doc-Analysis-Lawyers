@@ -35,3 +35,15 @@ Approved by the user ("go with your recommendations for all three"), on top of t
 - Work in phases: test each phase, commit, push to GitHub, and merge into main (PR per phase, merge when CI is green). Do not build everything first and test at the end.
 - Update README.md, docs/architecture.md, CLAUDE.md (create it; none exists) and other docs where relevant.
 - Collect questions for the user and ask them at the end; meanwhile apply the recommended default and keep building, so the code can be adjusted after the answers.
+
+## Answers after phase 2 (2026-10-21)
+The product owner answered the open questions collected after phase 2:
+- **Q1 MT badge and native review of the Hindi/Marathi UI:** keep the default. The *MT* badge stays and the review is recorded as "native review pending".
+- **Q2 "Lawyer":** keep the default, Hindi अधिवक्ता, Marathi वकील.
+- **Q3 Badge text:** no answer; the default stays (the badge reads "MT" in every UI language, with a tooltip).
+- **Q4 Expert review:** yes. An Indian advocate and Hindi and Marathi native speakers will review the templates, prompts, taxonomy and word lists before a client demo. The "verify" tags and the starter-template flags stay until that review is done. It includes the case-number format of the Marathi s.138 complaint and the statute name 'परक्राम्य संलेख अधिनियम, 1881' (by a Maharashtra advocate).
+- **Q5 Official registers:** yes. A manual check of the MCA company register and the RBI bank lists for the fictional names is an open task for the product owner's team (listed in `samples/in/README.md`); the recorded web-search collision check stays.
+- **Q6 Sentence ends:** "In Marathi we use '.' (same as English) and in Hindi we use '।' (danda) for full stop." All Marathi text the repository writes (samples, fixtures, app texts, tests) ends sentences with '.', Hindi text with '।'; the India system prompt states the rule. The chunker still ends a sentence at a danda (Hindi, and older Marathi documents). Hindi OCR text gets a '|' read for a danda turned back into '।' (`text.scripts.restore_ocr_danda`); Marathi OCR text is left as read.
+- **Q7 DOCX complex-script font:** keep Nirmala UI (named, not embedded).
+- **Q8 PDFium repeated-syllable tolerance in the sample text-layer check:** the default is fine for now.
+- **Q9 Search and Q&A defaults:** the defaults are fine: the 20% bilingual mismatch tolerance, the minimum Hindi/Marathi stem length, a Devanagari-digit query also finding English documents, and Q&A answers in the case language.

@@ -1,6 +1,6 @@
 ---
 id: draft_revise_in
-version: 2026-10-20.1
+version: 2026-10-21.1
 purpose: Iterative drafting (India profile) — revise one section of an existing draft according to the reviewing advocate's feedback, keeping untouched paragraphs and re-grounding every source.
 placeholders: case_metadata, template_name, template_outline, section_title, section_instructions, current_section, feedback, context_note, output_language
 ---
