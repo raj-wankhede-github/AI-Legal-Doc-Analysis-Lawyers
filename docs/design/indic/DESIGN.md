@@ -1593,7 +1593,7 @@ Facts (single source of truth `samples/source/in/case_facts_in.py`, with module-
 | `01_legal_notice_s138_en.pdf` | text PDF (Chrome, Latin font) | en | The statutory notice of 10.09.2026 (2 pages). |
 | `02_delivery_receipt_hi.docx` | DOCX | hi | Hindi goods receipt (माल प्राप्ति पावती), with a table of deliveries. Some numbers use Devanagari digits ("दिनांक २४.०७.२०२६", "बिल क्रमांक MV/2026-27/0426"); `₹4,50,000`. |
 | `03_cheque_return_memo_scanned.pdf` | **scanned, image-only** | mr | Bilingual Marathi/English bank return memo (धनादेश परत ज्ञापन / Cheque Return Memo). Cheque 004512, ₹ 4,50,000, reason "अपुरा निधी / Funds Insufficient", 14.08.2026. |
-| `04_reply_notice_mr.docx` | DOCX | mr | The drawer's Marathi reply of 22.09.2026 (about 2 pages). It has negations ("नाही", "नव्हता"), Devanagari digits ("धनादेश क्रमांक ००४५१२", "दिनांक १४.०९.२०२६"), abbreviations ("दि.", "रु.", "क्र.", "ॲड.") and danda sentence ends. |
+| `04_reply_notice_mr.docx` | DOCX | mr | The drawer's Marathi reply of 22.09.2026 (about 2 pages). It has negations ("नाही", "नव्हता"), Devanagari digits ("धनादेश क्रमांक ००४५१२", "दिनांक १४.०९.२०२६"), abbreviations ("दि.", "रु.", "क्र.", "ॲड.") and full-stop sentence ends (planned with the danda; changed 2026-10-21, USER_DECISIONS Q6). |
 | `05_statement_of_account_en.docx` | DOCX | en | The client's ledger, with a table: invoices, cheque bounce, "No cash receipt recorded". |
 
 Why the Marathi reply is a DOCX (critic B-M1): PDFium returns Chrome-printed Devanagari with spaces inside words
@@ -1781,8 +1781,9 @@ is present. WP1b asserts `deva_fragmentation(PDFium text) >= 0.3` and `deva_frag
     - `normalize_query`: NFC, ZWJ/ZWNJ and bidi marks removed; NFC Hungarian unchanged; NFD Hungarian becomes NFC;
     - `estimate_tokens` is identical to `ceil(len/3)` for text without Devanagari;
     - `dominant_script`, `grapheme_clusters` (`क्ष` one cluster, `रु` one cluster, `आहे` two);
-    - `deva_fragmentation` on the critic's example string (`धना देश क्रमां क ००४५१२ दि नां क … रो जी परत आला ।` repeated to
-      20+ tokens) ≥ 0.3, on natural Hindi and Marathi paragraphs ≤ 0.05, None below 20 tokens.
+    - `deva_fragmentation` on the critic's example string (`धना देश क्रमां क ००४५१२ दि नां क … रो जी परत आला.` repeated to
+      20+ tokens; it ended with ` ।` before 2026-10-21, USER_DECISIONS Q6) ≥ 0.3, on natural Hindi and Marathi
+      paragraphs ≤ 0.05, None below 20 tokens.
   - `test_text_lexicon.py`: `deva_stem` examples; no overlap between Devanagari stopwords and negations; `DEVA_SUFFIXES`
     has no duplicates and is sorted longest first; `DEVA_ABBREVIATIONS` entries have no trailing period.
 - `test_migrations.py` (section 2.2 list, including the LATIN2 `@postgres` test and the backfill test).

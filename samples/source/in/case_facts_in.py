@@ -17,7 +17,8 @@ All data is FICTIONAL (see ``samples/in/README.md`` for the organisation-name co
   reserved ``.example`` TLD (RFC 2606); the only PIN code is 411000 (not a real Pune PIN; verify).
 
 Hindi and Marathi text is machine-authored and awaits review by a native speaker (verify). Every string is
-NFC; a module-level check enforces it.
+NFC, and Marathi sentences end with the full stop ``.`` (Hindi ones with the danda ``।``); module-level
+checks enforce both.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ MANIFEST_NOTICE: Final[dict[str, str]] = {
 }
 
 DEVANAGARI_DIGITS: Final[str] = "०१२३४५६७८९"
+# Sentence punctuation: Hindi ends a sentence with the danda, Marathi with the full stop (never a danda).
+DANDAS: Final[str] = "\N{DEVANAGARI DANDA}\N{DEVANAGARI DOUBLE DANDA}"
 
 
 def deva_digits(text: str) -> str:
@@ -472,7 +475,7 @@ RECEIPT_SIGNATURE_HI: Final[tuple[str, ...]] = (
 
 
 # --------------------------------------------------------------------------------------
-# 04 - The drawer's reply, Marathi (DOCX): negations, Devanagari digits, abbreviations, danda ends
+# 04 - The drawer's reply, Marathi (DOCX): negations, Devanagari digits, abbreviations, full-stop ends
 # --------------------------------------------------------------------------------------
 REPLY_REF_MR: Final[str] = "जा. क्र. SM/2026/77"
 REPLY_HEADER_MR: Final[tuple[str, ...]] = (
@@ -493,7 +496,7 @@ REPLY_REFERENCE_MR: Final[str] = f"संदर्भ: आपला संदर
 REPLY_SALUTATION_MR: Final[str] = "महोदया,"
 REPLY_INTRO_MR: Final[str] = (
     f"माझे अशील श्री. {DRAWER.mr}, प्रोप्रायटर, {DRAWER_BUSINESS.mr}, बाणेर रोड, पुणे यांच्या सूचनेनुसार व "
-    "त्यांच्या वतीने मी आपल्या नोटिशीस खालीलप्रमाणे उत्तर देत आहे।"
+    "त्यांच्या वतीने मी आपल्या नोटिशीस खालीलप्रमाणे उत्तर देत आहे."
 )
 # Numbered paragraphs (the number "१." etc. is rendered by the builder, not part of the sentences).
 REPLY_PARAGRAPHS_MR: Final[tuple[tuple[str, ...], ...]] = (
@@ -507,8 +510,8 @@ REPLY_PARAGRAPHS_MR: Final[tuple[tuple[str, ...], ...]] = (
         "मात्र पुरवलेल्या मालाचे प्रमाण व दर याबाबत माझ्या अशिलांचा वाद आहे.",
     ),
     (
-        f"धनादेश क्रमांक {deva_digits(CHEQUE_NO)} हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता।",
-        "सदर धनादेश कोणत्याही कायदेशीर देण्यापोटी देण्यात आला नव्हता।",
+        f"धनादेश क्रमांक {deva_digits(CHEQUE_NO)} हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता.",
+        "सदर धनादेश कोणत्याही कायदेशीर देण्यापोटी देण्यात आला नव्हता.",
         "धनादेशावरील रक्कम व दिनांक माझ्या अशिलांनी लिहिलेले नाहीत.",
     ),
     (
@@ -523,13 +526,13 @@ REPLY_PARAGRAPHS_MR: Final[tuple[tuple[str, ...], ...]] = (
     ),
     (
         f"साइटवरील पर्यवेक्षक श्री. {SUPERVISOR.mr} यांना माझ्या अशिलांच्या वतीने माल स्वीकारण्याचा किंवा कोणतीही "
-        "पावती देण्याचा अधिकार नव्हता।",
+        "पावती देण्याचा अधिकार नव्हता.",
     ),
     (
         "माझे अशील आपल्या अशिलांचे कोणतेही कायदेशीर देणे लागत नाहीत.",
         "त्यामुळे निगोशिएबल इन्स्ट्रुमेंट्स ॲक्ट, १८८१ च्या कलम १३८ अन्वये कोणताही गुन्हा घडलेला नाही.",
     ),
-    ("आपल्या अशिलांनी माझ्या अशिलांविरुद्ध खोटी फिर्याद दाखल केल्यास, त्यास होणाऱ्या खर्चास व परिणामांस आपले अशील जबाबदार राहतील।",),
+    ("आपल्या अशिलांनी माझ्या अशिलांविरुद्ध खोटी फिर्याद दाखल केल्यास, त्यास होणाऱ्या खर्चास व परिणामांस आपले अशील जबाबदार राहतील.",),
     ("माझ्या अशिलांचे इतर सर्व हक्क व अधिकार राखून ठेवण्यात येत आहेत.",),
 )
 REPLY_DEMAND_MR: Final[str] = "आपल्या अशिलांनी आपली नोटीस त्वरित मागे घ्यावी, अशी माझ्या अशिलांची मागणी आहे."
@@ -724,11 +727,35 @@ def all_source_strings() -> tuple[str, ...]:
     out.extend((*RECEIPT_TABLE_HEADER_HI, RECEIPT_TOTAL_LABEL_HI, *RECEIPT_SIGNATURE_HI))
     for inv in INVOICES:
         out.extend((inv.description_en, inv.quantity_en, inv.description_hi, inv.quantity_hi))
-    out.extend((*REPLY_HEADER_MR, *REPLY_ADDRESSEE_MR, REPLY_SUBJECT_MR, REPLY_REFERENCE_MR, REPLY_INTRO_MR))
-    out.extend((*reply_sentences_mr(), REPLY_DEMAND_MR, *REPLY_SIGNATURE_MR, REPLY_COPY_MR, REPLY_REF_MR))
+    out.extend((*REPLY_HEADER_MR, *REPLY_ADDRESSEE_MR, REPLY_SUBJECT_MR, REPLY_REFERENCE_MR, REPLY_SALUTATION_MR))
+    out.extend((REPLY_INTRO_MR, *reply_sentences_mr(), REPLY_DEMAND_MR, *REPLY_SIGNATURE_MR, REPLY_COPY_MR))
+    out.append(REPLY_REF_MR)
     out.extend((STATEMENT_TITLE, *(v for pair in STATEMENT_FIELDS for v in pair), *STATEMENT_HEADER))
     out.extend((*(cell for row in statement_rows() for cell in row), STATEMENT_TOTALS, *STATEMENT_NOTES))
     out.extend((*STATEMENT_SIGNATURE, *MEMO_LINES, *FRAGMENTATION_PARAGRAPHS_MR))
+    return tuple(out)
+
+
+def _text_strings(value: object) -> tuple[str, ...]:
+    """The strings of a text constant: a ``str`` or (nested) tuples of ``str``."""
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, tuple):
+        return tuple(s for item in value for s in _text_strings(item))
+    raise TypeError(f"not a text constant: {value!r}")
+
+
+def marathi_source_strings() -> tuple[str, ...]:
+    """Every Marathi text constant, derived from the module so that a new one cannot be left out: the Marathi
+    notices, the Marathi form of every :class:`Name`, every module-level ``*_MR`` constant and the bilingual
+    memo lines."""
+    names = globals()
+    out: list[str] = [FICTION_NOTICE["mr"], MANIFEST_NOTICE["mr"]]
+    out.extend(value.mr for value in names.values() if isinstance(value, Name))
+    for key in sorted(names):
+        if key.endswith("_MR"):
+            out.extend(_text_strings(names[key]))
+    out.extend(MEMO_LINES)
     return tuple(out)
 
 
@@ -737,4 +764,11 @@ def _assert_nfc() -> None:
     assert not bad, f"source strings must be NFC: {bad[:3]!r}"
 
 
+def _assert_marathi_full_stop() -> None:
+    """Modern Marathi ends a sentence with the full stop "."; the danda is Hindi punctuation here."""
+    bad = [s for s in marathi_source_strings() if any(ch in s for ch in DANDAS)]
+    assert not bad, f"Marathi strings must end sentences with '.', not a danda: {bad[:3]!r}"
+
+
 _assert_nfc()
+_assert_marathi_full_stop()

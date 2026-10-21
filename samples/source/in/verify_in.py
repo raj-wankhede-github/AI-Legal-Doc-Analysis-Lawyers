@@ -319,6 +319,14 @@ def _check_text_quality(name: str, text: str, report: vs.Report, *, nfc_required
         report.check(unicodedata.is_normalized("NFC", text), f"{name}: text is not NFC")
 
 
+def _check_sentence_ends(name: str, text: str, language: str, report: vs.Report) -> None:
+    """Marathi text ends sentences with the full stop and has no danda; Hindi text uses the danda."""
+    if language == "mr":
+        report.check(not any(ch in text for ch in f.DANDAS), f"{name}: Marathi text contains a danda (use '.')")
+    elif language == "hi":
+        report.check("।" in text, f"{name}: Hindi text without a danda sentence end")
+
+
 def check_fragmentation_fixture(report: vs.Report) -> None:
     """The Chrome-printed Marathi text-layer PDF: only spacing differs from the source, and the defect is there."""
     pdf, source = DEVA_FIXTURE_PDF, DEVA_FIXTURE_SOURCE
@@ -329,6 +337,7 @@ def check_fragmentation_fixture(report: vs.Report) -> None:
     report.check(unicodedata.is_normalized("NFC", source_text), f"{source.name}: not NFC")
     report.check(source_text == expected, f"{source.name}: differs from case_facts_in.FRAGMENTATION_PARAGRAPHS_MR")
     report.check(f.FICTION_NOTICE["mr"] in source_text, f"{source.name}: fictional notice missing")
+    _check_sentence_ends(source.name, source_text, "mr", report)
     words = devanagari_words(source_text)
     report.check(
         len(words) >= MIN_FRAGMENT_DEVA_WORDS,
@@ -476,6 +485,7 @@ def run_checks_in(in_dir: Path = IN_DIR, *, check_manifest: bool = True, word: b
         _check_text_quality(spec.filename, text, report, nfc_required=spec.extractor != "pdfium")
         if spec.content_language in ("hi", "mr"):
             report.check(devanagari_letters(text) >= MIN_DOC_DEVA_LETTERS, f"{spec.filename}: Devanagari text missing")
+        _check_sentence_ends(spec.filename, text, spec.content_language, report)
         _check_notice(spec, path, units, report)
         normalized = vs.collapse_ws(text)
         for needle in spec.must_contain:
@@ -563,6 +573,7 @@ def run_checks_ocr_smoke(smoke_dir: Path = OCR_SMOKE_DIR, *, check_manifest: boo
         report.check(bool(lines) and lines[-1] == f.FICTION_NOTICE[fx.content_language], f"{fx.ground_truth}: notice")
         report.check(letters(text) >= 200, f"{fx.ground_truth}: fewer than 200 letters")
         report.check(devanagari_share(text) >= 0.6, f"{fx.ground_truth}: Devanagari share below 0.6")
+        _check_sentence_ends(fx.ground_truth, text, fx.content_language, report)
         folded = fold_search(text)
         for token in fx.must_contain:
             report.check(token in folded, f"{fx.ground_truth}: must_contain token {token!r} not in the ground truth")

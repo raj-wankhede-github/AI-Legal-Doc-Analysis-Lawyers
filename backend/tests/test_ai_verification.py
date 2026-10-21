@@ -233,7 +233,7 @@ def test_hungarian_text_is_untouched_by_devanagari_folding() -> None:
         ("\u0905\u092a\u0941\u0931\u094d\u092f\u093e", "अपुर्या"),  # RRA (eyelash ra) -> RA
         ("\u0933\u093c", "ळ"),  # LLA + nukta -> NFC LLLA (U+0934) -> LLA
         ("\u0932\u0921\u093c\u0915\u093f\u092f\u093e\u0901", "लडकियां"),  # nukta out, chandrabindu -> anusvara
-        ("आला।  परत॥", "आला। परत॥"),  # danda kept (matching folds only spelling variants)
+        ("आया।  वापस॥", "आया। वापस॥"),  # danda kept (matching folds only spelling variants)
         ("न्याया\u200dलय", "न्यायालय"),  # ZWJ removed
     ],
 )

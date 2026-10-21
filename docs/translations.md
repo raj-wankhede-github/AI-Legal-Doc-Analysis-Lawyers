@@ -4,10 +4,13 @@ This document tracks the interface translations of the Verdictum web client: whi
 and how reviewed they are, the rules a translator follows, the fixed legal terms, and how a native speaker reviews
 a machine translation.
 
-> **Status (as of 2026-10-20).** The interface is available in English, Hungarian, Hindi and Marathi. The Hindi and
+> **Status (as of 2026-10-21).** The interface is available in English, Hungarian, Hindi and Marathi. The Hindi and
 > Marathi texts are **machine-translated (2026-10-20) and awaiting review by a native speaker.** Until that review
 > is done, the language dropdown marks both with an *MT* badge. Legal terms in Hindi and Marathi must also be checked
-> by an Indian advocate before any client demo in India (DESIGN Q8, Q9).
+> by an Indian advocate before any client demo in India (DESIGN Q8, Q9). The product owner confirmed on 2026-10-21
+> that an Indian advocate and Hindi and Marathi native speakers are available and will do this review; it has not
+> started yet, so the *MT* badge, the "verify" tags and the starter-template notices stay until it is done
+> ([USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phase-2-2026-10-21)).
 
 The UI language only changes the interface. It never changes the language of documents, OCR, search or AI output.
 Those follow the document and case language (the content language).
@@ -95,6 +98,9 @@ These apply to every new or changed string.
   badge *MT*.
 - Digits are Latin (0-9), also in Hindi and Marathi, so that page numbers, counts and amounts look the same
   everywhere (section 7).
+- Sentence ends: Hindi ends a sentence with the danda *।*; Marathi ends it with the full stop *.*, as English does,
+  never with the danda (product owner, 2026-10-21). The same rule holds for the backend texts, the sample documents
+  and the India prompts.
 - Markers are copied verbatim: `[[HIÁNYZÓ: …]]` in the template hints is the marker the Hungarian drafting engine
   writes and must stay recognisable.
 - Language names in the dropdown (`common:languages.*`) are each written in their own language and are the same in
@@ -181,6 +187,7 @@ inflects वकील in the oblique case as वकिलां- (for example �
    - meaning;
    - formal register;
    - the legal terms of section 4;
+   - sentence ends: the danda in Hindi, the full stop in Marathi (section 3);
    - that every `{{placeholder}}` is still there;
    - that the text fits its place (buttons and badges are short).
 3. Look at the text in the running app: pick the language in the header dropdown. Long words in buttons, table
@@ -207,7 +214,9 @@ inflects वकील in the oblique case as वकिलां- (for example �
   - Hungarian writes "MI", never "AI";
   - Hindi and Marathi keep "AI" and the brand names Verdictum and Claude;
   - Hindi and Marathi use the formal register (आप, आपण) and the legal terms of section 4 (`[hi] legal terms`,
-    `[mr] legal terms`).
+    `[mr] legal terms`);
+  - Marathi strings contain no danda (*।*, *॥*) and end sentences with the full stop; Hindi strings keep the danda
+    (`Devanagari sentence ends`).
 - `frontend/src/i18n/__tests__/lazyLoad.test.ts`: a Hindi bundle loads on demand with all eleven namespaces, the
   English text shows until it arrives, and a later language switch wins over a slower earlier one.
 - `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi.

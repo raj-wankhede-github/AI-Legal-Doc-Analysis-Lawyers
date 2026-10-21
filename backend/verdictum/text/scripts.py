@@ -11,6 +11,8 @@
 * :func:`grapheme_clusters`, :func:`deva_fragmentation`, :func:`script_counts`, :func:`dominant_script` and
   :func:`devanagari_share` measure text for language detection and for broken PDF text layers.
 * :func:`estimate_tokens` is the conservative token estimate used by chunking and the AI context.
+* :func:`restore_ocr_danda` turns a ``|`` that OCR read for a danda back into the danda (Hindi OCR text only;
+  ingestion applies it, see ``services/ingestion/extract_pdf.py``).
 
 The module source is kept ASCII-only (combining and invisible characters would not be visible in an editor):
 special characters are built with :func:`chr` or written as ``\\N{...}``.
@@ -60,9 +62,8 @@ NUKTA: Final = "\N{DEVANAGARI SIGN NUKTA}"
 _JOINERS: Final = frozenset({"\N{ZERO WIDTH NON-JOINER}", "\N{ZERO WIDTH JOINER}"})
 _MARK_CATEGORIES: Final = frozenset({"Mn", "Mc", "Me"})
 # Devanagari letters and signs (no digits, no danda, no abbreviation sign U+0970).
-_DEVA_LETTER_RE: Final = re.compile(
-    "[" + _span(0x0900, 0x0963) + _span(0x0971, 0x097F) + _span(0xA8E0, 0xA8FF) + "]"
-)
+_DEVA_LETTER_CLASS: Final = _span(0x0900, 0x0963) + _span(0x0971, 0x097F) + _span(0xA8E0, 0xA8FF)
+_DEVA_LETTER_RE: Final = re.compile("[" + _DEVA_LETTER_CLASS + "]")
 
 # Fragmented text layer (D10): share of one-cluster "words" above which a page counts as broken.
 DEVA_FRAGMENTATION_THRESHOLD: Final[float] = 0.2
@@ -217,6 +218,44 @@ def fold_match(text: str) -> str:
     return _MATCH_FOLD_RE.sub(_fold_match_char, text)
 
 
+# OCR danda restoration: "|" (or "||") right after a Devanagari letter or sign, optionally with spaces or tabs
+# in between, and followed by whitespace, the end of the line or a closing quote or bracket. Only in lines
+# with a single run of bars: two or more separate runs make the line look like a table row.
+DANDA: Final = "\N{DEVANAGARI DANDA}"
+DOUBLE_DANDA: Final = "\N{DEVANAGARI DOUBLE DANDA}"
+_OCR_DANDA_FOLLOWERS: Final = r"\s\"')\]}" + _chars(0x00BB, 0x2019, 0x201D, 0x203A)
+_OCR_DANDA_RE: Final = re.compile(
+    "(?<=[" + _DEVA_LETTER_CLASS + r"])[ \t]*(\|\|?)(?=[" + _OCR_DANDA_FOLLOWERS + r"]|\Z)"
+)
+_BAR_RUN_RE: Final = re.compile(r"\|+")
+
+
+def _danda_for(match: re.Match[str]) -> str:
+    return DOUBLE_DANDA if len(match.group(1)) == 2 else DANDA
+
+
+def restore_ocr_danda(text: str) -> str:
+    """OCR text with each ``|`` that stands for a danda turned back into the danda (``||``: double danda).
+
+    Tesseract's "fast" models (and sometimes a vision model) can read the danda as a vertical bar. A ``|``
+    counts as a danda only right after a Devanagari letter or sign (spaces or tabs in between are dropped) and
+    before whitespace, the end of the line or a closing quote or bracket. Everything else stays as read: a
+    ``|`` after Latin text, a digit or punctuation, a ``|`` with a letter or digit right after it, three or
+    more bars in a row, and every line with two or more separate bars. Such a line looks like a table row
+    (cells with a left border, a right border or none), and a cell separator must never become a false
+    sentence end. The price: a prose line with two OCR'd sentence ends keeps both bars as read. A single bar
+    between the two cells of a borderless two-column row cannot be told from a sentence end and becomes a
+    danda. Idempotent. Callers apply it to Hindi OCR text only: Marathi ends sentences with the full stop, so
+    a ``|`` in Marathi OCR text is left as read.
+    """
+    if "|" not in text:
+        return text
+    return "\n".join(
+        line if len(_BAR_RUN_RE.findall(line)) >= 2 else _OCR_DANDA_RE.sub(_danda_for, line)
+        for line in text.split("\n")
+    )
+
+
 def sql_unicode_literal(value: str) -> str:
     """A PostgreSQL ``U&'...'`` literal for ``value``: ASCII letters, digits and spaces as they are, every
     other character as a ``\\XXXX`` escape (the literal never contains a quote or a backslash of its own)."""
@@ -244,8 +283,10 @@ def estimate_tokens(text: str) -> int:
 
 
 __all__ = [
+    "DANDA",
     "DEVA_FRAGMENTATION_MIN_TOKENS",
     "DEVA_FRAGMENTATION_THRESHOLD",
+    "DOUBLE_DANDA",
     "INVISIBLE_CODEPOINTS",
     "NUKTA",
     "SEARCH_FOLD_FROM",
@@ -261,6 +302,7 @@ __all__ = [
     "grapheme_clusters",
     "is_mark",
     "normalize_query",
+    "restore_ocr_danda",
     "script_counts",
     "sql_unicode_literal",
     "tokens",

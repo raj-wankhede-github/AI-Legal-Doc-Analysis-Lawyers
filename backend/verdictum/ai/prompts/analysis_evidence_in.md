@@ -1,6 +1,6 @@
 ---
 id: analysis_evidence_in
-version: 2026-10-20.1
+version: 2026-10-21.1
 purpose: Guided analysis step 3 (India profile) — check how well each material assertion is supported, and list missing evidence and contradictions.
 placeholders: case_metadata, lawyer_guidance, facts_result, issues_result, context_note, output_language
 ---

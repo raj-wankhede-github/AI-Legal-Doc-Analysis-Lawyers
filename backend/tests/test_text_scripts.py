@@ -40,6 +40,7 @@ from verdictum.text.scripts import (
     grapheme_clusters,
     is_mark,
     normalize_query,
+    restore_ocr_danda,
     script_counts,
     sql_unicode_literal,
     tokens,
@@ -81,7 +82,7 @@ ENGLISH_PARAGRAPH = (
     "days nor replied to the notice. The complaint is filed within one month of the cause of action."
 )
 # A Marathi sentence as PDFium returns it from a Chrome-printed PDF: spaces inside words (critic B-M1).
-FRAGMENTED_MARATHI = "धना देश क्रमां क ००४५१२ दि नां क १४.०९.२०२६ रो जी परत आला । " * 3
+FRAGMENTED_MARATHI = "धना देश क्रमां क ००४५१२ दि नां क १४.०९.२०२६ रो जी परत आला . " * 3
 
 
 def _strings(value: Any) -> list[str]:
@@ -128,14 +129,14 @@ def test_word_pattern_keeps_devanagari_words_whole() -> None:
     assert WORD_RE.findall("न्यायालयात नहीं " + KA + NUKTA + "ानून।") == ["न्यायालयात", "नहीं", KA + NUKTA + "ानून"]
     # \w alone splits at every vowel sign and virama
     assert re.findall(r"\w+", "न्यायालयात")[:2] == ["न", "य"]
-    # the danda and double danda are punctuation; Devanagari digits are word characters
-    assert WORD_RE.findall("धनादेश क्रमांक ००४५१२ परत आला॥ पुढे") == [
-        "धनादेश",
-        "क्रमांक",
+    # the danda and double danda are punctuation (Hindi); Devanagari digits are word characters
+    assert WORD_RE.findall("चेक संख्या ००४५१२ वापस आया॥ आगे") == [
+        "चेक",
+        "संख्या",
         "००४५१२",
-        "परत",
-        "आला",
-        "पुढे",
+        "वापस",
+        "आया",
+        "आगे",
     ]
     words = WORD_RE.findall(HINDI_PARAGRAPH)
     assert "शिकायतकर्ता" in words and "अधिनियम" in words and "138" in words
@@ -188,7 +189,7 @@ def test_fold_search() -> None:
     assert fold_search(f"{NNNA} {RRA} {LLLA}") == "न र ळ"
     assert fold_search("हा" + CANDRABINDU) == "हा" + ANUSVARA
     assert fold_search("००४५१२ रु. ४,५०,०००/-") == "004512 रु. 4,50,000/-"
-    assert fold_search("आला। पुढे॥") == "आला  पुढे "
+    assert fold_search("आया। आगे॥") == "आया  आगे "
     assert fold_search("Építő-Mester Kft. 1 500 000 Ft") == "Építő-Mester Kft. 1 500 000 Ft"
 
 
@@ -199,7 +200,7 @@ def test_fold_match() -> None:
     assert fold_match(KA + NUKTA + "ानून") == "कानून"
     assert fold_match(NNNA + RRA + LLLA) == "नरळ"
     assert fold_match("हा" + CANDRABINDU) == "हा" + ANUSVARA
-    assert fold_match("आला।") == "आला।"  # punctuation is not folded for verification
+    assert fold_match("आया।") == "आया।"  # punctuation is not folded for verification
     for text in hungarian_corpus():
         assert fold_match(text) == text
 
@@ -339,3 +340,71 @@ def test_token_estimate_counts_devanagari_code_points() -> None:
     assert estimate_tokens("आहे.") == 3 + 1
     assert estimate_tokens("Rs. ४,५०,०००") == math.ceil(len("Rs. ,,") / 3) + 6
     assert estimate_tokens(MARATHI_PARAGRAPH) > math.ceil(len(MARATHI_PARAGRAPH) / 3)
+
+
+# --------------------------------------------------------------------------- OCR danda (Hindi OCR text)
+@pytest.mark.parametrize(
+    ("ocr", "expected"),
+    [
+        ("चेक वापस आया |", "चेक वापस आया।"),  # spaces before the bar are dropped
+        ("चेक वापस आया| नोटिस भेजा गया", "चेक वापस आया। नोटिस भेजा गया"),  # inside the line
+        ("चेक वापस आया |\nनोटिस भेजा गया|", "चेक वापस आया।\nनोटिस भेजा गया।"),  # at the end of every line
+        ("सत्यमेव जयते ||", "सत्यमेव जयते॥"),  # two bars: the double danda
+        ("राशि प्राप्त हुई |)", "राशि प्राप्त हुई।)"),  # before a closing bracket
+        ("“भुगतान नहीं किया |”", "“भुगतान नहीं किया।”"),  # before a closing quote
+        ('उसने कहा "नहीं |"', 'उसने कहा "नहीं।"'),
+        ("हाँ\t|  ठीक है", "हाँ।  ठीक है"),  # a tab before the bar is dropped, the spaces after it stay
+        ("राशि मिली" + ANUSVARA + " |", "राशि मिली" + ANUSVARA + "।"),  # after a sign (anusvara)
+    ],
+)
+def test_restore_ocr_danda_turns_a_bar_after_devanagari_into_the_danda(ocr: str, expected: str) -> None:
+    assert restore_ocr_danda(ocr) == expected
+    assert restore_ocr_danda(expected) == expected  # idempotent
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cheque No. 004512 | returned unpaid |",  # Latin text
+        "| Date | Invoice | Amount |\n|---|---|---|\n| 10.07.2026 | MV/2026-27/0411 | 1,62,000 |",  # table
+        "Date | Invoice | Amount\n10.07.2026 | MV/2026-27/0411 | 1,62,000",  # ASCII table without borders
+        "| दिनांक | बिल क्रमांक | राशि |",  # a table row that starts with a border
+        "नाम | पता | फोन",  # a table row without borders: two bars
+        "दिनांक | बिल क्रमांक | राशि |",  # a table row that ends at a right border
+        "माल का विवरण | मात्रा |",  # two cells and a right border
+        "\t| माल प्राप्त हुआ |",  # a one-cell row with both borders, indented
+        # Two bars on one line are read as a table row, also when the line is prose with two sentence ends:
+        # those bars stay as read rather than risk a false sentence end in a table.
+        "चेक वापस आया| नोटिस भेजा गया |",
+        "कुल राशि ४,५०,००० |",  # after a Devanagari digit
+        "कुल राशि 4,50,000/- |",  # after punctuation
+        "चेक|वापस",  # a letter right after the bar
+        "चेक वापस आया |||",  # three bars
+        "चेक वापस आया।",  # already a danda
+        "a || b",
+        "",
+        "Építő-Mester Kft. | 2026. október 17. |",  # Hungarian
+    ],
+)
+def test_restore_ocr_danda_leaves_every_other_bar_alone(text: str) -> None:
+    assert restore_ocr_danda(text) == text
+
+
+def test_restore_ocr_danda_is_idempotent_on_mixed_text() -> None:
+    text = (
+        "चेक वापस आया | Cheque returned\nराशि ४,५०,००० |\n| कुल | 4,50,000 |\n"
+        "दिनांक | बिल क्रमांक | राशि |\nनाम | पता | फोन\nसमाप्त ||"
+    )
+    once = restore_ocr_danda(text)
+    assert once == (
+        "चेक वापस आया। Cheque returned\nराशि ४,५०,००० |\n| कुल | 4,50,000 |\n"
+        "दिनांक | बिल क्रमांक | राशि |\nनाम | पता | फोन\nसमाप्त॥"
+    )
+    assert restore_ocr_danda(once) == once
+    assert once.count("\n") == text.count("\n")
+
+
+def test_restore_ocr_danda_cannot_tell_a_two_column_row_from_a_sentence_end() -> None:
+    """A recorded limitation: one bar between two cells, without borders, is read as a sentence end."""
+    assert restore_ocr_danda("कुल राशि | 4,50,000") == "कुल राशि। 4,50,000"
+    assert restore_ocr_danda("हाँ | ठीक है") == "हाँ। ठीक है"  # the prose line it cannot be told from

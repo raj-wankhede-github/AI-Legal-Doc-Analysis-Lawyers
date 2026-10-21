@@ -497,7 +497,7 @@ and a member whose role is too low gets `403 forbidden`.
 | `document_id` | uuid | FK → `documents` (CASCADE), indexed. Unique together with `page_no` |
 | `page_no` | integer | PDF page number, or the DOCX block number |
 | `label` | varchar(100) | PDF pages in the document's content language: `"{n}. oldal"` (hu), `"Page {n}"` (en), `"पृष्ठ {n}"` (hi, mr). `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks in every language |
-| `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text |
+| `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text. OCR pages (`ocr`, `vision`) of a Hindi document have each `|` that OCR read for a danda stored as `।`, the spaces before it removed (`ingestion/extract_pdf.ocr_page_text`); a line with two or more bars is taken for a table row and stored as read. Text-layer and DOCX text is stored as extracted |
 | `method` | varchar(20) | `text` (PDF text layer) · `ocr` (Tesseract) · `vision` (Claude vision fallback) · `docx` |
 | `ocr_confidence` | float, null | Mean Tesseract word confidence. Below 60 the document gets the `ocr_low_confidence` warning |
 

@@ -958,7 +958,7 @@ def test_transcribe_uses_the_generic_prompt_for_other_languages(
 ) -> None:
     hint = VISION_LANGUAGE_HINTS[content_language]
     assert hint is not None
-    page = "धनादेश क्रमांक ००४५१२ दि. १४.०८.२०२६ रोजी परत आला।"
+    page = "चेक संख्या ००४५१२ दिनांक १४.०८.२०२६ को वापस आया।"
     client = FakeClient([make_message(text=f"  {page}  ")])
     provider = AnthropicProvider(no_fallback_settings, client=client)
     text, _ = provider.transcribe_page_image(

@@ -287,7 +287,6 @@ DOCUMENTS: Final[tuple[DocSpecIn, ...]] = (
             "रु.",
             "क्र.",
             "ॲड.",
-            "।",
         ),
         docx_rendered_pages=2,
     ),

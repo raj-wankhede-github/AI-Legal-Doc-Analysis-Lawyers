@@ -21,12 +21,13 @@ Sentence splitting is Hungarian-aware. A period does not end a sentence when:
 
 Devanagari (Hindi, Marathi):
 
-* the danda and the double danda end a sentence when a letter (of any case), a digit or an opener follows;
+* the danda and the double danda end a sentence when a letter (of any case), a digit or an opener follows
+  (Hindi ends sentences with the danda; older Marathi documents use it too);
 * after a period, a caseless letter (Devanagari has no case) counts like an uppercase letter;
 * a period after a Devanagari abbreviation (:data:`~verdictum.text.lexicon.DEVA_ABBREVIATIONS`: ``दि.``,
   ``रु.``, ``क्र.``, ``ॲड.``, ``अ.क्र.``, …) or after a single grapheme cluster (an initial, or an unlisted
   one-cluster abbreviation) does not end a sentence, so ``दि. १४.०९.२०२६`` or ``रु. ४,५०,०००/-`` stay
-  together. Two-cluster words such as ``आहे.`` do end a sentence (Marathi often ends sentences with a period);
+  together. Two-cluster words such as ``आहे.`` do end a sentence (Marathi ends sentences with the full stop);
 * a hard cut never separates a vowel sign, anusvara, nukta or virama from its letter and never splits a
   conjunct.
 

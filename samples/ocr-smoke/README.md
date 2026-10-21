@@ -19,7 +19,7 @@ source order. The content covers:
 * matras;
 * the conjuncts क्ष, त्र, द्ध and र्य;
 * nukta letters;
-* the danda;
+* sentence ends: the danda `।` on the Hindi page, the full stop `.` on the Marathi pages (Marathi usage);
 * Devanagari and Latin digits;
 * rupee amounts with lakh grouping;
 * one English line.

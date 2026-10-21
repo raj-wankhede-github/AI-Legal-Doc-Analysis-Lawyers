@@ -108,6 +108,26 @@ def test_every_source_string_is_nfc_and_the_notices_are_in_three_languages() -> 
     }
 
 
+def test_marathi_ends_sentences_with_the_full_stop_and_hindi_with_the_danda() -> None:
+    """Product owner, 2026-10-21: modern Marathi uses "." (as English), Hindi the danda "।"."""
+    marathi = f.marathi_source_strings()
+    assert len(marathi) > 40
+    # Derived from the module: every *_MR constant and every Name, also the ones without a sentence end.
+    assert {f.REPLY_SALUTATION_MR, f.REPLY_REF_MR, f.DRAWER.mr, *f.REPLY_SIGNATURE_MR} <= set(marathi)
+    assert set(f.reply_sentences_mr()) | set(f.FRAGMENTATION_PARAGRAPHS_MR) <= set(marathi)
+    assert not [s for s in (*marathi, *oss.MR_LINES) if any(ch in s for ch in f.DANDAS)]
+    assert all(s.endswith(".") for s in f.reply_sentences_mr())
+    assert all(s.endswith("।") for s in f.RECEIPT_SENTENCES_HI)
+    hindi_sentences = [line for line in oss.HI_LINES[1:-1] if not line.isascii()]
+    assert hindi_sentences and all(line.endswith("।") for line in hindi_sentences)
+    marathi_sentences = [line for line in oss.MR_LINES[1:-1] if not line.isascii()]
+    assert marathi_sentences and all(line.endswith(".") for line in marathi_sentences)
+    report = vs.Report()
+    vi._check_sentence_ends("mr.txt", "हे खरे आहे। पुढे.", "mr", report)
+    vi._check_sentence_ends("hi.txt", "यह सही है.", "hi", report)
+    assert len(report.errors) == 2  # both rules fire
+
+
 def test_demo_firm_follows_the_collision_checked_names() -> None:
     assert f.DEMO_FIRM["name"] == f.LAW_FIRM.en
     assert f.DEMO_FIRM["slug"] == "deshpande-advocates"
@@ -362,9 +382,11 @@ def test_documents_carry_the_language_features_the_design_needs() -> None:
     # Hindi receipt: Devanagari digits next to Latin invoice numbers and amounts, the quality sentence.
     for needle in ("दिनांक २४.०७.२०२६", "बिल क्रमांक MV/2026-27/0426", "₹4,50,000", "अच्छी हालत में", "पावती"):
         assert needle in receipt
-    # Marathi reply: negations, Devanagari digits, abbreviations, danda sentence ends.
-    for needle in ("नाही", "नव्हता", "धनादेश क्रमांक ००४५१२", "दिनांक १४.०९.२०२६", "दि.", "रु.", "क्र.", "ॲड.", "।"):
+    # Marathi reply: negations, Devanagari digits, abbreviations, full-stop sentence ends (no danda).
+    for needle in ("नाही", "नव्हता.", "धनादेश क्रमांक ००४५१२", "दिनांक १४.०९.२०२६", "दि.", "रु.", "क्र.", "ॲड."):
         assert needle in reply
+    assert "।" not in reply and "॥" not in reply
+    assert "।" in receipt  # the Hindi receipt keeps the danda
     assert "No cash receipt recorded" in statement and DEVA.search(statement) is None
     assert "cheque" in notice and DEVA.search(notice) is None
     assert unicodedata.is_normalized("NFC", receipt) and unicodedata.is_normalized("NFC", reply)
@@ -410,8 +432,12 @@ def test_ocr_ground_truth_is_the_nfc_source_strings(fixture: oss.SmokeFixture) -
     assert text == fixture.ground_truth_text() and unicodedata.is_normalized("NFC", text)
     assert text.splitlines()[-1] == f.FICTION_NOTICE[fixture.content_language]
     assert vi.devanagari_share(text) >= 0.6 and vi.letters(text) >= 200
-    for needle in ("क्ष", "त्र", "द्ध", "र्य", "।", "₹"):
+    for needle in ("क्ष", "त्र", "द्ध", "र्य", "₹"):
         assert needle in text
+    if fixture.content_language == "hi":
+        assert "।" in text  # Hindi sentences end with the danda
+    else:
+        assert "।" not in text and "॥" not in text  # Marathi sentences end with the full stop
     assert "़" in text  # a nukta letter (NFC keeps क़ ख़ ग़ ज़ ड़ ढ़ फ़ य़ decomposed)
     assert any(line.isascii() for line in text.splitlines())  # one English line
     report = vs.Report()

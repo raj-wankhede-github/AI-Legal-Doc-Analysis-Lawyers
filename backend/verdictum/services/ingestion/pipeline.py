@@ -11,8 +11,9 @@ document's pages and chunks. Steps:
 1. mark the document ``processing`` (committed, so the UI can show it);
 2. decrypt the blob and re-validate it (magic bytes against the MIME type, PDF/ZIP checks);
 3. extract the pages (:mod:`.extract_pdf` with OCR, or :mod:`.extract_docx`) in the document's content
-   language: its Tesseract models and low-confidence threshold, its page labels. During long OCR runs the
-   job's ``locked_at`` is refreshed, so the job is not considered stale;
+   language: its Tesseract models and low-confidence threshold, its page labels, and for Hindi the danda in
+   OCR text (``extract_pdf.ocr_page_text``). During long OCR runs the job's ``locked_at`` is refreshed, so the
+   job is not considered stale;
 4. replace ``DocumentPage`` / ``Chunk`` rows (chunks carry the content language) and set ``ready``,
    ``page_count``, ``ocr_used``, ``warnings``, ``language`` (the detected language) and ``processed_at``.
 

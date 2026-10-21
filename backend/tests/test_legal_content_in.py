@@ -290,6 +290,16 @@ def test_all_text_is_nfc_without_invisible_characters(spec: TemplateSpec) -> Non
         assert not re.search(r"[​-‏‪-‮⁠﻿]", text)
 
 
+def test_marathi_ends_sentences_with_the_full_stop_and_hindi_with_the_danda() -> None:
+    """Product owner, 2026-10-21: Marathi uses "." (as English), Hindi the danda "।"."""
+    marathi = [STARTER_DISCLAIMERS["mr"], *(item.labels["mr"] for item in IN_TAXONOMY)]
+    marathi += [text for spec in IN_TEMPLATES if spec["language"] == "mr" for text in _all_text(spec)]
+    assert not [text for text in marathi if "।" in text or "॥" in text]
+    assert sum(text.count(".") for text in marathi) > 20
+    hindi = [text for spec in IN_TEMPLATES if spec["language"] == "hi" for text in _all_text(spec)]
+    assert "।" in STARTER_DISCLAIMERS["hi"] and any("।" in text for text in hindi)
+
+
 @pytest.mark.parametrize(
     "variants",
     [(S138_NOTICE_EN, S138_NOTICE_HI, S138_NOTICE_MR), (S138_COMPLAINT_EN, S138_COMPLAINT_MR)],

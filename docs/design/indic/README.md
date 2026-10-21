@@ -6,7 +6,7 @@ This folder holds the working design of the multilingual feature, as approved on
 |---|---|
 | [DESIGN.md](DESIGN.md) | The design (revision 2 plus the approval rules in §0.6): decisions D1 to D20, schema and migration, API and frontend changes, Indian legal content, the demo case, the test plan and the work packages. |
 | [WORK_PACKAGES.json](WORK_PACKAGES.json) | The machine-readable list of the 14 work packages in 5 waves (matches DESIGN.md §7). |
-| [USER_DECISIONS.md](USER_DECISIONS.md) | The product owner's binding decisions (OCR per document, vision fallback defaults, no auto-detect). |
+| [USER_DECISIONS.md](USER_DECISIONS.md) | The product owner's binding decisions (OCR per document, vision fallback defaults, no auto-detect) and the answers after phase 2 (2026-10-21: expert review, register check, sentence ends). |
 
 DESIGN.md is a planning document. Where it disagrees with the code or with the documentation in `docs/`, the
 code and `docs/` are right. Line numbers in it refer to commit `b87e2e7`.
@@ -34,4 +34,25 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   `.env.example`. Each document is still read only with its own language's models (`hun+eng`, `eng`, `hin+eng`,
   `mar+eng`).
 - **Real-Tesseract re-read test:** checks a character error rate of at most 5% (measured 2.1%) and at least two
-  exact sentences, because the Debian "fast" Marathi model reads some dandas (`।`) as `|`.
+  exact sentences, because real OCR reads an occasional word wrongly. The measurement was taken before the Marathi
+  full-stop rule below, when the fixture's sentences still ended with dandas that the Debian "fast" Marathi model
+  read as `|`; with the full-stop fixture it measured 1.7% (2026-10-21, Tesseract 5.3.0 in
+  `python:3.12-slim-bookworm`).
+- **Sentence ends (2026-10-21, [USER_DECISIONS](USER_DECISIONS.md#answers-after-phase-2-2026-10-21) Q6):** Marathi
+  ends sentences with the full stop `.`, Hindi with the danda `।`. Every Marathi text of the repository follows it:
+  the Marathi reply (04), the Marathi OCR proof pages, the fragmentation fixture (all regenerated), the demo quotes
+  and the Marathi text in the tests (in mixed Hindi/Marathi test probes a danda ends a Hindi word); the India
+  system prompt (`system_legal_analyst_in`, version `2026-10-21.1`) states the rule. The chunker still ends a
+  sentence at a danda (Hindi, and older Marathi documents).
+- **Hindi OCR danda:** for documents of content language `hi` only, OCR page text (Tesseract and vision) gets a
+  `|` that follows a Devanagari letter or sign and precedes whitespace, the line end or a closing quote or bracket
+  turned back into `।` (`||` into `॥`; the spaces before it are removed), in `extract_pdf.ocr_page_text` with
+  `text.scripts.restore_ocr_danda`. A line with two or more bars looks like a table row (with or without borders)
+  and stays as read, so a cell separator never becomes a false sentence end; the price is that a prose line with
+  two OCR'd sentence ends keeps its bars, and a borderless two-column row with a single bar gets a danda (both
+  pinned by tests). Marathi, English and Hungarian OCR text and every text layer stay as read. The step is a
+  safeguard: on the Hindi proof page `hi_clean` the real `hin` model (Tesseract 5.3.0, Debian "fast") read all 12
+  dandas as `।` and produced no `|`, so the step changed nothing there (2026-10-21). The bars came from the `mar`
+  model on the earlier Marathi fixtures; a vision model can produce them too.
+- **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
+  register and the RBI bank lists (`samples/in/README.md`).

@@ -341,6 +341,9 @@ attempt are reported in `usage.iterations` and priced per model.
   sending.
 - If the model answers exactly `[üres oldal]` ("empty page") or, with the `ocr_transcribe_generic` prompt used for
   English, Hindi and Marathi documents, `[blank page]`, the result becomes `""`.
+- For a Hindi document, ingestion turns each `|` in the transcription that stands for a danda back into `।` and
+  removes the spaces before it, as it does for Tesseract text (`extract_pdf.ocr_page_text`); a line with two or more
+  bars is taken for a table row and kept. Marathi, English and Hungarian transcriptions are stored as returned.
 
 When this runs is decided by `PageOcr` in `services/ingestion/ocr.py`. It only applies to pages without a
 usable text layer, and only if vision OCR is enabled:

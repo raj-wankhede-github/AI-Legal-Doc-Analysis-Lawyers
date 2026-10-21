@@ -120,6 +120,10 @@ LOW_CONFIDENCE_THRESHOLDS: Final[Mapping[ContentLanguage, float]] = {
     "hi": 60.0,
     "mr": 60.0,
 }
+# Content languages whose OCR page text (Tesseract and vision) gets each "|" read for a danda turned back into
+# the danda (text.scripts.restore_ocr_danda). Hindi only: Marathi ends sentences with the full stop, so a "|"
+# in Marathi OCR text is left as read; Hungarian and English OCR text is never changed.
+OCR_DANDA_LANGUAGES: Final[frozenset[ContentLanguage]] = frozenset({"hi"})
 
 
 def tesseract_languages_for(allowed: str, content_language: str) -> str | None:
@@ -269,6 +273,7 @@ __all__ = [
     "LOW_CONFIDENCE_THRESHOLDS",
     "MISSING_MARKER_KEYWORDS",
     "MONTH_NAMES",
+    "OCR_DANDA_LANGUAGES",
     "OUTPUT_LANGUAGE_NAMES",
     "PAGE_LABEL_TEMPLATES",
     "PROFILES",

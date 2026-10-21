@@ -1,6 +1,6 @@
 ---
 id: analysis_issues_in
-version: 2026-10-20.1
+version: 2026-10-21.1
 purpose: Guided analysis step 2 (India profile) — identify the legal issues, their legal basis under Indian law and the strength of the client's position.
 placeholders: case_metadata, lawyer_guidance, facts_result, context_note, output_language
 ---

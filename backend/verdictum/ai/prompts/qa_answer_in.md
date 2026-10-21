@@ -1,6 +1,6 @@
 ---
 id: qa_answer_in
-version: 2026-10-20.1
+version: 2026-10-21.1
 purpose: Question answering (India profile) over the case documents with API-native citations (sent after the cited document blocks).
 placeholders: case_metadata, question, output_language
 ---

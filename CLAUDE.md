@@ -88,6 +88,8 @@ Three independent notions; never derive one from another:
 - **Legal profile** (`firms.legal_profile`: `hu` or `in`): the jurisdiction pack (taxonomy, templates, prompts,
   allowed languages, timezone).
 
+Punctuation: Marathi text ends sentences with the full stop `.` (never the danda), Hindi text with the danda `।`.
+
 The registry for all three is code in `backend/verdictum/languages.py` (`PROFILES`, `profile_spec`); rows store only
 the codes. Shared Unicode handling (invisible code points, Devanagari folding) lives in `backend/verdictum/text/`;
 reuse it instead of writing new normalisation. Existing data is Hungarian (`hu`) everywhere, and a `hu` firm must

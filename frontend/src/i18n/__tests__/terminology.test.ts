@@ -11,6 +11,8 @@
  * - Marathi legal terms follow the same glossary: वकील for lawyer (oblique वकिलां-), प्रकरण for
  *   case, दस्तऐवज for document, मसुदा for draft, धनादेश for cheque, फिर्याद for complaint,
  *   न्यायालय for court, पृष्ठ for page; formal address आपण.
+ * - Sentence ends: Marathi uses the full stop "." (as English), never the danda; Hindi uses the
+ *   danda "।" (product owner, 2026-10-21).
  */
 import { describe, expect, it } from 'vitest';
 
@@ -128,5 +130,23 @@ describe('[mr] legal terms', () => {
     );
     expect(informal.map(([key]) => key)).toEqual([]);
     expect([...marathi].some(([, text]) => /आपण|आपल्या/.test(text))).toBe(true);
+  });
+});
+
+describe('Devanagari sentence ends', () => {
+  const DANDAS = /[\u0964\u0965]/;
+  /** A full stop right after a Devanagari letter or sign, at the end of the text or before a space. */
+  const DEVANAGARI_FULL_STOP = /[\u0900-\u0963]\.(\s|$)/;
+
+  it('[mr] ends sentences with the full stop, never with the danda or double danda', () => {
+    const marathi = [...entries('mr')];
+    expect(marathi.length).toBeGreaterThan(100);
+    expect(marathi.filter(([, text]) => DANDAS.test(text)).map(([key]) => key)).toEqual([]);
+    expect(marathi.filter(([, text]) => DEVANAGARI_FULL_STOP.test(text)).length).toBeGreaterThan(100);
+  });
+
+  it('[hi] keeps the danda as its sentence end', () => {
+    const hindi = [...entries('hi')];
+    expect(hindi.filter(([, text]) => text.includes('\u0964')).length).toBeGreaterThan(100);
   });
 });
