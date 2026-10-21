@@ -193,6 +193,20 @@ export function formatLatency(ms: number | null | undefined, language?: string):
   return `${new Intl.NumberFormat(intlLocale(language), { maximumFractionDigits: 1 }).format(ms / 1000)} s`;
 }
 
+/**
+ * Suffix that marks the demo seed's illustrative usage rows in the model column
+ * (`ILLUSTRATIVE_MODEL_LABEL` in `backend/verdictum/seed.py`): ` (illustrative)`, or the Hungarian
+ * ` (illusztratív)` that databases seeded before 2026-10-21 store. The suffix is interface text,
+ * so the usage report shows it in the UI language whichever form is stored.
+ */
+const ILLUSTRATIVE_SUFFIX = / \((?:illustrative|illusztratív)\)$/;
+
+/** The model name of an illustrative demo usage row without its stored suffix; `null` for any other row. */
+export function illustrativeModel(model: string): string | null {
+  const match = ILLUSTRATIVE_SUFFIX.exec(model);
+  return match ? model.slice(0, match.index) || null : null;
+}
+
 /** Percentage thresholds for the budget bar (spec: 75 % warning, 90 % critical). */
 export const BUDGET_WARNING_PERCENT = 75;
 export const BUDGET_CRITICAL_PERCENT = 90;

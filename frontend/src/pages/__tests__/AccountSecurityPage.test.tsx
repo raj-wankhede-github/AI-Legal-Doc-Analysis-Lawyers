@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me, SessionInfo } from '../../api/types';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeMe } from '../../test/fixtures';
+import { makeFirm, makeMe } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import AccountSecurityPage from '../AccountSecurityPage';
 
@@ -47,7 +47,7 @@ const SESSIONS: SessionInfo[] = [
 const enrollingMe = (): Me =>
   makeMe({
     mfa_enrollment_required: true,
-    firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+    firm: makeFirm({ mfa_required: true }),
   });
 
 function setup(): FetchMock {
@@ -94,7 +94,7 @@ describe('AccountSecurityPage — enrolment required', () => {
           mfa_enabled: true,
           mfa_verified: true,
           mfa_enrollment_required: false,
-          firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+          firm: makeFirm({ mfa_required: true }),
         }),
       );
       return jsonResponse({ recovery_codes: RECOVERY_CODES });
@@ -236,7 +236,7 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
         makeMe({
           mfa_enabled: true,
           mfa_verified: true,
-          firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+          firm: makeFirm({ mfa_required: true }),
         }),
       );
       return errorResponse(400, 'mfa_required_by_firm');
@@ -286,7 +286,7 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
       makeMe({
         mfa_enabled: true,
         mfa_verified: true,
-        firm: { id: '22222222-2222-4222-8222-222222222222', name: 'Kovács & Társai Ügyvédi Iroda', mfa_required: true },
+        firm: makeFirm({ mfa_required: true }),
       }),
     );
     expect(screen.getByTestId('mfa-required-by-firm')).toBeInTheDocument();

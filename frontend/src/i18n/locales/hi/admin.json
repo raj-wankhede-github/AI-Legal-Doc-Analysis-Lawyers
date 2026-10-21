@@ -199,6 +199,7 @@
       "table_label": "हाल की AI कॉल",
       "empty": "इस अवधि में कोई AI कॉल नहीं हुई।",
       "system_user": "सिस्टम",
+      "illustrative_model": "{{model}} (उदाहरणात्मक)",
       "columns": {
         "time": "समय",
         "purpose": "प्रयोजन",

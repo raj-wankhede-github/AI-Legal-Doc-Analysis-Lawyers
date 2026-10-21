@@ -11,6 +11,7 @@ import {
   formatDetails,
   formatIsoDay,
   formatLatency,
+  illustrativeModel,
   isIsoDate,
   isLocked,
   isPlausibleEmail,
@@ -141,6 +142,17 @@ describe('money and budget', () => {
     expect(parseBudgetInput(1.234)).toEqual({ ok: false, error: 'budget_decimals' });
     expect(parseBudgetInput('1e3')).toEqual({ ok: false, error: 'budget_invalid' });
     expect(parseBudgetInput(Number.NaN)).toEqual({ ok: false, error: 'budget_invalid' });
+  });
+
+  it("recognises the demo seed's illustrative usage rows, in both stored label forms", () => {
+    expect(illustrativeModel('claude-opus-5-5 (illustrative)')).toBe('claude-opus-5-5');
+    // Databases seeded before 2026-10-21 store the Hungarian label.
+    expect(illustrativeModel('claude-opus-5-5 (illusztratív)')).toBe('claude-opus-5-5');
+    expect(illustrativeModel('claude-opus-5-5')).toBeNull();
+    expect(illustrativeModel('demo')).toBeNull();
+    expect(illustrativeModel('claude-opus-5-5 (illustrative) v2')).toBeNull();
+    expect(illustrativeModel('claude-opus-5-5(illustrative)')).toBeNull();
+    expect(illustrativeModel(' (illustrative)')).toBeNull();
   });
 });
 

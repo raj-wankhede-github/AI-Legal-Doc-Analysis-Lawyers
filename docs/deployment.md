@@ -496,7 +496,7 @@ docker compose --profile demo run --rm -e VERDICTUM_SEED_PASSWORD seed
 ```
 
 Outside production the seed also adds an illustrative history: past working-day dates for its records, plausible
-last sign-ins and labelled demo AI usage rows (model `claude-opus-5-5 (illusztratív)`), so the usage report and
+last sign-ins and labelled demo AI usage rows (model `claude-opus-5-5 (illustrative)`), so the usage report and
 the dashboard show figures. These are demo figures, not real costs; `--no-history` switches this off, and a
 production seed never adds it.
 

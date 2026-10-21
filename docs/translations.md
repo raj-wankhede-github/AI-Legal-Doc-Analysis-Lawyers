@@ -55,13 +55,16 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 182 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
 | `templates` | 97 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 374 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
+| `admin` | 375 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
 | `account` | 83 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,441** | | | |
+| **Total** | **1,442** | | | |
 
-The 1,441 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,442 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
-selectable. Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b).
+selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
+in the UI language). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the
+strings changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the
+illustrative label) were machine-written that day.
 
 ## 2. Where the texts live and how they load
 
@@ -101,13 +104,24 @@ These apply to every new or changed string.
 - Sentence ends: Hindi ends a sentence with the danda *।*; Marathi ends it with the full stop *.*, as English does,
   never with the danda (product owner, 2026-10-21). The same rule holds for the backend texts, the sample documents
   and the India prompts.
-- Markers are copied verbatim: `[[HIÁNYZÓ: …]]` in the template hints is the marker the Hungarian drafting engine
-  writes and must stay recognisable.
+- No Hungarian interface text outside the Hungarian bundle (product owner, 2026-10-21). English is the default
+  language, and Hindi and Marathi are translations of the English text, so `en`, `hi` and `mr` contain no Hungarian
+  example names, dates or abbreviations. Content stays in its own language: documents, AI output, Hungarian drafts
+  and their markers do not come from the bundles.
+- Markers are copied verbatim. The hints that mention the missing-data marker name both forms, as the drafting
+  engine writes them in the draft's language: `[[MISSING: …]]` (English, Hindi and Marathi drafts) and
+  `[[HIÁNYZÓ: …]]` in Hungarian drafts, for example "a missing-data marker ([[MISSING: …]]; [[HIÁNYZÓ: …]] in
+  Hungarian drafts)". Apart from the language's own name *Magyar* in the language menu (next rule),
+  `[[HIÁNYZÓ: …]]` is the only Hungarian token allowed in `en`, `hi` and `mr`, and only next to `[[MISSING: …]]`
+  (section 6).
 - Language names in the dropdown (`common:languages.*`) are each written in their own language and are the same in
   every bundle. Language names used as data labels (`common:content_languages.*`, `templates:languages.*`) are
   translated into the UI language.
 - Examples inside placeholders (`*_placeholder*`) may keep their proper names, reference numbers and e-mail
-  addresses.
+  addresses. In `en`, `hi` and `mr` the names are fictional English names (*Example Builders Ltd v. Sample
+  Developments plc*), written in Devanagari in Hindi and Marathi; only the Hungarian bundle uses Hungarian names
+  (*Építő-Mester Kft.*). Date examples use the British English order day, month, year of the English UI (`en-GB`,
+  *17 October 2026*), in Hindi and Marathi with the month in Devanagari, never the Hungarian *2026. október 17.*
 
 ## 4. Fixed legal and product terms
 
@@ -217,6 +231,13 @@ inflects वकील in the oblique case as वकिलां- (for example �
     `[mr] legal terms`);
   - Marathi strings contain no danda (*।*, *॥*) and end sentences with the full stop; Hindi strings keep the danda
     (`Devanagari sentence ends`).
+- `frontend/src/i18n/__tests__/englishDefault.test.ts`:
+  - `en`, `hi` and `mr` contain no Hungarian letters (*á é í ó ö ő ú ü ű*) except in the token `[[HIÁNYZÓ: …]]`, which
+    appears only next to `[[MISSING: …]]`;
+  - they contain no Hungarian company forms (*Kft.*, *Zrt.*, ...), *kontra*, *pl.*, *oldal* or Hungarian dates
+    (*2026. november 17.*);
+  - the default language is English, also for a browser set to Hungarian (`hu-HU`) with nothing stored on the
+    device: the browser language is never detected.
 - `frontend/src/i18n/__tests__/lazyLoad.test.ts`: a Hindi bundle loads on demand with all eleven namespaces, the
   English text shows until it arrives, and a later language switch wins over a slower earlier one.
 - `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi.

@@ -1,5 +1,32 @@
 /** Test data factories mirroring the backend seed (spec §10). */
-import type { ChunkDetail, Me, Meta, Taxonomy } from '../api/types';
+import type { ChunkDetail, Me, MeFirm, Meta, Taxonomy } from '../api/types';
+
+/** The demo firm: Hungarian legal profile (drafts in Hungarian only, documents in Hungarian or English). */
+export function makeFirm(overrides: Partial<MeFirm> = {}): MeFirm {
+  return {
+    id: '22222222-2222-4222-8222-222222222222',
+    name: 'Kovács & Társai Ügyvédi Iroda',
+    mfa_required: false,
+    legal_profile: 'hu',
+    default_content_language: 'hu',
+    document_languages: ['hu', 'en'],
+    output_languages: ['hu'],
+    ...overrides,
+  };
+}
+
+/** A firm with the India legal profile (English, Hindi and Marathi content; English by default). */
+export function makeIndiaFirm(overrides: Partial<MeFirm> = {}): MeFirm {
+  return makeFirm({
+    id: '22222222-2222-4222-8222-2222222222a1',
+    name: 'Example Legal LLP',
+    legal_profile: 'in',
+    default_content_language: 'en',
+    document_languages: ['en', 'hi', 'mr'],
+    output_languages: ['en', 'hi', 'mr'],
+    ...overrides,
+  });
+}
 
 export function makeMe(overrides: Partial<Me> = {}): Me {
   return {
@@ -11,11 +38,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     mfa_enabled: false,
     mfa_verified: false,
     mfa_enrollment_required: false,
-    firm: {
-      id: '22222222-2222-4222-8222-222222222222',
-      name: 'Kovács & Társai Ügyvédi Iroda',
-      mfa_required: false,
-    },
+    firm: makeFirm(),
     ...overrides,
   };
 }

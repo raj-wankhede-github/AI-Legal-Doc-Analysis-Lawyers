@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import type { UsageByCase, UsageByUser, UsageCall } from '../../api/admin';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useFormatters } from '../../i18n/format';
-import { formatCost, formatCount, formatLatency, toAmount } from './adminUtils';
+import { formatCost, formatCount, formatLatency, illustrativeModel, toAmount } from './adminUtils';
 import { PurposeLabel } from './UsageCharts';
 
 const TOP_ROWS = 10;
@@ -159,6 +159,13 @@ function ErrorCodeCell({ code }: { code: string | null }) {
   );
 }
 
+/** The model of a call; the demo seed's illustrative rows say so in the UI language. */
+function ModelName({ model }: { model: string }) {
+  const { t } = useTranslation('admin');
+  const illustrative = illustrativeModel(model);
+  return <>{illustrative === null ? model : t('usage.recent.illustrative_model', { model: illustrative })}</>;
+}
+
 /** The last AI calls of the period with status badges and error codes. */
 export function RecentCallsTable({ calls }: { calls: UsageCall[] }) {
   const { t, i18n } = useTranslation('admin');
@@ -216,7 +223,7 @@ export function RecentCallsTable({ calls }: { calls: UsageCall[] }) {
                     </Table.Td>
                     <Table.Td>
                       <Text size="xs" ff="monospace">
-                        {call.model}
+                        <ModelName model={call.model} />
                       </Text>
                     </Table.Td>
                     <Table.Td>

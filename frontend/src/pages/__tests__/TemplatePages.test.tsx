@@ -4,7 +4,7 @@ import type { Template } from '../../api/templates';
 import type { Me } from '../../api/types';
 import { makeTemplate, TEMPLATE_ID } from '../../features/drafts/__tests__/draftFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeAdmin, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
+import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import TemplateEditorPage from '../TemplateEditorPage';
 import TemplatesPage from '../TemplatesPage';
@@ -215,9 +215,76 @@ describe('TemplateEditorPage – admin editor', () => {
     expect(api.callsTo('POST', '/api/templates')[0]!.body).toMatchObject({
       name: 'Új sablon',
       case_type: null,
+      language: 'hu',
       sections: [{ key: 'tenyek', title: 'Tények', kind: 'ai', instructions: 'Foglalja össze.', fixed_text: '', required: true }],
     });
     await waitFor(() => expect(router.state.location.pathname).toBe(`/templates/${created.id}`));
+  });
+
+  it('keeps the template of a Hungarian firm in Hungarian while the English interface stays English', async () => {
+    const created = makeTemplate({ id: '70000000-0000-4000-8000-0000000000fe', name: 'Felszólítás', version: 1 });
+    const api = setup()
+      .on('POST', '/api/templates', () => jsonResponse(created, { status: 201 }))
+      .on('GET', `/api/templates/${created.id}`, created);
+    const { user } = renderEditor(makeAdmin({ locale: 'en' }), 'new');
+    const language = await screen.findByLabelText('Language');
+    // The drafts' language is content (the firm's only output language); its label is interface text.
+    expect(language).toBeDisabled();
+    expect(language).toHaveDisplayValue('Hungarian');
+    expect(within(language).getAllByRole('option').map((option) => option.textContent)).toEqual(['Hungarian']);
+    const help = screen.getByTestId('placeholder-help');
+    expect(within(help).getByText("Date of generation, in the template's language (e.g. 17 October 2026)")).toBeInTheDocument();
+    expect(help).toHaveTextContent('missing-data marker ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts)');
+    expect(help).not.toHaveTextContent(/október/);
+
+    await user.type(screen.getByLabelText(/^Template name/), 'Felszólítás');
+    const section = sectionCard(0);
+    await user.type(within(section).getByLabelText(/^Key/), 'tenyek');
+    await user.type(within(section).getByLabelText(/^Section title/), 'Tények');
+    await user.type(within(section).getByLabelText(/^Instructions for the AI/), 'Foglalja össze.');
+    await user.click(screen.getByRole('button', { name: 'Create template' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/templates')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/templates')[0]!.body).toMatchObject({ name: 'Felszólítás', language: 'hu' });
+  });
+
+  it('offers the draft languages of the India profile, English by default, and sends the chosen one', async () => {
+    const created = makeTemplate({ id: '70000000-0000-4000-8000-0000000000fd', name: 'Legal notice', language: 'hi' });
+    const api = setup()
+      .on('POST', '/api/templates', () => jsonResponse(created, { status: 201 }))
+      .on('GET', `/api/templates/${created.id}`, created);
+    const { user } = renderEditor(makeAdmin({ locale: 'en', firm: makeIndiaFirm() }), 'new');
+    const language = await screen.findByLabelText('Language');
+    expect(language).toBeEnabled();
+    expect(language).toHaveDisplayValue('English');
+    expect(within(language).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'English',
+      'Hindi',
+      'Marathi',
+    ]);
+    await user.selectOptions(language, 'hi');
+    await user.type(screen.getByLabelText(/^Template name/), 'Legal notice');
+    const section = sectionCard(0);
+    await user.type(within(section).getByLabelText(/^Key/), 'facts');
+    await user.type(within(section).getByLabelText(/^Section title/), 'Facts');
+    await user.type(within(section).getByLabelText(/^Instructions for the AI/), 'Summarise the facts.');
+    await user.click(screen.getByRole('button', { name: 'Create template' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/templates')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/templates')[0]!.body).toMatchObject({ name: 'Legal notice', language: 'hi' });
+  });
+
+  it('shows the stored language of an existing template and keeps it on save', async () => {
+    let current: Template = makeTemplate({ language: 'mr' });
+    const api = setup().on('GET', DETAIL_PATH, () => jsonResponse(current));
+    api.on('PUT', DETAIL_PATH, (request) => {
+      current = { ...current, ...(request.body as Partial<Template>), version: current.version + 1 };
+      return jsonResponse(current);
+    });
+    const { user } = renderEditor(makeAdmin({ locale: 'en', firm: makeIndiaFirm() }));
+    await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
+    expect(screen.getByLabelText('Language')).toHaveDisplayValue('Marathi');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.callsTo('PUT', DETAIL_PATH)).toHaveLength(1));
+    expect(api.callsTo('PUT', DETAIL_PATH)[0]!.body).toMatchObject({ language: 'mr' });
   });
 
   it('deactivates an active template after confirmation', async () => {

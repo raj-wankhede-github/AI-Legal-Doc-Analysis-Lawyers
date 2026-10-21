@@ -13,6 +13,16 @@ export type IsoDate = string;
 /** UI locales with a translation; the language pickers list them in `src/i18n/languages.ts`. */
 export type Locale = 'hu' | 'en' | 'hi' | 'mr';
 
+/**
+ * Language of document text and of AI output (cases, documents, templates, drafts). Independent of
+ * the UI {@link Locale}: a Hungarian firm's drafts stay Hungarian whatever the interface language.
+ */
+export type ContentLanguage = 'hu' | 'en' | 'hi' | 'mr';
+export const CONTENT_LANGUAGES: readonly ContentLanguage[] = ['hu', 'en', 'hi', 'mr'];
+
+/** A firm's jurisdiction pack (`firms.legal_profile`): Hungary or India. */
+export type LegalProfile = 'hu' | 'in';
+
 /** Firm-level role, ordered admin > lawyer > assistant. */
 export type FirmRole = 'admin' | 'lawyer' | 'assistant';
 export const FIRM_ROLES: readonly FirmRole[] = ['admin', 'lawyer', 'assistant'];
@@ -31,6 +41,13 @@ export interface MeFirm {
   id: Id;
   name: string;
   mfa_required: boolean;
+  legal_profile: LegalProfile;
+  /** Default language of new cases and templates (one of {@link MeFirm.output_languages}). */
+  default_content_language: ContentLanguage;
+  /** Languages a document may be uploaded in. */
+  document_languages: ContentLanguage[];
+  /** Languages a case, template or draft may be written in (Hungarian profile: `hu` only). */
+  output_languages: ContentLanguage[];
 }
 
 export interface Me {
@@ -149,10 +166,16 @@ export interface DirectoryUser {
 
 export type TaxonomyKind = 'case_type' | 'procedural_stage' | 'objective';
 
-export interface Tax {
-  key: string;
+/** The labels of a taxonomy item; `label_hi` and `label_mr` are set only for India-profile items. */
+export interface TaxonomyLabels {
   label_hu: string;
   label_en: string;
+  label_hi?: string | null;
+  label_mr?: string | null;
+}
+
+export interface Tax extends TaxonomyLabels {
+  key: string;
 }
 
 export interface Taxonomy {

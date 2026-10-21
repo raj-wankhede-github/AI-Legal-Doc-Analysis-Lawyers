@@ -274,8 +274,9 @@ as the API:
   versions, jobs and the demo provider's usage rows; the audit log keeps its real times and the invitation its
   real 72-hour expiry), the users get plausible last sign-ins, and with the demo provider the seed adds AI usage
   rows for three weeks of work on the sample case. Those rows carry Claude token counts priced with
-  `ai/pricing.py` (about USD 20-30 over three weeks) and the model label `claude-opus-5-5 (illusztratív)`. They
-  are demo figures for the usage report and the dashboard; no API call is made.
+  `ai/pricing.py` (about USD 20-30 over three weeks) and the model label `claude-opus-5-5 (illustrative)`
+  (databases seeded before 2026-10-21 store the Hungarian `(illusztratív)`; the usage report shows the label in the
+  UI language either way). They are demo figures for the usage report and the dashboard; no API call is made.
 
 | Account | Firm role | Name |
 |---|---|---|

@@ -81,7 +81,6 @@ const LATIN_ALLOWED_KEYS = new Set<string>([
   'auth:login.email_placeholder',
   'auth:invite.full_name_placeholder',
   'admin:invitations.email_placeholder',
-  'cases:form.title_placeholder',
   'cases:form.title_placeholder_in',
   'cases:form.reference_no_placeholder',
   'cases:form.reference_no_placeholder_in',

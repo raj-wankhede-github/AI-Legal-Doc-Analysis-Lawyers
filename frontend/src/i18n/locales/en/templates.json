@@ -79,7 +79,7 @@
     "kind_ai": "AI-written",
     "kind_fixed": "Fixed text",
     "required": "Required section",
-    "required_hint": "If a required AI section cannot be written, the whole generation fails; an optional section is left with a [[HIÁNYZÓ: …]] marker instead.",
+    "required_hint": "If a required AI section cannot be written, the whole generation fails; an optional section is left with a missing-data marker instead ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts).",
     "optional": "Optional",
     "instructions": "Instructions for the AI",
     "instructions_hint": "What the section should contain. The AI may take facts only from the case documents.",
@@ -91,12 +91,12 @@
   },
   "placeholders": {
     "title": "Available placeholders",
-    "intro": "Only these placeholders are replaced in fixed text, by plain text substitution. If the case lacks the value, the draft shows a [[HIÁNYZÓ: …]] marker.",
+    "intro": "Only these placeholders are replaced in fixed text, by plain text substitution. If the case lacks the value, the draft shows a missing-data marker ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts).",
     "case_title": "Case title",
     "case_reference_no": "Reference number",
     "case_client_name": "Client name",
     "case_opposing_party": "Opposing party",
-    "today": "Date of generation (e.g. 2026. október 17.)",
+    "today": "Date of generation, in the template's language (e.g. 17 October 2026)",
     "firm_name": "Firm name",
     "copy": "Copy {{placeholder}}"
   },
