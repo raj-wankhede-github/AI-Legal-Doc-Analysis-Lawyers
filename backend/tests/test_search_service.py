@@ -8,10 +8,12 @@ depends on the dialect.
 
 from __future__ import annotations
 
+import json
 import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +28,10 @@ from tests.fixtures.ingestion.builders import make_world
 from verdictum.errors import AppError
 from verdictum.models import Case, Firm
 from verdictum.services.search import (
+    ParsedQuery,
     build_snippet,
     deva_tsquery,
+    digit_forms,
     parse_query,
     profile_of,
     search,
@@ -35,7 +39,14 @@ from verdictum.services.search import (
     stem,
     tokenize,
 )
-from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, sql_unicode_literal
+from verdictum.text.scripts import (
+    DEVA_DIGITS,
+    SEARCH_FOLD_FROM,
+    SEARCH_FOLD_TO,
+    fold_deva_digits,
+    normalize_query,
+    sql_unicode_literal,
+)
 
 SAMPLES_IN = Path(__file__).resolve().parents[2] / "samples" / "in"
 
@@ -473,21 +484,15 @@ def test_hindi_plural_matches(db: Session) -> None:
     assert _snippets(db, firm, case, "शिकायत") == both
 
 
-@pytest.mark.parametrize(
-    ("query", "languages"),
-    [
-        ("004512", {"mr", "en"}),
-        # Only the deva profile folds digits: hu and en keep today's tokens (and PostgreSQL statement).
-        ("००४५१२", {"mr"}),
-        ("०04५१2", {"mr"}),
-    ],
-)
-def test_devanagari_and_ascii_digits_match(db: Session, query: str, languages: set[str]) -> None:
+@pytest.mark.parametrize("query", ["004512", "००४५१२", "०04५१2"])
+def test_devanagari_and_ascii_digits_match(db: Session, query: str) -> None:
+    """Digits are script-neutral (2026-10-26): Devanagari digits in a query also find the Latin digits of an
+    English passage (before, only Hindi and Marathi passages)."""
     firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"), ("en", [EN_NOTICE], "notice_en.pdf"))
     hits = search(db, firm.id, case.id, query)
-    assert {hit.language for hit in hits} == languages
-    marathi = next(hit for hit in hits if hit.language == "mr")
-    assert [marathi.snippet[start:end] for start, end in marathi.highlights] == ["००४५१२"]
+    assert {hit.language for hit in hits} == {"mr", "en"}
+    highlighted = {hit.language: [hit.snippet[start:end] for start, end in hit.highlights] for hit in hits}
+    assert highlighted == {"mr": ["००४५१२"], "en": ["004512"]}
 
 
 @pytest.mark.parametrize(
@@ -671,6 +676,325 @@ def test_indian_sample_documents_are_searchable(db: Session) -> None:
     assert [reply.snippet[start:end] for start, end in reply.highlights] == ["सुरक्षा"]  # म्हणून: a stopword
     (reply,) = search(db, firm.id, case.id, '"सुरक्षा म्हणून"')  # quoted: the stopword is part of the phrase
     assert [reply.snippet[start:end] for start, end in reply.highlights] == ["सुरक्षा म्हणून"]
+
+
+# --------------------------------------------------------------------------- languages: digits (2026-10-26)
+# Recorded before Devanagari digits were read as Latin digits in Hungarian and English passages
+# (USER_DECISIONS, answers after the phase 2 review, Q1): for every query without a Devanagari digit the
+# PostgreSQL statement (SQL text and parameters) and the SQLite results must stay byte-identical. Regenerate
+# only for an intended change of search.
+GOLDEN_SEARCH = Path(__file__).resolve().parent / "golden" / "search_without_devanagari_digits.json"
+GOLDEN_FIRM_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+GOLDEN_CASE_ID = uuid.UUID("00000000-0000-4000-8000-000000000002")
+GOLDEN_LANGUAGE_SETS: tuple[tuple[str, ...], ...] = (
+    ("hu",),
+    ("en",),
+    ("hi",),
+    ("mr",),
+    ("en", "hu"),
+    ("en", "mr"),
+    ("hi", "mr"),
+    ("en", "hi", "hu", "mr"),
+)
+EN_DEVANAGARI_DIGITS = "The Marathi memo writes the cheque number as ००४५१२ and the date as १४.०९.२०२६."
+GOLDEN_DOCUMENTS: tuple[tuple[str, list[str], str], ...] = (
+    ("hu", [CONTRACT_PAGE, PENALTY_PAGE], "szerzodes.pdf"),
+    (
+        "hu",
+        ["A 004512 számú csekket a bank fedezethiány miatt 2026. augusztus 14-én visszaküldte."],
+        "csekk.pdf",
+    ),
+    (
+        "en",
+        ["\n\n".join((EN_NOTICE, "The dishonour memo arrived.", "A notice.", EN_DEVANAGARI_DIGITS))],
+        "notice_en.pdf",
+    ),
+    (
+        "hi",
+        ["\n\n".join((HI_REPLY, HI_COMPLAINTS, "चेक संख्या ००४५१२ केवल सुरक्षा के रूप में दिया गया था।"))],
+        "reply_hi.docx",
+    ),
+    ("mr", ["\n\n".join((MR_MEMO, MR_COURT, "धनादेश मिळाला; क्रमांक नंतर कळवला जाईल."))], "memo_mr.pdf"),
+)
+# Queries without a Devanagari digit: words of every language, Latin digits, identifiers, the query syntax,
+# stopwords, nukta spellings and digits of other scripts (Bengali, Arabic-Indic, full-width), which are not
+# folded.
+GOLDEN_QUERIES: tuple[str, ...] = (
+    "kötbér",
+    "szerződésben",
+    "SZERZŐDÉS",
+    "EM-2026/0147",
+    '"napi 242 500"',
+    "kötbér -napi",
+    "felmondás or kötbér",
+    "-kamat",
+    "a az és",
+    "004512",
+    "14.09.2026",
+    "4,50,000",
+    "Rs. 4,50,000",
+    "cheque 004512",
+    "cheques -memo",
+    "dishonour or notice -memo",
+    "धनादेश",
+    "न्यायालयाने",
+    "शिकायतों",
+    "धनादेश क्रमांक",
+    '"धनादेश क्रमांक"',
+    "धनादेश -अपुऱ्या",
+    "धनादेश 004512",
+    "आहे",
+    "-मेमो",
+    "क़ानूनी",
+    "रु.4,50,000/-",
+    "चेक or cheque or csekket",
+    "০০৪৫১২",
+    "٠٠٤٥١٢",
+    "００４５１２",
+)
+
+
+def _jsonable(value: Any) -> Any:
+    return str(value) if isinstance(value, uuid.UUID) else value
+
+
+def golden_statements() -> dict[str, Any]:
+    """``{"sql": [distinct SQL texts], "statements": {"<languages>|<query>": [sql index, params] or None}}``
+    for every golden language set and query (PostgreSQL dialect, fixed firm and case ids)."""
+    texts: list[str] = []
+    statements: dict[str, Any] = {}
+    for languages in GOLDEN_LANGUAGE_SETS:
+        for query in GOLDEN_QUERIES:
+            statement = search_statement(
+                normalize_query(query), set(languages), firm_id=GOLDEN_FIRM_ID, case_id=GOLDEN_CASE_ID
+            )
+            key = f"{'+'.join(languages)}|{query}"
+            if statement is None:
+                statements[key] = None
+                continue
+            sql, params = _pg_sql(statement)
+            if sql not in texts:
+                texts.append(sql)
+            statements[key] = [texts.index(sql), {name: _jsonable(params[name]) for name in sorted(params)}]
+    return {"sql": texts, "statements": statements}
+
+
+def _golden_case(db: Session) -> tuple[Firm, Case]:
+    """A case with the Hungarian, English, Hindi and Marathi :data:`GOLDEN_DOCUMENTS`, created a minute apart
+    (ties keep their order)."""
+    firm = make_firm(db, legal_profile="in")
+    owner = make_user(db, firm)
+    case = make_case(db, firm, owner)
+    for minute, (language, pages, filename) in enumerate(GOLDEN_DOCUMENTS):
+        make_document(
+            db,
+            case,
+            owner,
+            pages=pages,
+            filename=filename,
+            content_language=language,
+            created_at=datetime(2026, 10, 1, 9, minute, tzinfo=UTC),
+        )
+    return firm, case
+
+
+def golden_results(db: Session) -> dict[str, list[list[Any]]]:
+    """``{query: [[filename, page_no, label, language, snippet, highlights, score], ...]}`` on the golden
+    case."""
+    firm, case = _golden_case(db)
+    return {
+        query: [
+            [
+                hit.filename,
+                hit.page_no,
+                hit.label,
+                hit.language,
+                hit.snippet,
+                [list(span) for span in hit.highlights],
+                hit.score,
+            ]
+            for hit in search(db, firm.id, case.id, query, limit=50)
+        ]
+        for query in GOLDEN_QUERIES
+    }
+
+
+def test_the_golden_queries_have_no_devanagari_digit() -> None:
+    assert not [query for query in GOLDEN_QUERIES if set(query) & set(DEVA_DIGITS)]
+    assert all(fold_deva_digits(query) == query for query in GOLDEN_QUERIES)
+    assert all(digit_forms(query) is None for query in GOLDEN_QUERIES)
+
+
+def test_queries_without_devanagari_digits_compile_to_the_recorded_statements() -> None:
+    """Byte-identical PostgreSQL statements (SQL text and bound values) for every golden language set and
+    query, the Hungarian-only statement included."""
+    expected = json.loads(GOLDEN_SEARCH.read_text(encoding="utf-8"))["statements"]
+    actual = golden_statements()
+    assert actual["sql"] == expected["sql"]
+    assert actual["statements"] == expected["statements"]
+    sql_index, params = expected["statements"]["hu|kötbér"]
+    assert expected["sql"][sql_index] == GOLDEN_HU_SQL
+    assert params["websearch_to_tsquery_1"] == "kötbér"
+
+
+def test_queries_without_devanagari_digits_return_the_recorded_results(db: Session) -> None:
+    if _is_postgres(db):
+        pytest.skip("the recorded results are SQLite's; on PostgreSQL the recorded statements pin them")
+    expected = json.loads(GOLDEN_SEARCH.read_text(encoding="utf-8"))["sqlite_results"]
+    assert golden_results(db) == expected
+
+
+# A Devanagari-digit query and the same query typed with Latin digits.
+DEVA_DIGIT_QUERIES: tuple[tuple[str, str], ...] = (
+    ("००४५१२", "004512"),
+    ("०04५१2", "004512"),
+    ("१४.०९.२०२६", "14.09.2026"),
+    ("४,५०,०००", "4,50,000"),
+    ('"No. ००४५१२"', '"No. 004512"'),
+    ("धनादेश ००४५१२", "धनादेश 004512"),
+    ("cheques ००४५१२", "cheques 004512"),
+    ("csekket or चेक -१४.०९.२०२६", "csekket or चेक -14.09.2026"),
+    ("रु.४,५०,०००/-", "रु.4,50,000/-"),
+    ("-००४५१२", "-004512"),
+    ('cheque -"No. ००४५१२', 'cheque -"No. 004512'),
+)
+HU_DEVANAGARI_DIGITS = "A marathi nyelvű levél a csekket ००४५१२ számon említi."
+
+
+def _either_form_sql(statement_sql: str, config: str, plain: str) -> str:
+    """``statement_sql`` with the match and the rank of the ``config`` branch (its query bound as ``plain``)
+    in their two-digit-form versions: ``@@ (typed || latin)`` and ``greatest(ts_rank, ts_rank)``."""
+    vector = f"to_tsvector('{config}'::regconfig, chunks.text)"
+    plain_query = f"websearch_to_tsquery('{config}'::regconfig, %({plain})s::VARCHAR)"
+    typed = f"websearch_to_tsquery('{config}'::regconfig, %(q)s::VARCHAR)"
+    latin = f"websearch_to_tsquery('{config}'::regconfig, %(q_latin)s::VARCHAR)"
+    return statement_sql.replace(
+        f"ts_rank({vector}, {plain_query})",
+        f"greatest(ts_rank({vector}, {typed}), ts_rank({vector}, {latin}))",
+    ).replace(f"{vector} @@ {plain_query}", f"{vector} @@ ({typed} || {latin})")
+
+
+@pytest.mark.parametrize("languages", GOLDEN_LANGUAGE_SETS, ids="+".join)
+def test_a_devanagari_digit_query_runs_in_both_digit_forms(languages: tuple[str, ...]) -> None:
+    """Query-side only: the statement of the Latin-digit query, with just the Hungarian and English match and
+    rank replaced by ``vector @@ (websearch_to_tsquery(q) || websearch_to_tsquery(q_latin))`` and the better
+    of the two ranks. The vector expressions stay those of the indexes; the deva branch is unchanged."""
+    for query, latin in DEVA_DIGIT_QUERIES:
+        assert fold_deva_digits(query) == latin
+        forms = digit_forms(query)
+        assert forms is not None and fold_deva_digits(forms.typed) == fold_deva_digits(forms.latin)
+        deva_statement, latin_statement = (
+            search_statement(text, set(languages), firm_id=GOLDEN_FIRM_ID, case_id=GOLDEN_CASE_ID)
+            for text in (query, latin)
+        )
+        if latin_statement is None:
+            assert deva_statement is None, query
+            continue
+        assert deva_statement is not None, query
+        (sql, params), (latin_sql, latin_params) = _pg_sql(deva_statement), _pg_sql(latin_statement)
+        if languages == ("hu",):
+            expected_sql = _either_form_sql(latin_sql, "hungarian", "websearch_to_tsquery_1")
+        else:
+            expected_sql = _either_form_sql(_either_form_sql(latin_sql, "hungarian", "q"), "english", "q")
+        assert sql == expected_sql, query
+        assert (expected_sql != latin_sql) == bool({"hu", "en"} & set(languages)), query
+        expected_params = {k: v for k, v in latin_params.items() if k not in ("q", "websearch_to_tsquery_1")}
+        if expected_sql != latin_sql:
+            expected_params |= {"q": forms.typed, "q_latin": forms.latin}
+        assert params == expected_params, query
+
+
+def test_digit_forms_keep_the_query_and_exclude_both_forms() -> None:
+    assert all(digit_forms(query) is None for query in GOLDEN_QUERIES)  # bound as typed
+    assert digit_forms("cheque ००४५१२") == ("cheque ००४५१२", "cheque 004512")
+    assert digit_forms("cheque -००४५१२") == ("cheque -००४५१२ -004512", "cheque -004512 -००४५१२")
+    assert digit_forms('a -"No. ००४५१२" b -१४.०९.२०२६ or c') == (
+        'a -"No. ००४५१२" -"No. 004512" b -१४.०९.२०२६ -14.09.2026 or c',
+        'a -"No. 004512" -"No. ००४५१२" b -14.09.2026 -१४.०९.२०२६ or c',
+    )
+    # An unclosed excluded phrase is closed before its twin; exclusions without a Devanagari digit stay.
+    assert digit_forms('१२ -"No. ००४५१२') == (
+        '१२ -"No. ००४५१२" -"No. 004512"',
+        '12 -"No. 004512" -"No. ००४५१२"',
+    )
+    assert digit_forms("१२ -memo -") == ("१२ -memo -", "12 -memo -")
+
+
+def test_hungarian_and_english_parsing_keeps_both_digit_forms() -> None:
+    def tokens(parsed: ParsedQuery) -> list[list[tuple[str, ...]]]:
+        return [[term.tokens for term in alternative] for alternative in parsed.alternatives]
+
+    for profile in ("hungarian", "english"):
+        parsed = parse_query("धनादेश ००४५१२ -१४.०९.२०२६", profile)
+        # The word keeps the hu/en tokenisation (no nukta folding, no stem); the digits come in both forms.
+        assert tokens(parsed) == [[("धनादेश",), ("००४५१२",)], [("धनादेश",), ("004512",)]]
+        assert [term.tokens for term in parsed.excluded] == [("१४", "०९", "२०२६"), ("14", "09", "2026")]
+        assert tokens(parse_query("kötbér or ००४५१२", profile)) == [
+            [("kötbér",)],
+            [("००४५१२",)],
+            [("004512",)],
+        ]
+        assert tokens(parse_query("004512", profile)) == [[("004512",)]]  # a Latin-digit query: unchanged
+        # Bengali, Arabic-Indic and full-width digits are not Devanagari digits: left as typed.
+        for other in ("০০৪৫১২", "٠٠٤٥١٢"):
+            assert tokens(parse_query(other, profile)) == [[(other,)]]
+    assert parse_query("००४५१२", "deva") == parse_query("004512", "deva")  # folded on both sides, as before
+
+
+def test_devanagari_digits_find_the_number_in_every_language(db: Session) -> None:
+    firm, case = _golden_case(db)
+    hu_cheque = GOLDEN_DOCUMENTS[1][1][0]
+
+    def snippets(query: str) -> set[str]:
+        return {hit.snippet for hit in search(db, firm.id, case.id, query, limit=50)}
+
+    hits = search(db, firm.id, case.id, "००४५१२", limit=50)
+    highlighted = {hit.snippet: [hit.snippet[start:end] for start, end in hit.highlights] for hit in hits}
+    assert {hit.language for hit in hits} == {"hu", "en", "hi", "mr"}
+    assert highlighted[hu_cheque] == highlighted[EN_NOTICE] == ["004512"]  # Latin digits
+    assert highlighted[EN_DEVANAGARI_DIGITS] == [
+        "००४५१२"
+    ]  # Devanagari digits in an English passage, as before
+    assert highlighted[MR_MEMO] == ["००४५१२"]
+    # The Latin-digit passages get exactly the hits of the Latin-digit query (passages, ranks, highlights);
+    # the Latin-digit query itself is unchanged and does not find the Devanagari digits of an English passage.
+    latin_hits = search(db, firm.id, case.id, "004512", limit=50)
+    assert [hit for hit in hits if hit.snippet != EN_DEVANAGARI_DIGITS] == latin_hits
+    assert EN_DEVANAGARI_DIGITS not in {hit.snippet for hit in latin_hits}
+    assert snippets("१४.०९.२०२६") == snippets("14.09.2026") | {EN_DEVANAGARI_DIGITS}
+    assert {EN_NOTICE, MR_MEMO} <= snippets("14.09.2026")
+    # Mixed queries keep each language's word matching: the Marathi word only in Marathi passages, the
+    # English stem only in English ones, the Hungarian inflection only in Hungarian ones.
+    assert snippets("धनादेश ००४५१२") == {MR_MEMO}
+    assert snippets("cheques ००४५१२") == {EN_NOTICE, EN_DEVANAGARI_DIGITS}
+    assert snippets("csekket ००४५१२") == {hu_cheque}
+    # An excluded number is excluded in both forms; the Latin-digit exclusion is unchanged.
+    english = {EN_NOTICE, EN_DEVANAGARI_DIGITS}
+    assert english <= snippets("cheque")
+    assert not english & snippets("cheque -००४५१२")
+    assert not english & snippets('cheque -"as ००४५१२" -"No. ००४५१२"')
+    assert EN_NOTICE not in snippets("cheque -004512") and EN_DEVANAGARI_DIGITS in snippets("cheque -004512")
+
+
+def test_a_hungarian_case_finds_both_digit_forms_with_a_devanagari_digit_query(db: Session) -> None:
+    world = make_world(db)
+    make_document(db, world.case, world.owner, pages=[GOLDEN_DOCUMENTS[1][1][0]], filename="csekk.pdf")
+    make_document(db, world.case, world.owner, pages=[HU_DEVANAGARI_DIGITS], filename="level.pdf")
+
+    def highlighted(query: str) -> dict[str, list[str]]:
+        hits = search(db, world.firm.id, world.case.id, query)
+        return {hit.filename: [hit.snippet[start:end] for start, end in hit.highlights] for hit in hits}
+
+    with _statements(db) as statements:
+        assert highlighted("००४५१२") == {"csekk.pdf": ["004512"], "level.pdf": ["००४५१२"]}
+    assert highlighted("004512") == {"csekk.pdf": ["004512"]}  # unchanged
+    assert set(highlighted("csekket")) == {"csekk.pdf", "level.pdf"}
+    assert highlighted("csekket -००४५१२") == {}
+    assert highlighted("csekket -004512") == {"level.pdf": ["csekket"]}  # unchanged
+    if _is_postgres(db):
+        sql, params = statements[-1]
+        assert sql == _either_form_sql(GOLDEN_HU_SQL, "hungarian", "websearch_to_tsquery_1") != GOLDEN_HU_SQL
+        assert (params["q"], params["q_latin"]) == ("००४५१२", "004512")
 
 
 # --------------------------------------------------------------------------- languages: PostgreSQL only

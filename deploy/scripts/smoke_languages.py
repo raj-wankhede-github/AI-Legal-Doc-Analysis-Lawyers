@@ -416,8 +416,8 @@ def india_scenario(client: Client, report: Report, args: argparse.Namespace, pas
     )
     hits = search(client, case["id"], "००४५१२")
     report.check(
-        "search '००४५१२' finds the Latin-digit 004512 (memo)",
-        MEMO in filenames(hits),
+        "search '००४५१२' finds the Latin-digit 004512 (memo, English notice)",
+        {MEMO, "01_legal_notice_s138_en.pdf"} <= set(filenames(hits)),
         ", ".join(filenames(hits)),
     )
     hits = search(client, case["id"], "004512")

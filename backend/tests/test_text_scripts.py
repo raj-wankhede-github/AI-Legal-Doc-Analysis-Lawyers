@@ -26,6 +26,7 @@ import verdictum.ai.prompts
 import verdictum.text.scripts as scripts_module
 from tests.test_drafts_helpers import manifest, sample_pages
 from verdictum.text.scripts import (
+    DEVA_DIGITS,
     DEVA_FRAGMENTATION_THRESHOLD,
     INVISIBLE_CODEPOINTS,
     SEARCH_FOLD_FROM,
@@ -35,6 +36,7 @@ from verdictum.text.scripts import (
     devanagari_share,
     dominant_script,
     estimate_tokens,
+    fold_deva_digits,
     fold_match,
     fold_search,
     grapheme_clusters,
@@ -191,6 +193,18 @@ def test_fold_search() -> None:
     assert fold_search("००४५१२ रु. ४,५०,०००/-") == "004512 रु. 4,50,000/-"
     assert fold_search("आया। आगे॥") == "आया  आगे "
     assert fold_search("Építő-Mester Kft. 1 500 000 Ft") == "Építő-Mester Kft. 1 500 000 Ft"
+
+
+def test_fold_deva_digits_changes_only_devanagari_digits() -> None:
+    """The query fold of the Hungarian and English search branches (product owner, 2026-10-26)."""
+    assert SEARCH_FOLD_FROM[:10] == DEVA_DIGITS and fold_search(DEVA_DIGITS) == "0123456789"
+    assert fold_deva_digits(DEVA_DIGITS) == "0123456789"
+    assert fold_deva_digits("धनादेश क्र. ००४५१२, दि. १४.०९.२०२६") == "धनादेश क्र. 004512, दि. 14.09.2026"
+    # Nothing else: the nukta, chandrabindu, the danda and digits of other scripts stay as they are.
+    other = f"{KA}{NUKTA} हा{CANDRABINDU} आया। \N{BENGALI DIGIT THREE}\N{ARABIC-INDIC DIGIT THREE}３"
+    assert fold_deva_digits(other) == other
+    for text in hungarian_corpus():  # an equal string for every Hungarian (and English) text
+        assert fold_deva_digits(text) == text
 
 
 def test_fold_match() -> None:

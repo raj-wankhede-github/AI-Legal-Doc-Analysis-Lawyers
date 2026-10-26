@@ -14,11 +14,24 @@ has enough characters:
 * **fragmented**: PDFium returns Devanagari printed by Chrome (and many other producers) with spaces inside
   words (:func:`~verdictum.text.scripts.deva_fragmentation` above
   :data:`~verdictum.text.scripts.DEVA_FRAGMENTATION_THRESHOLD`);
-* **legacy font**: Kruti Dev style fonts map Devanagari glyphs to Latin letters, so the layer is Latin
-  gibberish: at least 100 letters, less than 10 % Devanagari, fewer than 3 English or Hungarian function
-  words, and at least 10 % of its Latin tokens switch from a lowercase to an uppercase letter inside the token
-  (glyph codes such as ``eSa``, ``dYfir``, ``gSA``). English annexure pages, also tables, letterheads and
-  statements of account with hardly any function words, have no such tokens and are not suspect.
+* **legacy font**: a non-Unicode Devanagari font draws its glyphs on 8-bit codes, so the layer reads back as
+  Windows-1252 gibberish. Both checks need at least 100 letters and less than 10 % Devanagari; a page
+  flagged by either is ``legacy_font``:
+
+  1. *Shree-Lipi* (primary; Modular Infotech's Shree-Dev fonts, the usual legacy fonts in Maharashtra,
+     product owner 2026-10-26): consonants sit on ASCII letters and on symbols, vowel signs and marks on
+     lowercase letters and Latin-1 symbols (``_m`` = मा, ``§`` = anusvara, ``©`` = reph, ``«`` = ्र). At
+     least 15 % of the tokens with a letter carry such a glyph-code symbol right next to a letter, and at
+     least 4 different ones occur (:func:`shree_lipi_score`). English lines on the same page do not
+     prevent it. Accented Latin-1 letters (``café``, Hungarian names) are letters, not glyph codes, ``₹`` is
+     none either, ``°`` or ``§`` next to a digit or a space does not count, and e-mail addresses, URLs and
+     Windows paths are left out.
+  2. *Kruti Dev* (second signal, unchanged): fewer than 3 English or Hungarian function words, and at least
+     10 % of the Latin tokens switch from a lowercase to an uppercase letter inside the token (glyph codes
+     such as ``eSa``, ``dYfir``, ``gSA``; :func:`kruti_dev_share`).
+
+  English annexure pages, also tables, letterheads and statements of account with hardly any function words,
+  have neither kind of glyph code and are not suspect.
 
 Such a page is read again with Tesseract only (``recognize(..., allow_vision=False)``: never vision, never a
 paid call). The OCR text replaces the layer when its confidence reaches the language threshold and it is
@@ -39,7 +52,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import pypdfium2 as pdfium
 from PIL import Image
@@ -66,9 +79,28 @@ from verdictum.text.scripts import (
 MIN_TEXT_CHARS = 25
 FPDF_ERR_PASSWORD = 4
 
-# Legacy-font check (Devanagari glyphs mapped to Latin letters).
+# Legacy-font checks (Devanagari glyphs on Windows-1252 code points). Both need these two gates.
 LEGACY_FONT_MIN_LETTERS = 100
 LEGACY_FONT_MAX_DEVANAGARI_SHARE = 0.10
+# 1. Shree-Lipi (primary). The symbols that Shree-Dev fonts put Devanagari letters and signs on, and that
+# ordinary English or Hungarian text has next to a letter only by exception: _ म, ` य, ~ ब, ^ भ, \ फ, the
+# vowel signs and marks (¡ ै, ¥ ृ, § and ¨ anusvara, ± chandrabindu, ° candra, © reph, « ्र) and conjuncts
+# (¸ क्क, º क्त, ½ ग्, ...). Left out although Shree-Dev uses them: quotes, dashes, the ellipsis, the bullet,
+# the daggers, superscripts (m²), µ, ® and ™, the brackets, | & @ # $ >.
+SHREE_LIPI_SYMBOLS: frozenset[str] = frozenset("_`~^\\¡¢£¤¥¦§¨©ª«¬¯°±¶¸º¼½¾¿×÷˜‰")
+# Share of the tokens with a letter (e-mail addresses, URLs and Windows paths left out) that have such a
+# symbol right next to a letter. Measured on synthetic Shree-Dev-0714 layers of real sample sentences
+# (tests/fixtures/ingestion/shree_lipi.py): 0.29 (the Marathi OCR proof page, with an English line), 0.37 (a
+# Marathi page with two English lines), 0.43 and 0.46 (Hindi receipt, Marathi reply); 0 on every sample text
+# layer (English, Hungarian, Hindi, Marathi, the Chrome-printed fixture, the bank statement), 0.03 on
+# accented Latin-1 text with ₹ and °, 0.06 on the Kruti Dev lines, 0.10 on an English page listing uploaded
+# files by URL and Windows path with 25°C, Nº and approx~10 (0.18 if URLs and paths counted).
+SHREE_LIPI_MIN_GLYPH_CODE_SHARE = 0.15
+# Different glyph-code symbols among them: 8 or 9 on those Shree-Lipi pages, at most 2 on the samples and
+# most other negatives (also on a letterhead full of underscore e-mail addresses and file names, which
+# reaches a share of 0.19); 4 on that English page with file names, °C, Nº and ~, which the share stops.
+SHREE_LIPI_MIN_SYMBOLS = 4
+# 2. Kruti Dev (second signal).
 LEGACY_FONT_MAX_LATIN_MARKERS = 2  # 3 or more English/Hungarian function words: a real Latin-script page
 # Share of Latin tokens with a lowercase-to-uppercase switch inside (Kruti Dev glyph codes: eSa, dYfir, gSA).
 # English words almost never have one (measured 0 on the English and Hungarian samples, 0.35 on Kruti Dev).
@@ -80,6 +112,20 @@ SuspectKind = Literal["fragmented", "legacy_font"]
 _LATIN_MARKERS = HU_MARKERS | EN_MARKERS
 _ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
 _CASE_SWITCH_RE = re.compile(r"[a-z][A-Z]")
+_LETTER_RE = re.compile(r"[^\W\d_]")
+_SHREE_LIPI_CLASS = "[" + "".join(re.escape(ch) for ch in sorted(SHREE_LIPI_SYMBOLS)) + "]"
+# A glyph-code symbol with a letter right before or right after it.
+_SHREE_LIPI_CODE_RE = re.compile(
+    r"(?<=[^\W\d_])" + _SHREE_LIPI_CLASS + "|" + _SHREE_LIPI_CLASS + r"(?=[^\W\d_])"
+)
+# Tokens that are not words, whose _ ~ \ are no glyph codes: e-mail addresses, URLs, Windows paths (C:\...).
+# A Shree-Lipi word has none of these sequences (its text keeps ASCII punctuation such as ":" before a space).
+_NOT_A_WORD_RE = re.compile(r"@|://|www\.|[A-Za-z]:\\", re.IGNORECASE)
+
+
+class ShreeLipiScore(NamedTuple):
+    share: float  # tokens with a glyph-code symbol next to a letter / tokens with a letter
+    symbols: int  # different glyph-code symbols in those tokens
 
 
 @dataclass
@@ -127,13 +173,37 @@ def text_layer_suspect(text: str, language: str) -> SuspectKind | None:
     letters = sum(1 for ch in text if ch.isalpha())
     if letters < LEGACY_FONT_MIN_LETTERS or devanagari_share(text) >= LEGACY_FONT_MAX_DEVANAGARI_SHARE:
         return None
+    shree = shree_lipi_score(text)
+    if shree.share >= SHREE_LIPI_MIN_GLYPH_CODE_SHARE and shree.symbols >= SHREE_LIPI_MIN_SYMBOLS:
+        return "legacy_font"  # Shree-Lipi, also on a page with English lines
     markers = sum(1 for token in WORD_RE.findall(text.casefold()) if token in _LATIN_MARKERS)
     if markers > LEGACY_FONT_MAX_LATIN_MARKERS:
         return None
-    return "legacy_font" if _glyph_code_share(text) >= LEGACY_FONT_MIN_GLYPH_CODE_SHARE else None
+    return "legacy_font" if kruti_dev_share(text) >= LEGACY_FONT_MIN_GLYPH_CODE_SHARE else None
 
 
-def _glyph_code_share(text: str) -> float:
+def shree_lipi_score(text: str) -> ShreeLipiScore:
+    """How much ``text`` looks like a Shree-Lipi (Shree-Dev) layer: the share of the whitespace-separated
+    tokens with a letter that have a :data:`SHREE_LIPI_SYMBOLS` character right before or after a letter
+    (``_mÂ`m`` for माझ्या, ``Apebm§Zm`` for अशिलांना), and how many different such symbols occur. E-mail
+    addresses, URLs and Windows paths (tokens with ``@``, ``://``, ``www.`` or a drive such as ``C:\\``) are
+    left out."""
+    tokens = [
+        token for token in text.split() if not _NOT_A_WORD_RE.search(token) and _LETTER_RE.search(token)
+    ]
+    if not tokens:
+        return ShreeLipiScore(0.0, 0)
+    coded = 0
+    symbols: set[str] = set()
+    for token in tokens:
+        found = _SHREE_LIPI_CODE_RE.findall(token)
+        if found:
+            coded += 1
+            symbols.update(found)
+    return ShreeLipiScore(coded / len(tokens), len(symbols))
+
+
+def kruti_dev_share(text: str) -> float:
     """Share of the whitespace-separated tokens with an ASCII letter that switch from a lowercase to an
     uppercase letter inside the token: how a Kruti Dev layer looks (``eSa``, ``dYfir``), not English text."""
     latin = [token for token in text.split() if _ASCII_LETTER_RE.search(token)]
@@ -287,9 +357,12 @@ __all__ = [
     "MIN_TEXT_CHARS",
     "ExtractedPage",
     "ExtractionResult",
+    "ShreeLipiScore",
     "SuspectKind",
     "extract_pdf",
+    "kruti_dev_share",
     "ocr_page_text",
     "pdf_page_label",
+    "shree_lipi_score",
     "text_layer_suspect",
 ]

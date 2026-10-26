@@ -6,7 +6,7 @@ This folder holds the working design of the multilingual feature, as approved on
 |---|---|
 | [DESIGN.md](DESIGN.md) | The design (revision 2 plus the approval rules in §0.6): decisions D1 to D20, schema and migration, API and frontend changes, Indian legal content, the demo case, the test plan and the work packages. |
 | [WORK_PACKAGES.json](WORK_PACKAGES.json) | The machine-readable list of the 14 work packages in 5 waves (matches DESIGN.md §7). |
-| [USER_DECISIONS.md](USER_DECISIONS.md) | The product owner's binding decisions (OCR per document, vision fallback defaults, no auto-detect) and the answers after phase 2 (2026-10-21: expert review, register check, sentence ends). |
+| [USER_DECISIONS.md](USER_DECISIONS.md) | The product owner's binding decisions (OCR per document, vision fallback defaults, no auto-detect), the answers after phase 2 (2026-10-21: expert review, register check, sentence ends) and the answers after the phase 2 review (2026-10-26: Devanagari digits in search, Shree-Lipi, word-list review). |
 
 DESIGN.md is a planning document. Where it disagrees with the code or with the documentation in `docs/`, the
 code and `docs/` are right. Line numbers in it refer to commit `b87e2e7`.
@@ -66,7 +66,7 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
     Latin tokens must switch from a lowercase to an uppercase letter inside the token (Kruti Dev glyph codes such
     as `eSa`, `dYfir`). Tabular English annexures (statements of account, bank statements, invoices) have hardly
     any function words and were taken for Kruti Dev before. Legacy fonts without such glyph codes are no longer
-    recognised.
+    recognised by this check; Shree-Lipi layers have their own, primary check since the answers below.
   - *Negating-prefix guard (D12):* the prefix अन् merged into a first vowel (`उचित`/`अनुचित`, `अधिकृत`/`अनधिकृत`),
     the prefix before the light stem or the word without its final vowel sign (`दोषी`/`निर्दोष`), `गैर` written
     apart (a Hindi negation word), and the Marathi negations `नसल्याचे`/`नसल्याचा`/`नसल्याची`, `नसल्यामुळे`,
@@ -96,5 +96,19 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   - *Source drawer (A-S2):* when a cited passage returns 404, the drawer looks the document up. Only a document
     that still exists (processed again) gets the stored quote and the page link; a deleted document takes its
     passages with it and keeps the not-found error, as before phase 3.
+- **Answers after the phase 2 review (2026-10-26, [USER_DECISIONS](USER_DECISIONS.md#answers-after-the-phase-2-review-2026-10-26)).**
+  Where these differ from DESIGN.md (D10, D11), the code and `docs/` are right:
+  - *Search (D11), Q1:* digits are script-neutral. In the English and Hungarian branches a query with
+    Devanagari digits runs in both digit forms, as typed and with Latin digits (query side only, no migration), so
+    `००४५१२` finds `004512` in every language and still finds `००४५१२` written in an English passage; a query
+    without Devanagari digits keeps its statement and results byte for byte (golden snapshot
+    `backend/tests/golden/search_without_devanagari_digits.json`).
+  - *Legacy fonts (D10), Q2:* Shree-Lipi (Shree-Dev glyph codes: symbols such as `_`, `§`, `©`, `«` next to
+    letters, in at least 15 % of the tokens and at least 4 different ones) is the primary check, also on a page
+    with English lines; the Kruti Dev check stays as the second signal. The fixtures are Shree-Dev-0714
+    encodings of the real sample sentences (`backend/tests/fixtures/ingestion/shree_lipi.py`, which holds only
+    the codes the fixtures use, because neither public layout source states a licence); a real Shree-Lipi PDF
+    from a Maharashtra firm should replace them when available.
+  - *Word lists, Q3:* the lists added in the phase 2 review go to the planned native-speaker review.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

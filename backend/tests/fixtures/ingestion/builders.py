@@ -6,26 +6,38 @@ Hindi, Marathi and English realism comes from the committed Indian samples (``sa
 fixtures (``samples/ocr-smoke``) and the Chrome-printed Marathi text-layer fixture (``deva/``). Pillow cannot
 shape Devanagari, so generated image PDFs only carry Latin text; tests that need Devanagari OCR output fake
 Tesseract or use the committed scans. A generated text layer can carry Devanagari (``unicode_text_pdf``, a
-hand-written PDF with a ``/ToUnicode`` map).
+hand-written PDF with a ``/ToUnicode`` map). Legacy-font layers are generated too: Kruti Dev lines
+(``LEGACY_FONT_LINES``) and Shree-Lipi lines encoded from the real sample sentences of
+``samples/source/in/case_facts_in.py`` (``shree_lipi.py``), drawn as a plain text layer (``text_pdf``) or as
+an invisible layer over a committed Devanagari scan (``image_with_text_layer_pdf``).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import io
+import sys
+import textwrap
 import zipfile
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import docx
+import pypdfium2 as pdfium
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib import pdfencrypt
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from sqlalchemy.orm import Session
 
 from tests.factories import make_case, make_firm, make_user
+from tests.fixtures.ingestion import shree_lipi
 from verdictum.models import Case, Firm, User
+from verdictum.services.ingestion import PDFIUM_LOCK
 
 FIXTURES_DIR = Path(__file__).resolve().parent
 SAMPLE_PDF = FIXTURES_DIR / "01_vallalkozasi_szerzodes.pdf"
@@ -43,6 +55,7 @@ IN_RECEIPT_HI_DOCX = IN_SAMPLES_DIR / "02_delivery_receipt_hi.docx"
 IN_MEMO_SCAN_PDF = IN_SAMPLES_DIR / "03_cheque_return_memo_scanned.pdf"
 IN_REPLY_MR_DOCX = IN_SAMPLES_DIR / "04_reply_notice_mr.docx"
 IN_STATEMENT_EN_DOCX = IN_SAMPLES_DIR / "05_statement_of_account_en.docx"
+CASE_FACTS_IN = REPO_SAMPLES_DIR / "source" / "in" / "case_facts_in.py"
 
 # Hindi text as a Kruti Dev style legacy font stores it: Devanagari glyphs on Latin code points. A text layer
 # like this has no Devanagari letters and no English or Hungarian function words.
@@ -146,6 +159,76 @@ def unicode_text_pdf(lines: list[str]) -> bytes:
     out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
     return bytes(out)
+
+
+@cache
+def in_case_facts() -> ModuleType:
+    """``samples/source/in/case_facts_in.py``: the real Hindi and Marathi sentences of the Indian samples."""
+    name = "_verdictum_ingestion_test_case_facts_in"
+    spec = importlib.util.spec_from_file_location(name, CASE_FACTS_IN)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses resolve their module while the file executes
+    spec.loader.exec_module(module)
+    return module
+
+
+def shree_lipi_sentences(language: str) -> tuple[str, ...]:
+    """Real sentences of the Indian samples for Shree-Lipi fixtures: the first eight sentences of the Marathi
+    reply (04) without an eyelash ra, or the Hindi receipt (02) without the rupee sign (the encoder knows
+    neither)."""
+    facts = in_case_facts()
+    if language == "mr":
+        return tuple(s for s in facts.reply_sentences_mr() if "ऱ" not in s)[:8]
+    return tuple(s for s in facts.RECEIPT_SENTENCES_HI if "₹" not in s)
+
+
+def shree_lipi_lines(sentences: tuple[str, ...] | list[str], *, width: int = 80) -> list[str]:
+    """``sentences`` as a Shree-Lipi text layer (``shree_lipi.encode``), wrapped at ``width`` characters so
+    every line stays on an A4 page in :func:`text_pdf`."""
+    lines: list[str] = []
+    for sentence in sentences:
+        lines.extend(textwrap.wrap(shree_lipi.encode(sentence), width=width))
+    return lines
+
+
+def image_with_text_layer_pdf(image: Image.Image, lines: list[str], *, dpi: int) -> bytes:
+    """A one-page PDF that shows ``image`` (``dpi`` sets the page size) and carries ``lines`` as an invisible
+    text layer (text render mode 3, as in an OCR'd scan): PDFium extracts the lines, a render shows only the
+    image. Used for a page whose visible glyphs are Devanagari while its text layer holds legacy-font codes
+    (Windows-1252 characters: reportlab's Helvetica)."""
+    buffer = io.BytesIO()
+    width, height = image.width * 72 / dpi, image.height * 72 / dpi
+    pdf = canvas.Canvas(buffer, pagesize=(width, height))
+    pdf.drawImage(ImageReader(image), 0, 0, width=width, height=height)
+    text = pdf.beginText(56, height - 72)
+    text.setTextRenderMode(3)
+    text.setFont("Helvetica", 11)
+    for line in lines:
+        text.textLine(line)
+    pdf.drawText(text)
+    pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def render_pdf_page(data: bytes, *, dpi: int = 300) -> Image.Image:
+    """Page 1 of the PDF ``data``, rendered in grayscale at ``dpi``."""
+    with PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(data)
+        try:
+            page = pdf[0]
+            try:
+                bitmap = page.render(scale=dpi / 72, grayscale=True)
+                try:
+                    image: Image.Image = bitmap.to_pil().convert("L")  # a copy: the bitmap is freed below
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+        finally:
+            pdf.close()
+    return image
 
 
 def image_pdf(page_texts: list[str]) -> bytes:
