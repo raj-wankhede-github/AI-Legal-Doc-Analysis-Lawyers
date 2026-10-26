@@ -409,6 +409,7 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
                     sectionIndex={index}
                     caseId={caseId}
                     activeDomId={activeDomId}
+                    lang={shown.content.generation?.output_language ?? undefined}
                     edits={editing ? edits : undefined}
                     onEditChange={editing ? onEditChange : undefined}
                   />

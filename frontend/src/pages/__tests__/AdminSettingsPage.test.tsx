@@ -2,15 +2,20 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { AdminTaxonomyItem, FirmSettings } from '../../api/admin';
 import type { Locale } from '../../api/types';
-import { makeSettings, makeTaxonomyItems } from '../../features/admin/__tests__/adminFixtures';
+import {
+  makeIndiaTaxonomyItems,
+  makeSettings,
+  makeTaxonomyItems,
+} from '../../features/admin/__tests__/adminFixtures';
 import i18n, { setLanguage } from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeAdmin } from '../../test/fixtures';
+import { makeAdmin, makeIndiaFirm, makeMeta } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import AdminSettingsPage from '../AdminSettingsPage';
 
 function setup(settings: FirmSettings = makeSettings(), taxonomy: AdminTaxonomyItem[] = makeTaxonomyItems()): FetchMock {
   return installFetchMock()
+    .on('GET', '/api/meta', makeMeta({ ocr_vision_fallback: true }))
     .on('GET', '/api/admin/settings', settings)
     .on('GET', '/api/admin/taxonomy', taxonomy)
     .on('GET', '/api/auth/me', makeAdmin())
@@ -45,7 +50,10 @@ describe('AdminSettingsPage — firm settings', () => {
     expect(save).toBeDisabled();
 
     await user.clear(name);
-    await user.type(name, '  Kovács & Társai Ügyvédi Iroda Kft.  ');
+    // One paste into the cleared (focused) field instead of 38 keystrokes: each keystroke re-renders the whole
+    // settings form, which took this test past the 15 s limit in loaded full runs.
+    await user.paste('  Kovács & Társai Ügyvédi Iroda Kft.  ');
+    expect(name).toHaveValue('  Kovács & Társai Ügyvédi Iroda Kft.  ');
     await user.clear(budget);
     expect(save).toBeEnabled();
     expect(screen.getByText('Mentetlen módosítások vannak.')).toBeInTheDocument();
@@ -113,6 +121,185 @@ describe('AdminSettingsPage — firm settings', () => {
     await user.click(screen.getByRole('button', { name: 'Beállítások mentése' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('A megadott adatok hibásak vagy hiányosak.');
+  });
+});
+
+/** The admin of an India-profile firm, English interface. */
+function renderIndiaAdmin() {
+  return renderWithProviders(<AdminSettingsPage />, {
+    me: makeAdmin({ locale: 'en', mfa_enabled: true, mfa_verified: true, firm: makeIndiaFirm() }),
+  });
+}
+
+const INDIA_SETTINGS = makeSettings({
+  name: 'Deshpande & Associates, Advocates',
+  legal_profile: 'in',
+  default_content_language: 'en',
+  ocr_vision_fallback: false,
+});
+
+describe('AdminSettingsPage — legal profile, languages and AI vision', () => {
+  it('switches a Hungarian firm to the India profile after confirmation, warning that AI vision goes off', async () => {
+    const api = setup();
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...makeSettings(), ocr_vision_fallback: false, ...(request.body as Partial<FirmSettings>) }),
+    );
+    const { user } = renderInLanguage('en');
+    const profile = await screen.findByRole('combobox', { name: /^Legal profile/ });
+    expect(profile).toHaveValue('hu');
+    expect([...(profile as HTMLSelectElement).options].map((option) => option.textContent)).toEqual([
+      'Hungary (HU)',
+      'India (IN)',
+    ]);
+    // Hungarian firms write in Hungarian only: no default language choice.
+    expect(screen.queryByTestId('default-language')).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /AI vision for low-confidence scans/ })).toBeChecked();
+
+    await user.selectOptions(profile, 'in');
+    const defaultLanguage = screen.getByTestId('default-language') as HTMLSelectElement;
+    expect([...defaultLanguage.options].map((option) => option.textContent)).toEqual(['English', 'Hindi', 'Marathi']);
+    expect(defaultLanguage).toHaveValue('en');
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Switch legal profile?' });
+    expect(dialog).toHaveTextContent("The profile's missing default categories and starter templates will be added.");
+    expect(within(dialog).getByTestId('profile-confirm-vision-off')).toHaveTextContent(
+      'AI vision for low-confidence scans will be switched off for this firm.',
+    );
+    expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(1));
+    expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({
+      legal_profile: 'in',
+      default_content_language: 'en',
+    });
+    expect(await screen.findByText('The settings were saved.')).toBeInTheDocument();
+  });
+
+  it('cancels a profile switch without saving; no vision warning when the same save sets it', async () => {
+    const api = setup();
+    const { user } = renderInLanguage('en');
+    const profile = await screen.findByRole('combobox', { name: /^Legal profile/ });
+    await user.selectOptions(profile, 'in');
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Switch legal profile?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(0);
+
+    // Switching AI vision off explicitly in the same save: the dialog has nothing to warn about.
+    await user.click(screen.getByRole('switch', { name: /AI vision for low-confidence scans/ }));
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    dialog = await screen.findByRole('dialog', { name: 'Switch legal profile?' });
+    expect(within(dialog).queryByTestId('profile-confirm-vision-off')).not.toBeInTheDocument();
+  });
+
+  it('changes the default language and switches AI vision on for an India-profile firm (no confirmation)', async () => {
+    const api = setup(INDIA_SETTINGS, makeIndiaTaxonomyItems());
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...INDIA_SETTINGS, ...(request.body as Partial<FirmSettings>) }),
+    );
+    const { user } = renderIndiaAdmin();
+    const defaultLanguage = await screen.findByTestId('default-language');
+    expect(defaultLanguage).toHaveValue('en');
+    await user.selectOptions(defaultLanguage, 'mr');
+    const vision = screen.getByRole('switch', { name: /AI vision for low-confidence scans/ });
+    expect(vision).not.toBeChecked();
+    expect(screen.getByText(/sent as images to the AI provider and re-read\. Charged per page/)).toBeInTheDocument();
+    await user.click(vision);
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({
+      default_content_language: 'mr',
+      ocr_vision_fallback: true,
+    });
+  });
+
+  it('disables the AI vision switch when the deployment has it off', async () => {
+    const api = setup(INDIA_SETTINGS, makeIndiaTaxonomyItems());
+    api.on('GET', '/api/meta', makeMeta({ ocr_vision_fallback: false }));
+    renderIndiaAdmin();
+    expect(await screen.findByTestId('vision-deployment-off')).toHaveTextContent('Switched off for this deployment.');
+    expect(screen.getByRole('switch', { name: /AI vision for low-confidence scans/ })).toBeDisabled();
+  });
+
+  it('installs the missing defaults of the current profile', async () => {
+    const api = setup(INDIA_SETTINGS, makeIndiaTaxonomyItems());
+    api.on('POST', '/api/admin/settings/install-defaults', {
+      taxonomy_keys: ['case_type:consumer', 'objective:consumer_complaint'],
+      template_names: ['Consumer complaint'],
+    });
+    const { user } = renderIndiaAdmin();
+    await user.click(await screen.findByRole('button', { name: 'Install missing defaults' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/admin/settings/install-defaults')).toHaveLength(1));
+    expect(await screen.findByText('Installed 2 categories and 1 templates.')).toBeInTheDocument();
+    // The category list is reloaded.
+    await waitFor(() => expect(api.callsTo('GET', '/api/admin/taxonomy').length).toBeGreaterThan(1));
+  });
+});
+
+describe('AdminSettingsPage — taxonomy of an India-profile firm', () => {
+  it('shows English, Hindi and Marathi labels (no Hungarian column)', async () => {
+    setup(INDIA_SETTINGS, makeIndiaTaxonomyItems());
+    renderIndiaAdmin();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    const headers = within(panel).getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers).toEqual(['Key', 'English label', 'Hindi label', 'Marathi label', 'Order', 'Active', 'Actions']);
+    const rows = within(panel).getAllByTestId('taxonomy-row');
+    expect(rows[0]).toHaveTextContent('धनादेश अनादर (एनआय कायदा कलम 138)');
+    expect(within(rows[1]!).getByText('आपराधिक')).toHaveAttribute('lang', 'hi');
+    // A missing Marathi label is shown as a dash.
+    expect(within(rows[1]!).getByText('–')).toBeInTheDocument();
+  });
+
+  it('adds an item with the English label required and Hindi/Marathi optional', async () => {
+    const api = setup(INDIA_SETTINGS, makeIndiaTaxonomyItems());
+    api.on('POST', '/api/admin/taxonomy', (request) =>
+      jsonResponse({ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01', is_active: true, ...(request.body as object) }, { status: 201 }),
+    );
+    const { user } = renderIndiaAdmin();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    const form = within(panel).getByRole('form', { name: 'Add a new item' });
+    expect(within(form).queryByLabelText('Hungarian label')).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Add' }));
+    // Only the English label is required.
+    expect(within(form).getAllByText('The label must be 1–100 characters.')).toHaveLength(1);
+
+    await user.type(within(form).getByLabelText('English label'), 'Arbitration');
+    expect(within(form).getByLabelText(/^Key/)).toHaveValue('arbitration');
+    await user.type(within(form).getByLabelText('Hindi label'), 'मध्यस्थता');
+    await user.click(within(form).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/admin/taxonomy')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/admin/taxonomy')[0]?.body).toEqual({
+      kind: 'case_type',
+      key: 'arbitration',
+      label_en: 'Arbitration',
+      label_hi: 'मध्यस्थता',
+      sort_order: 30,
+    });
+    expect(await screen.findByText('New item added: Arbitration')).toBeInTheDocument();
+  });
+
+  it('edits the Marathi label and removes an emptied Hindi label', async () => {
+    const api = setup(INDIA_SETTINGS, makeIndiaTaxonomyItems());
+    api.on('PATCH', '/api/admin/taxonomy/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12', (request) =>
+      jsonResponse({ ...makeIndiaTaxonomyItems()[1], ...(request.body as object) }),
+    );
+    const { user } = renderIndiaAdmin();
+    const panel = await screen.findByTestId('taxonomy-panel-case_type');
+    await user.click(within(panel).getByRole('button', { name: 'Edit Criminal' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText('Hungarian label')).not.toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText('Hindi label'));
+    await user.type(within(dialog).getByLabelText('Marathi label'), 'फौजदारी');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/admin/taxonomy/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12')[0]?.body).toEqual({
+        label_hi: null,
+        label_mr: 'फौजदारी',
+      }),
+    );
   });
 });
 

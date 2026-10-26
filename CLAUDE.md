@@ -20,7 +20,7 @@ provider that needs no API key.
 | `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, ...): schema, PostgreSQL RLS, grants, triggers |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py` |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
-| `frontend/e2e/` | Playwright screenshot spec (not a functional suite; not run in CI) |
+| `frontend/e2e/` | Playwright screenshot specs, one per demo firm (not a functional suite; not run in CI) |
 | `samples/` | Fictional Hungarian sample case; `samples/in/` and `samples/ocr-smoke/` fictional Indian documents and OCR proof pages; generators and checks in `samples/source/` |
 | `docs/` | Architecture, data model, API, security, testing, deployment, ADRs (`docs/adr/`) |
 | `deploy/`, `docker-compose.yml`, `.github/workflows/ci.yml` | Caddy, PostgreSQL roles, scripts, compose stack, CI |
@@ -43,7 +43,8 @@ backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/p
 | Security scanners | `make security` (bandit, pip-audit, npm audit) |
 | Docker stack | `make up`, `make down`, `make logs`, `make ps` (needs `.env` from `.env.example`) |
 | Sample documents | in a separate virtualenv: `pip install -r samples/source/requirements.txt`, then `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` (without the tooling the tests skip silently; strict mode makes that an error) and `python samples/source/verify_samples.py --set hu` (or `--set in`, `--set ocr-smoke`) |
-| Screenshots | `cd frontend && npm run screenshots` (English set, against a seeded stack; see `frontend/e2e/README.md`) |
+| Screenshots | `cd frontend && npm run screenshots` (English set, against a seeded stack; `npm run screenshots:in` for the Indian demo firm; see `frontend/e2e/README.md`) |
+| OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing) |
 
 Without GNU make, run the recipe from the `Makefile` directly. The full backend suite takes several minutes; use
 `-k` or a test file while iterating, and run the full suites before declaring work done.
@@ -62,8 +63,9 @@ Without GNU make, run the recipe from the `Makefile` directly. The full backend 
 - **Hungarian behaviour does not change by accident.** The Hungarian prompt files in
   `backend/verdictum/ai/prompts/` are pinned by a SHA-256 snapshot (`test_hungarian_prompt_files_are_unchanged`):
   changing one is a deliberate act with a version bump and an updated snapshot, never a side effect. The same holds
-  for the Hungarian sample files (`samples/*.pdf`, `samples/*.docx`, `samples/manifest.json`) and the Hungarian
-  demo fixtures in `backend/verdictum/ai/demo/fixtures/`.
+  for the Hungarian sample files (`samples/*.pdf`, `samples/*.docx`, `samples/manifest.json`), the Hungarian
+  demo fixtures in `backend/verdictum/ai/demo/fixtures/` and the Hungarian demo outputs, pinned by golden snapshots
+  in `backend/tests/golden/`.
 - **The Hungarian screenshot set `docs/images/screenshots/` is write-locked.** `npm run screenshots:hu` refuses to
   overwrite it unless `E2E_OVERWRITE_HU_SET=1` is set; do not set it unless the user asks for a new HU set.
 - **Grounding.** AI output cites its sources; every quote is verified against the stored chunk text

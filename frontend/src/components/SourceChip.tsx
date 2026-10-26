@@ -94,6 +94,10 @@ export function SourceChip({ source, documentLabel, label, caseId }: SourceChipP
         quote={view.quote}
         verified={view.verified}
         caseId={caseId}
+        documentId={view.documentId}
+        pageNo={view.pageNo}
+        filename={view.filename}
+        pageLabel={view.pageLabel}
       />
     </>
   );

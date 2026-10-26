@@ -2,6 +2,7 @@ import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { useFirm } from '../../api/auth';
 import { useCreateCase } from '../../api/cases';
 import { hasErrorCode } from '../../api/client';
 import { ErrorAlert } from '../../components/ErrorAlert';
@@ -9,7 +10,8 @@ import { notifySuccess } from '../../components/notify';
 import { CaseFormFields } from './CaseFormFields';
 import {
   casePath,
-  EMPTY_CASE_FORM,
+  defaultCaseLanguage,
+  newCaseForm,
   serverFieldErrors,
   toCreateCaseRequest,
   validateCaseForm,
@@ -28,12 +30,17 @@ export function CreateCaseModal({ opened, onClose }: CreateCaseModalProps) {
   const { t } = useTranslation('cases');
   const navigate = useNavigate();
   const createCase = useCreateCase();
-  const [values, setValues] = useState<CaseFormValues>(EMPTY_CASE_FORM);
+  const firm = useFirm();
+  const [state, setValues] = useState<CaseFormValues>(() => newCaseForm(firm));
+  // The firm default fills in a case language that is still empty (the firm may load after mounting).
+  const values: CaseFormValues = state.content_language
+    ? state
+    : { ...state, content_language: defaultCaseLanguage(firm) };
   const [errors, setErrors] = useState<CaseFormErrors>({});
   const [submitError, setSubmitError] = useState<unknown>(null);
 
   const reset = (): void => {
-    setValues(EMPTY_CASE_FORM);
+    setValues(newCaseForm(firm));
     setErrors({});
     setSubmitError(null);
     createCase.reset();

@@ -5,8 +5,8 @@
  * Client-side checks are a convenience only; the server validates every upload again
  * (magic bytes, structure, size) and its error codes are shown to the user.
  */
-import type { Meta } from '../../api/types';
-import type { PageChunk } from '../../api/documents';
+import { isContentLanguage, type ContentLanguage, type MeFirm, type Meta } from '../../api/types';
+import type { CaseDocument, PageChunk } from '../../api/documents';
 import type { TextRange } from '../../components/highlight';
 
 // ---------------------------------------------------------------------------------------------
@@ -63,7 +63,70 @@ export const KNOWN_WARNINGS: ReadonlySet<string> = new Set([
   'ocr_unavailable',
   'ocr_low_confidence',
   'duplicate_document',
+  // Content languages: no OCR model for the language, text in another script or language than the
+  // chosen one, a broken (fragmented or legacy-font) Devanagari text layer.
+  'ocr_language_unavailable',
+  'language_mismatch',
+  'text_layer_suspect',
 ]);
+
+// ---------------------------------------------------------------------------------------------
+// Document language
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Language preselected in the upload panel, as the server resolves a missing `language` field:
+ * the case language when the firm's profile allows it for documents, else the firm default, else
+ * the profile's first document language. `null` while the firm is unknown.
+ */
+export function defaultUploadLanguage(
+  firm: Pick<MeFirm, 'document_languages' | 'default_content_language'> | null | undefined,
+  caseLanguage: string | null | undefined,
+): ContentLanguage | null {
+  if (!firm) return null;
+  const allowed = firm.document_languages;
+  if (isContentLanguage(caseLanguage) && allowed.includes(caseLanguage)) return caseLanguage;
+  if (allowed.includes(firm.default_content_language)) return firm.default_content_language;
+  return allowed[0] ?? null;
+}
+
+export type UploadLanguageHint = 'ocr_unavailable' | 'vision_hint' | 'vision_off_hint';
+
+/**
+ * Hints under the upload language select: no OCR model in this deployment for the language (scans
+ * stay without text; text layers and DOCX files are fine), and for Devanagari languages whether AI
+ * vision re-reads low-confidence scans (deployment switch and firm switch) or such pages are only
+ * flagged. Nothing is disabled: a text-layer PDF or a Word file needs no OCR.
+ */
+export function uploadLanguageHints(
+  language: string | null,
+  meta: Pick<Meta, 'ocr_content_languages' | 'ocr_vision_fallback'> | undefined,
+  firm: Pick<MeFirm, 'ocr_vision_fallback'> | null | undefined,
+): UploadLanguageHint[] {
+  if (!isContentLanguage(language) || !meta) return [];
+  const hints: UploadLanguageHint[] = [];
+  const ocrLanguages = meta.ocr_content_languages;
+  if (ocrLanguages && !ocrLanguages.includes(language)) hints.push('ocr_unavailable');
+  if (language === 'hi' || language === 'mr') {
+    hints.push(meta.ocr_vision_fallback === true && firm?.ocr_vision_fallback === true ? 'vision_hint' : 'vision_off_hint');
+  }
+  return hints;
+}
+
+/**
+ * The language offered by the one-click "Re-run OCR as …" action: the detected language of a
+ * document with the `language_mismatch` warning, when it differs from the document's language and
+ * the firm's profile allows it for documents. Otherwise `null` (the warning keeps its hint only).
+ */
+export function rerunLanguage(
+  document: Pick<CaseDocument, 'warnings' | 'content_language' | 'detected_language'>,
+  firm: Pick<MeFirm, 'document_languages'> | null | undefined,
+): ContentLanguage | null {
+  const detected = document.detected_language;
+  if (!firm || !document.warnings.includes('language_mismatch') || !isContentLanguage(detected)) return null;
+  if (detected === document.content_language || !firm.document_languages.includes(detected)) return null;
+  return detected;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Viewer links / params

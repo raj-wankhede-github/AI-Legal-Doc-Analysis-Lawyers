@@ -3,7 +3,7 @@
  *
  * Files are validated client-side first (extension, size) — rejected files never reach the
  * network — and then uploaded one at a time so progress is meaningful and the server's upload
- * rate limit is respected. Uploads keep running if the tab is left; the document list is
+ * rate limit is respected. Each file keeps the document language chosen when it was added. Uploads keep running if the tab is left; the document list is
  * invalidated after every successful upload, and failures that complete after the tab was
  * left are reported as notifications.
  */
@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { invalidateCase } from '../../api/cases';
 import { isApiError } from '../../api/client';
 import { documentKeys, uploadDocument, type CaseDocument } from '../../api/documents';
+import type { ContentLanguage } from '../../api/types';
 import { useNotifyError } from '../../components/notify';
 import { checkUploadFile } from './documentUtils';
 
@@ -31,6 +32,8 @@ export interface UploadItem {
   requestId: string | null;
   /** Upload size limit in MB that applied (for the "too large" hint). */
   maxMb: number;
+  /** Document language sent with the file (`null`: the server uses the case language). */
+  language: ContentLanguage | null;
   document: CaseDocument | null;
 }
 
@@ -38,6 +41,8 @@ interface QueueEntry {
   id: string;
   /** Case captured when the file was added: a queued file can never go to another case. */
   caseId: string;
+  /** Language captured when the file was added: changing the select later does not affect it. */
+  language: ContentLanguage | null;
   file: File;
 }
 
@@ -49,7 +54,8 @@ export interface UploadQueue {
   items: UploadItem[];
   /** True while any file is waiting or uploading. */
   busy: boolean;
-  add: (files: readonly File[]) => void;
+  /** Queues files with the document language chosen for them (`null`: the case language). */
+  add: (files: readonly File[], language?: ContentLanguage | null) => void;
   cancel: (id: string) => void;
   clearFinished: () => void;
 }
@@ -81,7 +87,7 @@ export function useUploadQueue(caseId: string, maxMb: number): UploadQueue {
     runningRef.current = true;
     try {
       for (let entry = queueRef.current.shift(); entry; entry = queueRef.current.shift()) {
-        const { id, file, caseId: targetCaseId } = entry;
+        const { id, file, caseId: targetCaseId, language } = entry;
         const controller = new AbortController();
         controllersRef.current.set(id, controller);
         patch(id, { status: 'uploading', percent: 0 });
@@ -89,6 +95,7 @@ export function useUploadQueue(caseId: string, maxMb: number): UploadQueue {
         try {
           const created = await uploadDocument(targetCaseId, file, {
             signal: controller.signal,
+            language,
             onProgress: (fraction) => {
               const percent = Math.floor(fraction * 100);
               if (percent !== lastPercent) {
@@ -123,7 +130,7 @@ export function useUploadQueue(caseId: string, maxMb: number): UploadQueue {
   }, [notifyError, patch, queryClient, t]);
 
   const add = useCallback(
-    (files: readonly File[]) => {
+    (files: readonly File[], language: ContentLanguage | null = null) => {
       const maxBytes = maxMb * 1024 * 1024;
       const added: UploadItem[] = [];
       for (const file of files) {
@@ -139,9 +146,10 @@ export function useUploadQueue(caseId: string, maxMb: number): UploadQueue {
           errorCode: problem,
           requestId: null,
           maxMb,
+          language,
           document: null,
         });
-        if (!problem) queueRef.current.push({ id, caseId, file });
+        if (!problem) queueRef.current.push({ id, caseId, language, file });
       }
       if (added.length === 0) return;
       setItems((current) => [...current, ...added]);

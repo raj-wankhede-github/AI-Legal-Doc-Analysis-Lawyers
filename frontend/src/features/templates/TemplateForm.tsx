@@ -28,11 +28,12 @@ import {
   type Template,
 } from '../../api/templates';
 import { useAuth } from '../../auth/context';
-import { ConfirmButton, ErrorAlert, notifySuccess } from '../../components';
+import { ConfirmButton, ErrorAlert, notifySuccess, useNotifyError } from '../../components';
 import { UnsavedChangesDialog } from '../drafts/UnsavedChangesDialog';
 import { useUnsavedChangesGuard } from '../drafts/useUnsavedChangesGuard';
 import { PlaceholderHelp } from './PlaceholderHelp';
 import { SectionEditor } from './SectionEditor';
+import { StarterNotice } from './StarterTemplate';
 import { TaxonomySelect } from './TaxonomySelect';
 import {
   defaultTemplateLanguage,
@@ -113,6 +114,8 @@ export function TemplateForm({ template }: TemplateFormProps) {
   const createMutation = useCreateTemplate();
   const updateMutation = useUpdateTemplate(template?.id ?? 'new');
   const deactivateMutation = useDeactivateTemplate(template?.id ?? 'new');
+  const reviewMutation = useUpdateTemplate(template?.id ?? 'new');
+  const notifyError = useNotifyError();
   const mutation = template ? updateMutation : createMutation;
 
   const clientErrors = submitted ? validateTemplateForm(values) : {};
@@ -158,6 +161,20 @@ export function TemplateForm({ template }: TemplateFormProps) {
     }
   };
 
+  /**
+   * "Mark as reviewed": replaces the stored template unchanged except for the starter flag (a new
+   * version). Disabled while the form has unsaved changes, which the replacement would not contain.
+   */
+  const markReviewed = async (): Promise<void> => {
+    if (!template || reviewMutation.isPending) return;
+    try {
+      await reviewMutation.mutateAsync({ ...toTemplateInput(formFromTemplate(template)), is_starter: false });
+      notifySuccess(t('starter.reviewed'));
+    } catch (error) {
+      notifyError(error);
+    }
+  };
+
   const sectionsError = errors['sections'];
 
   return (
@@ -175,6 +192,13 @@ export function TemplateForm({ template }: TemplateFormProps) {
               <Alert role="note" color="gray" variant="light" icon={<IconInfoCircle size={18} />} data-testid="template-inactive">
                 {t('editor.inactive_notice')}
               </Alert>
+            )}
+            {template?.is_starter && (
+              <StarterNotice
+                onMarkReviewed={() => void markReviewed()}
+                markingReviewed={reviewMutation.isPending}
+                markDisabled={dirty || mutation.isPending}
+              />
             )}
             <Paper withBorder p="md">
               <Stack gap="sm">

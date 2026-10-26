@@ -1,8 +1,9 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Citation, VerifiedSource } from '../../api/types';
+import { makeDocumentDetail } from '../../features/documents/__tests__/documentFixtures';
 import { errorResponse, installFetchMock } from '../../test/fetchMock';
-import { makeChunk, makeMe } from '../../test/fixtures';
+import { IN_SAMPLE_TEXT, makeChunk, makeIndiaFirm, makeMe } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import { SourceChip } from '../SourceChip';
 import { SourceDrawer } from '../SourceDrawer';
@@ -73,6 +74,102 @@ describe('SourceDrawer', () => {
     expect(
       await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.'),
     ).toBeInTheDocument();
+    expect(screen.queryByTestId('passage-replaced')).not.toBeInTheDocument();
+  });
+
+  it('shows the stored quote and links to the page when the passage was replaced (404)', async () => {
+    // A Marathi document processed again (new language): its old passage ids are gone, the document is not.
+    const api = installFetchMock()
+      .on('GET', CHUNK_PATH, () => errorResponse(404, 'not_found'))
+      .on(
+        'GET',
+        '/api/documents/doc-04',
+        makeDocumentDetail({ id: 'doc-04', filename: '04_reply_notice_mr.docx', content_language: 'mr' }),
+      );
+    renderWithProviders(
+      <SourceDrawer
+        opened
+        onClose={() => {}}
+        chunkId={chunk.id}
+        quote={IN_SAMPLE_TEXT.mr}
+        verified
+        caseId="case-1"
+        documentId="doc-04"
+        pageNo={2}
+        filename="04_reply_notice_mr.docx"
+        pageLabel="पृष्ठ 2"
+      />,
+      { me: makeMe({ locale: 'en', firm: makeIndiaFirm() }) },
+    );
+    const fallback = await screen.findByTestId('passage-replaced');
+    expect(fallback).toHaveTextContent(
+      'This passage was replaced when the document was processed again. The stored quote is shown; open the page to find it.',
+    );
+    expect(within(fallback).getByTestId('stored-quote')).toHaveTextContent(IN_SAMPLE_TEXT.mr);
+    expect(within(fallback).getByText('04_reply_notice_mr.docx')).toBeInTheDocument();
+    // The stored label "पृष्ठ 2" in the English UI.
+    expect(within(fallback).getByText('Page 2')).toBeInTheDocument();
+    expect(within(fallback).getByRole('link', { name: /Open in document/ })).toHaveAttribute(
+      'href',
+      '/cases/case-1/documents/doc-04?page=2',
+    );
+    // No error alert, and no passage text (it no longer exists).
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passage-text')).not.toBeInTheDocument();
+    expect(api.callsTo('GET', CHUNK_PATH)).toHaveLength(1);
+    expect(api.callsTo('GET', '/api/documents/doc-04')).toHaveLength(1);
+  });
+
+  it('keeps the not-found error, without the replaced note or a link, when the document was deleted', async () => {
+    // Deleting a document deletes its passages; analyses, answers and drafts keep their sources.
+    const api = installFetchMock()
+      .on('GET', CHUNK_PATH, () => errorResponse(404, 'not_found'))
+      .on('GET', `/api/documents/${chunk.document_id}`, () => errorResponse(404, 'not_found'));
+    renderWithProviders(
+      <SourceDrawer
+        opened
+        onClose={() => {}}
+        chunkId={chunk.id}
+        quote="köteles a vállalkozói díjat"
+        verified
+        caseId="case-1"
+        documentId={chunk.document_id}
+        pageNo={3}
+        filename={chunk.filename}
+        pageLabel="3. oldal"
+      />,
+      { me: makeMe() },
+    );
+    expect(
+      await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('passage-replaced')).not.toBeInTheDocument();
+    expect(screen.queryByText(/újrafeldolgozásakor/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Megnyitás a dokumentumban/ })).not.toBeInTheDocument();
+    expect(api.callsTo('GET', `/api/documents/${chunk.document_id}`)).toHaveLength(1);
+  });
+
+  it('shows the document lookup error when it fails for another reason', async () => {
+    installFetchMock()
+      .on('GET', CHUNK_PATH, () => errorResponse(404, 'not_found'))
+      .on('GET', `/api/documents/${chunk.document_id}`, () => errorResponse(500, 'internal_error'));
+    renderWithProviders(
+      <SourceDrawer opened onClose={() => {}} chunkId={chunk.id} quote="köteles" documentId={chunk.document_id} pageNo={3} />,
+      { me: makeMe() },
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveAttribute('data-error-code', 'internal_error');
+    expect(screen.queryByTestId('passage-replaced')).not.toBeInTheDocument();
+  });
+
+  it('keeps the error alert for other errors even when the document is known', async () => {
+    installFetchMock().on('GET', CHUNK_PATH, () => errorResponse(500, 'internal_error'));
+    renderWithProviders(
+      <SourceDrawer opened onClose={() => {}} chunkId={chunk.id} quote="köteles" documentId={chunk.document_id} pageNo={3} />,
+      { me: makeMe() },
+    );
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('passage-replaced')).not.toBeInTheDocument();
   });
 
   it('does not fetch while closed', () => {

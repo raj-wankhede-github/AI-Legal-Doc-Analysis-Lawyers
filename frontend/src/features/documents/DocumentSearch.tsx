@@ -3,6 +3,7 @@ import { IconSearch, IconX } from '@tabler/icons-react';
 import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { useProfileContext } from '../../api/auth';
 import { SEARCH_MAX_LENGTH, SEARCH_MIN_LENGTH, useCaseSearch, type SearchHit } from '../../api/documents';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { buildHighlightSegments } from '../../components/highlight';
@@ -13,15 +14,31 @@ import { documentViewerPath, toHighlightRanges } from './documentUtils';
 /**
  * Search snippet with highlighted hits. The snippet is untrusted document text: it is split
  * into string slices by the server's offsets and rendered as text nodes, hits wrapped in
- * `<mark>` — no HTML is ever parsed.
+ * `<mark>` — no HTML is ever parsed. `language` (the passage's content language) becomes the
+ * `lang` attribute, so Devanagari passages get their taller line height.
  */
-export function SnippetText({ snippet, highlights }: { snippet: string; highlights: unknown }) {
+export function SnippetText({
+  snippet,
+  highlights,
+  language,
+}: {
+  snippet: string;
+  highlights: unknown;
+  language?: string | null;
+}) {
   const segments = useMemo(
     () => buildHighlightSegments(snippet, toHighlightRanges(highlights)),
     [snippet, highlights],
   );
   return (
-    <Text size="sm" className="vd-passage-text" data-testid="search-snippet" component="p" m={0}>
+    <Text
+      size="sm"
+      className="vd-passage-text"
+      data-testid="search-snippet"
+      component="p"
+      m={0}
+      lang={language ?? undefined}
+    >
       {segments.map((segment, index) =>
         segment.highlight ? (
           <mark key={index} className="vd-quote-highlight">
@@ -58,7 +75,7 @@ function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
             {page}
           </Badge>
         </Group>
-        <SnippetText snippet={hit.snippet} highlights={hit.highlights} />
+        <SnippetText snippet={hit.snippet} highlights={hit.highlights} language={hit.language} />
       </Stack>
     </Paper>
   );
@@ -67,6 +84,7 @@ function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
 /** Full-text search across the case documents, linking each hit to the viewer. */
 export function DocumentSearch({ caseId }: { caseId: string }) {
   const { t } = useTranslation('documents');
+  const profile = useProfileContext();
   const [input, setInput] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
@@ -102,7 +120,7 @@ export function DocumentSearch({ caseId }: { caseId: string }) {
           <TextInput
             style={{ flex: 1 }}
             aria-label={t('search.label')}
-            placeholder={t('search.placeholder')}
+            placeholder={t('search.placeholder', { context: profile })}
             value={input}
             maxLength={SEARCH_MAX_LENGTH}
             onChange={(event) => setInput(event.currentTarget.value)}

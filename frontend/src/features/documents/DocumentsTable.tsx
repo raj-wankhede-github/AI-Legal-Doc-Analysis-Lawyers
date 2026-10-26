@@ -8,7 +8,7 @@ import { documentsApi, useDeleteDocument, type CaseDocument } from '../../api/do
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { notifySuccess, useNotifyError } from '../../components/notify';
 import { useFormatters } from '../../i18n/format';
-import { DocumentStatusBadge, DocumentWarnings, OcrBadge } from './DocumentBadges';
+import { DocumentStatusBadge, DocumentWarnings, LanguageBadge, OcrBadge } from './DocumentBadges';
 import { documentViewerPath, fileExtension, isSafeCode } from './documentUtils';
 
 export interface DocumentsTableProps {
@@ -58,7 +58,7 @@ function DownloadButton({ document }: { document: CaseDocument }) {
   );
 }
 
-/** Documents of a case with processing status, OCR marker, warnings and actions. */
+/** Documents of a case with processing status, language, OCR marker, warnings and actions. */
 export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableProps) {
   const { t } = useTranslation('documents');
   const format = useFormatters();
@@ -99,6 +99,9 @@ export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableP
             {document.status === 'failed' && <FailureReason code={document.error_code} />}
           </Stack>
         </Table.Td>
+        <Table.Td>
+          <LanguageBadge language={document.content_language} />
+        </Table.Td>
         <Table.Td>{document.ocr_used ? <OcrBadge /> : <Text c="dimmed">–</Text>}</Table.Td>
         <Table.Td>{ready && document.page_count !== null ? document.page_count : '–'}</Table.Td>
         <Table.Td style={{ whiteSpace: 'nowrap' }}>{format.bytes(document.size_bytes)}</Table.Td>
@@ -137,12 +140,13 @@ export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableP
   });
 
   return (
-    <Table.ScrollContainer minWidth={860}>
+    <Table.ScrollContainer minWidth={960}>
       <Table aria-label={t('list.table_label')} verticalSpacing="sm">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('fields.filename')}</Table.Th>
             <Table.Th>{t('fields.status')}</Table.Th>
+            <Table.Th>{t('fields.language')}</Table.Th>
             <Table.Th>{t('fields.ocr')}</Table.Th>
             <Table.Th>{t('fields.pages')}</Table.Th>
             <Table.Th>{t('fields.size')}</Table.Th>

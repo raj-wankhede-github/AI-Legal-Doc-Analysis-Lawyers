@@ -20,8 +20,48 @@ export type Locale = 'hu' | 'en' | 'hi' | 'mr';
 export type ContentLanguage = 'hu' | 'en' | 'hi' | 'mr';
 export const CONTENT_LANGUAGES: readonly ContentLanguage[] = ['hu', 'en', 'hi', 'mr'];
 
+export function isContentLanguage(value: unknown): value is ContentLanguage {
+  return typeof value === 'string' && (CONTENT_LANGUAGES as readonly string[]).includes(value);
+}
+
 /** A firm's jurisdiction pack (`firms.legal_profile`): Hungary or India. */
 export type LegalProfile = 'hu' | 'in';
+export const LEGAL_PROFILES: readonly LegalProfile[] = ['hu', 'in'];
+
+export function isLegalProfile(value: unknown): value is LegalProfile {
+  return typeof value === 'string' && (LEGAL_PROFILES as readonly string[]).includes(value);
+}
+
+/** What a legal profile allows (mirrors `PROFILES` in backend `verdictum/languages.py`). */
+export interface LegalProfileSpec {
+  /** Languages a document may be uploaded in. */
+  document_languages: readonly ContentLanguage[];
+  /** Languages of cases, templates and drafts; the firm default is one of them. */
+  output_languages: readonly ContentLanguage[];
+  default_content_language: ContentLanguage;
+  /** `ocr_vision_fallback` of new firms; a switch to a profile where it is false turns the firm switch off. */
+  vision_fallback_default: boolean;
+}
+
+/**
+ * The profile registry, used where the UI must show a profile the firm does not have yet (the
+ * profile switch in the firm settings). The current firm's own lists come from `me.firm`, and the
+ * server validates every value again.
+ */
+export const LEGAL_PROFILE_SPECS: Readonly<Record<LegalProfile, LegalProfileSpec>> = {
+  hu: {
+    document_languages: ['hu', 'en'],
+    output_languages: ['hu'],
+    default_content_language: 'hu',
+    vision_fallback_default: true,
+  },
+  in: {
+    document_languages: ['en', 'hi', 'mr'],
+    output_languages: ['en', 'hi', 'mr'],
+    default_content_language: 'en',
+    vision_fallback_default: false,
+  },
+};
 
 /** Firm-level role, ordered admin > lawyer > assistant. */
 export type FirmRole = 'admin' | 'lawyer' | 'assistant';
@@ -48,6 +88,8 @@ export interface MeFirm {
   document_languages: ContentLanguage[];
   /** Languages a case, template or draft may be written in (Hungarian profile: `hu` only). */
   output_languages: ContentLanguage[];
+  /** The firm's own switch for AI vision re-reading of low-confidence scans (upload hints). */
+  ocr_vision_fallback: boolean;
 }
 
 export interface Me {
@@ -192,6 +234,13 @@ export interface Meta {
   ocr_engine: string;
   /** Upload size limit in MB (server-enforced; used for early client-side checks). */
   max_upload_mb?: number;
+  /**
+   * Content languages whose scanned pages this deployment can OCR (upload hints only: text-layer
+   * PDFs and DOCX files need no OCR model).
+   */
+  ocr_content_languages?: ContentLanguage[];
+  /** Deployment switch of the AI vision fallback (always off with the demo provider). */
+  ocr_vision_fallback?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -136,6 +136,25 @@ describe('DraftEditorPage – reading and review flags', () => {
     expect(paragraph).toHaveTextContent('<script>alert(2)</script>');
   });
 
+  it('marks the paragraph text with the draft language (D17) and leaves Hungarian drafts without one', async () => {
+    const marathi = makeContent([
+      makeSection({
+        paragraphs: [makeParagraph({ text: 'आरोपीने दिनांक १४.०९.२०२६ रोजी नोटीस मिळाल्याचे मान्य केले आहे.' })],
+      }),
+    ]);
+    marathi.generation = { ...marathi.generation!, output_language: 'mr' };
+    setup(makeDetail([makeVersion(1, { content: marathi })]));
+    const view = renderPage();
+    await waitForEditor();
+    expect(within(paragraphs()[0]!).getByText(/नोटीस/).closest('[lang]')).toHaveAttribute('lang', 'mr');
+    view.unmount();
+
+    setup(makeDetail());
+    renderPage();
+    await waitForEditor();
+    expect(paragraphs().every((item) => item.querySelector('[lang]') === null)).toBe(true);
+  });
+
   it('moves focus through the flagged paragraphs with "Következő megjelölt bekezdés"', async () => {
     setup(makeDetail());
     const { user } = renderPage();

@@ -294,6 +294,7 @@ export const AUDIT_ACTION_PREFIXES = [
   'draft.',
   'user.',
   'settings.',
+  'firm.',
   'analysis.',
   'qa.',
   'template.',

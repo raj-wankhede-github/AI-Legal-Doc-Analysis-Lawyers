@@ -1,8 +1,9 @@
 """Worker start-up: allowed Tesseract language packs that are not installed are logged once.
 
-With the Docker allow-list ``hun+eng+hin+mar`` a missing ``tesseract-ocr-hin``/``-mar`` package would make OCR
-fail on every Hindi or Marathi page; the worker says so once when it starts. Tesseract itself being absent
-(this Windows dev machine) is not a pack problem and logs nothing.
+With the Docker allow-list ``hun+eng+hin+mar`` a missing ``tesseract-ocr-hin``/``-mar`` package makes
+Tesseract read every Hindi or Marathi page with ``eng`` alone (unusable low-confidence text, no error); the
+worker says so once when it starts. Tesseract itself being absent (this Windows dev machine) is not a pack
+problem and logs nothing.
 """
 
 from __future__ import annotations

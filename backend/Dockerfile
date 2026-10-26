@@ -50,7 +50,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VERDICTUM_OCR_LANGUAGES=hun+eng+hin+mar
 
 # OCR engine + Tesseract (hun, eng, hin, mar) models (Debian "fast" tessdata); each document is OCR'd only with
-# the models of its content language. No recommends (keeps compilers, docs and X11 out of the image).
+# the models of its content language. No recommends (keeps compilers, docs and X11 out of the image). The build
+# fails when `tesseract --list-langs` lacks one of the four models.
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends \
             tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar \
@@ -73,9 +74,15 @@ WORKDIR /app
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY verdictum ./verdictum
+# Build-time smoke: the app imports, the Hungarian and Indian demo fixtures and the India prompt set are in the
+# image, and the OCR self-test (`python -m verdictum.ocr_selftest`, run by CI and `make ocr-smoke`) imports on
+# its own, without a database.
 RUN python -m compileall -q -j 0 /app/verdictum /app/alembic \
  && python -c "import verdictum.main, verdictum.worker, verdictum.models" \
- && test -f /app/verdictum/ai/demo/fixtures/sample_case_facts.json
+ && test -f /app/verdictum/ai/demo/fixtures/sample_case_facts.json \
+ && test -f /app/verdictum/ai/demo/fixtures/in_sample_case_facts.json \
+ && test -f /app/verdictum/ai/prompts/system_legal_analyst_in.md \
+ && python -c "import verdictum.ocr_selftest"
 
 USER 10001:10001
 EXPOSE 8000

@@ -1,9 +1,9 @@
 /**
  * Drafting templates (spec §5 "Templates & taxonomy admin").
  *
- * - `GET    /api/templates?case_type=&procedural_stage=&objective=&include_inactive=` → {@link Template}[]
- *   (a filter also matches templates that are not restricted on that axis; `include_inactive` is
- *   honoured for firm admins only)
+ * - `GET    /api/templates?case_type=&procedural_stage=&objective=&language=&include_inactive=` →
+ *   {@link Template}[] (a taxonomy filter also matches templates that are not restricted on that axis,
+ *   `language` matches exactly; `include_inactive` is honoured for firm admins only)
  * - `GET    /api/templates/{id}` → {@link Template}
  * - `POST   /api/templates` (admin) → 201 {@link Template}
  * - `PUT    /api/templates/{id}` (admin) → {@link Template} (full replacement, bumps `version`)
@@ -14,7 +14,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiPath } from './client';
-import type { ContentLanguage, Id, IsoDateTime } from './types';
+import { isContentLanguage, type ContentLanguage, type Id, type IsoDateTime } from './types';
 
 // ---------------------------------------------------------------------------------------------
 // Limits mirrored from backend/verdictum/schemas/templates.py
@@ -69,7 +69,16 @@ export interface Template {
   case_type: string | null;
   procedural_stage: string | null;
   objective: string | null;
+  /**
+   * Content language of the drafts made from the template, as stored (normally one of the firm's
+   * output languages; a template kept from another legal profile may have another one).
+   */
   language: string;
+  /**
+   * A starter template shipped with a legal profile: a starting point that an advocate must review
+   * before use. An admin clears it with "Mark as reviewed".
+   */
+  is_starter: boolean;
   is_active: boolean;
   version: number;
   sections: TemplateSection[];
@@ -89,6 +98,8 @@ export interface TemplateInput {
    * language on create, the stored language on replace.
    */
   language: ContentLanguage | null;
+  /** `null`/omitted: `false` on create, unchanged on replace. */
+  is_starter?: boolean | null;
   is_active: boolean;
   sections: TemplateSection[];
 }
@@ -97,6 +108,8 @@ export interface TemplateFilters {
   case_type?: string | null;
   procedural_stage?: string | null;
   objective?: string | null;
+  /** Content language of the drafts (exact match). */
+  language?: string | null;
   include_inactive?: boolean;
 }
 
@@ -146,7 +159,9 @@ export function normalizeTemplate(value: unknown): Template | null {
     case_type: asOptionalKey(record['case_type']),
     procedural_stage: asOptionalKey(record['procedural_stage']),
     objective: asOptionalKey(record['objective']),
-    language: asString(record['language']) || 'hu',
+    // The stored language as sent: a missing one stays empty (the editor then offers the firm's choices).
+    language: asString(record['language']),
+    is_starter: record['is_starter'] === true,
     is_active: record['is_active'] !== false,
     version: typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : 1,
     sections: sections.map(normalizeSection).filter((item): item is TemplateSection => item !== null),
@@ -177,6 +192,7 @@ export function cleanTemplateFilters(filters: TemplateFilters): TemplateFilters 
   if (filters.case_type) result.case_type = filters.case_type;
   if (filters.procedural_stage) result.procedural_stage = filters.procedural_stage;
   if (filters.objective) result.objective = filters.objective;
+  if (isContentLanguage(filters.language)) result.language = filters.language;
   if (filters.include_inactive) result.include_inactive = true;
   return result;
 }
@@ -197,6 +213,7 @@ export const templatesApi = {
           case_type: clean.case_type,
           procedural_stage: clean.procedural_stage,
           objective: clean.objective,
+          language: clean.language,
           include_inactive: clean.include_inactive ? 'true' : undefined,
         },
         signal,

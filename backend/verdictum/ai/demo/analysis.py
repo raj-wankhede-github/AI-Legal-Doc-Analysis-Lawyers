@@ -6,30 +6,40 @@ gaps are flagged honestly instead of being papered over.
 
 Two modes:
 
-1. **Sample case.** When the passages contain the bundled fictional sample documents (``samples/``,
-   recognised by verbatim signature sentences from ``samples/manifest.json``, see
-   ``fixtures/sample_case_documents.json``), the hand-authored Hungarian outputs in
-   ``fixtures/sample_case_{facts,issues,evidence}.json`` are returned. Fixtures store ``{doc, quote}`` pairs;
-   the passage ref (``S#``) is resolved at runtime by locating the quote in that document's passages, so the
-   output stays correct however the documents were chunked. A quote that no single passage contains (chunk
-   boundary, passage not selected) is shortened to the longest verbatim prefix/suffix found in one passage,
-   or dropped — never invented.
+1. **Sample case.** When the passages contain the bundled fictional sample case of the firm's legal profile,
+   the hand-authored outputs of that case are returned. There are two fixture sets (:data:`FIXTURE_SETS`),
+   one per profile: the Hungarian case (``samples/``, ``fixtures/sample_case_*.json``, Hungarian prose) for
+   Hungarian-profile firms and the Indian case (``samples/in``, ``fixtures/in_sample_case_*.json``, English
+   prose) for India-profile firms; the other profile's sample documents get the generic heuristics. A set is
+   recognised by verbatim signature sentences from its manifest (``*_documents.json``) when all its required
+   documents are present. Fixtures store ``{doc, quote}`` pairs; the passage ref (``S#``) is resolved at
+   runtime by locating the quote in that document's passages, so the output stays correct however the
+   documents were chunked. A quote that no single passage contains (chunk boundary, passage not selected) is
+   shortened to the longest verbatim prefix/suffix found in one passage, or dropped — never invented. An
+   optional document that is missing (a scan without OCR) gets the open question of
+   ``missing_optional_notes``.
 2. **Generic heuristics** for any other documents: facts are sentences with dates, amounts and party
    markers; issues and evidence are conservative keyword-driven outlines that mark everything as
-   preliminary/unverified and list what a lawyer must still examine.
+   preliminary/unverified and list what a lawyer must still examine. Hungarian-profile firms get the
+   Hungarian heuristics (``generic_*``); India-profile firms (``extras["legal_profile"] == "in"``) get
+   ``generic_*_in``: English prose, ``dd.mm.yyyy`` / English / Hindi / Marathi dates, rupee amounts with
+   lakh grouping, Indian party roles and issue outlines whose legal bases are all "(to be verified)".
 
 Lawyer guidance is used where a keyword generator honestly can: the issues step moves the issues whose title
 or description contains a guidance keyword to the front and says which keywords it used. The other steps say
 that the guidance was recorded but not processed.
 
 The text helpers at the top (sentence splitting, verbatim matching) are shared with
-:mod:`verdictum.ai.demo.qa`.
+:mod:`verdictum.ai.demo.qa` and :mod:`verdictum.ai.demo.drafting`. ``sentence_spans(text, profile="in")``
+also ends a sentence at the danda and knows English and Devanagari abbreviations; the Hungarian split is
+unchanged.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -61,6 +71,14 @@ from verdictum.ai.schemas.analysis import (
 )
 from verdictum.ai.schemas.common import SourceRef
 from verdictum.ai.verification import normalize_for_match
+from verdictum.languages import MONTH_NAMES
+from verdictum.text.lexicon import (
+    DEVA_ABBREVIATIONS,
+    DEVA_SENTENCE_FINAL_WORDS,
+    DEVA_STOPWORDS,
+    deva_stem,
+)
+from verdictum.text.scripts import WORD_RE, fold_match, grapheme_clusters
 
 logger = logging.getLogger("verdictum.ai.demo.analysis")
 
@@ -70,6 +88,15 @@ SAMPLE_DOCUMENTS_FIXTURE = "sample_case_documents.json"
 SAMPLE_FACTS_FIXTURE = "sample_case_facts.json"
 SAMPLE_ISSUES_FIXTURE = "sample_case_issues.json"
 SAMPLE_EVIDENCE_FIXTURE = "sample_case_evidence.json"
+# Sample-case fixture sets (name, file prefix, language of the hand-authored prose). The name is the legal
+# profile the set serves: a firm's sample case is recognised only in its own profile's set, so a Hungarian
+# firm is recognised exactly as before the Indian set existed (and gets the Hungarian heuristics for the
+# Indian samples, as it did then).
+FIXTURE_SETS: tuple[tuple[str, str, str], ...] = (
+    ("hu", "sample_case", "hu"),
+    ("in", "in_sample_case", "en"),
+)
+INDIA_PROFILE = "in"
 
 MAX_QUOTE_CHARS = 300
 MIN_FRAGMENT_CHARS = 25
@@ -110,6 +137,54 @@ INVOICE_NOT_PROCESSED_NOTE = (
     "A szkennelt végszámla (EM-2026/0147) szövege nem szerepel az elemzett szakaszok között (például mert a "
     "szövegfelismerés nem futott le); a számla adatait az eredeti példányon kell ellenőrizni."
 )
+"""The Hungarian sample set's ``missing_optional_notes`` entry for the scanned invoice (in the fixture)."""
+
+
+@dataclass(frozen=True)
+class NoteTexts:
+    """The notes the analysis generators add, in one language of the demo prose."""
+
+    guidance: str
+    guidance_ranked: str  # {keywords}
+    guidance_unmatched: str
+    truncation: str
+    missing_passage_gap: str
+    open_quote: str
+    close_quote: str
+
+
+NOTE_TEXTS: dict[str, NoteTexts] = {
+    "hu": NoteTexts(
+        guidance=DEMO_GUIDANCE_NOTE,
+        guidance_ranked=DEMO_GUIDANCE_RANKED_NOTE,
+        guidance_unmatched=DEMO_GUIDANCE_UNMATCHED_NOTE,
+        truncation=TRUNCATION_NOTE,
+        missing_passage_gap=MISSING_PASSAGE_GAP,
+        open_quote="„",
+        close_quote="”",
+    ),
+    # India profile: the demo analysis prose is English whatever the case language (design D15).
+    "en": NoteTexts(
+        guidance=(
+            "Demo mode: the advocate's guidance was recorded, but the rule-based demo generator does not "
+            "process it; a real analysis would weigh the material accordingly."
+        ),
+        guidance_ranked=(
+            "Demo mode: the issues related to the keywords of the advocate's guidance ({keywords}) were "
+            "moved to the front; beyond that the rule-based demo generator does not interpret the guidance."
+        ),
+        guidance_unmatched=(
+            "Demo mode: the advocate's guidance was recorded, but none of its keywords occurs among the "
+            "issues, so the order is unchanged; a real analysis would weigh the material accordingly."
+        ),
+        truncation=(
+            "Only part of the documents fitted into the analysis context, so some findings may be incomplete."
+        ),
+        missing_passage_gap="The cited passage is not among the analysed passages.",
+        open_quote="“",
+        close_quote="”",
+    ),
+}
 
 
 # =========================================================================== text helpers (shared with qa)
@@ -151,6 +226,57 @@ def _starts_sentence(char: str) -> bool:
     return char.isupper() or char.isdigit() or char in "„\"'(«[•–-"
 
 
+# India profile (English, Hindi, Marathi): the danda ends a sentence too, a sentence may start with a
+# Devanagari letter (Devanagari has no capitals), and the abbreviations are English and Devanagari ones.
+_IN_SENTENCE_BOUNDARY_RE = re.compile(r"[.!?…।॥][\"'”’»)\]]*\s+")
+_IN_LINE_END_CHARS = "!?…:।॥"
+_WORD_CLASS = WORD_RE.pattern[1:-2]  # the character class of WORD_RE ("[...]+" without the brackets)
+_IN_TOKEN_BEFORE_RE = re.compile("([" + _WORD_CLASS + "./§-]+)$")
+_DEVA_LETTER_RE = re.compile("[ऄ-हक़-ॡॲ-ॿ]")
+DEVA_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+"""Devanagari digits to ASCII digits, one character for one (offsets stay valid)."""
+_EN_ABBREVIATIONS = frozenset(
+    {
+        "mr", "mrs", "ms", "dr", "adv", "advs", "no", "nos", "ltd", "pvt", "co", "s", "ss", "sec", "secs",
+        "u", "r", "rs", "smt", "shri", "sh", "st", "rd", "vs", "v", "viz", "e.g", "i.e", "etc", "art", "arts",
+        "cl", "o", "ref", "sub", "encl", "dt", "govt", "jr", "sr", "inc", "corp", "bros", "nr", "opp",
+        "approx", "ch", "pp", "para", "paras", "hon", "ld", "w.e.f", "a.d", "kg", "mm",
+    }
+)  # fmt: skip
+
+
+def _is_devanagari_word(token: str) -> bool:
+    return _DEVA_LETTER_RE.search(token) is not None
+
+
+def _in_starts_sentence(char: str) -> bool:
+    return _starts_sentence(char) or _DEVA_LETTER_RE.match(char) is not None or char in "“‘"
+
+
+def _in_ends_with_abbreviation_or_number(text: str, dot_index: int) -> bool:
+    """India profile: the period at ``dot_index`` ends no sentence (abbreviation, initial, list number)."""
+    match = _IN_TOKEN_BEFORE_RE.search(text, 0, dot_index)
+    token = match.group(1) if match else ""
+    if not token:
+        return False
+    if _NUMERIC_TOKEN_RE.fullmatch(token):
+        # "1." / "१२." number a list; a date ("17.08.2026.") or a longer number ends the sentence.
+        core = token.strip(".")
+        return "." not in core and len(core) <= 3
+    bare = token.rsplit(".", 1)[-1] if "." in token else token
+    if _is_devanagari_word(bare):
+        return (
+            bare in DEVA_ABBREVIATIONS
+            or token in DEVA_ABBREVIATIONS
+            or (grapheme_clusters(bare) == 1 and bare not in DEVA_SENTENCE_FINAL_WORDS)
+        )
+    return (
+        token.casefold() in _EN_ABBREVIATIONS
+        or bare.casefold() in _EN_ABBREVIATIONS
+        or (len(bare) == 1 and bare.isupper())
+    )
+
+
 def _line_spans(text: str) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     start = 0
@@ -162,12 +288,16 @@ def _line_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _block_spans(text: str) -> list[tuple[int, int]]:
+def _block_spans(text: str, *, india: bool = False) -> list[tuple[int, int]]:
     """Split ``text`` into blocks at blank lines, headings/short lines and line-final sentence ends.
 
     A line break is a block boundary only if the next line starts like a sentence (upper case / digit /
-    quote) — wrapped PDF lines that continue in lower case always stay together.
+    quote; for ``india`` also a Devanagari letter) — wrapped PDF lines that continue in lower case always
+    stay together.
     """
+    starts_sentence = _in_starts_sentence if india else _starts_sentence
+    abbreviated = _in_ends_with_abbreviation_or_number if india else _ends_with_abbreviation_or_number
+    line_end_chars = _IN_LINE_END_CHARS if india else "!?…:"
     lines = _line_spans(text)
     blocks: list[tuple[int, int]] = []
     current: tuple[int, int] | None = None
@@ -183,12 +313,11 @@ def _block_spans(text: str) -> list[tuple[int, int]]:
             (text[s:e].strip() for s, e in lines[position + 1 :] if text[s:e].strip()),
             "",
         )
-        if not following or not _starts_sentence(following[0]):
+        if not following or not starts_sentence(following[0]):
             continue
         last = content[-1]
-        line_ends_sentence = last in "!?…:" or (
-            last == "."
-            and not _ends_with_abbreviation_or_number(text, start + len(text[start:end].rstrip()) - 1)
+        line_ends_sentence = last in line_end_chars or (
+            last == "." and not abbreviated(text, start + len(text[start:end].rstrip()) - 1)
         )
         if line_ends_sentence or len(content) < SHORT_LINE_CHARS:
             blocks.append(current)
@@ -198,19 +327,27 @@ def _block_spans(text: str) -> list[tuple[int, int]]:
     return blocks
 
 
-def sentence_spans(text: str) -> list[tuple[int, int]]:
-    """``(start, end)`` offsets of the sentences of ``text`` (Hungarian-aware, abbreviation/date safe)."""
+def sentence_spans(text: str, *, profile: str = "hu") -> list[tuple[int, int]]:
+    """``(start, end)`` offsets of the sentences of ``text`` (Hungarian-aware, abbreviation/date safe).
+
+    ``profile="in"``: English, Hindi and Marathi text — the danda ends a sentence, a Devanagari letter may
+    start one, and English and Devanagari abbreviations (``Mr.``, ``No.``, ``दि.``, ``रु.``) do not end one.
+    """
+    india = profile == INDIA_PROFILE
+    boundary_re = _IN_SENTENCE_BOUNDARY_RE if india else _SENTENCE_BOUNDARY_RE
+    starts_sentence = _in_starts_sentence if india else _starts_sentence
+    abbreviated = _in_ends_with_abbreviation_or_number if india else _ends_with_abbreviation_or_number
     spans: list[tuple[int, int]] = []
-    for block_start, block_end in _block_spans(text):
+    for block_start, block_end in _block_spans(text, india=india):
         start = block_start
-        for match in _SENTENCE_BOUNDARY_RE.finditer(text, block_start, block_end):
+        for match in boundary_re.finditer(text, block_start, block_end):
             punct = match.start()
             next_start = match.end()
             if next_start >= block_end:
                 break
-            if not _starts_sentence(text[next_start]):
+            if not starts_sentence(text[next_start]):
                 continue
-            if text[punct] == "." and _ends_with_abbreviation_or_number(text, punct):
+            if text[punct] == "." and abbreviated(text, punct):
                 continue
             spans.append((start, punct + len(match.group(0).rstrip())))
             start = next_start
@@ -226,8 +363,8 @@ def sentence_spans(text: str) -> list[tuple[int, int]]:
     return result
 
 
-def split_sentences(text: str) -> list[str]:
-    return [text[start:end] for start, end in sentence_spans(text)]
+def split_sentences(text: str, *, profile: str = "hu") -> list[str]:
+    return [text[start:end] for start, end in sentence_spans(text, profile=profile)]
 
 
 def window_span(
@@ -294,6 +431,104 @@ def find_verbatim(text: str, quote: str) -> str | None:
     if normalize_for_match(quote) in normalize_for_match(text):
         return quote
     return None
+
+
+# =========================================================================== India keyword terms (shared)
+# Keyword matching for India-profile text (English, Hindi, Marathi), used by the generic heuristics, the demo
+# Q&A and the demo drafting: WORD_RE words (``\w`` alone splits a Devanagari word at every vowel sign),
+# stopwords of the three languages, Devanagari digits read as ASCII digits.
+IN_STOPWORDS: frozenset[str] = DEVA_STOPWORDS | frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "what", "when", "which",
+        "who", "whom", "whose", "how", "why", "does", "did", "has", "have", "had", "been", "being", "there",
+        "their", "they", "them", "its", "his", "her", "him", "any", "all", "not", "but", "into", "upon",
+        "only", "also", "such", "said", "say", "says", "about", "under", "where", "will", "shall", "would",
+        "should",
+        "may", "can", "could", "our", "your", "you", "per", "than", "then", "other", "after", "before",
+        "क्या", "कब", "कहाँ", "कहां", "कौन", "क्यों", "कैसे", "कितना", "कितनी", "किस", "किसने", "गई", "गए",
+        "काय", "कधी", "कुठे", "कोठे", "कोण", "कसे", "किती", "कोणी", "कोणते", "कोणत्या", "म्हटले", "आली", "आले",
+    }
+)  # fmt: skip
+"""Words that never count as keywords (English, Hindi and Marathi function and question words)."""
+GUIDANCE_STOPWORDS_IN: frozenset[str] = IN_STOPWORDS | frozenset(
+    {
+        "focus", "focusing", "especially", "particularly", "particular", "mainly", "mostly", "primarily",
+        "examine", "consider", "analyse", "analyze", "review", "check", "look", "please", "attention",
+        "emphasis", "detail", "detailed", "carefully", "regard", "regarding", "विशेष", "ध्यान", "विशेषतः",
+        "लक्ष", "तपासा", "देखें", "कृपया", "कृपा",
+    }
+)  # fmt: skip
+"""Instruction words of an India-profile guidance sentence: they say how to look, not what to look at."""
+TERM_STEM_LENGTH = 6
+DEVA_TERM_CLUSTERS = 3
+# A few legal words of the demo case in English, Hindi and Marathi: a question or guidance in one language
+# finds a passage in another (the real model reads all three). Every word maps to the first one of its group.
+TERM_GLOSSARY: tuple[tuple[str, ...], ...] = (
+    ("cheque", "चेक", "धनादेश"),
+    ("notice", "नोटिस", "नोटीस", "नोटिशी", "नोटिशीत"),
+    ("reply", "उत्तर", "जवाब"),
+    ("cash", "रोख", "नकद"),
+    ("security", "सुरक्षा"),
+    ("receipt", "पावती", "रसीद"),
+    ("received", "receive", "मिळाली", "मिळाले", "प्राप्त"),
+    ("amount", "रक्कम", "रकमे", "रकमेची", "राशि"),
+    ("quality", "गुणवत्ता", "दर्जा"),
+    ("payment", "भुगतान"),
+    ("bank", "बँक", "बैंक"),
+    ("goods", "माल"),
+    ("supervisor", "सुपरवाइज़र", "पर्यवेक्षक"),
+    ("invoice", "बिल"),
+    ("authority", "अधिकार"),
+)
+
+
+def cluster_prefix(token: str, clusters: int) -> str:
+    """The first ``clusters`` grapheme clusters of ``token`` (counted like :func:`grapheme_clusters`)."""
+    for end in range(1, len(token) + 1):
+        if grapheme_clusters(token[:end]) > clusters:
+            return token[: end - 1]
+    return token
+
+
+def _raw_term_key(word: str) -> str | None:
+    folded = fold_match(word).casefold()
+    if folded in IN_STOPWORDS:
+        return None
+    if folded.isdigit():
+        return folded if len(folded) >= 2 else None
+    if _is_devanagari_word(folded):
+        if grapheme_clusters(folded) < 2:
+            return None
+        return cluster_prefix(deva_stem(folded), DEVA_TERM_CLUSTERS)
+    return folded[:TERM_STEM_LENGTH] if len(folded) >= 3 else None
+
+
+_GLOSSARY_KEYS: dict[str, str] = {
+    key: group[0] for group in TERM_GLOSSARY for word in group if (key := _raw_term_key(word)) is not None
+}
+
+
+def term_key(word: str) -> str | None:
+    """Comparison key of one word of India-profile text, or ``None`` for a stopword or a word too short to
+    carry meaning: Latin words casefolded and cut to 6 characters, Devanagari words stemmed
+    (``lexicon.deva_stem``) and cut to 3 grapheme clusters, numbers of two or more digits whole (Devanagari
+    digits as ASCII). Words of :data:`TERM_GLOSSARY` give the English word of their group."""
+    key = _raw_term_key(word)
+    return _GLOSSARY_KEYS.get(key, key) if key is not None else None
+
+
+def term_counts(text: str) -> Counter[str]:
+    """:func:`term_key` of every :data:`WORD_RE` word of ``text``, counted."""
+    counts: Counter[str] = Counter()
+    for match in WORD_RE.finditer(text):
+        key = term_key(match.group())
+        if key is not None:
+            counts[key] += 1
+    return counts
+
+
+def term_keys(text: str) -> set[str]:
+    return set(term_counts(text))
 
 
 # =========================================================================== passages per document
@@ -468,6 +703,8 @@ class SampleDocumentsFixture(_Fixture):
     description: str
     required: list[str]
     documents: list[SampleDocumentSpec]
+    missing_optional_notes: dict[str, str] = {}
+    """``{optional filename: open question}`` added to the facts when that document is not recognised."""
 
 
 @dataclass(frozen=True)
@@ -476,6 +713,9 @@ class SampleFixtures:
     facts: FactsFixture
     issues: IssuesFixture
     evidence: EvidenceFixture
+    fixture_set: str = "hu"
+    language: str = "hu"
+    """Language of the hand-authored prose (``hu`` or ``en``): the notes the generators add use it too."""
 
     def iter_sources(self) -> Iterator[tuple[str, FixtureSource]]:
         """Every ``(location, source)`` of the three output fixtures (used by tests and docs)."""
@@ -503,22 +743,29 @@ def _read_fixture(name: str) -> str:
     return resource.read_text(encoding="utf-8")
 
 
-@lru_cache(maxsize=1)
-def load_sample_fixtures() -> SampleFixtures:
-    """Load and schema-check the sample-case fixtures (raises on a missing or malformed file)."""
+@lru_cache(maxsize=len(FIXTURE_SETS))
+def load_sample_fixtures(fixture_set: str = "hu") -> SampleFixtures:
+    """Load and schema-check the fixtures of one sample case (:data:`FIXTURE_SETS`; raises on an unknown set
+    or a missing or malformed file)."""
+    try:
+        name, prefix, language = next(entry for entry in FIXTURE_SETS if entry[0] == fixture_set)
+    except StopIteration:
+        raise ValueError(f"unknown sample fixture set {fixture_set!r}") from None
     return SampleFixtures(
-        documents=SampleDocumentsFixture.model_validate_json(_read_fixture(SAMPLE_DOCUMENTS_FIXTURE)),
-        facts=FactsFixture.model_validate_json(_read_fixture(SAMPLE_FACTS_FIXTURE)),
-        issues=IssuesFixture.model_validate_json(_read_fixture(SAMPLE_ISSUES_FIXTURE)),
-        evidence=EvidenceFixture.model_validate_json(_read_fixture(SAMPLE_EVIDENCE_FIXTURE)),
+        documents=SampleDocumentsFixture.model_validate_json(_read_fixture(f"{prefix}_documents.json")),
+        facts=FactsFixture.model_validate_json(_read_fixture(f"{prefix}_facts.json")),
+        issues=IssuesFixture.model_validate_json(_read_fixture(f"{prefix}_issues.json")),
+        evidence=EvidenceFixture.model_validate_json(_read_fixture(f"{prefix}_evidence.json")),
+        fixture_set=name,
+        language=language,
     )
 
 
-def _fixtures_or_none() -> SampleFixtures | None:
+def _fixtures_or_none(fixture_set: str = "hu") -> SampleFixtures | None:
     try:
-        return load_sample_fixtures()
+        return load_sample_fixtures(fixture_set)
     except (OSError, ValidationError, ValueError):
-        logger.warning("ai.demo.sample_fixtures_unavailable", exc_info=True)
+        logger.warning("ai.demo.sample_fixtures_unavailable", extra={"set": fixture_set}, exc_info=True)
         return None
 
 
@@ -558,14 +805,19 @@ def _contains_any(text: str, needles: Iterable[str]) -> bool:
     return any(normalize_for_match(needle) in text for needle in needles)
 
 
-def recognize_sample_case(passages: Sequence[Passage]) -> SampleCaseMatch | None:
-    """A :class:`SampleCaseMatch` if every required sample document is among ``passages``, else ``None``."""
-    if not passages:
+def recognize_sample_case(passages: Sequence[Passage], profile: str = "hu") -> SampleCaseMatch | None:
+    """A :class:`SampleCaseMatch` when the required sample documents of the fixture set of ``profile`` (the
+    firm's legal profile, :func:`legal_profile`; :data:`FIXTURE_SETS`) are all among ``passages``, else
+    ``None``. The other profile's sample case is never recognised."""
+    if not passages or all(name != profile for name, _, _ in FIXTURE_SETS):
         return None
-    fixtures = _fixtures_or_none()
+    fixtures = _fixtures_or_none(profile)
     if fixtures is None:
         return None
-    documents = group_by_document(passages)
+    return _match_fixture_set(fixtures, group_by_document(passages))
+
+
+def _match_fixture_set(fixtures: SampleFixtures, documents: list[DocumentPassages]) -> SampleCaseMatch | None:
     by_filename: dict[str, DocumentPassages] = {}
     claimed: set[str] = set()
     for spec in fixtures.documents.documents:
@@ -603,18 +855,31 @@ def _guidance(ctx: DemoContext) -> str:
     return guidance.strip() if isinstance(guidance, str) else ""
 
 
-def _common_notes(ctx: DemoContext, *, guidance_note: str | None = DEMO_GUIDANCE_NOTE) -> list[str]:
+def _common_notes(ctx: DemoContext, texts: NoteTexts, *, guidance_note: str | None) -> list[str]:
     notes: list[str] = []
     if ctx.extras.get("truncated") is True:
-        notes.append(TRUNCATION_NOTE)
+        notes.append(texts.truncation)
     if _guidance(ctx) and guidance_note:
         notes.append(guidance_note)
     return notes
 
 
-def guidance_keywords(guidance: str) -> dict[str, str]:
-    """``{stem: word as written}`` of the content words of a lawyer's guidance (instruction words dropped)."""
+def guidance_keywords(guidance: str, *, language: str = "hu") -> dict[str, str]:
+    """``{stem: word as written}`` of the content words of a lawyer's guidance (instruction words dropped).
+
+    ``language="en"`` (India profile): :data:`WORD_RE` words, English and Devanagari instruction words
+    dropped, keys from :func:`term_key` (so a Hindi or Marathi word matches its English glossary term).
+    """
     keywords: dict[str, str] = {}
+    if language != "hu":
+        for match in WORD_RE.finditer(guidance):
+            word = match.group()
+            if word.casefold() in GUIDANCE_STOPWORDS_IN or (not _is_devanagari_word(word) and len(word) < 4):
+                continue
+            key = term_key(word)
+            if key is not None and not key.isdigit():
+                keywords.setdefault(key, word)
+        return keywords
     for word in re.findall(r"\w+", guidance):
         lowered = word.casefold()
         if len(lowered) < GUIDANCE_MIN_WORD or lowered.isdigit() or lowered in GUIDANCE_STOPWORDS:
@@ -623,29 +888,38 @@ def guidance_keywords(guidance: str) -> dict[str, str]:
     return keywords
 
 
-def _stems_of(text: str) -> set[str]:
+def _stems_of(text: str, *, language: str = "hu") -> set[str]:
+    if language != "hu":
+        return term_keys(text)
     return {word.casefold()[:GUIDANCE_STEM_LENGTH] for word in re.findall(r"\w+", text) if len(word) >= 4}
 
 
-def rank_by_guidance(issues: list[Issue], ctx: DemoContext) -> tuple[list[Issue], str | None]:
+def rank_by_guidance(
+    issues: list[Issue], ctx: DemoContext, *, language: str = "hu"
+) -> tuple[list[Issue], str | None]:
     """Issues mentioning the guidance keywords first (a keyword in the title counts double), otherwise in the
-    original order; and the note that says truthfully what was done (``None`` without guidance)."""
+    original order; and the note that says truthfully what was done (``None`` without guidance). ``language``
+    is the language of the issues and of the note (``hu``, or ``en`` for the India profile)."""
     guidance = _guidance(ctx)
     if not guidance:
         return issues, None
-    keywords = guidance_keywords(guidance)
+    texts = NOTE_TEXTS[language]
+    keywords = guidance_keywords(guidance, language=language)
     used: set[str] = set()
     scores: list[int] = []
     for issue in issues:
-        title, description = _stems_of(issue.title), _stems_of(issue.description)
+        title = _stems_of(issue.title, language=language)
+        description = _stems_of(issue.description, language=language)
         hits = {stem for stem in keywords if stem in title or stem in description}
         used |= hits
         scores.append(sum(2 if stem in title else 1 for stem in hits))
     if not used:
-        return issues, DEMO_GUIDANCE_UNMATCHED_NOTE
+        return issues, texts.guidance_unmatched
     order = sorted(range(len(issues)), key=lambda index: (-scores[index], index))
-    words = ", ".join(f"„{keywords[stem]}”" for stem in keywords if stem in used)
-    return [issues[index] for index in order], DEMO_GUIDANCE_RANKED_NOTE.format(keywords=words)
+    words = ", ".join(
+        f"{texts.open_quote}{keywords[stem]}{texts.close_quote}" for stem in keywords if stem in used
+    )
+    return [issues[index] for index in order], texts.guidance_ranked.format(keywords=words)
 
 
 # =========================================================================== sample case outputs
@@ -660,17 +934,25 @@ def _sample_document_overviews(match: SampleCaseMatch) -> list[DocumentOverview]
                     document_ref=document.ref, doc_type=fixture.doc_type, summary=fixture.summary
                 )
             )
-        else:
+        elif match.fixtures.language == "hu":
             overviews.append(_generic_overview(document))
+        else:
+            overviews.append(_generic_overview_in(document))
     return overviews
+
+
+def missing_optional_notes(match: SampleCaseMatch) -> list[str]:
+    """The open questions for the optional sample documents (scans) that are not among the passages."""
+    notes = match.fixtures.documents.missing_optional_notes
+    return [note for filename, note in notes.items() if filename not in match.by_filename]
 
 
 def sample_facts(match: SampleCaseMatch, ctx: DemoContext) -> FactsOutput:
     fixture = match.fixtures.facts
+    texts = NOTE_TEXTS[match.fixtures.language]
     open_questions = list(fixture.open_questions)
-    if "03_vegszamla_szkennelt.pdf" not in match.by_filename:
-        open_questions.append(INVOICE_NOT_PROCESSED_NOTE)
-    open_questions.extend(_common_notes(ctx))
+    open_questions.extend(missing_optional_notes(match))
+    open_questions.extend(_common_notes(ctx, texts, guidance_note=texts.guidance))
     return FactsOutput(
         case_summary=fixture.case_summary,
         parties=[
@@ -724,14 +1006,16 @@ def sample_issues(match: SampleCaseMatch, ctx: DemoContext) -> IssuesOutput:
             for i in fixture.issues
         ],
         ctx,
+        language=match.fixtures.language,
     )
-    notes = _common_notes(ctx, guidance_note=guidance_note)
+    notes = _common_notes(ctx, NOTE_TEXTS[match.fixtures.language], guidance_note=guidance_note)
     assessment = fixture.overall_assessment + ("".join(f" {note}" for note in notes) if notes else "")
     return IssuesOutput(overall_assessment=assessment, issues=issues)
 
 
 def sample_evidence(match: SampleCaseMatch, ctx: DemoContext) -> EvidenceOutput:
     fixture = match.fixtures.evidence
+    gap_note = NOTE_TEXTS[match.fixtures.language].missing_passage_gap
     items: list[EvidenceItem] = []
     for item in fixture.items:
         sources = match.resolve(item.sources)
@@ -740,7 +1024,7 @@ def sample_evidence(match: SampleCaseMatch, ctx: DemoContext) -> EvidenceOutput:
         if item.sources and not sources:
             # The supporting passage is not part of this request: never claim support we cannot show.
             status = "unsupported"
-            gap = f"{gap} {MISSING_PASSAGE_GAP}".strip()
+            gap = f"{gap} {gap_note}".strip()
         items.append(
             EvidenceItem(
                 claim=item.claim,
@@ -858,9 +1142,9 @@ class SentenceRef:
         return SourceRef(ref=self.passage.ref, quote=self.passage.text[start:end])
 
 
-def iter_sentences(passages: Iterable[Passage]) -> Iterator[SentenceRef]:
+def iter_sentences(passages: Iterable[Passage], *, profile: str = "hu") -> Iterator[SentenceRef]:
     for passage in passages:
-        for start, end in sentence_spans(passage.text):
+        for start, end in sentence_spans(passage.text, profile=profile):
             if end - start >= MIN_SENTENCE_CHARS:
                 yield SentenceRef(passage=passage, start=start, end=end)
 
@@ -1002,8 +1286,8 @@ def _generic_parties(ctx: DemoContext) -> list[Party]:
     return result
 
 
-def _sentence_containing(passage: Passage, index: int) -> SentenceRef:
-    for start, end in sentence_spans(passage.text):
+def _sentence_containing(passage: Passage, index: int, *, profile: str = "hu") -> SentenceRef:
+    for start, end in sentence_spans(passage.text, profile=profile):
         if start <= index < end:
             return SentenceRef(passage=passage, start=start, end=end)
     return SentenceRef(passage=passage, start=0, end=len(passage.text))
@@ -1148,7 +1432,7 @@ def generic_facts(ctx: DemoContext) -> FactsOutput:
         open_questions.append("A dokumentumokban nincs felismerhető pénzösszeg.")
     if ctx.passages and not [p for p in parties if p.sources]:
         open_questions.append("A dokumentumokból a felek automatikusan nem azonosíthatók.")
-    open_questions.extend(_common_notes(ctx))
+    open_questions.extend(_common_notes(ctx, NOTE_TEXTS["hu"], guidance_note=DEMO_GUIDANCE_NOTE))
     return FactsOutput(
         case_summary=summary,
         parties=parties,
@@ -1249,10 +1533,12 @@ _COUNTER_ARGUMENT_TEXT = (
 )
 
 
-def _sentences_with(passages: Sequence[Passage], needles: Sequence[str], limit: int) -> list[SentenceRef]:
+def _sentences_with(
+    passages: Sequence[Passage], needles: Sequence[str], limit: int, *, profile: str = "hu"
+) -> list[SentenceRef]:
     found: list[SentenceRef] = []
-    for sentence in iter_sentences(passages):
-        lowered = sentence.text.casefold()
+    for sentence in iter_sentences(passages, profile=profile):
+        lowered = _in_fold(sentence.text) if profile == INDIA_PROFILE else sentence.text.casefold()
         if any(needle in lowered for needle in needles):
             found.append(sentence)
             if len(found) >= limit:
@@ -1305,7 +1591,7 @@ def generic_issues(ctx: DemoContext) -> IssuesOutput:
             )
         )
     issues, guidance_note = rank_by_guidance(issues, ctx)
-    notes = _common_notes(ctx, guidance_note=guidance_note)
+    notes = _common_notes(ctx, NOTE_TEXTS["hu"], guidance_note=guidance_note)
     assessment = (
         "Demó mód – előzetes, automatikusan generált vázlat, nem jogi vélemény. A szabályalapú generátor "
         "nem végez jogi minősítést: az alábbi kérdéseket a dokumentumokban talált kulcsszavak jelölik ki, a "
@@ -1389,11 +1675,656 @@ def generic_evidence(ctx: DemoContext) -> EvidenceOutput:
     return EvidenceOutput(items=items, missing_evidence=missing, contradictions=[])
 
 
+# =========================================================================== generic heuristics (India)
+# India-profile documents in English, Hindi and Marathi. The prose is English (design D15) whatever the case
+# language; dates and amounts are read in the forms Indian documents use, with ASCII or Devanagari digits.
+_DIGIT = "[0-9०-९]"
+_NOT_DIGIT_BEFORE = "(?<![0-9०-९.])"
+_YEAR = f"(?P<y>(?:19|20|१९|२०){_DIGIT}{{2}})(?![0-9०-९])"
+_IN_DATE_NUMERIC_RE = re.compile(
+    rf"{_NOT_DIGIT_BEFORE}(?P<d>{_DIGIT}{{1,2}})[./-](?P<m>{_DIGIT}{{1,2}})[./-]{_YEAR}"
+)
+_EN_MONTHS: dict[str, int] = {
+    **{name.casefold(): number for number, name in enumerate(MONTH_NAMES["en"], start=1)},
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10,
+    "nov": 11, "dec": 12,
+}  # fmt: skip
+_EN_MONTH_ALT = "|".join(sorted(_EN_MONTHS, key=len, reverse=True))
+_IN_DATE_EN_DMY_RE = re.compile(
+    rf"(?<![\w.])(?P<d>[0-3]?\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m>{_EN_MONTH_ALT})\.?,?\s+{_YEAR}",
+    re.IGNORECASE,
+)
+_IN_DATE_EN_MDY_RE = re.compile(
+    rf"(?<![\w.])(?P<m>{_EN_MONTH_ALT})\.?\s+(?P<d>[0-3]?\d)(?:st|nd|rd|th)?,\s+{_YEAR}", re.IGNORECASE
+)
+_IN_DATE_EN_MONTH_RE = re.compile(rf"(?<![\w.])(?P<m>{_EN_MONTH_ALT})\.?,?\s+{_YEAR}", re.IGNORECASE)
+_DEVA_MONTHS: dict[str, int] = {
+    **{name: number for number, name in enumerate(MONTH_NAMES["hi"], start=1)},
+    **{name: number for number, name in enumerate(MONTH_NAMES["mr"], start=1)},
+    "फरवरी": 2, "सितम्बर": 9, "अक्तूबर": 10, "नवम्बर": 11, "दिसम्बर": 12, "आगस्ट": 8,
+}  # fmt: skip
+_DEVA_WORD_CHARS = "ऀ-ॣ०-ॿ"
+_IN_DATE_DEVA_RE = re.compile(
+    rf"(?<![{_DEVA_WORD_CHARS}\w])(?:(?P<d>{_DIGIT}{{1,2}})\s+)?"
+    rf"(?P<m>{'|'.join(sorted(_DEVA_MONTHS, key=len, reverse=True))})(?![{_DEVA_WORD_CHARS}])\s*,?\s*{_YEAR}"
+)
+_IN_NUMBER = r"[0-9०-९]+(?:,[0-9०-९]{2,3})*(?:\.[0-9०-९]{1,2})?"
+_IN_AMOUNT_PREFIX_RE = re.compile(
+    rf"(?P<cur>₹|(?<![\w{_DEVA_WORD_CHARS}])(?:Rs\.?|INR|रु\.|रू\.))\s?(?P<num>{_IN_NUMBER})(?:/-)?",
+    re.IGNORECASE,
+)
+_IN_AMOUNT_SUFFIX_RE = re.compile(
+    rf"(?<![0-9०-९,.])(?P<num>{_IN_NUMBER})(?:/-)?\s?(?P<cur>रुपये|रुपए|रुपया|rupees)", re.IGNORECASE
+)
+# The currency word before the number ("रक्कम रुपये ४,५०,०००/-", "Rupees 1,25,000/-"), the usual drafting form.
+# Tried after the suffix pattern, so in "५०,००० रुपये २० जुलै" the word stays with the amount before it.
+_IN_AMOUNT_WORD_PREFIX_RE = re.compile(
+    rf"(?<![\w{_DEVA_WORD_CHARS}])(?P<cur>रुपये|रुपए|रुपया|rupees)\s?(?P<num>{_IN_NUMBER})(?:/-)?", re.IGNORECASE
+)
+_IN_COMPANY_RE = re.compile(
+    r"(?:[A-Z][\w&'’.-]*\s+){0,5}?[A-Z][\w&'’-]*\s+(?:Pvt\.\s+Ltd\.|Private\s+Limited|Ltd\.|Limited|LLP)"
+)
+_IN_PERSON_RE = re.compile(
+    r"(?<![\w.])(?:Mr|Ms|Mrs|Shri|Smt)\.?\s+(?P<name>[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})"
+)
+_IN_LEADING_WORDS_RE = re.compile(r"^(?:(?:For|To|By|With|Of|The|And|From|M/s\.?|Messrs\.?)\s+)+")
+_IN_ROLE_WORDS: tuple[str, ...] = (
+    "complainant", "accused", "plaintiff", "defendant", "petitioner", "respondent", "applicant",
+    "opposite party", "payee", "drawer", "drawee", "holder", "supplier", "customer", "proprietor",
+    "director", "landlord", "tenant", "employer", "employee", "site supervisor", "supervisor",
+    "accounts manager", "banker",
+)  # fmt: skip
+_IN_ROLE_RE = re.compile(r"\b(" + "|".join(_IN_ROLE_WORDS) + r")\b", re.IGNORECASE)
+_IN_PARTY_MARKER_RE = re.compile(
+    r"\b(?:complainant|accused|plaintiff|defendant|petitioner|respondent|applicant|payee|drawer|"
+    r"our client|your client|my client)\b|\b(?:Pvt\. Ltd|Ltd|LLP)\.|अशील|अशिल|मुवक्किल|आरोपी|फिर्यादी|"
+    r"परिवादी|वादी|प्रतिवादी",
+    re.IGNORECASE,
+)
+_IN_CLAIM_RE = re.compile(
+    r"call upon|demand|liable|liabilit|den(?:y|ies|ied)|disput|claim|\bowe|payable|refund|compensation|"
+    r"damages|withdraw|reject|मागणी|नाकार|मान्य नाही|मांग|दावा|इनकार|अस्वीकार|जबाबदार|देणे लागत",
+    re.IGNORECASE,
+)
+_IN_AMOUNT_KINDS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("cheque", "चेक", "धनादेश"), "Cheque amount"),
+    (("balance",), "Balance due"),
+    (("cash", "रोख", "नकद"), "Cash amount"),
+    (("invoice", "बिल"), "Invoice amount"),
+    (("total", "कुल", "एकूण"), "Total amount"),
+    (("interest", "ब्याज", "व्याज"), "Interest"),
+    (("compensation", "मुआवज", "भरपाई"), "Compensation"),
+    (("fee",), "Fee"),
+    (("salary", "wages", "वेतन", "पगार"), "Salary"),
+    (("loan", "ऋण", "कर्ज"), "Loan amount"),
+    (("debit", "credit"), "Account entry"),
+)
+_IN_DOC_TYPES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("legal notice", "legal_notice", "notice under section", "कानूनी नोटिस", "कायदेशीर नोटीस"),
+        "legal notice",
+    ),
+    (("reply", "उत्तर", "जवाब"), "reply"),
+    (("return memo", "return_memo", "परत ज्ञापन"), "cheque return memo"),
+    (("statement of account", "statement_of_account", "ledger", "खाते उतारा"), "statement of account"),
+    (("receipt", "पावती", "रसीद"), "receipt"),
+    (("invoice", "बिल"), "invoice"),
+    (("complaint", "फिर्याद", "परिवाद", "शिकायत"), "complaint"),
+    (("plaint", "वादपत्र"), "plaint"),
+    (("written statement", "लिखित कथन", "लेखी कैफियत"), "written statement"),
+    (("affidavit", "शपथपत्र", "प्रतिज्ञापत्र"), "affidavit"),
+    (("bail", "जमानत", "जामीन"), "bail application"),
+    (("agreement", "contract", "करार", "अनुबंध"), "agreement"),
+    (("judgment", "judgement", "order", "निर्णय", "आदेश", "निकाल"), "court order or judgment"),
+    (("e-mail", "from:", "subject:"), "correspondence"),
+)
+_IN_UNKNOWN = "not determined (to be verified)"
+
+
+def _in_fold(text: str) -> str:
+    """Comparison form of India-profile text for keyword checks (digits ASCII, nukta removed, casefolded)."""
+    return fold_match(text).casefold()
+
+
+def _parse_in_date(match: re.Match[str], months: dict[str, int] | None) -> tuple[str, DatePrecision] | None:
+    month_text = match.group("m")
+    if months is _EN_MONTHS and month_text == "may":
+        return None  # the modal verb, not the month
+    try:
+        year = int(match.group("y"))
+        month = months[month_text.casefold().rstrip(".")] if months is not None else int(month_text)
+        day_text = match.group("d")
+        if day_text:
+            return date(year, month, int(day_text)).isoformat(), "day"
+        date(year, month, 1)
+    except (KeyError, ValueError):
+        return None
+    return f"{year:04d}-{month:02d}", "month"
+
+
+def _in_dates_in(text: str, offset: int) -> list[tuple[str, DatePrecision, int, int]]:
+    """``(iso date, precision, start, end)`` of the dates in ``text`` (offsets shifted by ``offset``)."""
+    found: list[tuple[str, DatePrecision, int, int]] = []
+    taken: list[tuple[int, int]] = []
+    patterns: tuple[tuple[re.Pattern[str], dict[str, int] | None], ...] = (
+        (_IN_DATE_NUMERIC_RE, None),
+        (_IN_DATE_EN_DMY_RE, _EN_MONTHS),
+        (_IN_DATE_EN_MDY_RE, _EN_MONTHS),
+        (_IN_DATE_DEVA_RE, _DEVA_MONTHS),
+        (_IN_DATE_EN_MONTH_RE, _EN_MONTHS),
+    )
+    for regex, months in patterns:
+        for match in regex.finditer(text):
+            if any(match.start() < end and start < match.end() for start, end in taken):
+                continue
+            parsed = _parse_in_date(match, months)
+            if parsed is None:
+                continue
+            taken.append((match.start(), match.end()))
+            found.append((parsed[0], parsed[1], offset + match.start(), offset + match.end()))
+    return sorted(found, key=lambda item: item[2])
+
+
+def _in_amounts_in(text: str, offset: int) -> list[tuple[str, int, int]]:
+    """``(amount with ASCII digits, start, end)`` of the rupee amounts in ``text`` (a currency sign or word
+    is required: a bare number in a table is not taken for an amount)."""
+    found: list[tuple[str, int, int]] = []
+    for regex in (_IN_AMOUNT_PREFIX_RE, _IN_AMOUNT_SUFFIX_RE, _IN_AMOUNT_WORD_PREFIX_RE):
+        for match in regex.finditer(text):
+            if any(match.start() < end - offset and start - offset < match.end() for _, start, end in found):
+                continue
+            number = match.group("num").translate(DEVA_DIGITS).rstrip(".,")
+            if not any(ch.isdigit() for ch in number):
+                continue
+            found.append((number, offset + match.start(), offset + match.end()))
+    return sorted(found, key=lambda item: item[1])
+
+
+def _in_amount_description(sentence: SentenceRef) -> str:
+    lowered = _in_fold(sentence.text)
+    kind = next(
+        (label for needles, label in _IN_AMOUNT_KINDS if any(n in lowered for n in needles)), "Amount"
+    )
+    passage = sentence.passage
+    return (
+        f"{kind} in document {passage.document_ref} ({passage.page_label}); its nature must be checked in "
+        "the context."
+    )
+
+
+def _in_role_near(text: str, start: int, end: int) -> str | None:
+    after = _IN_ROLE_RE.search(text, end, min(len(text), end + 60))
+    if after:
+        return after.group(1).casefold()
+    before = list(_IN_ROLE_RE.finditer(text, max(0, start - 40), start))
+    return before[-1].group(1).casefold() if before else None
+
+
+def _in_party_names(text: str) -> Iterator[tuple[str, int, int]]:
+    """Companies (``… Pvt. Ltd.``, ``Ltd.``, ``LLP``) and persons with a title (``Mr.``, ``Shri`` …)."""
+    for match in _IN_COMPANY_RE.finditer(text):
+        yield _IN_LEADING_WORDS_RE.sub("", " ".join(match.group(0).split())), match.start(), match.end()
+    for match in _IN_PERSON_RE.finditer(text):
+        yield match.group("name"), match.start(), match.end()
+
+
+def _generic_parties_in(ctx: DemoContext) -> list[Party]:
+    client = str(ctx.case.get("client_name") or "").strip()
+    opposing = str(ctx.case.get("opposing_party") or "").strip()
+    parties: dict[str, Party] = {}
+    for passage in ctx.passages:
+        for name, start, end in _in_party_names(passage.text):
+            key = normalize_for_match(name)
+            if len(key) < 4 or any(key == known or key in known or known in key for known in parties):
+                continue
+            notes: list[str] = []
+            if client and _matches_name(name, client):
+                role = "client of the firm"
+                notes.append("The firm's client according to the case record.")
+            elif opposing and _matches_name(name, opposing):
+                role = "opposing party"
+                notes.append("The opposing party according to the case record.")
+            else:
+                role = _in_role_near(passage.text, start, end) or "party (role not determined)"
+            notes.append("Name and role were picked out by keywords; to be verified.")
+            sentence = _sentence_containing(passage, start, profile=INDIA_PROFILE)
+            parties[key] = Party(
+                name=name, role=role, details=" ".join(notes), sources=[sentence.quote((start, end))]
+            )
+            if len(parties) >= _MAX_PARTIES:
+                break
+        if len(parties) >= _MAX_PARTIES:
+            break
+    result = list(parties.values())
+    for name, label in ((client, "client of the firm"), (opposing, "opposing party")):
+        if name and not any(_matches_name(party.name, name) for party in result):
+            result.append(
+                Party(
+                    name=name,
+                    role=label,
+                    details="Named in the case record; not found in the processed passages.",
+                    sources=[],
+                )
+            )
+    return result
+
+
+def _generic_timeline_in(ctx: DemoContext) -> list[TimelineEvent]:
+    events: list[tuple[str, int, TimelineEvent]] = []
+    seen: set[tuple[str, str]] = set()
+    for order, sentence in enumerate(iter_sentences(ctx.passages, profile=INDIA_PROFILE)):
+        for iso, precision, start, end in _in_dates_in(sentence.text, sentence.start):
+            source = sentence.quote((start, end))
+            key = (iso, normalize_for_match(source.quote))
+            if key in seen:
+                continue
+            seen.add(key)
+            passage = sentence.passage
+            description = f"{passage.document_ref} ({passage.page_label}): {shorten(sentence.text, 240)}"
+            events.append(
+                (
+                    iso,
+                    order,
+                    TimelineEvent(
+                        date=iso, date_precision=precision, description=description, sources=[source]
+                    ),
+                )
+            )
+    events.sort(key=lambda item: (item[0], item[1]))
+    return [event for _, _, event in events[:_MAX_TIMELINE]]
+
+
+def _generic_amounts_in(ctx: DemoContext) -> list[Amount]:
+    amounts: list[Amount] = []
+    seen: set[tuple[str, str]] = set()
+    for sentence in iter_sentences(ctx.passages, profile=INDIA_PROFILE):
+        for number, start, end in _in_amounts_in(sentence.text, sentence.start):
+            source = sentence.quote((start, end))
+            key = (number, normalize_for_match(source.quote))
+            if key in seen:
+                continue
+            seen.add(key)
+            amounts.append(
+                Amount(
+                    amount=number,
+                    currency="INR",
+                    description=_in_amount_description(sentence),
+                    sources=[source],
+                )
+            )
+            if len(amounts) >= _MAX_AMOUNTS:
+                return amounts
+    return amounts
+
+
+def _claim_sentences_in(passages: Iterable[Passage]) -> Iterator[SentenceRef]:
+    for sentence in iter_sentences(passages, profile=INDIA_PROFILE):
+        text = sentence.text
+        if _IN_CLAIM_RE.search(text) and (_IN_PARTY_MARKER_RE.search(text) or _in_amounts_in(text, 0)):
+            yield sentence
+
+
+def _claimant_in(sentence: SentenceRef, parties: Sequence[Party]) -> str:
+    """The client or the opposing party named in the sentence, else a role word, else "not determined"."""
+    for party in parties:
+        if (
+            party.role in ("client of the firm", "opposing party")
+            and party.name
+            and party.name in sentence.text
+        ):
+            return party.name
+    role = _IN_ROLE_RE.search(sentence.text)
+    return role.group(1) if role else _IN_UNKNOWN
+
+
+def _generic_claims_in(ctx: DemoContext, parties: Sequence[Party]) -> list[Claim]:
+    claims: list[Claim] = []
+    seen: set[str] = set()
+    for sentence in _claim_sentences_in(ctx.passages):
+        source = sentence.quote()
+        key = normalize_for_match(source.quote)
+        if key in seen:
+            continue
+        seen.add(key)
+        claims.append(
+            Claim(
+                description=f"Passage indicating a claim or position: “{shorten(sentence.text, 220)}” – a "
+                "party's assertion, not an established fact; it needs the advocate's assessment.",
+                claimant=_claimant_in(sentence, parties),
+                sources=[source],
+            )
+        )
+        if len(claims) >= _MAX_CLAIMS:
+            break
+    return claims
+
+
+def _doc_type_in(document: DocumentPassages) -> str:
+    haystack = _in_fold(document.filename + " " + " ".join(p.text[:400] for p in document.passages[:2]))
+    for needles, label in _IN_DOC_TYPES:
+        if any(needle in haystack for needle in needles):
+            return label
+    return "other document"
+
+
+def _generic_overview_in(document: DocumentPassages) -> DocumentOverview:
+    first = document.passages[0].text if document.passages else ""
+    count = len(document.passages)
+    return DocumentOverview(
+        document_ref=document.ref,
+        doc_type=_doc_type_in(document),
+        summary=(
+            f"{document.filename}: {count} {'passage was' if count == 1 else 'passages were'} analysed. "
+            f"Beginning of the document: “{shorten(first, 160)}” (automatic excerpt, not a summary of its "
+            "content)."
+        ),
+    )
+
+
+def generic_facts_in(ctx: DemoContext) -> FactsOutput:
+    """India profile: dates, rupee amounts, parties and claim passages, with English prose."""
+    documents = group_by_document(ctx.passages)
+    parties = _generic_parties_in(ctx)
+    timeline = _generic_timeline_in(ctx)
+    amounts = _generic_amounts_in(ctx)
+    claims = _generic_claims_in(ctx, parties)
+    title = str(ctx.case.get("title") or "").strip() or "the case"
+    summary = (
+        "Demo mode – a rule-based extract, not a statement of facts prepared by a language model. From "
+        f"{len(documents)} document(s) of “{shorten(title, 120)}”, {len(ctx.passages)} passage(s) were "
+        f"processed. The system picked out {len(timeline)} event(s) with a date, {len(amounts)} amount(s), "
+        f"{len(parties)} party/parties and {len(claims)} passage(s) indicating a claim or position; every "
+        "one has a verifiable source. The demo generator does not assess the legal significance of the "
+        "events or how they relate, so the statement of facts must be prepared by the advocate."
+    )
+    open_questions = [
+        "The legal relationship between the parties and the points in dispute cannot be determined "
+        "automatically from the extracted passages – the advocate must review them."
+    ]
+    if not ctx.passages:
+        open_questions.append("The case has no processed document, so no statement of facts can be prepared.")
+    if ctx.passages and not timeline:
+        open_questions.append("The documents contain no recognisable date; the order of events is unknown.")
+    if ctx.passages and not amounts:
+        open_questions.append("The documents contain no recognisable amount in rupees.")
+    if ctx.passages and not [p for p in parties if p.sources]:
+        open_questions.append("The parties cannot be identified automatically from the documents.")
+    texts = NOTE_TEXTS["en"]
+    open_questions.extend(_common_notes(ctx, texts, guidance_note=texts.guidance))
+    return FactsOutput(
+        case_summary=summary,
+        parties=parties,
+        timeline=timeline,
+        amounts=amounts,
+        claims=claims,
+        documents=[_generic_overview_in(document) for document in documents],
+        open_questions=open_questions,
+    )
+
+
+# Issue outlines keyed by words in the documents (English, and folded Hindi/Marathi). Every legal basis is a
+# starting point only and carries "(to be verified)" (an Indian advocate must confirm it).
+_IN_ISSUE_TEMPLATES: tuple[_IssueTemplate, ...] = (
+    _IssueTemplate(
+        ("cheque", "चेक", "धनादेश", "dishonour", "funds insufficient"),
+        "Dishonour of a cheque",
+        "The documents refer to a cheque and its dishonour. Whether the cheque was issued for a legally "
+        "enforceable debt and whether the statutory conditions of a complaint are met must be examined.",
+        (
+            "Negotiable Instruments Act, 1881 s.138 (to be verified)",
+            "Negotiable Instruments Act, 1881 s.139 presumption (to be verified)",
+        ),
+        (
+            "The original cheque and the bank's return memo.",
+            "Proof that the cheque was issued for a debt or liability (invoices, ledger, acknowledgments).",
+        ),
+    ),
+    _IssueTemplate(
+        ("notice", "नोटिस", "नोटीस", "नोटिशी"),
+        "Statutory notice, its service and limitation",
+        "The documents refer to a notice. When it was sent and served, and which time limits run from that "
+        "date, must be examined.",
+        (
+            "Negotiable Instruments Act, 1881 s.138 provisos (b) and (c) (to be verified)",
+            "Negotiable Instruments Act, 1881 s.142(1)(b) (to be verified)",
+        ),
+        ("Postal receipts and the tracking report or acknowledgment card of the notice.",),
+    ),
+    _IssueTemplate(
+        ("invoice", "बिल", "balance due", "outstanding", "recovery", "भुगतान", "देणे", "बकाया"),
+        "Recovery of the amount due",
+        "The documents refer to invoices, payments or a balance due. Whether the amount is due, from when, "
+        "and in which amount it can be recovered must be examined.",
+        (
+            "Indian Contract Act, 1872 s.73 (to be verified)",
+            "CPC Order XXXVII summary suit (to be verified)",
+            "Limitation Act, 1963 (to be verified)",
+        ),
+        ("Invoices, delivery receipts and the statement of account.",),
+    ),
+    _IssueTemplate(
+        ("security", "सुरक्षा"),
+        "Cheque given as security",
+        "The documents say that a cheque was given as security. Whether a liability existed on the date of "
+        "presentation must be examined.",
+        ("Negotiable Instruments Act, 1881 s.139 presumption (to be verified)",),
+        ("Documents showing when the liability arose and when the cheque was handed over.",),
+    ),
+    _IssueTemplate(
+        ("cash", "रोख", "नकद", "part payment", "part-payment"),
+        "Alleged payment",
+        "The documents mention a payment, possibly in cash. Whether it was made, and how it affects the "
+        "amount due and the amount demanded, must be examined.",
+        ("Negotiable Instruments Act, 1881 s.56 endorsement of part payment (to be verified)",),
+        ("The payee's cash book and bank statements; any receipt for the alleged payment.",),
+    ),
+    _IssueTemplate(
+        ("quality", "defect", "inferior", "निकृष्ट", "खराबी", "दर्जा", "गुणवत्ता"),
+        "Quality of the goods or services",
+        "The documents refer to the quality of goods or services. Whether the goods were accepted and "
+        "whether a complaint was made in time must be examined.",
+        ("Sale of Goods Act, 1930 ss.41-42 acceptance (to be verified)",),
+        ("Delivery receipts, inspection records and any written complaint about quality.",),
+    ),
+    _IssueTemplate(
+        ("consumer", "ग्राहक", "उपभोक्ता", "deficiency in service"),
+        "Consumer dispute",
+        "The documents refer to a consumer relationship. The forum, the pecuniary jurisdiction and the "
+        "remedies must be examined.",
+        ("Consumer Protection Act, 2019 (to be verified)",),
+        ("Proof of purchase, the complaint to the seller and its response.",),
+    ),
+    _IssueTemplate(
+        ("bail", "जमानत", "जामीन", "arrest", "custody"),
+        "Bail",
+        "The documents refer to an arrest or bail. The applicable provisions and conditions must be "
+        "examined.",
+        ("Bharatiya Nagarik Suraksha Sanhita, 2023 s.480 (to be verified)",),
+        ("The FIR, the arrest memo and the record of custody.",),
+    ),
+    _IssueTemplate(
+        ("jurisdiction", "competent court", "court at", "न्यायालय"),
+        "Jurisdiction of the court",
+        "The documents name a court or a place. Territorial and pecuniary jurisdiction must be examined.",
+        (
+            "Negotiable Instruments Act, 1881 s.142(2) for cheque cases (to be verified)",
+            "CPC ss.15-20 for civil suits (to be verified)",
+        ),
+        ("Documents showing where the payee's bank account is kept or where the cause of action arose.",),
+    ),
+    _IssueTemplate(
+        ("interest", "ब्याज", "व्याज"),
+        "Interest",
+        "The documents refer to interest. Its basis, rate and starting date must be examined.",
+        ("CPC s.34 (to be verified)",),
+        ("The agreement or invoices that state the interest terms.",),
+    ),
+    _IssueTemplate(
+        ("salary", "wages", "termination", "employment", "वेतन", "पगार"),
+        "Employment claims",
+        "The documents refer to employment. The claims and their time limits must be examined.",
+        (),
+        ("The appointment letter, salary slips and the termination letter.",),
+    ),
+)
+_IN_COUNTER_ARGUMENT_TEXT = (
+    "The demo generator does not identify the opposing party's possible arguments; the advocate must work "
+    "them out."
+)
+
+
+def generic_issues_in(ctx: DemoContext) -> IssuesOutput:
+    """India profile: keyword-driven issue outlines, English prose, every legal basis "(to be verified)"."""
+    issues: list[Issue] = []
+    for template in _IN_ISSUE_TEMPLATES:
+        hits = _sentences_with(ctx.passages, template.needles, 2, profile=INDIA_PROFILE)
+        if not hits:
+            continue
+        issues.append(
+            Issue(
+                title=template.title,
+                description=template.description,
+                legal_basis=list(template.legal_basis),
+                position_strength="unclear",
+                supporting_points=[
+                    Point(
+                        text=f"Relevant passage: {hit.passage.document_ref}, {hit.passage.page_label}. Its "
+                        "content must be assessed by the advocate.",
+                        sources=[hit.quote()],
+                    )
+                    for hit in hits
+                ],
+                counter_arguments=[Point(text=_IN_COUNTER_ARGUMENT_TEXT, sources=[])],
+                evidence_needed=list(template.evidence_needed),
+            )
+        )
+    if not issues:
+        first = next(iter_sentences(ctx.passages, profile=INDIA_PROFILE), None)
+        issues.append(
+            Issue(
+                title="Subject matter of the dispute",
+                description=(
+                    "The system found no keyword of a known legal issue in the documents; the advocate must "
+                    "determine what the dispute is about."
+                ),
+                legal_basis=[],
+                position_strength="unclear",
+                supporting_points=(
+                    [Point(text="The opening passage of the documents.", sources=[first.quote()])]
+                    if first
+                    else []
+                ),
+                counter_arguments=[Point(text=_IN_COUNTER_ARGUMENT_TEXT, sources=[])],
+                evidence_needed=["The complete case file and the client's account of the facts."],
+            )
+        )
+    issues, guidance_note = rank_by_guidance(issues, ctx, language="en")
+    notes = _common_notes(ctx, NOTE_TEXTS["en"], guidance_note=guidance_note)
+    assessment = (
+        "Demo mode – a preliminary, automatically generated outline, not a legal opinion. The rule-based "
+        "generator does not classify anything legally: the issues below are selected by keywords found in "
+        "the documents, the statutory references are only starting points (to be verified), and the strength "
+        "of each position is therefore “unclear”. Assessing the issues is the advocate's task."
+    )
+    if notes:
+        assessment += "".join(f" {note}" for note in notes)
+    return IssuesOutput(overall_assessment=assessment, issues=issues)
+
+
+def generic_evidence_in(ctx: DemoContext) -> EvidenceOutput:
+    """India profile: claim passages as partly supported items, and the usual missing evidence."""
+    items: list[EvidenceItem] = []
+    seen: set[str] = set()
+    for sentence in _claim_sentences_in(ctx.passages):
+        source = sentence.quote()
+        key = normalize_for_match(source.quote)
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(
+            EvidenceItem(
+                claim=f"“{shorten(sentence.text, 240)}”",
+                status="partially_supported",
+                sources=[source],
+                gap=(
+                    "The passage only shows that the statement was made (it may be the party's own "
+                    "statement); no independent evidence supports it automatically."
+                ),
+                recommended_evidence="Documents, witness statements or an expert report supporting it.",
+            )
+        )
+        if len(items) >= _MAX_EVIDENCE_ITEMS:
+            break
+    if not items:
+        items.append(
+            EvidenceItem(
+                claim="No statement to be proved could be picked out of the documents automatically.",
+                status="unsupported",
+                sources=[],
+                gap="The demo generator found no passage indicating a claim or position.",
+                recommended_evidence="The client's account of the facts and the documents supporting it.",
+            )
+        )
+    text = _in_fold(" ".join(passage.text for passage in ctx.passages))
+    missing: list[MissingEvidence] = []
+    if any(needle in text for needle in ("cheque", "चेक", "धनादेश")):
+        missing.append(
+            MissingEvidence(
+                description="The original cheque and the bank's cheque return memo.",
+                why_needed="A complaint about a dishonoured cheque is filed with the originals.",
+                priority="high",
+            )
+        )
+        missing.append(
+            MissingEvidence(
+                description=(
+                    "Proof of delivery of the statutory notice (postal tracking report or acknowledgment "
+                    "card)."
+                ),
+                why_needed="The time for payment and the cause of action run from the date of service.",
+                priority="high",
+            )
+        )
+    if any(needle in text for needle in ("invoice", "बिल", "payment", "भुगतान", "देणे")):
+        missing.append(
+            MissingEvidence(
+                description="The invoices, delivery receipts and the statement of account.",
+                why_needed="To prove the debt or liability and the amount due.",
+                priority="high",
+            )
+        )
+    missing.append(
+        MissingEvidence(
+            description="The complete correspondence between the parties and all annexures.",
+            why_needed="To review the parties' positions and the terms they agreed in full.",
+            priority="medium",
+        )
+    )
+    missing.append(
+        MissingEvidence(
+            description="A comparison of the documents for contradictions.",
+            why_needed=(
+                "The demo generator does not compare documents; the advocate must look for contradictions."
+            ),
+            priority="low",
+        )
+    )
+    return EvidenceOutput(items=items, missing_evidence=missing, contradictions=[])
+
+
 # =========================================================================== registered generators
+def legal_profile(ctx: DemoContext) -> str:
+    """The firm's legal profile from ``extras`` (design Appendix C); calls without it are Hungarian."""
+    return INDIA_PROFILE if ctx.extras.get("legal_profile") == INDIA_PROFILE else "hu"
+
+
 def _sample_match(ctx: DemoContext) -> SampleCaseMatch | None:
-    match = recognize_sample_case(ctx.passages)
+    match = recognize_sample_case(ctx.passages, legal_profile(ctx))
     if match is not None:
-        logger.info("ai.demo.sample_case_recognized", extra={"documents": len(match.by_filename)})
+        logger.info(
+            "ai.demo.sample_case_recognized",
+            extra={"documents": len(match.by_filename), "set": match.fixtures.fixture_set},
+        )
     return match
 
 
@@ -1408,7 +2339,7 @@ def _log_dropped(match: SampleCaseMatch, step: str) -> None:
 def generate_facts(ctx: DemoContext, instruction: str) -> FactsOutput:
     match = _sample_match(ctx)
     if match is None:
-        return generic_facts(ctx)
+        return generic_facts_in(ctx) if legal_profile(ctx) == INDIA_PROFILE else generic_facts(ctx)
     output = sample_facts(match, ctx)
     _log_dropped(match, "facts")
     return output
@@ -1418,7 +2349,7 @@ def generate_facts(ctx: DemoContext, instruction: str) -> FactsOutput:
 def generate_issues(ctx: DemoContext, instruction: str) -> IssuesOutput:
     match = _sample_match(ctx)
     if match is None:
-        return generic_issues(ctx)
+        return generic_issues_in(ctx) if legal_profile(ctx) == INDIA_PROFILE else generic_issues(ctx)
     output = sample_issues(match, ctx)
     _log_dropped(match, "issues")
     return output
@@ -1428,38 +2359,51 @@ def generate_issues(ctx: DemoContext, instruction: str) -> IssuesOutput:
 def generate_evidence(ctx: DemoContext, instruction: str) -> EvidenceOutput:
     match = _sample_match(ctx)
     if match is None:
-        return generic_evidence(ctx)
+        return generic_evidence_in(ctx) if legal_profile(ctx) == INDIA_PROFILE else generic_evidence(ctx)
     output = sample_evidence(match, ctx)
     _log_dropped(match, "evidence")
     return output
 
 
-def fixture_sources_by_document() -> dict[str, list[str]]:
-    """``{sample filename: [quotes]}`` of every fixture source (documentation and tests)."""
+def fixture_sources_by_document(fixture_set: str = "hu") -> dict[str, list[str]]:
+    """``{sample filename: [quotes]}`` of every fixture source of one set (documentation and tests)."""
     result: dict[str, list[str]] = {}
-    for _, source in load_sample_fixtures().iter_sources():
+    for _, source in load_sample_fixtures(fixture_set).iter_sources():
         result.setdefault(source.doc, []).append(source.quote)
     return result
 
 
 __all__ = [
+    "DEVA_DIGITS",
+    "FIXTURE_SETS",
+    "INDIA_PROFILE",
+    "IN_STOPWORDS",
+    "NOTE_TEXTS",
+    "TERM_GLOSSARY",
     "DocumentPassages",
+    "NoteTexts",
     "SampleCaseMatch",
     "SampleFixtures",
     "SentenceRef",
+    "cluster_prefix",
     "find_verbatim",
     "fixture_sources_by_document",
     "generate_evidence",
     "generate_facts",
     "generate_issues",
     "generic_evidence",
+    "generic_evidence_in",
     "generic_facts",
+    "generic_facts_in",
     "generic_issues",
+    "generic_issues_in",
     "group_by_document",
     "guidance_keywords",
     "iter_sentences",
+    "legal_profile",
     "load_sample_fixtures",
     "locate_quote",
+    "missing_optional_notes",
     "rank_by_guidance",
     "recognize_sample_case",
     "sample_evidence",
@@ -1468,5 +2412,8 @@ __all__ = [
     "sentence_spans",
     "shorten",
     "split_sentences",
+    "term_counts",
+    "term_key",
+    "term_keys",
     "window_span",
 ]

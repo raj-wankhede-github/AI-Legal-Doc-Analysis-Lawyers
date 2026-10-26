@@ -11,7 +11,7 @@ This folder holds the working design of the multilingual feature, as approved on
 DESIGN.md is a planning document. Where it disagrees with the code or with the documentation in `docs/`, the
 code and `docs/` are right. Line numbers in it refer to commit `b87e2e7`.
 
-## Status (2026-10-20)
+## Status (2026-10-26)
 
 Each wave is one phase: it is merged into `main` through a pull request when CI is green.
 
@@ -19,7 +19,7 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
 |---|---|---|
 | 1 | WP1a core contracts (language registry, text utilities, migration `0002`), WP2a/WP2b Hindi and Marathi UI, WP3 Indian legal content, WP4 Indian samples | Merged (PR #5) |
 | 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes: see "Phase 2 review fixes" below) |
-| 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Planned |
+| 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Merged (this pull request) |
 | 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Planned |
 | 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Planned |
 
@@ -76,5 +76,25 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   - *Defaults (D16):* a deactivated category no longer blocks installing the defaults or a profile switch (the
     template is installed, the category stays inactive); new categories are sorted after the existing ones; in an
     India-profile firm, editing `label_en` of a Hungarian category no longer overwrites its Hungarian label.
+- **Phase 3 (2026-10-26).** Where these differ from DESIGN.md, the code and `docs/` are right:
+  - *Missing Tesseract pack (D5):* the design expected Tesseract to fail when an allowed model is missing. Tesseract
+    5.3.0 does not: with `mar+eng` and no `mar` model it prints `Failed loading language 'mar'`, exits 0 and reads the
+    page with `eng` alone (Latin-letter garbage, confidence about 40, warning `ocr_low_confidence`; vision re-reads it
+    where enabled). The worker's `ocr.language_pack_missing` log and the OCR self-test catch it; the ingestion code
+    is unchanged (an open question for the product owner).
+  - *Demo fixtures (Appendix C):* the Indian `missing_optional_notes` live in `in_sample_case_documents.json`, and
+    the Hungarian note in `sample_case_documents.json`; `in_sample_case_notes.json` is gone. The Hungarian demo
+    outputs are pinned by golden snapshots (`backend/tests/golden/`) recorded before the change. A sample case is
+    recognised only in the fixture set of the firm's own profile (D15): a Hungarian firm with the Indian samples
+    gets the Hungarian heuristics, as before phase 3, and an India firm with the Hungarian samples the India
+    heuristics. The India heuristics also read the currency word before the number (`रुपये ४,५०,०००/-`,
+    `Rupees 1,25,000/-`).
+  - *Frontend (3.3, D17):* draft paragraphs carry the draft's language (`generation.output_language`, stored for
+    non-Hungarian drafts) as `lang`; source quotes in the drawer do not yet (the chunk API has no language). The
+    template language column, filter and picker badge appear only when the firm's profile has several output
+    languages, so a Hungarian firm sees no change there.
+  - *Source drawer (A-S2):* when a cited passage returns 404, the drawer looks the document up. Only a document
+    that still exists (processed again) gets the stored quote and the page link; a deleted document takes its
+    passages with it and keeps the not-found error, as before phase 3.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

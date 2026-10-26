@@ -12,7 +12,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { api, apiPath } from './client';
-import type { CaseRole, Id, IsoDateTime, Paginated, UserRef } from './types';
+import type { CaseRole, ContentLanguage, Id, IsoDateTime, Paginated, UserRef } from './types';
 
 // ---------------------------------------------------------------------------------------------
 // Types (field names mirror the backend JSON)
@@ -36,6 +36,11 @@ export interface CaseSummary {
   client_name: string | null;
   my_role: CaseRole | null;
   document_count: number;
+  /**
+   * Case language: the default language of new documents and, in India-profile firms, the language
+   * of AI answers (one of the firm's output languages; always `hu` in Hungarian firms).
+   */
+  content_language: ContentLanguage;
   created_at: IsoDateTime;
   updated_at: IsoDateTime;
 }
@@ -76,6 +81,8 @@ export interface CreateCaseRequest {
   client_name?: string;
   opposing_party?: string;
   description?: string;
+  /** Omitted: the firm's default content language. */
+  content_language?: ContentLanguage;
 }
 
 /** Partial update (owner). `null` clears an optional field. */
@@ -88,6 +95,7 @@ export interface UpdateCaseRequest {
   opposing_party?: string | null;
   description?: string | null;
   status?: CaseStatus;
+  content_language?: ContentLanguage;
 }
 
 export interface AddMemberRequest {

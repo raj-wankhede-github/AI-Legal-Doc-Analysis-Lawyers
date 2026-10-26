@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { makeMeta } from '../../../test/fixtures';
+import { makeFirm, makeIndiaFirm, makeMeta } from '../../../test/fixtures';
 import {
   buildPageSegments,
   checkUploadFile,
   confidencePercent,
+  defaultUploadLanguage,
   documentViewerPath,
   isSafeCode,
+  KNOWN_WARNINGS,
   maxUploadMb,
   parseIdParam,
   parsePageParam,
+  rerunLanguage,
   resolvePage,
   toHighlightRanges,
+  uploadLanguageHints,
 } from '../documentUtils';
 
 const MB = 1024 * 1024;
@@ -42,6 +46,79 @@ describe('upload checks', () => {
     expect(isSafeCode('errors:x')).toBe(false);
     expect(isSafeCode('a.b')).toBe(false);
     expect(isSafeCode(42)).toBe(false);
+  });
+});
+
+describe('document language', () => {
+  it('knows exactly the three new warning codes besides the existing ones', () => {
+    expect([...KNOWN_WARNINGS].sort()).toEqual(
+      [
+        'duplicate_document',
+        'language_mismatch',
+        'ocr_language_unavailable',
+        'ocr_low_confidence',
+        'ocr_unavailable',
+        'text_layer_suspect',
+      ].sort(),
+    );
+  });
+
+  it('preselects the case language when the profile allows it for documents, else the firm default', () => {
+    expect(defaultUploadLanguage(makeFirm(), 'hu')).toBe('hu');
+    expect(defaultUploadLanguage(makeIndiaFirm(), 'mr')).toBe('mr');
+    expect(defaultUploadLanguage(makeIndiaFirm(), 'hi')).toBe('hi');
+    // A Hungarian case kept after a switch to the India profile: the firm default.
+    expect(defaultUploadLanguage(makeIndiaFirm(), 'hu')).toBe('en');
+    expect(defaultUploadLanguage(makeIndiaFirm({ default_content_language: 'mr' }), null)).toBe('mr');
+    expect(defaultUploadLanguage(makeIndiaFirm(), 'xx')).toBe('en');
+    // A default that is not a document language falls back to the first document language.
+    expect(defaultUploadLanguage(makeFirm({ default_content_language: 'hi' }), undefined)).toBe('hu');
+    expect(defaultUploadLanguage(undefined, 'mr')).toBeNull();
+  });
+
+  it('hints when scans in the language cannot be read in this deployment', () => {
+    const tesseractHuEn = makeMeta({ ocr_content_languages: ['hu', 'en'] });
+    expect(uploadLanguageHints('hu', tesseractHuEn, makeFirm())).toEqual([]);
+    expect(uploadLanguageHints('mr', tesseractHuEn, makeIndiaFirm())).toEqual(['ocr_unavailable', 'vision_off_hint']);
+    expect(uploadLanguageHints('en', makeMeta({ ocr_content_languages: [] }), makeIndiaFirm())).toEqual([
+      'ocr_unavailable',
+    ]);
+    // An older server without the field: no OCR hint.
+    expect(uploadLanguageHints('en', makeMeta({ ocr_content_languages: undefined }), makeIndiaFirm())).toEqual([]);
+    expect(uploadLanguageHints(null, tesseractHuEn, makeIndiaFirm())).toEqual([]);
+    expect(uploadLanguageHints('hi', undefined, makeIndiaFirm())).toEqual([]);
+  });
+
+  it('says for Hindi and Marathi whether AI vision re-reads low-confidence scans (both switches on)', () => {
+    const deploymentOn = makeMeta({ ocr_vision_fallback: true });
+    const deploymentOff = makeMeta({ ocr_vision_fallback: false });
+    const firmOn = makeIndiaFirm({ ocr_vision_fallback: true });
+    const firmOff = makeIndiaFirm({ ocr_vision_fallback: false });
+    expect(uploadLanguageHints('hi', deploymentOn, firmOn)).toEqual(['vision_hint']);
+    expect(uploadLanguageHints('mr', deploymentOn, firmOff)).toEqual(['vision_off_hint']);
+    expect(uploadLanguageHints('mr', deploymentOff, firmOn)).toEqual(['vision_off_hint']);
+    // Latin-script languages get no vision hint (as before).
+    expect(uploadLanguageHints('en', deploymentOn, firmOn)).toEqual([]);
+    expect(uploadLanguageHints('hu', deploymentOn, makeFirm())).toEqual([]);
+  });
+
+  it('offers "Re-run OCR as …" only for a mismatch with an allowed detected language', () => {
+    const marathiScanAsEnglish = {
+      warnings: ['language_mismatch'],
+      content_language: 'en' as const,
+      detected_language: 'mr' as const,
+    };
+    expect(rerunLanguage(marathiScanAsEnglish, makeIndiaFirm())).toBe('mr');
+    // Hungarian firms cannot upload Marathi documents: the warning keeps its hint only.
+    expect(rerunLanguage(marathiScanAsEnglish, makeFirm())).toBeNull();
+    expect(rerunLanguage({ ...marathiScanAsEnglish, warnings: [] }, makeIndiaFirm())).toBeNull();
+    expect(rerunLanguage({ ...marathiScanAsEnglish, detected_language: null }, makeIndiaFirm())).toBeNull();
+    expect(rerunLanguage({ ...marathiScanAsEnglish, detected_language: 'en' }, makeIndiaFirm())).toBeNull();
+    expect(rerunLanguage(marathiScanAsEnglish, undefined)).toBeNull();
+    // An English document uploaded as Hungarian in a Hungarian firm.
+    expect(
+      rerunLanguage({ warnings: ['language_mismatch'], content_language: 'hu', detected_language: 'en' }, makeFirm()),
+    ).toBe('en');
   });
 });
 

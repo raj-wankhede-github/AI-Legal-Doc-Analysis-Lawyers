@@ -3,13 +3,15 @@ import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { useTaxonomyLabel } from '../../api/auth';
+import { useFirm, useTaxonomyLabel } from '../../api/auth';
 import { useDeleteCase, type CaseCounts, type CaseDetail } from '../../api/cases';
+import { isContentLanguage } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { notifySuccess } from '../../components/notify';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useFormatters } from '../../i18n/format';
+import { hasCaseLanguageChoice } from './caseUtils';
 import { EditCaseModal } from './EditCaseModal';
 import { NonMemberNotice } from './NonMemberNotice';
 import { WorkflowProgress } from './WorkflowProgress';
@@ -86,6 +88,9 @@ export function OverviewTab({ caseData }: OverviewTabProps) {
   const { t } = useTranslation('cases');
   const format = useFormatters();
   const taxonomyLabel = useTaxonomyLabel();
+  // Hungarian firms write every case in Hungarian: the row would say nothing there.
+  const showLanguage = hasCaseLanguageChoice(useFirm());
+  const language = caseData.content_language;
   const [editing, setEditing] = useState(false);
   const isMember = caseData.my_role !== null;
   const isOwner = caseRoleAtLeast(caseData.my_role, 'owner');
@@ -139,6 +144,14 @@ export function OverviewTab({ caseData }: OverviewTabProps) {
                   <DataList.ItemLabel>{t('fields.procedural_stage')}</DataList.ItemLabel>
                   <DataList.ItemValue>{taxonomyLabel('procedural_stage', caseData.procedural_stage)}</DataList.ItemValue>
                 </DataList.Item>
+                {showLanguage && (
+                  <DataList.Item data-testid="case-language-row">
+                    <DataList.ItemLabel>{t('fields.content_language')}</DataList.ItemLabel>
+                    <DataList.ItemValue>
+                      {isContentLanguage(language) ? t(`common:content_languages.${language}`) : language}
+                    </DataList.ItemValue>
+                  </DataList.Item>
+                )}
                 <DataList.Item>
                   <DataList.ItemLabel>{t('fields.status')}</DataList.ItemLabel>
                   <DataList.ItemValue>

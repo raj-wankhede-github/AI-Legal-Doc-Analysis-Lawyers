@@ -23,6 +23,7 @@ from verdictum.ai.provider import (
     Passage,
     RawCitation,
 )
+from verdictum.ai.schemas.analysis import FactsOutput
 from verdictum.ai.schemas.common import OutputModel, SourceRef
 
 
@@ -197,3 +198,35 @@ def test_vision_ocr_is_unavailable_in_demo_mode_for_every_language(content_langu
         png_bytes=b"\x89PNG", language_hint="mar+eng", content_language=content_language
     )
     assert (text, usage.output_tokens) == ("", 0)
+
+
+@pytest.mark.parametrize(
+    ("extras", "summary_start", "intro"),
+    [
+        ({}, "Demó mód", "A kérdéshez"),
+        ({"legal_profile": "hu", "output_language": "hu"}, "Demó mód", "A kérdéshez"),
+        ({"legal_profile": "in", "output_language": "en"}, "Demo mode", "The following passages"),
+        ({"legal_profile": "in", "output_language": "mr"}, "Demo mode", "प्रश्नाशी संबंधित"),
+    ],
+)
+def test_the_language_extras_select_the_profile_generators(
+    extras: dict[str, str], summary_start: str, intro: str
+) -> None:
+    """Design Appendix C: every call carries legal_profile and output_language; Hungarian calls (and calls
+    without the keys) get the Hungarian generators, India-profile calls the India ones."""
+    text = "The cheque No. 004512 for Rs. 2,75,000/- was returned unpaid on 14.08.2026."
+    passages = [Passage(ref="S1", document_ref="D1", filename="memo.pdf", page_label="Page 1", text=text)]
+    ctx = DemoContext(
+        passages=passages, case={"title": "Demo"}, extras={**extras, "question": "cheque returned"}
+    )
+    facts = generate(DemoProvider(), FactsOutput, ctx)
+    assert facts.output.case_summary.startswith(summary_start)
+    answer = DemoProvider().answer_with_citations(
+        purpose="qa",
+        system="s",
+        documents=[CitationDocument(title="memo.pdf", context="", passages=[text])],
+        question="x",
+        effort="medium",
+        demo_hint=ctx,
+    )
+    assert answer.blocks[0].text.startswith(intro)

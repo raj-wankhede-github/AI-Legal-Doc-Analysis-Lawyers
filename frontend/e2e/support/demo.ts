@@ -1,11 +1,19 @@
 /**
- * The demo seed contract the screenshot spec relies on (all names are fictional; see
- * `samples/manifest.json`) and id lookups for it.
+ * The demo seed contract the screenshot specs rely on (all names are fictional; see
+ * `samples/manifest.json` for the Hungarian firm and `samples/in/manifest.json` plus
+ * `samples/source/in/case_facts_in.py` (`DEMO_FIRM`) for the Indian firm) and id lookups for it.
  *
  * Lookups are read-only `GET /api/...` calls made with `fetch` inside the signed-in page, so they
  * use the browser's own session exactly like the app does; nothing is written through the API.
  */
 import type { Page } from '@playwright/test';
+import type { Firm } from './firm';
+
+/** The screenshot account per demo firm: the firm admin, a member of the firm's sample case. */
+export const DEMO_ADMIN_EMAIL: Readonly<Record<Firm, string>> = {
+  hu: 'admin@kovacs-tarsai.example',
+  in: 'admin@deshpande-advocates.example',
+};
 
 /** Sample case: `samples/manifest.json` → `case.suggested_reference_no` / `case.title`. */
 export const SAMPLE_CASE_REFERENCE = 'KT/2026/0412';
@@ -30,6 +38,37 @@ export const SEED_ACTOR = 'Dr. Szabó Péter';
 /** Draft that has versions v1 (AI) → v2 (AI revision) → v3 (manual edit). */
 export const REVISED_DRAFT = /keresetlevél/i;
 
+/**
+ * The Indian demo firm ("Deshpande & Associates, Advocates", India legal profile; `FIRM_C` of the
+ * seed) and its cheque dishonour case (design section 5). Names are copied from
+ * `samples/source/in/case_facts_in.py` and `samples/in/manifest.json`, never re-typed elsewhere.
+ */
+export const DEMO_IN = {
+  firmName: 'Deshpande & Associates, Advocates',
+  /** `case.suggested_reference_no` / `case.title` of `samples/in/manifest.json`. */
+  caseReference: 'DA/2026/0138',
+  caseTitle: /^Mulshi Valley Building Supplies Pvt\. Ltd\. v\. Vikram Kulkarni/,
+  /** Upload order 01 to 05: English notice, Hindi receipt, Marathi scan, Marathi reply, English ledger. */
+  files: {
+    notice: '01_legal_notice_s138_en.pdf',
+    receipt: '02_delivery_receipt_hi.docx',
+    memo: '03_cheque_return_memo_scanned.pdf',
+    reply: '04_reply_notice_mr.docx',
+    statement: '05_statement_of_account_en.docx',
+  },
+  documentCount: 5,
+  /** Devanagari search term ("cheque" in Marathi): the reply, and the memo once it was OCR'd. */
+  searchTerm: 'धनादेश',
+  /** The English complaint with versions v1 (AI) → v2 (AI revision) → v3 (manual edit). */
+  complaintDraft: /^Complaint u\/s 138 NI Act/,
+  /** The Marathi complaint ("फिर्याद – मुळशी व्हॅली विरुद्ध कुलकर्णी"), v1. */
+  marathiDraft: /^फिर्याद/,
+  /** The advocate who uploaded, analysed, asked and drafted on the sample case. */
+  actor: 'Adv. Rohan Patil',
+  /** Seeded questions on the sample case (three in English, one in Marathi). */
+  questionCount: 4,
+} as const;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface CaseRow {
@@ -44,6 +83,7 @@ export interface DocumentRow {
   filename: string;
   status: string;
   ocr_used: boolean;
+  content_language?: string;
 }
 
 interface DraftRow {
@@ -73,14 +113,24 @@ async function apiGet(page: Page, path: string): Promise<unknown> {
   return result.body;
 }
 
-/** Id of the sample case (the screenshot user must be a member). */
-export async function sampleCaseId(page: Page): Promise<string> {
-  const body = await apiGet(page, `/api/cases?q=${encodeURIComponent(SAMPLE_CASE_REFERENCE)}&limit=50`);
+/** Reference number and title of a sample case. */
+export interface SampleCaseRef {
+  reference: string;
+  title: RegExp;
+}
+
+const HU_SAMPLE_CASE: SampleCaseRef = { reference: SAMPLE_CASE_REFERENCE, title: SAMPLE_CASE_TITLE };
+
+/**
+ * Id of a sample case (default: the Hungarian firm's; the screenshot user must be a member).
+ * The Indian spec passes `{ reference: DEMO_IN.caseReference, title: DEMO_IN.caseTitle }`.
+ */
+export async function sampleCaseId(page: Page, sample: SampleCaseRef = HU_SAMPLE_CASE): Promise<string> {
+  const body = await apiGet(page, `/api/cases?q=${encodeURIComponent(sample.reference)}&limit=50`);
   const items = isRecord(body) && Array.isArray(body['items']) ? (body['items'] as CaseRow[]) : [];
   const match =
-    items.find((item) => item.reference_no === SAMPLE_CASE_REFERENCE) ??
-    items.find((item) => SAMPLE_CASE_TITLE.test(item.title));
-  if (!match) throw new Error(`Sample case ${SAMPLE_CASE_REFERENCE} not found: run the demo seed first`);
+    items.find((item) => item.reference_no === sample.reference) ?? items.find((item) => sample.title.test(item.title));
+  if (!match) throw new Error(`Sample case ${sample.reference} not found: run the demo seed first`);
   if (match.my_role === null) throw new Error('The screenshot user is not a member of the sample case');
   return assertId(match.id, 'case');
 }
@@ -90,14 +140,16 @@ export async function caseDocuments(page: Page, caseId: string): Promise<Documen
   return Array.isArray(body) ? (body as DocumentRow[]) : [];
 }
 
-/** The draft with the version history (Keresetlevél v1–v3); falls back to the most revised one. */
-export async function revisedDraftId(page: Page, caseId: string): Promise<string> {
+/**
+ * The draft whose title (or template name) matches `pattern`, preferring the most revised one;
+ * falls back to the most revised draft of the case. Default: the Hungarian Keresetlevél (v1–v3).
+ */
+export async function revisedDraftId(page: Page, caseId: string, pattern: RegExp = REVISED_DRAFT): Promise<string> {
   const body = await apiGet(page, `/api/cases/${assertId(caseId, 'case')}/drafts`);
   const drafts = (Array.isArray(body) ? body : []) as DraftRow[];
   const byVersions = [...drafts].sort((a, b) => b.current_version_no - a.current_version_no);
   const match =
-    byVersions.find((draft) => REVISED_DRAFT.test(draft.title) || REVISED_DRAFT.test(draft.template.name)) ??
-    byVersions[0];
+    byVersions.find((draft) => pattern.test(draft.title) || pattern.test(draft.template.name)) ?? byVersions[0];
   if (!match) throw new Error('The sample case has no drafts: run the demo seed first');
   return assertId(match.id, 'draft');
 }

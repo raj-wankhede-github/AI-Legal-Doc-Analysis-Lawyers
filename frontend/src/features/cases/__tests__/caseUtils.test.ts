@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { makeFirm, makeIndiaFirm } from '../../../test/fixtures';
 import {
+  caseFormFromDetail,
+  caseLanguageOptions,
   casePath,
   computeWorkflow,
+  defaultCaseLanguage,
   EMPTY_CASE_FORM,
   greetingKey,
+  hasCaseLanguageChoice,
   isCaseTab,
+  newCaseForm,
   serverFieldErrors,
   sortByUpdatedDesc,
   toCreateCaseRequest,
@@ -75,6 +81,65 @@ describe('request serialisation', () => {
 
   it('maps server validation field paths to form fields', () => {
     expect(serverFieldErrors(['body.title', 'reference_no', 'unknown_field', 'title'])).toEqual(['title', 'reference_no']);
+    expect(serverFieldErrors(['body.content_language'])).toEqual(['content_language']);
+  });
+});
+
+describe('case language', () => {
+  it('is a choice only where the profile has several case languages', () => {
+    expect(hasCaseLanguageChoice(makeFirm())).toBe(false);
+    expect(hasCaseLanguageChoice(makeIndiaFirm())).toBe(true);
+    expect(hasCaseLanguageChoice(undefined)).toBe(false);
+  });
+
+  it('starts a new case in the firm default, as the server does', () => {
+    expect(defaultCaseLanguage(makeIndiaFirm())).toBe('en');
+    expect(defaultCaseLanguage(makeIndiaFirm({ default_content_language: 'mr' }))).toBe('mr');
+    expect(defaultCaseLanguage(makeIndiaFirm({ default_content_language: 'hu' }))).toBe('en');
+    // Hungarian firms have no choice: nothing is sent and the server uses `hu`.
+    expect(defaultCaseLanguage(makeFirm())).toBe('');
+    expect(newCaseForm(makeFirm())).toEqual(EMPTY_CASE_FORM);
+    expect(newCaseForm(makeIndiaFirm({ default_content_language: 'hi' })).content_language).toBe('hi');
+  });
+
+  it('offers the output languages plus a stored language the profile no longer allows', () => {
+    expect(caseLanguageOptions(makeIndiaFirm(), 'mr')).toEqual(['en', 'hi', 'mr']);
+    expect(caseLanguageOptions(makeIndiaFirm(), 'hu')).toEqual(['en', 'hi', 'mr', 'hu']);
+    expect(caseLanguageOptions(makeIndiaFirm(), 'xx')).toEqual(['en', 'hi', 'mr']);
+  });
+
+  it('sends the case language on create only when chosen, and on update only when changed', () => {
+    expect(toCreateCaseRequest({ ...filled, content_language: 'mr' })).toMatchObject({ content_language: 'mr' });
+    expect(toCreateCaseRequest({ ...filled, content_language: '' })).not.toHaveProperty('content_language');
+    expect(toCreateCaseRequest({ ...filled, content_language: 'xx' })).not.toHaveProperty('content_language');
+
+    const original: CaseFormValues = { ...filled, content_language: 'en' };
+    expect(toUpdateCaseRequest(original, original)).toEqual({});
+    expect(toUpdateCaseRequest({ ...original, content_language: 'hi' }, original)).toEqual({ content_language: 'hi' });
+  });
+
+  it('reads the stored case language into the edit form', () => {
+    expect(
+      caseFormFromDetail({
+        id: 'c1',
+        title: 'Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)',
+        reference_no: 'DA/2026/0138',
+        case_type: 'cheque_dishonour',
+        procedural_stage: 'pre_litigation',
+        status: 'open',
+        client_name: null,
+        my_role: 'owner',
+        document_count: 5,
+        content_language: 'mr',
+        created_at: '2026-10-01T08:00:00Z',
+        updated_at: '2026-10-01T08:00:00Z',
+        opposing_party: null,
+        description: null,
+        created_by: null,
+        members: [],
+        counts: { documents: 5, analyses: 0, drafts: 0, questions: 0 },
+      }).content_language,
+    ).toBe('mr');
   });
 });
 

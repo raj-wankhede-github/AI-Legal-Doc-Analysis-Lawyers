@@ -115,7 +115,9 @@ def resolve_ocr_languages(settings: Settings, content_language: str) -> str | No
 def missing_language_packs(settings: Settings) -> list[str]:
     """Allowed Tesseract models that are not installed (``[]`` when OCR is off or Tesseract is absent).
 
-    Logged at worker start: such a pack makes Tesseract fail for every page of its language.
+    Logged at worker start. Tesseract does not fail without such a pack: it warns, reads the page with the
+    remaining model (``eng``) and returns unusable low-confidence Latin text, which ingestion stores with
+    ``ocr_low_confidence`` (or vision re-reads where enabled). The log line and the OCR self-test catch it.
     """
     if settings.ocr_engine != "tesseract":
         return []

@@ -1,8 +1,13 @@
 import { Button, List, Paper, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { IconMessageQuestion } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
+import { useProfileContext } from '../../api/auth';
 
-const EXAMPLE_KEYS = ['handover', 'fee', 'defects', 'penalty'] as const;
+/** Example questions per legal profile: a Hungarian construction case, an Indian cheque dishonour. */
+const EXAMPLE_KEYS = {
+  hu: ['examples.handover', 'examples.fee', 'examples.defects', 'examples.penalty'],
+  in: ['examples_in.dishonour', 'examples_in.notice', 'examples_in.security', 'examples_in.cash'],
+} as const;
 
 export interface QAEmptyStateProps {
   /** Editors get clickable examples that fill in the question box. */
@@ -10,10 +15,11 @@ export interface QAEmptyStateProps {
   onPickExample: (question: string) => void;
 }
 
-/** First-use state of the Q&A tab with Hungarian example questions. */
+/** First-use state of the Q&A tab with example questions that fit the firm's legal profile. */
 export function QAEmptyState({ canAsk, onPickExample }: QAEmptyStateProps) {
   const { t } = useTranslation('qa');
-  const examples = EXAMPLE_KEYS.map((key) => t(`examples.${key}`));
+  const profile = useProfileContext() ?? 'hu';
+  const examples = EXAMPLE_KEYS[profile].map((key) => t(key));
   return (
     <Paper withBorder p="xl" radius="md" data-testid="qa-empty">
       <Stack align="center" gap="md" ta="center">

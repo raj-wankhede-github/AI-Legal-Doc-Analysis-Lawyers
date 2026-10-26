@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+from typing import Any
+
+import pytest
+
+from tests.test_demo_analysis import GOLDEN_DIR, HU_EXTRAS, hu_sample_passages, in_sample_passages
 from verdictum.ai.demo import DemoProvider
 from verdictum.ai.demo import qa as demo_qa
 from verdictum.ai.prompts import load_prompt
-from verdictum.ai.provider import CitationDocument, DemoContext, Passage
+from verdictum.ai.provider import CitationDocument, CitedTextBlock, DemoContext, Passage
 
 DOCUMENTS = [
     CitationDocument(
@@ -144,3 +151,192 @@ def test_running_headers_and_footers_are_never_quoted() -> None:
 def test_a_complete_sentence_beats_a_heading_with_the_same_terms() -> None:
     text = "7. Műszaki átadás-átvétel\n7.1. A műszaki átadás-átvétel napja 2026. július 14."
     assert demo_qa.best_sentence(text, "Mikor volt a műszaki átadás-átvétel?").startswith("7.1.")
+
+
+# --------------------------------------------------------------------------- Hungarian golden snapshot
+HU_GOLDEN_QUESTIONS = (
+    "Mikor történt a műszaki átadás-átvétel?",
+    "Mekkora a végszámla bruttó összege és mikor volt esedékes?",
+    "Volt írásos megrendelés a pótmunkára?",
+    "Mennyi a késedelmi kötbér, és miért vitatja a Vállalkozó?",
+    "Mikor érkeztek meg a kiviteli tervek?",
+    "EM-2026/0147",
+    "Ki a cég könyvvizsgálója?",
+)
+
+
+def _documents_of(passages: list[Passage]) -> list[CitationDocument]:
+    grouped: dict[str, list[Passage]] = {}
+    for passage in passages:
+        grouped.setdefault(passage.document_ref, []).append(passage)
+    return [
+        CitationDocument(title=items[0].filename, context="", passages=[p.text for p in items])
+        for items in grouped.values()
+    ]
+
+
+def _blocks(ctx: DemoContext, documents: list[CitationDocument], question: str) -> list[dict[str, Any]]:
+    answer = ask(question, ctx=ctx, documents=documents)
+    return [
+        {"text": block.text, "citations": [asdict(c) for c in block.citations]} for block in answer.blocks
+    ]
+
+
+def hu_qa_outputs() -> dict[str, list[dict[str, Any]]]:
+    """Answers of the demo Q&A to Hungarian questions on the sample case and on the small test documents,
+    with the question in ``extras`` (as the service passes it) and in the rendered prompt only."""
+    passages = hu_sample_passages()
+    documents = _documents_of(passages)
+    result: dict[str, list[dict[str, Any]]] = {}
+    for question in HU_GOLDEN_QUESTIONS:
+        ctx = DemoContext(passages=passages, extras={"question": question, **HU_EXTRAS})
+        result[f"sample: {question}"] = _blocks(ctx, documents, "x")
+    rendered = load_prompt("qa_answer").render(case_metadata="Ügy: x", question=HU_GOLDEN_QUESTIONS[4])
+    result["sample, rendered prompt"] = _blocks(
+        DemoContext(passages=passages, extras=dict(HU_EXTRAS)), documents, rendered
+    )
+    for question in ("Mennyi a késedelmi kötbér?", "kötbér összege", "Ki a cég könyvvizsgálója?"):
+        ctx = DemoContext(passages=CTX.passages, extras={"question": question, **HU_EXTRAS})
+        result[f"small: {question}"] = _blocks(ctx, DOCUMENTS, "x")
+    result["small, no language extras"] = _blocks(
+        DemoContext(passages=CTX.passages, extras={"question": "Mennyi a késedelmi kötbér?"}), DOCUMENTS, "x"
+    )
+    result["unaligned labels"] = _blocks(
+        DemoContext(extras={"question": "kötbér összege", **HU_EXTRAS}), DOCUMENTS, "x"
+    )
+    return result
+
+
+def test_hungarian_answers_match_the_golden_snapshot() -> None:
+    expected = json.loads((GOLDEN_DIR / "hu_demo_qa.json").read_text(encoding="utf-8"))
+    actual = hu_qa_outputs()
+    assert sorted(actual) == sorted(expected)
+    for name, blocks in expected.items():
+        assert actual[name] == blocks, f"{name} differs from the golden snapshot"
+
+
+# --------------------------------------------------------------------------- India profile (design D15)
+IN_DOCUMENTS = [
+    CitationDocument(
+        title="01_notice_en.pdf",
+        context="Document D1, 2 passages",
+        passages=[
+            "Sub.: Legal notice under Section 138(b) – dishonour of Cheque No. 004512 dated 10.08.2026.",
+            "The said cheque was returned unpaid on 14.08.2026 with the remark Funds Insufficient.",
+        ],
+    ),
+    CitationDocument(
+        title="02_receipt_hi.docx",
+        context="Document D2, 1 passage",
+        passages=["सारा माल अच्छी हालत में प्राप्त हुआ। स्टील की गुणवत्ता की जाँच साइट पर की गई।"],
+    ),
+    CitationDocument(
+        title="04_reply_mr.docx",
+        context="Document D3, 2 passages",
+        passages=[
+            "माझ्या अशिलांना आपली नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली, हे माझे अशील मान्य करतात.",
+            "धनादेश क्रमांक ००४५१२ केवळ सुरक्षा म्हणून दिला होता. माझ्या अशिलांनी रोख रु. ५०,०००/- दिले होते. "
+            "सदर रकमेची पावती दिली नाही.",
+        ],
+    ),
+]
+IN_PASSAGES = [
+    Passage("S1", "D1", "01_notice_en.pdf", "Page 1", IN_DOCUMENTS[0].passages[0]),
+    Passage("S2", "D1", "01_notice_en.pdf", "Page 2", IN_DOCUMENTS[0].passages[1]),
+    Passage("S3", "D2", "02_receipt_hi.docx", "¶ 1–2", IN_DOCUMENTS[1].passages[0]),
+    Passage("S4", "D3", "04_reply_mr.docx", "¶ 1", IN_DOCUMENTS[2].passages[0]),
+    Passage("S5", "D3", "04_reply_mr.docx", "¶ 2–3", IN_DOCUMENTS[2].passages[1]),
+]
+
+
+def ask_in(question: str, language: str = "en") -> list[CitedTextBlock]:
+    ctx = DemoContext(
+        passages=IN_PASSAGES,
+        extras={"question": question, "legal_profile": "in", "output_language": language},
+    )
+    return ask("x", ctx=ctx, documents=IN_DOCUMENTS).blocks
+
+
+def cited(blocks: list[CitedTextBlock]) -> list[tuple[int, int]]:
+    return [(b.citations[0].document_index, b.citations[0].start_block_index) for b in blocks if b.citations]
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_india_answers_are_framed_in_the_output_language(language: str) -> None:
+    texts = demo_qa.ANSWER_TEXTS[language]
+    blocks = ask_in("When was the cheque returned unpaid?", language)
+    assert blocks[0].text == texts.intro and blocks[-1].text == texts.closing
+    quotes = [b.text for b in blocks if b.citations]
+    assert quotes and all(q.endswith("”") and ": “" in q for q in quotes)  # “…” for en/hi/mr, never „…”
+    assert "„" not in "".join(b.text for b in blocks)
+    nothing = ask_in("Who audits the company accounts?", language)
+    assert [(b.text, b.citations) for b in nothing] == [(texts.no_answer, [])]
+
+
+def test_india_framing_texts_are_not_factual_looking() -> None:
+    from verdictum.services.qa import looks_factual
+
+    for language in ("en", "hi", "mr"):
+        texts = demo_qa.ANSWER_TEXTS[language]
+        for text in (texts.no_answer, texts.intro, texts.closing):
+            assert not looks_factual(text, legal_profile="in"), text
+    assert demo_qa.ANSWER_TEXTS["mr"].no_answer.endswith(".")  # Marathi ends sentences with the full stop
+    assert demo_qa.ANSWER_TEXTS["hi"].no_answer.endswith("।")  # Hindi with the danda
+
+
+def test_questions_find_passages_across_english_hindi_and_marathi() -> None:
+    # a Marathi question about the cash payment finds the Marathi reply
+    assert cited(ask_in("उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?"))[0] == (2, 1)
+    # an English question finds the Marathi passage through the glossary (security = सुरक्षा, cheque = धनादेश)
+    assert cited(ask_in("Does the drawer claim that the cheque was given only as security?"))[0] == (2, 1)
+    # Devanagari digits in a question match ASCII digits in the text and the other way round
+    assert (0, 0) in cited(ask_in("धनादेश ००४५१२"))
+    assert (2, 1) in cited(ask_in("Cheque 004512"))
+    # a Hindi question about the quality finds the Hindi receipt
+    assert cited(ask_in("माल की गुणवत्ता की जाँच कहाँ हुई?"))[0] == (1, 0)
+
+
+def test_india_best_sentence_is_danda_aware() -> None:
+    text = IN_DOCUMENTS[1].passages[0]
+    quote = demo_qa.best_sentence(text, "स्टील की गुणवत्ता", profile="in")
+    assert quote == "स्टील की गुणवत्ता की जाँच साइट पर की गई।"
+    marathi = IN_DOCUMENTS[2].passages[1]
+    assert demo_qa.best_sentence(marathi, "रोख रक्कम", profile="in").startswith("माझ्या अशिलांनी रोख रु.")
+    assert demo_qa.terms("माझ्या अशिलांना आहे", profile="in") == {"अशिल": 1, "माझ्या": 1}
+
+
+def test_the_answer_language_follows_the_profile_and_the_output_language() -> None:
+    assert demo_qa.answer_language(DemoContext()) == "hu"
+    assert (
+        demo_qa.answer_language(DemoContext(extras={"legal_profile": "hu", "output_language": "hu"})) == "hu"
+    )
+    assert (
+        demo_qa.answer_language(DemoContext(extras={"legal_profile": "in", "output_language": "mr"})) == "mr"
+    )
+    assert demo_qa.answer_language(DemoContext(extras={"legal_profile": "in"})) == "en"
+    hungarian = ask(
+        "x", ctx=DemoContext(passages=CTX.passages, extras={"question": "kötbér összege", **HU_EXTRAS})
+    )
+    assert hungarian.blocks[0].text == demo_qa.INTRO_TEXT  # Hungarian answers keep their texts
+
+
+def test_the_seeded_indian_questions_on_the_real_samples() -> None:
+    passages = in_sample_passages()
+    documents = _documents_of(passages)
+
+    def answer(question: str) -> list[dict[str, Any]]:
+        ctx = DemoContext(
+            passages=passages, extras={"question": question, "legal_profile": "in", "output_language": "en"}
+        )
+        return _blocks(ctx, documents, "x")
+
+    filenames = [doc.title for doc in documents]
+    returned = answer("When was the cheque returned unpaid, and for what reason?")
+    assert any("Funds Insufficient" in b["text"] for b in returned if b["citations"])
+    security = answer("Does the drawer claim that the cheque was given only as security?")
+    assert any("सुरक्षा" in b["text"] for b in security if b["citations"])
+    cash = answer("उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?")
+    first = next(b for b in cash if b["citations"])
+    assert filenames[first["citations"][0]["document_index"]] == "04_reply_notice_mr.docx"
+    assert "रोख" in first["citations"][0]["cited_text"]  # the reply's paragraph on the alleged cash payment
+    assert "रक्कम" in first["text"] or "रोख" in first["text"]

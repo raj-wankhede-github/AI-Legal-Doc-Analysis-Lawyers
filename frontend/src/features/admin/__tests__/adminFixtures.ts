@@ -72,6 +72,9 @@ export function makeSettings(overrides: Partial<FirmSettings> = {}): FirmSetting
     name: 'Kovács & Társai Ügyvédi Iroda',
     mfa_required: false,
     monthly_ai_budget_usd: 100,
+    legal_profile: 'hu',
+    default_content_language: 'hu',
+    ocr_vision_fallback: true,
     ...overrides,
   };
 }
@@ -216,6 +219,37 @@ export function makeTaxonomyItems(): AdminTaxonomyItem[] {
       label_hu: 'Keresetlevél',
       label_en: 'Statement of claim',
       sort_order: 10,
+      is_active: true,
+    },
+  ];
+}
+
+/**
+ * Categories of an India-profile firm (`legal_content/in_taxonomy.py`): the server mirrors the
+ * English label into `label_hu`; Hindi and Marathi labels are optional.
+ */
+export function makeIndiaTaxonomyItems(): AdminTaxonomyItem[] {
+  return [
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11',
+      kind: 'case_type',
+      key: 'cheque_dishonour',
+      label_hu: 'Cheque dishonour (NI Act s.138)',
+      label_en: 'Cheque dishonour (NI Act s.138)',
+      label_hi: 'चेक अनादरण (एनआई अधिनियम धारा 138)',
+      label_mr: 'धनादेश अनादर (एनआय कायदा कलम 138)',
+      sort_order: 10,
+      is_active: true,
+    },
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12',
+      kind: 'case_type',
+      key: 'criminal',
+      label_hu: 'Criminal',
+      label_en: 'Criminal',
+      label_hi: 'आपराधिक',
+      label_mr: null,
+      sort_order: 20,
       is_active: true,
     },
   ];

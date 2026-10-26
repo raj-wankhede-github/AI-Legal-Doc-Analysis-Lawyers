@@ -1,0 +1,559 @@
+{
+ "sample: Mikor történt a műszaki átadás-átvétel?": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 33,
+     "end_block_index": 34,
+     "cited_text": "2. A Szerződés 3.3. pontja alapján a teljesítési határidő a tervátadás késedelmével azonos számú nappal, azaz 17 nappal meghosszabbodott, így az irányadó teljesítési határidő 2026. július 17. volt. A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "05_fizetesi_felszolitas.pdf, 1. oldal: „Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor.”",
+   "citations": [
+    {
+     "document_index": 3,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "KT/2026/0412 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 1. oldal / 2\nKOVÁCS & TÁRSAI ÜGYVÉDI IRODA\n1055 Budapest, Paragrafus utca 5. | iroda@kovacs-tarsai.example | www.kovacs-tarsai.example\nLakóház Beruházó Zrt.\nDr. Lakatos Ilona vezérigazgató részére\n1123 Budapest, Képzelet utca 8.\nTértivevényes ajánlott küldeményként, valamint e-mailben\n(lakatos.ilona@lakohaz-beruhazo.example)\nÜgyszámunk: KT/2026/0412\nÜgyintéző: dr. Kovács Anna ügyvéd\nBudapest, 2026. szeptember 10.\nTárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése\nTisztelt Vezérigazgató Asszony!\nAlulírott dr. Kovács Anna ügyvéd (Kovács & Társai Ügyvédi Iroda) az Építő-Mester Kft. (székhely: 1158\nBudapest, Habarcs utca 14.; cégjegyzékszám: 01-09-987654; a továbbiakban: Ügyfelem) meghatalmazott\njogi képviselőjeként, mellékelt meghatalmazásom alapján az alábbiakról tájékoztatom.\nÜgyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között 2026. február 10-én\nLB-VSZ-2026/004 számon vállalkozási szerződés (a továbbiakban: Szerződés) jött létre a Mintakert\nLakópark 12 lakásos társasházának (1117 Budapest, Mintakert utca 21.) szerkezetkész állapotú\nkivitelezésére, nettó 48 500 000 Ft + ÁFA átalánydíj ellenében.\nÜgyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A\nTársaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak\nteljesítésének feltételével átvette. Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő\nhiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.\nÜgyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát\nbruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel. A Társaság a végszámla\nellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.\nA Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva\n3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe. A beszámítást Ügyfelem\nnevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn. A Szerződés 3.1. pontja szerint a\nTársaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban\ncsak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez. A Szerződés 3.3. pontja alapján a\nteljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július\n14-i átadás-átvétel határidőben történt.\nÜgyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.\nMindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított\n8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz\nnegyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti\nkésedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes\njegybanki alapkamat nyolc százalékponttal növelt értéke;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő\nforintösszegű behajtási költségátalányt."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "02_atadas_atveteli_jegyzokonyv.docx, 1. oldal: „MŰSZAKI ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV”",
+   "citations": [
+    {
+     "document_index": 1,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "MŰSZAKI ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV"
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "sample: Mekkora a végszámla bruttó összege és mikor volt esedékes?": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „5. Kérem, hogy az EM-2026/0147 számú végszámla teljes, bruttó 43 116 500 Ft összegét haladéktalanul fizessék meg, tekintettel arra, hogy a fizetési határidő 2026. augusztus 14-én lejárt.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 36,
+     "end_block_index": 37,
+     "cited_text": "5. Kérem, hogy az EM-2026/0147 számú végszámla teljes, bruttó 43 116 500 Ft összegét haladéktalanul fizessék meg, tekintettel arra, hogy a fizetési határidő 2026. augusztus 14-én lejárt."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "05_fizetesi_felszolitas.pdf, 1. oldal: „Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel.”",
+   "citations": [
+    {
+     "document_index": 3,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "KT/2026/0412 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 1. oldal / 2\nKOVÁCS & TÁRSAI ÜGYVÉDI IRODA\n1055 Budapest, Paragrafus utca 5. | iroda@kovacs-tarsai.example | www.kovacs-tarsai.example\nLakóház Beruházó Zrt.\nDr. Lakatos Ilona vezérigazgató részére\n1123 Budapest, Képzelet utca 8.\nTértivevényes ajánlott küldeményként, valamint e-mailben\n(lakatos.ilona@lakohaz-beruhazo.example)\nÜgyszámunk: KT/2026/0412\nÜgyintéző: dr. Kovács Anna ügyvéd\nBudapest, 2026. szeptember 10.\nTárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése\nTisztelt Vezérigazgató Asszony!\nAlulírott dr. Kovács Anna ügyvéd (Kovács & Társai Ügyvédi Iroda) az Építő-Mester Kft. (székhely: 1158\nBudapest, Habarcs utca 14.; cégjegyzékszám: 01-09-987654; a továbbiakban: Ügyfelem) meghatalmazott\njogi képviselőjeként, mellékelt meghatalmazásom alapján az alábbiakról tájékoztatom.\nÜgyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között 2026. február 10-én\nLB-VSZ-2026/004 számon vállalkozási szerződés (a továbbiakban: Szerződés) jött létre a Mintakert\nLakópark 12 lakásos társasházának (1117 Budapest, Mintakert utca 21.) szerkezetkész állapotú\nkivitelezésére, nettó 48 500 000 Ft + ÁFA átalánydíj ellenében.\nÜgyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A\nTársaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak\nteljesítésének feltételével átvette. Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő\nhiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.\nÜgyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát\nbruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel. A Társaság a végszámla\nellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.\nA Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva\n3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe. A beszámítást Ügyfelem\nnevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn. A Szerződés 3.1. pontja szerint a\nTársaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban\ncsak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez. A Szerződés 3.3. pontja alapján a\nteljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július\n14-i átadás-átvétel határidőben történt.\nÜgyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.\nMindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított\n8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz\nnegyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti\nkésedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes\njegybanki alapkamat nyolc százalékponttal növelt értéke;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő\nforintösszegű behajtási költségátalányt."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "01_vallalkozasi_szerzodes.pdf, 2. oldal: „4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz negyvennyolcmillió-ötszázezer forint, amelyet 27% általános forgalmi adó terhel; a vállalkozói díj bruttó összege 61 595 000 Ft, azaz hatvanegymillió-ötszázkilencvenötezer forint (a…”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "LB-VSZ-2026/004 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 2. oldal / 4\n2.2. A teljesítés időpontja a 7. pont szerinti műszaki átadás-átvételi eljárás lezárásának napja. Előteljesítésre\nVállalkozó Megrendelő előzetes írásbeli hozzájárulásával jogosult.\n2.3. Megrendelő a munkaterületet a jelen szerződés aláírását követő 5 munkanapon belül, munkavégzésre\nalkalmas állapotban köteles Vállalkozó részére átadni. A munkaterület átadását a Felek az elektronikus\népítési naplóban rögzítik.\n3. Megrendelő együttműködési kötelezettsége\n3.1. Megrendelő köteles a Munka elvégzéséhez szükséges, általa és a generáltervező által jóváhagyott,\n„Kivitelezésre” jelzéssel ellátott kiviteli terveket (a továbbiakban: Kiviteli Tervek) legkésőbb 2026. március\n1. napjáig hiánytalanul Vállalkozó részére átadni.\n3.2. A Kiviteli Tervek átadását a Felek átadás-átvételi elismervénnyel igazolják, és azt az elektronikus\népítési naplóban is rögzítik.\n3.3. Amennyiben Megrendelő a Kiviteli Terveket a 3.1. pontban meghatározott határidőn túl adja át, a\nTeljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy\nehhez a jelen szerződés módosítására volna szükség.\n3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg. A műszaki\nellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult.\n3.5. Megrendelő a Vállalkozó által kért, a teljesítéshez szükséges döntéseket, nyilatkozatokat és\ninformációkat késedelem nélkül megadja.\n4. Vállalkozói díj és fizetési feltételek\n4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz\nnegyvennyolcmillió-ötszázezer forint, amelyet 27% általános forgalmi adó terhel; a vállalkozói díj bruttó\nösszege 61 595 000 Ft, azaz hatvanegymillió-ötszázkilencvenötezer forint (a továbbiakban: Vállalkozói\nDíj).\n4.2. A Vállalkozói Díj átalánydíj, amely magában foglalja a Munka szerződésszerű elvégzéséhez szükséges\nvalamennyi anyag-, munka-, gép- és egyéb költséget. A Vállalkozói Díjon felül Vállalkozó kizárólag az 5.\npont szerint megrendelt pótmunka ellenértékére tarthat igényt.\n4.3. Megrendelő a nettó Vállalkozói Díj 30%-ának megfelelő, nettó 14 550 000 Ft + ÁFA összegű előleget\nfizet, amelyről Vállalkozó a jelen szerződés aláírását követően előlegszámlát állít ki.\n4.4. A nettó Vállalkozói Díj fennmaradó 70%-át, azaz nettó 33 950 000 Ft + ÁFA összeget Vállalkozó a\nsikeres műszaki átadás-átvételt követően kiállított végszámlával jogosult számlázni. A végszámla\nmellékletét képezi a Felek által aláírt műszaki átadás-átvételi jegyzőkönyv.\n4.5. Megrendelő a számlák ellenértékét a számla kézhezvételétől számított 30 napon belül, banki átutalással\nköteles megfizetni Vállalkozó 19900017-20045617-00000000 számú bankszámlájára.\n4.6. Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási\nköltségátalányt köteles megfizetni.\n5. Pótmunka\n5.1. Pótmunkának minősül minden olyan munka, amely a Kiviteli Tervekben, a műszaki leírásban és az\nárazott költségvetésben nem szerepel, és amelynek elvégzését Megrendelő a szerződés megkötését\nkövetően igényli."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "sample: Volt írásos megrendelés a pótmunkára?": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A pótmunkára vonatkozó igényüket nem ismerjük el, mivel arra a Szerződés 5.2. pontja szerinti írásbeli megrendelést nem adtunk.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 50,
+     "end_block_index": 51,
+     "cited_text": "A pótmunkára vonatkozó igényüket nem ismerjük el, mivel arra a Szerződés 5.2. pontja szerinti írásbeli megrendelést nem adtunk."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "01_vallalkozasi_szerzodes.pdf, 2. oldal: „A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "LB-VSZ-2026/004 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 2. oldal / 4\n2.2. A teljesítés időpontja a 7. pont szerinti műszaki átadás-átvételi eljárás lezárásának napja. Előteljesítésre\nVállalkozó Megrendelő előzetes írásbeli hozzájárulásával jogosult.\n2.3. Megrendelő a munkaterületet a jelen szerződés aláírását követő 5 munkanapon belül, munkavégzésre\nalkalmas állapotban köteles Vállalkozó részére átadni. A munkaterület átadását a Felek az elektronikus\népítési naplóban rögzítik.\n3. Megrendelő együttműködési kötelezettsége\n3.1. Megrendelő köteles a Munka elvégzéséhez szükséges, általa és a generáltervező által jóváhagyott,\n„Kivitelezésre” jelzéssel ellátott kiviteli terveket (a továbbiakban: Kiviteli Tervek) legkésőbb 2026. március\n1. napjáig hiánytalanul Vállalkozó részére átadni.\n3.2. A Kiviteli Tervek átadását a Felek átadás-átvételi elismervénnyel igazolják, és azt az elektronikus\népítési naplóban is rögzítik.\n3.3. Amennyiben Megrendelő a Kiviteli Terveket a 3.1. pontban meghatározott határidőn túl adja át, a\nTeljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy\nehhez a jelen szerződés módosítására volna szükség.\n3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg. A műszaki\nellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult.\n3.5. Megrendelő a Vállalkozó által kért, a teljesítéshez szükséges döntéseket, nyilatkozatokat és\ninformációkat késedelem nélkül megadja.\n4. Vállalkozói díj és fizetési feltételek\n4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz\nnegyvennyolcmillió-ötszázezer forint, amelyet 27% általános forgalmi adó terhel; a vállalkozói díj bruttó\nösszege 61 595 000 Ft, azaz hatvanegymillió-ötszázkilencvenötezer forint (a továbbiakban: Vállalkozói\nDíj).\n4.2. A Vállalkozói Díj átalánydíj, amely magában foglalja a Munka szerződésszerű elvégzéséhez szükséges\nvalamennyi anyag-, munka-, gép- és egyéb költséget. A Vállalkozói Díjon felül Vállalkozó kizárólag az 5.\npont szerint megrendelt pótmunka ellenértékére tarthat igényt.\n4.3. Megrendelő a nettó Vállalkozói Díj 30%-ának megfelelő, nettó 14 550 000 Ft + ÁFA összegű előleget\nfizet, amelyről Vállalkozó a jelen szerződés aláírását követően előlegszámlát állít ki.\n4.4. A nettó Vállalkozói Díj fennmaradó 70%-át, azaz nettó 33 950 000 Ft + ÁFA összeget Vállalkozó a\nsikeres műszaki átadás-átvételt követően kiállított végszámlával jogosult számlázni. A végszámla\nmellékletét képezi a Felek által aláírt műszaki átadás-átvételi jegyzőkönyv.\n4.5. Megrendelő a számlák ellenértékét a számla kézhezvételétől számított 30 napon belül, banki átutalással\nköteles megfizetni Vállalkozó 19900017-20045617-00000000 számú bankszámlájára.\n4.6. Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási\nköltségátalányt köteles megfizetni.\n5. Pótmunka\n5.1. Pótmunkának minősül minden olyan munka, amely a Kiviteli Tervekben, a műszaki leírásban és az\nárazott költségvetésben nem szerepel, és amelynek elvégzését Megrendelő a szerződés megkötését\nkövetően igényli."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "01_vallalkozasi_szerzodes.pdf, 3. oldal: „5.2. Pótmunkát Vállalkozó kizárólag Megrendelő cégszerűen aláírt, írásbeli megrendelése alapján végezhet.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 2,
+     "end_block_index": 3,
+     "cited_text": "LB-VSZ-2026/004 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 3. oldal / 4\n5.2. Pótmunkát Vállalkozó kizárólag Megrendelő cégszerűen aláírt, írásbeli megrendelése alapján végezhet.\nÍrásbeli megrendelés hiányában elvégzett pótmunka ellenértékére Vállalkozó nem tarthat igényt.\n5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési\nnaplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének.\n5.4. Ha a Munka szakszerű elvégzéséhez előre nem látható többletmunka szükséges, Vállalkozó erről\nMegrendelőt haladéktalanul, a várható költségek megjelölésével írásban értesíti, és a munkát csak\nMegrendelő írásbeli jóváhagyását követően végzi el.\n5.5. A pótmunka ellenértékét a Felek az árazott költségvetés egységárai alapján, ennek hiányában külön\nmegállapodásban határozzák meg.\n6. Késedelmi kötbér\n6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint\nmeghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni.\n6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után,\nlegfeljebb azonban a nettó Vállalkozói Díj 10%-a.\n6.3. Megrendelő a kötbérigényét írásban, a késedelem időtartamának és a kötbér összegének megjelölésével\nköteles Vállalkozóval közölni.\n6.4. Ha a késedelmi kötbér eléri a 6.2. pont szerinti legmagasabb mértéket, Megrendelő jogosult a\nszerződéstől elállni. A kötbért meghaladó kár megtérítésének követelése nincs kizárva.\n7. Műszaki átadás-átvétel és hiánypótlás\n7.1. Vállalkozó a Munka elkészültét az elektronikus építési naplóban készre jelenti, és Megrendelőt a\nműszaki átadás-átvételi eljárásra írásban meghívja. Az eljárást a készre jelentéstől számított 8 napon belül\nkell megkezdeni.\n7.2. Az átadás-átvételi eljárásról a Felek jegyzőkönyvet vesznek fel, amelyben rögzítik az észlelt hiányokat\nés hibákat, valamint azok kijavításának határidejét (hiánypótlási lista).\n7.3. Megrendelő a Munka átvételét a rendeltetésszerű használatot nem akadályozó, csekély jelentőségű\nhiányok és hibák miatt nem tagadhatja meg.\n7.4. Vállalkozó a hiánypótlási listában rögzített hiányokat és hibákat – a Felek eltérő megállapodása\nhiányában – az átadás-átvételtől számított 15 napon belül köteles kijavítani.\n7.5. A hiánypótlás elvégzését a Felek közös helyszíni bejárás alapján, jegyzőkönyvben rögzítik.\n8. Jótállás\n8.1. Vállalkozó a Munkára a sikeres műszaki átadás-átvétel napjától számított 36 hónap jótállást vállal.\n8.2. A jótállás nem érinti Megrendelő jogszabályon alapuló szavatossági jogait.\n8.3. A jótállási időn belül bejelentett hibákat Vállalkozó a bejelentéstől számított 15 napon belül, élet- és\nbalesetveszély esetén haladéktalanul köteles kijavítani."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "sample: Mennyi a késedelmi kötbér, és miért vitatja a Vállalkozó?": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A Szerződés 6.2. pontja alapján a késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes naptári nap után.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 15,
+     "end_block_index": 16,
+     "cited_text": "A Szerződés 6.2. pontja alapján a késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes naptári nap után. A kötbér összege ennek megfelelően: 0,5% × 48 500 000 Ft × 14 nap = 3 395 000 Ft."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "01_vallalkozasi_szerzodes.pdf, 3. oldal: „6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint meghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 2,
+     "end_block_index": 3,
+     "cited_text": "LB-VSZ-2026/004 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 3. oldal / 4\n5.2. Pótmunkát Vállalkozó kizárólag Megrendelő cégszerűen aláírt, írásbeli megrendelése alapján végezhet.\nÍrásbeli megrendelés hiányában elvégzett pótmunka ellenértékére Vállalkozó nem tarthat igényt.\n5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési\nnaplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének.\n5.4. Ha a Munka szakszerű elvégzéséhez előre nem látható többletmunka szükséges, Vállalkozó erről\nMegrendelőt haladéktalanul, a várható költségek megjelölésével írásban értesíti, és a munkát csak\nMegrendelő írásbeli jóváhagyását követően végzi el.\n5.5. A pótmunka ellenértékét a Felek az árazott költségvetés egységárai alapján, ennek hiányában külön\nmegállapodásban határozzák meg.\n6. Késedelmi kötbér\n6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint\nmeghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni.\n6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után,\nlegfeljebb azonban a nettó Vállalkozói Díj 10%-a.\n6.3. Megrendelő a kötbérigényét írásban, a késedelem időtartamának és a kötbér összegének megjelölésével\nköteles Vállalkozóval közölni.\n6.4. Ha a késedelmi kötbér eléri a 6.2. pont szerinti legmagasabb mértéket, Megrendelő jogosult a\nszerződéstől elállni. A kötbért meghaladó kár megtérítésének követelése nincs kizárva.\n7. Műszaki átadás-átvétel és hiánypótlás\n7.1. Vállalkozó a Munka elkészültét az elektronikus építési naplóban készre jelenti, és Megrendelőt a\nműszaki átadás-átvételi eljárásra írásban meghívja. Az eljárást a készre jelentéstől számított 8 napon belül\nkell megkezdeni.\n7.2. Az átadás-átvételi eljárásról a Felek jegyzőkönyvet vesznek fel, amelyben rögzítik az észlelt hiányokat\nés hibákat, valamint azok kijavításának határidejét (hiánypótlási lista).\n7.3. Megrendelő a Munka átvételét a rendeltetésszerű használatot nem akadályozó, csekély jelentőségű\nhiányok és hibák miatt nem tagadhatja meg.\n7.4. Vállalkozó a hiánypótlási listában rögzített hiányokat és hibákat – a Felek eltérő megállapodása\nhiányában – az átadás-átvételtől számított 15 napon belül köteles kijavítani.\n7.5. A hiánypótlás elvégzését a Felek közös helyszíni bejárás alapján, jegyzőkönyvben rögzítik.\n8. Jótállás\n8.1. Vállalkozó a Munkára a sikeres műszaki átadás-átvétel napjától számított 36 hónap jótállást vállal.\n8.2. A jótállás nem érinti Megrendelő jogszabályon alapuló szavatossági jogait.\n8.3. A jótállási időn belül bejelentett hibákat Vállalkozó a bejelentéstől számított 15 napon belül, élet- és\nbalesetveszély esetén haladéktalanul köteles kijavítani."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "05_fizetesi_felszolitas.pdf, 1. oldal: „A Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva 3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe.”",
+   "citations": [
+    {
+     "document_index": 3,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "KT/2026/0412 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 1. oldal / 2\nKOVÁCS & TÁRSAI ÜGYVÉDI IRODA\n1055 Budapest, Paragrafus utca 5. | iroda@kovacs-tarsai.example | www.kovacs-tarsai.example\nLakóház Beruházó Zrt.\nDr. Lakatos Ilona vezérigazgató részére\n1123 Budapest, Képzelet utca 8.\nTértivevényes ajánlott küldeményként, valamint e-mailben\n(lakatos.ilona@lakohaz-beruhazo.example)\nÜgyszámunk: KT/2026/0412\nÜgyintéző: dr. Kovács Anna ügyvéd\nBudapest, 2026. szeptember 10.\nTárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése\nTisztelt Vezérigazgató Asszony!\nAlulírott dr. Kovács Anna ügyvéd (Kovács & Társai Ügyvédi Iroda) az Építő-Mester Kft. (székhely: 1158\nBudapest, Habarcs utca 14.; cégjegyzékszám: 01-09-987654; a továbbiakban: Ügyfelem) meghatalmazott\njogi képviselőjeként, mellékelt meghatalmazásom alapján az alábbiakról tájékoztatom.\nÜgyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között 2026. február 10-én\nLB-VSZ-2026/004 számon vállalkozási szerződés (a továbbiakban: Szerződés) jött létre a Mintakert\nLakópark 12 lakásos társasházának (1117 Budapest, Mintakert utca 21.) szerkezetkész állapotú\nkivitelezésére, nettó 48 500 000 Ft + ÁFA átalánydíj ellenében.\nÜgyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A\nTársaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak\nteljesítésének feltételével átvette. Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő\nhiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.\nÜgyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát\nbruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel. A Társaság a végszámla\nellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.\nA Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva\n3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe. A beszámítást Ügyfelem\nnevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn. A Szerződés 3.1. pontja szerint a\nTársaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban\ncsak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez. A Szerződés 3.3. pontja alapján a\nteljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július\n14-i átadás-átvétel határidőben történt.\nÜgyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.\nMindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított\n8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz\nnegyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti\nkésedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes\njegybanki alapkamat nyolc százalékponttal növelt értéke;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő\nforintösszegű behajtási költségátalányt."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "sample: Mikor érkeztek meg a kiviteli tervek?": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 32,
+     "end_block_index": 33,
+     "cited_text": "1. A Szerződés 3.1. pontja szerint Önök a jóváhagyott kiviteli terveket legkésőbb 2026. március 1-jéig kötelesek lettek volna átadni. A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "05_fizetesi_felszolitas.pdf, 1. oldal: „A Szerződés 3.1. pontja szerint a Társaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban csak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez.”",
+   "citations": [
+    {
+     "document_index": 3,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "KT/2026/0412 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 1. oldal / 2\nKOVÁCS & TÁRSAI ÜGYVÉDI IRODA\n1055 Budapest, Paragrafus utca 5. | iroda@kovacs-tarsai.example | www.kovacs-tarsai.example\nLakóház Beruházó Zrt.\nDr. Lakatos Ilona vezérigazgató részére\n1123 Budapest, Képzelet utca 8.\nTértivevényes ajánlott küldeményként, valamint e-mailben\n(lakatos.ilona@lakohaz-beruhazo.example)\nÜgyszámunk: KT/2026/0412\nÜgyintéző: dr. Kovács Anna ügyvéd\nBudapest, 2026. szeptember 10.\nTárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése\nTisztelt Vezérigazgató Asszony!\nAlulírott dr. Kovács Anna ügyvéd (Kovács & Társai Ügyvédi Iroda) az Építő-Mester Kft. (székhely: 1158\nBudapest, Habarcs utca 14.; cégjegyzékszám: 01-09-987654; a továbbiakban: Ügyfelem) meghatalmazott\njogi képviselőjeként, mellékelt meghatalmazásom alapján az alábbiakról tájékoztatom.\nÜgyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között 2026. február 10-én\nLB-VSZ-2026/004 számon vállalkozási szerződés (a továbbiakban: Szerződés) jött létre a Mintakert\nLakópark 12 lakásos társasházának (1117 Budapest, Mintakert utca 21.) szerkezetkész állapotú\nkivitelezésére, nettó 48 500 000 Ft + ÁFA átalánydíj ellenében.\nÜgyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A\nTársaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak\nteljesítésének feltételével átvette. Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő\nhiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.\nÜgyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát\nbruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel. A Társaság a végszámla\nellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.\nA Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva\n3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe. A beszámítást Ügyfelem\nnevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn. A Szerződés 3.1. pontja szerint a\nTársaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban\ncsak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez. A Szerződés 3.3. pontja alapján a\nteljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július\n14-i átadás-átvétel határidőben történt.\nÜgyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.\nMindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított\n8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz\nnegyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti\nkésedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes\njegybanki alapkamat nyolc százalékponttal növelt értéke;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő\nforintösszegű behajtási költségátalányt."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A kiviteli tervek átadásának időpontjára vonatkozó állítását vitatjuk.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 49,
+     "end_block_index": 50,
+     "cited_text": "A kiviteli tervek átadásának időpontjára vonatkozó állítását vitatjuk. A jóváhagyott kiviteli terveket 2026. február 26-án személyesen átadtuk Kiss Bence építésvezető úrnak, így a teljesítési határidő nem hosszabbodott meg."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "sample: EM-2026/0147": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „Tárgy: EM-2026/0147 számú végszámla – késedelmi kötbér, beszámítás”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 10,
+     "end_block_index": 11,
+     "cited_text": "Tárgy: EM-2026/0147 számú végszámla – késedelmi kötbér, beszámítás"
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „Tárgy: VÁ: EM-2026/0147 számú végszámla – késedelmi kötbér, beszámítás”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 28,
+     "end_block_index": 29,
+     "cited_text": "Tárgy: VÁ: EM-2026/0147 számú végszámla – késedelmi kötbér, beszámítás"
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „Tárgykör: Mintakert Lakópark – EM-2026/0147 számú végszámla, késedelmi kötbér, pótmunka”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "Tárgykör: Mintakert Lakópark – EM-2026/0147 számú végszámla, késedelmi kötbér, pótmunka"
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "sample: Ki a cég könyvvizsgálója?": [
+  {
+   "text": "A feltöltött dokumentumok alapján erre nem található válasz.",
+   "citations": []
+  }
+ ],
+ "sample, rendered prompt": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 32,
+     "end_block_index": 33,
+     "cited_text": "1. A Szerződés 3.1. pontja szerint Önök a jóváhagyott kiviteli terveket legkésőbb 2026. március 1-jéig kötelesek lettek volna átadni. A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "05_fizetesi_felszolitas.pdf, 1. oldal: „A Szerződés 3.1. pontja szerint a Társaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban csak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez.”",
+   "citations": [
+    {
+     "document_index": 3,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "KT/2026/0412 | Fiktív mintadokumentum – kizárólag bemutató és tesztelési célra. | 1. oldal / 2\nKOVÁCS & TÁRSAI ÜGYVÉDI IRODA\n1055 Budapest, Paragrafus utca 5. | iroda@kovacs-tarsai.example | www.kovacs-tarsai.example\nLakóház Beruházó Zrt.\nDr. Lakatos Ilona vezérigazgató részére\n1123 Budapest, Képzelet utca 8.\nTértivevényes ajánlott küldeményként, valamint e-mailben\n(lakatos.ilona@lakohaz-beruhazo.example)\nÜgyszámunk: KT/2026/0412\nÜgyintéző: dr. Kovács Anna ügyvéd\nBudapest, 2026. szeptember 10.\nTárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése\nTisztelt Vezérigazgató Asszony!\nAlulírott dr. Kovács Anna ügyvéd (Kovács & Társai Ügyvédi Iroda) az Építő-Mester Kft. (székhely: 1158\nBudapest, Habarcs utca 14.; cégjegyzékszám: 01-09-987654; a továbbiakban: Ügyfelem) meghatalmazott\njogi képviselőjeként, mellékelt meghatalmazásom alapján az alábbiakról tájékoztatom.\nÜgyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között 2026. február 10-én\nLB-VSZ-2026/004 számon vállalkozási szerződés (a továbbiakban: Szerződés) jött létre a Mintakert\nLakópark 12 lakásos társasházának (1117 Budapest, Mintakert utca 21.) szerkezetkész állapotú\nkivitelezésére, nettó 48 500 000 Ft + ÁFA átalánydíj ellenében.\nÜgyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A\nTársaság képviselője a munkát az aláírt átadás-átvételi jegyzőkönyv szerint a hiánypótlási listában foglaltak\nteljesítésének feltételével átvette. Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő\nhiányosságokat 2026. július 29-ig, a kitűzött határidőn belül kijavította.\nÜgyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát\nbruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel. A Társaság a végszámla\nellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.\nA Társaság 2026. augusztus 20-án kelt elektronikus levelében 14 napos teljesítési késedelemre hivatkozva\n3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe. A beszámítást Ügyfelem\nnevében kifejezetten vitatom, mivel a kötbérkövetelés nem áll fenn. A Szerződés 3.1. pontja szerint a\nTársaság a jóváhagyott kiviteli terveket 2026. március 1-jéig lett volna köteles átadni, a tervek azonban\ncsak 2026. március 18-án, 17 napos késéssel érkeztek meg Ügyfelemhez. A Szerződés 3.3. pontja alapján a\nteljesítési határidő ennek megfelelően 17 nappal, 2026. július 17-ig meghosszabbodott, így a 2026. július\n14-i átadás-átvétel határidőben történt.\nÜgyfelem a pótmunka ellenértékére vonatkozó igényét fenntartja; az nem képezi a jelen felszólítás tárgyát.\nMindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított\n8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz\nnegyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti\nkésedelmi kamatot, amelynek mértéke a késedelemmel érintett naptári félév első napján érvényes\njegybanki alapkamat nyolc százalékponttal növelt értéke;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő\nforintösszegű behajtási költségátalányt."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "04_levelezes.docx, 1. oldal: „A kiviteli tervek átadásának időpontjára vonatkozó állítását vitatjuk.”",
+   "citations": [
+    {
+     "document_index": 2,
+     "start_block_index": 49,
+     "end_block_index": 50,
+     "cited_text": "A kiviteli tervek átadásának időpontjára vonatkozó állítását vitatjuk. A jóváhagyott kiviteli terveket 2026. február 26-án személyesen átadtuk Kiss Bence építésvezető úrnak, így a teljesítési határidő nem hosszabbodott meg."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "small: Mennyi a késedelmi kötbér?": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "levelezes.docx, ¶ 3: „A Megrendelő 3 395 000 Ft késedelmi kötbért számított be.”",
+   "citations": [
+    {
+     "document_index": 1,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "A Megrendelő 3 395 000 Ft késedelmi kötbért számított be. A kötbér összegét vitatjuk."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "szerzodes.pdf, 1. oldal: „A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "small: kötbér összege": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "levelezes.docx, ¶ 3: „A kötbér összegét vitatjuk.”",
+   "citations": [
+    {
+     "document_index": 1,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "A Megrendelő 3 395 000 Ft késedelmi kötbért számított be. A kötbér összegét vitatjuk."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "szerzodes.pdf, 1. oldal: „A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "small: Ki a cég könyvvizsgálója?": [
+  {
+   "text": "A feltöltött dokumentumok alapján erre nem található válasz.",
+   "citations": []
+  }
+ ],
+ "small, no language extras": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "levelezes.docx, ¶ 3: „A Megrendelő 3 395 000 Ft késedelmi kötbért számított be.”",
+   "citations": [
+    {
+     "document_index": 1,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "A Megrendelő 3 395 000 Ft késedelmi kötbért számított be. A kötbér összegét vitatjuk."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "szerzodes.pdf, 1. oldal: „A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ],
+ "unaligned labels": [
+  {
+   "text": "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n",
+   "citations": []
+  },
+  {
+   "text": "levelezes.docx: „A kötbér összegét vitatjuk.”",
+   "citations": [
+    {
+     "document_index": 1,
+     "start_block_index": 1,
+     "end_block_index": 2,
+     "cited_text": "A Megrendelő 3 395 000 Ft késedelmi kötbért számított be. A kötbér összegét vitatjuk."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "szerzodes.pdf: „A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után.”",
+   "citations": [
+    {
+     "document_index": 0,
+     "start_block_index": 0,
+     "end_block_index": 1,
+     "cited_text": "A késedelmi kötbér mértéke a nettó vállalkozói díj 0,5%-a minden késedelmes nap után."
+    }
+   ]
+  },
+  {
+   "text": "\n\n",
+   "citations": []
+  },
+  {
+   "text": "A válasz demó módban, kulcsszavas egyezéssel készült.",
+   "citations": []
+  }
+ ]
+}

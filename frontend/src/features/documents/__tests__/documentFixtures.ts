@@ -21,6 +21,8 @@ export function makeDocument(overrides: Partial<CaseDocument> = {}): CaseDocumen
     created_at: '2026-09-02T09:15:00Z',
     processed_at: '2026-09-02T09:15:20Z',
     uploaded_by: { id: me.id, full_name: me.full_name, email: me.email },
+    content_language: 'hu',
+    detected_language: 'hu',
     ...overrides,
   };
 }

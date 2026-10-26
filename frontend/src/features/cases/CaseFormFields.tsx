@@ -1,8 +1,17 @@
 import { Button, Group, NativeSelect, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
+import { profileContext, useFirm } from '../../api/auth';
 import { CASE_STATUSES, isCaseStatus } from '../../api/cases';
+import { isContentLanguage } from '../../api/types';
 import { useTaxonomyOptions, type SelectOption } from './caseQueries';
-import { CASE_FIELD_LIMITS, type CaseFormErrors, type CaseFormField, type CaseFormValues } from './caseUtils';
+import {
+  CASE_FIELD_LIMITS,
+  caseLanguageOptions,
+  hasCaseLanguageChoice,
+  type CaseFormErrors,
+  type CaseFormField,
+  type CaseFormValues,
+} from './caseUtils';
 
 export interface CaseFormFieldsProps {
   values: CaseFormValues;
@@ -19,9 +28,15 @@ function withCurrent(options: SelectOption[], current: string, inactiveLabel: (k
   return [...options, { value: current, label: inactiveLabel(current) }];
 }
 
-/** Fields shared by the create and edit case forms. */
+/**
+ * Fields shared by the create and edit case forms. The case language select appears only for firms
+ * whose legal profile offers several case languages (India); examples in the placeholders follow
+ * the profile.
+ */
 export function CaseFormFields({ values, errors, onChange, showStatus = false, disabled = false }: CaseFormFieldsProps) {
   const { t } = useTranslation('cases');
+  const firm = useFirm();
+  const context = profileContext(firm);
   const taxonomy = useTaxonomyOptions();
   const errorText = (field: CaseFormField): string | undefined => {
     const error = errors[field];
@@ -33,7 +48,7 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
     <Stack gap="md">
       <TextInput
         label={t('fields.title')}
-        placeholder={t('form.title_placeholder')}
+        placeholder={t('form.title_placeholder', { context })}
         value={values.title}
         onChange={(event) => onChange('title', event.currentTarget.value)}
         error={errorText('title')}
@@ -74,7 +89,7 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
         />
         <TextInput
           label={t('fields.reference_no')}
-          placeholder={t('form.reference_no_placeholder')}
+          placeholder={t('form.reference_no_placeholder', { context })}
           value={values.reference_no}
           onChange={(event) => onChange('reference_no', event.currentTarget.value)}
           error={errorText('reference_no')}
@@ -99,6 +114,24 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
           maxLength={CASE_FIELD_LIMITS.opposing_party + 50}
           disabled={disabled}
         />
+        {hasCaseLanguageChoice(firm) && (
+          <NativeSelect
+            label={t('fields.content_language')}
+            description={t('form.content_language_hint')}
+            value={values.content_language}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (isContentLanguage(value)) onChange('content_language', value);
+            }}
+            data={caseLanguageOptions(firm, values.content_language).map((code) => ({
+              value: code,
+              label: t(`common:content_languages.${code}`),
+            }))}
+            error={errorText('content_language')}
+            disabled={disabled}
+            data-testid="case-language"
+          />
+        )}
         {showStatus ? (
           <NativeSelect
             label={t('fields.status')}

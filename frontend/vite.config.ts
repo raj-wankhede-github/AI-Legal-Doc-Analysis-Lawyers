@@ -82,5 +82,8 @@ export default defineConfig({
     restoreMocks: true,
     unstubGlobals: true,
     testTimeout: 15_000,
+    // Half the CPU threads: with one jsdom worker per thread, typing-heavy form tests (2-8 s alone) were starved
+    // past the 15 s limit in full runs on an 8-thread machine; the total run time stays about the same.
+    maxWorkers: '50%',
   },
 });

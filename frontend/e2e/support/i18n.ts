@@ -5,29 +5,47 @@
  * duplicating strings here. A renamed or removed key fails loudly instead of producing a silent
  * mismatch.
  *
- * The UI language of a run comes from `E2E_LANG` (`en`, the default, or `hu`); {@link tr} uses
- * it unless a language is passed explicitly.
+ * The UI language of a run comes from `E2E_LANG` (`en`, the default, `hu`, `hi` or `mr`; which
+ * ones a run may use depends on the demo firm, see `firm.ts`); {@link tr} uses it unless a
+ * language is passed explicitly.
  */
 import { readFileSync } from 'node:fs';
 
-export type Language = 'hu' | 'en';
+export type Language = 'en' | 'hu' | 'hi' | 'mr';
+export const LANGUAGES: readonly Language[] = ['en', 'hu', 'hi', 'mr'];
 
-/** Parses `E2E_LANG`; anything other than empty, `en` or `hu` is a configuration error. */
+export function isLanguage(value: unknown): value is Language {
+  return typeof value === 'string' && (LANGUAGES as readonly string[]).includes(value);
+}
+
+/** Parses `E2E_LANG`; anything other than empty or one of {@link LANGUAGES} is a configuration error. */
 function parseLanguage(value: string | undefined): Language {
   const normalized = (value ?? '').trim().toLowerCase();
-  if (normalized === '' || normalized === 'en') return 'en';
-  if (normalized === 'hu') return 'hu';
-  throw new Error(`Unsupported E2E_LANG "${value}": use "en" (default) or "hu"`);
+  if (normalized === '') return 'en';
+  if (isLanguage(normalized)) return normalized;
+  throw new Error(`Unsupported E2E_LANG "${value}": use "en" (default), "hu", "hi" or "mr"`);
 }
 
 /** UI language of this run (`E2E_LANG`, default English, the app's default language). */
 export const RUN_LANGUAGE: Language = parseLanguage(process.env.E2E_LANG);
 
-/** The other UI language (the one the "switched language" screenshot shows). */
-export const OTHER_LANGUAGE: Language = RUN_LANGUAGE === 'en' ? 'hu' : 'en';
+/**
+ * The other UI language per run language (the one the Hungarian firm's "switched language"
+ * screenshot shows): English and Hungarian swap, Hindi and Marathi switch to English.
+ */
+export const OTHER_LANGUAGES: Readonly<Record<Language, Language>> = { en: 'hu', hu: 'en', hi: 'en', mr: 'en' };
+export const OTHER_LANGUAGE: Language = OTHER_LANGUAGES[RUN_LANGUAGE];
 
-/** Browser locale per UI language (`navigator.language`, `--lang`; matches the app's `Intl` locale). */
-export const BROWSER_LOCALE: Record<Language, string> = { en: 'en-GB', hu: 'hu-HU' };
+/**
+ * Browser locale per UI language (`navigator.language`, `--lang`; matches the app's `Intl` locale:
+ * Marathi with Latin digits in the app, `mr-IN` for the browser).
+ */
+export const BROWSER_LOCALE: Readonly<Record<Language, string>> = {
+  en: 'en-GB',
+  hu: 'hu-HU',
+  hi: 'hi-IN',
+  mr: 'mr-IN',
+};
 
 const LOCALES_DIR = new URL('../../src/i18n/locales/', import.meta.url);
 const NAMESPACE_PATTERN = /^[a-z]+$/;

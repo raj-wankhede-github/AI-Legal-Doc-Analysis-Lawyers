@@ -62,7 +62,7 @@ follows three rules:
 | Backend dev environment (all of `backend/.venv`) | 92 distributions | `certifi` 2026.7.22 and `pathspec` 1.1.1: **MPL-2.0** | Development and test tooling only, not in the runtime closure (see §5) |
 | Frontend production closure (`package-lock.json`, non-dev) | 121 npm packages | none | All permissive, plus the OFL-1.1 Inter and Noto Sans Devanagari fonts |
 | Frontend installed tree (`node_modules`) | 359 installed packages (344 top-level, plus 15 nested copies) | `lightningcss` 1.33.0 and its platform binary: **MPL-2.0** | Build-time only, through Vite. Not shipped in the bundle. |
-| Backend image system packages | Debian 12 base + 57 packages from the Tesseract install | LGPL libraries and `libgomp` (GPL-3+ with the GCC Runtime Library Exception) | Unmodified distribution packages used by the separate `tesseract` program, not by Verdictum's code (see §9) |
+| Backend image system packages | Debian 12 base + 59 packages from the Tesseract install | LGPL libraries and `libgomp` (GPL-3+ with the GCC Runtime Library Exception) | Unmodified distribution packages used by the separate `tesseract` program, not by Verdictum's code (see §9) |
 
 **No GPL or AGPL package is in the Python or npm runtime dependencies.**
 
@@ -308,13 +308,13 @@ The web image installs dependencies with `npm ci --ignore-scripts`, so dependenc
 | Image or stage | Base image | Contents | Licence notes |
 |---|---|---|---|
 | Backend build stage (discarded) | `python:3.12-slim-bookworm` | Builds a virtualenv from wheels only | Not shipped |
-| **Backend runtime** (`api`, `worker`, `migrate`) | `python:3.12-slim-bookworm` (Debian 12, CPython 3.12) | The virtualenv from the build stage and the application source. Tesseract is installed with `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng`. `pip` is removed. The image runs as uid 10001. | Python: PSF-2.0. Tesseract 5.3.0 and the `hun`, `eng` and `osd` language data (4.1.0): Apache-2.0. Leptonica (`liblept5` 1.82.0): BSD-style Leptonica licence. Other libraries: see below. |
+| **Backend runtime** (`api`, `worker`, `migrate`) | `python:3.12-slim-bookworm` (Debian 12, CPython 3.12) | The virtualenv from the build stage and the application source. Tesseract is installed with `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar`. `pip` is removed. The image runs as uid 10001. | Python: PSF-2.0. Tesseract 5.3.0 and the `hun`, `eng`, `hin`, `mar` and `osd` language data (Debian `tesseract-lang`, tessdata "fast" 4.1.0): Apache-2.0. Leptonica (`liblept5` 1.82.0): BSD-style Leptonica licence. Other libraries: see below. |
 | Frontend build stage (discarded) | `node:24-alpine` | `npm ci --ignore-scripts`, then `npm run build` | Not shipped |
 | **Web runtime** (`web`) | `caddy:2-alpine` | Caddy, `deploy/Caddyfile` and the built SPA. `libcap` is installed only to strip Caddy's file capability (`setcap -r`), then removed in the same layer. The image runs as uid 10002. | Caddy: Apache-2.0. The SPA: see §6. |
 | **Database** (`db`) | `postgres:17-alpine` (official image, unmodified) | PostgreSQL 17 and the role script `deploy/postgres/init/01-roles.sh`, mounted read-only | PostgreSQL License (permissive) |
 
-**Libraries that come with Tesseract.** A simulated install on the same base image resolves **57 Debian packages**
-in total. Apart from Tesseract itself and Leptonica, they fall into these groups:
+**Libraries that come with Tesseract.** A simulated install on the same base image resolves **59 Debian packages**
+in total (the Hindi and Marathi language data packages have no dependencies of their own). Apart from Tesseract itself and Leptonica, they fall into these groups:
 
 - **image codecs:** libjpeg-turbo, libpng, libtiff, libwebp, OpenJPEG, giflib, JBIG-KIT, LERC, libdeflate;
 - **text rendering:** FreeType, fontconfig, HarfBuzz, Pango, Cairo, Pixman, FriBidi, Graphite2, libthai and
@@ -412,7 +412,7 @@ gap 15).
 | Python, whole dev environment | Licence metadata of every distribution in `backend/.venv` | Additionally `certifi` and `pathspec` (MPL-2.0), both development-only (§5) |
 | npm runtime | `frontend/package-lock.json`, with entries marked `dev` or `devOptional` excluded | 121 packages, all permissive or OFL (§6) |
 | npm, whole tree | A licence scan of the installed `node_modules`: 359 packages (344 top-level, plus 15 nested copies). The 25 lockfile entries for other platforms' optional binaries are not installed. | `lightningcss` and its platform binary (MPL-2.0), build-time only (§7) |
-| Backend image OS packages | Simulated `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng` on `python:3.12-slim-bookworm`, followed by reading `/usr/share/doc/*/copyright` after a real install in a throwaway container | 57 packages. The LGPL and GCC-exception libraries listed in §9 are used by the separate `tesseract` process. |
+| Backend image OS packages | Simulated `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng` on `python:3.12-slim-bookworm`, followed by reading `/usr/share/doc/*/copyright` after a real install in a throwaway container; `tesseract-ocr-hin` and `tesseract-ocr-mar` (no dependencies, `dpkg-query` in the built image, 2026-10-26) added | 59 packages. The LGPL and GCC-exception libraries listed in §9 are used by the separate `tesseract` process. |
 
 **No licence check runs in CI yet.** Adding an automated licence gate (for example a licence-report tool for pip
 and npm that fails on GPL or AGPL) is a recommended next step. Until then, repeat the checks above whenever

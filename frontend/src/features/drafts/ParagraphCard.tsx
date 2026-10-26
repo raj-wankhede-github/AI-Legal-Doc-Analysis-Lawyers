@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_PARAGRAPH_TEXT, type DraftParagraph } from '../../api/drafts';
 import type { SectionKind } from '../../api/templates';
+import type { ContentLanguage } from '../../api/types';
 import { SourceChip, SupportBadge } from '../../components';
 import { cleanMultiline, hasMissingMarker, paragraphFlag, type ParagraphDraftState, type ParagraphFlag } from './draftUtils';
 import { MarkedText } from './MarkedText';
@@ -37,6 +38,8 @@ export interface ParagraphCardProps {
   caseId: string;
   /** Target of the "next flagged paragraph" navigation. */
   active: boolean;
+  /** Language of the paragraph text (`lang` attribute, D17 line height for Devanagari). */
+  lang?: ContentLanguage;
   /** Edit state (edit mode only). */
   editState?: ParagraphDraftState;
   /** Paragraph key passed back to `onEditChange`. */
@@ -57,6 +60,7 @@ export const ParagraphCard = memo(function ParagraphCard({
   paragraph,
   caseId,
   active,
+  lang,
   editState,
   editKey,
   onEditChange,
@@ -108,6 +112,7 @@ export const ParagraphCard = memo(function ParagraphCard({
               onChange={(event) =>
                 onEditChange(editKey, { ...editState, text: event.currentTarget.value })
               }
+              lang={lang}
               minRows={2}
               maxRows={20}
               error={cleanedLength > MAX_PARAGRAPH_TEXT ? t('paragraph.too_long', { max: MAX_PARAGRAPH_TEXT }) : undefined}
@@ -131,7 +136,8 @@ export const ParagraphCard = memo(function ParagraphCard({
             )}
           </Stack>
         ) : (
-          <MarkedText text={paragraph.text} size="sm" lh={1.6} />
+          // An inline `lh` would override the taller Devanagari line height of global.css (D17).
+          <MarkedText text={paragraph.text} lang={lang} size="sm" lh={lang === 'hi' || lang === 'mr' ? undefined : 1.6} />
         )}
 
         {paragraph.review_note && (

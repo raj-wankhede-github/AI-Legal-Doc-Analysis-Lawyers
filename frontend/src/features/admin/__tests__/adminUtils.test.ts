@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { auditExportUrl } from '../../../api/admin';
+import i18n from '../../../i18n';
 import {
+  AUDIT_ACTION_PREFIXES,
   auditSearchParams,
   budgetLevel,
   buildAuditQuery,
@@ -193,6 +195,18 @@ describe('audit filters', () => {
     expect(formatDetails(null)).toBe('');
     expect(formatDetails({})).toBe('');
     expect(formatDetails({ a: '<b>x</b>' })).toBe('{\n  "a": "<b>x</b>"\n}');
+  });
+});
+
+describe('audit action prefixes', () => {
+  it('include the firm actions (legal profile changed, defaults installed), each with a label', () => {
+    expect(AUDIT_ACTION_PREFIXES).toContain('firm.');
+    expect(AUDIT_ACTION_PREFIXES.filter((prefix) => prefix === 'firm.')).toHaveLength(1);
+    for (const action of ['firm.legal_profile_changed', 'firm.defaults_installed', 'document.language_changed']) {
+      const key = codeKey(action);
+      expect(key && i18n.exists(`admin:audit.actions.${key}`, { lng: 'en' })).toBe(true);
+    }
+    expect(i18n.exists('admin:audit.prefixes.firm', { lng: 'en' })).toBe(true);
   });
 });
 

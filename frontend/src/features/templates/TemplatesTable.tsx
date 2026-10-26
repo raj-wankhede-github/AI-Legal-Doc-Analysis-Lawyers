@@ -1,17 +1,20 @@
-import { Anchor, Table, Text, VisuallyHidden } from '@mantine/core';
+import { Anchor, Group, Table, Text, VisuallyHidden } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useTaxonomyLabel } from '../../api/auth';
 import type { Template } from '../../api/templates';
 import { StatusBadge } from '../../components';
 import { useFormatters } from '../../i18n/format';
+import { StarterBadge } from './StarterTemplate';
 
 export interface TemplatesTableProps {
   templates: Template[];
+  /** Show the drafts' language column (firms whose profile has several output languages). */
+  showLanguage?: boolean;
 }
 
 /** Template list (name links to the editor, or to the read-only view for non-admins). */
-export function TemplatesTable({ templates }: TemplatesTableProps) {
+export function TemplatesTable({ templates, showLanguage = false }: TemplatesTableProps) {
   const { t } = useTranslation('templates');
   const label = useTaxonomyLabel();
   const format = useFormatters();
@@ -21,7 +24,7 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
     </Text>
   );
   return (
-    <Table.ScrollContainer minWidth={820}>
+    <Table.ScrollContainer minWidth={showLanguage ? 920 : 820}>
       <Table striped>
         <Table.Caption>
           <VisuallyHidden>{t('list.caption')}</VisuallyHidden>
@@ -32,6 +35,7 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
             <Table.Th>{t('fields.case_type')}</Table.Th>
             <Table.Th>{t('fields.procedural_stage')}</Table.Th>
             <Table.Th>{t('fields.objective')}</Table.Th>
+            {showLanguage && <Table.Th>{t('list.language')}</Table.Th>}
             <Table.Th>{t('fields.sections')}</Table.Th>
             <Table.Th>{t('fields.version')}</Table.Th>
             <Table.Th>{t('fields.status')}</Table.Th>
@@ -42,14 +46,17 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
           {templates.map((template) => (
             <Table.Tr key={template.id} data-testid="template-row">
               <Table.Td>
-                <Anchor
-                  component={Link}
-                  to={`/templates/${encodeURIComponent(template.id)}`}
-                  fw={600}
-                  aria-label={t('list.open', { name: template.name })}
-                >
-                  {template.name}
-                </Anchor>
+                <Group gap={6} wrap="wrap">
+                  <Anchor
+                    component={Link}
+                    to={`/templates/${encodeURIComponent(template.id)}`}
+                    fw={600}
+                    aria-label={t('list.open', { name: template.name })}
+                  >
+                    {template.name}
+                  </Anchor>
+                  {template.is_starter && <StarterBadge />}
+                </Group>
                 {template.description && (
                   <Text size="xs" c="dimmed" lineClamp={1} title={template.description}>
                     {template.description}
@@ -61,6 +68,11 @@ export function TemplatesTable({ templates }: TemplatesTableProps) {
                 {template.procedural_stage ? label('procedural_stage', template.procedural_stage) : any}
               </Table.Td>
               <Table.Td>{template.objective ? label('objective', template.objective) : any}</Table.Td>
+              {showLanguage && (
+                <Table.Td data-testid="template-language" data-language={template.language}>
+                  {template.language ? t(`languages.${template.language}`, { defaultValue: template.language }) : any}
+                </Table.Td>
+              )}
               <Table.Td>{template.sections.length}</Table.Td>
               <Table.Td>v{template.version}</Table.Td>
               <Table.Td>

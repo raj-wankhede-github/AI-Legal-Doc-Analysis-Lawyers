@@ -1,5 +1,6 @@
 # Verdictum CI: backend (lint, types, security, migrations, tests on SQLite + PostgreSQL), sample-document
-# checks, frontend (lint, types, tests, build, audit) and container images (build, CVE scan, compose smoke).
+# checks, frontend (lint, types, tests, build, audit) and container images (build, Tesseract language packs and
+# Devanagari OCR self-test, CVE scan, compose smoke).
 #
 # Third-party actions are pinned to full commit SHAs (tag in the trailing comment); Dependabot keeps them
 # current. The workflow token is read-only.
@@ -64,11 +65,14 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
 
-      - name: Install OCR engine (Tesseract hun + eng, as in the image)
+      # The real-Tesseract tests (Hungarian invoice scan, Hindi/Marathi OCR proof pages, the fragmented Marathi
+      # text layer) run only where the models are installed.
+      - name: Install OCR engine (Tesseract hun + eng + hin + mar, as in the image)
         working-directory: .
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng
+          sudo apt-get install -y -qq --no-install-recommends \
+            tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar
 
       - name: Install backend
         run: python -m pip install -e ".[dev]"
@@ -243,6 +247,22 @@ jobs:
           tags: ${{ env.VERDICTUM_IMAGE_PREFIX }}/api:${{ env.VERDICTUM_IMAGE_TAG }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
+
+      # The image's Tesseract models, then the Hindi/Marathi OCR proof pages (samples/ocr-smoke) read inside the
+      # image as it runs in compose: no network, read-only root, tmpfs /tmp, no capabilities, uid 10001. The
+      # self-test needs no database and no secrets (backend/verdictum/ocr_selftest.py).
+      - name: OCR language packs and Devanagari OCR smoke test (api image)
+        run: |
+          set -euo pipefail
+          IMAGE="${VERDICTUM_IMAGE_PREFIX}/api:${VERDICTUM_IMAGE_TAG}"
+          langs="$(docker run --rm --network none --entrypoint tesseract "$IMAGE" --list-langs 2>/dev/null)"
+          for l in hun eng hin mar; do
+            printf '%s\n' "$langs" | grep -qx "$l" || { echo "::error::tesseract language pack missing in image: $l"; exit 1; }
+          done
+          docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -v "$PWD/samples/ocr-smoke:/fixtures:ro" "$IMAGE" \
+            python -m verdictum.ocr_selftest --fixtures /fixtures
 
       - name: Build web image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

@@ -24,7 +24,7 @@ import {
   normalizeDraftVersionOrThrow,
 } from '../features/drafts/normalize';
 import { api, apiPath, downloadAndSave } from './client';
-import type { Id, IsoDateTime, Support, UserRef, VerifiedSource } from './types';
+import type { ContentLanguage, Id, IsoDateTime, Support, UserRef, VerifiedSource } from './types';
 import type { SectionKind } from './templates';
 
 // ---------------------------------------------------------------------------------------------
@@ -120,6 +120,8 @@ export interface DraftGenerationInfo {
   model: string | null;
   prompt_version: string | null;
   template_version: number | null;
+  /** Language the AI wrote in; stored only for non-Hungarian drafts (null for Hungarian ones). */
+  output_language: ContentLanguage | null;
 }
 
 export interface DraftContent {

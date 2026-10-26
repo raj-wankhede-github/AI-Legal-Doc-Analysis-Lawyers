@@ -17,6 +17,10 @@ Registering generators (in ``verdictum.ai.demo.analysis`` / ``qa`` / ``drafting`
             -> list[CitedTextBlock]: ...
 
 Usage reported by the demo provider: provider ``demo``, model ``demo-offline``, zero tokens, zero cost.
+
+The generators read the firm's legal profile and the output language from ``DemoContext.extras``
+(``legal_profile``, ``output_language``; design Appendix C): Hungarian calls, and calls without the keys, get
+the Hungarian output; India-profile calls get English, Hindi or Marathi output.
 """
 
 from __future__ import annotations

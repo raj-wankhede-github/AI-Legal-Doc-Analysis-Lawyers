@@ -11,6 +11,7 @@ export function makeFirm(overrides: Partial<MeFirm> = {}): MeFirm {
     default_content_language: 'hu',
     document_languages: ['hu', 'en'],
     output_languages: ['hu'],
+    ocr_vision_fallback: true,
     ...overrides,
   };
 }
@@ -24,9 +25,21 @@ export function makeIndiaFirm(overrides: Partial<MeFirm> = {}): MeFirm {
     default_content_language: 'en',
     document_languages: ['en', 'hi', 'mr'],
     output_languages: ['en', 'hi', 'mr'],
+    ocr_vision_fallback: false,
     ...overrides,
   });
 }
+
+/**
+ * Sentences of the fictional Indian sample case (`samples/source/in/case_facts_in.py`): the English
+ * legal notice (01), the Hindi goods receipt (02, sentences end with the danda) and the Marathi reply
+ * (04, sentences end with a full stop; Devanagari digits as written).
+ */
+export const IN_SAMPLE_TEXT = {
+  en: 'The said cheque was returned unpaid on 14.08.2026 with the remark "Funds Insufficient".',
+  hi: 'सारा माल अच्छी हालत में प्राप्त हुआ है और किसी भी सामान में कोई कमी या खराबी नहीं पाई गई।',
+  mr: 'धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता.',
+} as const;
 
 export function makeMe(overrides: Partial<Me> = {}): Me {
   return {
@@ -65,6 +78,10 @@ export function makeMeta(overrides: Partial<Meta> = {}): Meta {
     model: 'claude-opus-5-5',
     demo_mode: true,
     ocr_engine: 'tesseract',
+    max_upload_mb: 25,
+    ocr_content_languages: ['hu', 'en', 'hi', 'mr'],
+    // Off with the demo provider, as on the server.
+    ocr_vision_fallback: false,
     ...overrides,
   };
 }

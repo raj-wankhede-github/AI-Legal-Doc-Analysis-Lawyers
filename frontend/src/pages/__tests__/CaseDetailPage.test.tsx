@@ -4,7 +4,7 @@ import type { CaseDetail } from '../../api/cases';
 import type { Me } from '../../api/types';
 import { CASE_ID, makeCaseDetail } from '../../features/cases/__tests__/caseFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeAdmin, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
+import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import CaseDetailPage from '../CaseDetailPage';
 
@@ -134,6 +134,37 @@ describe('CaseDetailPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Mentés' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.callsTo('PATCH', CASE_PATH)[0]?.body).toEqual({ reference_no: 'KT/2026/9999', status: 'closed' });
+  });
+
+  it('shows and edits the case language in an India-profile firm', async () => {
+    const api = setup(makeCaseDetail({ content_language: 'mr', reference_no: 'DA/2026/0138' }));
+    api.on('PATCH', CASE_PATH, () => jsonResponse(makeCaseDetail({ content_language: 'hi' })));
+    const { user } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const row = await screen.findByTestId('case-language-row');
+    expect(row).toHaveTextContent('Case language');
+    expect(row).toHaveTextContent('Marathi');
+
+    await user.click(screen.getByRole('button', { name: 'Edit details' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit case details' });
+    const language = within(dialog).getByRole('combobox', { name: /Case language/ });
+    expect(language).toHaveValue('mr');
+    await user.selectOptions(language, 'hi');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo('PATCH', CASE_PATH)[0]?.body).toEqual({ content_language: 'hi' });
+  });
+
+  it('passes the case language to the documents tab as the upload default', async () => {
+    setup(makeCaseDetail({ content_language: 'hi' }));
+    render(`/cases/${CASE_ID}/documents`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    expect(await screen.findByTestId('upload-language')).toHaveValue('hi');
+  });
+
+  it('has no case language row in a Hungarian firm', async () => {
+    setup();
+    render(`/cases/${CASE_ID}`);
+    expect(await screen.findByTestId('case-details')).toBeInTheDocument();
+    expect(screen.queryByTestId('case-language-row')).not.toBeInTheDocument();
   });
 
   it('does not offer editing or deletion to editors', async () => {
