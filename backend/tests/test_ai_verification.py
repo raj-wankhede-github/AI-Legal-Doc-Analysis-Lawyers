@@ -26,6 +26,7 @@ from verdictum.ai.verification import (
     normalize_for_match,
     verify_source,
 )
+from verdictum.text import scripts
 from verdictum.text.lexicon import HI_NEGATIONS, MR_NEGATIONS
 
 DOC_ID = uuid.uuid4()
@@ -78,6 +79,15 @@ CHUNK_TEXTS = dict(zip(CHUNK_IDS, TEXTS, strict=True))
 )
 def test_normalize_for_match(raw: str, expected: str) -> None:
     assert normalize_for_match(raw) == expected
+
+
+def test_verification_removes_the_invisible_characters_of_ingestion_and_search() -> None:
+    """The same list as ``normalize_text`` and queries (LRM, RLM and ALM included): a quote with a pasted
+    direction mark matches exactly, also when it is too short for the fuzzy path."""
+    assert set(verification.INVISIBLE_CODEPOINTS) == set(scripts.INVISIBLE_CODEPOINTS)
+    for mark in ("\N{LEFT-TO-RIGHT MARK}", "\N{RIGHT-TO-LEFT MARK}", "\N{ARABIC LETTER MARK}"):
+        assert normalize_for_match(f"क्रमांक{mark} 004512") == "क्रमांक 004512"
+        assert match_score(f"चेक{mark} लौटा", "बैंक ने कहा कि चेक लौटा दिया गया।") == (True, 100.0)
 
 
 def test_hungarian_accents_are_preserved_not_folded() -> None:
@@ -322,6 +332,52 @@ def test_negating_prefix_antonym_is_rejected(passage: str, antonym: tuple[str, s
     assert fuzz.partial_ratio(normalize_for_match(quote), normalize_for_match(passage)) >= FUZZY_THRESHOLD
     verified, score = match_score(quote, passage)
     assert score >= FUZZY_THRESHOLD and verified is False
+
+
+# Common legal antonyms the plain prefix rule missed (measured partial_ratio 91.8 to 98.2): the prefix merged
+# with a first vowel (sandhi), a different suffix (दोषी/निर्दोष), the prefix written apart, and negative forms
+# of the Marathi असणे.
+MR_HEARING = "सुनावणीच्या दिवशी आरोपी न्यायालयात अनुपस्थित होता असे रोजनाम्यात नमूद आहे."
+MR_NOTICE = "तक्रारदाराने पाठवलेली नोटीस अनुचित असल्याचे आरोपीने उत्तरात म्हटले आहे."
+MR_SIGNATURE = "धनादेशावरील सही अनधिकृत व्यक्तीची असल्याचे बँकेच्या अधिकाऱ्यांनी सांगितले."
+MR_DOCUMENTS = "पुढील सुनावणीसाठी ही कागदपत्रे अनावश्यक असल्याचे न्यायालयाने स्पष्ट केले."
+MR_RECORD = "मूळ धनादेश बँकेच्या नोंदीत अनुपलब्ध असल्याचे साक्षीदाराने सांगितले."
+HI_VERDICT = "विचारण के बाद न्यायालय ने अभियुक्त को इस आरोप में निर्दोष पाया और उसे रिहा कर दिया।"
+HI_ACT = "शिकायतकर्ता के अनुसार प्रतिवादी का यह कृत्य गैर-कानूनी था और इससे उसे भारी नुकसान हुआ।"
+MR_RECEIPT = "रकमेची पावती माझ्या अशिलांना मिळाली नसल्याचे त्यांनी नोटिशीच्या उत्तरात कळवले."
+MR_CAUSE = "रक्कम देय नसल्यामुळे माझ्या अशिलांनी धनादेशाचे पैसे देण्यास नकार दिला."
+MR_TIME = "नोटीस मिळालेली नसताना आरोपीने रक्कम भरण्याची जबाबदारी नाकारली होती."
+
+
+@pytest.mark.parametrize(
+    ("passage", "antonym"),
+    [
+        (MR_HEARING, ("अनुपस्थित", "उपस्थित")),  # absent / present
+        (MR_NOTICE, ("अनुचित", "उचित")),  # improper / proper
+        (MR_SIGNATURE, ("अनधिकृत", "अधिकृत")),  # unauthorised / authorised
+        (MR_DOCUMENTS, ("अनावश्यक", "आवश्यक")),  # unnecessary / necessary
+        (MR_RECORD, ("अनुपलब्ध", "उपलब्ध")),  # unavailable / available
+        (HI_VERDICT, ("निर्दोष", "दोषी")),  # innocent / guilty
+        (HI_ACT, ("गैर-कानूनी", "कानूनी")),  # unlawful / lawful (prefix written apart)
+        (HI_ACT, ("गैर-कानूनी", "गैर कानूनी")),  # the same word, written with a space: verifies
+        (MR_RECEIPT, ("नसल्याचे", "असल्याचे")),  # not received / received
+        (MR_CAUSE, ("नसल्यामुळे", "असल्यामुळे")),
+        (MR_TIME, ("नसताना", "असताना")),
+    ],
+)
+def test_sandhi_suffix_and_separate_prefix_antonyms_are_rejected(
+    passage: str, antonym: tuple[str, str]
+) -> None:
+    original, swapped = antonym
+    quote = passage.rstrip("।.").replace(f" {original} ", f" {swapped} ")
+    assert quote != passage.rstrip("।.")
+    verified, score = match_score(quote, passage)
+    assert score >= FUZZY_THRESHOLD
+    assert verified is (swapped == "गैर कानूनी")
+    # the other direction (the passage has the unprefixed word) fails as well
+    if swapped != "गैर कानूनी":
+        verified, score = match_score(passage.rstrip("।."), quote + ".")
+        assert score >= FUZZY_THRESHOLD and verified is False
 
 
 def test_correct_devanagari_word_with_an_ocr_slip_still_verifies() -> None:

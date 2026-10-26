@@ -14,9 +14,11 @@ has enough characters:
 * **fragmented**: PDFium returns Devanagari printed by Chrome (and many other producers) with spaces inside
   words (:func:`~verdictum.text.scripts.deva_fragmentation` above
   :data:`~verdictum.text.scripts.DEVA_FRAGMENTATION_THRESHOLD`);
-* **legacy font**: Kruti Dev / Shree-Lipi style fonts map Devanagari glyphs to Latin letters, so the layer is
-  Latin gibberish (at least 100 letters, less than 10 % Devanagari, and fewer than 3 English or Hungarian
-  function words, so a real English annexure page is not suspect).
+* **legacy font**: Kruti Dev style fonts map Devanagari glyphs to Latin letters, so the layer is Latin
+  gibberish: at least 100 letters, less than 10 % Devanagari, fewer than 3 English or Hungarian function
+  words, and at least 10 % of its Latin tokens switch from a lowercase to an uppercase letter inside the token
+  (glyph codes such as ``eSa``, ``dYfir``, ``gSA``). English annexure pages, also tables, letterheads and
+  statements of account with hardly any function words, have no such tokens and are not suspect.
 
 Such a page is read again with Tesseract only (``recognize(..., allow_vision=False)``: never vision, never a
 paid call). The OCR text replaces the layer when its confidence reaches the language threshold and it is
@@ -25,13 +27,16 @@ document gets ``text_layer_suspect``.
 
 OCR punctuation (Hindi documents only). Every page read by OCR (Tesseract or vision, also a re-read suspect
 page) gets its text from :func:`ocr_page_text`, the one place where OCR page text becomes stored page text.
-For a Hindi document it turns a ``|`` that OCR read for a danda back into ``।`` (``||`` into ``॥``;
-:func:`~verdictum.text.scripts.restore_ocr_danda`). Marathi ends sentences with the full stop, so Marathi OCR
-text is left as read, and Hungarian and English OCR text is never changed. Text layers are never changed.
+For a Hindi document it turns a ``|`` that Tesseract read for a danda back into ``।`` (``||`` into ``॥``;
+:func:`~verdictum.text.scripts.restore_ocr_danda`). Vision text is left as read: its prompt
+(``ocr_transcribe_generic``) asks for the danda itself and for ``" | "`` between table cells, so a bar there
+is a cell separator. Marathi ends sentences with the full stop, so Marathi OCR text is left as read, and
+Hungarian and English OCR text is never changed. Text layers are never changed.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -65,11 +70,16 @@ FPDF_ERR_PASSWORD = 4
 LEGACY_FONT_MIN_LETTERS = 100
 LEGACY_FONT_MAX_DEVANAGARI_SHARE = 0.10
 LEGACY_FONT_MAX_LATIN_MARKERS = 2  # 3 or more English/Hungarian function words: a real Latin-script page
+# Share of Latin tokens with a lowercase-to-uppercase switch inside (Kruti Dev glyph codes: eSa, dYfir, gSA).
+# English words almost never have one (measured 0 on the English and Hungarian samples, 0.35 on Kruti Dev).
+LEGACY_FONT_MIN_GLYPH_CODE_SHARE = 0.10
 # OCR text replacing a legacy-font layer must be mostly Devanagari.
 REPLACEMENT_MIN_DEVANAGARI_SHARE = 0.5
 
 SuspectKind = Literal["fragmented", "legacy_font"]
 _LATIN_MARKERS = HU_MARKERS | EN_MARKERS
+_ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
+_CASE_SWITCH_RE = re.compile(r"[a-z][A-Z]")
 
 
 @dataclass
@@ -97,10 +107,11 @@ def pdf_page_label(page_no: int, language: str = "hu") -> str:
 
 
 def ocr_page_text(text: str, method: str, language: str) -> str:
-    """The stored text of a page that ``method`` produced: OCR text (``ocr``, ``vision``) of a Hindi document
-    gets the danda back where OCR read a ``|`` (:func:`~verdictum.text.scripts.restore_ocr_danda`). Text-layer
-    pages and every other language are returned unchanged."""
-    if method in ("ocr", "vision") and language in OCR_DANDA_LANGUAGES:
+    """The stored text of a page that ``method`` produced: Tesseract text (``ocr``) of a Hindi document gets
+    the danda back where Tesseract read a ``|`` (:func:`~verdictum.text.scripts.restore_ocr_danda`).
+    Text-layer pages, vision text (its prompt writes the danda and separates table cells with ``" | "``) and
+    every other language are returned unchanged."""
+    if method == "ocr" and language in OCR_DANDA_LANGUAGES:
         return restore_ocr_danda(text)
     return text
 
@@ -117,7 +128,18 @@ def text_layer_suspect(text: str, language: str) -> SuspectKind | None:
     if letters < LEGACY_FONT_MIN_LETTERS or devanagari_share(text) >= LEGACY_FONT_MAX_DEVANAGARI_SHARE:
         return None
     markers = sum(1 for token in WORD_RE.findall(text.casefold()) if token in _LATIN_MARKERS)
-    return "legacy_font" if markers <= LEGACY_FONT_MAX_LATIN_MARKERS else None
+    if markers > LEGACY_FONT_MAX_LATIN_MARKERS:
+        return None
+    return "legacy_font" if _glyph_code_share(text) >= LEGACY_FONT_MIN_GLYPH_CODE_SHARE else None
+
+
+def _glyph_code_share(text: str) -> float:
+    """Share of the whitespace-separated tokens with an ASCII letter that switch from a lowercase to an
+    uppercase letter inside the token: how a Kruti Dev layer looks (``eSa``, ``dYfir``), not English text."""
+    latin = [token for token in text.split() if _ASCII_LETTER_RE.search(token)]
+    if not latin:
+        return 0.0
+    return sum(1 for token in latin if _CASE_SWITCH_RE.search(token)) / len(latin)
 
 
 def _replaces_text_layer(kind: SuspectKind, ocr_text: str, text_layer: str) -> bool:

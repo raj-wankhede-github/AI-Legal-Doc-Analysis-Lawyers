@@ -318,6 +318,15 @@ def test_natural_prose_is_not_fragmented(text: str) -> None:
     assert value is not None and value <= 0.05
 
 
+def test_abbreviations_are_not_fragments() -> None:
+    # A one-cluster token right before a period (the chunker's abbreviation rule) or a listed abbreviation
+    # before a number is an abbreviation; the same token cut off a word is a fragment.
+    exact = " ".join(["रा. पुणे, ता. हवेली, जि. पुणे, दि १४.०९.२०२६, क्र. ००४५१२, ई-मेल"] * 3)
+    assert deva_fragmentation(exact) == 0.0
+    broken = " ".join(["दि नांक रो जी धना देश"] * 4)  # दि and रो are cut off दिनांक and रोजी
+    assert deva_fragmentation(broken) == pytest.approx(8 / 24)
+
+
 def test_fragmentation_needs_twenty_devanagari_tokens() -> None:
     assert deva_fragmentation("धना देश क्रमां क") is None
     assert deva_fragmentation(ENGLISH_PARAGRAPH * 5) is None  # no Devanagari tokens at all

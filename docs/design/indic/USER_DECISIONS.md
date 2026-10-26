@@ -47,3 +47,4 @@ The product owner answered the open questions collected after phase 2:
 - **Q7 DOCX complex-script font:** keep Nirmala UI (named, not embedded).
 - **Q8 PDFium repeated-syllable tolerance in the sample text-layer check:** the default is fine for now.
 - **Q9 Search and Q&A defaults:** the defaults are fine: the 20% bilingual mismatch tolerance, the minimum Hindi/Marathi stem length, a Devanagari-digit query also finding English documents, and Q&A answers in the case language.
+  - *Note (phase 2 review, 2026-10-26):* as implemented, a Devanagari-digit query finds English passages in the Q&A passage ranking only (it folds the digits of every passage). Search folds Devanagari digits only in Hindi and Marathi passages, so there a Devanagari-digit query finds Hindi and Marathi passages, and a Latin-digit query finds all of them (`docs/api.md`). Whether search should also fold them for English passages is an open question for the product owner.

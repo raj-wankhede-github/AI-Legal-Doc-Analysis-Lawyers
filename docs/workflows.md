@@ -143,7 +143,7 @@ The full state machine is in [3.1](#31-document).
 | **Who** | Any case member (`viewer`+) |
 | **Where** | Documents tab (list, search box) and the document viewer `/cases/:caseId/documents/:documentId` (`frontend/src/pages/DocumentPage.tsx`) |
 | **API** | `GET /api/cases/{id}/documents`, `GET /api/documents/{id}`, `GET /api/documents/{id}/pages/{n}`, `GET /api/cases/{id}/search?q=`, `GET /api/documents/{id}/file` |
-| **Notes** | Search is case-scoped full-text search: Hungarian FTS on PostgreSQL, a Python fallback on SQLite. It supports `"phrases"`, `-exclusions` and `or`. Downloading an original file is audited (`document.downloaded`). |
+| **Notes** | Search is case-scoped full-text search, each passage in its own language (Hungarian, English or Devanagari FTS on PostgreSQL), with a Python fallback on SQLite. It supports `"phrases"`, `-exclusions` and `or`. Downloading an original file is audited (`document.downloaded`). |
 
 AI-generated statements that cite the documents carry **source chips**, and statements whose source could not be verified, or that have none, are flagged for review. Clicking a chip opens a drawer with the exact cited passage, its file name and page label, fetched with `GET /api/chunks/{id}` (`frontend/src/components/SourceDrawer.tsx`).
 
@@ -573,12 +573,15 @@ Use this when a user has lost both their authenticator and their recovery codes.
 
 ### 6.7 Firm settings and AI budget
 
-`PATCH /api/admin/settings` changes these settings; every change is audited as `settings.updated` with before and after values.
+`PATCH /api/admin/settings` changes these settings. Every change is audited as `settings.updated` with before and after values, except a switch of the legal profile, which is audited as `firm.legal_profile_changed`.
 
 | Setting | Effect |
 |---|---|
 | `name` | Firm name shown in the UI and in exported Word headers |
 | `mfa_required` | Every user without MFA is limited to enrolment from their next request on. No session is ended. |
+| `legal_profile` | `hu` or `in`: the jurisdiction pack (taxonomy, starter templates, prompts, document and output languages). A switch is non-destructive: the new profile's missing categories and starter templates are installed (`POST /api/admin/settings/install-defaults` installs missing ones at any time), a default language the new profile does not allow is corrected, and a switch to `in` turns vision OCR off unless the same request sets it. |
+| `default_content_language` | The default language of new cases and uploads; one of the profile's languages (`hu`; or `en`, `hi`, `mr`). |
+| `ocr_vision_fallback` | The firm's switch for vision OCR of scanned pages (it also needs the deployment switch `VERDICTUM_OCR_VISION_FALLBACK`); off by default for new India-profile firms. |
 | `monthly_ai_budget_usd` | `null` means unlimited and `0` disables AI (0–100,000 USD, two decimals). Once the month-to-date spend (UTC calendar month) reaches the budget, new analysis, Q&A, draft and revision requests get `402 ai_budget_exceeded`. Raising the budget unblocks them immediately. The check runs when a request is made: jobs that are already queued still run, so the spend can overshoot the budget slightly. Vision OCR checks the budget page by page and is skipped once it is used up. |
 
 ### 6.8 Taxonomy

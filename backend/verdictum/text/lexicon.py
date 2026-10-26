@@ -7,6 +7,7 @@ outside the demo. Words are stored in NFC, the form ingestion stores page text i
 * negations: the quote-verification guard counts them on both sides of a match;
 * markers: frequent function words used by language detection (Hindi versus Marathi);
 * abbreviations: a period after them does not end a sentence (chunking);
+* sentence-final words: one-cluster Hindi verbs that do end a sentence before a period (chunking);
 * negating prefixes: Devanagari antonyms that differ by one prefix (verification guard);
 * short words: real one-cluster words, so they do not count as fragments of a broken text layer.
 """
@@ -36,11 +37,13 @@ DEVA_STOPWORDS: Final[frozenset[str]] = (
     | frozenset({"the", "of", "and", "to", "in", "a", "an", "for", "by", "with", "on", "at", "is", "are"})
 )
 
-HI_NEGATIONS: Final[frozenset[str]] = frozenset({"नहीं", "नही", "न", "ना", "मत", "बिना", "बगैर"})
+# गैर also counts as a word of its own: the negating prefix written apart (गैर कानूनी, गैर-कानूनी).
+HI_NEGATIONS: Final[frozenset[str]] = frozenset({"नहीं", "नही", "न", "ना", "मत", "बिना", "बगैर", "गैर"})
 MR_NEGATIONS: Final[frozenset[str]] = frozenset(
     {
         "नाही", "नाहीत", "नाहीये", "न", "नको", "नये", "नव्हे", "नव्हता", "नव्हती", "नव्हते", "नसून", "नसेल",
         "नसल्यास", "नसल्याने", "नसलेला", "नसलेली", "नसलेले", "नसलेल्या", "विना",
+        "नसल्याचे", "नसल्याचा", "नसल्याची", "नसल्यामुळे", "नसताना",
     }
 )  # fmt: skip
 
@@ -73,14 +76,21 @@ DEVA_ABBREVIATIONS: Final[frozenset[str]] = frozenset(
 
 DEVA_NEGATING_PREFIXES: Final[tuple[str, ...]] = ("अ", "अन", "अन्", "नि", "निर्", "निस्", "बे", "गैर", "ना")
 
-# Real one-cluster words (not fragments of a broken text layer). The last line extends the reviewed list with
-# frequent one-cluster words, so natural prose stays below the fragmentation threshold.
+# One-cluster Hindi verbs that end a sentence. Before a period they end the sentence (Hindi text sometimes
+# uses the full stop), unlike other one-cluster words, which chunking treats as abbreviations or initials.
+DEVA_SENTENCE_FINAL_WORDS: Final[frozenset[str]] = frozenset(
+    {"है", "हैं", "था", "थी", "थे", "हूँ", "हूं", "दी", "की", "ली"}
+)
+
+# Real one-cluster words (not fragments of a broken text layer). The last two lines extend the reviewed list
+# with frequent one-cluster words, so natural prose stays below the fragmentation threshold (ई as in ई-मेल).
 DEVA_SHORT_WORDS: Final[frozenset[str]] = frozenset(
     {
         "व", "न", "ना", "की", "का", "के", "है", "हैं", "में", "मैं", "से", "को", "ही", "तो", "जो", "थी", "था",
         "थे", "या", "ते", "ती", "हे", "ला", "चा", "ची", "चे", "ने", "नी", "त", "जी", "श्री", "आ", "ओ", "ए",
         "हो", "मी", "तू",
         "कि", "भी", "ये", "वे", "दो", "दे", "ले", "जा", "क्या", "हा", "जे", "त्या", "ज्या", "घे",
+        "दी", "हूँ", "हूं", "ई",
     }
 )  # fmt: skip
 
@@ -107,6 +117,7 @@ def deva_stem(token: str) -> str:
 __all__ = [
     "DEVA_ABBREVIATIONS",
     "DEVA_NEGATING_PREFIXES",
+    "DEVA_SENTENCE_FINAL_WORDS",
     "DEVA_SHORT_WORDS",
     "DEVA_STOPWORDS",
     "DEVA_SUFFIXES",

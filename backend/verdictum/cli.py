@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from verdictum.config import Settings, get_settings
 from verdictum.db import create_dev_schema, make_engine, make_session_factory, set_tenant
+from verdictum.errors import AppError
 from verdictum.languages import LEGAL_PROFILES, is_legal_profile, profile_spec
 from verdictum.logging import configure_logging
 from verdictum.models import DEFAULT_LOCALE, Firm, User
@@ -223,6 +224,11 @@ def main(
             return 0
     except CLIError as exc:
         print(f"error: {exc}", file=err)
+        return 2
+    except (
+        AppError
+    ) as exc:  # a service rule (for example while installing the defaults); nothing is committed
+        print(f"error: {exc.message} ({exc.code})", file=err)
         return 2
     finally:
         engine.dispose()

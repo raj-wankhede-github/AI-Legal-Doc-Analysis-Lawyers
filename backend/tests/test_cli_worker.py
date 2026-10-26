@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 from tests.factories import login, make_firm, make_user
 from verdictum import cli, jobs, worker
+from verdictum.errors import AppError
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
 from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import AuditEvent, AuthSession, Firm, Job, RateLimitBucket, TaxonomyItem, Template, User
@@ -172,6 +173,36 @@ def test_existing_firm_keeps_its_profile(settings, app, db):
     assert (
         len(db.scalars(select(AuditEvent).where(AuditEvent.action == "firm.defaults_installed")).all()) == 1
     )
+
+
+def test_install_defaults_into_a_firm_with_a_deactivated_category(settings, app, db):
+    """A firm that deactivated a category (no employment law) still gets every missing default: the template
+    that refers to the category is installed, and the category stays inactive."""
+    firm = make_firm(db, slug="kovacs-tarsai")
+    munkajog = db.scalars(
+        select(TaxonomyItem).where(TaxonomyItem.firm_id == firm.id, TaxonomyItem.key == "munkajog")
+    ).one()
+    munkajog.is_active = False
+    db.commit()
+    code, _, err = _run_cli(settings, *BASE_ARGS, "--use-existing-firm", "--install-defaults")
+    assert code == 0, err
+    db.expire_all()
+    templates = db.scalars(select(Template).where(Template.firm_id == firm.id)).all()
+    assert sorted(t.name for t in templates) == sorted(t["name"] for t in DEFAULT_TEMPLATES)
+    assert any(t.case_type == "munkajog" for t in templates)
+    assert db.scalars(select(TaxonomyItem.is_active).where(TaxonomyItem.id == munkajog.id)).one() is False
+
+
+def test_a_service_error_ends_the_cli_with_a_message_and_nothing_written(settings, app, db, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AppError("invalid_template", 422, "The template refers to a category that does not exist")
+
+    monkeypatch.setattr(cli, "install_profile_defaults", refuse)
+    code, out, err = _run_cli(settings, *BASE_ARGS, "--install-defaults")
+    assert code == 2
+    assert err.strip() == "error: The template refers to a category that does not exist (invalid_template)"
+    assert "Traceback" not in err and out == ""
+    assert db.scalar(select(func.count()).select_from(Firm)) == 0  # nothing is committed
 
 
 def test_unknown_legal_profile_is_rejected(settings, app, capsys):

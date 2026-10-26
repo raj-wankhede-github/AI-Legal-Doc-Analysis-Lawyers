@@ -14,7 +14,7 @@ import re
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -191,12 +191,17 @@ def seed_items(
     """Idempotently create items in order (used by the seed, the CLI and ``services.legal_profiles``).
 
     ``items`` are :class:`~verdictum.legal_content.TaxonomySeed` rows or legacy ``(kind, key, label_hu,
-    label_en)`` tuples. An existing ``(kind, key)``, active or not, is left exactly as it is.
+    label_en)`` tuples. An existing ``(kind, key)``, active or not, is left exactly as it is. A new item's
+    ``sort_order`` is its position in ``items``, shifted behind the firm's existing items of its kind (for
+    example after a legal-profile switch); a firm without items of that kind gets the positions as before.
     """
     created: list[TaxonomyItem] = []
+    offsets: dict[str, int] = {}
     for order, item in enumerate(items):
         kind, key = (item.kind, item.key) if isinstance(item, TaxonomySeed) else (item[0], item[1])
         if not is_valid_key(db, firm_id, kind, key, active_only=False):
+            if kind not in offsets:
+                offsets[kind] = _next_sort_order(db, firm_id, kind)
             labels = seed_labels(item)
             created.append(
                 create_item(
@@ -208,7 +213,17 @@ def seed_items(
                     label_en=labels["label_en"] or "",
                     label_hi=labels["label_hi"],
                     label_mr=labels["label_mr"],
-                    sort_order=order,
+                    sort_order=offsets[kind] + order,
                 )
             )
     return created
+
+
+def _next_sort_order(db: Session, firm_id: uuid.UUID, kind: str) -> int:
+    """One more than the highest ``sort_order`` of the firm's items of ``kind`` (0 when it has none)."""
+    highest = db.scalar(
+        select(func.max(TaxonomyItem.sort_order)).where(
+            TaxonomyItem.firm_id == firm_id, TaxonomyItem.kind == kind
+        )
+    )
+    return 0 if highest is None else int(highest) + 1

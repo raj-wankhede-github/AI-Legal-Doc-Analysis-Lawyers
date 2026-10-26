@@ -1385,8 +1385,11 @@ def run_revision(db: Session, job: Job) -> None:
     }
     generation = dict(base_content.get("generation") or {})
     generation.update(model=run.model or run.provider.model, revise_prompt_version=prompt.ref)
+    # The language this revision was written in (after a profile switch it can differ from the base's).
     if run.output_language != "hu":
         generation["output_language"] = run.output_language
+    else:
+        generation.pop("output_language", None)
     content = build_content(sections, context=context, generation=generation)
     _store_version(
         db,

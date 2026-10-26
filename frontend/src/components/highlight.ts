@@ -37,7 +37,30 @@ const QUOTE_CHARS = new Set([
   '"', "'", '`', '´', '„', '“', '”', '‟', '‚', '‘', '’', '‛', '«', '»', '‹', '›', '″', '′',
 ]);
 const DASH_CHARS = new Set(['‐', '‑', '‒', '–', '—', '―', '−', '⁃']);
-const INVISIBLE_CHARS = new Set(['­', '​', '‌', '‍', '⁠', '﻿']);
+/**
+ * Removed like the backend removes them (the soft hyphen plus `text.scripts.INVISIBLE_CODEPOINTS`): zero-width
+ * characters, word joiner, BOM, the direction marks LRM, RLM and ALM, and bidi embeddings, overrides and isolates.
+ */
+const INVISIBLE_CHARS = new Set([
+  '­',
+  '​',
+  '‌',
+  '‍',
+  '‎',
+  '‏',
+  '⁠',
+  '﻿',
+  '؜',
+  '‪',
+  '‫',
+  '‬',
+  '‭',
+  '‮',
+  '⁦',
+  '⁧',
+  '⁨',
+  '⁩',
+]);
 const WHITESPACE = /\s/u;
 
 /** Devanagari sign nukta: removed, as the backend's `fold_match` does. */

@@ -413,7 +413,7 @@ Router: `backend/verdictum/api/users.py`
 | GET | `/api/meta` | Full, any firm role | — | — | 200 |
 
 - **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
-- **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en}`.
+- **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en, label_hi, label_mr}` (`label_hi` and `label_mr` may be `null`; for items of the India profile `label_hu` mirrors `label_en`).
 - **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback}`. The SPA uses it for the demo-mode badge in the header and for the upload size limit. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`false` with the demo provider).
 
 ### 2.5 Cases and members
@@ -436,7 +436,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 - **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `limit`, `offset`.
 - **Search:** `q` is a case-insensitive substring match on title, reference number (`ügyszám`), client and opposing party.
 - **Order:** most recently updated first.
-- **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, my_role, document_count, created_at, updated_at}`. `my_role` is `null` for an admin who is not a member.
+- **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, content_language, my_role, document_count, created_at, updated_at}`. `content_language` is the case language (`hu`, `en`, `hi`, `mr`). `my_role` is `null` for an admin who is not a member.
 
 **`POST /api/cases`**
 
@@ -449,10 +449,11 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
   | `reference_no` | Optional, ≤ 100 characters |
   | `client_name`, `opposing_party` | Optional, ≤ 300 characters each |
   | `description` | Optional, ≤ 20,000 characters |
+  | `content_language` | Optional; one of the output languages of the firm's legal profile (Hungarian firms: `hu`; India firms: `en`, `hi`, `mr`). Omitted: the firm's default language |
 
 - **Effects:** the creator becomes `owner`.
 - **Returns:** `CaseDetail` (the summary plus `opposing_party`, `description`, `created_by`, `members`, and `counts {documents, analyses, drafts, questions}`).
-- **Errors:** `403 forbidden` for assistants, `422 validation_error` (`fields.case_type: ["invalid_key"]`).
+- **Errors:** `403 forbidden` for assistants, `422 validation_error` (`fields.case_type: ["invalid_key"]`, `fields.content_language: ["invalid_language"]`).
 - **Audit:** `case.created`.
 
 **`GET /api/cases/{case_id}`**
@@ -462,7 +463,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 **`PATCH /api/cases/{case_id}`**
 
 - **Body:** a partial `CaseDetail` field set, including `status`.
-- **Rules:** `title`, `case_type`, `procedural_stage` and `status` cannot be set to `null`. A *changed* `case_type` or `procedural_stage` must be an active taxonomy key; an unchanged key stays valid even if its taxonomy item was deactivated later.
+- **Rules:** `title`, `case_type`, `procedural_stage`, `status` and `content_language` cannot be set to `null`. A *changed* `case_type` or `procedural_stage` must be an active taxonomy key; an unchanged key stays valid even if its taxonomy item was deactivated later. A changed `content_language` must be an output language of the firm's profile; resending the stored one is always accepted (after a profile switch).
 - **Errors:** `403 forbidden` for editors, viewers and non-owner admins.
 - **Audit:** `case.updated`.
 
@@ -552,7 +553,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`PATCH /api/documents/{document_id}`**
 
 - **Body:** `{content_language}`. Processes the document again in another language (the "re-run OCR as …" action for a `language_mismatch` warning).
-- **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document fall back to its page.
+- **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document no longer resolve to their passage: until the frontend falls back to the cited page (phase 3), opening such a source shows an error.
 - **Errors:** `409 conflict` while the document is being processed; `422` with `fields.content_language = ["invalid_language"]`; `429` shares the upload limit.
 - **Audit:** `document.language_changed` (`{filename, from, to}`).
 
@@ -569,7 +570,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 
 - **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
 - **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
-- **Engine:** each passage is searched in its own language. For Hungarian and English passages PostgreSQL uses `websearch_to_tsquery` with the `hungarian` or `english` configuration (a case whose ready documents are all Hungarian runs exactly the earlier statement). Hindi and Marathi passages use the `simple` configuration over a Devanagari-folded text (digits, danda, nukta, chandrabindu): words match by stem prefix, short or numeric words exactly, identifiers such as `14.09.2026` as one unit, and Hindi/Marathi stopwords are dropped; there an exclusion applies to the whole query, while Hungarian/English keep `websearch_to_tsquery`'s precedence (`a or b -c` = `a | (b & !c)`). Every query is NFC-normalised and stripped of invisible characters first. Devanagari digits in a query match only Hindi and Marathi passages. The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
+- **Engine:** each passage is searched in its own language. For Hungarian and English passages PostgreSQL uses `websearch_to_tsquery` with the `hungarian` or `english` configuration (a case whose ready documents are all Hungarian runs exactly the earlier statement). Hindi and Marathi passages use the `simple` configuration over a Devanagari-folded text (digits, danda, nukta, chandrabindu): words match by stem prefix, short or numeric words exactly, identifiers such as `14.09.2026` as one unit, and Hindi/Marathi stopwords are dropped; there an exclusion applies to the whole query, while Hungarian/English keep `websearch_to_tsquery`'s precedence (`a or b -c` = `a | (b & !c)`). A query of exclusions only (`-memo`) finds nothing; only on PostgreSQL, a case whose ready documents are all Hungarian keeps the earlier statement, which returns the passages without the word. Every query is NFC-normalised and stripped of invisible characters first. Devanagari digits in a query match only Hindi and Marathi passages. The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
 - **Errors:** `422` for an empty query.
 
 ### 2.7 Guided analysis
@@ -660,9 +661,9 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 
 **`GET /api/templates`**
 
-- **Query:** `case_type?`, `procedural_stage?`, `objective?`, `include_inactive` (honoured for firm admins only).
-- **Filters:** a filter also matches templates that leave that field unrestricted (`null`).
-- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at}`.
+- **Query:** `case_type?`, `procedural_stage?`, `objective?`, `language?`, `include_inactive` (honoured for firm admins only).
+- **Filters:** a taxonomy filter also matches templates that leave that field unrestricted (`null`); `language` matches exactly.
+- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, is_starter, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at}`. `is_starter` marks a template shipped with a legal profile.
 
 **`GET /api/templates/{template_id}`**
 
@@ -677,8 +678,9 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
   | `name` | Required, non-blank, ≤ 200 characters |
   | `description` | Optional, ≤ 2000 characters |
   | `case_type`, `procedural_stage`, `objective` | Active taxonomy keys of the firm, or `null` (= not restricted) |
-  | `language` | `"hu"` (the only value; default) |
+  | `language` | The language of the drafted document: an output language of the firm's legal profile (Hungarian firms: `hu`; India firms: `en`, `hi`, `mr`), otherwise `422 validation_error` (`fields.language: ["invalid_language"]`). Omitted: the firm's default language |
   | `is_active` | Boolean, default `true` |
+  | `is_starter` | Boolean, default `false` (a template shipped with a legal profile) |
   | `sections` | 1–20 items |
   | `sections[].key` | Unique; lowercase letters, digits and `_`; 2–40 characters |
   | `sections[].title` | Non-blank, ≤ 200 characters |
@@ -693,7 +695,7 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 
 **`PUT /api/templates/{template_id}`**
 
-- **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved.
+- **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved. `language` and `is_starter` left out keep their stored values; the stored language is accepted even when the profile no longer allows it.
 - **Existing drafts:** stored draft versions never change. `drafts.template_version` records the template version a draft was generated from. A later AI revision of a section reads that section's *current* template instructions.
 - **Audit:** `template.updated`.
 
@@ -788,6 +790,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 
 - **Returns:** an editable A4 Word document (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) of any version, whatever the draft's status, as an attachment.
 - **Content:** the firm name in the page header, the review notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges", superscript citation markers with a closing "Források" (sources) list (quote plus verified or not), yellow-highlighted flagged paragraphs with a Word comment explaining the flag, and bold red `[[HIÁNYZÓ: …]]` (missing information) placeholders (`backend/verdictum/services/docx_export.py`).
+- **Languages:** the labels, the notice, dates and page labels follow the draft's language (`content.generation.output_language`; a version without it is Hungarian and exported exactly as above). English, Hindi and Marathi drafts get English, Hindi or Marathi labels (for example "Sources"), the Word language `en-IN` (plus `hi-IN` or `mr-IN`) and Nirmala UI as the complex-script font; a draft from a starter template carries an extra notice that an advocate must review it.
 - **Audit:** `draft.exported`.
 
 ### 2.11 Administration (`/api/admin`)
@@ -863,9 +866,9 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
     - `mfa_required`: enabling it does not end any session. Users without MFA are limited to enrolment from their next request on.
     - `legal_profile` (`hu`, `in`), `default_content_language` (one of the profile's output languages, otherwise `422 invalid_language`) and `ocr_vision_fallback` (the firm's switch for vision OCR); none of them may be `null`.
   - **Profile switch:** non-destructive. A default language the new profile does not allow is corrected, vision OCR is switched off on `hu` → `in` unless the same request sets it (a switch never turns it on), and the new profile's missing taxonomy items and starter templates are installed.
-  - **Audit:** `settings.updated`, with before and after values; a profile switch also records `firm.legal_profile_changed` (`from`, `to`, the installed `taxonomy_keys` and `template_names`, and any automatic correction).
+  - **Audit:** `settings.updated`, with before and after values; a profile switch is recorded as `firm.legal_profile_changed` instead (`from`, `to`, the installed `taxonomy_keys` and `template_names`, and any automatic correction), and the other fields of the same request go into `settings.updated`.
 - **`POST /admin/settings/install-defaults`**
-  - **Effects:** installs the firm's legal-profile taxonomy items and default (starter) templates that are missing; nothing existing is changed.
+  - **Effects:** installs the firm's legal-profile taxonomy items and default (starter) templates that are missing; nothing existing is changed. A category the firm deactivated stays inactive and does not block the template that refers to it. New categories are sorted after the firm's existing ones.
   - **Returns:** `{taxonomy_keys: ["kind:key", …], template_names: [...]}` (what was added). **Audit:** `firm.defaults_installed` when something was added.
 
 **Usage and costs**
@@ -912,15 +915,15 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 **Taxonomy** (case types, procedural stages, objectives)
 
 - **`GET /admin/taxonomy?kind=`**
-  - **Returns:** all items, inactive ones included, as `[{id, kind, key, label_hu, label_en, sort_order, is_active}]`, ordered by kind, sort order and key.
+  - **Returns:** all items, inactive ones included, as `[{id, kind, key, label_hu, label_en, label_hi, label_mr, sort_order, is_active}]`, ordered by kind, sort order and key.
 - **`POST /admin/taxonomy`**
-  - **Body:** `{kind: "case_type" | "procedural_stage" | "objective", key, label_hu, label_en, sort_order?: 0–100,000}`.
+  - **Body:** `{kind: "case_type" | "procedural_stage" | "objective", key, label_hu?, label_en, label_hi?, label_mr?, sort_order?: 0–100,000}`. Hungarian-profile firms need `label_hu`; in India-profile firms it is ignored and mirrors `label_en`. `label_hi` and `label_mr` are optional.
   - **Key rule:** 2–40 characters of lowercase letters, digits and `_`, starting with a letter or digit (`TAXONOMY_KEY_RE` in `backend/verdictum/services/admin.py`, plus `KEY_RE` in `backend/verdictum/services/taxonomy.py`).
   - **Labels:** 1–100 characters after trimming.
   - **Errors:** `409 taxonomy_key_exists`, `422 validation_error` (`fields.key: ["invalid_key"]`, `fields.label_hu` / `fields.label_en: ["invalid_label"]`; an unknown `kind` fails schema validation).
   - **Audit:** `taxonomy.created`.
 - **`PATCH /admin/taxonomy/{id}`**
-  - **Body:** `{label_hu?, label_en?, sort_order?, is_active?}`. `kind` and `key` cannot be changed.
+  - **Body:** `{label_hu?, label_en?, label_hi?, label_mr?, sort_order?, is_active?}`. `kind` and `key` cannot be changed. `label_hi` or `label_mr` set to `null` or blank removes the label. In India-profile firms `label_hu` is ignored: it follows `label_en` for items whose `label_hu` mirrors it, and a Hungarian item kept from an earlier `hu` profile keeps its Hungarian label.
   - **Effects:** an inactive item disappears from `GET /api/taxonomy` and cannot be used for new cases or templates. Existing cases and templates keep their key.
   - **Audit:** `taxonomy.updated` (before and after values).
 
@@ -1076,10 +1079,10 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Authentication | `auth.login.success`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
-| Documents | `document.uploaded`, `document.downloaded`, `document.deleted` |
+| Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
 | Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
 
 ---
 

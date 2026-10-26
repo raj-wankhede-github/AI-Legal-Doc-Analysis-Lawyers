@@ -80,11 +80,14 @@ _DATE_OR_AMOUNT_WORD_RE = re.compile(
 # amount words are English, Hindi and Marathi month names, rupee words and lakh/crore. ``\b`` does not work
 # after a Devanagari vowel sign (it is not a word character), so Devanagari words are matched from a word
 # start with any inflection after them; the two short month names मई/मे must stand alone. The text is
-# folded with ``fold_match`` first (nukta removed), so spellings with and without nukta both match.
+# folded with ``fold_match`` first (nukta removed), so spellings with and without nukta both match. The
+# English month May is matched apart (``_IN_MAY_RE``): written "May" and not as the sentence's first word,
+# because the modal "may" is frequent in legal reasoning ("The defence may fail.").
 _IN_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…।॥])\s+|\n+")
+_IN_MAY_RE = re.compile(r"(?<=\s)May(?!\w)")
 _IN_DATE_OR_AMOUNT_WORD_RE = re.compile(
     r"(?<![\w\u0900-\u0963\u0966-\u097f])(?:"
-    r"(?:january|february|march|april|may|june|july|august|september|october|november|december"
+    r"(?:january|february|march|april|june|july|august|september|october|november|december"
     r"|rupees?|rs|inr|lakhs?|crores?|usd|eur)(?!\w)"
     r"|(?:मई|मे)(?![\w\u0900-\u0963\u0966-\u097f])"
     r"|जनवरी|फरवरी|मार्च|अप्रैल|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर"
@@ -163,6 +166,7 @@ def looks_factual(text: str, *, legal_profile: str = "hu") -> bool:
             len(stripped) > FACTUAL_SENTENCE_CHARS
             or _DIGIT_RE.search(stripped)
             or words.search(fold_match(stripped) if india else stripped)
+            or (india and _IN_MAY_RE.search(stripped))
         ):
             return True
     return False

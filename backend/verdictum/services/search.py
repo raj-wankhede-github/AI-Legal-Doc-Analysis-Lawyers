@@ -526,8 +526,10 @@ def search_statement(
     ``query`` is the normalised query (:func:`~verdictum.text.scripts.normalize_query`). ``languages`` are
     the content languages of the case's ready documents: exactly ``{"hu"}`` gives today's statement; any other
     set one ``OR`` branch per search profile present. ``None`` when no branch has anything to search (no
-    languages, or a deva-only case and a stopword-only query). ``firm_id`` and ``case_id`` must be passed;
-    ``None`` is for EXPLAIN tests of the index plans only.
+    languages, a deva-only case and a stopword-only query, or a query of exclusions only). A query of
+    exclusions only (``-memo``) finds nothing in any branch, as on SQLite: ``websearch_to_tsquery`` would turn
+    it into "every passage without the word" for Hungarian and English passages only. ``firm_id`` and
+    ``case_id`` must be passed; ``None`` is for EXPLAIN tests of the index plans only.
     """
     present = set(languages)
     if present == {"hu"}:
@@ -545,6 +547,9 @@ def search_statement(
                 continue  # every word is a stopword
             tsquery = func.to_tsquery(config, bindparam("dq", deva_query))
         else:
+            parsed = parse_query(query, profile)
+            if parsed.is_empty and parsed.excluded:
+                continue  # exclusions only (the deva branch and SQLite find nothing for them either)
             tsquery = func.websearch_to_tsquery(config, query_param)
         vector = _vector(profile)
         branches.append(

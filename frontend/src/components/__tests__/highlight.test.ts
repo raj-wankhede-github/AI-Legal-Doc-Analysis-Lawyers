@@ -172,6 +172,14 @@ describe('Devanagari (Hindi and Marathi) quotes', () => {
     ]);
   });
 
+  it('ignores direction marks and bidi controls like the backend verifier', () => {
+    const text = 'बँकेच्या मेमोनुसार धनादेश क्रमांक ००४५१२ दिनांक १४.०९.२०२६ रोजी परत आला.';
+    for (const mark of ['‎', '‏', '؜', '‪', '‮', '⁦', '⁩']) {
+      expect(normalizeForMatch(`क्रमांक${mark} 004512`)).toBe('क्रमांक 004512');
+      expect(highlightQuote(text, `धनादेश क्रमांक${mark} 004512 दिनांक`).found).toBe(true);
+    }
+  });
+
   it('keeps vowel signs and the virama with their letter at the edges of a highlight', () => {
     const text = 'हे प्रकरण पुणे येथील न्यायालयात प्रलंबित आहे.';
     const [range] = findQuoteRanges(text, 'न्यायालयात प्रलंबित');

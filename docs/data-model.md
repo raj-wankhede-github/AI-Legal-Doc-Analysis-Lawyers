@@ -368,7 +368,7 @@ application always filters by `firm_id`.
 | `kind` | varchar(30) | `case_type` · `procedural_stage` · `objective` (`ck_taxonomy_items_kind`) |
 | `key` | varchar(64) | Slug that cases and templates refer to. Unique per `(firm_id, kind, key)`. The admin API accepts 2–40 characters of `a-z`, `0-9` and `_`, starting with a letter or digit. Kind and key cannot be changed after creation |
 | `label_hu`, `label_en` | varchar(200) | UI labels. The admin API accepts 1–100 characters |
-| `label_hi`, `label_mr` | varchar(200), null | Hindi and Marathi labels of India-profile items (migration `0002`); `NULL` for Hungarian items. Returned by `GET /api/taxonomy` and editable in the admin taxonomy |
+| `label_hi`, `label_mr` | varchar(200), null | Hindi and Marathi labels (migration `0002`): set for the India-profile items, `NULL` for the seeded Hungarian items (a firm may add them to any item). Returned by `GET /api/taxonomy` and editable in the admin taxonomy |
 | `sort_order` | integer | |
 | `is_active` | boolean | Inactive keys are rejected for new cases and templates |
 
@@ -497,7 +497,7 @@ and a member whose role is too low gets `403 forbidden`.
 | `document_id` | uuid | FK → `documents` (CASCADE), indexed. Unique together with `page_no` |
 | `page_no` | integer | PDF page number, or the DOCX block number |
 | `label` | varchar(100) | PDF pages in the document's content language: `"{n}. oldal"` (hu), `"Page {n}"` (en), `"पृष्ठ {n}"` (hi, mr). `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks in every language |
-| `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text. OCR pages (`ocr`, `vision`) of a Hindi document have each `|` that OCR read for a danda stored as `।`, the spaces before it removed (`ingestion/extract_pdf.ocr_page_text`); a line with two or more bars is taken for a table row and stored as read. Text-layer and DOCX text is stored as extracted |
+| `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text. Tesseract pages (`ocr`) of a Hindi document have each `|` that Tesseract read for a danda stored as `।`, the spaces before it removed (`ingestion/extract_pdf.ocr_page_text`); a line with two or more bars is taken for a table row and stored as read. Vision pages (whose prompt writes the danda itself and `" \| "` between table cells), text-layer and DOCX text are stored as returned or extracted |
 | `method` | varchar(20) | `text` (PDF text layer) · `ocr` (Tesseract) · `vision` (Claude vision fallback) · `docx` |
 | `ocr_confidence` | float, null | Mean Tesseract word confidence. Below 60 the document gets the `ocr_low_confidence` warning |
 
@@ -519,7 +519,7 @@ about 3,000 characters (`ingestion/extract_docx.py`).
 | `chunk_index` | integer | Order within the document |
 | `text` | text | Always equal to `page.text[char_start:char_end]`. At most 1,200 characters, never crosses a page boundary (`ingestion/chunking.py`) |
 | `char_start`, `char_end` | integer | Offsets into `document_pages.text`. The frontend uses them to highlight passages |
-| `token_estimate` | integer | `ceil(len / 3)`, a deliberately conservative estimate for Hungarian text |
+| `token_estimate` | integer | `ceil(non-Devanagari characters / 3)` plus one per Devanagari code point (`text.scripts.estimate_tokens`; `ceil(len / 3)` for Hungarian and English text), a deliberately conservative estimate |
 | `language` | varchar(5) | Copy of the document's `content_language` (`ck_chunks_language`, migration `0002`; existing rows `hu`). Partial full-text indexes cannot reference `documents`, so the language is stored on the chunk. Search returns it as `language` |
 
 On PostgreSQL the migrations also create the expression GIN index `ix_chunks_fts` on
@@ -698,13 +698,14 @@ PostgreSQL claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`. SQLite uses a c
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17): `analysis.requested`, `audit.exported`, `auth.login.failure`,
+Action names written by the code (2026-10-17; the `firm.*` and `document.language_changed` actions since phase 2): `analysis.requested`, `audit.exported`, `auth.login.failure`,
 `auth.login.locked`, `auth.login.success`, `auth.logout`, `auth.mfa.disabled`, `auth.mfa.enabled`,
 `auth.mfa.failure`, `auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`,
 `auth.session.revoked`, `case.created`, `case.deleted`, `case.member.added`, `case.member.removed`,
-`case.member.updated`, `case.updated`, `document.deleted`, `document.downloaded`, `document.uploaded`,
-`draft.created`, `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`,
-`draft.updated`, `invitation.accepted`, `invitation.revoked`, `job.retried`, `qa.asked`, `settings.updated`,
+`case.member.updated`, `case.updated`, `document.deleted`, `document.downloaded`, `document.language_changed`,
+`document.uploaded`, `draft.created`, `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`,
+`draft.status_changed`, `draft.updated`, `firm.defaults_installed`, `firm.legal_profile_changed`,
+`invitation.accepted`, `invitation.revoked`, `job.retried`, `qa.asked`, `settings.updated`,
 `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,
 `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`, `user.unlocked`, `user.updated`.
 
@@ -785,7 +786,7 @@ has changed.
 | Object | Purpose |
 |---|---|
 | Index `ix_chunks_fts`: `GIN (to_tsvector('hungarian', text))` on `chunks` | Full-text search. `services/search.py` uses exactly this expression. **Caveat from the migration and the tests:** under RLS PostgreSQL does not use this index, because the `@@` operator is not LEAKPROOF. Case-scoped search under the application role uses `ix_chunks_case_id` instead. The GIN index serves sessions that are not subject to RLS (maintenance, reporting). `alembic/env.py` hides it from autogenerate (`MIGRATION_ONLY_INDEXES`) |
-| Partial indexes `ix_chunks_fts_en`: `GIN (to_tsvector('english', text)) WHERE language = 'en'`, and `ix_chunks_fts_deva`: `GIN (to_tsvector('simple', translate(text, …))) WHERE language IN ('hi', 'mr')` (migration `0002`) | Prepared for English and Devanagari (Hindi, Marathi) search. The `translate` folds Devanagari digits to Latin digits and removes the nukta; its literals equal `verdictum.text.scripts.SEARCH_FOLD_FROM` / `SEARCH_FOLD_TO` (checked by a test). `services/search.py` does not query them yet (2026-10-20). Also hidden from autogenerate |
+| Partial indexes `ix_chunks_fts_en`: `GIN (to_tsvector('english', text)) WHERE language = 'en'`, and `ix_chunks_fts_deva`: `GIN (to_tsvector('simple', translate(text, …))) WHERE language IN ('hi', 'mr')` (migration `0002`) | English and Devanagari (Hindi, Marathi) search. The `translate` folds Devanagari digits to Latin digits, the danda and double danda to a space, chandrabindu to anusvara and the nukta letters ऩ ऱ ऴ to न र ळ, and removes the nukta; its literals equal `verdictum.text.scripts.SEARCH_FOLD_FROM` / `SEARCH_FOLD_TO` (checked by a test). `services/search.py` builds exactly these expressions: one `OR` branch per language with a literal language check equal to the index predicate (a case with Hungarian documents only keeps the `ix_chunks_fts` statement). The `@postgres` tests assert that the indexes are used outside RLS; under RLS the caveat above applies. Also hidden from autogenerate |
 | Policies `tenant_isolation` (13 tables) and `audit_insert_untenanted` | §5 |
 | Function `audit_events_reject_change()` (plpgsql, `search_path = pg_catalog`) | Raises `insufficient_privilege` |
 | Row trigger `audit_events_append_only` (`BEFORE UPDATE OR DELETE`) | Rejects changes to audit rows for **every** role, the table owner included, as long as the trigger exists. The application role cannot remove it (it does not own the table and has no DDL rights). The schema-owner role that `migrate` uses owns the table, so it (or a superuser) could drop or disable the trigger: keep the owner credentials out of the running application |
@@ -981,7 +982,7 @@ Built by `services/drafting.build_content` (also documented in `schemas/drafts.p
 | `review.flagged` | Paragraphs the UI highlights: AI paragraphs with `needs_review` or a `support` other than `supported`, and fixed paragraphs with `needs_review` |
 | `review.supported` + `unverified` + `no_source` + `fixed` | Add up to `paragraphs_total` |
 | `context` | Passage coverage of the generation (no `estimated_tokens`, unlike §7.2) |
-| `generation` | `model`, `prompt_version`, `template_version`. After an AI revision it also has `revise_prompt_version` |
+| `generation` | `model`, `prompt_version`, `template_version`. After an AI revision it also has `revise_prompt_version`. Drafts in English, Hindi or Marathi also have `output_language` (`en`, `hi`, `mr`; a version without it is Hungarian, and a revision records the language it was written in), and drafts from a starter template `starter_template: true`; the DOCX export reads both |
 
 Manual edits (`POST /api/drafts/{draft_id}/versions`) copy `context` and `generation` from the base version
 unchanged.

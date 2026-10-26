@@ -11,8 +11,8 @@
 * :func:`grapheme_clusters`, :func:`deva_fragmentation`, :func:`script_counts`, :func:`dominant_script` and
   :func:`devanagari_share` measure text for language detection and for broken PDF text layers.
 * :func:`estimate_tokens` is the conservative token estimate used by chunking and the AI context.
-* :func:`restore_ocr_danda` turns a ``|`` that OCR read for a danda back into the danda (Hindi OCR text only;
-  ingestion applies it, see ``services/ingestion/extract_pdf.py``).
+* :func:`restore_ocr_danda` turns a ``|`` that OCR read for a danda back into the danda (Hindi Tesseract text
+  only; ingestion applies it, see ``services/ingestion/extract_pdf.py``).
 
 The module source is kept ASCII-only (combining and invisible characters would not be visible in an editor):
 special characters are built with :func:`chr` or written as ``\\N{...}``.
@@ -166,25 +166,37 @@ def devanagari_share(text: str) -> float:
     return deva / total if total else 0.0
 
 
+_NUMBER_AHEAD_RE: Final = re.compile(r"[ \t]*\d")
+
+
 def deva_fragmentation(text: str) -> float | None:
     """Share of broken Devanagari "words" in ``text``, or ``None`` below 20 Devanagari tokens.
 
     A token (a :data:`WORD_RE` token with a Devanagari letter or sign) is a fragment when it starts with a
     combining mark (a vowel sign, virama or nukta cannot begin a word), or when it is a single grapheme
-    cluster that is not a real one-cluster word (:data:`verdictum.text.lexicon.DEVA_SHORT_WORDS`). PDFium
-    returns such fragments for Devanagari PDFs printed from Chrome (spaces inside words).
+    cluster that is neither a real one-cluster word (:data:`verdictum.text.lexicon.DEVA_SHORT_WORDS`) nor an
+    abbreviation. A one-cluster token is an abbreviation when a period follows it directly (the chunker's
+    rule; "ra." for resident, "li." for Ltd.), or when it is listed in
+    :data:`~verdictum.text.lexicon.DEVA_ABBREVIATIONS` and a number follows ("di" before a date written
+    without the period). PDFium returns real fragments for Devanagari PDFs printed from Chrome (spaces inside
+    words: "dinank" read as "di nank").
     """
-    from verdictum.text.lexicon import DEVA_SHORT_WORDS  # lexicon imports this module
+    from verdictum.text.lexicon import DEVA_ABBREVIATIONS, DEVA_SHORT_WORDS  # lexicon imports this module
 
-    words = [match.group() for match in WORD_RE.finditer(text) if _DEVA_LETTER_RE.search(match.group())]
+    def is_fragment(match: re.Match[str]) -> bool:
+        word = match.group()
+        if is_mark(word[0]):
+            return True
+        if word in DEVA_SHORT_WORDS or grapheme_clusters(word) != 1:
+            return False
+        if text.startswith(".", match.end()):
+            return False
+        return not (word in DEVA_ABBREVIATIONS and _NUMBER_AHEAD_RE.match(text, match.end()))
+
+    words = [match for match in WORD_RE.finditer(text) if _DEVA_LETTER_RE.search(match.group())]
     if len(words) < DEVA_FRAGMENTATION_MIN_TOKENS:
         return None
-    fragments = sum(
-        1
-        for word in words
-        if is_mark(word[0]) or (word not in DEVA_SHORT_WORDS and grapheme_clusters(word) == 1)
-    )
-    return fragments / len(words)
+    return sum(1 for match in words if is_fragment(match)) / len(words)
 
 
 def fold_search(text: str) -> str:
@@ -237,16 +249,17 @@ def _danda_for(match: re.Match[str]) -> str:
 def restore_ocr_danda(text: str) -> str:
     """OCR text with each ``|`` that stands for a danda turned back into the danda (``||``: double danda).
 
-    Tesseract's "fast" models (and sometimes a vision model) can read the danda as a vertical bar. A ``|``
-    counts as a danda only right after a Devanagari letter or sign (spaces or tabs in between are dropped) and
-    before whitespace, the end of the line or a closing quote or bracket. Everything else stays as read: a
+    Tesseract's "fast" models can read the danda as a vertical bar. A ``|`` counts as a danda only right after
+    a Devanagari letter or sign (spaces or tabs in between are dropped) and before whitespace, the end of the
+    line or a closing quote or bracket. Everything else stays as read: a
     ``|`` after Latin text, a digit or punctuation, a ``|`` with a letter or digit right after it, three or
     more bars in a row, and every line with two or more separate bars. Such a line looks like a table row
     (cells with a left border, a right border or none), and a cell separator must never become a false
     sentence end. The price: a prose line with two OCR'd sentence ends keeps both bars as read. A single bar
     between the two cells of a borderless two-column row cannot be told from a sentence end and becomes a
-    danda. Idempotent. Callers apply it to Hindi OCR text only: Marathi ends sentences with the full stop, so
-    a ``|`` in Marathi OCR text is left as read.
+    danda. Idempotent. Callers apply it to Hindi Tesseract text only: Marathi ends sentences with the full
+    stop, so a ``|`` in Marathi OCR text is left as read, and the vision prompt writes the danda itself and
+    separates table cells with ``" | "``.
     """
     if "|" not in text:
         return text

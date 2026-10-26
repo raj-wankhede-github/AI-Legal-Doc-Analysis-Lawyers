@@ -706,6 +706,33 @@ def test_india_revision_keeps_the_draft_language(db, app, provider):
     assert content["generation"]["prompt_version"].startswith("draft_section_in@")
 
 
+def test_a_revision_records_the_language_it_was_written_in(db, app, provider):
+    """After an in -> hu profile switch a revision runs with the Hungarian prompts: the new version must not
+    keep the base version's Marathi output_language (the DOCX export and the review notes read it)."""
+    world = setup_drafting_in(db, case_language="en")
+    fake = provider(default=marathi_answer)
+    draft = new_india_draft(world, db, NOTICE_MR)
+    run_jobs(app)
+    assert version_content(db, draft)["generation"]["output_language"] == "mr"
+    world.firm.legal_profile = "hu"
+    db.commit()
+    fake.calls.clear()
+    drafting.request_revision(
+        db,
+        draft=reload(db, draft),
+        user_id=world.owner.id,
+        feedback="Rövidebben.",
+        section_keys=[NOTICE_MR_AI_KEYS[1]],
+    )
+    db.commit()
+    run_jobs(app)
+    (call,) = fake.calls
+    assert call["legal_profile"] == "hu" and call["demo_hint"].extras["output_language"] == "hu"
+    content = version_content(db, draft, 2)
+    assert "output_language" not in content["generation"]  # Hungarian, like every Hungarian draft
+    assert content["generation"]["revise_prompt_version"].startswith("draft_revise@")
+
+
 def test_hungarian_drafting_requests_are_unchanged(world, db, app, provider):
     fake = provider()
     new_draft(world, db)
