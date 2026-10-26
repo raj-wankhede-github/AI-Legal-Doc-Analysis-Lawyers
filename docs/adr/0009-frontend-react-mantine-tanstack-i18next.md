@@ -3,7 +3,10 @@
 - **Status:** Accepted
 - **Date:** 2026-10-17
 - **Amended:** 2026-10-19, English as the default UI language
-  ([amendment](#amendment-2026-10-19-english-as-the-default-ui-language))
+  ([amendment](#amendment-2026-10-19-english-as-the-default-ui-language)); 2026-10-20, Hindi and Marathi interface
+  ([amendment](#amendment-2026-10-20-hindi-and-marathi-interface)); 2026-10-20, legal profiles and document
+  languages, [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -97,6 +100,32 @@ This section records a later change; the amendment above describes the state of 
   declared with a `unicode-range`, so it is fetched only for Devanagari text and CSP `font-src 'self'` still holds.
 - The backend accepts the four values in `users.locale` (migration `0002`).
 - The UI language still never changes the language of documents, OCR, search or AI output.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records how [ADR 0015](0015-legal-profiles-and-per-document-content-language.md) changes this record;
+the two amendments above describe the states of 2026-10-19 and 2026-10-20 and stay as written.
+
+- The sentence of the 2026-10-19 amendment that shows Hindi and Marathi as visible but disabled dropdown entries is
+  superseded: both are selectable UI languages (amendment "Hindi and Marathi interface" above), and the
+  translations, backend locale values and OCR models that were missing then now exist. The sentence stays as
+  history.
+- Its last point, that the legal work stays Hungarian-first, now holds for firms of the Hungarian legal profile.
+  A firm of the India profile works on English, Hindi and Marathi documents with Indian prompts, categories and
+  starter templates. The UI language stays independent of all of this.
+- The i18n row of the decision table is superseded: `en` is the default and fallback, `hu` a full translation,
+  `en` and `hu` are bundled statically and `hi` and `mr` are lazy chunks; each of the four locales has the same
+  11 namespaces and 1,442 keys (`frontend/src/i18n/__tests__/parity.test.ts` checks the key parity). The Hindi and
+  Marathi texts are machine translations of 2026-10-20 with an *MT* badge; as of 2026-10-21 the review by native
+  speakers and an Indian advocate had not started ([translations.md](../translations.md)).
+- The screens follow the firm's legal profile: the upload dialog asks for the document language (the case language
+  is preselected when the profile allows it), a document can be switched to another language and processed again,
+  the firm settings hold the legal profile, the default document language, the vision-OCR switch and an action that
+  installs the profile's defaults, and the template language column, filter and picker badge appear when the
+  profile has several output languages or a template has a language the profile does not offer (kept from an
+  earlier profile). Page labels, stored in the document language, are shown in the UI language
+  (`frontend/src/i18n/pageLabel.ts`); draft paragraphs carry their language as the `lang` attribute; firm
+  categories fall back from the UI language to English, then Hungarian.
 
 ## References
 

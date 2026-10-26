@@ -18,10 +18,11 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
 | Phase | Work packages | Status |
 |---|---|---|
 | 1 | WP1a core contracts (language registry, text utilities, migration `0002`), WP2a/WP2b Hindi and Marathi UI, WP3 Indian legal content, WP4 Indian samples | Merged (PR #5) |
-| 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes: see "Phase 2 review fixes" below) |
+| 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes merged as PR #9, see "Phase 2 review fixes" below) |
 | 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Merged (PR #10) |
-| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Done in this pull request (2026-10-27; the hi/mr threshold awaits the product owner's confirmation, see "Phase 4 OCR calibration" below) |
-| 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Planned |
+| – | Answers after the phase 2 review (D10, D11): Devanagari digits in search also find Latin digits, Shree-Lipi legacy-font detection | Open as PR #15, CI green (see "Answers after the phase 2 review" below) |
+| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Open as PR #16, CI green; it contains #15, which is to be merged first (2026-10-27; the hi/mr threshold awaits the product owner's confirmation, see "Phase 4 OCR calibration" below) |
+| 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Done in this pull request (2026-10-27; stacked on #16, see "Phase 5 documentation" below) |
 
 ## Decisions made after revision 3
 
@@ -129,5 +130,29 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
     orange only below 60 (D6). Pending the product owner's confirmation; Hungarian and English stay at 60.
   - *`tessdata_best` (Q3):* not better on the clean pages (gate CER 0.0102 and 0.0031), 0.15 points better on
     the degraded page, about 1.3 to 1.6 times slower and about 33 MB larger; the image keeps the Debian models.
+- **Phase 5 documentation (2026-10-27, WP12).** Where these differ from DESIGN.md (§8, Q13), the code and
+  `docs/` are right:
+  - *Status:* the documentation does not describe the India profile as work on a feature branch, as §8 planned
+    for `README.md`. The profile was built in phases, each merged into `main` through its own pull request; the
+    table above is the status of record.
+  - *ADR:* [ADR 0015](../../adr/0015-legal-profiles-and-per-document-content-language.md) is Accepted, not
+    Proposed. It is dated 2026-10-20, the day this design was approved, and was written down after the
+    implementation. ADRs 0002, 0005, 0006, 0007, 0009, 0012 and 0014 got a dated section "Amendment (2026-10-20,
+    ADR 0015)"; their original text is unchanged.
+  - *Numbers:* the documentation takes its numbers from the code, from commands run on 2026-10-27 and from the
+    phase 4 measurements, not from the estimates in DESIGN.md. The headline test counts are the local ones:
+    2,228 backend tests in 72 modules (on SQLite 2,167 passed and 61 skipped), 780 frontend tests in 53 files
+    and 94 sample tests; the CI run of PR #16 has the same totals. The hi/mr threshold 83 is always given as
+    pending the product owner's confirmation.
+  - *Bedrock in India (Q13):* `VERDICTUM_BEDROCK_REGION=ap-south-1` does not keep inference in India. As of
+    2026-10-27, Anthropic's Bedrock page lists only the global endpoint type, with routing across regions, for
+    Mumbai and Hyderabad. The documentation says so (verify with AWS) and keeps `eu-central-1` as the default
+    ([deployment.md](../../deployment.md)).
+  - *DPDP:* the documentation gives the status of the DPDP Act 2023 and the DPDP Rules 2025 with approximate
+    dates, tagged "verify", and makes no compliance claim
+    ([security.md](../../security.md#india-dpdp-act-2023-and-dpdp-rules-2025)).
+  - *Screenshots:* the Indian gallery (19 images: 13 English, 3 Hindi, 3 Marathi) is in
+    [screenshots.md](../../screenshots.md#indian-demo-firm-india-legal-profile), captioned from the images
+    themselves, including the real recognition errors of the scanned memo.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

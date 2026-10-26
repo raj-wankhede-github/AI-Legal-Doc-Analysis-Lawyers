@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-20, Devanagari folding, Hindi and Marathi negations, Indian digit grouping,
+  [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -88,6 +91,23 @@ categories, paragraphs, review flags); question answering is free text.
 - The API allows citations together with structured outputs: one mechanism could then serve all features.
 - Evaluation with real cases shows too many false "unverified" flags on scanned documents: tune normalisation
   or thresholds with that data.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records a later change to step 3 of the analysis and drafting decision
+([ADR 0015](0015-legal-profiles-and-per-document-content-language.md), decision 6); the rest of the record is
+unchanged. Hungarian and English text contains none of the folded characters, so its results are unchanged.
+
+- **Script-scoped folding.** Normalisation also folds Devanagari spelling variants that look the same to a
+  reader, on both sides (`text.scripts.fold_match`): every decimal digit to its ASCII digit, the nukta removed,
+  chandrabindu to anusvara, the nukta letters to their base letters. Stored text is never folded. Words are
+  `WORD_RE` tokens, so a Devanagari word stays whole.
+- **Numbers.** Grouping commas are ignored like the other digit-group separators, in the Indian (`4,50,000`) and
+  the Western (`450,000`) form, on both sides of the comparison.
+- **Negations.** Hindi and Marathi negation words (`text.lexicon`, awaiting a native speaker's review) count like
+  `nem` and `not`. A negating-prefix guard also fails a fuzzy match in which a Devanagari word of the quote stands
+  in the matched region with a negating prefix, or the other way round (`वैध`/`अवैध`, `उचित`/`अनुचित`,
+  `दोषी`/`निर्दोष`).
 
 ## References
 

@@ -46,6 +46,11 @@ make stack-seed                   # = docker compose --profile demo run --rm see
    both proxy `/api` to the backend and use port 5173, which is in the backend's default
    `VERDICTUM_ALLOWED_ORIGINS`).
 
+The Indian spec (`E2E_FIRM=in`) also needs the India demo set of the seed, which the seed loads by default when
+`samples/in/` is present (`--only in` loads it alone), and Tesseract with the Marathi model (`mar`) for the
+scanned return memo (document 03, screenshot `05`). The Docker image has the Hindi and Marathi models; for a
+local backend, install them as described in [docs/development.md](../../docs/development.md).
+
 Browsers (once per machine): `npx playwright install chromium`.
 
 ## Running
@@ -109,11 +114,12 @@ Firm A also has a pending invitation for `gyakornok@kovacs-tarsai.example` and t
 with analyses, Q&A and drafts. The screenshot spec signs in as `admin@kovacs-tarsai.example`.
 
 The Indian demo firm (India legal profile) is "Deshpande & Associates, Advocates" (Pune,
-`admin@`, `advocate@` and `clerk@deshpande-advocates.example`; Adv. Meera Deshpande, Adv. Rohan
-Patil, Sunita Jadhav), with the cheque dishonour case "Mulshi Valley Building Supplies Pvt. Ltd. v.
-Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the five files of `samples/in/` in English,
-Hindi and Marathi). `screenshots-in.spec.ts` signs in as `admin@deshpande-advocates.example`, who
-must be a member of that case.
+`admin@`, `advocate@` and `clerk@deshpande-advocates.example`; Adv. Meera Deshpande, admin, English
+UI; Adv. Rohan Patil, lawyer, Marathi UI; Sunita Jadhav, assistant, Hindi UI; a pending invitation
+for `junior@deshpande-advocates.example`), with the cheque dishonour case "Mulshi Valley Building
+Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the five files of
+`samples/in/` in English, Hindi and Marathi). `screenshots-in.spec.ts` signs in as
+`admin@deshpande-advocates.example`, who must be a member of that case.
 
 ## Screenshot spec
 
@@ -149,10 +155,11 @@ must be a member of that case.
   (with `17-template-editor.png`); the rest of the English set is from 2026-10-19.
 - `19` checks the amount format of the UI language (English `US$50.00`, Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
-  locales). `locale` sets only `navigator.language`, while native controls such as the audit
-  log's date inputs follow the browser's UI language. With `hu-HU` the field order becomes
-  Hungarian (the placeholder letters may still be English, depending on the browser build); on
-  Windows, Chromium shows every English locale as `mm/dd/yyyy`.
+  locales; the Hindi and Marathi runs of the Indian spec use `hi-IN` and `mr-IN`). `locale` sets
+  only `navigator.language`, while native controls such as the audit log's date inputs follow the
+  browser's UI language. With `hu-HU` the field order becomes Hungarian (the placeholder letters
+  may still be English, depending on the browser build); on Windows, Chromium shows every English
+  locale as `mm/dd/yyyy`.
 - A new browser starts in English, the app's default. The Hungarian run picks Magyar in the
   dropdown on the sign-in page (`01`, stored on the device) and after signing in (saved on the
   account). The signed-in UI follows the language saved on the account, so every page load
@@ -182,7 +189,16 @@ must be a member of that case.
 - The case data keeps its own language in every set: the Marathi reply (`04`, its last block page
   `¶ 25–30` with the signature and the full fictional-data notice, which page 1 lacks), the scanned
   Marathi return memo read by Tesseract `mar+eng` (`05`, needs the `mar` pack; vision is off for
-  Indian firms), the search for `धनादेश` (`06`), the Marathi complaint (`11`).
+  new Indian firms), the search for `धनादेश` (`06`), the Marathi complaint (`11`).
+- Sizes: the 900 px viewport for `01` and `11`; `fullPage` for `02`–`05` and `10`; `clipTo` for
+  `06` (to the end of the results) and `12` (the firm settings card); `height` 1600 px for `07`
+  and `08`; `09` sized like the English `12` (the last two answers and the question box); `13` a
+  `region` at 2× like the English `23`.
+- Fonts: the app's own text renders Devanagari with the bundled Noto Sans Devanagari, so no system
+  font is needed for it. The document viewer's serif page text (`04`, `05`) has no Devanagari font
+  of its own, so the browser uses a system font there.
+- The committed set was captured on 2026-10-27 (Playwright 1.64.1, its Chromium on Windows) from
+  the Docker stack with the demo seed; see [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
   (`03`), four Q&A exchanges (`09`), starter templates with their language (`10`), the legal
   profile `in` with the default language `en` (`12`).
@@ -198,7 +214,7 @@ must be a member of that case.
   (`page.getByRole('button', { name: tr('auth:login.submit') })`) rather than CSS classes
   (Mantine component classes come from CSS modules). Take the names from the locale bundles with
   `tr()` from `support/i18n.ts` (the run's language unless one is passed) instead of hard-coding
-  UI strings, so the same selectors work in both languages.
+  UI strings, so the same selectors work in every run language.
 - Useful stable hooks: `data-testid="user-menu"`, `data-testid="demo-badge"`,
   `data-testid="language-switch"` (the language dropdown's input; its accessible name is
   `tr('nav.language')`), `data-testid="passage-text"`, `[data-support]` on grounding badges,

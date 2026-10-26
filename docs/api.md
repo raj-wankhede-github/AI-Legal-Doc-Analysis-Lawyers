@@ -3,7 +3,7 @@
 This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
 
 - **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
-- **Size:** 73 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-20.
+- **Size:** 73 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-27. The Hindi, Marathi and India legal-profile work added two of them, `PATCH /api/documents/{document_id}` and `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones ([1.11](#111-languages-and-legal-profiles)).
 - **Interactive docs:** Swagger UI at `/api/docs` and the schema at `/api/openapi.json`. Both exist only when `VERDICTUM_ENV` is not `production` (`backend/verdictum/main.py`).
 - **Clients:** the React SPA is the only client. Its typed wrappers live in `frontend/src/api/*.ts`, and its request helper (cookies, CSRF header, error parsing) is `frontend/src/api/client.ts`.
 - **Same origin only:** the API sends no CORS headers. In development the Vite dev server proxies `/api` to the backend (`frontend/vite.config.ts`); in the Docker deployment Caddy serves the SPA and forwards `/api/*` to the API container (`deploy/Caddyfile`).
@@ -25,6 +25,7 @@ Related documents: [Security](security.md) (threat model and controls), [Workflo
    - [Error envelope](#18-error-envelope)
    - [Response headers](#19-response-headers)
    - [Asynchronous operations](#110-asynchronous-operations)
+   - [Languages and legal profiles](#111-languages-and-legal-profiles)
 2. [Endpoint reference](#2-endpoint-reference)
    - [Health](#21-health)
    - [Authentication and account](#22-authentication-and-account-apiauth)
@@ -139,8 +140,9 @@ Case content is governed by case roles. Any firm role can hold any case role.
 
 - **Strict bodies.** Request models derive from `StrictRequest` (`backend/verdictum/schemas/common.py`), so unknown fields are rejected with `422 validation_error`. Single-line text fields are cleaned by per-field validators (control characters removed, whitespace trimmed). Multi-line fields keep their newlines.
 - **Partial updates.** `PATCH` bodies change only the fields that are present. The meaning of `null` differs per endpoint:
-  - `PATCH /api/cases/{id}`: `null` clears an optional field; `null` on `title`, `case_type`, `procedural_stage` or `status` returns `422` with `"must not be null"`.
-  - `PATCH /api/admin/settings`: `monthly_ai_budget_usd: null` removes the budget (unlimited); `null` on `name` or `mfa_required` returns `422`.
+  - `PATCH /api/cases/{id}`: `null` clears an optional field; `null` on `title`, `case_type`, `procedural_stage`, `status` or `content_language` returns `422` with `"must not be null"`.
+  - `PATCH /api/admin/settings`: `monthly_ai_budget_usd: null` removes the budget (unlimited); `null` on `name`, `mfa_required`, `legal_profile`, `default_content_language` or `ocr_vision_fallback` returns `422`, and so does an empty body.
+  - `PATCH /api/documents/{id}` takes exactly one field, `content_language`, and it is required.
   - `PATCH /api/auth/me` and `PATCH /api/drafts/{id}`: `null` means "leave unchanged"; a body that changes nothing is rejected only by the drafts endpoint (`empty_update`).
   - `PATCH /api/admin/users/{id}` needs `role` and/or `is_active` (`null` = unchanged); `PATCH /api/admin/taxonomy/{id}` needs at least one field and rejects `null` values (`422`).
 
@@ -178,7 +180,7 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | Bucket | Limit | Keyed on | Endpoints | Code |
 |---|---|---|---|---|
 | `ai` (shared) | 30 per hour | user | `POST /cases/{id}/analyses`, `POST /cases/{id}/qa`, `POST /cases/{id}/drafts`, `POST /drafts/{id}/revise` | `rate_limited` |
-| `upload` | 100 per hour | user | `POST /cases/{id}/documents` | `rate_limited` |
+| `upload` | 100 per hour | user | `POST /cases/{id}/documents`, `PATCH /documents/{id}` (one shared bucket: a language change processes the document again, OCR included) | `rate_limited` |
 | `login:ip` | 20 failed attempts per 15 min | client IP | `POST /auth/login` | `too_many_attempts` |
 | `login:unknown` | 5 attempts per 15 min | hash of an e-mail with no active account | `POST /auth/login` | `too_many_attempts` |
 | Account lockout (user row) | 5 consecutive failures lock the account for 15 min. Each further failure doubles the lock, up to 4 h. | account | `POST /auth/login` | `too_many_attempts` |
@@ -245,11 +247,26 @@ Long-running work runs in the background worker, using PostgreSQL (or SQLite in 
 | Operation | HTTP answer | How to follow progress |
 |---|---|---|
 | Document upload | `201`, document `status: "uploaded"` | Poll `GET /cases/{id}/documents` or `GET /documents/{id}`. The SPA polls every 2 s until `ready` or `failed`. |
+| Document language change (`PATCH /documents/{id}`) | `200`, document `status: "uploaded"` (unchanged when the language is the stored one) | As for an upload |
 | Guided analysis step | `202`, run `status: "queued"` | Poll `GET /cases/{id}/analyses` or `GET /analyses/{id}` (SPA: every 2 s while active) |
 | Draft generation / revision | `202`, `generation_state: "running"` | Poll `GET /drafts/{id}` for `generation_progress {done,total}` (SPA: every 2 s) |
 | Q&A | `200` with the answer | Synchronous: the request waits for the model |
 
 Jobs run only when a worker is running. That can be `python -m verdictum.worker`, the `worker` service in `docker-compose.yml`, or `VERDICTUM_WORKER_EMBEDDED=true` for development.
+
+### 1.11 Languages and legal profiles
+
+Four language terms appear across the API. What each code means lives in code (`backend/verdictum/languages.py`); rows and requests carry only the codes.
+
+| Term | Values | Where it appears |
+|---|---|---|
+| Legal profile | `hu` (Hungary), `in` (India) | `firm.legal_profile` in `GET /api/auth/me`, `GET`/`PATCH /api/admin/settings` |
+| Content language | `hu`, `en`, `hi`, `mr` | Documents (upload field `language`, `content_language`), cases (`content_language`), templates (`language`), search hits (`language`), the firm's `default_content_language` |
+| Allowed languages per profile | `hu`: documents `hu`, `en`; output `hu`. `in`: documents and output `en`, `hi`, `mr` (default `en`) | `firm.document_languages` and `firm.output_languages` in `GET /api/auth/me`. Uploads and document language changes must use a document language; cases, templates and the firm default must use an output language |
+| Output language | `hu`, `en`, `hi`, `mr` | The language the AI writes in. Not a request field: the server derives it (`languages.output_language_for`). Hungarian-profile firms: always `hu`. India-profile firms: analysis and Q&A use the case language; drafting uses the template language when the profile allows it, else the case language; anything else gives `en` |
+| UI locale | `en` (default), `hu`, `hi`, `mr` | `locale` of `PATCH /api/auth/me`, the invitation accept and the admin user list. It changes only the interface language, never AI output |
+
+A value outside the four codes fails request parsing (`422 validation_error`). A valid code that the firm's profile does not allow gives `422 validation_error` with the field code `invalid_language` (for example `details.fields.content_language = ["invalid_language"]`). The upload field `language` and the body of `PATCH /api/documents/{document_id}` take any string and answer `invalid_language` for unknown codes too.
 
 ---
 
@@ -319,8 +336,8 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`GET /api/auth/me`**
 
-- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm: {id, name, mfa_required}}`.
-- **Use:** the SPA calls it to decide where to route.
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`).
+- **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`.
 
 **`PATCH /api/auth/me`**
 
@@ -414,7 +431,7 @@ Router: `backend/verdictum/api/users.py`
 
 - **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
 - **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en, label_hi, label_mr}` (`label_hi` and `label_mr` may be `null`; for items of the India profile `label_hu` mirrors `label_en`).
-- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback}`. The SPA uses it for the demo-mode badge in the header and for the upload size limit. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`false` with the demo provider).
+- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback}`. The SPA uses it for the demo-mode badge in the header, for the upload size limit and for the hints under the upload language choice. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`false` with the demo provider).
 
 ### 2.5 Cases and members
 
@@ -454,7 +471,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 - **Effects:** the creator becomes `owner`.
 - **Returns:** `CaseDetail` (the summary plus `opposing_party`, `description`, `created_by`, `members`, and `counts {documents, analyses, drafts, questions}`).
 - **Errors:** `403 forbidden` for assistants, `422 validation_error` (`fields.case_type: ["invalid_key"]`, `fields.content_language: ["invalid_language"]`).
-- **Audit:** `case.created`.
+- **Audit:** `case.created` (with `content_language`).
 
 **`GET /api/cases/{case_id}`**
 
@@ -465,7 +482,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 - **Body:** a partial `CaseDetail` field set, including `status`.
 - **Rules:** `title`, `case_type`, `procedural_stage`, `status` and `content_language` cannot be set to `null`. A *changed* `case_type` or `procedural_stage` must be an active taxonomy key; an unchanged key stays valid even if its taxonomy item was deactivated later. A changed `content_language` must be an output language of the firm's profile; resending the stored one is always accepted (after a profile switch).
 - **Errors:** `403 forbidden` for editors, viewers and non-owner admins.
-- **Audit:** `case.updated`.
+- **Audit:** `case.updated` (with `content_language` when it changed).
 
 **`DELETE /api/cases/{case_id}`**
 
@@ -528,7 +545,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
   | `archive_suspicious` | 422 | DOCX ZIP fails the safety rules (ratios, sizes, entry names, encrypted entries) |
   | `validation_error` | 422 | Not multipart, or no `file` field; `fields.language = ["invalid_language"]` for an unknown language or one the firm's profile does not allow |
 
-- **Audit:** `document.uploaded` (with the SHA-256 and `duplicate_of`).
+- **Audit:** `document.uploaded` (with the SHA-256, `duplicate_of` and `content_language`).
 
 **`GET /api/cases/{case_id}/documents`**
 
@@ -554,7 +571,11 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 
 - **Body:** `{content_language}`. Processes the document again in another language (the "re-run OCR as …" action for a `language_mismatch` warning).
 - **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document no longer resolve to their passage (`GET /api/chunks/{id}` returns 404): the frontend then checks with `GET /api/documents/{id}` that the document still exists and shows the stored quote and a link to the cited page. A deleted document takes its chunks with it; for its citations the drawer keeps the not-found error.
-- **Errors:** `409 conflict` while the document is being processed; `422` with `fields.content_language = ["invalid_language"]`; `429` shares the upload limit.
+- **Returns:** `DocumentOut`. After a change its `status` is `uploaded` and polling works as after an upload ([1.10](#110-asynchronous-operations)).
+- **Errors:**
+  - `409 conflict` while the document is `uploaded` or `processing` (checked first, so this also applies to the stored language), or when a concurrent request changed it first: the change is one conditional `UPDATE`, so a double click queues one job.
+  - `422 validation_error` with `fields.content_language = ["invalid_language"]` for an unknown language or one the firm's profile does not allow for documents.
+  - `429 rate_limited` from the shared `upload` bucket (100 per hour per user).
 - **Audit:** `document.language_changed` (`{filename, from, to}`).
 
 **`DELETE /api/documents/{document_id}`**
@@ -570,7 +591,13 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 
 - **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
 - **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
-- **Engine:** each passage is searched in its own language. For Hungarian and English passages PostgreSQL uses `websearch_to_tsquery` with the `hungarian` or `english` configuration (a case whose ready documents are all Hungarian runs exactly the earlier statement). Hindi and Marathi passages use the `simple` configuration over a Devanagari-folded text (digits, danda, nukta, chandrabindu): words match by stem prefix, short or numeric words exactly, identifiers such as `14.09.2026` as one unit, and Hindi/Marathi stopwords are dropped; there an exclusion applies to the whole query, while Hungarian/English keep `websearch_to_tsquery`'s precedence (`a or b -c` = `a | (b & !c)`). A query of exclusions only (`-memo`) finds nothing; only on PostgreSQL, a case whose ready documents are all Hungarian keeps the earlier statement, which returns the passages without the word. Every query is NFC-normalised and stripped of invisible characters first. Digits are script-neutral: in English and Hungarian passages a query with Devanagari digits (`००४५१२`) is searched in both digit forms, as typed (Devanagari digits written in such a passage, as before) and with Latin digits (`004512`), and a passage is ranked by the better of the two; an excluded number (`-००४५१२`) is excluded in both forms. Hindi and Marathi passages match either form, as the folding covers both sides there. A query without Devanagari digits is unchanged: `004512` finds Latin digits only in English and Hungarian passages. This is query-side only (no migration, no re-index). The migration creates a GIN index for it, but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)). SQLite uses a Python fallback with prefix matching.
+- **Engine:** each passage is searched in its own language. Every query is NFC-normalised and stripped of invisible characters first.
+  - **Hungarian and English passages:** PostgreSQL uses `websearch_to_tsquery` with the `hungarian` or `english` configuration (a case whose ready documents are all Hungarian runs exactly the earlier statement). The precedence is `websearch_to_tsquery`'s: `a or b -c` = `a | (b & !c)`.
+  - **Hindi and Marathi passages:** the `simple` configuration over a Devanagari-folded text (digits, danda, nukta, chandrabindu): words match by stem prefix, short or numeric words exactly, identifiers such as `14.09.2026` as one unit, and Hindi/Marathi stopwords are dropped. An exclusion applies to the whole query there.
+  - **Exclusions only:** a query of exclusions only (`-memo`) finds nothing; only on PostgreSQL, a case whose ready documents are all Hungarian keeps the earlier statement, which returns the passages without the word.
+  - **Digits are script-neutral:** in English and Hungarian passages a query with Devanagari digits (`००४५१२`) is searched in both digit forms, as typed (Devanagari digits written in such a passage, as before) and with Latin digits (`004512`), and a passage is ranked by the better of the two; an excluded number (`-००४५१२`) is excluded in both forms. Hindi and Marathi passages match either form, as the folding covers both sides there. A query without Devanagari digits is unchanged: `004512` finds Latin digits only in English and Hungarian passages. This is query-side only (no migration, no re-index).
+  - **Indexes:** the migrations create one GIN index per configuration (`hungarian` for all chunks, partial ones for English and for Hindi/Marathi chunks), but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)).
+  - **SQLite** uses a Python fallback with prefix matching, with each passage's language.
 - **Errors:** `422` for an empty query.
 
 ### 2.7 Guided analysis
@@ -687,17 +714,17 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
   | `sections[].kind` | `ai` or `fixed` |
   | `sections[].instructions` | ≤ 4000 characters; required for `ai` sections |
   | `sections[].fixed_text` | ≤ 8000 characters; required for `fixed` sections |
-  | `sections[].required` | Boolean, default `true`. An `ai` section with `required: false` becomes a flagged `[[HIÁNYZÓ: …]]` paragraph instead of failing the draft when the model refuses, truncates or returns unusable output. |
+  | `sections[].required` | Boolean, default `true`. An `ai` section with `required: false` becomes a flagged `[[HIÁNYZÓ: …]]` paragraph (`[[MISSING: …]]` in English, Hindi and Marathi drafts) instead of failing the draft when the model refuses, truncates or returns unusable output. |
 
-- **Placeholders in `fixed_text`:** only `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}` are replaced, by single-pass string replacement (no template engine). Other `{{…}}` text is **not rejected** when the template is saved; it is kept verbatim in the draft and the paragraph is flagged for review. A placeholder whose case field is empty becomes a `[[HIÁNYZÓ: …]]` marker (`backend/verdictum/services/templates.py`).
+- **Placeholders in `fixed_text`:** only `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}` are replaced, by single-pass string replacement (no template engine). Other `{{…}}` text is **not rejected** when the template is saved; it is kept verbatim in the draft and the paragraph is flagged for review. A placeholder whose case field is empty becomes a `[[HIÁNYZÓ: …]]` marker, or `[[MISSING: …]]` in an English, Hindi or Marathi template (`backend/verdictum/services/templates.py`).
 - **Errors:** `422 duplicate_section_key`, `422 invalid_template` (`fields.<field>: ["unknown_taxonomy_key"]`), `422 validation_error` (`required_for_ai_section`, `required_for_fixed_section`).
-- **Audit:** `template.created`.
+- **Audit:** `template.created` (with `language` and `is_starter`).
 
 **`PUT /api/templates/{template_id}`**
 
 - **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved. `language` and `is_starter` left out keep their stored values; the stored language is accepted even when the profile no longer allows it.
 - **Existing drafts:** stored draft versions never change. `drafts.template_version` records the template version a draft was generated from. A later AI revision of a section reads that section's *current* template instructions.
-- **Audit:** `template.updated`.
+- **Audit:** `template.updated` (with `language` and `is_starter`).
 
 **`DELETE /api/templates/{template_id}`**
 
@@ -761,7 +788,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
   - `paragraphs`: up to 500 items, each `{id: "p-xxxxxxxx", text: ≤ 20,000, needs_review?: bool}`.
 - **Rules:**
   - Listed paragraphs get the new text. Empty text removes the paragraph. Unlisted paragraphs are copied unchanged.
-  - `needs_review: false` marks a paragraph as reviewed. It has no effect while a `[[HIÁNYZÓ: …]]` marker is still in the text.
+  - `needs_review: false` marks a paragraph as reviewed. It has no effect while a `[[HIÁNYZÓ: …]]` or `[[MISSING: …]]` marker is still in the text.
 - **Concurrency:** optimistic. `base_version_no` must equal `current_version_no`.
 - **Returns:** the new `manual_edit` version.
 - **Errors:**
@@ -790,7 +817,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 
 - **Returns:** an editable A4 Word document (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) of any version, whatever the draft's status, as an attachment.
 - **Content:** the firm name in the page header, the review notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges", superscript citation markers with a closing "Források" (sources) list (quote plus verified or not), yellow-highlighted flagged paragraphs with a Word comment explaining the flag, and bold red `[[HIÁNYZÓ: …]]` (missing information) placeholders (`backend/verdictum/services/docx_export.py`).
-- **Languages:** the labels, the notice, dates and page labels follow the draft's language (`content.generation.output_language`; a version without it is Hungarian and exported exactly as above). English, Hindi and Marathi drafts get English, Hindi or Marathi labels (for example "Sources"), the Word language `en-IN` (plus `hi-IN` or `mr-IN`) and Nirmala UI as the complex-script font; a draft from a starter template carries an extra notice that an advocate must review it.
+- **Languages:** the labels, the notice, dates and page labels follow the draft's language (`content.generation.output_language`; a version without it is Hungarian and exported exactly as above). English, Hindi and Marathi drafts get English, Hindi or Marathi labels (for example "Sources"), the Word language `en-IN` (plus `hi-IN` or `mr-IN`) and Nirmala UI as the complex-script font (named, not embedded); a draft from a starter template carries an extra notice that an advocate must review it. The file is named `<title>_v<n>.docx` (UTF-8 in `filename*`); when the title has nothing usable for the ASCII `filename` (a Devanagari title), that name falls back to `tervezet` for Hungarian drafts and `draft` for the others.
 - **Audit:** `draft.exported`.
 
 ### 2.11 Administration (`/api/admin`)
@@ -864,12 +891,15 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
   - **Body:** a partial update.
     - `monthly_ai_budget_usd`: 0–100,000 with 2 decimal places. `null` means unlimited; `0` disables AI.
     - `mfa_required`: enabling it does not end any session. Users without MFA are limited to enrolment from their next request on.
-    - `legal_profile` (`hu`, `in`), `default_content_language` (one of the profile's output languages, otherwise `422 invalid_language`) and `ocr_vision_fallback` (the firm's switch for vision OCR); none of them may be `null`.
+    - `legal_profile` (`hu`, `in`), `default_content_language` (one of the output languages of the new or current profile, otherwise `422 validation_error` with `fields.default_content_language = ["invalid_language"]`; the stored value is accepted while the profile stays the same) and `ocr_vision_fallback` (the firm's switch for vision OCR; vision also needs the deployment switch `VERDICTUM_OCR_VISION_FALLBACK`); none of them may be `null`.
   - **Profile switch:** non-destructive. A default language the new profile does not allow is corrected, vision OCR is switched off on `hu` → `in` unless the same request sets it (a switch never turns it on), and the new profile's missing taxonomy items and starter templates are installed.
-  - **Audit:** `settings.updated`, with before and after values; a profile switch is recorded as `firm.legal_profile_changed` instead (`from`, `to`, the installed `taxonomy_keys` and `template_names`, and any automatic correction), and the other fields of the same request go into `settings.updated`.
+  - **Returns:** the updated settings, as `GET`.
+  - **Concurrency:** the firm row is locked, so a profile switch and a concurrent `install-defaults` run one after the other and install nothing twice.
+  - **Audit:** `settings.updated`, with before and after values (`{changes: {field: {from, to}}}`, also for `default_content_language` and `ocr_vision_fallback`); a profile switch is recorded as `firm.legal_profile_changed` instead (`from`, `to`, the installed `taxonomy_keys` and `template_names`, and any automatic correction: `default_content_language {from, to}`, `ocr_vision_fallback {from: true, to: false}`), and the other fields of the same request go into `settings.updated`.
 - **`POST /admin/settings/install-defaults`**
   - **Effects:** installs the firm's legal-profile taxonomy items and default (starter) templates that are missing; nothing existing is changed. A category the firm deactivated stays inactive and does not block the template that refers to it. New categories are sorted after the firm's existing ones.
-  - **Returns:** `{taxonomy_keys: ["kind:key", …], template_names: [...]}` (what was added). **Audit:** `firm.defaults_installed` when something was added.
+  - **Returns:** `{taxonomy_keys: ["kind:key", …], template_names: [...]}` (what was added; empty lists when everything was already there, so the call is idempotent). Hungarian profile: 14 taxonomy items and the four default Hungarian templates. India profile: 24 taxonomy items and nine starter templates (`is_starter: true`), whose statutory references are marked "verify" and whose Hindi and Marathi text is machine-written; an advocate must review them before use.
+  - **Audit:** `firm.defaults_installed` (`{legal_profile, taxonomy_keys, template_names}`) when something was added. `python -m verdictum.cli create-admin --install-defaults` writes the same event with `via: "cli"`, and the demo seed writes it for the India demo firm with `via: "seed"`.
 
 **Usage and costs**
 
@@ -948,10 +978,10 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `mfa_enrollment_required` | 403 | The firm requires MFA and the user has not enrolled | `deps._resolve_auth` |
 | `not_found` | 404 | Missing object, object of another firm, case content without membership, invalid invitation token or unknown route | everywhere |
 | `method_not_allowed` | 405 | Unsupported HTTP method | framework |
-| `conflict` | 409 | Generic conflict, e.g. revising a draft that has no version yet | drafting |
+| `conflict` | 409 | Generic conflict, e.g. revising a draft that has no version yet, or changing the language of a document that is `uploaded` or `processing` (or that a concurrent request changed first) | drafting, `PATCH /documents/{id}` |
 | `payload_too_large` | 413 | JSON or other body over `VERDICTUM_MAX_JSON_BODY_BYTES` | middleware |
 | `unsupported_media_type` | 415 | Framework-level media type rejection | framework |
-| `validation_error` | 422 | Request or field validation failed; `details.fields` (and `details.errors` from request parsing) | framework, services |
+| `validation_error` | 422 | Request or field validation failed; `details.fields` (and `details.errors` from request parsing). Service-level field codes include `invalid_key` and `invalid_language` (a language the firm's legal profile does not allow, [1.11](#111-languages-and-legal-profiles)) | framework, services |
 | `weak_password` | 422 | Password policy failed; `details = {field, reasons}` | password change, invitation accept |
 | `rate_limited` | 429 | Rate limit reached; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
 | `too_many_attempts` | 429 | Brute-force protection (login, MFA, password, invite accept); `details.retry_after` and `Retry-After` | auth, invitations |
@@ -1042,7 +1072,7 @@ Background jobs do not answer HTTP requests. Their outcome is stored on the doma
 | `storage_unavailable`, `database_unavailable` | document (retryable) | Transient I/O problem; the job is retried with backoff |
 | `no_documents_ready` | analysis, draft | No passages to work from |
 | `ai_unavailable` | analysis, draft (retryable) | Retried with backoff; when the retries run out, the job fails with this code |
-| `ai_refused`, `ai_output_truncated`, `ai_misconfigured`, `ai_request_failed` | analysis, draft | Permanent AI failure. Optional (`required: false`) template sections tolerate refusals, truncation and unusable output: they get a flagged `[[HIÁNYZÓ: …]]` paragraph instead of failing the draft. |
+| `ai_refused`, `ai_output_truncated`, `ai_misconfigured`, `ai_request_failed` | analysis, draft | Permanent AI failure. Optional (`required: false`) template sections tolerate refusals, truncation and unusable output: they get a flagged `[[HIÁNYZÓ: …]]` (or `[[MISSING: …]]`) paragraph instead of failing the draft. |
 | `invalid_template` | draft | The draft's template is missing or has no sections |
 | `version_conflict` | draft revision | A newer version exists than the revision's base |
 | `stale_lock` | any job | A worker held the job for more than 15 minutes without finishing and no attempts are left. Documents and drafts store this code; analysis runs store `internal_error`. |
@@ -1055,13 +1085,13 @@ Analysis runs map any code they do not know to `internal_error`, with a fixed En
 | Warning | Meaning |
 |---|---|
 | `duplicate_document` | A byte-identical file already exists in the case |
-| `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off, not available in demo mode, out of budget, or failed |
-| `ocr_low_confidence` | The Tesseract confidence was below the language's threshold (60; 83 for Hindi and Marathi) and no vision fallback replaced it |
+| `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off (the deployment switch or the firm's switch), not available in demo mode, out of budget, or failed |
+| `ocr_low_confidence` | The Tesseract confidence was below the language's threshold (60; 83 for Hindi and Marathi, pending the product owner's confirmation) and no vision fallback replaced it |
 | `ocr_failed` | Tesseract raised an error on a page and no vision fallback replaced it |
 | `no_text` | No text could be extracted at all |
 | `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |
 | `language_mismatch` | The text looks like another language than the chosen content language (Hindi versus Marathi only on strong evidence; a bilingual page keeps no warning while the chosen language's script is at least 20% of its letters). The language is never changed automatically; `PATCH /api/documents/{id}` re-runs ingestion in another language |
-| `text_layer_suspect` | A Hindi or Marathi PDF page has a broken text layer (words split by spaces, or a legacy Latin-mapped font) that a Tesseract-only re-read (never vision) could not replace |
+| `text_layer_suspect` | A Hindi or Marathi PDF page has a broken text layer (words split by spaces, or a legacy Latin-mapped font such as Shree-Lipi or Kruti Dev) that a Tesseract-only re-read (never vision) could not replace |
 | `pdf_active_content` | The PDF contains JavaScript actions or embedded files. They are never executed or extracted; only the text is used. |
 
 ---
@@ -1084,6 +1114,16 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
 
+The language and legal-profile actions and their `details`:
+
+| Action | Written by | `details` |
+|---|---|---|
+| `document.language_changed` | `PATCH /api/documents/{id}` with a new language | `{filename, from, to}` |
+| `firm.legal_profile_changed` | `PATCH /api/admin/settings` with a new `legal_profile` | `{from, to, taxonomy_keys, template_names}`, plus `default_content_language {from, to}` and `ocr_vision_fallback {from: true, to: false}` when the switch changed them |
+| `firm.defaults_installed` | `POST /api/admin/settings/install-defaults`, `create-admin --install-defaults` and the demo seed (India demo firm), only when something was added | `{legal_profile, taxonomy_keys, template_names}`, plus `via` (`"cli"` from the CLI, `"seed"` from the demo seed) |
+
+Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
+
 ---
 
 ## 6. Where the API is tested
@@ -1098,11 +1138,13 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
 | Cases and members | `test_cases_api.py` |
-| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py` |
+| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_language_field.py` |
+| Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py` |
 | Q&A | `test_qa_api.py`, `test_qa_citations.py` |
 | Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
 | Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
+| Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |
 | Job queue (claim, retry with backoff, stale locks) | `test_jobs.py` |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |

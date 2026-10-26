@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-20, installable default templates and an India sample case,
+  [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -87,6 +90,29 @@ which implements the same `LLMProvider` protocol as the real provider ([ADR 0011
 - An evaluation set with real model outputs exists: keep the demo provider for development and tests, and add a
   separate evaluation harness against the real provider.
 - Demo generators become expensive to maintain relative to their value; the generic mode could be simplified.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records later changes ([ADR 0015](0015-legal-profiles-and-per-document-content-language.md)); the
+rest of the record is unchanged. The last "Harder" bullet above, which says that no command can install the
+default templates, is no longer true.
+
+- **Default templates can be installed.** Since 2026-10-20 three entry points install the missing default
+  categories and templates of the firm's legal profile (`services/legal_profiles.install_profile_defaults`):
+  `create-admin --install-defaults`, `POST /api/admin/settings/install-defaults` and every legal-profile switch in
+  `PATCH /api/admin/settings`. The install is idempotent: categories are matched by kind and key, templates by
+  name, and nothing that exists is rewritten or deleted. It is audited as `firm.defaults_installed` (with
+  `via: "cli"` from the command line and `via: "seed"` from the India demo seed); a profile switch records what it
+  installed in `firm.legal_profile_changed`. A Hungarian-profile firm thus gets the four default templates the
+  dedicated drafting composers are written for. A firm created without `--install-defaults` still starts empty.
+- **An India sample case.** The generators read the firm's legal profile and the output language from the demo
+  hint. For India-profile firms the demo provider recognises the India sample case (`samples/in`,
+  `backend/verdictum/ai/demo/fixtures/in_sample_case_*.json`, English prose), writes Q&A and drafts in English,
+  Hindi or Marathi, has dedicated composers for the sections of the cheque-dishonour complaint in English and
+  Marathi (`IN_COMPOSERS` in `drafting.py`) and marks missing data as `[[MISSING: …]]`. A sample case is recognised
+  only for firms of its own profile; the other profile's sample documents get the generic heuristics.
+- **Hungarian output pinned.** The Hungarian demo output is unchanged and pinned by golden snapshots in
+  `backend/tests/golden/` (`hu_demo_analysis.json`, `hu_demo_qa.json`, `hu_demo_drafts.json`).
 
 ## References
 

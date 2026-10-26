@@ -8,21 +8,23 @@ Guidance for AI coding agents working in this repository. Humans: start with [RE
 A self-hosted, multi-tenant legal workspace for law firms: lawyers upload case documents (PDF, DOCX, scans with
 Tesseract OCR), search them, run a guided AI analysis (facts, issues, evidence), ask questions with cited sources,
 and draft documents from firm templates, with every AI statement tied to a verified quote from the case documents.
-It is Hungarian-first (Hungarian legal profile, prompts and documents); an India legal profile with English, Hindi
-and Marathi content is being added. The AI provider is Claude (direct API or Amazon Bedrock) or an offline demo
-provider that needs no API key.
+It is Hungarian-first (Hungarian legal profile, prompts and documents); a second legal profile, India, works with
+English, Hindi and Marathi content. The India profile was built in five phases and merged into `main`; its design
+and the decisions taken after it are in `docs/design/indic/` (where that folder disagrees with the code or
+`docs/`, the code and `docs/` are right). The AI provider is Claude (direct API or Amazon Bedrock) or an offline
+demo provider that needs no API key.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
-| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (provider, `demo/`, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` and `text/` (language registry and text utilities), `legal_content/` (India profile data), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
+| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (provider, `demo/`, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
 | `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, ...): schema, PostgreSQL RLS, grants, triggers |
-| `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py` |
+| `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
-| `frontend/e2e/` | Playwright screenshot specs, one per demo firm (not a functional suite; not run in CI) |
+| `frontend/e2e/` | Playwright screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`; not a functional suite; not run in CI) |
 | `samples/` | Fictional Hungarian sample case; `samples/in/` and `samples/ocr-smoke/` fictional Indian documents and OCR proof pages; generators and checks in `samples/source/` |
-| `docs/` | Architecture, data model, API, security, testing, deployment, ADRs (`docs/adr/`) |
+| `docs/` | Architecture, data model, API, security, testing, deployment, ADRs (`docs/adr/`); screenshots in `docs/images/screenshots/` (Hungarian, locked), `screenshots-en/` and `screenshots-in/{en,hi,mr}/` (Indian demo firm) |
 | `deploy/`, `docker-compose.yml`, `.github/workflows/ci.yml` | Caddy, PostgreSQL roles, scripts, compose stack, CI |
 
 ## Commands
@@ -38,13 +40,14 @@ backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/p
 | Lint | `make lint` (ruff check + format check, ESLint); fix with `make format` |
 | Types | `make typecheck` (mypy `--strict`, `tsc -b --noEmit`) |
 | Tests, SQLite | `make test-backend` (`ARGS="-k name"` to filter), `make test-frontend`, or `make test` for both |
-| Tests, PostgreSQL 17 | `make test-pg` (whole suite) or `make test-pg ARGS="-m postgres"` (RLS, migrations); needs Docker, uses a throwaway container |
+| Tests, PostgreSQL 17 | `make test-pg` (whole suite) or `make test-pg ARGS="-m postgres"` (RLS, migrations); without make `bash deploy/scripts/test-pg.sh` (extra arguments go to pytest); needs Docker, uses a throwaway container |
 | Frontend build | `cd frontend && npm run build` |
 | Security scanners | `make security` (bandit, pip-audit, npm audit) |
 | Docker stack | `make up`, `make down`, `make logs`, `make ps` (needs `.env` from `.env.example`) |
 | Sample documents | in a separate virtualenv: `pip install -r samples/source/requirements.txt`, then `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` (without the tooling the tests skip silently; strict mode makes that an error) and `python samples/source/verify_samples.py --set hu` (or `--set in`, `--set ocr-smoke`) |
-| Screenshots | `cd frontend && npm run screenshots` (English set, against a seeded stack; `npm run screenshots:in` for the Indian demo firm; see `frontend/e2e/README.md`) |
-| OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing) |
+| Screenshots | `cd frontend && npm run screenshots` (English set, against a seeded stack; `npm run screenshots:in` for the Indian demo firm in English, `screenshots:in:hi` and `screenshots:in:mr` for its Hindi and Marathi subsets; see `frontend/e2e/README.md`) |
+| OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
+| Language smoke test | `python deploy/scripts/smoke_languages.py --base-url http://localhost:8080 --email … --hu-email …` against a running stack (passwords from `VERDICTUM_SMOKE_PASSWORD` and `VERDICTUM_SMOKE_HU_PASSWORD`; it leaves two cases behind) |
 
 Without GNU make, run the recipe from the `Makefile` directly. The full backend suite takes several minutes; use
 `-k` or a test file while iterating, and run the full suites before declaring work done.
@@ -65,12 +68,18 @@ Without GNU make, run the recipe from the `Makefile` directly. The full backend 
   changing one is a deliberate act with a version bump and an updated snapshot, never a side effect. The same holds
   for the Hungarian sample files (`samples/*.pdf`, `samples/*.docx`, `samples/manifest.json`), the Hungarian
   demo fixtures in `backend/verdictum/ai/demo/fixtures/` and the Hungarian demo outputs, pinned by golden snapshots
-  in `backend/tests/golden/`.
+  in `backend/tests/golden/`. Search keeps its Hungarian paths byte for byte: a case with only Hungarian documents
+  compiles to the earlier SQL statement, and a query without Devanagari digits keeps its statement and results
+  (`test_search_service.py`, golden `search_without_devanagari_digits.json`).
 - **The Hungarian screenshot set `docs/images/screenshots/` is write-locked.** `npm run screenshots:hu` refuses to
   overwrite it unless `E2E_OVERWRITE_HU_SET=1` is set; do not set it unless the user asks for a new HU set.
+- **Interface bundles stay in step.** Every key exists in all four locale bundles (`parity.test.ts`), and the
+  `en`, `hi` and `mr` bundles contain no Hungarian interface text (`englishDefault.test.ts`; the only exceptions
+  are the language name *Magyar* and the `[[HIÁNYZÓ: …]]` marker named next to `[[MISSING: …]]`).
 - **Grounding.** AI output cites its sources; every quote is verified against the stored chunk text
   (`ai/verification.py`), unverified content is flagged, and missing facts become explicit markers
-  (`[[HIÁNYZÓ: …]]` in Hungarian) instead of invented text. Never weaken these checks to make a test pass.
+  (`[[HIÁNYZÓ: …]]` in Hungarian, `[[MISSING: …]]` in English, Hindi and Marathi) instead of invented text. Never
+  weaken these checks (including the number, negation and Devanagari negating-prefix guards) to make a test pass.
 - **No secrets in the repository.** No `.env` files, keys, tokens or real client documents; `.env.example` holds
   placeholders only. All sample data is fictional. Logs never contain document text, passwords, tokens or keys.
 - **Tests are not weakened or deleted to make them pass.** Fix the cause; change a test only when the intended

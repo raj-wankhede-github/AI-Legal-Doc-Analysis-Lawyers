@@ -4,13 +4,17 @@ This document tracks the interface translations of the Verdictum web client: whi
 and how reviewed they are, the rules a translator follows, the fixed legal terms, and how a native speaker reviews
 a machine translation.
 
-> **Status (as of 2026-10-21).** The interface is available in English, Hungarian, Hindi and Marathi. The Hindi and
-> Marathi texts are **machine-translated (2026-10-20) and awaiting review by a native speaker.** Until that review
-> is done, the language dropdown marks both with an *MT* badge. Legal terms in Hindi and Marathi must also be checked
-> by an Indian advocate before any client demo in India (DESIGN Q8, Q9). The product owner confirmed on 2026-10-21
-> that an Indian advocate and Hindi and Marathi native speakers are available and will do this review; it has not
-> started yet, so the *MT* badge, the "verify" tags and the starter-template notices stay until it is done
-> ([USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phase-2-2026-10-21)).
+> **Status (as of 2026-10-27).** The interface is available in English, Hungarian, Hindi and Marathi. The Hindi and
+> Marathi texts are **machine-translated (2026-10-20, last changed 2026-10-21) and awaiting review by a native
+> speaker.** Until that review is done, the language dropdown marks both with an *MT* badge. Legal terms in Hindi and
+> Marathi must also be checked by an Indian advocate before any client demo in India (DESIGN Q8, Q9). The product
+> owner confirmed on 2026-10-21 that an Indian advocate and Hindi and Marathi native speakers are available and will
+> do this review; it had not started by 2026-10-27, when the last phase of the India work was documented
+> ([design status](design/indic/README.md#status-2026-10-27)). So the *MT* badge, the "verify" tags and the
+> starter-template notices stay until it is done
+> ([USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phase-2-2026-10-21)). Section 5 describes the review
+> and how to send corrections. The [Indian screenshots](screenshots.md#indian-demo-firm-india-legal-profile) show the
+> Hindi and Marathi interface as it is today.
 
 The UI language only changes the interface. It never changes the language of documents, OCR, search or AI output.
 Those follow the document and case language (the content language).
@@ -209,9 +213,32 @@ inflects वकील in the oblique case as वकिलां- (for example �
 4. Edit the JSON files only. Do not add or remove keys; ask a developer when a string needs a new key.
 5. Run the checks: `cd frontend && npx vitest run src/i18n -t "\[hi\]"` (or `"\[mr\]"`). They must pass.
 6. Update the namespace row in section 1 to "reviewed <date>, <reviewer initials>".
-7. When every namespace of a language is reviewed, remove `review: 'machine'` from that language in
+7. Send the corrections (below).
+8. When every namespace of a language is reviewed, remove `review: 'machine'` from that language in
    `frontend/src/i18n/languages.ts` (the *MT* badge disappears), update the status note at the top of this document,
    and update the language row in section 1.
+
+**Sending corrections.** Every correction reaches the repository as a pull request that a developer reviews and
+merges. The reviewer picks the way that suits them:
+
+- *With Git:* one branch per language (or per namespace) that changes only `frontend/src/i18n/locales/hi/*.json` or
+  `…/mr/*.json` and the namespace rows of section 1, opened as a pull request. The frontend job of CI runs the
+  checks of section 6 on it.
+- *Without Git:* send the development team a list with four columns: namespace, key, current text and corrected
+  text (a spreadsheet is fine; the key stands next to the text in the JSON file). A developer applies it in a pull
+  request and asks back when a correction breaks a rule of section 3. A screenshot alone is not enough, because the
+  same words can stand under several keys.
+- *Legal terms* (section 4, the advocate's part): a changed term must change in the table of section 4, in every
+  string that uses it, and in `frontend/src/i18n/__tests__/terminology.test.ts`, which pins the main terms. Send it
+  to a developer, who makes the three changes in one pull request.
+- *Category labels* (case types, procedural stages and objectives) are not in the bundles. A firm gets them from
+  `backend/verdictum/legal_content/in_taxonomy.py` when the India defaults are installed, and a firm administrator
+  can edit the firm's own labels under Administration → Settings, *Categories*. A correction of the defaults goes
+  into `in_taxonomy.py` and section 4.2. Firms that already have the categories keep their labels until an
+  administrator edits them, because installing the defaults never changes existing items.
+- The starter templates (`backend/verdictum/legal_content/in_templates.py`) and the India prompts (the `_in` files
+  in `backend/verdictum/ai/prompts/`) are not interface texts. They belong to the advocate's review of the legal
+  content (DESIGN Q9) and are changed by a developer as well.
 
 ## 6. Checks that run in the test suite
 

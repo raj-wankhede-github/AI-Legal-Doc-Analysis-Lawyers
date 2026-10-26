@@ -6,13 +6,15 @@
 > „काल्पनिक नमुना दस्तऐवज – Verdictum डेमो”.
 
 These five documents form the demo case of the India legal profile (`legal_profile = in`). They are the
-inputs for the IN demo firm, the Hindi/Marathi ingestion, search and verification tests, and the IN
-screenshots. As in the Hungarian set (`samples/`), the documents deliberately contain evidence gaps and
-contradictions, so that the guided AI analysis has something real to find. The Hindi and Marathi texts are
-machine-authored and need review by a native speaker. The legal statements in the demo outputs are marked
-"verify" and need review by an advocate. Both reviews are agreed with the product owner but still pending
-(2026-10-21). Hindi sentences end with the danda `।`, Marathi sentences with the full stop `.` (product owner,
-2026-10-21); `case_facts_in.py` and `verify_samples.py --set in` enforce it.
+inputs for the IN demo firm (the demo seed loads them; without this folder it skips the India set and refuses
+`--only in`), the Hindi/Marathi ingestion, search and verification tests, and the IN screenshots
+([docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile)). As in the Hungarian set
+(`samples/`), the documents deliberately contain evidence gaps and contradictions, so that the guided AI analysis
+has something real to find. The Hindi and Marathi texts are machine-authored and need review by a native
+speaker. The legal statements in the demo outputs are marked "verify" and need review by an advocate. Both
+reviews were agreed with the product owner on 2026-10-21 and were still pending on 2026-10-27. Hindi sentences
+end with the danda `।`, Marathi sentences with the full stop `.` (product owner, 2026-10-21); `case_facts_in.py`
+and `verify_samples.py --set in` enforce it.
 
 ## The case
 
@@ -78,6 +80,30 @@ Verbatim sentences are located per extractor:
 * PDFium page text (whitespace collapsed) for the Latin PDF;
 * the ground truth `source/in/ocr_ground_truth/03_cheque_return_memo_scanned.txt` (the rendered source lines)
   for the scan.
+
+## OCR languages and how Verdictum reads the set
+
+Each document is uploaded with its content language (`documents[].content_language`; the upload form asks for
+it). The content language is never set automatically: Verdictum detects the language and script of the
+extracted text, and when they disagree with the chosen language, the document only gets the warning
+`language_mismatch`. The text layer of the notice (01) and the three DOCX files (02, 04, 05) are read directly.
+Only the return memo (03) has no text layer, so Tesseract reads it with the models of its language, `mar+eng`
+(a Hindi scan would get `hin+eng`, an English one `eng`, a Hungarian one `hun+eng`). The deployment's
+allow-list `VERDICTUM_OCR_LANGUAGES` (default `hun+eng+hin+mar`) must contain the primary model; otherwise
+Tesseract is not used for the document, and its pages without a text layer get the warning
+`ocr_language_unavailable` (unless AI vision reads them). A Hindi or Marathi PDF with a suspect text
+layer (fragmented, or in a legacy font such as Shree-Lipi or Kruti Dev) is read again with Tesseract only, never
+with AI vision. New India-profile firms have AI vision off, so the demo reads the memo with Tesseract alone.
+
+Measured on 2026-10-27 in the Docker stack (Tesseract 5.3.0 with the Debian "fast" models, offline demo seed):
+
+* the memo reads with a mean confidence of 91.9, above 83, the low-confidence threshold for Hindi and Marathi
+  pages (pending the product owner's confirmation), so it gets no warning; its character error rate against the
+  ground truth is 0.0074, and its page label is `पृष्ठ 1`;
+* the OCR text has small recognition errors, which the screenshots show: the IFSC `FICT0NUC021` reads as
+  `FICTONUCG2?`, and the rupee sign `₹` as `रे`;
+* search across the five documents: `धनादेश` finds 03 and 04; `004512` and `००४५१२` both find 01, 03, 04
+  and 05; `cheque` finds 01, 03 and 05; `पावती` finds 02 and 04; `४,५०,०००` finds all five.
 
 ## Deliberate evidentiary features (`evidentiary_features` in the manifest)
 

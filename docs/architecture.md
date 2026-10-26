@@ -1,6 +1,9 @@
 # Verdictum architecture
 
-> **Status:** describes the code in this repository as of 2026-10-17 (v1 showcase build).
+> **Status:** describes the code in this repository as of 2026-10-17 (v1 showcase build), updated on 2026-10-27
+> for the Hindi, Marathi and India legal-profile work, which was built in phases and merged into `main` through pull
+> requests ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md); design and status per phase:
+> [design/indic/README.md](design/indic/README.md)).
 > Structure follows [arc42](https://arc42.org) with [C4](https://c4model.com) diagrams. Code paths are relative to
 > the repository root. Decisions are recorded in [ADRs](adr/README.md); the module-level view is in
 > [building-blocks.md](building-blocks.md).
@@ -28,8 +31,10 @@
 Verdictum helps small and mid-sized Hungarian law firms work through a case file: upload the documents, have
 them read (including scans), run a guided analysis (facts → legal issues → evidence), ask questions with
 source references, generate a first draft from the firm's own templates, revise it, and export an editable
-Word document. **Every AI output is a draft that a lawyer reviews.** See [vision.md](vision.md) for the
-product view and [requirements-traceability.md](requirements-traceability.md) for requirement coverage.
+Word document. **Every AI output is a draft that a lawyer reviews.** A second legal profile serves Indian firms:
+documents in English, Hindi or Marathi (scans included), Indian categories, starter templates and prompts, and AI
+output in the case's or the template's language. See [vision.md](vision.md) for the product view and
+[requirements-traceability.md](requirements-traceability.md) for requirement coverage.
 
 ### 1.1 Quality goals (in priority order)
 
@@ -38,16 +43,16 @@ product view and [requirements-traceability.md](requirements-traceability.md) fo
 | 1 | **Confidentiality and tenant isolation** | Privileged client documents never leak to another firm, another case team, logs, or the AI provider beyond what a request needs | firm and case scoping in every query, PostgreSQL Row-Level Security, AES-256-GCM for original files, cookie sessions with CSRF, log redaction ([security.md](security.md)) |
 | 2 | **Grounded, verifiable AI output** | A lawyer can check every statement against the exact passage it came from; unsupported output is flagged, not hidden | structured outputs with `{ref, quote}` sources, server-side quote verification, API-native citations for Q&A ([ai-pipeline.md](ai-pipeline.md)) |
 | 3 | **Operability by a small team** | One person can deploy, back up, upgrade and troubleshoot it | five containers, one backend image, PostgreSQL as the only stateful service besides a file volume, refuse-to-start checks, JSON logs with request ids ([deployment.md](deployment.md), [operations.md](operations.md)) |
-| 4 | **Maintainability and handover** | Another developer can take it over without the original author | modular monolith with clear package boundaries, strict typing, versioned prompt files, ~1,600 backend and 650 frontend tests, CI on SQLite and PostgreSQL ([testing.md](testing.md)) |
+| 4 | **Maintainability and handover** | Another developer can take it over without the original author | modular monolith with clear package boundaries, strict typing, versioned prompt files, about 2,200 backend and 780 frontend tests, CI on SQLite and PostgreSQL ([testing.md](testing.md)) |
 | 5 | **Cost transparency and control** | The firm sees what AI costs per case, user and purpose, and can cap it | one `ai_usage` row per provider call (failed calls included), monthly budget per firm, per-user AI rate limit, prompt caching |
-| 6 | **Hungarian-first usability** | Hungarian UI, Hungarian documents, Hungarian legal drafting conventions | Full Hungarian translation of the UI, chosen per user (English is the default UI language), `hun` OCR, Hungarian-aware chunking, search and verification, Hungarian prompts and DOCX output |
+| 6 | **Hungarian-first usability** | Hungarian UI, Hungarian documents, Hungarian legal drafting conventions; firms of the India profile get English, Hindi and Marathi instead, without any change to how Hungarian documents are processed | Full Hungarian translation of the UI, chosen per user (English is the default UI language), `hun` OCR, Hungarian-aware chunking, search and verification, Hungarian prompts and DOCX output; a legal profile per firm and a content language per document ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)) |
 
 ### 1.2 Stakeholders
 
 | Stakeholder | Expectation of the architecture |
 |---|---|
 | Law firm partners (client) | Confidentiality of privileged material, predictable cost, output their lawyers can trust and check |
-| Lawyers and assistants (users) | Fast, Hungarian UI; sources one click away; iterative drafting without losing earlier versions |
+| Lawyers and assistants (users) | Fast UI in their language (Hungarian, English, Hindi or Marathi); sources one click away; iterative drafting without losing earlier versions |
 | Firm administrator | User and role management, MFA policy, AI budget, audit trail, job monitor |
 | Operator / IT partner | Simple, documented deployment and backup; clear failure signals |
 | Maintaining developers | Readable layering, tests that pin behaviour, no hidden framework magic |
@@ -60,8 +65,8 @@ product view and [requirements-traceability.md](requirements-traceability.md) fo
 | Constraint | Consequence |
 |---|---|
 | Engagement scoped to **about 12 weeks** and a **small team** | Mature, widely known technology; no infrastructure beyond PostgreSQL; one deployable backend image |
-| **Privileged legal documents**, EU personal data | Minimal data sharing with the AI provider; encryption of originals; EU-region option for the model provider; self-hostable |
-| **Hungarian** legal language and documents | Tesseract `hun` model, Hungarian text-search configuration, Hungarian abbreviation handling, Hungarian prompts and UI |
+| **Privileged legal documents**, EU personal data; for India-profile firms, Indian personal data under the Digital Personal Data Protection Act, 2023 (verify with Indian counsel) | Minimal data sharing with the AI provider; encryption of originals; EU-region option for the model provider; self-hostable; vision OCR off for new India-profile firms, so page images stay on the server unless the firm switches it on ([security.md](security.md), [deployment.md](deployment.md)) |
+| **Hungarian** legal language and documents; since the India legal profile also **English, Hindi and Marathi** documents, often mixed in one case, Hindi and Marathi in Devanagari script | Tesseract `hun` model, Hungarian text-search configuration, Hungarian abbreviation handling, Hungarian prompts and UI, all unchanged for Hungarian documents (Hungarian-profile firms may also mark a document as English: `eng` OCR, `english` search); a content language per document that selects the OCR models (`hun+eng`, `eng`, `hin+eng`, `mar+eng`), the page labels and the text-search configuration (`hungarian`, `english`, or `simple` with a Devanagari fold); separate prompts for India-profile firms; a UI in English, Hungarian, Hindi and Marathi ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)) |
 | **Claude** as the language model (Claude API, optionally Amazon Bedrock) | Provider abstraction in `backend/verdictum/ai/provider.py`; default model `claude-opus-5-5` (`VERDICTUM_ANTHROPIC_MODEL`) |
 | **No copyleft in runtime dependencies** (proprietary delivery) | `pypdfium2` instead of AGPL-licensed PyMuPDF; psycopg (LGPL-3.0) used unmodified as a dynamically linked library ([third-party.md](third-party.md)) |
 | Developer workstation is **Windows 10** | SQLite and an embedded worker for local development; Git Bash compatible `Makefile`; PostgreSQL via Docker |
@@ -101,7 +106,9 @@ flowchart LR
 | E-mail | **Not integrated in v1** | Invitation links are shown once to the administrator, who passes them on. |
 
 Tesseract OCR runs **inside** the backend image; no document leaves the instance for OCR unless the optional
-Claude vision fallback is enabled (`VERDICTUM_OCR_VISION_FALLBACK=true`).
+Claude vision fallback is enabled for the deployment (`VERDICTUM_OCR_VISION_FALLBACK=true`) and for the firm
+(`firms.ocr_vision_fallback`, off for new India-profile firms). Suspect Hindi and Marathi text layers are re-read
+with Tesseract only, never with vision.
 
 ---
 
@@ -114,7 +121,7 @@ Claude vision fallback is enabled (`VERDICTUM_OCR_VISION_FALLBACK=true`).
 | Operability | Modular monolith, one backend image for API, worker and migrations; PostgreSQL is database, job queue, rate-limit store and search engine ([ADR 0001](adr/0001-modular-monolith.md), [ADR 0002](adr/0002-postgresql-system-of-record-fts-and-job-queue.md), [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md)) |
 | Maintainability | Thin routers (`api/`), domain services (`services/`), an AI layer behind a protocol (`ai/`), security primitives isolated (`security/`); typed end to end; behaviour pinned by tests |
 | Cost control | Usage recorded per call; budget check before AI work is admitted; caching-friendly request layout (stable system prompt and passage bundle first) |
-| Hungarian-first | Hungarian is the default for prompts, OCR, chunking rules, search configuration and DOCX labels. The UI is fully translated into Hungarian; its default language is English ([ADR 0009](adr/0009-frontend-react-mantine-tanstack-i18next.md), amended 2026-10-19) |
+| Hungarian-first | Hungarian is the default for prompts, OCR, chunking rules, search configuration and DOCX labels. The UI is fully translated into Hungarian; its default language is English ([ADR 0009](adr/0009-frontend-react-mantine-tanstack-i18next.md), amended 2026-10-19). A firm's legal profile (`hu` or `in`) selects its document and output languages, prompts and defaults; each document's content language selects its OCR models, page labels and search configuration. Profile behaviour lives in a code registry (`backend/verdictum/languages.py`), and the Hungarian paths stay byte-identical ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)) |
 | Demonstrability | An offline, deterministic demo provider produces verifiable output from real passages, so the whole product can be evaluated without an API key ([ADR 0012](adr/0012-offline-demo-provider.md)) |
 
 ---
@@ -147,7 +154,7 @@ flowchart TB
 | Container | Technology | Responsibility | Source | Scales by |
 |---|---|---|---|---|
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
-| SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; Hungarian and English | `frontend/src/` | Static files |
+| SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; English, Hungarian, Hindi and Marathi (the last two machine-translated) | `frontend/src/` | Static files |
 | `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (73 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
 | `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
@@ -249,13 +256,14 @@ sequenceDiagram
     participant W as Worker
     participant T as Tesseract
     participant V as Claude vision, optional
-    U->>SPA: drop a PDF or DOCX
-    SPA->>API: POST /api/cases/{case_id}/documents, multipart
+    U->>SPA: drop a PDF or DOCX, pick the document language (the case language is preselected)
+    SPA->>API: POST /api/cases/{case_id}/documents, multipart with an optional language field
     API->>API: auth, CSRF, upload limit 100 per hour, case role editor
+    API->>API: language must be a document language of the firm's profile (else 422 validation_error, field code invalid_language), default case, then firm
     API->>API: accept_upload, sanitize name, spool with byte cap and SHA-256
     API->>API: magic bytes, PDFium open and page count, DOCX ZIP and macro checks
     API->>FS: put, AES-256-GCM with AAD firm_id:document_id, atomic rename
-    API->>DB: documents row uploaded, jobs row document.ingest, audit, one commit
+    API->>DB: documents row uploaded with its content_language, jobs row document.ingest, audit, one commit
     API-->>SPA: 201 document
     loop every 2 s while a document is pending
         SPA->>API: GET /api/cases/{case_id}/documents
@@ -263,14 +271,19 @@ sequenceDiagram
     W->>DB: claim_next with FOR UPDATE SKIP LOCKED
     W->>DB: set_tenant job.firm_id, status processing, commit
     W->>FS: get, decrypt and verify the GCM tag
-    W->>W: re-validate, read the text layer page by page
+    W->>W: re-validate, read the text layer page by page, labels in the document language
     opt page with fewer than 25 visible characters
-        W->>T: render at 300 DPI, image_to_data with the document language's models (hu: hun+eng)
-        opt Tesseract unavailable or failed, or confidence below the language's threshold, and fallback enabled
-            W->>V: transcribe_page_image with a PNG, budget checked per page
+        W->>T: render at 300 DPI, image_to_data with the document language's models (hu hun+eng, en eng, hi hin+eng, mr mar+eng)
+        opt Tesseract unavailable or failed, or confidence below the language's threshold, and vision on for deployment and firm
+            W->>V: transcribe_page_image with a PNG and a language hint, budget checked per page
         end
     end
-    W->>DB: replace document_pages and chunks of at most 1200 characters, status ready, commit
+    opt hi or mr page whose text layer is fragmented or in a legacy font (Shree-Lipi, Kruti Dev)
+        W->>T: read the page again with the same models, never with vision
+        W->>W: keep the reading if it reaches the threshold and is better, else keep the layer and warn text_layer_suspect
+    end
+    W->>W: detect the language, warn language_mismatch if it disagrees, never switch
+    W->>DB: replace document_pages and chunks of at most 1200 characters with the content language, status ready, commit
 ```
 
 Key code: `backend/verdictum/api/documents.py` (`upload_document`), `backend/verdictum/services/ingestion/`
@@ -280,6 +293,24 @@ job exists if and only if its document does; if the commit fails, the blob is de
 refresh the job lock (`make_heartbeat`) so they are not mistaken for stale jobs. Permanent failures set the
 document to `failed` with a code such as `pdf_encrypted` or `macro_not_allowed`. Tests:
 `test_ingestion_pipeline.py`, `test_ingestion_validate.py`, `test_ingestion_extract.py`, `test_storage.py`.
+
+Languages ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)). The document's content
+language is chosen at upload, never detected: without the `language` field it is the case language when the firm's
+profile allows it for documents, else the firm's default, else the profile default. It selects the Tesseract models
+(`languages.TESSERACT_LANGUAGES`, within the allow-list `VERDICTUM_OCR_LANGUAGES`; if the primary model is not
+allowed, pages without text get `ocr_language_unavailable`), the low-confidence threshold (60 for `hu` and `en`;
+83 for `hi` and `mr`, calibrated on 2026-10-27 and pending the product owner's confirmation), the stored page
+labels (`3. oldal`, `Page 3`, `पृष्ठ 3`) and the language of the chunks, which decides their search
+configuration. For Hindi, Tesseract text gets the danda back (`|` → `।`). A Hindi or Marathi text layer that is
+fragmented or in a legacy font is re-read with Tesseract only (Shree-Lipi is the primary legacy-font check, Kruti
+Dev the second); the reading replaces the layer only when it reaches the threshold and is better.
+`PATCH /api/documents/{document_id}` changes the language and re-runs this job (409 while the document is
+uploaded or processing, or when a concurrent request got there first; audited `document.language_changed`). Key code:
+`backend/verdictum/languages.py`, `services/ingestion/extract_pdf.py` (`text_layer_suspect`,
+`_recheck_suspect_page`), `services/ingestion/ocr.py` (`resolve_ocr_languages`), `services/ingestion/pipeline.py`
+(`upload_language`, `change_content_language`). Tests: `test_ingestion_extract.py`, `test_documents_api.py`,
+`test_postgres_document_language.py`, `test_worker_ocr_packs.py`; the real Tesseract models are checked by
+`python -m verdictum.ocr_selftest` in CI ([testing.md](testing.md)).
 
 ### 6.3 Guided analysis step (facts → issues → evidence)
 
@@ -318,8 +349,11 @@ sequenceDiagram
 Key code: `backend/verdictum/services/analysis.py` (`create_analysis_run`, `run_analysis_job`,
 `prior_result_view`), `backend/verdictum/ai/context.py`, `backend/verdictum/ai/anthropic_provider.py`,
 `backend/verdictum/ai/verification.py`. Later steps receive earlier results with only verified quotes kept and
-refs re-mapped onto the current request's passages. Tests: `test_analysis_job.py`, `test_analysis_api.py`,
-`test_ai_verification.py`, `test_ai_context.py`.
+refs re-mapped onto the current request's passages. Firms of the India profile get the `_in` prompt files, the
+India focus terms, English labels for the case metadata and the case language as the output language; Hungarian
+firms keep the Hungarian prompts and schema unchanged
+([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)). Tests: `test_analysis_job.py`,
+`test_analysis_api.py`, `test_ai_verification.py`, `test_ai_context.py`.
 
 ### 6.4 Question answering with citations
 
@@ -354,8 +388,10 @@ sequenceDiagram
 Q&A is synchronous because a lawyer waits for the answer and there is no intermediate state worth persisting.
 Structured outputs cannot be combined with API citations, which is why this path uses native citations
 instead of `{ref, quote}` sources ([ADR 0005](adr/0005-grounding-structured-outputs-quote-verification-citations.md)).
-Key code: `backend/verdictum/services/qa.py`, `backend/verdictum/ai/context.py` (`CitationIndex`). Tests:
-`test_qa_api.py`, `test_qa_citations.py`, `test_demo_qa.py`.
+The answer is in Hungarian for firms of the Hungarian profile and in the case language for firms of the India
+profile, whatever the language of the question. Key code: `backend/verdictum/services/qa.py`,
+`backend/verdictum/ai/context.py` (`CitationIndex`). Tests: `test_qa_api.py`, `test_qa_citations.py`,
+`test_demo_qa.py`.
 
 ### 6.5 Draft generation, section by section
 
@@ -392,8 +428,9 @@ sequenceDiagram
 
 Progress and partial results are committed after every section, so a retried job resumes after the last
 completed section and no spent tokens go unrecorded. An AI section marked `required: false` whose call is
-refused, truncated or returns unusable output gets a flagged `[[HIÁNYZÓ: …]]` paragraph instead of failing the
-draft; a temporary outage (`ai_unavailable`) or a configuration error still fails or retries the job. Key code:
+refused, truncated or returns unusable output gets a flagged `[[HIÁNYZÓ: …]]` paragraph (`[[MISSING: …]]` in
+English, Hindi and Marathi drafts) instead of failing the draft; a temporary outage (`ai_unavailable`) or a
+configuration error still fails or retries the job. Key code:
 `backend/verdictum/services/drafting.py` (`run_generation`, `_Run.call`, `_store_version`),
 `backend/verdictum/services/templates.py`. Tests: `test_drafts_jobs.py`, `test_drafts_lifecycle.py`,
 `test_templates_render.py`.
@@ -455,7 +492,11 @@ sequenceDiagram
 ```
 
 All inserted text (model output, lawyer edits, quotes) is written as plain runs; python-docx escapes XML and
-characters XML 1.0 cannot carry are removed. Tests: `test_docx_export.py`.
+characters XML 1.0 cannot carry are removed. The export follows the draft's output language: Hungarian drafts are
+exported exactly as shown above; English, Hindi and Marathi drafts get their own labels (`EXPORT_LABELS`, for
+example "Sources" or "स्रोत"), the Word language `en-IN` (plus `hi-IN` or `mr-IN` for Devanagari drafts), Nirmala UI
+as the complex-script font (named, not embedded) and, when the draft comes from a starter template, a notice that
+an advocate must review it. Tests: `test_docx_export.py`.
 
 ### 6.8 Background job lifecycle
 
@@ -556,8 +597,10 @@ Services call the `LLMProvider` protocol (`generate_structured`, `answer_with_ci
 `transcribe_page_image`) and handle one error hierarchy (`ai_unavailable`, `ai_refused`, `ai_output_truncated`,
 `ai_misconfigured`, `ai_request_failed`). Requests are laid out for prompt caching: a cached system block, then
 the cached passage bundle, then the step instruction. The model has no tools. Each call writes an `ai_usage`
-row with tokens, cache tokens, cost, latency, status and the provider request id. See
-[ai-pipeline.md](ai-pipeline.md) and [prompts.md](prompts.md).
+row with tokens, cache tokens, cost, latency, status and the provider request id. The firm's legal profile picks
+the prompt files (`languages.prompt_id` appends `_in` for India-profile firms) and the schema descriptions
+(`ai/schemas/overrides.py`); the case or template language picks the output language
+(`languages.output_language_for`). See [ai-pipeline.md](ai-pipeline.md) and [prompts.md](prompts.md).
 
 ### 8.4 Errors
 
@@ -571,9 +614,13 @@ Caddy renders edge errors (413, 502–504) in the same envelope. The code catalo
 English (`en`) is the default and fallback UI language, Hungarian (`hu`) a full translation, with eleven
 namespaces bundled statically (`frontend/src/i18n/index.ts`). Hindi (`hi`) and Marathi (`mr`) are selectable as
 machine translations awaiting native review (an *MT* badge in the dropdown); their bundles are lazy chunks loaded on
-first use (`ensureLanguageLoaded`), and Devanagari text uses the self-hosted Noto Sans Devanagari font. Review status,
-glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for
-the UI to show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
+first use (`ensureLanguageLoaded`), and the UI font stack (`frontend/src/theme.ts`) uses the self-hosted Noto Sans
+Devanagari font for Devanagari text (`@fontsource/noto-sans-devanagari`, OFL-1.1, loaded through a
+`unicode-range` only for Devanagari text, so CSP `font-src 'self'` holds). All four locales have the same 1,442
+keys in eleven namespaces (`parity.test.ts`). The Hindi and Marathi texts were machine-translated on 2026-10-20;
+as of 2026-10-27 the review by native speakers and an Indian advocate had not started. Review status, glossary
+and rules are in [translations.md](translations.md). The backend never returns user-facing prose for the UI to
+show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
 language: it is Hungarian in firms of the Hungarian legal profile (by prompt design) and English, Hindi or Marathi in
 firms of the India profile (the case's or the template's language, `languages.output_language_for`). Users pick their language in a dropdown (`components/LanguageSwitch.tsx`);
 it is stored on the account (`users.locale`, `en` for new accounts) and on the device (`localStorage` key
@@ -586,8 +633,10 @@ objectives) are shown in the UI language with the chain UI language → English 
 `api/auth.ts`, the backend's `TaxItem` order), so the Hindi and Marathi interfaces fall back to English, never to
 Hungarian. The template editor's language is the drafts' content language: it offers the output languages of the
 firm's legal profile, plus the template's stored language when that is another one, with option labels in the UI
-language. The demo seed's illustrative usage rows store the model as `claude-opus-5-5 (illustrative)` (older
-databases: `(illusztratív)`); the usage report shows that suffix in the UI language (`illustrativeModel` in
+language. Page labels are stored in the document's language (`3. oldal`, `Page 3`, `पृष्ठ 3`) and shown in the UI
+language (`i18n/pageLabel.ts`); draft paragraphs carry the draft's language as the `lang` attribute. The demo
+seed's illustrative usage rows store the model as `claude-opus-5-5 (illustrative)` (older databases:
+`(illusztratív)`); the usage report shows that suffix in the UI language (`illustrativeModel` in
 `features/admin/adminUtils.ts`).
 
 ### 8.6 Logging, request ids and audit
@@ -618,14 +667,17 @@ The ORM targets both SQLite (development, fast tests) and PostgreSQL (production
 (`UTCDateTime`, `JSON` that becomes `JSONB` on PostgreSQL), dialect-specific branches only where needed (job
 claiming, rate-limit upsert, full-text search), and CI runs the complete backend suite on PostgreSQL as well, so
 SQLite cannot hide a PostgreSQL-only defect. Production schemas come only from Alembic; `create_all` is used
-outside production for convenience.
+outside production for convenience. PostgreSQL must use UTF-8 for the Hindi and Marathi text: the first statement
+of migration `0002` stops on any other server encoding before it changes anything ([deployment.md](deployment.md)).
 
 ### 8.9 Time
 
 All timestamps are timezone-aware UTC (`backend/verdictum/timeutils.py`, `UTCDateTime`). AI budget months are
 UTC calendar months. Hungarian dates in drafts (`2026. október 17.`) are produced by `hu_date` in
-`backend/verdictum/services/templates.py`; the `{{today}}` placeholder and the DOCX export date use the
-calendar day in `Europe/Budapest` (`local_today`).
+`backend/verdictum/services/templates.py`; English, Hindi and Marathi dates (`20 October 2026`, `20 अक्टूबर 2026`,
+`20 ऑक्टोबर 2026`, Latin digits) by `format_date`. The `{{today}}` placeholder and the DOCX export date use the
+calendar day in the time zone of the firm's legal profile (`local_today`): `Europe/Budapest` for `hu`,
+`Asia/Kolkata` for `in`; a Hungarian draft's export date always uses `Europe/Budapest`.
 
 ---
 
@@ -647,6 +699,7 @@ calendar day in `Europe/Budapest` (`local_today`).
 | [0012](adr/0012-offline-demo-provider.md) | An offline, deterministic demo provider |
 | [0013](adr/0013-single-host-docker-compose-behind-caddy.md) | Single-host Docker Compose deployment behind Caddy |
 | [0014](adr/0014-section-based-drafting-with-immutable-versions.md) | Section-based drafting with immutable versions and optimistic concurrency |
+| [0015](adr/0015-legal-profiles-and-per-document-content-language.md) | A legal profile per firm (`hu`, `in`) and a content language per case and document (`hu`, `en`, `hi`, `mr`) that selects OCR models, page labels, search configuration, prompts and output language; Hungarian behaviour unchanged (amends 0002, 0005, 0006, 0007, 0009, 0012 and 0014) |
 
 ---
 
@@ -663,15 +716,15 @@ choice to a concrete need of the client.
 |---|---|---|---|
 | **Small law-firm teams**, little IT capacity | Five containers, one backend image for API, worker and migrations, PostgreSQL as the only stateful service besides a file volume. A deploy is `docker compose up -d --build`; a first admin is one CLI command (`python -m verdictum.cli create-admin`). | `docker-compose.yml`, `backend/verdictum/cli.py` | [0001](adr/0001-modular-monolith.md), [0013](adr/0013-single-host-docker-compose-behind-caddy.md) |
 | **Privileged documents** (ügyvédi titok, attorney–client privilege) | Originals encrypted with AES-256-GCM and bound to firm and document; extracted text stays inside an internal database network; only the passages a request needs go to the model; no document text in logs, job payloads or error messages; HttpOnly SameSite=Strict cookies; hardened containers. | `backend/verdictum/security/`, `backend/verdictum/logging.py`, `backend/verdictum/jobs.py` | [0003](adr/0003-server-side-sessions-and-csrf.md), [0008](adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md) |
-| **Strict tenant isolation** between firms and between case teams | Application-level `firm_id` filters plus case membership, 404 for anything not accessible, PostgreSQL RLS with `FORCE` as a second line of defence, ciphertext bound to firm and document as a third. Tested as the real database roles. | `backend/verdictum/api/deps.py`, `backend/verdictum/db.py`, `backend/alembic/versions/0001_initial.py` (RLS; migration `0002` adds columns only), `backend/tests/test_postgres_rls.py` | [0004](adr/0004-tenant-isolation-app-level-and-rls.md) |
-| **Hungarian-language processing** | Tesseract `hun+eng`; Hungarian-aware sentence splitting that knows `Kft.`, `Ptk.`, `6:155. §` and dates like `2026. július 14.`; PostgreSQL `hungarian` text search; Hungarian stopwords and stems in passage ranking; Hungarian negations in quote verification; a full Hungarian UI translation; Hungarian prompts and DOCX output. | `backend/verdictum/services/ingestion/chunking.py`, `services/search.py`, `ai/verification.py`, `frontend/src/i18n/` | [0006](adr/0006-full-context-first-passage-selection.md), [0007](adr/0007-tesseract-ocr-with-vision-fallback.md), [0009](adr/0009-frontend-react-mantine-tanstack-i18next.md) |
+| **Strict tenant isolation** between firms and between case teams | Application-level `firm_id` filters plus case membership, 404 for anything not accessible, PostgreSQL RLS with `FORCE` as a second line of defence, ciphertext bound to firm and document as a third. Tested as the real database roles. | `backend/verdictum/api/deps.py`, `backend/verdictum/db.py`, `backend/alembic/versions/0001_initial.py` (RLS; migration `0002` adds columns, CHECKs and indexes but no tables, so the policies are unchanged), `backend/tests/test_postgres_rls.py` | [0004](adr/0004-tenant-isolation-app-level-and-rls.md) |
+| **Language processing** (Hungarian, English in both profiles; Hindi and Marathi for the India profile) | Hungarian: Tesseract `hun+eng`; Hungarian-aware sentence splitting that knows `Kft.`, `Ptk.`, `6:155. §` and dates like `2026. július 14.`; PostgreSQL `hungarian` text search; Hungarian stopwords and stems in passage ranking; Hungarian negations in quote verification; a full Hungarian UI translation; Hungarian prompts and DOCX output. India profile: a content language per document and case (`en`, `hi`, `mr`) that selects the Tesseract models (`eng`, `hin+eng`, `mar+eng`), the page labels and the search configuration (`english`, or `simple` with a Devanagari fold and a light stemmer); the danda ends a sentence; quote verification folds Devanagari digits, nukta and chandrabindu and knows Hindi and Marathi negations and negating prefixes; `_in` prompts write in the case's or the template's language; Hindi and Marathi UI translations (machine-translated). Hungarian-profile firms may also mark a document as English (`eng` OCR, `english` search). The Hungarian paths are unchanged. | `backend/verdictum/languages.py`, `backend/verdictum/text/`, `backend/verdictum/services/ingestion/chunking.py`, `services/search.py`, `ai/verification.py`, `frontend/src/i18n/` | [0002](adr/0002-postgresql-system-of-record-fts-and-job-queue.md), [0006](adr/0006-full-context-first-passage-selection.md), [0007](adr/0007-tesseract-ocr-with-vision-fallback.md), [0009](adr/0009-frontend-react-mantine-tanstack-i18next.md), [0015](adr/0015-legal-profiles-and-per-document-content-language.md) |
 | **Grounded AI output with source references** | Every item carries `{ref, quote}` sources that the server verifies against the cited passage (exact, or fuzzy with number and negation guards); Q&A uses API-native citations mapped back to chunks; unsupported items are labelled, never silently shown as fact; the DOCX carries a sources list and Word comments on flagged paragraphs. | `backend/verdictum/ai/verification.py`, `services/qa.py`, `services/docx_export.py` | [0005](adr/0005-grounding-structured-outputs-quote-verification-citations.md) |
 | **Iterative drafting** | Templates mix firm-controlled fixed sections with AI sections; generation runs per section and resumes after failures; revisions touch only the selected sections; every change is a new immutable version; concurrent edits cannot overwrite each other. | `backend/verdictum/services/drafting.py`, `frontend/src/features/drafts/` | [0014](adr/0014-section-based-drafting-with-immutable-versions.md) |
 | **Cost visibility** | An `ai_usage` row for every provider call, successful or not, priced per model including cache reads and writes; per-firm monthly budget (`402 ai_budget_exceeded`); per-user AI rate limit (30 per hour); admin usage page by purpose, user and case; prompt caching reduces repeat input cost. | `backend/verdictum/services/usage.py`, `ai/pricing.py`, `services/admin.py` | [0011](adr/0011-claude-provider-abstraction-bedrock-eu.md) |
 | **Reliable, simple deployment** | Refuse-to-start checks for unsafe production configuration; migrations as a one-shot container under an advisory lock in one transaction; health and readiness probes; jobs survive restarts and worker crashes; one backup script for database and blobs. | `backend/verdictum/main.py`, `backend/alembic/env.py`, `backend/verdictum/jobs.py`, `deploy/scripts/backup.sh` | [0002](adr/0002-postgresql-system-of-record-fts-and-job-queue.md), [0013](adr/0013-single-host-docker-compose-behind-caddy.md) |
 | **About 12 weeks of budget** | No custom infrastructure, no message broker, no search cluster, no vector store; each tier uses one language; the demo provider lets development, tests and sales demos run without an API key or network. | whole repository | [0001](adr/0001-modular-monolith.md), [0002](adr/0002-postgresql-system-of-record-fts-and-job-queue.md), [0012](adr/0012-offline-demo-provider.md) |
-| **Maintainability and handover** | Layered packages with one responsibility each; mypy strict and TypeScript strict; prompts as versioned files with checked placeholders; every result stores its prompt version and model; ~1,600 backend tests, 650 frontend tests, CI with PostgreSQL, RLS and migration checks; Dependabot. | `backend/verdictum/`, `backend/verdictum/ai/prompts/`, `.github/` | all |
-| **Data protection and residency** (GDPR considerations) | Self-hostable on EU infrastructure; Bedrock with an EU region as an alternative provider; data minimisation in AI calls; case and document deletion purge rows and blobs (the append-only audit trail and AI usage rows are kept); audit trail of access and exports. | `backend/verdictum/services/cases.py`, `services/ingestion/pipeline.py` | [0008](adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md), [0011](adr/0011-claude-provider-abstraction-bedrock-eu.md) |
+| **Maintainability and handover** | Layered packages with one responsibility each; mypy strict and TypeScript strict; prompts as versioned files with checked placeholders; every result stores its prompt version and model; about 2,200 backend tests, 780 frontend tests, CI with PostgreSQL, RLS and migration checks; Dependabot. | `backend/verdictum/`, `backend/verdictum/ai/prompts/`, `.github/` | all |
+| **Data protection and residency** (GDPR considerations; for India-profile firms the DPDP Act, 2023, verify) | Self-hostable on EU infrastructure; Bedrock with an EU region as an alternative provider; data minimisation in AI calls; case and document deletion purge rows and blobs (the append-only audit trail and AI usage rows are kept); audit trail of access and exports. For India-profile firms vision OCR starts off and suspect text layers are re-read with Tesseract only, so page images stay on the server unless the firm switches vision on; these features support, but do not by themselves establish, the firm's own data-protection duties ([security.md](security.md)). | `backend/verdictum/services/cases.py`, `services/ingestion/pipeline.py` | [0008](adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md), [0011](adr/0011-claude-provider-abstraction-bedrock-eu.md) |
 
 ### 10.2 Alternatives considered
 
@@ -682,13 +735,13 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 |---|---|---|---|
 | **Microservices** (separate ingestion, AI, drafting, auth services) | Independent deployment and scaling per service; team autonomy | Turns local transactions into distributed ones (the job must exist if and only if its document exists), adds service-to-service authentication, tracing, versioned internal APIs and more containers to secure. One small team gains nothing from the split; job kinds already separate the workloads, and worker replicas already scale them. | Several teams own different parts, or one workload (for example OCR) needs hardware the others do not |
 | **Serverless** (functions plus managed queues) | Scale to zero, no servers to patch | Ties the product to one cloud, complicates EU data-residency and on-premises options that law firms ask for, and fits poorly with native binaries (PDFium, Tesseract) and multi-minute OCR and model calls. Local development parity suffers. | A SaaS operator serves many firms with spiky load and accepts a single cloud |
-| **Vector database and embeddings-based RAG** | Semantic recall over very large corpora | Case files up to roughly 150 dense pages fit the default 150k-token budget (estimated conservatively at three characters per token), so for them sending the whole case is more accurate than top-k retrieval, whose misses silently remove evidence. Embeddings would add another model or sub-processor that receives privileged text, another store to keep in sync and to tenant-isolate, and uncertain quality on Hungarian legal text. Truncation is recorded and shown when a case does not fit. | Truncation becomes common, or firm-wide search across cases is needed; first step would be `pgvector` inside the same PostgreSQL so RLS still applies ([ADR 0006](adr/0006-full-context-first-passage-selection.md)) |
+| **Vector database and embeddings-based RAG** | Semantic recall over very large corpora | Case files up to roughly 150 dense pages fit the default 150k-token budget (estimated conservatively at three characters per token; Devanagari text at one token per code point, so fewer Hindi or Marathi pages fit), so for them sending the whole case is more accurate than top-k retrieval, whose misses silently remove evidence. Embeddings would add another model or sub-processor that receives privileged text, another store to keep in sync and to tenant-isolate, and uncertain quality on Hungarian legal text. Truncation is recorded and shown when a case does not fit. | Truncation becomes common, or firm-wide search across cases is needed; first step would be `pgvector` inside the same PostgreSQL so RLS still applies ([ADR 0006](adr/0006-full-context-first-passage-selection.md)) |
 | **Celery or RQ with Redis** | Mature task framework, scheduling, priorities | Another stateful service to secure, persist and back up; a dual-write problem between the broker and the database (a job for a rolled-back document, or a document without a job) unless an outbox is added. Job volume here is a few jobs per document or analysis step, which `SKIP LOCKED` handles comfortably. | Thousands of jobs per minute, or a need for priorities, cron schedules or fan-out ([ADR 0002](adr/0002-postgresql-system-of-record-fts-and-job-queue.md)) |
 | **JWT in localStorage** (bearer tokens) | Stateless authentication | Any XSS can read and exfiltrate the token; revocation (logout everywhere, deactivation, password change, MFA reset) needs server state anyway. Opaque server-side sessions give instant revocation, idle timeouts and a session list per user. | Native or third-party API clients appear; they would get OAuth2/OIDC tokens while the browser keeps cookie sessions ([ADR 0003](adr/0003-server-side-sessions-and-csrf.md)) |
 | **LangChain, LlamaIndex or an agent framework** | Fast prototyping, ready-made chains | Abstractions lag behind the API features this product depends on (structured outputs, citations, effort, server-side fallback, cache breakpoints); prompts become hidden; the dependency tree is large for a security-sensitive product; agents with tools widen the prompt-injection blast radius. The direct SDK integration is about 500 lines (`backend/verdictum/ai/anthropic_provider.py`) and fully tested. | Genuinely agentic features (multi-step research with tools); even then the SDK's own tool runner would be the first choice ([ADR 0011](adr/0011-claude-provider-abstraction-bedrock-eu.md)) |
 | **Elasticsearch or OpenSearch** | Strong relevance ranking, analyzers, highlighting | A JVM cluster to run, secure and back up, a second copy of privileged text with its own tenancy model, and synchronisation from PostgreSQL. Search is per case, over at most thousands of chunks, which PostgreSQL full-text search serves well. | Firm-wide search over millions of chunks, or synonym and fuzzy requirements beyond PostgreSQL |
 | **PyMuPDF** | Excellent text extraction and rendering | AGPL-3.0 (or a commercial licence), which conflicts with a proprietary delivery that is accessed over a network. pypdfium2 (Apache-2.0 / BSD-3-Clause) provides text extraction and page rendering. | The client buys a commercial licence and needs a PyMuPDF-only feature ([ADR 0010](adr/0010-pypdfium2-instead-of-pymupdf.md)) |
-| **Cloud OCR** (for example AWS Textract, Google Document AI, Azure Document Intelligence) | Higher accuracy on poor scans, layout and table extraction | A further sub-processor receiving privileged scans, a per-page cost, a network dependency and data-processing agreements. Tesseract with the Hungarian model runs locally and free; the optional vision fallback reuses the sub-processor the firm has already approved. | Users report poor scan quality, handwriting or table-heavy evidence; the `PageOcr` strategy can take another engine ([ADR 0007](adr/0007-tesseract-ocr-with-vision-fallback.md)) |
+| **Cloud OCR** (for example AWS Textract, Google Document AI, Azure Document Intelligence) | Higher accuracy on poor scans, layout and table extraction | A further sub-processor receiving privileged scans, a per-page cost, a network dependency and data-processing agreements. Tesseract with the Hungarian, Hindi and Marathi models runs locally and free; the optional vision fallback reuses the sub-processor the firm has already approved. | Users report poor scan quality, handwriting or table-heavy evidence; the `PageOcr` strategy can take another engine ([ADR 0007](adr/0007-tesseract-ocr-with-vision-fallback.md)) |
 
 ### 10.3 Trade-offs accepted
 
@@ -705,6 +758,10 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
   backups, and should sit on an encrypted volume ([security.md](security.md)).
 - **Soft budget.** The budget check admits work; calls already admitted complete and are recorded, so a firm can
   overshoot by the cost of the requests in flight.
+- **Explicit document languages.** The user chooses each document's language; nothing detects and switches it.
+  A wrong choice is flagged (`language_mismatch`) and fixed by processing the document again in the right language.
+  Search ranks each passage with its own language's configuration, so scores of different languages in one case
+  are not comparable.
 
 ### 10.4 When to evolve
 
@@ -713,7 +770,8 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 | API latency rises with more concurrent users | Raise `VERDICTUM_API_WORKERS` / `WEB_CONCURRENCY`; run several `api` replicas (stateless, sessions are in PostgreSQL) | Code, data model |
 | Job queue age grows (OCR or AI backlog) in the admin job monitor | Add `worker` replicas; `SKIP LOCKED` makes this safe. PDFium work is serialised per process, so replicas also add PDF throughput | Job semantics |
 | Need for high availability or several hosts | Managed PostgreSQL (RLS and roles carry over); an object-storage implementation of the `StorageBackend` protocol; a load balancer in front of Caddy or the API | Application code above `services/storage.py` |
-| Multi-region or per-firm data residency | One instance per region (simplest and auditable) with Bedrock in the matching region | Tenancy model |
+| Multi-region or per-firm data residency | One instance per region (simplest and auditable) with Bedrock in the matching region. Check first that Bedrock keeps inference in that region: as of 2026-10-27 Anthropic's Bedrock documentation lists only global routing for Claude in the India regions (`ap-south-1`, `ap-south-2`), so `VERDICTUM_BEDROCK_REGION=ap-south-1` does not keep inference in India (verify with AWS; [deployment.md](deployment.md)) | Tenancy model |
+| A third legal profile or another document language | A registry entry in `backend/verdictum/languages.py`, an OCR model in the image, a search profile with its partial index, the migration CHECKs and the locale bundles; taxonomy labels move to a JSON column in a new ADR ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)) | Hungarian and India behaviour |
 | Case files regularly exceed the context budget (`context_info.truncated` is common) | Hybrid retrieval with `pgvector` in the same database, per-document summarisation, or a larger context window | Grounding and verification contract |
 | Long Q&A answers or impatient users | Move Q&A to a job with polling, or stream the answer; switch provider calls to streaming before raising `VERDICTUM_AI_MAX_OUTPUT_TOKENS` beyond about 21k | Citation mapping |
 | Firm-wide or cross-case search at scale | Decide on making `ts_match_vq` usable under RLS (DBA review), or a dedicated search service fed from PostgreSQL | Per-case search API |
@@ -736,19 +794,22 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 | Security | A cross-site page submits a POST to the API | `403 origin_rejected` before routing; the CSRF token check (`403 csrf_failed`) is a second barrier | `test_sessions_csrf.py` |
 | Operability | Production starts with the development master key | The API refuses to start and lists the problems | `test_config.py` |
 | Concurrency | Two lawyers save edits on the same base version | The second save gets `409 version_conflict`; nothing is overwritten | `test_drafts_api.py` |
+| Compatibility | A Hungarian firm works after the India profile was added | The same search statement, prompt files, schema and demo output as before | `test_search_service.py` (`test_hu_only_case_compiles_to_todays_statement`), `test_ai_prompts.py` (SHA-256 of every Hungarian prompt), golden snapshots in `backend/tests/golden/` |
+| Language | A Marathi PDF's text layer is in the legacy Shree-Lipi font | Tesseract reads the page again (never vision); the reading replaces the layer only from the threshold of 83 up (pending the product owner's confirmation), otherwise the layer is kept with `text_layer_suspect` | `test_ingestion_extract.py` (`test_the_production_threshold_gates_replacing_a_suspect_layer`, `test_text_layer_suspect_rules`) |
 
 ---
 
 ## 12. Risks and technical debt
 
-Honest status as of 2026-10-17. Severity reflects impact on a production rollout.
+Honest status as of 2026-10-17; rows 3, 4 and 12 were updated and rows 20 to 25 (the India profile) added on
+2026-10-27. Severity reflects impact on a production rollout.
 
 | # | Item | Severity | Mitigation today | Next step |
 |---|---|---|---|---|
 | 1 | **No real-Claude evaluation yet.** All AI behaviour was exercised with the offline demo provider and fake SDK clients; no API key was used during development. | High | Request shapes follow the SDK and are unit-tested; verification protects against fabricated quotes | Build an evaluation set from the sample case and real (consented) files; tune effort and prompts |
 | 2 | **Hungarian legal content not reviewed by a Hungarian lawyer** (prompts, default templates, demo fixtures) | High | Prompts require `(ellenőrizendő)` for uncertain provisions; drafts carry a review notice | Review by the client's lawyers before go-live |
-| 3 | **No default taxonomy and templates for real firms.** A firm created with `create-admin` starts with an empty taxonomy and no templates. The default template library (`backend/verdictum/services/template_library.py`, `install_default_templates`) is used only by the demo seed (`python -m verdictum.seed`, added 2026-10-19), for its fictional demo firms. | Medium | Taxonomy and templates can be created through the admin API and screens | A CLI command or admin action that installs the default taxonomy and templates |
-| 4 | **No functional E2E tests.** The only Playwright spec, `frontend/e2e/screenshots.spec.ts`, signs in and captures the README screenshots against a seeded stack; no spec drives the core workflow, and Playwright does not run in CI. | Medium | Unit and integration tests on both tiers; compose smoke test in CI; the screenshot spec as a manual smoke check | Write Playwright specs for the core workflow and run them in CI |
+| 3 | **Default taxonomy and templates are opt-in for real firms.** Until 2026-10-20 a firm created with `create-admin` started with an empty taxonomy and no templates, and only the demo seed installed the defaults. Since then `create-admin --install-defaults`, the firm-settings action (`POST /api/admin/settings/install-defaults`) and every legal-profile switch install the profile's default categories and templates; a firm created without the flag still starts empty until an administrator installs them. | Low | Idempotent, non-destructive installation (`services/legal_profiles.py`), audited as `firm.defaults_installed` | Consider installing the defaults when a firm is created |
+| 4 | **No functional E2E tests.** The two Playwright specs, `frontend/e2e/screenshots.spec.ts` (Hungarian demo firm) and `screenshots-in.spec.ts` (Indian demo firm), sign in and capture the screenshots against a seeded stack; no spec drives the core workflow, and Playwright does not run in CI. | Medium | Unit and integration tests on both tiers; compose smoke test in CI; the screenshot specs and the language smoke script (`deploy/scripts/smoke_languages.py`) as manual checks against a running stack | Write Playwright specs for the core workflow and run them in CI |
 | 5 | **No independent security review or penetration test** | Medium | Threat model, control catalogue and security tests ([security.md](security.md)) | External review before handling real client files |
 | 6 | **No malware scanning of uploads** | Medium | Strict type, structure and macro checks; originals are only served as attachments with `nosniff` | Optional ClamAV (or similar) step in ingestion |
 | 7 | **No e-mail delivery** of invitations | Low | One-time link shown to the admin; token stored hashed and single-use | SMTP or provider integration |
@@ -756,7 +817,7 @@ Honest status as of 2026-10-17. Severity reflects impact on a production rollout
 | 9 | Non-streaming provider calls cap practical output at about 21k tokens | Low | Default `VERDICTUM_AI_MAX_OUTPUT_TOKENS` is 16,000 | Switch to `messages.stream(...)` before raising it |
 | 10 | Price table is in code (`backend/verdictum/ai/pricing.py`); Bedrock prices may differ from first-party prices | Low | Unknown models are priced at the most expensive known rate | Price overrides through configuration |
 | 11 | No refusal fallback on Bedrock (server-side fallback is Claude API only) | Low | Refusals are recorded and shown as `ai_refused` | Wire the SDK's client-side fallback for Bedrock |
-| 12 | Full-text GIN index is not used under RLS (non-leakproof operator) | Low | Per-case search uses the `case_id` index; verified in tests | DBA decision if cross-case search is added |
+| 12 | Full-text GIN indexes are not used under RLS (non-leakproof operator); since migration `0002` there are three (`ix_chunks_fts`, the partial `ix_chunks_fts_en` and `ix_chunks_fts_deva`), and Devanagari rows also pay for `translate()` | Low | Per-case search uses the `case_id` index; verified in tests | DBA decision if cross-case search is added; a stored `tsvector` column per language if per-case search gets slow (new ADR) |
 | 13 | Account lockout can be triggered by someone who knows a user's e-mail | Low | Admin unlock endpoint; lockout capped at 4 h | Consider CAPTCHA or risk-based throttling |
 | 14 | Audit log grows without bound | Low | Append-only by design; CSV export | Partitioning and archival policy |
 | 15 | Single host, local blob storage, no HA | Accepted | Backups with checksums and optional `age` encryption | See [10.4](#104-when-to-evolve) |
@@ -764,6 +825,12 @@ Honest status as of 2026-10-17. Severity reflects impact on a production rollout
 | 17 | **Key rotation is incomplete.** There is no re-encryption command, so retired master keys must be kept in `VERDICTUM_PREVIOUS_MASTER_KEYS`. CSRF tokens and MFA recovery-code hashes are derived from the *active* key only: after a rotation, write requests of existing sessions fail with `403 csrf_failed` until users sign in again, and existing recovery codes stop matching until MFA is set up again. | Medium | Rotation is optional; original files and TOTP secrets stay readable through the key id in each ciphertext | Re-encryption job; a keyring check for recovery codes ([ADR 0008](adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md)) |
 | 18 | Startup does not block the demo provider in production; the worker does not run the startup safety checks | Low | The UI shows a demo-mode badge; `.env.example` documents the provider choice; compose gives the worker the API's environment | Refuse `demo` in production unless explicitly allowed; call `check_startup` in the worker |
 | 19 | Module boundaries (for example `ai/` not importing `services/`) are kept by convention only | Low | Code review; the boundaries hold today | Add an import-linter contract to CI |
+| 20 | **Devanagari OCR accuracy is measured on fictional pages only.** With the Debian "fast" `hin` and `mar` models the proof pages read at character error rates of 0.58 % (Hindi), 0.15 % (Marathi) and 0.61 % (degraded Marathi). The Hindi and Marathi low-confidence threshold of 83 comes from 220 degraded readings of the same pages: it flags none of the 152 readings within 5 % error, but misses 8 of the 68 worse ones, and it awaits the product owner's confirmation. No real Indian scans were measured. | Medium | Page confidences and warnings are shown; the OCR self-test gates the image's models in CI; vision can re-read low-confidence pages where the firm enables it; `tessdata_best` was measured and was not better overall (worse on the clean pages and on most degraded readings, 0.15 percentage points better on the degraded page) | Measure on real (consented) scans from Indian firms; change only `LOW_CONFIDENCE_THRESHOLDS` or the model table |
+| 21 | **Indian legal content and the Hindi and Marathi UI are not reviewed** (the India prompts, 24 categories, 9 starter templates, demo fixtures, Hindi and Marathi word lists, the machine-translated UI) | High | Statutory references are marked "verify"; starter templates are flagged and their DOCX carries an advocate-review notice; the UI shows an *MT* badge; the prompts ask for uncertainty markers | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo in India (agreed by the product owner, not started as of 2026-10-27) |
+| 22 | **Devanagari search has no stemming accuracy guarantee.** It uses the `simple` configuration with a light suffix stripper, and its stopword and stem lists await a native speaker's review | Medium | Prefix matching on light stems; digits, danda, nukta and chandrabindu folded; tests on the sample texts | A native-speaker evaluation (for example 50 queries) before switching to PostgreSQL's `hindi` configuration, which would be a new partial index plus a search-profile entry |
+| 23 | **The Devanagari token estimate is a guess.** One token per Devanagari code point is conservative, so large Hindi or Marathi cases are truncated earlier than necessary | Low | Truncation is recorded and shown (`context_info`) | Calibrate with the token-counting API on the India demo case; change `estimate_tokens` only |
+| 24 | **Broken Devanagari text layers stay broken without Tesseract.** The legacy-font checks are calibrated on synthetic Shree-Lipi and Kruti Dev layers; other legacy fonts are not recognised | Low | `text_layer_suspect` warning; the Docker image ships Tesseract with the Hindi and Marathi models | Add a real Shree-Lipi PDF from a Maharashtra firm as a test fixture; recommend the Docker image |
+| 25 | **Data protection for India-profile firms is not legally reviewed.** The duties of the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 start in phases: most of the Rules' operative duties apply about 18 months after the Rules were notified in November 2025, that is about May 2027 (verify with Indian counsel). As of 2026-10-27 Claude on Bedrock offers no inference that stays in India ([10.4](#104-when-to-evolve); verify with AWS) | Medium | Vision OCR off for new India-profile firms; Tesseract-only re-checks of text layers; self-hosting; the demo provider sends nothing | Legal review by Indian counsel before production use in India ([security.md](security.md), [deployment.md](deployment.md)) |
 
 ---
 
@@ -778,4 +845,7 @@ Honest status as of 2026-10-17. Severity reflects impact on a production rollout
 - [deployment.md](deployment.md) and [operations.md](operations.md): running it
 - [testing.md](testing.md): test strategy and numbers
 - [adr/README.md](adr/README.md): decision records
-- [glossary.md](glossary.md): Hungarian legal and product terms
+- [translations.md](translations.md): UI languages, review status and translation rules
+- [design/indic/README.md](design/indic/README.md): design, decisions and status per phase of the Hindi, Marathi
+  and India legal-profile work
+- [glossary.md](glossary.md): legal and product terms

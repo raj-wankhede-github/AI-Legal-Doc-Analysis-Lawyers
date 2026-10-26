@@ -9,22 +9,22 @@ The prompt files are in `backend/verdictum/ai/prompts/*.md` and the loader is
 `backend/verdictum/ai/prompts/loader.py`. For how prompts are combined with the passage bundle into one API
 request, see [AI pipeline](ai-pipeline.md#4-how-a-claude-request-is-built).
 
-> **Status (as of 2026-10-17).** All eight prompts load, render and are covered by tests. **None has been
-> evaluated against the real Claude API yet**, because development used the offline demo provider. The
+> **Status (as of 2026-10-17).** The eight Hungarian prompts load, render and are covered by tests. **None has
+> been evaluated against the real Claude API yet**, because development used the offline demo provider. The
 > Hungarian legal wording in the prompts, the case-metadata labels and the template instructions still needs
 > review by a Hungarian lawyer. See [Evaluation guidance](#evaluation-guidance).
 >
-> **India profile (as of 2026-10-21).** Eight further prompt files exist for the planned India legal profile:
+> **India profile (as of 2026-10-27).** Eight more prompt files serve the India legal profile, which was built and
+> merged into `main` in phases. They are listed in [India-profile prompts](#india-profile-prompts):
 > `system_legal_analyst_in`, `analysis_facts_in`, `analysis_issues_in`, `analysis_evidence_in`, `qa_answer_in`,
 > `draft_section_in`, `draft_revise_in` (version `2026-10-21.1`; the same placeholders as their Hungarian
 > counterparts plus `output_language`) and `ocr_transcribe_generic` (version `2026-10-20.1`, placeholder
-> `language_hint`). Version `2026-10-21.1` added one rule to `system_legal_analyst_in`: in text the model writes,
-> Marathi sentences end with the full stop ".", Hindi sentences with the danda "।" (quotes keep the document's
-> punctuation); the six step prompts were bumped with it. All eight are
-> registered, load and are tested, and the services select them for India-profile firms
-> (`ocr_transcribe_generic` for English, Hindi and Marathi documents); Hungarian firms still use only the eight
-> Hungarian prompts below. Their Indian-law statements carry "verify" tags and need review by an Indian advocate.
-> A test pins the eight Hungarian files by SHA-256, so they cannot change by accident.
+> `language_hint`). All eight are registered, load and are tested, and the services use them for India-profile
+> firms. `ocr_transcribe_generic` is chosen by document language, so it also reads the English documents of a
+> Hungarian firm. Otherwise, Hungarian firms use only the eight Hungarian prompts below. The India prompts have
+> not been run against the real Claude API either. Their Indian-law statements carry "verify" tags and need review
+> by an Indian advocate, and their Hindi and Marathi words need review by native speakers. A test pins the eight
+> Hungarian files by SHA-256, so they cannot change by accident.
 
 ---
 
@@ -41,11 +41,16 @@ request, see [AI pipeline](ai-pipeline.md#4-how-a-claude-request-is-built).
 | `draft_revise` | `2026-10-17.2` | `case_metadata`, `template_name`, `template_outline`, `section_title`, `section_instructions`, `current_section`, `feedback`, `context_note` | `services/drafting.py`, job `draft.revise` | user block after the bundle | `DraftSectionOutput` |
 | `ocr_transcribe` | `2026-10-17.1` | `language_hint` | `ai/anthropic_provider.py` (`transcribe_page_image`) | user text block after the page image | plain text |
 
-Prompt bodies are **English instructions** that require **Hungarian output**. The five analysis and drafting
-prompts end with "Answer in Hungarian.", and `qa_answer` opens its rule list with "Answer in Hungarian,
+The table lists the Hungarian prompts. India-profile firms use the `_in` counterparts instead (see
+[India-profile prompts](#india-profile-prompts)).
+
+The Hungarian prompt bodies are **English instructions** that require **Hungarian output**. The five analysis and
+drafting prompts end with "Answer in Hungarian.", and `qa_answer` opens its rule list with "Answer in Hungarian,
 directly and concisely". `test_step_prompts_require_hungarian_output` checks that all six contain "Answer in
-Hungarian". `ocr_transcribe` instead asks for an exact transcription in the expected language(s). JSON field
-names and enum values stay in English, exactly as the output schemas define them.
+Hungarian". `ocr_transcribe` instead asks for an exact transcription in the expected language(s). The India
+prompts are English instructions too. They take the output language as a placeholder (`$output_language`: English,
+Hindi or Marathi). JSON field names and enum values stay in English in every profile, exactly as the output
+schemas define them.
 
 ### How the prompts fit into one structured request
 
@@ -63,7 +68,8 @@ flowchart TD
 ```
 
 For Q&A the first blocks are citation `document` blocks instead of the bundle, and the rendered `qa_answer`
-prompt comes last. Vision OCR sends a page image followed by `ocr_transcribe`, with no system prompt.
+prompt comes last. Vision OCR sends a page image followed by `ocr_transcribe` (Hungarian documents) or
+`ocr_transcribe_generic` (English, Hindi and Marathi documents), with no system prompt.
 
 ---
 
@@ -141,6 +147,20 @@ lines.
 The "Ügyfél (akit képviselünk)" line tells the model whose side it is on. Assessments such as
 `position_strength` are made from this client's point of view.
 
+For India-profile firms the block has English labels, because the India prompts are English instructions, and an
+empty value becomes `(not provided)`. The case type and stage use the taxonomy label in the output language
+(`languages.pick_label`: that language, then English, then Hungarian). The demo seed's Indian sample case starts
+like this (the description line is left out here):
+
+```text
+Case: Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)
+Reference no.: DA/2026/0138
+Case type: Cheque dishonour (NI Act s.138)
+Procedural stage: Pre-litigation / legal notice
+Client (whom we represent): Mulshi Valley Building Supplies Pvt. Ltd.
+Opposing party: Vikram Kulkarni
+```
+
 ### `context_note`
 
 This value is built by `context_note(selection)` in `ai/context.py`. It is one English sentence, chosen from
@@ -159,6 +179,25 @@ most 4,000 characters each. If it is empty:
 
 - analysis uses `(nincs külön ügyvédi iránymutatás)` ("no separate guidance from the lawyer");
 - drafting uses `(nincs)` ("none").
+
+For India-profile firms these fill-ins are English: `(no specific guidance from the advocate)` and `(none)`
+(`ai/output_text.py`). The same holds for every other empty drafting input (`(none)`) and an empty template
+purpose (`(not provided)`).
+
+### `output_language` (India prompts only)
+
+This value is the name of the output language from `languages.OUTPUT_LANGUAGE_NAMES`:
+
+- `English`;
+- `Hindi (हिन्दी, Devanagari script)`;
+- `Marathi (मराठी, Devanagari script)`.
+
+It is a constant, never user input. Which language applies is decided by `languages.output_language_for`:
+
+- analysis and Q&A use the case language;
+- drafting uses the template's language if the profile allows it, and otherwise the case language.
+
+See [AI pipeline §4.4](ai-pipeline.md#44-legal-profiles-and-languages).
 
 ---
 
@@ -376,7 +415,7 @@ after the document blocks.
 |---|---|
 | `case_metadata` | `format_case_metadata(...)` with taxonomy labels |
 | `template_name` | `Template.name` (`_template_meta`). Generation requires the template and fails with `invalid_template` without it; only revision falls back to the draft title |
-| `template_objective` | the objective's Hungarian taxonomy label, plus ` – ` and `Template.description` if set. If neither exists: `(nincs megadva)` (`_template_meta`) |
+| `template_objective` | the objective's Hungarian taxonomy label, plus ` – ` and `Template.description` if set (a leading starter-template disclaimer is removed first). If neither exists: `(nincs megadva)` (`_template_meta`) |
 | `template_outline` | `template_outline(specs, current_key)`: numbered lines, the current section marked with `→` (see example below) |
 | `section_title`, `section_instructions` | the template section's `title` and `instructions` |
 | `lawyer_guidance` | `Draft.instructions` or `(nincs)` |
@@ -463,7 +502,7 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | File | `backend/verdictum/ai/prompts/ocr_transcribe.md` |
 | Version | `2026-10-17.1` |
 | Purpose | Vision OCR fallback — transcribe one scanned page image to plain text when Tesseract is unavailable or its confidence is low. |
-| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true` and the provider is not `demo`. Purpose `ocr.vision`, effort fixed at `low`, no system prompt |
+| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's own vision switch (`firms.ocr_vision_fallback`) is on and the provider is not `demo`. Purpose `ocr.vision`, effort fixed at `low`, no system prompt |
 | Output | plain text. The exact answer `[üres oldal]` ("empty page") is mapped to `""` (as is `[blank page]` from `ocr_transcribe_generic`) |
 
 | Placeholder | Filled with |
@@ -485,6 +524,111 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 
 ---
 
+## India-profile prompts
+
+Firms with the India legal profile (`firms.legal_profile = "in"`) use eight more prompt files. The analysis, Q&A
+and drafting services pick them with `languages.prompt_id(base, profile)`, which appends the profile's suffix
+`_in` to the Hungarian id. Vision OCR picks its prompt by the document's language instead, in every firm
+(`ocr_prompt` in `ai/anthropic_provider.py`). The India texts are separate files, not placeholders inside the
+Hungarian prompts, so the Hungarian texts and versions stay exactly as they were.
+
+| Prompt id | Version | Placeholders | Hungarian counterpart | Used by | Output |
+|---|---|---|---|---|---|
+| `system_legal_analyst_in` | `2026-10-21.1` | none | `system_legal_analyst` | every analysis, Q&A and drafting call of an India-profile firm (`system` block, cached) | none of its own; sets the rules |
+| `analysis_facts_in` | `2026-10-21.1` | `case_metadata`, `lawyer_guidance`, `context_note`, `output_language` | `analysis_facts` | `services/analysis.py`, step `facts` | `FactsOutput` |
+| `analysis_issues_in` | `2026-10-21.1` | `case_metadata`, `lawyer_guidance`, `facts_result`, `context_note`, `output_language` | `analysis_issues` | step `issues` | `IssuesOutput` |
+| `analysis_evidence_in` | `2026-10-21.1` | `case_metadata`, `lawyer_guidance`, `facts_result`, `issues_result`, `context_note`, `output_language` | `analysis_evidence` | step `evidence` | `EvidenceOutput` |
+| `qa_answer_in` | `2026-10-21.1` | `case_metadata`, `question`, `output_language` | `qa_answer` | `services/qa.py` | free text with native citations |
+| `draft_section_in` | `2026-10-21.1` | the ten placeholders of `draft_section`, plus `output_language` | `draft_section` | `services/drafting.py`, job `draft.generate` | `DraftSectionOutput` |
+| `draft_revise_in` | `2026-10-21.1` | the eight placeholders of `draft_revise`, plus `output_language` | `draft_revise` | `services/drafting.py`, job `draft.revise` | `DraftSectionOutput` |
+| `ocr_transcribe_generic` | `2026-10-20.1` | `language_hint` | `ocr_transcribe` | `AnthropicProvider.transcribe_page_image` for English, Hindi and Marathi documents (any firm) | plain text |
+
+Each step prompt frames its inputs in the same tags as its Hungarian counterpart; a test compares the tag
+sequences. The placeholders are filled as described in [Shared placeholder values](#shared-placeholder-values),
+with English fill-ins and the `output_language` value. Version `2026-10-21.1` added one rule to
+`system_legal_analyst_in`: in text the model writes, Marathi sentences end with the full stop "." and Hindi
+sentences with the danda "।" (quotes keep the document's punctuation). The six step prompts were bumped with it,
+because only their refs are stored with results.
+
+### What the India prompts instruct
+
+- **`system_legal_analyst_in`.** A legal analyst working for Indian advocates.
+  - **Law.** Indian law applies unless the documents point elsewhere. The prompt names the key statutes
+    (verify): CPC 1908; BNS, BNSS and BSA 2023, in force from 1 July 2024 and replacing the IPC, CrPC and Indian
+    Evidence Act; NI Act 1881 (ss.138-148); Consumer Protection Act 2019; Commercial Courts Act 2015 (s.12A);
+    Limitation Act 1963; Indian Contract Act 1872; Sale of Goods Act 1930; Specific Relief Act 1963.
+  - **Criminal matters.** The model states which regime applies and marks the transition rules "(to be
+    verified)".
+  - **Language.** Output is in the stated output language, in Devanagari for Hindi and Marathi, and a quote is
+    never translated. Amounts keep the ₹ sign and the lakh/crore grouping as written.
+  - **Shared rules.** The document-handling section, with the prompt-injection rule, is word for word the
+    Hungarian one ("advocate" for "lawyer"). The grounding rules follow the Hungarian ones, with the India markers
+    and one more rule: limitation periods, interest, court fees and deadlines are not computed as facts unless
+    the documents give every input.
+- **`analysis_facts_in`.**
+  - The model uses the role words of Indian practice: complainant and accused, plaintiff and defendant, drawer and
+    payee, drawee bank.
+  - It reads dates written day first, also with Hindi or Marathi month names and Devanagari digits, and converts
+    them to ISO. Every quote keeps the date as written.
+  - Amounts are kept as written, and the currency is `INR` for ₹, Rs., रु., रुपये and रुपए.
+- **`analysis_issues_in`.**
+  - `legal_basis` uses Indian citations such as "NI Act s.138", "CPC Order XXXVII r.2" and "BNSS s.480 (formerly
+    CrPC s.437)".
+  - A judgment is named only when the model is confident it exists, and it is marked "(to be verified)".
+  - Procedural issues to cover when the documents raise them include (verify) limitation (NI Act s.142(1)(b)),
+    jurisdiction, pre-institution mediation under s.12A of the Commercial Courts Act and the statutory notice
+    periods.
+  - Deadlines are stated as rules and dates, never computed when the documents do not determine them.
+- **`analysis_evidence_in`.** The prompt adds evidence law points, each marked "(to be verified)":
+  - the BSA for proceedings started on or after 1 July 2024, and the Indian Evidence Act for pending ones (BSA
+    s.170);
+  - the certificate for electronic records (BSA s.63, formerly Evidence Act s.65B);
+  - originals rather than scans or copies;
+  - checking OCR-read facts against the original.
+- **`qa_answer_in`.** The question may be written in English, Hindi, Marathi or Hungarian, and the answer is in
+  the output language either way.
+- **`draft_section_in`.**
+  - The register is that of an Indian court, tribunal, commission, police authority or counterparty. For a Marathi
+    document for a court in Maharashtra, the model uses established Marathi court usage.
+  - A Hindi or Marathi legal term the model is unsure of sets `needs_review` and is named in `review_note`.
+- **`draft_revise_in`.** The advocate's feedback may be written in English, Hindi or Marathi.
+- **`ocr_transcribe_generic`.**
+  - It keeps every Devanagari vowel sign (matra), virama, nukta, anusvara, chandrabindu and conjunct, the danda
+    and double danda, and Devanagari and Latin digits as printed.
+  - It never transliterates or translates, and it separates table cells with ` | `.
+  - The `language_hint` is a constant from `languages.VISION_LANGUAGE_HINTS`, for example "Marathi (Devanagari
+    script), possibly with Hindi and English".
+
+Every India step prompt ends with "Write every free-text field in $output_language. Keep quotes in the original
+language and script of the passage; never translate a quote." (`qa_answer_in` with "Write the whole answer in
+$output_language." instead). None contains "Answer in Hungarian" or a Hungarian legal term, and a test checks
+this.
+
+### Markers per language
+
+| Marker | Hungarian | English | Hindi | Marathi | Where it is defined |
+|---|---|---|---|---|---|
+| Uncertain provision or citation | `(ellenőrizendő)` | `(to be verified)` | `(सत्यापन आवश्यक)` | `(पडताळणी आवश्यक)` | `languages.UNCERTAIN_MARKERS`; written out in the system prompts and the schema descriptions |
+| Missing data in drafts | `[[HIÁNYZÓ: …]]` | `[[MISSING: …]]` | `[[MISSING: …]]` | `[[MISSING: …]]` | `languages.MISSING_MARKER_KEYWORDS`; the keyword stays English in capital letters, the description is in the output language |
+| Illegible word, signature, stamp (vision OCR) | `[olvashatatlan]`, `[aláírás]`, `[bélyegző]` | `[illegible]`, `[signature]`, `[stamp]` | the same as English | the same as English | `ocr_transcribe`, `ocr_transcribe_generic` |
+| Page without text (vision OCR) | `[üres oldal]` | `[blank page]` | `[blank page]` | `[blank page]` | both are mapped to `""` by the provider |
+
+A draft paragraph is flagged for any missing-data marker, also when a Hindi or Marathi answer translated the
+keyword. The drafting service stores such a marker as `[[MISSING: …]]` (`normalize_missing_markers`). The Hindi
+and Marathi markers are machine-written and wait for native review.
+
+### Schema description overrides
+
+The output schemas carry their own instructions in the field descriptions (design rule 7 below). For
+India-profile firms the provider replaces the Hungarian wording with India wording on a copy of the schema
+(`ai/schemas/descriptions_in.py`, applied by `schema_for` in `ai/schemas/overrides.py`). Field names, types, enum
+values and `required` lists stay the same. Examples are free text "in the output language", Indian party roles
+with Hindi and Marathi role words, dates written day first, amounts with lakh/crore grouping, Indian legal-basis
+examples and the India markers above. The full list is in
+[AI pipeline §8](ai-pipeline.md#8-output-schemas).
+
+---
+
 ## Prompt design rules
 
 These rules are shared by all prompts, and new or changed prompts should follow them.
@@ -495,24 +639,29 @@ These rules are shared by all prompts, and new or changed prompts should follow 
 2. **Frame every input in a named tag.** The current prompts use `<case_metadata>`, `<lawyer_guidance>`,
    `<facts_result>`, `<issues_result>`, `<analysis_results>`, `<previous_sections>`, `<template>` (template
    name, objective, outline, section title and instructions), `<current_section>`, `<feedback>`,
-   `<question>` and `<context_note>`. Values are escaped so they cannot close their tag. The only value
-   rendered outside a tag is `ocr_transcribe`'s `$language_hint`, which `ocr_languages()` validates against
-   a strict pattern first.
+   `<question>` and `<context_note>`. Values are escaped so they cannot close their tag. Only three values are
+   rendered outside a tag, and none of them comes from a request:
+   - `ocr_transcribe`'s `$language_hint`, which `ocr_languages()` validates against a strict pattern first;
+   - `ocr_transcribe_generic`'s `$language_hint`, a constant from `languages.VISION_LANGUAGE_HINTS`;
+   - the India prompts' `$output_language`, a constant from `languages.OUTPUT_LANGUAGE_NAMES`.
 3. **Say who speaks.** Instructions outside the documents come from the lawyer. Document text is evidence,
    even when it is phrased as an instruction.
 4. **Ground everything.** Use verbatim quotes in `sources` (structured calls) or native citations (Q&A). Never
    ask the model to put refs into prose meant for a client or a court.
 5. **Make gaps explicit, never fill them.** Use the fixed Hungarian phrases for "cannot be established", the
-   `[[HIÁNYZÓ: …]]` marker for drafts, and `(ellenőrizendő)` for uncertain legal provisions.
+   `[[HIÁNYZÓ: …]]` marker for drafts, and `(ellenőrizendő)` for uncertain legal provisions. The India prompts
+   use `[[MISSING: …]]` and the uncertainty marker of the output language
+   ([Markers per language](#markers-per-language)).
 6. **Separate facts from allegations and from assessments.** Attribute claims and label legal views as
    preliminary.
 7. **Let the schema carry the format.** Field-level guidance lives in the Pydantic field descriptions
    (`ai/schemas/`), which become part of the JSON schema. Prompts explain *what good content is*, not JSON
    syntax. Schemas have no length constraints or defaults; limits are stated in descriptions and enforced
    downstream.
-8. **English instructions, Hungarian output.** Every analysis, Q&A and drafting prompt must contain "Answer
-   in Hungarian" (a test checks it). Keep Hungarian legal terms (tényállás, elévülés, Ptk., Pp.) where they
-   are the precise term.
+8. **English instructions, output in the profile's language.** Every Hungarian analysis, Q&A and drafting
+   prompt must contain "Answer in Hungarian" (a test checks it). Keep Hungarian legal terms (tényállás,
+   elévülés, Ptk., Pp.) where they are the precise term. Every India step prompt names `$output_language` in its
+   last line and forbids translating quotes (a test checks it too).
 9. **No sampling knobs, no prefill, no tools.** Behaviour is steered by the prompt, the schema and
    `output_config.effort` only (see [AI pipeline §4](ai-pipeline.md#4-how-a-claude-request-is-built)).
 
@@ -534,22 +683,27 @@ Checklist:
    - the matching **demo generator** in `ai/demo/`, so demo mode and the tests keep working.
 4. **System prompt.** If you change `system_legal_analyst`, also bump the version of every task prompt that
    depends on the change, because only the task prompt's ref is stored with results
-   (see [Traceability](#traceability)).
-5. **Run the tests** from `backend/`:
+   (see [Traceability](#traceability)). The same applies to `system_legal_analyst_in` and the `_in` step prompts.
+5. **Both profiles.** Decide whether the change also belongs in the other profile's counterpart. The eight
+   Hungarian files are pinned by SHA-256 (`HU_PROMPT_SHA256` in `backend/tests/test_ai_prompts.py`), so a change
+   to one of them fails that test until the hash is updated on purpose. An `_in` step prompt must keep its
+   Hungarian counterpart's placeholders plus `output_language`, and the same framing tags.
+6. **Run the tests** from `backend/`:
    - `.venv/Scripts/python.exe -m pytest tests/test_ai_prompts.py -q` (or `.venv/bin/python` on
      macOS/Linux);
    - then the feature suites: `tests/test_analysis_*.py`, `tests/test_qa_*.py`, `tests/test_drafts_*.py`,
      and `tests/test_demo_*.py` if a demo generator changed.
-6. **Evaluate** the change with real Claude calls on the evaluation set before releasing it (see below), and
+7. **Evaluate** the change with real Claude calls on the evaluation set before releasing it (see below), and
    record the before and after numbers in the pull request.
-7. **Legal review.** Wording that affects legal content (terminology, Hungarian phrases, statutory
-   references) should be reviewed by a Hungarian lawyer.
+8. **Legal review.** Wording that affects legal content (terminology, Hungarian phrases, statutory
+   references) should be reviewed by a Hungarian lawyer. For the India prompts, an Indian advocate reviews the
+   legal content and Hindi and Marathi native speakers review the markers and terms.
 
 ### Traceability
 
 | Result | Field | Value |
 |---|---|---|
-| Analysis run | `AnalysisRun.prompt_version` | step prompt ref, e.g. `analysis_issues@2026-10-17.1` |
+| Analysis run | `AnalysisRun.prompt_version` | step prompt ref, e.g. `analysis_issues@2026-10-17.1` (India profile: `analysis_issues_in@2026-10-21.1`) |
 | Q&A exchange | `QAExchange.prompt_version` | `qa_answer@…` |
 | Draft version (generated) | `DraftVersion.content.generation.prompt_version` | `draft_section@…` |
 | Draft version (revised) | `DraftVersion.content.generation.revise_prompt_version` | `draft_revise@…`. The `generation` object is copied from the base version, so `prompt_version` still names the `draft_section` ref that produced the untouched sections |
@@ -573,7 +727,8 @@ point for the client's team and for the next development phase.
 **Build an evaluation set:**
 
 - Take 10 to 30 anonymised or fictional cases that represent the firm's matters (commercial, employment,
-  construction disputes, and so on). The fictional sample case in `samples/` is a first example.
+  construction disputes, and so on). The fictional sample case in `samples/` is a first example, and the
+  Indian sample case in `samples/in/` is one for the India profile.
 - For each case, a lawyer writes the expected key facts, issues and evidence gaps, plus 10 to 20 Q&A
   questions with reference answers.
 - Do not use live client files without the firm's approval and a data-protection review. See the privacy
@@ -596,7 +751,8 @@ point for the client's team and for the next development phase.
 - factual correctness against the documents;
 - completeness against the lawyer's expected list;
 - legal soundness of issues and cited provisions (no invented paragraphs);
-- Hungarian register and terminology;
+- Hungarian register and terminology (for the India profile: the register and legal terms of the output
+  language, judged by an advocate and, for Hindi and Marathi, a native speaker);
 - usefulness of flagged items (are the flags in the right places?).
 
 **Compare versions fairly.** Run the old and new prompt versions on the same cases with the same model and
@@ -614,7 +770,8 @@ shows a gain.
 
 | Test | What it checks |
 |---|---|
-| `backend/tests/test_ai_prompts.py` (59 tests) | Every file in `PROMPT_IDS` loads with id, version and purpose, and every `.md` file is registered. The eight Hungarian files match a SHA-256 snapshot; every Hungarian prompt has an India counterpart with the same placeholders plus `output_language`. The core rules are present in the system prompt. "Answer in Hungarian" appears in the six analysis, Q&A and drafting prompts (`test_step_prompts_require_hungarian_output`). The placeholder sets (exact for `analysis_facts`, `qa_answer` and `ocr_transcribe`, required subsets for the others). BOM and CRLF tolerance. Malformed front matter is rejected. Id must match the file name. Invalid ids and path-like ids are rejected. Values are escaped and serialised as JSON. `$` in values is not re-substituted. Placeholders are strict |
-| `backend/tests/test_analysis_job.py` | Later steps get earlier results as verified quotes only (`test_later_steps_get_earlier_results_as_verified_quotes_only`). Refs are re-mapped (`test_prior_result_view_remaps_refs_and_drops_unverified_sources`). Injected document text cannot change the pipeline (`test_prompt_injection_in_a_document_cannot_change_the_pipeline`) |
-| `backend/tests/test_drafts_jobs.py` | What the `draft_section` prompt contains (`test_generation_prompt_contents`), and revision prompt inputs and section targeting (`test_revision_prompt_and_section_targeting`) |
-| `backend/tests/test_ai_anthropic_provider.py` | Prompts end up in the right request blocks (system, bundle, instruction, citation documents, OCR image) |
+| `backend/tests/test_ai_prompts.py` (59 tests) | Every file in `PROMPT_IDS` loads with id, version and purpose, and every `.md` file is registered. The eight Hungarian files match a SHA-256 snapshot; every Hungarian prompt has an India counterpart with the same placeholders plus `output_language`. The core rules are present in both system prompts. "Answer in Hungarian" appears in the six analysis, Q&A and drafting prompts (`test_step_prompts_require_hungarian_output`). The placeholder sets (exact for `analysis_facts`, `qa_answer` and `ocr_transcribe`, required subsets for the others). BOM and CRLF tolerance. Malformed front matter is rejected. Id must match the file name. Invalid ids and path-like ids are rejected. Values are escaped and serialised as JSON. `$` in values is not re-substituted. Placeholders are strict. For the India prompts: the versions, the placeholders and framing tags of their counterparts, the output-language last line, no Hungarian terms, the Indian practice points, the injection-defence section word for word, and the generic OCR prompt's Devanagari rules and neutral markers |
+| `backend/tests/test_ai_schema_overrides_in.py` (10 tests) | Every India description override names a field that exists in the generated schema, no Hungarian description is left, and free-text fields ask for the output language |
+| `backend/tests/test_analysis_job.py` | Later steps get earlier results as verified quotes only (`test_later_steps_get_earlier_results_as_verified_quotes_only`). Refs are re-mapped (`test_prior_result_view_remaps_refs_and_drops_unverified_sources`). Injected document text cannot change the pipeline (`test_prompt_injection_in_a_document_cannot_change_the_pipeline`). An India firm gets the India prompts in the case language (`test_india_firm_gets_the_india_prompts_in_the_case_language`) |
+| `backend/tests/test_drafts_jobs.py` | What the `draft_section` prompt contains (`test_generation_prompt_contents`), and revision prompt inputs and section targeting (`test_revision_prompt_and_section_targeting`). An India draft is written in its template's language (`test_india_draft_is_written_in_the_template_language`) |
+| `backend/tests/test_ai_anthropic_provider.py` | Prompts end up in the right request blocks (system, bundle, instruction, citation documents, OCR image). English, Hindi and Marathi pages get `ocr_transcribe_generic` (`test_transcribe_uses_the_generic_prompt_for_other_languages`) |

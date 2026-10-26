@@ -1,7 +1,12 @@
 # Testing
 
-> **Status:** numbers as of 2026-10-17/18 (v0.1.0 showcase build). The backend and frontend results below were
-> verified locally after all merges. The CI workflow in `.github/workflows/ci.yml` is configured as described in
+> **Status:** numbers as of 2026-10-27, after the Hindi/Marathi work and the India legal profile, which were built
+> and merged into `main` in phases (status per phase in [docs/design/indic/README.md](design/indic/README.md)). The
+> v0.1.0 showcase build was first verified on 2026-10-17/18. The backend and frontend results below were verified
+> locally; the same commit also passed all five CI jobs on GitHub Actions on 2026-10-26 ([§10](#10-ci-pipeline)).
+> CI times are UTC and local dates are local time (UTC+5:30): the CI run (21:05-21:17 UTC) was already on
+> 2026-10-27 in local time, after the local close-out.
+> The CI workflow in `.github/workflows/ci.yml` is configured as described in
 > [§10](#10-ci-pipeline). Its first run on GitHub found two problems: a date-bucketing bug in the usage report
 > on the runner's SQLite version (fixed in the backend) and Trivy secret-scanning false positives in installed
 > third-party Python packages (allow-listed in `.github/trivy-secret.yaml`). After those fixes all five jobs
@@ -35,18 +40,20 @@ run everything locally (on SQLite and on PostgreSQL), what CI runs, the test dat
 
 | Suite | Tool | Size | Last verified result (2026-10-17 unless dated) |
 |---|---|---|---|
-| Backend on SQLite (default) | pytest | 72 test modules, **2,228 tests** collected | **2,167 passed, 61 skipped, 0 failed** (2026-10-27, phase 4 close-out: the calibrated hi/mr OCR threshold and the India demo Q&A ranking; on 2026-10-26 2,158 passed after the review fixes of the Shree-Lipi check and the digit-neutral search; before them 2,155 passed and 59 skipped; earlier that day 2,118 passed and 58 skipped after the fixes of the phase 3 code review; before them the phase 3 gate (Indian demo firm and demo provider, OCR self-test, frontend screens) had 2,116 passed; earlier that day 2,022 passed and 57 skipped after the fixes of the phase 2 code review; on 2026-10-21 after the English-default change, and earlier that day the gate of the phase-2 answers: Marathi full stop, Hindi OCR danda, re-run after its review fixes; on 2026-10-20 the wave-2 gate covered per-document OCR, Devanagari search and verification, India prompts, profiles API). The 61 skips are environment-gated: 54 need PostgreSQL, 7 need a local Tesseract binary (with `hin` and `mar` for six of them); all 7 passed inside the api image (below) |
-| Backend `postgres`-marked tests on PostgreSQL 17 | pytest `-m postgres` (`test_migrations.py`, `test_postgres_rls.py`, `test_core.py`, `test_search_service.py`, `test_postgres_profiles.py`, `test_postgres_document_language.py`) | 54 tests | **54 passed** (2026-10-27, within the full PostgreSQL run of the phase 4 close-out; on 2026-10-26 within the full PostgreSQL run after the review fixes of the Shree-Lipi check and the digit-neutral search, which added the index plans of a Devanagari-digit query; 52 before them, and in the phase 3 gate; earlier that day after the fixes of the phase 2 code review; on 2026-10-21 after the review fixes of the phase-2 answers; on 2026-10-20 the wave-2 gate; migration `0002` on a LATIN2 database, RLS, per-language search index plans, concurrent profile and language changes) |
-| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 2,228 tests | **2,220 passed, 8 skipped** (2026-10-27, local `deploy/scripts/test-pg.sh`, phase 4 close-out; 2,211 on 2026-10-26 after the review fixes of the Shree-Lipi check and the digit-neutral search, 2,206 before them; 7 skips need a local Tesseract binary, and `test_queries_without_devanagari_digits_return_the_recorded_results` compares the recorded SQLite results on SQLite only, while on PostgreSQL the recorded statements pin them; earlier that day 2,170 passed and 6 skipped after the fixes of the phase 3 code review), including the 39 seed tests |
-| Real-Tesseract tests in the api image | pytest inside `verdictum-indic-verify/api:indic` (Tesseract 5.3.0, `hun`, `eng`, `hin`, `mar`), the repository mounted read-only | 9 modules (`test_ingestion_extract`, `test_ocr_selftest`, `test_ingestion_pipeline`, `test_worker_ocr_packs`, `test_demo_sample_fixtures`, `test_demo_sample_fixtures_in`, `test_config`, `test_languages`, `test_text_scripts`), 367 tests | **367 passed, 0 skipped** (2026-10-27, phase 4 close-out, with the calibrated threshold 83 for the Hindi and Marathi re-reads; 360 on 2026-10-26 after the review fixes of the Shree-Lipi check, 358 before them, 334 before the check), including the seven real-OCR tests that skip on Windows (the Shree-Lipi re-read of the Marathi proof page: Tesseract replaced the layer, confidence 93.8, gate CER 0.0031); `python -m verdictum.ocr_selftest` passed in the image for the three Hindi/Marathi proof pages (gate CER 0.0058, 0.0015, 0.0061) |
-| Backend coverage | pytest-cov, branch coverage | `verdictum` package | **94 %** in the local SQLite run, **95 %** in the CI `backend` job (statements and branches; [§12](#12-coverage)) |
+| Backend on SQLite (default) | pytest | 72 test modules, **2,228 tests** collected | **2,167 passed, 61 skipped, 0 failed** (2026-10-27, phase 4 close-out: the calibrated hi/mr OCR threshold and the India demo Q&A ranking; on 2026-10-26 2,158 passed after the review fixes of the Shree-Lipi check and the digit-neutral search; before them 2,155 passed and 59 skipped; earlier that day 2,118 passed and 58 skipped after the fixes of the phase 3 code review; before them the phase 3 gate (Indian demo firm and demo provider, OCR self-test, frontend screens) had 2,116 passed; earlier that day 2,022 passed and 57 skipped after the fixes of the phase 2 code review; on 2026-10-21 after the English-default change, and earlier that day the gate of the phase-2 answers: Marathi full stop, Hindi OCR danda, re-run after its review fixes; on 2026-10-20 the wave-2 gate covered per-document OCR, Devanagari search and verification, India prompts, profiles API). The 61 skips are environment-gated: 54 need PostgreSQL, 7 need a local Tesseract binary (six of them with the Marathi model `mar`, four of those also with `hin`); all 7 passed inside the api image (below). In the CI `backend` job on the same commit (Ubuntu, Tesseract with `hun`, `eng`, `hin` and `mar`): **2,174 passed, 54 skipped** (2026-10-26; the 7 real-OCR tests ran, the 54 PostgreSQL tests run in the job's next step) |
+| Backend `postgres`-marked tests on PostgreSQL 17 | pytest `-m postgres` (`test_migrations.py`, `test_postgres_rls.py`, `test_core.py`, `test_search_service.py`, `test_postgres_profiles.py`, `test_postgres_document_language.py`) | 54 tests | **54 passed** (2026-10-27, within the full PostgreSQL run of the phase 4 close-out; on 2026-10-26 within the full PostgreSQL run after the review fixes of the Shree-Lipi check and the digit-neutral search, which added the index plans of a Devanagari-digit query; 52 before them, and in the phase 3 gate; earlier that day after the fixes of the phase 2 code review; on 2026-10-21 after the review fixes of the phase-2 answers; on 2026-10-20 the wave-2 gate; migration `0002` on a LATIN2 database, RLS, per-language search index plans, concurrent profile and language changes); in the CI `backend` job's `-m postgres` step: **54 passed** (2026-10-26) |
+| Backend full suite on PostgreSQL 17 | pytest via `deploy/scripts/test-pg.sh` locally; CI job `backend-postgres` | 2,228 tests | **2,220 passed, 8 skipped** (2026-10-27, local `deploy/scripts/test-pg.sh`, phase 4 close-out; 2,211 on 2026-10-26 after the review fixes of the Shree-Lipi check and the digit-neutral search, 2,206 before them; 7 skips need a local Tesseract binary, and `test_queries_without_devanagari_digits_return_the_recorded_results` compares the recorded SQLite results on SQLite only, while on PostgreSQL the recorded statements pin them; earlier that day 2,170 passed and 6 skipped after the fixes of the phase 3 code review), including the 39 seed tests. CI job `backend-postgres` on the same commit: **2,220 passed, 8 skipped** (2026-10-26) |
+| Real-Tesseract tests in the api image | pytest inside `verdictum-indic-verify/api:indic` (Tesseract 5.3.0, `hun`, `eng`, `hin`, `mar`), the repository mounted read-only | 9 modules (`test_ingestion_extract`, `test_ocr_selftest`, `test_ingestion_pipeline`, `test_worker_ocr_packs`, `test_demo_sample_fixtures`, `test_demo_sample_fixtures_in`, `test_config`, `test_languages`, `test_text_scripts`), 367 tests | **367 passed, 0 skipped** (2026-10-27, phase 4 close-out, with the calibrated threshold 83 for the Hindi and Marathi re-reads, pending the product owner's confirmation; 360 on 2026-10-26 after the review fixes of the Shree-Lipi check, 358 before them, 334 before the check), including the seven real-OCR tests that skip on Windows (the Shree-Lipi re-read of the Marathi proof page: Tesseract replaced the layer, confidence 93.8, gate CER 0.0031); `python -m verdictum.ocr_selftest` passed in the image for the three Hindi/Marathi proof pages (gate CER 0.0058, 0.0015, 0.0061; [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)) |
+| Backend coverage | pytest-cov, branch coverage | `verdictum` package | **94 %** in the local SQLite run (2026-10-17), **95 %** in the CI `backend` job (2026-10-26: 13,538 statements, 484 missed; 3,556 branches, 337 partial; [§12](#12-coverage)) |
 | Frontend | Vitest + Testing Library (jsdom) | **53 test files, 780 tests** | **All passing** (2026-10-27, phase 4 close-out; on 2026-10-26 after the fixes of the phase 3 code review) |
-| Lint and types | ruff, mypy `--strict`, ESLint, `tsc -b --noEmit` | – | Clean; the frontend production build succeeds |
-| Security scanners | bandit `-ll -ii`, pip-audit | – | bandit: no findings; pip-audit: no known vulnerabilities |
+| Lint and types | ruff, mypy `--strict`, ESLint, `tsc -b --noEmit` | – | Clean (2026-10-27: ruff on 198 files, mypy `--strict` on 103 files, ESLint, tsc); the frontend production build succeeds (CI, 2026-10-26) |
+| Security scanners | bandit `-ll -ii`, pip-audit | – | bandit: no findings; pip-audit: no known vulnerabilities (both again in CI on 2026-10-26) |
 | Sample documents | pytest (`samples/source/tests`) | 57 test functions, **94 tests** collected (39 for the Hungarian set, 55 for the Indian set and the OCR proof pages) | **94 passed** (2026-10-27, phase 4 close-out, with the generator tooling, on Windows, `VERDICTUM_SAMPLES_STRICT=1`; on 2026-10-20 also in a Linux `python:3.12-slim-bookworm` container); also runs in CI's `samples` job ([§8](#8-sample-document-tests)) |
+| Language smoke test against a running stack | `deploy/scripts/smoke_languages.py` ([§9](#9-how-to-run-the-tests)) | Upload, OCR, labels, warnings, change of language, search and tenant isolation over the API | **52 passed, 0 failed** against the seeded local Docker stack (2026-10-27, phase 4); 37 further read-only API checks of an ad-hoc script (not part of the repository) also passed. Not in CI |
 | Browser (screenshots) | Playwright, Chromium (`frontend/e2e/screenshots.spec.ts`; `screenshots-in.spec.ts` for the Indian demo firm, written in phase 3 and first run in phase 4) | **23 tests** in the Hungarian firm's spec (one per screenshot; a Hungarian run skips the English-only language-menu shot), 13 in the Indian firm's | English set: **23 passed** against the seeded local Docker stack (2026-10-19; shots 17 and 23 retaken on 2026-10-27). The Hungarian set was captured earlier that day, before the language dropdown (22 passed). Indian set: **13 passed** in English, **3** each in Hindi and Marathi (2026-10-27; `04` and `09` retaken after the review fixes: 2, 1 and 1 passed). Not in CI. Functional end-to-end tests: not implemented ([§13](#13-gaps-and-next-steps)) |
 
-In prose elsewhere in the documentation the backend suite is referred to as "~1,600 backend tests".
+In prose elsewhere in the documentation the suites are referred to as "about 2,200 backend tests" and "780 frontend
+tests".
 
 ## 2. Strategy and test pyramid
 
@@ -114,18 +121,137 @@ close-out (calibrated Hindi/Marathi OCR threshold, India demo Q&A ranking).
 |---|---|---|---|
 | Core and infrastructure | `test_core`, `test_config`, `test_middleware`, `test_deps`, `test_cli_worker`, `test_jobs`, `test_migrations`, `test_worker_ocr_packs`, `test_ocr_selftest` | 168 | Clock, JSON logging, DB types, tenant context; settings parsing and production startup checks; security headers, request ids, body limits (also chunked), error envelope, generic 500; authorization helpers; bootstrap CLI and worker; job queue (claim, retry with backoff, permanent failure, stale locks, limiting work to given firms); migration parity with the ORM and complete downgrade; the OCR self-test (`python -m verdictum.ocr_selftest`: its gates, manifest checks, isolation from the database and `.env`, `--tessdata-dir`) |
 | Authentication and security primitives | `test_auth_login`, `test_sessions_csrf`, `test_mfa`, `test_passwords`, `test_crypto`, `test_storage`, `test_audit`, `test_invitations`, `test_account` | 138 | Login, lockout, enumeration resistance; session expiry, rotation, revocation; CSRF and Origin check; TOTP replay and recovery codes; password policy; AES-GCM format, AAD binding, rotation; storage path traversal; audit redaction; invitation lifecycle |
-| Cases, users, taxonomy | `test_cases_api`, `test_users_api`, `test_taxonomy_service` | 75 | Case CRUD and membership with the permission matrix; directory, taxonomy and meta endpoints |
-| Documents, ingestion, search | `test_documents_api`, `test_ingestion_validate`, `test_ingestion_extract`, `test_ingestion_normalize`, `test_ingestion_chunking`, `test_ingestion_pipeline`, `test_search_service`, `test_postgres_document_language` | 416 | Upload validation (magic bytes, macros, ZIP bombs, encrypted PDFs, remote templates), PDF/DOCX extraction, OCR with mocked Tesseract and the vision fallback (the danda restored in Hindi Tesseract text only; table rows, vision text and text layers, also a Hindi one, kept as read), suspect Devanagari text layers (Shree-Lipi layers of real Hindi and Marathi sentences, also with English lines, and Kruti Dev layers re-read with Tesseract only; exact layers with abbreviations, tabular English annexures, accented Latin-1 text, an English file list with URLs and Windows paths and every sample text layer are not suspect; the fixture encoder holds only the codes the fixtures use), Hungarian-aware normalisation and chunking with exact offsets, the ingest job end to end, search per content language with snippets (a Devanagari-digit query finds the number in both digit forms in every language and excludes both forms; queries without one keep a recorded golden statement and result set) |
+| Cases, users, taxonomy | `test_cases_api`, `test_users_api`, `test_taxonomy_service` | 75 | Case CRUD and membership with the permission matrix; the case language (an India-profile case takes any of the profile's output languages; changes are audited); directory, taxonomy and meta endpoints |
+| Documents, ingestion, search | `test_documents_api`, `test_ingestion_validate`, `test_ingestion_extract`, `test_ingestion_normalize`, `test_ingestion_chunking`, `test_ingestion_pipeline`, `test_search_service`, `test_postgres_document_language` | 416 | Upload validation (magic bytes, macros, ZIP bombs, encrypted PDFs, remote templates), the document language at upload (default from the case, then the firm; 422 `validation_error` with the field code `invalid_language` outside the profile) and its change with `PATCH /api/documents/{id}` (re-processing, 409 while processing, the upload rate limit, audit, a race on PostgreSQL), PDF/DOCX extraction, Tesseract models and page labels per document language, `language_mismatch` and `ocr_language_unavailable`, OCR with mocked Tesseract and the vision fallback (the danda restored in Hindi Tesseract text only; table rows, vision text and text layers, also a Hindi one, kept as read), suspect Devanagari text layers (Shree-Lipi layers of real Hindi and Marathi sentences, also with English lines, and Kruti Dev layers re-read with Tesseract only; exact layers with abbreviations, tabular English annexures, accented Latin-1 text, an English file list with URLs and Windows paths and every sample text layer are not suspect; the fixture encoder holds only the codes the fixtures use), Hungarian-aware normalisation and chunking with exact offsets, the ingest job end to end, search per content language with snippets (a Devanagari-digit query finds the number in both digit forms in every language and excludes both forms; queries without one keep a recorded golden statement and result set) |
 | AI layer | `test_ai_provider`, `test_ai_anthropic_provider`, `test_ai_context`, `test_ai_prompts`, `test_ai_schemas`, `test_ai_verification`, `test_ai_pricing`, `test_ai_usage`, `test_ai_demo` | 347 | Provider selection and error hierarchy; Claude/Bedrock request shapes, stop reasons and error mapping with fake clients; passage selection and the injection-proof bundle; prompt files and safe rendering; output schemas; quote verification and fabrication guards; pricing; usage and budget gate; demo provider |
 | Analysis and Q&A | `test_analysis_api`, `test_analysis_job`, `test_demo_analysis`, `test_qa_api`, `test_qa_citations`, `test_demo_qa`, `test_demo_sample_fixtures`, `test_demo_sample_fixtures_in` | 190 | Analysis permissions, budget, rate limit, in-progress guard; the `analysis.run` job with grounding; Q&A with resolved citations; demo fixtures checked against the real `samples/` and `samples/in/` documents; the India demo heuristics and answers in English, Hindi and Marathi; golden snapshots of the Hungarian demo outputs (`tests/golden/`) |
 | Templates, drafting, export | `test_templates_api`, `test_templates_render`, `test_drafts_api`, `test_drafts_jobs`, `test_drafts_demo`, `test_drafts_lifecycle`, `test_docx_export` | 202 | Template CRUD; placeholder rendering and injection safety; the default template library; draft permission matrix, optimistic concurrency and status transitions; generation and revision jobs with retries and resume; a full lifecycle (create → v1 → edit v2 → revise v3 → DOCX); DOCX layout and untrusted-text handling |
-| Administration | `test_admin_access`, `test_admin_users`, `test_admin_invitations`, `test_admin_settings`, `test_admin_usage`, `test_admin_audit`, `test_admin_jobs`, `test_admin_taxonomy` | 292 | Every `/api/admin` endpoint admin-only and firm-scoped (66 tests); last-admin protection, MFA reset, unlock; invitations; settings and budget; exact usage aggregation; audit filters and injection-safe CSV; job retry with domain reset; taxonomy |
+| Administration | `test_admin_access`, `test_admin_users`, `test_admin_invitations`, `test_admin_settings`, `test_admin_usage`, `test_admin_audit`, `test_admin_jobs`, `test_admin_taxonomy` | 292 | Every `/api/admin` endpoint admin-only and firm-scoped (66 tests); last-admin protection, MFA reset, unlock; invitations; settings and budget; the legal profile switch (missing defaults installed, a disallowed default language moved, AI vision switched off for India unless the same request sets it, and never switched on) and *Install missing defaults* (idempotent, audited); exact usage aggregation; audit filters and injection-safe CSV; job retry with domain reset; taxonomy |
 | PostgreSQL Row-Level Security | `test_postgres_rls` | 37 | Isolation, fail-closed without a tenant, cross-tenant write rejection, append-only audit, the `after_begin` hook, and an API + worker flow as the real application role ([§5](#5-postgresql-tests)) |
 | Demo seed | `test_seed` | 39 | The full demo data contract (firms, users with the MFA account, invitation, categories, templates, cases, documents, analyses with guidance ranking, questions, drafts v1–v3); the illustrative history (working days, real audit times, usage rows labelled in English, no Hungarian model label) and `--no-history`; isolation of the seeded firms through the API; the Indian demo firm (legal profile `in`, its sample case in English, Hindi and Marathi), add-on mode, `--only` and the per-set completion markers; `--skip-ai`, idempotency and interrupted runs; other firms' jobs never run; no AI content and no API calls with another provider; production refused without explicit opt-in and an own password (also with a missing `VERDICTUM_ENV` on PostgreSQL, and without the production configuration checks), which is never printed; the localhost rule for the public password; `--password-stdin`; password policy; configuration and validation errors without secrets; tampered sample files refused before the database opens; existing accounts (users and the invitation) never taken over; `--timeout` bounds; `.example` addresses |
 | Languages and India content | `test_languages`, `test_text_scripts`, `test_text_lexicon`, `test_search_language_field`, `test_factories_languages`, `test_legal_content_in`, `test_ai_schema_overrides_in`, `test_legal_profiles`, `test_postgres_profiles` | 324 | The language registry and profiles (Tesseract and page-label maps, output languages, missing markers); Unicode script detection, invisible code points, search folding of Devanagari digits and nukta (the same as the SQL `translate()` of migration `0002`), the Devanagari fragmentation score on real Hindi, Marathi and English prose; the danda restored in Hindi OCR text (`restore_ocr_danda`; lines that look like table rows left as read); word lists; the `language` field of search hits; the language arguments of the test factories; the India taxonomy and starter templates rendered with real English, Hindi and Marathi case data (Marathi sentences end with the full stop, Hindi ones with the danda); India schema-description overrides that leave no Hungarian wording |
 | **Total** | 72 modules | **2,228** | |
 
 `test_admin_support.py` and `test_drafts_helpers.py` contain shared helpers only.
+
+### 3.3 Real-Tesseract tests and the OCR proof
+
+Most OCR tests use a fake Tesseract that returns fixed words and confidences. Seven tests read real pages with a
+real Tesseract binary and skip themselves when it, or a model they need, is missing:
+
+| Test | Models | What it proves |
+|---|---|---|
+| `test_ingestion_extract.py::test_real_tesseract_reads_the_scanned_invoice` | `hun` and `eng` (those installed) | The Hungarian sample scan `samples/03_vegszamla_szkennelt.pdf` is read by OCR and contains the invoice number `EM-2026/0147` |
+| `test_ingestion_extract.py::test_real_tesseract_reads_devanagari_scans` (3: `hi_clean`, `mr_clean`, `mr_degraded`) | `hin`, `mar` | Each OCR proof page, read with the production threshold, passes the same gates as in the self-test (below) and gets no `ocr_low_confidence` warning |
+| `test_ingestion_extract.py::test_real_tesseract_rereads_the_fragmented_marathi_layer` | `mar` | The Chrome-printed Marathi PDF whose PDFium text layer is fragmented is re-read by Tesseract (`mar+eng`, never vision) at the production threshold: fragmentation at most 0.2, gate CER at most 0.05, at least two source sentences verbatim |
+| `test_ingestion_extract.py::test_real_tesseract_rereads_a_shree_lipi_layer` | `mar` | A Marathi page whose text layer holds Shree-Lipi glyph codes: the Tesseract text replaces the layer without warnings, is mostly Devanagari, has no legacy codes left and a gate CER of at most 0.05 (measured in the api image: confidence 93.8, gate CER 0.0031) |
+| `test_ocr_selftest.py::test_real_tesseract_passes_the_self_test` | `hun`, `eng`, `hin`, `mar` | `python -m verdictum.ocr_selftest --fixtures samples/ocr-smoke` passes every gate of the committed manifest |
+
+They are skipped on a development machine without Tesseract (7 of the 61 local skips) and in the `backend-postgres`
+CI job. They run in the CI `backend` job, which installs Tesseract with `hun`, `eng`, `hin` and `mar`, and they
+passed inside the api image (the 367-test row of [§1](#1-summary)).
+
+**The proof pages.** `samples/ocr-smoke/` holds three fictional, image-only A4 pages of 15 lines each from a
+cheque-dishonour matter ([samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)): `hi_clean.pdf` (Hindi) and
+`mr_clean.pdf` (Marathi) as clean 300 DPI scans, and `mr_degraded.pdf`, the Marathi text at 200 DPI with more skew,
+blur, noise and JPEG artefacts. Each page has a ground-truth file written from the NFC source strings that were
+rendered, never from a PDF text layer. `manifest.json` lists the content language, the hash and size, the tokens to
+look for (`must_contain`) and the gates of each page.
+
+**How a page is judged** (`backend/verdictum/ocr_selftest.py`; the pytest above applies the same rules):
+
+- The character error rate (CER) is the Levenshtein distance divided by the length of the ground truth.
+- The **gate CER** compares both texts after the ingestion normalisation (`normalize_text`), the folding of quote
+  verification (`fold_match`: every digit to Latin, the nukta and chandrabindu folded) and with whitespace runs
+  collapsed. A Devanagari digit read as the same Latin digit is therefore no error; search and the quote check treat
+  them as equal too. The **raw CER** is the same without `fold_match` and is printed for information only.
+- **Sanity gates, always:** the four models are installed; each file matches the hash and size in the manifest;
+  the page was read by Tesseract with a numeric confidence; a Hindi or Marathi page has at least 200 letters, at
+  least 60 % of them Devanagari (a page read as Latin gibberish fails here).
+- **Threshold gates, where the manifest sets them** (`--report-only` ignores them): the gate CER is at most
+  `max_cer`, and every `must_contain` token is found when `enforce_must_contain` is true.
+- **Phase 1 and phase 2 of the manifest.** In phase 1 (what the generator writes) the clean pages carry the
+  product owner's 5 % target (`target_cer` 0.05) but no `max_cer`, and no token is enforced, so only the sanity
+  gates apply. Phase 2 sets the gates from one measurement in the built api image: for each clean page
+  `max_cer = min(0.05, ceil((gate CER + 0.02) × 100) / 100)`, and `enforce_must_contain` is true only when every
+  token was found. The degraded page stays report-only (`max_cer` null). A clean page above 0.05 would have meant
+  one better fixture and then a question to the product owner; neither was needed.
+
+**Measured numbers (2026-10-27).** In the api image (Tesseract 5.3.0, Leptonica 1.82.0, Debian "fast" models
+`1:4.1.0-2`), in a container with a read-only root, no network and no capabilities; 7 runs per page gave identical
+results.
+
+| Page | Models | Gate CER | Raw CER | Confidence | Letters (Devanagari share) | `max_cer` | Tokens enforced |
+|---|---|---:|---:|---:|---|---|---|
+| `hi_clean.pdf` | `hin+eng` | 0.0058 | 0.0058 | 91.8 | 323 (0.848) | 0.03 | No: the page reads the cheque number `004512` as `004542` (also `138` as `738` and `₹` as `F`) |
+| `mr_clean.pdf` | `mar+eng` | 0.0015 | 0.0015 | 94.2 | 315 (0.86) | 0.03 | Yes |
+| `mr_degraded.pdf` | `mar+eng` | 0.0061 | 0.0061 | 92.7 | 316 (0.861) | none (report only) | No |
+
+- That is 0.58 %, 0.15 % and 0.61 % against the 5 % target. The rule gives `max_cer` 0.03 for both clean pages:
+  0.0058 + 0.02 = 0.0258 and 0.0015 + 0.02 = 0.0215, both rounded up to the next hundredth.
+- Without `--report-only`, the self-test exits 0 with "all gates passed (3 fixtures)" in the image locally and in
+  CI. `test_ocr_selftest.py::test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds` pins the
+  committed values.
+- Other pages read in the same image: the Indian demo memo `samples/in/03_cheque_return_memo_scanned.pdf`
+  (`mar+eng`) at confidence 91.9, CER 0.0074 against its ground truth, label `पृष्ठ 1`, no warning; the Hungarian
+  invoice scan at 89.6, label `1. oldal`, no warning.
+
+**The Hindi and Marathi confidence threshold: 83.** Tesseract's mean word confidence decides the warning
+`ocr_low_confidence` and, where AI vision OCR is on, a re-read by Claude vision. `LOW_CONFIDENCE_THRESHOLDS` in
+`backend/verdictum/languages.py` is 60 for Hungarian and English and **83 for Hindi and Marathi**; the 83 is pending
+the product owner's confirmation.
+
+- The design's rule was: the degraded page below the threshold, the clean pages above it. But the degraded page is
+  read within the 5 % target at 92.7, between the clean pages (91.8 and 94.2), so no threshold puts it below without
+  also flagging the clean Hindi page and the demo memo (91.9).
+- The threshold was therefore calibrated on further degraded renders of `hi_clean` and `mr_clean`: 22 settings
+  (75-200 DPI, rotation 1.2-2.5°, blur 0.8-1.5, grain σ 7-18, JPEG quality 25-55) × 2 pages × 5 seeded noise draws
+  = **220 readings**, each read the way ingestion reads a scan. 152 were within the 5 % target, 68 worse.
+- The mean confidence does not separate the two groups: they overlap between 83.4 (the lowest reading within 5 %)
+  and 88.4 (the highest worse one).
+- At 83 no reading within 5 % is flagged and 60 of the 68 worse ones are. The 8 missed (11.8 %) have a gate CER of
+  0.0505-0.0979 at confidence 83.6-88.4. Other values (missed / wrongly flagged): 82 gives 12 / 0, 84 gives 7 / 2,
+  85 gives 6 / 3, and from 89 on nothing is missed but 54 or more good readings are flagged. 83 has the fewest
+  errors of the whole numbers 70 to 92.
+- Mean confidence cannot see a missing line: 23 of the 220 readings lost at least one of the 15 lines, and the
+  worst miss at 83 (gate CER 0.0979) scored 87.2 with one line dropped.
+- The proof and demo pages stay well above 83: `hi_clean` by 8.8 points, the demo memo by 8.9, `mr_degraded` by
+  9.7 and `mr_clean` by 11.2.
+- The sweep script is not part of the repository; its settings and results are recorded here and in the comment
+  above `LOW_CONFIDENCE_THRESHOLDS`.
+
+The same per-language value gates two more things:
+
+- **Replacing a suspect text layer.** A Tesseract re-read of a broken Hindi or Marathi text layer (fragmented,
+  Shree-Lipi or Kruti Dev) replaces the layer only at or above the threshold. At 83, a re-read at 60-82.9 keeps the
+  layer with `text_layer_suspect` (at 60 it would have replaced it). The measured re-reads are well above: the
+  fragmented Marathi fixture at 93.9, the Shree-Lipi fixture at 93.8.
+  `test_ingestion_extract.py::test_the_production_threshold_gates_replacing_a_suspect_layer` pins it with a fake
+  Tesseract (75 and 82.9 keep the layer, 83.0 replaces it), and the two real re-read tests use the production
+  threshold.
+- **The warning, not the page badge.** The viewer's page badge (`LOW_CONFIDENCE_THRESHOLD` in
+  `frontend/src/features/documents/documentUtils.ts`) stays at 60, so a Hindi or Marathi page read at 60-82 gets
+  the document warning `ocr_low_confidence` but a teal page badge.
+  `test_ocr_selftest.py::test_the_record_shows_the_calibrated_low_confidence_threshold` pins the warning at 82.9
+  and none at 83.0.
+
+**`tessdata_best` compared.** `python -m verdictum.ocr_selftest --tessdata-dir DIR` read the proof pages a second
+time with the larger `tessdata_best` models (`hin`, `mar` and `eng` of tesseract-ocr/tessdata_best, commit
+`e12c65a9`):
+
+| Page | Gate CER, Debian fast models | Gate CER, `tessdata_best` |
+|---|---:|---:|
+| `hi_clean.pdf` | 0.0058 | 0.0102 |
+| `mr_clean.pdf` | 0.0015 | 0.0031 |
+| `mr_degraded.pdf` | 0.0061 | 0.0046 |
+
+- Worse on both clean pages, and better on the degraded page by only 0.15 percentage points (0.61 % → 0.46 %; the
+  design asked for at least 2).
+- On 44 further degraded renders read with both: `tessdata_best` had the lower CER 6 times, the higher 34 times and
+  the same 4 times; mean CER +0.0132.
+- 1.3 to 1.6 times slower per page (mean over the 44 renders: 3.93 s against 2.51 s).
+- About 33 MB larger (33,379,763 bytes for `hin`, `mar` and `eng`; 22,092,250 for `hin` and `mar` alone).
+- Decision: the image keeps the Debian fast models.
 
 ## 4. Security test catalogue
 
@@ -151,6 +277,8 @@ below is the test-side view.
 | Secrets in logs and audit | `test_core`, `test_audit`, `test_middleware`, `test_ai_anthropic_provider` | Redaction of sensitive keys; no API key or provider bodies in logs |
 | Rate limits | `test_auth_login`, `test_mfa`, `test_analysis_api`, `test_drafts_api`, `test_documents_api`, `test_admin_invitations`, `test_admin_audit` | Limits enforced, `Retry-After` set |
 | Append-only audit log | `test_postgres_rls`, `test_migrations` (PostgreSQL) | `UPDATE`, `DELETE`, `TRUNCATE` rejected for every role |
+| Language allow-lists and constant search SQL | `test_documents_api`, `test_ingestion_pipeline`, `test_admin_settings`, `test_search_service` | `test_invalid_or_forbidden_upload_language_is_rejected`, `test_language_change_rejects_languages_outside_the_profile` (422 `validation_error`, field code `invalid_language`); `test_mixed_statement_uses_literal_configs_folds_and_language_predicates`, `test_postgres_mixed_case_binds_no_language_values` (search configurations and language predicates are SQL constants, never bound values) |
+| AI vision OCR off for India-profile firms; Tesseract-only re-reads of text layers | `test_ingestion_pipeline`, `test_admin_settings`, `test_ingestion_extract` | `test_new_indian_firms_have_vision_off_and_hungarian_firms_on`, `test_vision_is_skipped_when_the_firm_switch_is_off`, `test_switch_hu_to_in_installs_defaults_and_turns_vision_off`, `test_switch_in_to_hu_never_turns_vision_on`; suspect text layers are re-read with a vision callable that fails the test if it is called (`_forbidden_vision`) |
 | Frontend: XSS-inert rendering | `components/__tests__/SourceDrawer.test.tsx`, `highlight.test.ts`; ESLint rules | "renders markup in document text as inert text (no HTML injection)" |
 | Frontend: request hygiene | `api/__tests__/client.test.ts` | CSRF header only on unsafe methods; `apiPath` percent-encodes and rejects traversal; malformed error codes ignored (no i18n key injection) |
 | Frontend: open redirect | `auth/__tests__/redirect.test.ts` | `safeNextPath` rejects external targets |
@@ -175,6 +303,17 @@ PostgreSQL:
      anything, backfills existing rows to `hu`, its downgrade restores exactly the `0001` schema (grants and
      policies included), its partial index definitions, and that the SQL `translate()` folding equals the Python
      one.
+   - `test_postgres_profiles.py` and `test_postgres_document_language.py` also run as the application role with
+     RLS in force: `create-admin --legal-profile in --install-defaults` writes the Indian firm, its 24 categories
+     and nine starter templates (audited with `via: "cli"`, invisible without the tenant); installing defaults
+     without the firm's tenant is refused; a profile switch and a concurrent *install defaults* serialise on the
+     firm row (no duplicates, no error); two concurrent language changes of one document queue exactly one
+     `document.ingest` job, and the loser gets `409 conflict`; the change is tenant-scoped.
+   - `test_postgres_rls.py` and `test_search_service.py` check the search statements per content language: the
+     index plans of the Hungarian index and the partial English and Devanagari indexes (outside RLS; under RLS a
+     btree index on the case or firm, never a sequential scan), a Devanagari-digit query, a mixed-language
+     statement, a Hungarian-only case running the unchanged statement, and that the `simple` parser keeps
+     Devanagari words whole.
 2. **The whole suite on PostgreSQL.** With `VERDICTUM_TEST_DATABASE_URL` set, every test runs against
    PostgreSQL; each test drops and recreates the schema with the ORM metadata, connected as the URL's role.
    This catches dialect differences (JSONB, text constraints, locking). It does **not** exercise RLS for the
@@ -270,7 +409,8 @@ VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests -q   # from the
 ```
 
 Separately, `backend/tests/test_demo_sample_fixtures.py` checks the demo provider's hand-authored fixtures
-against the real files in `samples/`, and is skipped if `samples/` is not present.
+against the real files in `samples/`, and is skipped if `samples/` is not present; `test_demo_sample_fixtures_in.py`
+does the same for the Indian fixtures and `samples/in/`.
 
 ## 9. How to run the tests
 
@@ -318,13 +458,23 @@ flowchart LR
 | Job | Runs on | Steps |
 |---|---|---|
 | **backend** (`Backend`, 30 min) | Ubuntu + `postgres:17-alpine` service | Install Tesseract (`hun`, `eng`, `hin`, `mar`, as in the image); `pip install -e ".[dev]"`; ruff check and format check; mypy; bandit; pip-audit; create the roles with `deploy/postgres/init/01-roles.sh`; as the owner role `alembic upgrade head`, `alembic check` (no drift between models and migrations), `alembic downgrade base`, `alembic upgrade head`; pytest on SQLite with coverage (`--cov-report=xml`); pytest `-m postgres` against the service (superuser URL, fresh `verdictum_test` database); upload `coverage.xml` as the `backend-coverage` artifact (14 days) |
-| **backend-postgres** (`Backend (full suite on PostgreSQL)`, 30 min) | Ubuntu + `postgres:17-alpine` service | `pip install -e ".[dev]"`; the whole pytest suite with `VERDICTUM_TEST_DATABASE_URL` set (no Tesseract installed here, so the seven real-OCR tests are skipped) |
+| **backend-postgres** (`Backend (full suite on PostgreSQL)`, 30 min) | Ubuntu + `postgres:17-alpine` service | `pip install -e ".[dev]"`; the whole pytest suite with `VERDICTUM_TEST_DATABASE_URL` set (no Tesseract installed here, so the seven real-OCR tests are skipped; with the SQLite-only golden comparison of digit-free search results that makes 8 skips) |
 | **samples** (`Sample documents`, 15 min) | Ubuntu | `pip install -r samples/source/requirements.txt`; `pytest samples/source/tests` with `VERDICTUM_SAMPLES_STRICT=1` (missing tooling fails the job instead of skipping the tests) |
 | **frontend** (`Frontend`, 20 min) | Ubuntu, Node 24 | `npm ci --ignore-scripts`; lint; typecheck; unit tests; production build; `npm audit --audit-level=high --omit=dev` |
 | **docker** (`Container images`, 40 min; needs `backend` and `frontend`) | Ubuntu + Buildx | `docker compose --env-file .env.example config`; build the backend image; check that its `tesseract --list-langs` lists `hun`, `eng`, `hin` and `mar`, then run `python -m verdictum.ocr_selftest --fixtures /fixtures` in it (no network, read-only root, tmpfs `/tmp`, no capabilities; `samples/ocr-smoke` mounted read-only; the sanity gates and, since phase 4, the manifest thresholds: gate CER at most 0.03 on `hi_clean` and `mr_clean`, the required tokens of `mr_clean`); build the web image (both with the GitHub Actions cache); Trivy scan of both images (fail on fixable CRITICAL; secret-scan allow-list in `.github/trivy-secret.yaml`); **compose smoke test** in production mode with freshly generated secrets: start the stack, wait for `/api/ready` through Caddy on port 8080, assert the CSP header, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, no `Server` header, and that `migrate` exited with code 0; dump logs and tear down with `down -v` |
 
 The equivalent of each job was run locally during development (the numbers in [§1](#1-summary); the compose
 stack was brought up in production mode and checked by hand). Trivy runs only in CI.
+
+**Latest run (2026-10-26, 21:05-21:17 UTC, the commit of the phase 4 close-out): all five jobs passed.**
+
+- `backend`: 2,174 passed and 54 skipped on SQLite (the seven real-OCR tests ran), coverage 95 %; then the
+  `-m postgres` step: 54 passed.
+- `backend-postgres`: 2,220 passed, 8 skipped.
+- `samples`: 94 passed.
+- `frontend`: 780 tests passed in 53 files; the production build succeeded.
+- `docker`: the api image lists all four models; the OCR self-test passed every gate ("all gates passed (3
+  fixtures)", [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)); Trivy and the compose smoke test passed.
 
 **Dependabot** (`.github/dependabot.yml`) proposes weekly updates for pip, npm, GitHub Actions, the Dockerfile
 base images and the compose `postgres` image; each update PR goes through the same pipeline
@@ -337,9 +487,12 @@ All test data is synthetic. No real client documents or personal data are used a
 | Data | Location | Used by |
 |---|---|---|
 | Fictional sample case (5 documents: contract PDF, handover DOCX, image-only scanned invoice PDF, e-mail export DOCX, payment demand PDF) with `manifest.json` (upload order, key facts, verbatim sentences and their locations, timeline) | `samples/` | Demo fixtures, `test_demo_sample_fixtures`, ingestion tests, manual demos |
-| OCR ground truth for the scanned invoice | `samples/source/ocr_ground_truth/` | Sample checks; comparing OCR output |
-| Copies of two sample documents (contract PDF, handover DOCX) and `builders.py`, which generates PDF, DOCX and ZIP inputs (including hostile ones) in memory | `backend/tests/fixtures/ingestion/` | Ingestion and validation tests |
-| Demo provider fixtures (facts, issues, evidence, documents) | `backend/verdictum/ai/demo/fixtures/*.json` | Demo mode and its tests |
+| Fictional Indian sample case (5 documents in English, Hindi and Marathi: legal notice PDF, delivery receipt DOCX, image-only scanned cheque return memo PDF, reply notice DOCX, statement of account DOCX) with its own `manifest.json` | `samples/in/` | Indian demo fixtures, `test_demo_sample_fixtures_in`, `test_seed`, `smoke_languages.py`, manual demos |
+| Hindi and Marathi OCR proof pages with ground truth and the gates in `manifest.json` | `samples/ocr-smoke/` | `python -m verdictum.ocr_selftest`, the real-Tesseract tests ([§3.3](#33-real-tesseract-tests-and-the-ocr-proof)) |
+| OCR ground truth for the scanned invoice and the scanned Indian memo | `samples/source/ocr_ground_truth/`, `samples/source/in/ocr_ground_truth/` | Sample checks; comparing OCR output |
+| Copies of two sample documents (contract PDF, handover DOCX) and `builders.py`, which generates PDF, DOCX and ZIP inputs (including hostile ones) in memory; the Chrome-printed Marathi PDF with a fragmented text layer and its source (`deva/`); `shree_lipi.py`, which encodes the sample sentences in Shree-Dev-0714 glyph codes for the Shree-Lipi fixtures | `backend/tests/fixtures/ingestion/` | Ingestion and validation tests |
+| Golden snapshots of the Hungarian demo outputs (analysis, Q&A, drafts) and of search results for queries without Devanagari digits, each recorded before the change it guards | `backend/tests/golden/` | `test_demo_analysis`, `test_demo_qa`, `test_drafts_demo`, `test_search_service` |
+| Demo provider fixtures (facts, issues, evidence, documents; `sample_case_*` for the Hungarian case, `in_sample_case_*` for the Indian one) | `backend/verdictum/ai/demo/fixtures/*.json` | Demo mode and its tests |
 | Factory data | `backend/tests/factories.py` | Every backend test |
 | Demo seed data: two fictional Hungarian firms, users (`…@kovacs-tarsai.example`, `admin@horvath-legal.example`), categories, templates, cases and the sample case with AI content; the fictional Indian firm (`…@deshpande-advocates.example`) with the Indian sample case | `backend/verdictum/seed.py` ([Development §7.1](development.md#71-demo-data)) | `test_seed.py`, the screenshot spec, demos |
 | Frontend fixtures | `frontend/src/test/fixtures.ts`, `features/*/__tests__/*Fixtures.ts` | Component and page tests |
@@ -352,17 +505,18 @@ guided analysis has real findings to make; see `samples/README.md`.
 Backend coverage is measured with `pytest-cov` (`[tool.coverage.run]` in `backend/pyproject.toml`: source
 `verdictum`, **branch coverage on**).
 
-| Measurement (2026-10-17, full suite on SQLite, 1,179 passed / 36 skipped) | Value |
-|---|---|
-| Statements | 9,994, of which 430 not executed |
-| Branches | 2,504, of which 283 only partially taken |
-| **Total (statements and branches combined)** | **94 %** |
-| Modules with 100 % | 39 of 88 |
-| Lowest modules | `services/admin.py` 81 %, `services/ingestion/extract_docx.py` 81 %, `api/invitations.py` 87 %, `jobs.py` 88 %, `main.py` 88 %, `services/ingestion/extract_pdf.py` 88 %, `db.py` 89 %, `services/search.py` 89 % |
+| Measurement | Local, 2026-10-17 (Windows, full suite on SQLite, 1,179 passed / 36 skipped) | CI `backend` job, 2026-10-26 (Ubuntu, SQLite, Tesseract installed, 2,174 passed / 54 skipped) |
+|---|---|---|
+| Statements | 9,994, of which 430 not executed | 13,538, of which 484 not executed |
+| Branches | 2,504, of which 283 only partially taken | 3,556, of which 337 only partially taken |
+| **Total (statements and branches combined)** | **94 %** | **95 %** |
+| Modules with 100 % | 39 of 88 | not recorded |
+| Lowest modules | `services/admin.py` 81 %, `services/ingestion/extract_docx.py` 81 %, `api/invitations.py` 87 %, `jobs.py` 88 %, `main.py` 88 %, `services/ingestion/extract_pdf.py` 88 %, `db.py` 89 %, `services/search.py` 89 % | not recorded |
 
 Part of the gap in `db.py`, `jobs.py` and `services/search.py` is PostgreSQL-only code (the RLS tenant hook,
 `FOR UPDATE SKIP LOCKED` claiming, PostgreSQL full-text search), which is exercised by the PostgreSQL runs but not
-counted in this SQLite measurement. The 36 environment-gated tests were skipped in this run.
+counted in these SQLite measurements. The environment-gated tests were skipped in both runs (36 locally; in CI the 54
+PostgreSQL tests, which run in the job's next step without coverage).
 
 To reproduce:
 
@@ -372,8 +526,9 @@ cd backend
 ```
 
 CI produces `coverage.xml` on every run of the `backend` job and uploads it as the `backend-coverage` artifact.
-The CI run on GitHub Actions (Ubuntu, with Tesseract installed) reports **95 %** total coverage for
-`--cov=verdictum`, slightly above the local Windows measurement above. No minimum coverage threshold is enforced.
+The CI runs on GitHub Actions (Ubuntu, with Tesseract installed) report **95 %** total coverage for
+`--cov=verdictum` (the right-hand column above is the run of 2026-10-26), slightly above the local Windows
+measurement. No minimum coverage threshold is enforced.
 Frontend coverage is not measured.
 
 ## 13. Gaps and next steps
@@ -382,10 +537,15 @@ Frontend coverage is not measured.
 |---|---|---|
 | **No functional end-to-end browser tests.** `frontend/playwright.config.ts` (Chromium, the browser locale from `E2E_LANG`, the time zone of the `E2E_FIRM` demo firm, 1440×900) has two screenshot specs, `e2e/screenshots.spec.ts` and `e2e/screenshots-in.spec.ts`. They sign in through the real form and check the seeded content of each screen, but they do not drive any workflow, and Playwright does not run in CI | The UI and API are tested together only for viewing seeded data | Write specs for login + MFA, upload → processed, guided analysis, Q&A with source drawer, draft → revise → DOCX, admin pages; run them in CI against the compose stack with the demo seed |
 | No automated small-screen check | Badges and breadcrumbs were fixed and the main pages checked at 390 px width with a one-off script (2026-10-19); nothing guards this in CI | Add a phone-width Playwright project that asserts no horizontal overflow |
-| The seed tests have not run on PostgreSQL in CI yet | `test_seed.py` was added on 2026-10-19, after the last CI run; it runs on SQLite. The seed itself ran on PostgreSQL 17 in the Docker stack | The next CI run covers it in the `backend` and `backend-postgres` jobs |
 | No real-Claude evaluation | All AI tests are offline; answer quality, latency, cache hit rates and real costs are unmeasured | An evaluation set on the sample case and anonymised real matters, run against the Claude API |
 | Bedrock path not exercised | Only unit tests with fakes; `boto3`/`botocore` are missing from the image | Add the dependencies and an opt-in integration test |
 | Hungarian legal content not reviewed by a lawyer | Templates and demo fixtures are fictional and unreviewed | Review by a Hungarian lawyer |
+| Indian legal content not reviewed by an advocate | The India prompts, the nine starter templates, the taxonomy and the Indian demo fixtures are unreviewed; their statutory references carry "verify" tags, and the Hindi and Marathi texts are machine-written | Review by an Indian advocate (a Maharashtra advocate for the Marathi complaint) before any non-demo use |
+| No native-speaker review of Hindi and Marathi | The Hindi and Marathi UI bundles are machine translations (shown with the *MT* badge), and the word lists behind Devanagari search, chunking and the negation guard (`backend/verdictum/text/lexicon.py`) were written without a native speaker. Devanagari search (the `simple` configuration with a light stemmer) has not been evaluated on real queries | Native-speaker review per language before a client demo in India ([Translations](translations.md)); a search evaluation with native speakers |
+| No OCR benchmark on real scans | The OCR proof, the threshold sweep and the demo memo are synthetic renders of fictional text in one font ([§3.3](#33-real-tesseract-tests-and-the-ocr-proof)); stamps, handwriting, photocopies, phone photos and other fonts are unmeasured. The Hindi/Marathi threshold 83 rests on that synthetic sweep and is pending the product owner's confirmation, and mean confidence misses some poor readings (8 of 68 in the sweep, dropped lines among them) | A corpus of anonymised real Hindi and Marathi scans with ground truth; run the self-test and the sweep on it |
+| Token estimate for Devanagari not calibrated | The context budget counts one token per Devanagari code point (and `ceil(len / 3)` for Latin text). The estimate is conservative, so a large Hindi or Marathi case may be truncated earlier than needed | Count the tokens of the Indian demo case with the token-counting API (needs an API key and the product owner's go-ahead) and adjust `estimate_tokens` |
+| Fragmented text layers stay fragmented without Tesseract | On a deployment without Tesseract (or with `VERDICTUM_OCR_ENGINE=none`), a fragmented or legacy-font Hindi or Marathi text layer is kept and only flagged `text_layer_suspect`, which hurts search and quoting on those pages; a re-read below the threshold also keeps the layer | Run the Docker image, which has Tesseract; a join heuristic for split clusters could be evaluated on real PDFs |
+| No real Shree-Lipi PDF yet | The Shree-Lipi check is calibrated on synthetic Shree-Dev-0714 encodings of the sample sentences (the fixture encoder holds only the codes they use); other Shree-Lipi fonts and real files may differ | Add a PDF typed with a real Shree-Lipi font by a Maharashtra office as a test fixture, with fictional (or fully anonymised) content |
 | No independent penetration test or dedicated security review | Automated security tests are not a substitute | Commission one before production use |
 | No load or performance tests | Throughput and limits of a single host are unknown | Load test uploads, ingestion and concurrent AI jobs |
 | Frontend coverage not measured | Unknown blind spots in the UI | Add a coverage provider to Vitest |
@@ -401,6 +561,14 @@ Frontend coverage is not measured.
 - Never call the network: use the demo provider or a fake client, as in `test_ai_anthropic_provider.py` and
   `test_drafts_jobs.py`.
 - Use `frozen_time` instead of `sleep` for anything time-dependent.
+- A test that needs a real Tesseract must skip itself when the binary or a model is missing
+  (`shutil.which("tesseract")`, `pytesseract.get_languages()`), as the tests of
+  [§3.3](#33-real-tesseract-tests-and-the-ocr-proof) do; the CI `backend` job installs all four models, so it runs
+  there.
+- Keep the Hungarian behaviour pinned when changing shared code: the Hungarian prompt files are checked against
+  SHA-256 digests (`test_ai_prompts.py::test_hungarian_prompt_files_are_unchanged`), and the golden snapshots in
+  `backend/tests/golden/` hold the Hungarian demo outputs and the search results of queries without Devanagari
+  digits.
 - Frontend tests: render with `renderWithProviders`, mock the API with `installFetchMock`, query by role and
   accessible name, and add translations in all four languages (the parity test enforces it).
 - Keep test data fictional, and keep document text out of assertion messages that might end up in CI logs.

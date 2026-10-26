@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-20, full-text search per chunk language,
+  [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -75,6 +78,35 @@ development and fast tests through a small number of dialect branches.
   minute.
 - Scheduled jobs, priorities or fan-out become requirements.
 - Cross-case or firm-wide search over millions of chunks is required.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records a later change to the full-text search row of the decision
+([ADR 0015](0015-legal-profiles-and-per-document-content-language.md)); the rest of the record is unchanged.
+Per-case search now covers Hungarian, English, Hindi and Marathi text.
+
+- Each chunk is searched with the configuration of its language (`chunks.language`,
+  `languages.SEARCH_PROFILE_OF`): `hungarian` for `hu` (the statement above, unchanged), `english` for `en`, and for
+  Hindi and Marathi (`hi`, `mr`) the `simple` configuration over `translate(text, …)`, which folds Devanagari
+  digits, the danda, chandrabindu, the nukta and the nukta letters. The Devanagari `tsquery` is built in code: a
+  word matches as the prefix of its light stem, short or all-digit words match exactly, and Hindi and Marathi
+  stopwords are skipped.
+- Migration `0002` adds two partial GIN expression indexes next to the unchanged `ix_chunks_fts`:
+  `ix_chunks_fts_en` (`WHERE language = 'en'`) and `ix_chunks_fts_deva` (`WHERE language IN ('hi', 'mr')`). Their
+  expressions match the search statements exactly. Regconfig names, the `translate` arguments and the language
+  predicates are SQL constants, never bound parameters. All three indexes are created by the migrations only and
+  hidden from autogenerate (`MIGRATION_ONLY_INDEXES` in `backend/alembic/env.py`).
+- A case whose ready documents are all Hungarian runs exactly the earlier statement; any other case gets one `OR`
+  branch per language profile. On SQLite the Python scorer picks the profile per row.
+- Since 2026-10-26 a query with Devanagari digits runs in both digit forms in the `hungarian` and `english`
+  branches (`००४५१२` also as `004512`). This is query-side only: no migration, no re-index. A query without
+  Devanagari digits is unchanged byte for byte (golden snapshot
+  `backend/tests/golden/search_without_devanagari_digits.json`).
+- The RLS point under "Harder" applies to all three indexes: per-case search uses the `case_id` index and computes
+  the vectors per row, and `translate()` adds CPU on Devanagari rows. A stored `tsvector` column per language is
+  the next step if search on large cases gets slow.
+- PostgreSQL must use UTF-8: the first statement of migration `0002` stops on any other server encoding, before it
+  changes anything ([deployment.md](../deployment.md)).
 
 ## References
 

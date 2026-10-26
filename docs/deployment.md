@@ -4,10 +4,11 @@
 > brought up end to end in production mode on a local machine (migrations, API, worker, Caddy, CLI bootstrap,
 > login, upload, OCR, search, demo analysis, a backup, and a restore of the database dump into a scratch
 > database). On 2026-10-19 the demo seed ([§9.1](#91-demo-data-evaluation-only)) was run in the local evaluation
-> profile on PostgreSQL 17. **Not yet exercised:** automatic Let's Encrypt certificates on a real public
-> domain, a restore of the document store ([§11.3](#113-restoring)), and the Amazon Bedrock provider against a
-> real AWS account. The rationale for the single-host design is in
-> [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md).
+> profile on PostgreSQL 17. On 2026-10-27 a local evaluation stack with the Hindi and Marathi OCR models seeded
+> both demo sets and passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks). **Not yet
+> exercised:** automatic Let's Encrypt certificates on a real public domain, a restore of the document store
+> ([§11.3](#113-restoring)), and the Amazon Bedrock provider against a real AWS account. The rationale for the
+> single-host design is in [ADR 0013](adr/0013-single-host-docker-compose-behind-caddy.md).
 
 This guide is for the person who installs and runs Verdictum on a server. It covers the Docker Compose
 deployment, every environment variable, TLS with Caddy, the database roles and migrations, the choice of AI
@@ -198,8 +199,8 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
-| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`) |
-| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider. Sends page images to the AI provider |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
+| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider, and only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
@@ -300,7 +301,38 @@ Only the API runs these checks; `python -m verdictum.worker` does not. In compos
 environment, so an unsafe configuration still keeps `api` (and therefore `web`) from starting. A worker started
 on its own with an unsafe configuration would not be stopped (see
 [architecture.md §12](architecture.md#12-risks-and-technical-debt), risk 18). Nothing blocks the `demo` provider
-in production either: check `GET /api/meta` or the *DEMÓ MÓD* badge after go-live.
+in production either: check `GET /api/meta` or the *DEMO MODE* badge (*DEMÓ MÓD* in the Hungarian interface)
+after go-live.
+
+### 5.9 OCR languages and language packs
+
+The backend image installs Tesseract 5.3.0 with four Debian language packages: `tesseract-ocr-hun`, `-eng`, `-hin`
+and `-mar` (version 1:4.1.0-2, the tessdata "fast" models, Apache-2.0; see
+[Third-party components §9](third-party.md#9-container-images-and-system-packages)). The Hindi and Marathi models
+add about 3.2 MB to the image (`hin.traineddata` 1,122,751 bytes, `mar.traineddata` 2,118,233 bytes). The image
+build fails when `tesseract --list-langs` lacks one of the four, and CI checks the list again in the built image.
+
+`VERDICTUM_OCR_LANGUAGES` is an allow-list (an upper bound), not the language of a document:
+
+- Each document is read only with the models of its own content language, chosen at upload: hu `hun+eng`, en
+  `eng`, hi `hin+eng`, mr `mar+eng` (`TESSERACT_LANGUAGES` in `backend/verdictum/languages.py`). A model that is
+  not in the allow-list is left out.
+- When the allow-list lacks a language's first model, Tesseract is not used for documents of that language. Their
+  scanned pages get the warning `ocr_language_unavailable`, unless the vision fallback reads them
+  ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Text-layer PDFs and DOCX files need no
+  OCR model.
+- A value that is not a `+`-separated list of model names falls back to `hun+eng`, with a warning in the log.
+- `GET /api/meta` reports the content languages whose scans this deployment can read (`ocr_content_languages`,
+  derived from the allow-list); the upload dialog shows a hint for the others.
+
+To run without Hindi and Marathi OCR, set `VERDICTUM_OCR_LANGUAGES=hun+eng` (the value before the Indian languages
+were added). A model that is in the allow-list but not installed (a custom image, or Tesseract installed by hand)
+does not stop ingestion: Tesseract 5.3.0 then reads the page with `eng` alone, which for a Hindi or Marathi document
+gives unusable Latin text with a low confidence. The worker logs `ocr.language_pack_missing` at start-up, and the
+OCR self-test catches it ([Operations §3.1](operations.md#31-ocr-language-packs-and-the-self-test)).
+
+The larger `tessdata_best` models were measured on the OCR proof pages and not adopted: they were not better on the
+clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.md)).
 
 ## 6. TLS and the Caddy edge
 
@@ -383,12 +415,11 @@ docker compose up -d                                     # recreates api and wor
   backfilled to the previous behaviour (every firm `hu`, every case, document and chunk `hu`, vision OCR on). It
   adds no tables, so RLS policies and grants are unchanged.
 - Details of every table, policy and grant: [Data model §5–6](data-model.md#5-tenant-isolation-and-row-level-security).
-
-**Database encoding.** The database must use UTF-8 (`server_encoding = UTF8`), because Hindi and Marathi text cannot
-be stored otherwise. Migration `0002` checks this first and stops with an error, before changing anything, on any
-other encoding. The compose stack, CI and `make test-pg` create UTF-8 databases (the `postgres` image default). To
-move a database with another encoding, dump it, create a new database with `ENCODING 'UTF8'` (for example
-`createdb -E UTF8 -T template0 …`), restore the dump there, and run the migrations again.
+- `0002` requires a UTF-8 database ([§7.3](#73-database-encoding)). The migration runs in one transaction: its
+  `ALTER TABLE` statements lock `firms`, `users`, `taxonomy_items`, `cases`, `documents`, `chunks` and `templates`
+  exclusively (reads too) until it commits. On a large database the two plain `CREATE INDEX` builds on `chunks` are
+  the long part (`CONCURRENTLY` cannot run inside the migration transaction). Plan a maintenance window
+  ([Operations §10](operations.md#10-upgrades-and-migrations)).
 
 Useful commands (the `migrate` service already has the owner URL):
 
@@ -398,14 +429,41 @@ docker compose run --rm migrate alembic current      # show the applied revision
 docker compose run --rm migrate alembic history      # list revisions
 ```
 
-> **Full-text search under RLS.** PostgreSQL does not use the `ix_chunks_fts` GIN index for the application
-> role, because the `@@` operator is not `LEAKPROOF` and may not be evaluated ahead of the RLS policy. Case-scoped
-> search therefore uses `ix_chunks_case_id` (no sequential scan), which is fine for per-case search. Fast
-> cross-case search at scale would need a DBA decision (for example reviewing and marking the function
-> `LEAKPROOF` as a superuser). This behaviour is asserted in `backend/tests/test_postgres_rls.py`.
+> **Full-text search under RLS.** PostgreSQL does not use the GIN full-text indexes (`ix_chunks_fts`, and the
+> partial `ix_chunks_fts_en` and `ix_chunks_fts_deva` of `0002`) for the application role, because the `@@`
+> operator is not `LEAKPROOF` and may not be evaluated ahead of the RLS policy. Case-scoped search therefore uses a
+> btree index on the case or firm (`ix_chunks_case_id` or `ix_chunks_firm_id`; no sequential scan), which is fine
+> for per-case search. Fast cross-case search at scale would need a DBA decision (for example reviewing and
+> marking the function `LEAKPROOF` as a superuser). This behaviour is asserted for every search profile in
+> `backend/tests/test_postgres_rls.py`.
 
-Downgrading (`alembic downgrade base`) removes **all** tables and data; it exists for tests. To roll back a
-release, restore a backup ([§11](#11-backup-and-restore)).
+Downgrading (`alembic downgrade base`) removes **all** tables and data; it exists for tests. Downgrading only
+`0002` (`alembic downgrade 0001`) drops the language and legal-profile columns and moves users with the Hindi or
+Marathi interface to English. To roll back a release, restore a backup ([§11](#11-backup-and-restore)).
+
+### 7.3 Database encoding
+
+The database must use UTF-8 (`server_encoding = UTF8`), because Hindi and Marathi text cannot be stored otherwise.
+Migration `0002` checks this as its first statement and stops, before changing anything, with the error
+`Verdictum migration 0002 needs a UTF8 database (server_encoding is …)`. The schema then stays at `0001`, and `api`
+and `worker` do not start. The compose stack, CI and `make test-pg` create UTF-8 databases (the `postgres` image
+default), so this concerns databases created elsewhere, for example on an existing PostgreSQL server.
+
+To move such a database to UTF-8 (take a backup first, and stop `api` and `worker`):
+
+1. Dump it as a superuser, for example `pg_dump --format=custom --file=verdictum.dump verdictum`.
+2. Create a new database with `ENCODING 'UTF8'`, owned by the schema owner, for example
+   `createdb -E UTF8 -T template0 --locale=<a UTF-8 locale> -O verdictum_owner verdictum_utf8`. `template0` is
+   needed because the default template has the old encoding, and PostgreSQL refuses an encoding that does not
+   match the locale, so choose a UTF-8 locale that the server has (for example `C.UTF-8`).
+3. Restore the dump into it as a superuser: `pg_restore --exit-on-error -d verdictum_utf8 verdictum.dump`. The dump
+   records its encoding, so the text is converted to UTF-8 on the way in, and the tables keep their owner, grants,
+   RLS policies and audit triggers (the roles must exist; on a new server create them first). Then repeat the
+   database and `public` schema statements of `deploy/postgres/init/01-roles.sh` on the new database (owner,
+   `REVOKE ALL … FROM PUBLIC`, the `CONNECT` and `USAGE` grants), because a restore into an existing database does
+   not carry the database-level settings. Repeating them is harmless.
+4. Point `VERDICTUM_DATABASE_URL` and `VERDICTUM_MIGRATION_DATABASE_URL` at the new database (or rename the two
+   databases), then run the migrations as the owner role (`alembic upgrade head`). `0002` now passes.
 
 ## 8. Choosing the AI provider: Claude API or Amazon Bedrock
 
@@ -413,7 +471,7 @@ release, restore a backup ([§11](#11-backup-and-restore)).
 |---|---|---|---|
 | What it is | Offline, deterministic generator; clearly labelled "demo" in the UI | Claude through Anthropic's API (`anthropic.Anthropic`) | The same Claude models through AWS (`anthropic.AnthropicBedrockMantle`) |
 | Credentials | none | `ANTHROPIC_API_KEY` | AWS credentials in the environment or an instance/task role; `VERDICTUM_BEDROCK_REGION` |
-| Where document content goes | Nowhere | Anthropic's API | The chosen AWS region (default `eu-central-1`, Frankfurt) |
+| Where document content goes | Nowhere | Anthropic's API | The chosen AWS region (default `eu-central-1`, Frankfurt); whether requests stay in its geography depends on the endpoint type (see *Residency* below; verify) |
 | Refusal fallback | – | Yes (`VERDICTUM_AI_FALLBACKS`) | No |
 | Cost | 0 (usage rows still recorded) | Per token, see [AI pipeline §13](ai-pipeline.md#13-cost-tracking-and-budgets) | Billed by AWS. Verdictum estimates it with the Anthropic list prices of the same model in `backend/verdictum/ai/pricing.py`; Bedrock regional prices are not modelled |
 | Verification status | Used for all development and tests | Unit-tested with fake SDK clients; **no real API call was made during development** | Unit-tested; **not run against AWS** |
@@ -423,12 +481,37 @@ Considerations for a Hungarian law firm (not legal advice):
 - **Data flow.** With a non-demo provider, the passages selected for a request (and, with the vision fallback,
   page images) leave the host. The API sends Q&A requests; the worker sends analysis, drafting and OCR fallback
   requests. Both need outbound HTTPS (`edge` and `egress` networks).
-- **Residency.** Bedrock lets the operator choose an EU region for model calls. For the Claude API, review
-  Anthropic's current commercial terms, data-processing terms and retention options with the firm.
+- **Residency.** Bedrock lets the operator choose an EU region for model calls. Status 2026-10-27, verify:
+  `eu-central-1` offers the Global and the EU endpoint types, Claude Opus 5.5 is listed on the Global endpoint type,
+  which can route requests across regions, and Verdictum sets only the region, not an inference profile. Confirm
+  with AWS that requests from `eu-central-1` stay in the EU before relying on EU residency. For the Claude API,
+  review Anthropic's current commercial terms, data-processing terms and retention options with the firm.
 - **Sub-processors and contracts.** The AI provider (and the hosting provider) are sub-processors of the firm's
   client data; see [Security: privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations).
 - **Budgets.** Set a monthly AI budget per firm in Admin → Settings before enabling a paid provider
   ([Operations §5](operations.md#5-ai-usage-costs-and-budgets)).
+
+Considerations for an Indian law firm (India legal profile; not legal advice, **verify** with Indian counsel):
+
+- **Vision OCR starts off.** New India-profile firms have the firm's vision switch off, because vision OCR is
+  charged per page and sends page images to the AI provider. Switching a firm from the Hungarian to the India
+  profile switches it off as well. When to switch it on:
+  [§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback).
+- **Bedrock region (status 2026-10-27; verify with AWS before relying on it).** Anthropic's documentation of Claude
+  in Amazon Bedrock lists the Mumbai (`ap-south-1`) and Hyderabad (`ap-south-2`) regions with the *Global* endpoint
+  type only, which routes requests dynamically across all available regions; regional (in-geography) endpoints
+  exist only for the US, the EU, Japan and Australia. `VERDICTUM_BEDROCK_REGION=ap-south-1` therefore does **not**
+  keep model inference in India. The default stays `eu-central-1`. Claude Opus 5.5 (`anthropic.claude-opus-5-5`)
+  is offered on the global endpoint, and model access is granted per AWS account in the AWS console. The Bedrock
+  path has not been called against AWS yet (caveat below).
+- **DPDP Act and Rules (status 2026-10-27; verify).** For a firm in India the relevant data protection law is the
+  Digital Personal Data Protection Act, 2023; which of its duties apply to case work is a question for Indian
+  counsel. The DPDP Rules, 2025 were notified in November 2025 (Gazette dated 13 November 2025) and come into force
+  in phases: the provisions on the Data Protection Board at once, consent managers one year after publication
+  (about November 2026), and the operative duties (notice, security safeguards, breach intimation, retention, data
+  principal rights, transfer outside India) eighteen months after publication (about May 2027). Verdictum makes no
+  compliance claim. What the product does that relates to these duties is in
+  [Security: DPDP Act and Rules](security.md#india-dpdp-act-2023-and-dpdp-rules-2025).
 
 > **Bedrock caveat (verified by reading the installed SDK, not by a live call):** with AWS access keys or an
 > instance role, the Bedrock client signs requests with SigV4, which needs `boto3`/`botocore`. These packages
@@ -439,6 +522,40 @@ Considerations for a Hungarian law firm (not legal advice):
 Switching the provider is a configuration change: set `VERDICTUM_LLM_PROVIDER` and the credentials in `.env`,
 then `docker compose up -d` to recreate `api` and `worker`. `GET /api/meta` (any signed-in user) reports the
 active provider, model and whether demo mode is on.
+
+### 8.1 Scanned Hindi and Marathi documents and the vision fallback
+
+Tesseract reads Hindi and Marathi scans with the Debian "fast" models ([§5.9](#59-ocr-languages-and-language-packs)).
+On the synthetic OCR proof pages of `samples/ocr-smoke` it reached a character error rate of 0.58 % (Hindi),
+0.15 % (Marathi) and 0.61 % (a degraded Marathi page). On renders of the clean pages degraded further (low
+resolution, skew, blur, grain, JPEG artefacts), 68 of 220 readings were worse than 5 %, and the page confidence did
+not separate them cleanly from the good ones. Real Indian scans have not been measured yet. A Hindi or Marathi page
+whose mean confidence is below 83 (calibrated on 2026-10-27, pending the product owner's confirmation; 60 for
+Hungarian and English) gets the warning `ocr_low_confidence`. In that measurement the threshold flagged 60 of the 68
+poor readings and none of the 152 good ones ([Testing](testing.md)).
+
+**Recommendation.** For a firm that works with poor scans in Hindi or Marathi (old certified copies, photocopied bank
+memos, phone photos), switch the vision fallback on, once the firm has decided that page images may go to the AI
+provider (provider contract and DPDP, see [§8](#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) and has
+set a monthly AI budget:
+
+1. choose a non-demo provider ([§8](#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock));
+2. set the deployment switch `VERDICTUM_OCR_VISION_FALLBACK=true` in `.env`, then `docker compose up -d`;
+3. the firm admin switches on Admin → Settings → *AI vision for low-confidence scans* (the firm switch);
+4. the firm admin sets the monthly AI budget on the same page.
+
+Each page that vision reads again is one AI call (purpose `ocr.vision` in the usage report), charged per token and
+counted against the firm's budget. The budget is checked before every page; when it is used up, the page keeps its
+Tesseract text and the warning.
+
+**Fail-closed by design.** Vision runs only when the deployment switch and the firm switch are both on, the provider
+is not `demo`, and budget is left. New India-profile firms start with the firm switch off. A switch of a firm from the
+Hungarian to the India profile turns it off unless the same request sets it, and a profile switch never turns it on.
+Hungarian-profile firms start with the firm switch on, so for them the deployment switch decides, as before.
+Suspect Devanagari text layers (fragmented, or set in a legacy font such as Shree-Lipi or Kruti Dev) are read again
+with Tesseract only, never with vision, so a PDF with such a text layer never causes a paid call or sends an image.
+Without vision, a low-confidence page keeps the Tesseract text with the warning, and the interface asks the lawyer
+to check amounts, dates and names against the original.
 
 ## 9. Bootstrapping the first administrator
 
@@ -461,6 +578,12 @@ printf '%s\n' "$ADMIN_PASSWORD" | docker compose run --rm -T api \
 All options and the password policy are listed in [Development §7](development.md#7-creating-the-first-firm-and-administrator).
 `--use-existing-firm` adds another administrator to an existing firm (also the recovery path if every
 administrator of a firm has lost access).
+
+For an Indian firm add `--legal-profile in`. It applies to a new firm only (the default is `hu`; an existing firm's
+profile is changed in Admin → Settings). The firm gets the India profile's document languages (English, Hindi,
+Marathi) and starts with vision OCR off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback));
+with `--install-defaults` it also gets the India categories and starter templates (audited as
+`firm.defaults_installed`).
 
 After signing in, the administrator must create at least one case type and one procedural stage before the
 first case can be created. The CLI creates no taxonomy and no templates unless `--install-defaults` is given; an
@@ -513,10 +636,10 @@ Safety rules (details in [Development §7.1](development.md#71-demo-data)):
   overrides this only together with a password other than the public one and a configuration that passes the
   API's production checks. **Never run the seed against a database with client data.**
 - AI content is generated only with `VERDICTUM_LLM_PROVIDER=demo`, so the seed never causes API costs.
-- It writes nothing when a previous run finished (audit event `seed.completed`), reports an interrupted run
-  (exit code 1) instead of taking it for finished, and refuses when a demo e-mail address (users or the
-  invitation) belongs to another account. To start over, `docker compose down -v` (this **deletes all data**),
-  then `up -d` and the seed again.
+- It skips each demo set whose completion marker (audit event `seed.completed`) exists, so a stack seeded before
+  the Indian set gets only the Indian firm; it reports an interrupted run (exit code 1) instead of taking it for
+  finished, and refuses when a demo e-mail address (users or invitations) belongs to another account. To start
+  over, `docker compose down -v` (this **deletes all data**), then `up -d` and the seed again.
 
 ## 10. Scaling
 
@@ -610,14 +733,18 @@ Deployment-specific items; the security checklist is in
 - [ ] All secrets freshly generated; `.env` has mode 600; the master key is stored in a vault, separately from
       backups.
 - [ ] AI provider chosen deliberately; for Bedrock, `boto3`/`botocore` added and a test call made; firm AI
-      budget set.
+      budget set; vision OCR decided per firm ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)).
 - [ ] Backups scheduled, encrypted with `age`, copied off the host, and a restore drill done.
 - [ ] Log collection and monitoring of `/api/ready` and of job failures in place ([Operations](operations.md)).
 - [ ] Firm bootstrapped with `--mfa-required`; taxonomy and templates created; demo provider switched off if real
       analysis is expected.
-- [ ] The demo seed was never run against this database: no `kovacs-tarsai` or `horvath-legal` firm and no
-      `…@….example` demo accounts exist.
+- [ ] The demo seed was never run against this database: no `kovacs-tarsai`, `horvath-legal` or
+      `deshpande-advocates` firm and no `…@….example` demo accounts exist.
 - [ ] Hungarian templates and AI prompts reviewed by a Hungarian lawyer before real use.
+- [ ] For India-profile firms: the starter templates, the India prompts and the Hindi and Marathi interface
+      reviewed by an Indian advocate and native speakers before real use (pending; see
+      [Translations](translations.md)); the provider region and the DPDP position checked with Indian counsel
+      (verify; [§8](#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)).
 
 ## 13. Known gaps
 
@@ -630,3 +757,5 @@ Deployment-specific items; the security checklist is in
 | Single host only | No shared file storage, no high availability | Object-storage `StorageBackend`, managed PostgreSQL |
 | `backups/` not in `.gitignore` | Backups written into the repository folder could be committed by mistake | Use a `VERDICTUM_BACKUP_DIR` outside the repository; add `backups/` to `.gitignore` |
 | Trivy image scanning runs only in CI | New critical CVEs in base images can appear between builds | Rebuild regularly; Dependabot proposes base-image updates |
+| Hindi and Marathi OCR measured on synthetic pages only | Accuracy on real Indian scans (stamps, handwriting, poor photocopies) is unknown, and the confidence threshold does not catch every poor reading | Measure on real scans; switch the vision fallback on for firms with poor scans ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
+| A missing Tesseract model does not fail ingestion | Outside the image, a Hindi or Marathi scan is read with `eng` alone and stored as low-confidence Latin text | The image build and CI check the four models; the worker logs `ocr.language_pack_missing`; run the OCR self-test ([Operations §3.1](operations.md#31-ocr-language-packs-and-the-self-test)) |
