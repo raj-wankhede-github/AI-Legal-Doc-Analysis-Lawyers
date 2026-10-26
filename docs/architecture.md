@@ -151,7 +151,7 @@ flowchart TB
 | `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (73 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
 | `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
-| `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, Hungarian full-text search, RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
+| `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, full-text search per content language (Hungarian, English, Devanagari), RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
 | `storage` volume | Local filesystem | Encrypted original files, `<firm_id>/<key[:2]>/<key>.vde` | `backend/verdictum/services/storage.py` | Swap the `StorageBackend` protocol implementation (for example object storage) |
 
 `docker-compose.yml` also defines a one-shot `seed` service behind the `demo` profile. It runs
@@ -573,8 +573,9 @@ namespaces bundled statically (`frontend/src/i18n/index.ts`). Hindi (`hi`) and M
 machine translations awaiting native review (an *MT* badge in the dropdown); their bundles are lazy chunks loaded on
 first use (`ensureLanguageLoaded`), and Devanagari text uses the self-hosted Noto Sans Devanagari font. Review status,
 glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for
-the UI to show verbatim; it returns codes. Domain output (analysis, answers, drafts) is Hungarian by prompt
-design, whatever the UI language. Users pick their language in a dropdown (`components/LanguageSwitch.tsx`);
+the UI to show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
+language: it is Hungarian in firms of the Hungarian legal profile (by prompt design) and English, Hindi or Marathi in
+firms of the India profile (the case's or the template's language, `languages.output_language_for`). Users pick their language in a dropdown (`components/LanguageSwitch.tsx`);
 it is stored on the account (`users.locale`, `en` for new accounts) and on the device (`localStorage` key
 `verdictum.lang`). Without a language stored on the device the UI starts in English; the browser's language is
 never detected, so a browser set to Hungarian also starts in English. After sign-in the account's language

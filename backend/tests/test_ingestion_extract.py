@@ -23,6 +23,9 @@ from tests.fixtures.ingestion.builders import (
     DEVA_TEXT_LAYER_PDF,
     DEVA_TEXT_LAYER_SOURCE,
     IN_NOTICE_EN_PDF,
+    IN_RECEIPT_HI_DOCX,
+    IN_REPLY_MR_DOCX,
+    IN_STATEMENT_EN_DOCX,
     LEGACY_FONT_LINES,
     OCR_SMOKE_DIR,
     REPO_SAMPLES_DIR,
@@ -39,7 +42,7 @@ from verdictum.config import Settings
 from verdictum.languages import LOW_CONFIDENCE_THRESHOLDS, OCR_DANDA_LANGUAGES
 from verdictum.services.ingestion import IngestionError
 from verdictum.services.ingestion import ocr as ocr_module
-from verdictum.services.ingestion.chunking import chunk_page
+from verdictum.services.ingestion.chunking import chunk_page, sentence_spans
 from verdictum.services.ingestion.extract_docx import BLOCK_CHARS, extract_docx
 from verdictum.services.ingestion.extract_pdf import (
     MIN_TEXT_CHARS,
@@ -457,13 +460,19 @@ def test_tesseract_bar_becomes_the_danda_in_hindi_documents_only(fake_tesseract,
     assert (page.method, page.text, page.ocr_confidence) == ("ocr", expected, 91.0)
 
 
-@pytest.mark.parametrize(("language", "danda"), [("hi", True), ("mr", False), ("en", False), ("hu", False)])
-def test_vision_bar_becomes_the_danda_in_hindi_documents_only(fake_tesseract, language, danda):
+# What the generic vision prompt asks for: the danda written as such, table cells separated by " | ".
+VISION_TABLE_TEXT = "चेक संख्या | 004512\nराशि | ₹ 4,50,000/-\nवापसी का कारण | अपर्याप्त निधि\nचेक वापस आया।"
+
+
+@pytest.mark.parametrize("language", ["hi", "mr", "en", "hu"])
+def test_vision_text_keeps_its_bars_in_every_language(fake_tesseract, language):
+    """A bar in vision text is a cell separator (the prompt writes the danda itself): a two-column row, which
+    has exactly one bar, must not get a false sentence end, also in a Hindi document."""
     fake_tesseract(error=pytesseract.TesseractNotFoundError())
-    ocr = PageOcr(_settings(), languages=None, vision=lambda png: "चेक वापस आया |\nसमाप्त ||")
+    ocr = PageOcr(_settings(), languages=None, vision=lambda png: VISION_TABLE_TEXT)
     page = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=ocr, language=language).pages[0]
-    expected = "चेक वापस आया।\nसमाप्त॥" if danda else "चेक वापस आया |\nसमाप्त ||"
-    assert (page.method, page.text) == ("vision", expected)
+    assert (page.method, page.text) == ("vision", VISION_TABLE_TEXT)
+    assert len(sentence_spans(page.text)) == 1  # the rows are no sentences of their own
 
 
 def test_reread_legacy_font_page_gets_the_danda_back(fake_tesseract):
@@ -475,9 +484,9 @@ def test_reread_legacy_font_page_gets_the_danda_back(fake_tesseract):
     assert (page.method, page.text) == ("ocr", "\n\n".join(HINDI_RECEIPT_LINES))
 
 
-def test_text_layers_and_docx_text_are_never_changed():
+def test_text_layers_vision_and_docx_text_are_never_changed():
     text = "चेक वापस आया |\nTotal | 4,50,000"
-    for method in ("text", "docx"):
+    for method in ("text", "docx", "vision"):
         assert ocr_page_text(text, method, "hi") == text
     for language in ("mr", "en", "hu"):
         assert ocr_page_text(text, "ocr", language) == text
@@ -563,6 +572,65 @@ def test_chrome_printed_marathi_text_layer_is_fragmented():
     assert _no_space(page.text) == _no_space(source)  # the only defect is spacing
     assert text_layer_suspect(page.text, "mr") == "fragmented"
     assert (page.method, page.label, result.warnings) == ("text", "पृष्ठ 1", ["text_layer_suspect"])
+
+
+@pytest.mark.parametrize("source", ["02_hi", "04_mr", "ocr_proof_ground_truth"])
+def test_exact_indian_sample_texts_are_not_fragmented(source):
+    """Calibration (design D8): the exact texts of the Indian samples measure at most 0.05, block by block as
+    ingestion measures them (the cause title of 04 is full of one-cluster abbreviations) and as a whole."""
+    if source == "ocr_proof_ground_truth":
+        blocks = [path.read_text(encoding="utf-8") for path in sorted(OCR_SMOKE_DIR.glob("*.gt.txt"))]
+    else:
+        path = IN_RECEIPT_HI_DOCX if source == "02_hi" else IN_REPLY_MR_DOCX
+        blocks = [page.text for page in extract_docx(path.read_bytes(), max_blocks=500).pages]
+    assert blocks
+    for text in [*blocks, "\n\n".join(blocks)]:
+        value = deva_fragmentation(text)
+        assert value is not None and value <= 0.05, (value, text[:80])
+
+
+# An exact Marathi cause title with cheque details (one-cluster abbreviations everywhere: मा., प्रा. लि., रा.,
+# ता., जि., क्र., दि., रु.) and a Hindi receipt with real one-cluster words (हूँ, दी). Neither is fragmented.
+CAUSE_TITLE_MR_LINES = [
+    "मा. मुख्य न्यायदंडाधिकारी, पुणे यांचे न्यायालयात",
+    "फौजदारी फिर्याद क्र. १२३/२०२६",
+    "फिर्यादी: मुळशी व्हॅली बिल्डिंग सप्लाईज प्रा. लि., रा. पिरंगुट, ता. मुळशी, जि. पुणे.",
+    "विरुद्ध",
+    "आरोपी: विक्रम कुलकर्णी, कल्पित कन्स्ट्रक्शन्स, रा. बाणेर, ता. हवेली, जि. पुणे.",
+    "धनादेशाचा तपशील:",
+    "१. धनादेश क्र. ००४५१२, दि. १०.०८.२०२६, रु. ४,५०,०००/-",
+    "२. बँक: उदाहरण सहकारी बँक लि., हिंजवडी शाखा.",
+    "३. धनादेश न वटता परत आल्याचा दि. १४.०८.२०२६.",
+    "४. मेमो मिळाल्याचा दि १७.०८.२०२६.",  # an abbreviation before a date without its period
+    "५. नोटीस पाठवल्याचा दि. १०.०९.२०२६.",
+    "आरोपीने नोटीस मिळूनही पंधरा दिवसांत रक्कम दिली नाही. म्हणून ही फिर्याद दाखल करण्यात येत आहे.",
+]
+RECEIPT_HI_LINES = [
+    "मैं यह प्रमाणित करता हूँ कि नीचे दी गई तालिका में लिखा सारा माल साइट पर प्राप्त हुआ।",
+    "चेक सं. 004512, दि. 10.08.2026, रु. 4,50,000/- का भुगतान भी नहीं हुआ।",
+    "आपको यह भी सूचित किया जाता है कि राशि का भुगतान पंद्रह दिनों में करें।",
+    "मुझे यह भी बताया गया कि बिल की प्रति आपको दी जा चुकी है।",
+]
+
+
+@pytest.mark.parametrize(
+    ("lines", "language", "tesseract"),
+    [(CAUSE_TITLE_MR_LINES, "mr", "mar+eng"), (RECEIPT_HI_LINES, "hi", "hin+eng")],
+    ids=["mr_cause_title", "hi_receipt"],
+)
+def test_an_exact_layer_with_abbreviations_is_never_suspect_nor_read_again(
+    fake_tesseract, lines, language, tesseract
+):
+    text = "\n".join(lines)
+    value = deva_fragmentation(text)
+    assert value is not None and value <= 0.05
+    assert text_layer_suspect(text, language) is None
+    fake = fake_tesseract(result=_tesseract_data([(1, 1, 1, "पाठ", 99.0)]))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages=tesseract, vision=_forbidden_vision)
+    result = extract_pdf(unicode_text_pdf(lines), max_pages=5, ocr=ocr, language=language)
+    assert fake.calls == []  # the exact layer is kept, never replaced by an OCR reading
+    assert (result.pages[0].method, result.warnings) == ("text", [])
+    assert result.pages[0].text.split() == text.split()
 
 
 @pytest.mark.parametrize("language", ["hu", "en"])
@@ -672,6 +740,37 @@ def test_legacy_font_layer_is_kept_when_ocr_does_not_find_devanagari(fake_tesser
         language="mr",
     )
     assert off.warnings == ["text_layer_suspect"]
+
+
+# A tabular English annexure (fictional bank): hardly any English function words, like a letterhead or a
+# statement of account, but no Kruti Dev glyph codes (a lowercase-to-uppercase switch inside a token).
+ENGLISH_TABLE_ANNEXURE_LINES = [
+    "UDAHARAN SAHAKARI BANK LTD. (FICTIONAL)",
+    "Hinjewadi Branch, Pune 411057  IFSC: UDSB0000123",
+    "Statement of Account",
+    "Account No: 001234567890  Account Type: Current",
+    "Customer: KALPIT CONSTRUCTIONS  Period: 01/07/2026 - 30/09/2026",
+    "Date Narration Chq/Ref No Value Date Withdrawal Deposit Balance",
+    "01/07/2026 OPENING BALANCE 1,25,000.00",
+    "05/07/2026 NEFT-MULSHI VALLEY 220,000.00 3,45,000.00",
+    "14/08/2026 CHQ RET 004512 FUNDS INSUFFICIENT 004512 14/08/2026 4,50,000.00",
+    "14/08/2026 CHQ RET CHGS INCL GST 590.00",
+    "30/09/2026 CLOSING BALANCE 2,95,410.00",
+]
+
+
+def test_english_table_annexures_are_not_legacy_font(fake_tesseract):
+    statement = extract_docx(IN_STATEMENT_EN_DOCX.read_bytes(), max_blocks=500).pages[0].text
+    table = "\n".join(ENGLISH_TABLE_ANNEXURE_LINES)
+    for text in (statement, table):  # page 1 of sample 05: letterhead, GSTIN, customer block, table header
+        assert sum(ch.isalpha() for ch in text) >= 100 and devanagari_share(text) < 0.1
+        for language in ("hi", "mr"):
+            assert text_layer_suspect(text, language) is None
+    fake = fake_tesseract(result=_tesseract_data([(1, 1, 1, "पाठ", 99.0)]))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(text_pdf([ENGLISH_TABLE_ANNEXURE_LINES]), max_pages=5, ocr=ocr, language="mr")
+    assert fake.calls == []
+    assert (result.pages[0].method, result.warnings) == ("text", [])
 
 
 def test_text_layer_suspect_rules():

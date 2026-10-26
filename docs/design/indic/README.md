@@ -18,7 +18,7 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
 | Phase | Work packages | Status |
 |---|---|---|
 | 1 | WP1a core contracts (language registry, text utilities, migration `0002`), WP2a/WP2b Hindi and Marathi UI, WP3 Indian legal content, WP4 Indian samples | Merged (PR #5) |
-| 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (this pull request); the phase 2 code review is carried over to the start of phase 3 |
+| 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes: see "Phase 2 review fixes" below) |
 | 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Planned |
 | 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Planned |
 | 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Planned |
@@ -44,15 +44,37 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   and the Marathi text in the tests (in mixed Hindi/Marathi test probes a danda ends a Hindi word); the India
   system prompt (`system_legal_analyst_in`, version `2026-10-21.1`) states the rule. The chunker still ends a
   sentence at a danda (Hindi, and older Marathi documents).
-- **Hindi OCR danda:** for documents of content language `hi` only, OCR page text (Tesseract and vision) gets a
+- **Hindi OCR danda:** for documents of content language `hi` only, Tesseract page text gets a
   `|` that follows a Devanagari letter or sign and precedes whitespace, the line end or a closing quote or bracket
   turned back into `।` (`||` into `॥`; the spaces before it are removed), in `extract_pdf.ocr_page_text` with
-  `text.scripts.restore_ocr_danda`. A line with two or more bars looks like a table row (with or without borders)
+  `text.scripts.restore_ocr_danda`. Vision text is stored as returned (changed after the phase 2 review,
+  2026-10-26): the `ocr_transcribe_generic` prompt writes the danda itself and separates table cells with
+  `" | "`, so every two-column row of a vision table would otherwise have got a false sentence end. A line with two or more bars looks like a table row (with or without borders)
   and stays as read, so a cell separator never becomes a false sentence end; the price is that a prose line with
   two OCR'd sentence ends keeps its bars, and a borderless two-column row with a single bar gets a danda (both
   pinned by tests). Marathi, English and Hungarian OCR text and every text layer stay as read. The step is a
   safeguard: on the Hindi proof page `hi_clean` the real `hin` model (Tesseract 5.3.0, Debian "fast") read all 12
   dandas as `।` and produced no `|`, so the step changed nothing there (2026-10-21). The bars came from the `mar`
   model on the earlier Marathi fixtures; a vision model can produce them too.
+- **Phase 2 review fixes (2026-10-26).** Where these differ from DESIGN.md, the code and `docs/` are right:
+  - *Fragmented text layers (D8, D10):* a one-cluster token followed directly by a period (the chunker's
+    abbreviation rule: `रा.`, `लि.`, `अ.क्र.`) or a listed abbreviation before a number is not a fragment, and
+    `दी`, `हूँ`/`हूं` and `ई` are short words. Exact Marathi cause titles measured up to 0.25 before and were
+    re-read or warned about; the calibration test now checks the Indian sample texts block by block (at most
+    0.05). The Chrome-printed fixture still measures 0.385.
+  - *Legacy-font layers (D10):* besides fewer than 3 English or Hungarian function words, at least 10 % of the
+    Latin tokens must switch from a lowercase to an uppercase letter inside the token (Kruti Dev glyph codes such
+    as `eSa`, `dYfir`). Tabular English annexures (statements of account, bank statements, invoices) have hardly
+    any function words and were taken for Kruti Dev before. Legacy fonts without such glyph codes are no longer
+    recognised.
+  - *Negating-prefix guard (D12):* the prefix अन् merged into a first vowel (`उचित`/`अनुचित`, `अधिकृत`/`अनधिकृत`),
+    the prefix before the light stem or the word without its final vowel sign (`दोषी`/`निर्दोष`), `गैर` written
+    apart (a Hindi negation word), and the Marathi negations `नसल्याचे`/`नसल्याचा`/`नसल्याची`, `नसल्यामुळे`,
+    `नसताना` (native review pending, like every word list).
+  - *Search (D11):* a query of exclusions only finds nothing in a case with non-Hungarian documents (before, on
+    PostgreSQL, every English passage without the word); a Hungarian-only case keeps the earlier statement.
+  - *Defaults (D16):* a deactivated category no longer blocks installing the defaults or a profile switch (the
+    template is installed, the category stays inactive); new categories are sorted after the existing ones; in an
+    India-profile firm, editing `label_en` of a Hungarian category no longer overwrites its Hungarian label.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

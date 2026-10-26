@@ -501,6 +501,60 @@ def test_install_defaults_for_an_india_firm(world):
     assert languages["कानूनी नोटिस – चेक अनादरण (एनआई अधिनियम धारा 138) – हिन्दी"] == "hi"
 
 
+def _deactivate(world: World, kind: str, key: str) -> None:
+    item = _taxonomy(world)[(kind, key)]
+    response = world.admin_client.patch(f"/api/admin/taxonomy/{item.id}", json={"is_active": False})
+    assert response.status_code == 200, response.text
+
+
+def test_a_deactivated_category_never_blocks_install_defaults(world):
+    """A firm without employment law deactivated "munkajog" before the defaults were installed: every missing
+    default is installed (also the template that refers to it), and the category stays inactive."""
+    _deactivate(world, "case_type", "munkajog")
+    response = world.admin_client.post("/api/admin/settings/install-defaults")
+    assert response.status_code == 200, response.text
+    assert response.json()["template_names"] == [t["name"] for t in DEFAULT_TEMPLATES]
+    assert _taxonomy(world)[("case_type", "munkajog")].is_active is False
+    assert any(t.case_type == "munkajog" for t in _templates(world))
+
+
+def test_a_deactivated_category_never_blocks_a_switch_back(world):
+    _deactivate(world, "case_type", "munkajog")
+    client = world.admin_client
+    assert client.patch("/api/admin/settings", json={"legal_profile": "in"}).status_code == 200
+    back = client.patch("/api/admin/settings", json={"legal_profile": "hu"})
+    assert back.status_code == 200, back.text
+    assert _firm(world).legal_profile == "hu"
+    assert len(_templates(world)) == 9 + 4
+    assert _taxonomy(world)[("case_type", "munkajog")].is_active is False
+
+
+def test_a_hungarian_category_keeps_its_label_through_an_india_profile(world):
+    """After hu -> in, editing the English label of a Hungarian category does not overwrite its Hungarian
+    label (which the switch back needs); an India category's label_hu keeps mirroring label_en."""
+    client = world.admin_client
+    assert client.patch("/api/admin/settings", json={"legal_profile": "in"}).status_code == 200
+    items = _taxonomy(world)
+    polgari, notice = items[("case_type", "polgari")], items[("objective", "legal_notice")]
+    edited = client.patch(f"/api/admin/taxonomy/{polgari.id}", json={"label_en": "Civil law (general)"})
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["label_hu"], edited.json()["label_en"]) == ("Polgári jog", "Civil law (general)")
+    mirrored = client.patch(f"/api/admin/taxonomy/{notice.id}", json={"label_en": "Legal notice (s.138)"})
+    assert (mirrored.json()["label_hu"], mirrored.json()["label_en"]) == ("Legal notice (s.138)",) * 2
+    assert client.patch("/api/admin/settings", json={"legal_profile": "hu"}).status_code == 200
+    assert _taxonomy(world)[("case_type", "polgari")].label_hu == "Polgári jog"
+
+
+def test_categories_of_a_new_profile_follow_the_existing_ones(world):
+    client = world.admin_client
+    assert client.patch("/api/admin/settings", json={"legal_profile": "in"}).status_code == 200
+    public = client.get("/api/taxonomy").json()
+    for kind, group in (("case_type", "case_types"), ("objective", "objectives")):
+        hungarian = [key for item_kind, key, _, _ in DEFAULT_TAXONOMY if item_kind == kind]
+        india = [seed.key for seed in IN_TAXONOMY if seed.kind == kind]
+        assert [item["key"] for item in public[group]] == hungarian + india
+
+
 def test_install_defaults_is_admin_only_and_needs_csrf(world):
     for user in (world.lawyer, world.assistant):
         response = world.client(user).post("/api/admin/settings/install-defaults")

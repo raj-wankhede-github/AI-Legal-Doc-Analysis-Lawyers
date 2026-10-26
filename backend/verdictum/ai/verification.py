@@ -10,7 +10,8 @@ Every ``{ref, quote}`` the model returns is checked against the text of the pass
    number of negations as the quote, and no Devanagari word of the quote stands in the region with (or
    without) a negating prefix. Without these guards a one-digit change of an amount ("5 000 000" ->
    "8 000 000"), an inserted/dropped "nem" / "नाही", or an antonym that differs by one prefix
-   (``वैध``/``अवैध``) scores well above 90 and would be shown as verified.
+   (``वैध``/``अवैध``, ``उचित``/``अनुचित``, ``दोषी``/``निर्दोष``) scores well above 90 and would be shown as
+   verified.
 
 A quote longer than the passage is compared with the full ``ratio`` (a ``partial_ratio`` would align the
 passage *inside* the quote and verify fabricated text appended to a real sentence).
@@ -39,9 +40,16 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from rapidfuzz import fuzz
 
-from verdictum.ai.context import INVISIBLE_CODEPOINTS, RefMap
-from verdictum.text.lexicon import DEVA_NEGATING_PREFIXES, HI_NEGATIONS, MR_NEGATIONS
-from verdictum.text.scripts import WORD_RE, fold_match, grapheme_clusters, is_mark, script_counts
+from verdictum.ai.context import RefMap
+from verdictum.text.lexicon import DEVA_NEGATING_PREFIXES, HI_NEGATIONS, MR_NEGATIONS, deva_stem
+from verdictum.text.scripts import (
+    INVISIBLE_CODEPOINTS,
+    WORD_RE,
+    fold_match,
+    grapheme_clusters,
+    is_mark,
+    script_counts,
+)
 
 FUZZY_THRESHOLD = 90.0
 MIN_FUZZY_QUOTE_CHARS = 12
@@ -77,6 +85,13 @@ NEGATIONS = frozenset(
     | {fold_match(word) for word in HI_NEGATIONS | MR_NEGATIONS}
 )  # fmt: skip
 _NEGATING_PREFIXES = tuple(fold_match(prefix) for prefix in DEVA_NEGATING_PREFIXES)
+# The negating prefix अन् merges with a word that starts with a vowel (sandhi): अन + the vowel's sign + the
+# rest of the word (उचित -> अनुचित, उपस्थित -> अनुपस्थित, आवश्यक -> अनावश्यक; अ has no sign: अधिकृत -> अनधिकृत).
+_SANDHI_PREFIX = "अन"
+_VOWEL_SIGNS = {
+    "अ": "", "आ": "ा", "इ": "ि", "ई": "ी", "उ": "ु", "ऊ": "ू", "ऋ": "ृ", "ए": "े", "ऐ": "ै", "ओ": "ो", "औ": "ौ",
+}  # fmt: skip
+_FINAL_VOWEL_SIGNS = frozenset(sign for sign in _VOWEL_SIGNS.values() if sign)
 
 
 def normalize_for_match(text: str) -> str:
@@ -141,26 +156,42 @@ def _devanagari_words(text: str) -> Counter[str]:
     return Counter(word for word in WORD_RE.findall(text) if script_counts(word)[1])
 
 
+def _negated_forms(word: str) -> set[str]:
+    """The spellings of a Devanagari ``word`` with a negating prefix: in front of the word, of its light stem
+    or of the word without a final vowel sign (``वैध`` -> ``अवैध``, ``दोषी`` -> ``निर्दोष``), or merged with a
+    first vowel (``उचित`` -> ``अनुचित``).
+
+    The unprefixed form must have at least two grapheme clusters and start with a base letter (not inside a
+    cluster), which keeps short words and accidental splits out.
+    """
+    bases = {word, deva_stem(word)}
+    if word[-1] in _FINAL_VOWEL_SIGNS:
+        bases.add(word[:-1])
+    forms: set[str] = set()
+    for base in bases:
+        if is_mark(base[0]) or grapheme_clusters(base) < 2:
+            continue
+        forms.update(prefix + base for prefix in _NEGATING_PREFIXES)
+        sign = _VOWEL_SIGNS.get(base[0])
+        if sign is not None and not is_mark(base[1]):  # the vowel must be followed by a letter
+            forms.add(_SANDHI_PREFIX + sign + base[1:])
+    return forms
+
+
 def _has_negating_prefix_swap(quote: str, region: str) -> bool:
     """True when a Devanagari word of the quote stands in the region with a negating prefix (quote ``वैध``,
-    region ``अवैध``), or without one (quote ``अस्वीकार``, region ``स्वीकार``).
+    region ``अवैध``; quote ``उचित``, region ``अनुचित``), or without one (quote ``अस्वीकार``, region ``स्वीकार``).
 
     Compared are the words that the quote and the region do not share (multisets), so a region that has both
-    words, like the quote, passes. The unprefixed word must have at least two grapheme clusters and start
-    with a base letter (not inside a cluster), which keeps short words and accidental splits out.
+    words, like the quote, passes. The prefixed forms are :func:`_negated_forms`.
     """
     missing = _devanagari_words(quote) - _devanagari_words(region)
     if not missing:
         return False
     extra = _devanagari_words(region) - _devanagari_words(quote)
-    for word in missing:
-        for prefix in _NEGATING_PREFIXES:
-            if prefix + word in extra and grapheme_clusters(word) >= 2:
-                return True
-            rest = word.removeprefix(prefix)
-            if rest != word and rest in extra and not is_mark(rest[0]) and grapheme_clusters(rest) >= 2:
-                return True
-    return False
+    return any(_negated_forms(word) & extra.keys() for word in missing) or any(
+        _negated_forms(word) & missing.keys() for word in extra
+    )
 
 
 def _expand_to_words(text: str, start: int, end: int) -> str:

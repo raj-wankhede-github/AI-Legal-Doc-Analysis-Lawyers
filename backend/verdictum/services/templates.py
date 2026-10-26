@@ -272,12 +272,18 @@ def template_language(db: Session, firm_id: uuid.UUID, data: TemplateIn, *, stor
 
 # --------------------------------------------------------------------------- validation
 def validate_template(
-    db: Session, firm_id: uuid.UUID, data: TemplateIn, *, stored_language: str | None = None
+    db: Session,
+    firm_id: uuid.UUID,
+    data: TemplateIn,
+    *,
+    stored_language: str | None = None,
+    inactive_taxonomy_ok: bool = False,
 ) -> None:
     """Rules beyond the request schema. Raises 422 with ``details.fields`` (paths like ``sections.2.key``).
 
     ``stored_language`` is the language of the template a ``PUT`` replaces: keeping it is always allowed.
     Any other language must be an output language of the firm's legal profile (``invalid_language``).
+    Taxonomy keys must name active items, or existing ones when ``inactive_taxonomy_ok`` (default templates).
     """
     seen: dict[str, int] = {}
     for index, section in enumerate(data.sections):
@@ -306,7 +312,9 @@ def validate_template(
     taxonomy_errors: dict[str, list[str]] = {}
     for field, kind in TAXONOMY_FIELDS:
         key = getattr(data, field)
-        if key is not None and not taxonomy.is_valid_key(db, firm_id, kind, key):
+        if key is not None and not taxonomy.is_valid_key(
+            db, firm_id, kind, key, active_only=not inactive_taxonomy_ok
+        ):
             taxonomy_errors[field] = ["unknown_taxonomy_key"]
     if taxonomy_errors:
         raise AppError(
@@ -354,10 +362,16 @@ def get_template(db: Session, firm_id: uuid.UUID, template_id: uuid.UUID) -> Tem
 
 
 def create_template(
-    db: Session, firm_id: uuid.UUID, data: TemplateIn, *, created_by_id: uuid.UUID | None
+    db: Session,
+    firm_id: uuid.UUID,
+    data: TemplateIn,
+    *,
+    created_by_id: uuid.UUID | None,
+    inactive_taxonomy_ok: bool = False,
 ) -> Template:
-    """Validate and add a template (flushed, not committed)."""
-    validate_template(db, firm_id, data)
+    """Validate and add a template (flushed, not committed). ``inactive_taxonomy_ok``: see
+    :func:`validate_template`."""
+    validate_template(db, firm_id, data, inactive_taxonomy_ok=inactive_taxonomy_ok)
     language = template_language(db, firm_id, data)
     now = utcnow()
     template = Template(
@@ -445,7 +459,9 @@ def install_default_templates(
     """Create the default templates the firm does not have yet (matched by name). Idempotent; caller commits.
 
     Every spec goes through the same validation as ``POST /api/templates``; a missing taxonomy item raises
-    422 ``invalid_template`` (seed the taxonomy first).
+    422 ``invalid_template`` (seed the taxonomy first). An item the firm deactivated is accepted: the
+    template is installed and the item stays inactive (one deactivated category never blocks the install or
+    a legal-profile switch).
     """
     existing = set(db.scalars(select(Template.name).where(Template.firm_id == firm_id)))
     created: list[Template] = []
@@ -453,7 +469,9 @@ def install_default_templates(
         if spec["name"] in existing:
             continue
         data = TemplateIn.model_validate(dict(spec))
-        created.append(create_template(db, firm_id, data, created_by_id=created_by_id))
+        created.append(
+            create_template(db, firm_id, data, created_by_id=created_by_id, inactive_taxonomy_ok=True)
+        )
         existing.add(spec["name"])
     return created
 

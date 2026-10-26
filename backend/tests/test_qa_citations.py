@@ -203,6 +203,12 @@ def test_citation_context_in_english_for_the_india_profile() -> None:
         ("होय. नाही.", False),
         ("घर में है।", False),  # में (in) is not the Marathi month मे
         ("हाँ। ठीक है।", False),  # the danda ends short sentences
+        ("Paid in May", True),  # the month
+        ("The cheque bounced in May.", True),
+        ("The defence may fail.", False),  # the modal verb is legal reasoning, not a fact
+        ("This may be contested.", False),
+        ("May be contested.", False),
+        ("THE ACCUSED MAY ARGUE OTHERWISE.", False),
     ],
 )
 def test_looks_factual_for_india_answers(text: str, expected: bool) -> None:

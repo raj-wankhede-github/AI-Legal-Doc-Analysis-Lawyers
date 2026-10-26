@@ -471,9 +471,10 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
 
 **Search**
 
-- The search runs across all ready documents of the case. On PostgreSQL it uses full-text search with
-  the `hungarian` configuration (word-stem matching); the SQLite development database uses a simpler
-  prefix-stem fallback. It also supports `"exact phrases"`, `-exclusions` and identifiers such as
+- The search runs across all ready documents of the case, each passage in its own language. On PostgreSQL it
+  uses full-text search with the `hungarian` configuration for Hungarian passages (word-stem matching),
+  `english` for English ones and a Devanagari-folded `simple` configuration with stem prefixes for Hindi and
+  Marathi ones; the SQLite development database uses a simpler prefix-stem fallback. It also supports `"exact phrases"`, `-exclusions` and identifiers such as
   `EM-2026/0147`.
 - Each hit links straight to the right page, with the passage highlighted. Snippets are plain text, so
   markup in a document is shown literally.

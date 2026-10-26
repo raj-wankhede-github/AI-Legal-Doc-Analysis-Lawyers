@@ -1378,13 +1378,14 @@ def update_taxonomy_item(
     """Partial update of labels, order and the active flag (kind and key are immutable).
 
     ``label_hi``/``label_mr`` set to ``null`` or blank remove the label. In firms of non-Hungarian profiles
-    ``label_hu`` is ignored and follows ``label_en``.
+    ``label_hu`` is ignored. There it follows ``label_en`` for items whose ``label_hu`` already mirrors it; a
+    Hungarian item kept from an earlier ``hu`` profile keeps its Hungarian label (for a switch back).
     """
     item = taxonomy.get_item(db, auth.firm_id, item_id)
     before = {name: getattr(item, name) for name in _TAXONOMY_AUDIT_FIELDS}
     label_en = _taxonomy_label("label_en", body.label_en) if body.label_en is not None else None
     if _mirrors_label_hu(auth.firm):
-        label_hu = label_en
+        label_hu = label_en if item.label_hu == item.label_en else None
     else:
         label_hu = _taxonomy_label("label_hu", body.label_hu) if body.label_hu is not None else None
     optional: dict[str, str | None] = {}

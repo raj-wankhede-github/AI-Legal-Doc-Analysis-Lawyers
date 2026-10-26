@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.fixtures.ingestion.builders import IN_RECEIPT_HI_DOCX, IN_REPLY_MR_DOCX
+from tests.fixtures.ingestion.builders import IN_NOTICE_EN_PDF, IN_RECEIPT_HI_DOCX, IN_REPLY_MR_DOCX
+from verdictum.config import Settings
 from verdictum.services.ingestion.chunking import (
     MAX_CHUNK_CHARS,
     chunk_page,
@@ -18,6 +19,8 @@ from verdictum.services.ingestion.chunking import (
     sentence_spans,
 )
 from verdictum.services.ingestion.extract_docx import extract_docx
+from verdictum.services.ingestion.extract_pdf import extract_pdf
+from verdictum.services.ingestion.ocr import PageOcr
 from verdictum.text import scripts
 from verdictum.text.scripts import VIRAMA, is_mark
 
@@ -287,6 +290,44 @@ def test_a_page_mixing_the_full_stop_and_the_danda_is_split_at_both():
         "लेकिन दर पर विवाद है।",
         "चेक ००४५१२ वापस आया.",
     ]
+
+
+def test_a_one_cluster_hindi_verb_before_a_full_stop_ends_the_sentence():
+    """Hindi sentence-final verbs are mostly one cluster (है, था, दी): unlike an abbreviation or an initial,
+    the period after them ends the sentence."""
+    assert _sentences("लेकिन दर पर विवाद है. चेक वापस आया.") == ["लेकिन दर पर विवाद है.", "चेक वापस आया."]
+    assert _sentences("माल प्राप्त हुआ था. बिल बाद में दिया गया.") == [
+        "माल प्राप्त हुआ था.",
+        "बिल बाद में दिया गया.",
+    ]
+    assert _sentences("पावती उन्हें दी. उन्होंने रसीद नहीं दी.") == ["पावती उन्हें दी.", "उन्होंने रसीद नहीं दी."]
+    assert _sentences("रु. ५०,००० दिए.") == ["रु. ५०,००० दिए."]  # an abbreviation still does not
+
+
+def test_a_danda_before_a_currency_sign_ends_the_sentence():
+    assert _sentences("माल प्राप्त हुआ। ₹ 50,000 नकद दिए गए।") == ["माल प्राप्त हुआ।", "₹ 50,000 नकद दिए गए।"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mulshi Valley Building Supplies Pvt. Ltd. supplied steel worth Rs. 4,50,000/- to Adv. Meera Joshi.",
+        "The goods were billed under Invoice Nos. MV/0411 and MV/0412 to the accused.",
+        "Smt. Kavita Joshi and Shri. Ramesh Patil signed the receipt Dt. 24.07.2026 at the site.",
+    ],
+)
+def test_indian_english_abbreviations_do_not_end_sentences(text):
+    assert _sentences(text) == [text]
+
+
+def test_the_english_indian_notice_has_no_false_sentence_ends():
+    """samples/in/01 (text layer): no sentence ends at "Pvt.", "Adv." or "Nos."."""
+    result = extract_pdf(
+        IN_NOTICE_EN_PDF.read_bytes(), max_pages=10, ocr=PageOcr(Settings(ocr_engine="none"))
+    )
+    for page in result.pages:
+        ends = [page.text[start:end].split()[-1] for start, end in sentence_spans(page.text)]
+        assert not {"Pvt.", "Adv.", "Nos.", "Rs."} & set(ends), ends
 
 
 def test_period_before_a_devanagari_word_ends_an_english_sentence():

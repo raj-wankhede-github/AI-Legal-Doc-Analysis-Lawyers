@@ -181,7 +181,7 @@ evidence gaps and contradictions.
 ```mermaid
 flowchart LR
     up["Upload<br/>PDF, DOCX, scans"] --> ing["Validate, encrypt,<br/>extract text, OCR"]
-    ing --> idx["Pages and passages<br/>Hungarian search"]
+    ing --> idx["Pages and passages<br/>search per language"]
     idx --> an["Guided analysis<br/>facts, issues, evidence"]
     idx --> qa["Questions and answers<br/>with citations"]
     an --> dr["Draft from a<br/>firm template"]
@@ -255,8 +255,8 @@ in-process. In local development the same code runs without Docker, on SQLite wi
   `docker compose up`, and there are no internal service APIs to secure
   ([ADR 0001](docs/adr/0001-modular-monolith.md), [ADR 0013](docs/adr/0013-single-host-docker-compose-behind-caddy.md)).
 - **PostgreSQL for all structured state.** It holds the system of record, the job queue (`FOR UPDATE SKIP LOCKED`),
-  Hungarian full-text search and the rate-limit counters. Only the encrypted original files live outside it, on
-  a volume. There is no Redis, Celery or Elasticsearch holding a second copy of privileged text
+  full-text search (in each document's language) and the rate-limit counters. Only the encrypted original files
+  live outside it, on a volume. There is no Redis, Celery or Elasticsearch holding a second copy of privileged text
   ([ADR 0002](docs/adr/0002-postgresql-system-of-record-fts-and-job-queue.md)).
 - **Tenant isolation in three independent layers.** Application filters on firm and case membership are the
   first. PostgreSQL RLS with `FORCE` on 13 tenant tables is the second. The third is encryption that binds each
@@ -580,17 +580,18 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
     labels in the document language (*पृष्ठ 1*), a language-mismatch warning and re-processing in another
     language;
   - full-text search in Devanagari (Devanagari and Latin digits match each other) and quote verification that
-    rejects a changed number or an added negation;
+    rejects a changed number, an added negation or an antonym with a negating prefix (वैध/अवैध, उचित/अनुचित);
   - India starter categories and templates, India prompts, and installation of a profile's defaults through
     `create-admin --install-defaults` or the admin API;
   - the Hindi and Marathi interface (machine-translated), and fictional Indian sample documents with OCR ground
-    truth.
+    truth;
+  - the code review of phase 2 (2026-10-26) and its fixes ([decisions](docs/design/indic/README.md)).
 
 **Upcoming: Hindi, Marathi and India profile, phases 3 to 5** (planned, not started):
 
 - **Phase 3:** Hindi and Marathi OCR packs and an OCR accuracy check in CI; a seeded Indian demo firm with the
   sample case; the screens for choosing the language at upload, changing a document's language and the firm's
-  profile settings; missing-data hints that follow the firm's profile; the code review of phase 2.
+  profile settings; missing-data hints that follow the firm's profile.
 - **Phase 4:** OCR calibration on the Devanagari samples (per-language confidence thresholds, a comparison with
   the larger `tessdata_best` models, target character error rate at most 5%), a functional Playwright run, and an
   Indian screenshot set.

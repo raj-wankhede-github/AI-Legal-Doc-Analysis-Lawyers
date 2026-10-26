@@ -609,6 +609,26 @@ def test_mixed_language_case_returns_hits_from_every_language(db: Session) -> No
     }
 
 
+def test_a_query_of_exclusions_only_finds_nothing_in_a_case_with_other_languages(db: Session) -> None:
+    """``-memo`` finds nothing in every branch and on both backends (``websearch_to_tsquery`` alone would
+    return every English passage without the word, and nothing for Hindi or Marathi). A case whose ready
+    documents are all Hungarian keeps today's statement."""
+    firm_id, case_id = uuid.uuid4(), uuid.uuid4()
+    for query, languages in (("-मेमो", {"mr", "en"}), ("-memo", {"en"}), ('-"memo arrived"', {"hu", "en"})):
+        assert search_statement(query, languages, firm_id=firm_id, case_id=case_id) is None
+    mixed_sql, _ = _pg_sql(search_statement("cheque -memo", {"mr", "en"}, firm_id=firm_id, case_id=case_id))
+    assert "chunks.language = 'en' AND" in mixed_sql  # with a word to find, the English branch runs
+    hu_sql, _ = _pg_sql(search_statement("-kamat", {"hu"}, firm_id=firm_id, case_id=case_id))
+    assert hu_sql == _pg_sql(search_statement("kötbér", {"hu"}, firm_id=firm_id, case_id=case_id))[0]
+    firm, case = _case_with(
+        db,
+        ("en", ["The notice arrived.\n\nThe memo arrived."], "notice_en.pdf"),
+        ("mr", ["नोटीस मिळाली.\n\nमेमो आला."], "memo_mr.pdf"),
+    )
+    assert search(db, firm.id, case.id, "-memo") == []
+    assert search(db, firm.id, case.id, "-मेमो") == []
+
+
 def test_nfd_hungarian_query_returns_the_same_hits(db: Session) -> None:
     world = _world_with_documents(db)
     nfc = search(db, world.firm.id, world.case.id, "szerződés")

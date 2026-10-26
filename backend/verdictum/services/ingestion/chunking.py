@@ -21,13 +21,15 @@ Sentence splitting is Hungarian-aware. A period does not end a sentence when:
 
 Devanagari (Hindi, Marathi):
 
-* the danda and the double danda end a sentence when a letter (of any case), a digit or an opener follows
-  (Hindi ends sentences with the danda; older Marathi documents use it too);
+* the danda and the double danda end a sentence when a letter (of any case), a digit, an opener or a
+  currency sign (``₹``) follows (Hindi ends sentences with the danda; older Marathi documents use it too);
 * after a period, a caseless letter (Devanagari has no case) counts like an uppercase letter;
 * a period after a Devanagari abbreviation (:data:`~verdictum.text.lexicon.DEVA_ABBREVIATIONS`: ``दि.``,
   ``रु.``, ``क्र.``, ``ॲड.``, ``अ.क्र.``, …) or after a single grapheme cluster (an initial, or an unlisted
   one-cluster abbreviation) does not end a sentence, so ``दि. १४.०९.२०२६`` or ``रु. ४,५०,०००/-`` stay
-  together. Two-cluster words such as ``आहे.`` do end a sentence (Marathi ends sentences with the full stop);
+  together. One-cluster Hindi verbs (``है.``, ``था.``, ``दी.``, …;
+  :data:`~verdictum.text.lexicon.DEVA_SENTENCE_FINAL_WORDS`) and two-cluster words such as ``आहे.`` do end a
+  sentence (Marathi ends sentences with the full stop, and some Hindi text does);
 * a hard cut never separates a vowel sign, anusvara, nukta or virama from its letter and never splits a
   conjunct.
 
@@ -42,7 +44,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from verdictum.text import scripts
-from verdictum.text.lexicon import DEVA_ABBREVIATIONS
+from verdictum.text.lexicon import DEVA_ABBREVIATIONS, DEVA_SENTENCE_FINAL_WORDS
 from verdictum.text.scripts import VIRAMA, WORD_RE, grapheme_clusters, is_mark
 
 MAX_CHUNK_CHARS = 1200
@@ -68,6 +70,8 @@ ABBREVIATIONS: frozenset[str] = frozenset(
         "jan", "febr", "márc", "ápr", "máj", "jún", "júl", "aug", "szept", "okt", "nov", "dec",
         # English
         "no", "nr", "e.g", "i.e", "etc", "vol", "p", "art", "sec", "para", "cf", "al", "approx",
+        # Indian English (no Hungarian word ends a sentence with these)
+        "nos", "pvt", "adv", "rs", "smt", "shri", "dt",
     }
 )  # fmt: skip
 
@@ -153,14 +157,20 @@ def _is_devanagari_abbreviation(token: str) -> bool:
     word = words[-1]
     if token in DEVA_ABBREVIATIONS or word in DEVA_ABBREVIATIONS:
         return True
-    return grapheme_clusters(word) == 1  # "रु.", "दि.", initials: one cluster never ends a sentence
+    # "रु.", "दि.", initials: one cluster does not end a sentence, except a one-cluster Hindi verb ("है.")
+    return grapheme_clusters(word) == 1 and word not in DEVA_SENTENCE_FINAL_WORDS
 
 
 def _is_sentence_boundary(text: str, start: int, match: re.Match[str], next_index: int) -> bool:
     following = text[next_index]
     punctuation = match.group().rstrip('"”’»)]')
     if punctuation[-1] in _DANDAS:
-        return following.isalpha() or following.isdigit() or following in _OPENERS
+        return (
+            following.isalpha()
+            or following.isdigit()
+            or following in _OPENERS
+            or unicodedata.category(following) == "Sc"  # a currency sign: "हुआ। ₹ 50,000 …"
+        )
     if following.islower():
         return False
     if not _starts_sentence(following):

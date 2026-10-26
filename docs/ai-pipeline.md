@@ -211,7 +211,7 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (never in demo mode) |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` or `none`. With `none`, scanned pages go straight to vision OCR if it is enabled |
-| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | Tesseract model allow-list; each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. That per-document value is also the `language_hint` of vision OCR |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | Tesseract model allow-list; each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. For `hu` documents that value is also the `language_hint` of vision OCR; `en`, `hi` and `mr` documents send a language name instead (`languages.VISION_LANGUAGE_HINTS`, for example "Hindi (Devanagari script), with some English") |
 | `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | Switches all rate limits, including the shared AI limit (see [§13](#13-cost-tracking-and-budgets)) |
 
 Effort levels are `low`, `medium`, `high`, `xhigh` and `max`. Settings validate them, and the provider checks
@@ -341,9 +341,9 @@ attempt are reported in `usage.iterations` and priced per model.
   sending.
 - If the model answers exactly `[üres oldal]` ("empty page") or, with the `ocr_transcribe_generic` prompt used for
   English, Hindi and Marathi documents, `[blank page]`, the result becomes `""`.
-- For a Hindi document, ingestion turns each `|` in the transcription that stands for a danda back into `।` and
-  removes the spaces before it, as it does for Tesseract text (`extract_pdf.ocr_page_text`); a line with two or more
-  bars is taken for a table row and kept. Marathi, English and Hungarian transcriptions are stored as returned.
+- Transcriptions are stored as returned, in every language. The `ocr_transcribe_generic` prompt asks for the danda
+  itself and for `" | "` between table cells, so a `|` in a transcription is a cell separator. Only Tesseract text
+  of a Hindi document gets a `|` that stands for a danda turned back into `।` (`extract_pdf.ocr_page_text`).
 
 When this runs is decided by `PageOcr` in `services/ingestion/ocr.py`. It only applies to pages without a
 usable text layer, and only if vision OCR is enabled:
@@ -419,17 +419,22 @@ approach is full context first, with lexical ranking only when the case does not
    session's tenant. Chunks are ordered by `Document.created_at`, `Document.id`, `Chunk.page_no` and
    `Chunk.chunk_index`. Chunks whose cleaned text is empty are skipped, because they have nothing to cite.
 2. **Cost estimate.** Each passage costs `estimate_tokens(escape_xml(text)) + 12`, where
-   `estimate_tokens = ceil(len / 3)`. Hungarian is token-dense, so the estimate is conservative. Each
-   document costs 25 tokens plus its file name, and the bundle wrapper costs 10. The constants are
-   `PASSAGE_OVERHEAD_TOKENS`, `DOCUMENT_OVERHEAD_TOKENS` and `BUNDLE_OVERHEAD_TOKENS`.
+   `estimate_tokens = ceil(non-Devanagari characters / 3) + Devanagari code points` (`text.scripts.estimate_tokens`;
+   for Hungarian and English text this is `ceil(len / 3)`). Hungarian is token-dense, so the estimate is
+   conservative; one token per Devanagari code point is deliberately conservative too, until it is calibrated, so
+   a Hindi or Marathi case is truncated at about a third of the size of a Latin-script case. Each document costs
+   25 tokens plus its file name, and the bundle wrapper costs 10. The constants are `PASSAGE_OVERHEAD_TOKENS`,
+   `DOCUMENT_OVERHEAD_TOKENS` and `BUNDLE_OVERHEAD_TOKENS`.
 3. **Everything fits**: all passages are used and `truncated = false`.
 4. **Otherwise** the budget is a hard cap:
    1. Each document's first passage is added in document order if it still fits. A first passage that
       does not fit is skipped, and later ones are still tried.
    2. The other passages are ranked by lexical relevance to `focus_terms`. Ranking uses 6-character stems of
       words with at least 3 letters, with Hungarian and English stopwords removed and numbers of two or more
-      digits kept whole. The sort key is the number of distinct matched stems, then their frequency. Ties,
-      and the case with no focus terms, keep document order.
+      digits kept whole. Devanagari words (two or more grapheme clusters, Hindi and Marathi stopwords removed,
+      Devanagari digits folded to ASCII) are stemmed with `text.lexicon.deva_stem`, and a Devanagari focus stem
+      matches every passage stem it is a prefix of. The sort key is the number of distinct matched stems, then
+      their frequency. Ties, and the case with no focus terms, keep document order.
    3. In that order, each passage is added if it still fits (one that does not fit is skipped, and smaller
       ones can still follow). The result is restored to document order, and `truncated = true`.
 5. **Refs.** Passages get request-local refs `S1…Sn` and documents `D1…Dn`. `PassageSelection.ref_map()`
@@ -580,7 +585,12 @@ The quote and the passage are both normalised the same way:
 1. Undo HTML escaping. The bundle is XML-escaped, so a quote may contain `&amp;`.
 2. Apply Unicode NFKC normalisation. Ligatures and non-breaking or narrow non-breaking spaces become plain
    characters.
-3. Remove soft hyphens, zero-width characters and bidi controls.
+3. Remove soft hyphens and the invisible characters that ingestion and search remove
+   (`text.scripts.INVISIBLE_CODEPOINTS`: zero-width characters, BOM, the direction marks LRM, RLM and ALM, and bidi
+   embeddings, overrides and isolates). Then fold the Devanagari spelling variants that look the same to a reader
+   (`text.scripts.fold_match`): every decimal digit becomes its ASCII digit (`००४५१२` matches `004512`), the nukta
+   is removed, chandrabindu becomes anusvara, and the nukta letters ऩ, ऱ and ऴ become न, र and ळ. Hungarian and
+   English text contains none of these characters, so it is unchanged.
 4. Re-join words hyphenated across a line break (`mű-\nszaki` becomes `műszaki`). Real hyphenated compounds
    are kept.
 5. Unify all single and double quote characters (Hungarian „…”, guillemets « », typographic quotes,
@@ -615,16 +625,26 @@ flowchart TD
 Not shown in the diagram: a quote or passage that is empty after normalisation, a non-string quote, or a
 ref whose passage text is missing is unverified with score 0. Scores are rounded to one decimal.
 
-The fuzzy path tolerates OCR noise and small transcription slips. Two **guards** make sure it cannot accept a
+The fuzzy path tolerates OCR noise and small transcription slips. Three **guards** make sure it cannot accept a
 change in meaning:
 
-- **Numbers.** After removing digit-group separators (space or dot before a group of three digits), every
-  number in the quote must appear in the matched region at least as often. `5.000.000` therefore still
-  matches `5 000 000`, but `8 000 000` does not, although its fuzzy score is above 90.
+- **Numbers.** After removing digit-group separators (space or dot before a group of three digits) and grouping
+  commas (Indian `4,50,000` and Western `450,000` both read as `450000`), every number in the quote must appear
+  in the matched region at least as often. `5.000.000` therefore still matches `5 000 000`, but `8 000 000` does
+  not, although its fuzzy score is above 90. A decimal comma stays (`5,50`, `1.250.000,50`). The one Hungarian
+  side effect: a decimal with exactly three decimals, `1,500`, is read as `1500` on both sides of the comparison,
+  so a changed digit still fails.
 - **Negations.** The quote and the matched region must contain the same number of negation words:
   `nem, ne, sem, se, nincs, nincsen, nincsenek, sincs, sincsenek, soha, sosem, semmi, semmilyen, sehol, senki,
-  nélkül, hiányában, not, no, never, none, nor, without`. Dropping or inserting a `nem` makes a quote
-  unverified, however similar it is.
+  nélkül, hiányában, not, no, never, none, nor, without`, plus the Hindi and Marathi negations of
+  `text.lexicon.HI_NEGATIONS` and `MR_NEGATIONS` (`नहीं`, `नाही`, `न`, `ना`, `नसल्याचे`, `गैर` written apart, …).
+  Dropping or inserting a `nem` or a `नाही` makes a quote unverified, however similar it is.
+- **Negating prefixes** (Devanagari words only). A word of the quote must not stand in the matched region with a
+  negating prefix (`text.lexicon.DEVA_NEGATING_PREFIXES`: `अ`, `अन`, `नि`, `निर्`, `बे`, `गैर`, `ना`, …), nor the
+  other way round: `वैध`/`अवैध`, `कायदेशीर`/`बेकायदेशीर`, also with the prefix merged into a first vowel
+  (`उचित`/`अनुचित`, `अधिकृत`/`अनधिकृत`) and before the light stem or the word without its final vowel sign
+  (`दोषी`/`निर्दोष`). Only the words that the quote and the region do not share are compared, so a region that has
+  both words, like the quote, passes. Latin words are ignored, so Hungarian and English outcomes are unchanged.
 
 If a quote is **longer than its passage**, it is scored with the full `ratio`. A `partial_ratio` would align
 the passage *inside* the quote, so a real sentence with fabricated text appended would otherwise score 100.
@@ -1087,14 +1107,14 @@ deliberately simple.
 ## 17. Tests that cover the AI layer
 
 No test touches the network. The Anthropic tests inject a fake client and assert the exact wire format.
-Counts are tests collected per file on 2026-10-17. The whole suite and how to run it are described in
-[Testing](testing.md).
+Counts are tests collected per file on 2026-10-17 (`test_ai_verification.py`: 2026-10-26). The whole suite and
+how to run it are described in [Testing](testing.md).
 
 | Test file | Tests | Covers |
 |---|---|---|
 | `backend/tests/test_ai_anthropic_provider.py` | 52 | Request shapes (structured, citations, vision); effort; fallback beta and `extra_body` path; Bedrock model prefix; stop reasons; usage and iterations; SDK error mapping; no key or provider bodies in logs |
 | `backend/tests/test_ai_context.py` | 26 | Selection order, tenant and ready filters, budget truncation, deterministic refs, bundle escaping against forged structure, citation index |
-| `backend/tests/test_ai_verification.py` | 38 | Normalisation, exact and fuzzy matching, number and negation guards, appended fabrication, short and overlong quotes, `annotate`, `prompt_view` |
+| `backend/tests/test_ai_verification.py` | 81 | Normalisation (also Devanagari folding and direction marks), exact and fuzzy matching, number guard (also grouping commas), negation guard (also Hindi and Marathi), negating-prefix guard, appended fabrication, short and overlong quotes, `annotate`, `prompt_view` |
 | `backend/tests/test_ai_prompts.py` | 38 | Every prompt loads with id and version; core rules present in the system prompt; strict placeholders; escaping; malformed front matter |
 | `backend/tests/test_ai_pricing.py` | 18 | Prices, id normalisation, snapshots, unknown models, iterations |
 | `backend/tests/test_ai_usage.py` | 17 | Usage rows, failure statuses, month bounds, budget check |

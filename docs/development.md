@@ -391,12 +391,13 @@ passes without checking anything; `VERDICTUM_SAMPLES_STRICT=1` turns that into a
 
 The ingestion pipeline OCRs image-only PDF pages with Tesseract (`backend/verdictum/services/ingestion/ocr.py`)
 through `pytesseract`, which looks for the `tesseract` executable on the `PATH`. The Docker image installs
-`tesseract-ocr`, `tesseract-ocr-hun` and `tesseract-ocr-eng`; on a developer machine it is optional.
+`tesseract-ocr`, `tesseract-ocr-hun`, `tesseract-ocr-eng`, `tesseract-ocr-hin` and `tesseract-ocr-mar`; on a
+developer machine it is optional.
 
 | Situation | Result |
 |---|---|
 | Tesseract with `hun` + `eng` data on the `PATH` | Scanned pages are OCRed at 300 DPI; confidence below 60 adds an `ocr_low_confidence` warning |
-| Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up, and Hindi or Marathi scans get `ocr_failed`; set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
+| Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up, and Hindi or Marathi scans are not read with their model: when Tesseract reports the missing data file as an error, the pages get `ocr_unavailable` (or vision, where it is enabled); Tesseract 5 may instead skip the missing model of `hin+eng` / `mar+eng` and read the page with `eng` alone, which gives unusable text (typically `ocr_low_confidence`). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
 
