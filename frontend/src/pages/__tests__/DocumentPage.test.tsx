@@ -10,7 +10,7 @@ import {
   PAGE_ONE_TEXT,
 } from '../../features/documents/__tests__/documentFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeChunk, makeMe, makeMeta } from '../../test/fixtures';
+import { IN_SAMPLE_TEXT, makeChunk, makeIndiaFirm, makeMe, makeMeta } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import DocumentPage from '../DocumentPage';
 
@@ -41,6 +41,34 @@ function render(search = '', caseId = DOC_CASE_ID) {
 
 function pageText(): HTMLElement {
   return screen.getByTestId('page-text');
+}
+
+/** A Marathi reply uploaded as English in an India-profile firm (English interface). */
+function marathiAsEnglish(overrides: Partial<DocumentDetail> = {}): DocumentDetail {
+  return makeDocumentDetail({
+    filename: '04_reply_notice_mr.docx',
+    content_language: 'en',
+    detected_language: 'mr',
+    warnings: ['language_mismatch'],
+    pages: [{ page_no: 1, label: '¶ 1–12', method: 'docx', ocr_confidence: null, char_count: 140 }],
+    ...overrides,
+  });
+}
+
+function setupIndia(detail: DocumentDetail, role: 'owner' | 'editor' | 'viewer' = 'editor'): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/meta', makeMeta())
+    .on('GET', `/api/cases/${DOC_CASE_ID}`, makeCaseDetail({ my_role: role, content_language: 'en' }))
+    .on('GET', DOC_PATH, () => jsonResponse(detail))
+    .on('GET', `${DOC_PATH}/pages/1`, makePage(1, { label: '¶ 1–12', method: 'text', text: IN_SAMPLE_TEXT.mr, chunks: [] }));
+}
+
+function renderIndia() {
+  return renderWithProviders(<DocumentPage />, {
+    route: `/cases/${DOC_CASE_ID}/documents/${DOCUMENT_ID}`,
+    path: '/cases/:caseId/documents/:documentId',
+    me: makeMe({ locale: 'en', firm: makeIndiaFirm() }),
+  });
 }
 
 describe('DocumentPage', () => {
@@ -153,6 +181,94 @@ describe('DocumentPage', () => {
     render();
     expect(await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Dokumentum' })).toBeInTheDocument();
+  });
+
+  it('shows the language of the document, and marks the page text with it', async () => {
+    setup(makeDocumentDetail({ content_language: 'hu', detected_language: 'hu' }));
+    render();
+    const bar = await screen.findByTestId('document-language-bar');
+    expect(within(bar).getByTestId('language-badge')).toHaveTextContent('Magyar');
+    await waitFor(() => expect(pageText()).toHaveAttribute('lang', 'hu'));
+    // A Hungarian firm (document languages hu and en): editors may change it; no mismatch, no re-run.
+    expect(within(bar).getByRole('button', { name: 'Nyelv módosítása…' })).toBeInTheDocument();
+    expect(screen.queryByTestId('rerun-as')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('detected-language')).not.toBeInTheDocument();
+  });
+
+  it('renders Marathi page text with lang="mr"', async () => {
+    setupIndia(marathiAsEnglish({ content_language: 'mr', warnings: [] }));
+    renderIndia();
+    await waitFor(() => expect(pageText()).toHaveTextContent(IN_SAMPLE_TEXT.mr));
+    expect(pageText()).toHaveAttribute('lang', 'mr');
+    expect(within(screen.getByTestId('document-language-bar')).getByTestId('language-badge')).toHaveTextContent(
+      'Marathi',
+    );
+  });
+
+  it('offers "Re-run OCR as Marathi" for a mismatch and PATCHes after confirmation', async () => {
+    const api = setupIndia(marathiAsEnglish());
+    api.on('PATCH', DOC_PATH, (request) =>
+      jsonResponse({ ...marathiAsEnglish(), status: 'uploaded', ...(request.body as object) }),
+    );
+    const { user } = renderIndia();
+    expect(await screen.findByText('Language may be wrong')).toBeInTheDocument();
+    expect(screen.getByTestId('detected-language')).toHaveTextContent('Detected language: Marathi');
+    await user.click(screen.getByRole('button', { name: 'Re-run OCR as Marathi' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change document language' });
+    expect(dialog).toHaveTextContent('Source links in existing analyses, answers and drafts will open the page');
+    expect(api.callsTo('PATCH', DOC_PATH)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Process again' }));
+    await waitFor(() => expect(api.callsTo('PATCH', DOC_PATH)).toHaveLength(1));
+    expect(api.callsTo('PATCH', DOC_PATH)[0]?.body).toEqual({ content_language: 'mr' });
+    expect(await screen.findByText('The document is being processed again.')).toBeInTheDocument();
+    // The document is fetched again (now being processed).
+    await waitFor(() => expect(api.callsTo('GET', DOC_PATH).length).toBeGreaterThan(1));
+  });
+
+  it('changes the language from the dialog (current language not selectable) and handles 409', async () => {
+    const api = setupIndia(marathiAsEnglish({ warnings: [], detected_language: null }));
+    api.on('PATCH', DOC_PATH, () => errorResponse(409, 'conflict'));
+    const { user } = renderIndia();
+    await user.click(await screen.findByRole('button', { name: 'Change language…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change document language' });
+    const select = within(dialog).getByRole('combobox', { name: 'New language' }) as HTMLSelectElement;
+    expect([...select.options].map((option) => [option.value, option.disabled])).toEqual([
+      ['en', true],
+      ['hi', false],
+      ['mr', false],
+    ]);
+    expect(select).toHaveValue('hi');
+    await user.selectOptions(select, 'mr');
+    await user.click(within(dialog).getByRole('button', { name: 'Process again' }));
+    expect(await within(dialog).findByTestId('change-language-busy')).toHaveTextContent(
+      'The document is being processed. Try again when it is ready.',
+    );
+    expect(api.callsTo('PATCH', DOC_PATH)[0]?.body).toEqual({ content_language: 'mr' });
+    // The 409 refreshed the document.
+    await waitFor(() => expect(api.callsTo('GET', DOC_PATH).length).toBeGreaterThan(1));
+  });
+
+  it('hides the language actions from viewers and while the document is processed', async () => {
+    setupIndia(marathiAsEnglish(), 'viewer');
+    const { unmount } = renderIndia();
+    expect(await screen.findByText('Language may be wrong')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change language…' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rerun-as')).not.toBeInTheDocument();
+    unmount();
+
+    setupIndia(marathiAsEnglish({ status: 'processing', warnings: [], pages: [] }));
+    renderIndia();
+    expect(await screen.findByTestId('document-processing')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change language…' })).not.toBeInTheDocument();
+  });
+
+  it('shows the mismatch hint without the re-run action when the detected language is not allowed', async () => {
+    // An English text uploaded as Hindi, detected as Hungarian: not a document language of the firm.
+    setupIndia(marathiAsEnglish({ content_language: 'hi', detected_language: 'hu' }));
+    renderIndia();
+    expect(await screen.findByText('Language may be wrong')).toBeInTheDocument();
+    expect(screen.queryByTestId('rerun-as')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change language…' })).toBeInTheDocument();
   });
 
   it('redirects links that name the wrong case to the document\'s real case', async () => {

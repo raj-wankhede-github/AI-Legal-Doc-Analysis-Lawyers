@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Paper, SimpleGrid, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Button, Group, NativeSelect, Paper, SimpleGrid, Stack, Switch, Text } from '@mantine/core';
 import { IconFilterOff, IconInfoCircle, IconPlus, IconTemplate } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -8,19 +8,23 @@ import { useAuth } from '../auth/context';
 import { EmptyState, ErrorAlert, LoadingState, PageHeader } from '../components';
 import { TaxonomySelect } from '../features/templates/TaxonomySelect';
 import { TemplatesTable } from '../features/templates/TemplatesTable';
-import { filtersFromSearch } from '../features/templates/templateModel';
+import { filtersFromSearch, showsTemplateLanguages } from '../features/templates/templateModel';
 
 const FILTER_KINDS: readonly TaxonomyKind[] = ['case_type', 'procedural_stage', 'objective'];
 
 /** `/templates`: firm templates. Admins manage them; other users get a read-only list. */
 export default function TemplatesPage() {
   const { t } = useTranslation('templates');
-  const { isAdmin } = useAuth();
+  const { isAdmin, me } = useAuth();
+  const firm = me?.firm;
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = filtersFromSearch(searchParams);
   const includeInactive = isAdmin && !!filters.include_inactive;
   const query = useTemplates({ ...filters, include_inactive: includeInactive });
-  const hasFilters = FILTER_KINDS.some((kind) => !!filters[kind]) || includeInactive;
+  const hasFilters = FILTER_KINDS.some((kind) => !!filters[kind]) || !!filters.language || includeInactive;
+  // The drafts' language: shown for firms with several output languages (India), or with a filter set.
+  const showLanguage = showsTemplateLanguages(firm, query.data) || !!filters.language;
+  const languageOptions = [...new Set([...(firm?.output_languages ?? []), ...(filters.language ? [filters.language] : [])])];
 
   const setParam = (name: string, value: string | null): void => {
     setSearchParams(
@@ -55,7 +59,7 @@ export default function TemplatesPage() {
         )}
         <Paper withBorder p="md">
           <Stack gap="sm">
-            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+            <SimpleGrid cols={{ base: 1, sm: showLanguage ? 4 : 3 }} spacing="sm">
               {FILTER_KINDS.map((kind) => (
                 <TaxonomySelect
                   key={kind}
@@ -66,6 +70,21 @@ export default function TemplatesPage() {
                   onChange={(value) => setParam(kind, value || null)}
                 />
               ))}
+              {showLanguage && (
+                <NativeSelect
+                  label={t('list.language')}
+                  value={filters.language ?? ''}
+                  onChange={(event) => setParam('language', event.currentTarget.value || null)}
+                  data={[
+                    { value: '', label: t('list.any_language') },
+                    ...languageOptions.map((code) => ({
+                      value: code,
+                      label: t(`languages.${code}`, { defaultValue: code }),
+                    })),
+                  ]}
+                  data-testid="template-language-filter"
+                />
+              )}
             </SimpleGrid>
             <Group justify="space-between" wrap="wrap" gap="sm">
               <Text size="xs" c="dimmed">
@@ -111,7 +130,7 @@ export default function TemplatesPage() {
             }
           />
         ) : (
-          <TemplatesTable templates={query.data} />
+          <TemplatesTable templates={query.data} showLanguage={showLanguage} />
         )}
       </Stack>
     </>

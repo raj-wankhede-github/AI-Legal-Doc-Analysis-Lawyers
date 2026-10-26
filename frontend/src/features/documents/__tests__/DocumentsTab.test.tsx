@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CaseDocument } from '../../../api/documents';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
-import { makeMe, makeMeta } from '../../../test/fixtures';
+import { IN_SAMPLE_TEXT, makeIndiaFirm, makeMe, makeMeta } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { DocumentsTab } from '../DocumentsTab';
 import { DOC_CASE_ID, makeDocument } from './documentFixtures';
@@ -22,6 +22,17 @@ function setup(documents: CaseDocument[] | (() => Response)): FetchMock {
 
 function render(role: CaseRole = 'editor') {
   return renderWithProviders(<DocumentsTab caseId={DOC_CASE_ID} myRole={role} />, { me: makeMe() });
+}
+
+/** An editor of an India-profile firm, English interface, in a case whose language is `caseLanguage`. */
+function renderIndia(caseLanguage: string | null = 'en', firmOverrides: Parameters<typeof makeIndiaFirm>[0] = {}) {
+  return renderWithProviders(<DocumentsTab caseId={DOC_CASE_ID} myRole="editor" caseLanguage={caseLanguage} />, {
+    me: makeMe({ locale: 'en', firm: makeIndiaFirm(firmOverrides) }),
+  });
+}
+
+function languageSelect(): HTMLSelectElement {
+  return screen.getByRole('combobox', { name: /Document language/ });
 }
 
 function fileInput(): HTMLInputElement {
@@ -193,6 +204,119 @@ describe('DocumentsTab – upload', () => {
   });
 });
 
+describe('DocumentsTab – document language', () => {
+  it('shows the language of each document and the three language warnings', async () => {
+    setup([
+      makeDocument({ id: 'd1', filename: '01_legal_notice_s138_en.pdf', content_language: 'en', detected_language: 'en' }),
+      makeDocument({
+        id: 'd3',
+        filename: '03_cheque_return_memo_scanned.pdf',
+        content_language: 'mr',
+        detected_language: 'mr',
+        ocr_used: true,
+        warnings: ['ocr_language_unavailable'],
+      }),
+      makeDocument({
+        id: 'd4',
+        filename: '04_reply_notice_mr.docx',
+        content_language: 'en',
+        detected_language: 'mr',
+        warnings: ['language_mismatch', 'text_layer_suspect'],
+      }),
+    ]);
+    renderIndia();
+    const rows = await screen.findAllByTestId('document-row');
+    expect(screen.getByRole('columnheader', { name: 'Language' })).toBeInTheDocument();
+    expect(within(rows[0]!).getByTestId('language-badge')).toHaveTextContent('English');
+    expect(within(rows[1]!).getByTestId('language-badge')).toHaveTextContent('Marathi');
+    expect(within(rows[1]!).getByText('OCR language not available')).toBeInTheDocument();
+    expect(within(rows[2]!).getByTestId('language-badge')).toHaveAttribute('data-language', 'en');
+    expect(within(rows[2]!).getByText('Language may be wrong')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Text layer may be unreadable')).toBeInTheDocument();
+  });
+
+  it('labels Hungarian and English documents in a Hungarian firm', async () => {
+    setup([makeDocument(), makeDocument({ id: 'd2', filename: 'contract_en.pdf', content_language: 'en' })]);
+    render();
+    const rows = await screen.findAllByTestId('document-row');
+    expect(within(rows[0]!).getByTestId('language-badge')).toHaveTextContent('Magyar');
+    expect(within(rows[1]!).getByTestId('language-badge')).toHaveTextContent('Angol');
+  });
+
+  it('offers the document languages of the firm, preselects the case language and sends it with the file', async () => {
+    setup([]);
+    const Xhr = installFakeXhr();
+    const { user } = renderIndia('mr');
+    await screen.findByText('No documents have been uploaded to this case yet.');
+    const select = languageSelect();
+    expect([...select.options].map((option) => [option.value, option.textContent])).toEqual([
+      ['en', 'English'],
+      ['hi', 'Hindi'],
+      ['mr', 'Marathi'],
+    ]);
+    expect(select).toHaveValue('mr');
+    expect(screen.getByText('Used for OCR, search and page labels.')).toBeInTheDocument();
+
+    await user.upload(fileInput(), new File(['PK'], '04_reply_notice_mr.docx'));
+    await waitFor(() => expect(Xhr.instances).toHaveLength(1));
+    expect((Xhr.instances[0]!.body as FormData).get('language')).toBe('mr');
+
+    // A later choice applies to files added afterwards only.
+    await user.selectOptions(select, 'hi');
+    await user.upload(fileInput(), new File(['PK'], '02_delivery_receipt_hi.docx'));
+    act(() => Xhr.instances[0]!.respond(201, makeDocument({ status: 'processing', content_language: 'mr' })));
+    await waitFor(() => expect(Xhr.instances).toHaveLength(2));
+    expect((Xhr.instances[1]!.body as FormData).get('language')).toBe('hi');
+  });
+
+  it('uploads Hungarian by default in a Hungarian firm and offers English', async () => {
+    setup([]);
+    const Xhr = installFakeXhr();
+    const { user } = render();
+    await screen.findByText('Ehhez az ügyhöz még nem töltöttek fel dokumentumot.');
+    const select = screen.getByTestId('upload-language') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toEqual(['hu', 'en']);
+    expect(select).toHaveValue('hu');
+    // No Devanagari hints for Latin-script languages.
+    expect(screen.queryByTestId('upload-language-hint')).not.toBeInTheDocument();
+    await user.upload(fileInput(), pdf());
+    await waitFor(() => expect(Xhr.instances).toHaveLength(1));
+    expect((Xhr.instances[0]!.body as FormData).get('language')).toBe('hu');
+  });
+
+  it('hints when scans in the language cannot be read and whether AI vision re-reads them', async () => {
+    const api = setup([]);
+    api.on('GET', '/api/meta', makeMeta({ ocr_content_languages: ['en', 'hi'], ocr_vision_fallback: true }));
+    const { user } = renderIndia('en', { ocr_vision_fallback: true });
+    await screen.findByText('No documents have been uploaded to this case yet.');
+    expect(screen.queryByTestId('upload-language-hint')).not.toBeInTheDocument();
+
+    await user.selectOptions(languageSelect(), 'mr');
+    const hints = await screen.findAllByTestId('upload-language-hint');
+    expect(hints.map((hint) => hint.getAttribute('data-hint'))).toEqual(['ocr_unavailable', 'vision_hint']);
+    expect(hints[0]).toHaveTextContent(
+      'Scanned pages in Marathi cannot be read in this deployment (no OCR language pack). Text-layer PDFs and Word files are fine.',
+    );
+    expect(hints[1]).toHaveTextContent('Scanned pages that OCR reads with low confidence are re-read by AI vision');
+
+    await user.selectOptions(languageSelect(), 'hi');
+    await waitFor(() =>
+      expect(screen.getAllByTestId('upload-language-hint').map((hint) => hint.getAttribute('data-hint'))).toEqual([
+        'vision_hint',
+      ]),
+    );
+  });
+
+  it('says that AI re-reading is off when the firm switched it off (the India default)', async () => {
+    const api = setup([]);
+    api.on('GET', '/api/meta', makeMeta({ ocr_vision_fallback: true }));
+    renderIndia('hi');
+    const hint = await screen.findByTestId('upload-language-hint');
+    expect(hint).toHaveAttribute('data-hint', 'vision_off_hint');
+    expect(hint).toHaveTextContent('AI re-reading of low-confidence scans is switched off here');
+  });
+});
+
 describe('DocumentsTab – search', () => {
   it('renders snippet highlights as text-only <mark> slices and links to the viewer page', async () => {
     const snippet = 'Lásd: <img src=x onerror="alert(1)"> a késedelmi kötbér <b>összege</b> napi 242 500 Ft.';
@@ -244,6 +368,67 @@ describe('DocumentsTab – search', () => {
     expect(
       within(result).getByRole('link', { name: 'Megnyitás a dokumentumban: 01_vallalkozasi_szerzodes.pdf, 3. oldal' }),
     ).toHaveAttribute('href', `/cases/${DOC_CASE_ID}/documents/d0c00000-0000-4000-8000-000000000001?page=3&chunk=ch-77`);
+    // A hit without a language (older server) gets no `lang` attribute.
+    expect(snippetElement).not.toHaveAttribute('lang');
+  });
+
+  it('finds Devanagari passages and marks each snippet with its content language', async () => {
+    const api = setup([makeDocument({ content_language: 'mr' })]);
+    const marathi = IN_SAMPLE_TEXT.mr;
+    const start = marathi.indexOf('धनादेश');
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () =>
+      jsonResponse({
+        items: [
+          {
+            chunk_id: 'ch-mr',
+            document_id: 'doc-04',
+            filename: '04_reply_notice_mr.docx',
+            page_no: 1,
+            label: '¶ 5–7',
+            snippet: marathi,
+            highlights: [[start, start + 'धनादेश'.length]],
+            score: 0.8,
+            language: 'mr',
+          },
+          {
+            chunk_id: 'ch-hi',
+            document_id: 'doc-02',
+            filename: '02_delivery_receipt_hi.docx',
+            page_no: 1,
+            label: 'पृष्ठ 1',
+            snippet: IN_SAMPLE_TEXT.hi,
+            highlights: [],
+            score: 0.4,
+            language: 'hi',
+          },
+        ],
+      }),
+    );
+    const { user } = renderIndia('en');
+    const input = await screen.findByRole('textbox', { name: 'Search term' });
+    expect(input).toHaveAttribute('placeholder', 'e.g. dishonour, धनादेश, 004512');
+    await user.click(input);
+    await user.paste('धनादेश');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    const results = await screen.findAllByTestId('search-result');
+    expect(new URLSearchParams(api.callsTo('GET', `/api/cases/${DOC_CASE_ID}/search`)[0]?.url.search).get('q')).toBe(
+      'धनादेश',
+    );
+    const marathiSnippet = within(results[0]!).getByTestId('search-snippet');
+    expect(marathiSnippet).toHaveAttribute('lang', 'mr');
+    expect(marathiSnippet.textContent).toBe(marathi);
+    expect(marathiSnippet.querySelector('mark')).toHaveTextContent('धनादेश');
+    expect(within(results[1]!).getByTestId('search-snippet')).toHaveAttribute('lang', 'hi');
+    // The stored Hindi page label in the English interface.
+    expect(within(results[1]!).getByText('Page 1')).toBeInTheDocument();
+  });
+
+  it('keeps the Hungarian example placeholder in a Hungarian firm', async () => {
+    setup([makeDocument()]);
+    render();
+    const input = await screen.findByRole('textbox', { name: 'Keresett kifejezés' });
+    expect(input.getAttribute('placeholder')).toBeTruthy();
+    expect(input.getAttribute('placeholder')).not.toMatch(/धनादेश/);
   });
 
   it('shows a friendly message when nothing matches and translates search errors', async () => {

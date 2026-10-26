@@ -17,10 +17,15 @@ import {
 import { mkdirSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUN_LANGUAGE, tr, type Language } from './i18n';
+import { DEMO_ADMIN_EMAIL } from './demo';
+import { RUN_FIRM, type Firm } from './firm';
+import { escapeRegExp, isLanguage, RUN_LANGUAGE, tr, type Language } from './i18n';
 
-/** Demo seed account used for screenshots (admin of the demo firm and owner of the sample case). */
-export const DEMO_EMAIL = 'admin@kovacs-tarsai.example';
+/**
+ * Demo seed account used for screenshots: the admin of the run's demo firm (`E2E_FIRM`), a member
+ * of the firm's sample case.
+ */
+export const DEMO_EMAIL = DEMO_ADMIN_EMAIL[RUN_FIRM];
 const DEFAULT_DEMO_PASSWORD = 'Verdictum-Demo-2026!';
 
 /** Generous timeout for first content after navigation (cold Docker stack, OCR-heavy pages). */
@@ -29,17 +34,33 @@ export const CONTENT_TIMEOUT = 20_000;
 /** Height of the fixed application header (60 px) plus breathing room above scrolled-to content. */
 const HEADER_OFFSET = 76;
 
+/** `<repo>/docs/images/<folder>/` as an absolute path. */
+function imagesDir(folder: string): string {
+  return resolve(fileURLToPath(new URL(`../../../docs/images/${folder}/`, import.meta.url)));
+}
+
 /**
- * Output folder per UI language: the English set in `<repo>/docs/images/screenshots-en/`, the
- * Hungarian set in `<repo>/docs/images/screenshots/`. Each run writes only into its own folder.
+ * Output folders of the Hungarian demo firm per UI language: the English set in
+ * `<repo>/docs/images/screenshots-en/`, the Hungarian set in `<repo>/docs/images/screenshots/`.
  */
-const SCREENSHOT_DIRS: Readonly<Record<Language, string>> = {
-  en: resolve(fileURLToPath(new URL('../../../docs/images/screenshots-en/', import.meta.url))),
-  hu: resolve(fileURLToPath(new URL('../../../docs/images/screenshots/', import.meta.url))),
+const SCREENSHOT_DIRS: Readonly<Record<'en' | 'hu', string>> = {
+  en: imagesDir('screenshots-en'),
+  hu: imagesDir('screenshots'),
 };
 
-/** Output folder of this run (see {@link SCREENSHOT_DIRS}). */
-export const SCREENSHOT_DIR = SCREENSHOT_DIRS[RUN_LANGUAGE];
+/**
+ * Output folder of a run: the Hungarian firm's sets above; the Indian firm writes one folder per
+ * language under `<repo>/docs/images/screenshots-in/` (`en`, `hi`, `mr`). Each run writes only into
+ * its own folder.
+ */
+function screenshotDir(firm: Firm, language: Language): string {
+  if (firm === 'in') return imagesDir(`screenshots-in/${language}`);
+  if (language === 'en' || language === 'hu') return SCREENSHOT_DIRS[language];
+  throw new Error(`The Hungarian demo firm has no ${language} screenshot set`);
+}
+
+/** Output folder of this run (see {@link screenshotDir}). */
+export const SCREENSHOT_DIR = screenshotDir(RUN_FIRM, RUN_LANGUAGE);
 
 /** Neutral fill for masked regions (Mantine gray-3). */
 const MASK_COLOR = '#DEE2E6';
@@ -69,9 +90,10 @@ export async function signIn(page: Page): Promise<void> {
   ).toBeVisible({ timeout: CONTENT_TIMEOUT });
 }
 
-/** Current UI language (`<html lang>`, kept in sync by the i18n module). */
+/** Current UI language (`<html lang>`, kept in sync by the i18n module; English before it is set). */
 export async function currentLanguage(page: Page): Promise<Language> {
-  return (await page.locator('html').getAttribute('lang')) === 'en' ? 'en' : 'hu';
+  const lang = await page.locator('html').getAttribute('lang');
+  return isLanguage(lang) ? lang : 'en';
 }
 
 /**
@@ -106,8 +128,11 @@ export async function ensureLanguage(page: Page, language: Language): Promise<vo
   if (current === language) return;
   const signedIn = await page.getByTestId('user-menu').isVisible();
   const { input, listbox } = await openLanguageMenu(page);
-  // The option labels are native names ("English", "Magyar"), the same in both UI languages.
-  const option = listbox.getByRole('option', { name: tr(`languages.${language}`, {}, current), exact: true });
+  // The option labels are native names ("English", "Magyar", "हिन्दी (Hindi)"), the same in every UI
+  // language; Hindi and Marathi end with the "MT" badge, so the name is matched as a prefix.
+  const option = listbox.getByRole('option', {
+    name: new RegExp(`^${escapeRegExp(tr(`languages.${language}`, {}, current))}`),
+  });
   if (signedIn) {
     const [response] = await Promise.all([
       page.waitForResponse(

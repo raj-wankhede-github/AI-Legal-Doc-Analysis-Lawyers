@@ -2,6 +2,7 @@ import { Badge, Group, Stack, Text, Title } from '@mantine/core';
 import { IconSparkles, IconTemplate } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { DraftSection } from '../../api/drafts';
+import type { ContentLanguage } from '../../api/types';
 import { paragraphDomId, paragraphKey, type ParagraphDraftState } from './draftUtils';
 import { ParagraphCard } from './ParagraphCard';
 
@@ -10,6 +11,8 @@ export interface DraftSectionViewProps {
   sectionIndex: number;
   caseId: string;
   activeDomId: string | null;
+  /** Language of the draft text (`lang` attribute of the paragraphs); unset for Hungarian drafts. */
+  lang?: ContentLanguage;
   /** Edit state of the paragraphs (edit mode only). */
   edits?: ReadonlyMap<string, ParagraphDraftState>;
   onEditChange?: (key: string, state: ParagraphDraftState) => void;
@@ -21,6 +24,7 @@ export function DraftSectionView({
   sectionIndex,
   caseId,
   activeDomId,
+  lang,
   edits,
   onEditChange,
 }: DraftSectionViewProps) {
@@ -65,6 +69,7 @@ export function DraftSectionView({
               paragraph={paragraph}
               caseId={caseId}
               active={activeDomId === domId}
+              lang={lang}
               editState={edits?.get(key)}
               editKey={edits ? key : undefined}
               onEditChange={edits ? onEditChange : undefined}

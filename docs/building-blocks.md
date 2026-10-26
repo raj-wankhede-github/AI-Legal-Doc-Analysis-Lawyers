@@ -42,7 +42,7 @@ flowchart LR
         api["API process<br/>FastAPI on uvicorn"]
         worker["Worker process<br/>python -m verdictum.worker"]
         migrate["migrate - one-shot<br/>alembic upgrade head"]
-        tess["Tesseract OCR<br/>hun + eng"]
+        tess["Tesseract OCR<br/>hun, eng, hin, mar"]
     end
     db[("PostgreSQL 17<br/>records, full-text search,<br/>job queue, rate limits")]
     blobs[("storage volume<br/>AES-256-GCM blobs")]

@@ -82,6 +82,107 @@ describe('TemplatesPage', () => {
   });
 });
 
+describe('TemplatesPage – languages and starter templates', () => {
+  const STARTER_MR = makeTemplate({
+    id: '70000000-0000-4000-8000-0000000000a1',
+    name: 'Legal notice u/s 138 NI Act (Marathi)',
+    language: 'mr',
+    is_starter: true,
+  });
+  const ENGLISH = makeTemplate({ id: '70000000-0000-4000-8000-0000000000a2', name: 'Bail application', language: 'en' });
+
+  it('shows the drafts language, a starter badge and a language filter in an India-profile firm', async () => {
+    const api = setup().on('GET', '/api/templates', (request) =>
+      jsonResponse(request.url.searchParams.get('language') === 'mr' ? [STARTER_MR] : [STARTER_MR, ENGLISH]),
+    );
+    const { user } = renderList(makeAdmin({ locale: 'en', firm: makeIndiaFirm() }));
+    const rows = await screen.findAllByTestId('template-row');
+    expect(rows).toHaveLength(2);
+    expect(screen.getByRole('columnheader', { name: 'Language' })).toBeInTheDocument();
+    expect(within(rows[0]!).getByTestId('template-language')).toHaveTextContent('Marathi');
+    expect(within(rows[0]!).getByTestId('starter-badge')).toHaveTextContent('Starter template');
+    expect(within(rows[1]!).getByTestId('template-language')).toHaveTextContent('English');
+    expect(within(rows[1]!).queryByTestId('starter-badge')).not.toBeInTheDocument();
+
+    const filter = screen.getByTestId('template-language-filter') as HTMLSelectElement;
+    expect([...filter.options].map((option) => option.textContent)).toEqual([
+      'Any language',
+      'English',
+      'Hindi',
+      'Marathi',
+    ]);
+    await user.selectOptions(filter, 'mr');
+    await waitFor(() => expect(api.callsTo('GET', '/api/templates').at(-1)?.url.searchParams.get('language')).toBe('mr'));
+    await waitFor(() => expect(screen.getAllByTestId('template-row')).toHaveLength(1));
+  });
+
+  it('shows neither a language column nor a language filter in a Hungarian firm', async () => {
+    const api = setup().on('GET', '/api/templates', [makeTemplate()]);
+    renderList(makeAdmin());
+    expect(await screen.findAllByTestId('template-row')).toHaveLength(1);
+    expect(screen.queryByTestId('template-language')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('template-language-filter')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('starter-badge')).not.toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/templates')[0]?.url.searchParams.has('language')).toBe(false);
+  });
+});
+
+describe('TemplateEditorPage – starter templates', () => {
+  it('lets an admin mark a starter template as reviewed (the stored template with is_starter false)', async () => {
+    let current: Template = makeTemplate({ language: 'mr', is_starter: true, name: 'नोटीस – कलम १३८' });
+    const api = setup().on('GET', DETAIL_PATH, () => jsonResponse(current));
+    api.on('PUT', DETAIL_PATH, (request) => {
+      current = { ...current, ...(request.body as Partial<Template>), version: current.version + 1 };
+      return jsonResponse(current);
+    });
+    const { user } = renderEditor(makeAdmin({ locale: 'en', firm: makeIndiaFirm() }));
+    const notice = await screen.findByTestId('starter-notice');
+    expect(notice).toHaveTextContent('Starter template – must be reviewed by an advocate');
+    expect(notice).toHaveTextContent('Check every section against current law');
+
+    // Unsaved edits would not be part of the replacement: marking is disabled until they are saved.
+    const name = screen.getByDisplayValue('नोटीस – कलम १३८');
+    await user.type(name, ' (draft)');
+    expect(within(notice).getByRole('button', { name: 'Mark as reviewed' })).toBeDisabled();
+    await user.clear(name);
+    await user.type(name, 'नोटीस – कलम १३८');
+    await user.click(within(notice).getByRole('button', { name: 'Mark as reviewed' }));
+
+    await waitFor(() => expect(api.callsTo('PUT', DETAIL_PATH)).toHaveLength(1));
+    expect(api.callsTo('PUT', DETAIL_PATH)[0]!.body).toMatchObject({
+      name: 'नोटीस – कलम १३८',
+      language: 'mr',
+      is_starter: false,
+    });
+    expect(await screen.findByText('Marked as reviewed.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('starter-notice')).not.toBeInTheDocument());
+  });
+
+  it('never sends the starter flag when the template is saved normally', async () => {
+    let current: Template = makeTemplate({ language: 'en', is_starter: true });
+    const api = setup().on('GET', DETAIL_PATH, () => jsonResponse(current));
+    api.on('PUT', DETAIL_PATH, (request) => {
+      current = { ...current, ...(request.body as Partial<Template>), version: current.version + 1 };
+      return jsonResponse(current);
+    });
+    const { user } = renderEditor(makeAdmin({ locale: 'en', firm: makeIndiaFirm() }));
+    await screen.findByTestId('starter-notice');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.callsTo('PUT', DETAIL_PATH)).toHaveLength(1));
+    expect(api.callsTo('PUT', DETAIL_PATH)[0]!.body).not.toHaveProperty('is_starter');
+    // Still a starter template (the server kept the flag).
+    expect(await screen.findByTestId('starter-notice')).toBeInTheDocument();
+  });
+
+  it('shows the starter notice without the review action, and the language, to non-admins', async () => {
+    setup().on('GET', DETAIL_PATH, makeTemplate({ language: 'hi', is_starter: true }));
+    renderEditor(makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const notice = await screen.findByTestId('starter-notice');
+    expect(within(notice).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('template-language')).toHaveTextContent('Language: Hindi');
+  });
+});
+
 describe('TemplateEditorPage – read-only for non-admins', () => {
   it('shows the template without any form controls', async () => {
     setup().on('GET', DETAIL_PATH, makeTemplate());

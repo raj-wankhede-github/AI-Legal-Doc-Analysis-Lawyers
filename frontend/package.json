@@ -17,8 +17,11 @@
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
     "e2e": "playwright test",
-    "screenshots": "node e2e/run-screenshots.js en",
-    "screenshots:hu": "node e2e/run-screenshots.js hu"
+    "screenshots": "node e2e/run-screenshots.js en --firm hu",
+    "screenshots:hu": "node e2e/run-screenshots.js hu --firm hu",
+    "screenshots:in": "node e2e/run-screenshots.js en --firm in",
+    "screenshots:in:hi": "node e2e/run-screenshots.js hi --firm in --only 01,09,13",
+    "screenshots:in:mr": "node e2e/run-screenshots.js mr --firm in --only 04,06,11"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

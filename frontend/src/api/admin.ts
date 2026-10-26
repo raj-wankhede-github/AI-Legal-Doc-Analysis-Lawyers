@@ -14,7 +14,20 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authKeys, metaKeys } from './auth';
 import { api, apiFetch, apiPath, buildQuery, parseContentDispositionFilename, type QueryParams } from './client';
-import type { FirmRole, Id, IsoDate, IsoDateTime, Locale, Me, Paginated, TaxonomyKind, UserRef } from './types';
+import { templateKeys } from './templates';
+import type {
+  ContentLanguage,
+  FirmRole,
+  Id,
+  IsoDate,
+  IsoDateTime,
+  LegalProfile,
+  Locale,
+  Me,
+  Paginated,
+  TaxonomyKind,
+  UserRef,
+} from './types';
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -72,9 +85,29 @@ export interface FirmSettings {
   mfa_required: boolean;
   /** USD; `null` = unlimited, `0` = AI disabled. */
   monthly_ai_budget_usd: number | null;
+  /** Jurisdiction pack: document and output languages, categories, starter templates, prompts. */
+  legal_profile: LegalProfile;
+  /** Default language of new cases: one of the profile's output languages (Hungarian profile: `hu`). */
+  default_content_language: ContentLanguage;
+  /** Firm switch for AI vision re-reading of low-confidence scans (the deployment switch must be on too). */
+  ocr_vision_fallback: boolean;
 }
 
+/**
+ * Partial update. A `legal_profile` change installs the new profile's missing categories and
+ * starter templates, moves a default language the new profile does not allow to the profile
+ * default and, for the India profile, switches `ocr_vision_fallback` off unless the same request
+ * sets it. Nothing existing is changed or deleted.
+ */
 export type UpdateFirmSettingsRequest = Partial<FirmSettings>;
+
+/** `POST /api/admin/settings/install-defaults`: what was added (empty lists: nothing was missing). */
+export interface InstalledDefaults {
+  /** Added taxonomy items as `kind:key`. */
+  taxonomy_keys: string[];
+  /** Names of the added starter templates. */
+  template_names: string[];
+}
 
 export type AiUsageStatus = 'ok' | 'error' | 'refusal' | 'truncated';
 
@@ -226,17 +259,26 @@ export interface AdminTaxonomyItem {
   is_active: boolean;
 }
 
+/**
+ * New taxonomy item. Hungarian-profile firms send `label_hu` and `label_en`; India-profile firms
+ * send `label_en` (the server mirrors it into `label_hu`) and optionally `label_hi`/`label_mr`.
+ */
 export interface CreateTaxonomyItemRequest {
   kind: TaxonomyKind;
   key: string;
-  label_hu: string;
+  label_hu?: string;
   label_en: string;
+  label_hi?: string | null;
+  label_mr?: string | null;
   sort_order?: number;
 }
 
+/** Partial update; `label_hi`/`label_mr`: `null` removes the label. */
 export interface UpdateTaxonomyItemRequest {
   label_hu?: string;
   label_en?: string;
+  label_hi?: string | null;
+  label_mr?: string | null;
   sort_order?: number;
   is_active?: boolean;
 }
@@ -295,6 +337,7 @@ export const adminApi = {
 
   getSettings: (signal?: AbortSignal) => api.get<FirmSettings>('/api/admin/settings', { signal }),
   updateSettings: (body: UpdateFirmSettingsRequest) => api.patch<FirmSettings>('/api/admin/settings', body),
+  installDefaults: () => api.post<InstalledDefaults>('/api/admin/settings/install-defaults'),
 
   usage: (period: UsagePeriodParams, signal?: AbortSignal) =>
     api.get<UsageReport>('/api/admin/usage', { signal, query: { from: period.from, to: period.to } }),
@@ -452,17 +495,34 @@ export function useFirmSettings() {
   });
 }
 
+/** Refreshes what a legal-profile change or a defaults installation adds (categories, templates). */
+function invalidateProfileDefaults(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: adminKeys.taxonomy });
+  void queryClient.invalidateQueries({ queryKey: metaKeys.taxonomy });
+  void queryClient.invalidateQueries({ queryKey: templateKeys.all });
+}
+
 export function useUpdateFirmSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: UpdateFirmSettingsRequest) => adminApi.updateSettings(body),
-    onSuccess: (settings) => {
+    onSuccess: (settings, body) => {
       queryClient.setQueryData(adminKeys.settings, settings);
-      // `me.firm` carries the firm name and the MFA policy; enabling the policy may gate the
-      // admin into MFA enrolment on the next request.
+      // `me.firm` carries the firm name, the MFA policy and the legal profile with its languages;
+      // enabling the policy may gate the admin into MFA enrolment on the next request.
       void queryClient.invalidateQueries({ queryKey: authKeys.me });
       void queryClient.invalidateQueries({ queryKey: adminKeys.usageAll });
+      if (body.legal_profile !== undefined) invalidateProfileDefaults(queryClient);
     },
+  });
+}
+
+/** Installs the current legal profile's missing default categories and starter templates. */
+export function useInstallDefaults() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => adminApi.installDefaults(),
+    onSuccess: () => invalidateProfileDefaults(queryClient),
   });
 }
 

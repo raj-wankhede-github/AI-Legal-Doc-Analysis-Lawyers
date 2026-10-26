@@ -4,6 +4,8 @@ import { splitMissingMarkers } from './draftUtils';
 
 export interface MarkedTextProps extends Omit<TextProps, 'children'> {
   text: string;
+  /** Content language of the text (`lang` attribute; Devanagari gets taller lines, D17). */
+  lang?: string;
 }
 
 const MARK_STYLE = {
@@ -18,11 +20,11 @@ const MARK_STYLE = {
  * Draft text with `[[HIÁNYZÓ: …]]` markers highlighted. The text is split into strings and
  * rendered as React text nodes — markup inside AI output is shown literally, never interpreted.
  */
-export function MarkedText({ text, ...props }: MarkedTextProps) {
+export function MarkedText({ text, lang, ...props }: MarkedTextProps) {
   const { t } = useTranslation('drafts');
   const segments = splitMissingMarkers(text);
   return (
-    <Text component="div" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} {...props}>
+    <Text component="div" lang={lang} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} {...props}>
       {segments.map((segment, index) =>
         segment.missing ? (
           <mark key={index} data-missing="true" title={t('paragraph.missing_marker')} style={MARK_STYLE}>

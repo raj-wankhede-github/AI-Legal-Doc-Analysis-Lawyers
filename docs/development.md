@@ -238,9 +238,10 @@ cd backend
   the command from PowerShell or Windows Terminal, or pipe the password with `--password-stdin`.
 
 After signing in, the administrator must create at least one **case type** and one **procedural stage**
-(Admin → Settings) before the first case can be created; the CLI does not seed a taxonomy. Drafting templates
-are created by a firm administrator under Sablonok (Templates); creating, replacing and deactivating templates
-is admin-only. The full first-time setup is in
+(Admin → Settings) before the first case can be created. The CLI seeds no taxonomy unless `--install-defaults` is
+given; Admin → Settings → *Install missing defaults* installs the legal profile's default categories and templates at
+any time. Drafting templates are created by a firm administrator under Sablonok (Templates); creating, replacing and
+deactivating templates is admin-only. The full first-time setup is in
 [Workflows §6.1](workflows.md#61-first-time-setup).
 
 ### 7.1 Demo data
@@ -269,6 +270,17 @@ as the API:
   "Egészítsd ki a tényállást a szerződés 7.3. pontjával: csekély jelentőségű hiányok miatt a Megrendelő az
   átvételt nem tagadhatja meg.") and a manual edit that fills in the fee-payment exhibit (versions 1 to 3). The
   competent court stays a `[[HIÁNYZÓ: …]]` marker, so the current version still shows a flagged paragraph;
+- the Indian firm **Deshpande & Associates, Advocates** (slug `deshpande-advocates`, legal profile `in`, default
+  document language English, AI vision OCR off, monthly AI budget USD 30.00) with an administrator, an advocate and a
+  clerk whose interface languages are English, Marathi and Hindi, and a pending invitation for
+  `junior@deshpande-advocates.example`; the India taxonomy (24 categories) and the nine starter templates, installed
+  like `POST /api/admin/settings/install-defaults`; three cases with metadata only; and the Indian sample case from
+  `samples/in/manifest.json` (*DA/2026/0138*, a cheque dishonour matter) with its five documents in English, Hindi and
+  Marathi, each uploaded with its own document language (the scanned Marathi cheque return memo is read with the
+  `mar+eng` models). With the offline `demo` provider: the three analysis steps (issues with the guidance "Focus on the
+  security-cheque defence and the alleged cash payment."), four questions (one asked in Marathi; the answers are in
+  the case language, English), the complaint under s.138 in English (an AI revision and a manual edit that fills in
+  the India Post tracking report, versions 1 to 3) and in Marathi (version 1);
 - **an illustrative history**, outside production and unless `--no-history` is given: the seeded records are
   moved to deterministic working days of the last seven weeks (cases, documents, analyses, questions, drafts,
   versions, jobs and the demo provider's usage rows; the audit log keeps its real times and the invitation its
@@ -276,7 +288,8 @@ as the API:
   rows for three weeks of work on the sample case. Those rows carry Claude token counts priced with
   `ai/pricing.py` (about USD 20-30 over three weeks) and the model label `claude-opus-5-5 (illustrative)`
   (databases seeded before 2026-10-21 store the Hungarian `(illusztratív)`; the usage report shows the label in the
-  UI language either way). They are demo figures for the usage report and the dashboard; no API call is made.
+  UI language either way). The Indian firm gets the same kind of rows for eight working days (about USD 16 of its
+  USD 30 budget). They are demo figures for the usage report and the dashboard; no API call is made.
 
 | Account | Firm role | Name |
 |---|---|---|
@@ -285,6 +298,9 @@ as the API:
 | `assistant@kovacs-tarsai.example` | assistant | Nagy Eszter |
 | `toth.marton@kovacs-tarsai.example` | lawyer, MFA on (cannot sign in; display only) | Dr. Tóth Márton |
 | `admin@horvath-legal.example` | admin (second firm) | Dr. Horváth Gábor |
+| `admin@deshpande-advocates.example` | admin (Indian firm, English interface) | Adv. Meera Deshpande |
+| `advocate@deshpande-advocates.example` | lawyer (Indian firm, Marathi interface) | Adv. Rohan Patil |
+| `clerk@deshpande-advocates.example` | assistant (Indian firm, Hindi interface) | Sunita Jadhav |
 
 The e-mail addresses use the reserved `.example` domain. All accounts share one password, which must pass the
 regular password policy:
@@ -307,19 +323,22 @@ docker compose --profile demo run --rm seed             # the same without make
 
 - **Local development:** the seed runs the demo firms' background jobs itself, so no worker needs to be running.
   It creates the SQLite tables if they are missing. Without Tesseract ([§9](#9-ocr-tesseract-on-a-developer-machine))
-  the seed still completes, but the scanned invoice is stored without text (warning `ocr_unavailable`). Then
+  the seed still completes, but the scanned invoice and the scanned Marathi memo are stored without text (warning
+  `ocr_unavailable`). Then
   start the API and the web app ([§4](#4-running-the-app-locally)) and sign in.
 - **Docker:** the compose `seed` service (profile `demo`) runs after `migrate`, mounts `samples/` read-only and
-  uses the stack's database and document storage. Its image includes Tesseract, so the scanned invoice is
-  OCR'd. `VERDICTUM_SEED_PASSWORD` is **not** part of the environment that `docker-compose.yml` passes to the
+  uses the stack's database and document storage. Its image includes Tesseract with the `hun`, `eng`, `hin` and
+  `mar` models, so the scanned invoice and the scanned Marathi memo are OCR'd. `VERDICTUM_SEED_PASSWORD` is **not** part of the environment that `docker-compose.yml` passes to the
   containers, and a value in `.env` does not reach them either. To use your own password, pipe it in
   (`docker compose --profile demo run --rm -T seed python -m verdictum.seed --password-stdin < password-file`),
   or export the variable in your shell and hand it over by name, so the value never appears on the command line:
   `docker compose --profile demo run --rm -e VERDICTUM_SEED_PASSWORD seed`.
-- **Options:** `--skip-ai` loads everything except analyses, questions and drafts; `--no-history` keeps the real
+- **Options:** `--only hu` or `--only in` loads only the Hungarian or the Indian set (default `all`: every set whose
+  samples are present; without `samples/in` the Indian set is skipped, and `--only in` is refused); `--skip-ai` loads
+  everything except analyses, questions and drafts; `--no-history` keeps the real
   timestamps and adds no illustrative usage; `--password-stdin` reads the password from standard input;
-  `--samples-dir PATH` reads the sample files from another folder (default: `$VERDICTUM_SAMPLES_DIR`, else
-  `<repo>/samples`); `--timeout SECONDS` is the wait per background job (default 600); `--allow-production` is
+  `--samples-dir PATH` reads the sample files from another folder, with the Indian set in its `in/` subfolder
+  (default: `$VERDICTUM_SAMPLES_DIR`, else `<repo>/samples`); `--timeout SECONDS` is the wait per background job (default 600); `--allow-production` is
   described below.
 - **Output:** one progress line per step, then the demo accounts and the sign-in URL (`VERDICTUM_PUBLIC_URL`).
   The password is printed only when it is the public default outside production; MFA secrets, invitation links
@@ -338,16 +357,18 @@ docker compose --profile demo run --rm seed             # the same without make
   the API's own production checks (master key, HTTPS URLs, secure cookies, PostgreSQL). A production seed never
   adds the illustrative history. Never seed a database that holds client data.
 - **No paid API calls, no foreign work.** AI content is generated only when `VERDICTUM_LLM_PROVIDER=demo`. With
-  any other provider the seed skips it and says so. The seed runs only the two demo firms' background jobs
-  inline; jobs of any other firm in the same database are never claimed.
-- **Idempotent, and honest about interrupted runs.** The last step of a run writes the audit event
-  `seed.completed`. When the firm `kovacs-tarsai` exists and that event is present, the seed changes nothing and
-  exits 0. When the firm exists without it, a previous run was interrupted (failure, timeout, Ctrl+C): the seed
-  says so and exits 1 instead of reporting success. If a demo e-mail address (users and the invitation) or the
+  any other provider the seed skips it and says so. The seed runs only the demo firms' background jobs inline;
+  jobs of any other firm in the same database are never claimed.
+- **Idempotent per set, and honest about interrupted runs.** The last step of each set writes the audit event
+  `seed.completed` on its marker firm (`kovacs-tarsai` for the Hungarian set, `deshpande-advocates` for the Indian
+  one). A set whose marker firm exists with that event is left alone, so a run with everything in place changes
+  nothing and exits 0, and a database seeded before the Indian set existed only gets the Indian firm (add-on mode).
+  When a marker firm exists without the event, a previous run was interrupted (failure, timeout, Ctrl+C): the seed
+  says so and exits 1 instead of reporting success. If a demo e-mail address (users and the invitations) or the
   slug `horvath-legal` is already taken by other data, it refuses before writing anything, so existing accounts
   are never taken over.
-- **Verified samples.** Each sample file is checked against the SHA-256 and size in `samples/manifest.json`
-  before the database is opened.
+- **Verified samples.** Each sample file is checked against the SHA-256 and size in `samples/manifest.json` (and
+  `samples/in/manifest.json`) before the database is opened.
 - **No secrets in errors.** A configuration error (for example a malformed `VERDICTUM_MASTER_KEY`) is reported
   with the field name only; settings validation hides input values everywhere. A data validation error shows
   field locations and error types, never the (possibly document-derived) input.
@@ -355,8 +376,9 @@ docker compose --profile demo run --rm seed             # the same without make
   data** of the stack), then `up -d` and the seed; locally, delete `backend/data/verdictum.db` and
   `backend/data/storage`. If the seed fails halfway, it says so; reset the same way before running it again.
 
-The tests are in `backend/tests/test_seed.py`: the full demo contract, the illustrative history and its working
-days, tenant isolation of the seeded firms through the API (including the MFA account), `--skip-ai`,
+The tests are in `backend/tests/test_seed.py`: the full demo contract (also of the Indian firm), the illustrative
+history and its working days, tenant isolation of the seeded firms through the API (including the MFA account), add-on
+mode, `--only`, `--skip-ai`,
 `--no-history`, idempotency and interrupted runs, other firms' jobs, the production refusal (including a missing
 `VERDICTUM_ENV` with PostgreSQL and the production configuration checks), the localhost rule for the public
 password, `--password-stdin`, the password policy, configuration and validation errors without secrets, tampered
@@ -380,8 +402,9 @@ in a development environment.
 
 `samples/in/` holds a second fictional case, an Indian cheque-dishonour matter with documents in English, Hindi and
 Marathi (one of them a scanned Marathi page), and `samples/ocr-smoke/` holds Hindi and Marathi OCR proof pages with
-ground truth ([samples/in/README.md](../samples/in/README.md)). The application does not ingest them automatically
-yet. Their checks need the sample tooling, which is not in the backend virtualenv:
+ground truth ([samples/in/README.md](../samples/in/README.md)). The demo seed ([§7.1](#71-demo-data)) loads
+`samples/in` as the Indian demo firm's sample case. Their checks need the sample tooling, which is not in the backend
+virtualenv:
 `python -m pip install -r samples/source/requirements.txt` in a separate virtualenv, then
 `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` and `python samples/source/verify_samples.py --set
 in` (or `--set ocr-smoke`; the default `hu` checks the Hungarian set). Without the tooling the tests skip and the run
@@ -397,13 +420,26 @@ developer machine it is optional.
 | Situation | Result |
 |---|---|
 | Tesseract with `hun` + `eng` data on the `PATH` | Scanned pages are OCRed at 300 DPI; confidence below 60 adds an `ocr_low_confidence` warning |
-| Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up, and Hindi or Marathi scans are not read with their model: when Tesseract reports the missing data file as an error, the pages get `ocr_unavailable` (or vision, where it is enabled); Tesseract 5 may instead skip the missing model of `hin+eng` / `mar+eng` and read the page with `eng` alone, which gives unusable text (typically `ocr_low_confidence`). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
+| Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up. Hindi or Marathi scans are not read with their model: Tesseract 5.3.0 prints `Failed loading language 'mar'` (or `'hin'`) but does not fail; it reads the page with `eng` alone and returns Latin-letter garbage at low confidence (about 40 on the OCR proof pages), so the page is stored as OCR text with the warning `ocr_low_confidence`, or re-read by vision where that is enabled (checked in the api image on 2026-10-26 with a tessdata folder lacking the model). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
 
 Install Tesseract with the package manager of your platform (for example the Debian/Ubuntu packages named
 above, or a Windows/macOS build that includes the Hungarian language data) and make sure `tesseract
---list-langs` lists `hun`. One backend test needs a local Tesseract and is skipped without it.
+--list-langs` lists `hun` (and `hin` and `mar` for Hindi and Marathi scans). Six backend tests need a local Tesseract
+and are skipped without it; five of them also need the `mar` model, four of them `hin` too.
+
+**OCR self-test.** `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke`
+reads the Hindi and Marathi OCR proof pages exactly as ingestion does and checks them: the four models `hun`, `eng`,
+`hin` and `mar` are installed, every page is read by Tesseract with a numeric confidence, the Hindi and Marathi
+pages give at least 200 letters with a Devanagari share of at least 0.6, and each file matches its manifest entry;
+the manifest's `max_cer` and `enforce_must_contain` apply only when set (`--report-only` ignores them). It prints one
+JSON line per page (CER, confidence, time) and exits 1 on a failed gate. It needs no database, no `.env` and no
+network, and exits 1 with `tesseract binary not found` on a machine without Tesseract. `--tessdata-dir DIR` reads the
+pages a second time with the models in `DIR` (for example the larger `tessdata_best` models) and prints a comparison.
+`make ocr-smoke` builds the api image as `verdictum-indic-verify/api:indic`, checks the four models and runs the
+self-test in a container without network, as CI does; it deletes nothing and prints the commands to remove what it
+added.
 
 ## 10. Project structure
 
@@ -593,8 +629,9 @@ make security      # bandit, pip-audit, npm audit
 make test-pg ARGS="-m postgres"   # if you touched models, migrations, queries or tenant scoping
 ```
 
-CI runs the same checks plus the full suite on PostgreSQL, image builds, Trivy scans and a compose smoke test
-(see [Testing §10](testing.md#10-ci-pipeline)). Commit messages and PR descriptions should say which
+CI runs the same checks plus the full suite on PostgreSQL, image builds, the Tesseract language packs and the
+Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
+[Testing §10](testing.md#10-ci-pipeline)). Commit messages and PR descriptions should say which
 requirement or document the change relates to.
 
 ## 15. Troubleshooting the development setup
@@ -622,6 +659,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Default taxonomy and template installation for real firms | The CLI creates a firm without taxonomy or templates. A default template library exists in code (`backend/verdictum/services/template_library.py`, installed by `install_default_templates` in `services/templates.py`). Only the demo seed ([§7.1](#71-demo-data)) calls it, for its fictional firms; no CLI command or UI action installs it in a real firm yet |
-| Functional Playwright E2E tests | The only spec is `frontend/e2e/screenshots.spec.ts`, which signs in and captures the screenshots (23 in English, 22 in Hungarian) against a seeded stack ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
+| Functional Playwright E2E tests | The only specs are `frontend/e2e/screenshots.spec.ts`, which signs in and captures the screenshots (23 in English, 22 in Hungarian) against a seeded stack, and `screenshots-in.spec.ts` for the Indian demo firm (written, first run planned in phase 4) ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link |

@@ -1,24 +1,85 @@
-import { ActionIcon, Button, Group, Paper, Progress, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, NativeSelect, Paper, Progress, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
 import { Dropzone, type FileRejection } from '@mantine/dropzone';
 import { useWindowEvent } from '@mantine/hooks';
 import {
   IconAlertCircle,
+  IconAlertTriangle,
   IconCircleCheck,
   IconCloudUpload,
   IconFileTypePdf,
   IconFileTypeDocx,
   IconFileUpload,
+  IconInfoCircle,
   IconUpload,
   IconX,
 } from '@tabler/icons-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useFirm, useMeta } from '../../api/auth';
+import { isContentLanguage, type ContentLanguage } from '../../api/types';
 import { useFormatters } from '../../i18n/format';
-import { fileExtension, UPLOAD_ACCEPT } from './documentUtils';
+import { defaultUploadLanguage, fileExtension, UPLOAD_ACCEPT, uploadLanguageHints } from './documentUtils';
 import { useUploadQueue, type UploadItem } from './useUploadQueue';
 
 export interface UploadPanelProps {
   caseId: string;
   maxMb: number;
+  /** The case language: preselected when the firm's profile allows it for documents. */
+  defaultLanguage?: string | null;
+}
+
+/**
+ * Document language of the next uploads (OCR models, search and page labels): one of the firm
+ * profile's document languages, chosen explicitly (there is no automatic detection; a mismatch is
+ * flagged after processing). Hints say when scans in the language cannot be read here.
+ */
+function UploadLanguageField({
+  value,
+  options,
+  onChange,
+}: {
+  value: ContentLanguage | null;
+  options: readonly ContentLanguage[];
+  onChange: (language: ContentLanguage) => void;
+}) {
+  const { t } = useTranslation('documents');
+  const firm = useFirm();
+  const { data: meta } = useMeta();
+  const name = (code: string): string => t(`common:content_languages.${code}`);
+  const hints = uploadLanguageHints(value, meta, firm);
+  return (
+    <Stack gap={4}>
+      <NativeSelect
+        label={t('upload_language.label')}
+        description={t('upload_language.hint')}
+        data={options.map((code) => ({ value: code, label: name(code) }))}
+        value={value ?? ''}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          if (isContentLanguage(next)) onChange(next);
+        }}
+        maw={320}
+        data-testid="upload-language"
+      />
+      {hints.map((hint) => {
+        const warning = hint === 'ocr_unavailable';
+        const Icon = warning ? IconAlertTriangle : IconInfoCircle;
+        return (
+          <Group key={hint} gap={6} wrap="nowrap" align="flex-start" data-testid="upload-language-hint" data-hint={hint}>
+            <Icon
+              size={14}
+              color={warning ? 'var(--mantine-color-orange-6)' : 'var(--mantine-color-dimmed)'}
+              aria-hidden="true"
+              style={{ flexShrink: 0, marginTop: 2 }}
+            />
+            <Text size="xs" c={warning ? 'orange.8' : 'dimmed'}>
+              {t(`upload_language.${hint}`, { language: value ? name(value) : '' })}
+            </Text>
+          </Group>
+        );
+      })}
+    </Stack>
+  );
 }
 
 function FileIcon({ name }: { name: string }) {
@@ -127,9 +188,17 @@ function UploadRow({ item, onCancel }: { item: UploadItem; onCancel: (id: string
 }
 
 /** Drag-and-drop upload area with a per-file progress list. Editors and owners only. */
-export function UploadPanel({ caseId, maxMb }: UploadPanelProps) {
+export function UploadPanel({ caseId, maxMb, defaultLanguage }: UploadPanelProps) {
   const { t } = useTranslation('documents');
+  const firm = useFirm();
   const queue = useUploadQueue(caseId, maxMb);
+  // `null` until the user picks one: the default follows the case and the firm once they are loaded.
+  const [chosenLanguage, setChosenLanguage] = useState<ContentLanguage | null>(null);
+  const languageOptions = firm?.document_languages ?? [];
+  const language =
+    chosenLanguage !== null && languageOptions.includes(chosenLanguage)
+      ? chosenLanguage
+      : defaultUploadLanguage(firm, defaultLanguage);
   const hasFinished = queue.items.some((item) => item.status !== 'pending' && item.status !== 'uploading');
 
   // Warn before closing the browser tab while files are still uploading.
@@ -139,13 +208,19 @@ export function UploadPanel({ caseId, maxMb }: UploadPanelProps) {
 
   const onReject = (rejections: FileRejection[]): void => {
     // Files rejected by the dropzone are re-checked by the queue, which records the reason.
-    queue.add(rejections.map((rejection) => rejection.file));
+    queue.add(
+      rejections.map((rejection) => rejection.file),
+      language,
+    );
   };
 
   return (
     <Stack gap="sm">
+      {languageOptions.length > 0 && (
+        <UploadLanguageField value={language} options={languageOptions} onChange={setChosenLanguage} />
+      )}
       <Dropzone
-        onDrop={(files) => queue.add(files)}
+        onDrop={(files) => queue.add(files, language)}
         onReject={onReject}
         accept={UPLOAD_ACCEPT}
         maxSize={maxMb * 1024 * 1024}

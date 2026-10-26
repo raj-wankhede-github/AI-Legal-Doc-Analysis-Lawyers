@@ -14,6 +14,7 @@ import {
 import { IconFilterOff, IconInfoCircle, IconSparkles } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useProfileContext } from '../../api/auth';
 import { MAX_DRAFT_INSTRUCTIONS, MAX_DRAFT_TITLE, useCreateDraft, type DraftSummary } from '../../api/drafts';
 import { useTemplates } from '../../api/templates';
 import type { TaxonomyKind } from '../../api/types';
@@ -55,6 +56,7 @@ function NewDraftForm({
   onCreated,
 }: Omit<NewDraftModalProps, 'opened'>) {
   const { t } = useTranslation('drafts');
+  const profile = useProfileContext();
   const [filters, setFilters] = useState<Filters>({
     case_type: caseType ?? '',
     procedural_stage: proceduralStage ?? '',
@@ -185,7 +187,7 @@ function NewDraftForm({
           <Textarea
             label={t('new.instructions_label')}
             description={t('new.instructions_hint')}
-            placeholder={t('new.instructions_placeholder')}
+            placeholder={t('new.instructions_placeholder', { context: profile })}
             value={instructions}
             onChange={(event) => setInstructions(event.currentTarget.value)}
             error={instructionsError}

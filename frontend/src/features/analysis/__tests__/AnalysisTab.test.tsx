@@ -1,9 +1,9 @@
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANALYSIS_POLL_INTERVAL_MS, type AnalysisRun } from '../../../api/analysis';
-import type { CaseRole } from '../../../api/types';
+import type { CaseRole, Me } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
-import { makeChunk, makeMe } from '../../../test/fixtures';
+import { makeChunk, makeIndiaFirm, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { AnalysisTab } from '../AnalysisTab';
 import { CASE_ID, factsResult, makeRun, summaryOf } from './fixtures';
@@ -31,10 +31,10 @@ function mockRuns(api: FetchMock, runs: AnalysisRun[]): FetchMock {
   return api;
 }
 
-function renderTab(options: { role?: CaseRole | null; search?: string } = {}) {
+function renderTab(options: { role?: CaseRole | null; search?: string; me?: Me } = {}) {
   const role = options.role === undefined ? 'editor' : options.role;
   return renderWithProviders(<AnalysisTab caseId={CASE_ID} myRole={role} />, {
-    me: makeMe(),
+    me: options.me ?? makeMe(),
     route: `/cases/${CASE_ID}/analysis${options.search ?? ''}`,
     path: '/cases/:caseId/:tab?',
     routes: [{ path: '/cases/:caseId/documents', element: <div data-testid="documents-page" /> }],
@@ -483,5 +483,22 @@ describe('AnalysisTab – permissions and guidance', () => {
     expect(screen.getByLabelText(/Ügyvédi iránymutatás/)).toHaveValue('');
     await user.click(stepButton('facts'));
     expect(await screen.findByLabelText(/Ügyvédi iránymutatás/)).toHaveValue('Tényállás fókusz');
+  });
+
+  it('shows the Indian guidance example to an India-profile firm and the general one otherwise', async () => {
+    mockRuns(installFetchMock(), []);
+    const india = renderTab({ me: makeMe({ locale: 'en', firm: makeIndiaFirm() }) });
+    expect(await screen.findByTestId('guidance-input')).toHaveAttribute(
+      'placeholder',
+      'E.g. Focus on the security-cheque defence and the alleged cash payment.',
+    );
+    india.unmount();
+
+    mockRuns(installFetchMock(), []);
+    renderTab({ me: makeMe({ locale: 'en' }) });
+    expect(await screen.findByTestId('guidance-input')).toHaveAttribute(
+      'placeholder',
+      'E.g. Focus on the legal basis of the penalty claim and the possibility of set-off.',
+    );
   });
 });

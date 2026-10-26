@@ -3,7 +3,7 @@ import { IconDeviceFloppy, IconUserCircle } from '@tabler/icons-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUpdateMe } from '../../api/auth';
-import type { Locale, Me, UpdateMeRequest } from '../../api/types';
+import { isLegalProfile, type Locale, type Me, type UpdateMeRequest } from '../../api/types';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess } from '../../components/notify';
 import { isLocale } from '../../i18n';
@@ -80,6 +80,16 @@ export function ProfileCard({ me }: ProfileCardProps) {
                 {me.firm.name} · {tc(`roles.${me.role}`)}
               </Text>
             </Stack>
+            {isLegalProfile(me.firm.legal_profile) && (
+              <Stack gap={0} data-testid="profile-legal-profile">
+                <Text size="xs" c="dimmed">
+                  {t('profile.legal_profile')}
+                </Text>
+                <Text size="sm" fw={500}>
+                  {tc(`legal_profiles.${me.firm.legal_profile}`)}
+                </Text>
+              </Stack>
+            )}
           </SimpleGrid>
           <Text size="xs" c="dimmed">
             {t('profile.email_hint')}

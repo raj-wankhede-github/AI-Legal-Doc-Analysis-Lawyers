@@ -553,7 +553,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`PATCH /api/documents/{document_id}`**
 
 - **Body:** `{content_language}`. Processes the document again in another language (the "re-run OCR as …" action for a `language_mismatch` warning).
-- **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document no longer resolve to their passage: until the frontend falls back to the cited page (phase 3), opening such a source shows an error.
+- **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document no longer resolve to their passage (`GET /api/chunks/{id}` returns 404): the frontend then checks with `GET /api/documents/{id}` that the document still exists and shows the stored quote and a link to the cited page. A deleted document takes its chunks with it; for its citations the drawer keeps the not-found error.
 - **Errors:** `409 conflict` while the document is being processed; `422` with `fields.content_language = ["invalid_language"]`; `429` shares the upload limit.
 - **Audit:** `document.language_changed` (`{filename, from, to}`).
 

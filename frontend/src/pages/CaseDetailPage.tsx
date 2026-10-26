@@ -59,7 +59,14 @@ function TabContent({ tab, caseData }: { tab: CaseTab; caseData: CaseDetail }) {
     case 'overview':
       return <OverviewTab caseData={caseData} />;
     case 'documents':
-      return <DocumentsTab key={caseData.id} caseId={caseData.id} myRole={myRole} />;
+      return (
+        <DocumentsTab
+          key={caseData.id}
+          caseId={caseData.id}
+          myRole={myRole}
+          caseLanguage={caseData.content_language}
+        />
+      );
     case 'analysis':
       return <AnalysisTab key={caseData.id} caseId={caseData.id} myRole={myRole} />;
     case 'qa':

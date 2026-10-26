@@ -524,7 +524,6 @@ def test_fixture_outputs_cover_the_case_brief() -> None:
     facts = _fixture("in_sample_case_facts.json")
     issues = _fixture("in_sample_case_issues.json")
     evidence = _fixture("in_sample_case_evidence.json")
-    notes = _fixture("in_sample_case_notes.json")
     assert 3 <= len(facts["parties"]) <= 4 and len(facts["timeline"]) == 9 and len(facts["amounts"]) == 3
     assert set(facts["documents"]) == set(ms.UPLOAD_ORDER)
     assert {a["currency"] for a in facts["amounts"]} == {"INR"}
@@ -538,7 +537,7 @@ def test_fixture_outputs_cover_the_case_brief() -> None:
     for needle in ("tracking report", "original", "invoices", "authority"):
         assert needle in missing
     assert len(evidence["contradictions"]) >= 2
-    assert list(notes) == ["missing_optional_notes"]
-    assert list(notes["missing_optional_notes"]) == ["03_cheque_return_memo_scanned.pdf"]
+    notes = _fixture("in_sample_case_documents.json")["missing_optional_notes"]  # merged in by WP9 (Appendix C)
+    assert list(notes) == ["03_cheque_return_memo_scanned.pdf"]
     prose = json.dumps([facts["case_summary"], issues["overall_assessment"]], ensure_ascii=False)
     assert DEVA.search(prose) is None  # output prose is English (the case language is en)

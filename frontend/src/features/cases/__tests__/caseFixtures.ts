@@ -24,6 +24,7 @@ export function makeCaseSummary(overrides: Partial<CaseSummary> = {}): CaseSumma
     client_name: 'Építő-Mester Kft.',
     my_role: 'owner',
     document_count: 5,
+    content_language: 'hu',
     created_at: '2026-09-01T08:00:00Z',
     updated_at: '2026-09-12T10:30:00Z',
     ...overrides,

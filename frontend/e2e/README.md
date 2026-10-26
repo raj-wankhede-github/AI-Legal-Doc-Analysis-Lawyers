@@ -3,19 +3,21 @@
 End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running
 stack; nothing is mocked.
 
-So far the only spec is `screenshots.spec.ts`. It signs in and captures the screenshots shown in
-the [README](../../README.md#screenshots) and in [docs/screenshots.md](../../docs/screenshots.md),
-in English or in Hungarian (`E2E_LANG`); it does not carry out the workflows (upload, analysis,
-Q&A, drafting, export). Functional end-to-end tests are not written yet, and Playwright does not
-run in CI.
+So far the specs are the two screenshot specs. They sign in and capture the screenshots shown in
+the [README](../../README.md#screenshots) and in [docs/screenshots.md](../../docs/screenshots.md):
+the Hungarian demo firm in English or Hungarian, the Indian demo firm in English, Hindi or Marathi
+(`E2E_FIRM`, `E2E_LANG`). They do not carry out the workflows (upload, analysis, Q&A, drafting,
+export). Functional end-to-end tests are not written yet, and Playwright does not run in CI.
 
 | File | Purpose |
 |---|---|
-| `screenshots.spec.ts` | Captures the README screenshots: English set in `docs/images/screenshots-en/` (`01-login.png` … `23-language-menu.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
+| `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `23-language-menu.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
+| `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
 | `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer |
-| `support/demo.ts` | The demo seed contract (sample case, file names) and read-only id lookups |
+| `support/demo.ts` | The demo seed contract of both firms (sample cases, file names, `DEMO_IN`) and read-only id lookups |
+| `support/firm.ts` | Demo firm of the run (`E2E_FIRM`), its screenshot languages and time zone |
 | `support/i18n.ts` | Run language (`E2E_LANG`); reads UI labels from `src/i18n/locales/*` so selectors match the app's own texts |
-| `run-screenshots.js` | Launcher behind `npm run screenshots` / `screenshots:hu`: runs the screenshot spec with `E2E_LANG` set by the script |
+| `run-screenshots.js` | Launcher behind the `screenshots*` npm scripts: runs the firm's screenshot spec with `E2E_LANG` and `E2E_FIRM` set by the script (`--only` picks screenshots by number) |
 
 ## Prerequisites
 
@@ -54,19 +56,25 @@ npm run screenshots                                  # e2e/screenshots.spec.ts o
 E2E_OVERWRITE_HU_SET=1 npm run screenshots:hu        # Hungarian set (overwrites docs/images/screenshots/)
 E2E_BASE_URL=http://localhost:8080 npm run screenshots     # against the docker-compose stack (Caddy)
 npm run screenshots -- --grep "19 admin"             # extra arguments go to Playwright
+npm run screenshots:in                               # Indian demo firm, English (full set)
+npm run screenshots:in:hi                            # Indian demo firm, Hindi (01, 09, 13)
+npm run screenshots:in:mr                            # Indian demo firm, Marathi (04, 06, 11)
+node e2e/run-screenshots.js en --firm in --only 03,05   # a few shots of a set
 ```
 
 PowerShell: `$env:E2E_BASE_URL='http://localhost:8080'; npm run screenshots`.
 
-The two npm scripts set `E2E_LANG` themselves through `e2e/run-screenshots.js` (no shell; it also
-works in `cmd.exe`, where npm runs scripts on Windows), and they override an `E2E_LANG` left in
-the shell: the script name alone decides which folder is written. Run directly
-(`npx playwright test e2e/screenshots.spec.ts`), the spec reads `E2E_LANG` from the environment.
+The npm scripts set `E2E_LANG` and `E2E_FIRM` themselves through `e2e/run-screenshots.js` (no
+shell; it also works in `cmd.exe`, where npm runs scripts on Windows), and they override values
+left in the shell: the script name alone decides which folder is written. Run directly
+(`npx playwright test e2e/screenshots.spec.ts`), the specs read both from the environment, and each
+spec skips itself for the other firm.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `E2E_BASE_URL` | `http://localhost:5173` | Stack under test |
-| `E2E_LANG` | `en` | UI language of the run and output folder: `en` → `docs/images/screenshots-en/`, `hu` → `docs/images/screenshots/`; any other value fails at start-up (set by the `screenshots` / `screenshots:hu` scripts) |
+| `E2E_FIRM` | `hu` | Demo firm: `hu` (Kovács & Társai, `screenshots.spec.ts`, time zone Europe/Budapest) or `in` (Deshpande & Associates, `screenshots-in.spec.ts`, time zone Asia/Kolkata); any other value fails at start-up |
+| `E2E_LANG` | `en` | UI language of the run and output folder. Hungarian firm: `en` → `docs/images/screenshots-en/`, `hu` → `docs/images/screenshots/`. Indian firm: `en`, `hi` or `mr` → `docs/images/screenshots-in/<lang>/`. Any other value or combination fails at start-up |
 | `E2E_OVERWRITE_HU_SET` | unset | `1` allows a Hungarian run to overwrite the published Hungarian set in `docs/images/screenshots/`; without it `npm run screenshots:hu` stops before Playwright starts and `snap()` refuses to write there |
 | `E2E_PASSWORD` | `Verdictum-Demo-2026!` | Password of the demo accounts (set it when the seed ran with its own password) |
 
@@ -99,6 +107,13 @@ seed container only when handed over with
 Firm A also has a pending invitation for `gyakornok@kovacs-tarsai.example` and the sample case
 "Építő-Mester Kft. kontra Lakóház Beruházó Zrt." (`KT/2026/0412`, the five files of `samples/`)
 with analyses, Q&A and drafts. The screenshot spec signs in as `admin@kovacs-tarsai.example`.
+
+The Indian demo firm (India legal profile) is "Deshpande & Associates, Advocates" (Pune,
+`admin@`, `advocate@` and `clerk@deshpande-advocates.example`; Adv. Meera Deshpande, Adv. Rohan
+Patil, Sunita Jadhav), with the cheque dishonour case "Mulshi Valley Building Supplies Pvt. Ltd. v.
+Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the five files of `samples/in/` in English,
+Hindi and Marathi). `screenshots-in.spec.ts` signs in as `admin@deshpande-advocates.example`, who
+must be a member of that case.
 
 ## Screenshot spec
 
@@ -159,11 +174,26 @@ with analyses, Q&A and drafts. The screenshot spec signs in as `admin@kovacs-tar
   invitation expires 72 hours after the seed, and a fresh database has no sessions or audit
   entries from other browsers.
 
+## Screenshot spec of the Indian demo firm
+
+- `screenshots-in.spec.ts` registers only the shots of the run language's set (English: 01–13;
+  Hindi: 01, 09, 13; Marathi: 04, 06, 11), so `--list` shows exactly the set. The Hindi and
+  Marathi runs switch the UI with the header dropdown (saved on the demo admin's account).
+- The case data keeps its own language in every set: the Marathi reply (`04`), the scanned
+  Marathi return memo read by Tesseract `mar+eng` (`05`, needs the `mar` pack; vision is off for
+  Indian firms), the search for `धनादेश` (`06`), the Marathi complaint (`11`).
+- Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
+  (`03`), four Q&A exchanges (`09`), starter templates with their language (`10`), the legal
+  profile `in` with the default language `en` (`12`).
+- The output folders `docs/images/screenshots-in/<lang>/` are outside the Hungarian set's write
+  lock; an Indian run never writes into `docs/images/screenshots/` or `screenshots-en/`.
+
 ## Conventions
 
-- The UI defaults to English; Hungarian is picked in the language dropdown
+- The UI defaults to English; the other languages are picked in the language dropdown
   (`ensureLanguage()` in `support/app.ts`). The Playwright config sets the browser locale from
-  `E2E_LANG` and `timezoneId: 'Europe/Budapest'`. Select elements by role and accessible name
+  `E2E_LANG` (`en-GB`, `hu-HU`, `hi-IN`, `mr-IN`) and `timezoneId` from `E2E_FIRM`
+  (`Europe/Budapest` or `Asia/Kolkata`). Select elements by role and accessible name
   (`page.getByRole('button', { name: tr('auth:login.submit') })`) rather than CSS classes
   (Mantine component classes come from CSS modules). Take the names from the locale bundles with
   `tr()` from `support/i18n.ts` (the run's language unless one is passed) instead of hard-coding

@@ -9,6 +9,12 @@ index straight into the ``documents`` of the request (block granularity, like th
 a cited quote is a separate, uncited block, so the citation stays attached to the quote it supports. Running
 page headers and footers (lines repeated across a document's passages) are never chosen as the quote.
 
+India-profile firms (``extras["legal_profile"] == "in"``, design D15): the framing texts are written in the
+output language (``en``, ``hi`` or ``mr``), quotes stand in “…”, and the terms are
+:func:`verdictum.ai.demo.analysis.term_key` keys (``WORD_RE`` words, English, Hindi and Marathi stopwords,
+Devanagari words stemmed, Devanagari digits read as ASCII digits, a small glossary across the three
+languages); the best sentence is found with the danda-aware split. Hungarian answers are unchanged.
+
 When nothing in the documents matches, the answer says so explicitly and carries no citations.
 """
 
@@ -21,8 +27,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from verdictum.ai.demo import register_qa
-from verdictum.ai.demo.analysis import sentence_spans, shorten
+from verdictum.ai.demo.analysis import INDIA_PROFILE, legal_profile, sentence_spans, shorten, term_counts
 from verdictum.ai.provider import CitationDocument, CitedTextBlock, DemoContext, RawCitation
+from verdictum.text.scripts import WORD_RE
 
 NO_ANSWER_TEXT = "A feltöltött dokumentumok alapján erre nem található válasz."
 INTRO_TEXT = "A kérdéshez a következő szöveghelyek kapcsolódnak:\n\n"
@@ -36,6 +43,7 @@ MIN_RUNNING_LINE_CHARS = 8
 _WORD_RE = re.compile(r"\w+")
 _DIGITS_RE = re.compile(r"\d+")
 _SENTENCE_END = (".", "!", "?", "…", "”", '"', ")")
+_IN_SENTENCE_END = (*_SENTENCE_END, "।", "॥")
 _QUESTION_TAG_RE = re.compile(r"<question>\s*(.*?)\s*</question>", re.DOTALL)
 _STOPWORDS = frozenset(
     {
@@ -52,8 +60,59 @@ _STOPWORDS = frozenset(
 )  # fmt: skip
 
 
-def terms(text: str) -> Counter[str]:
-    """Content-word stems of ``text`` (numbers of 2+ digits are kept whole)."""
+@dataclass(frozen=True)
+class AnswerTexts:
+    """The framing texts of a demo answer in one output language (never factual-looking, see
+    ``services.qa.looks_factual``)."""
+
+    no_answer: str
+    intro: str
+    closing: str
+    open_quote: str
+    close_quote: str
+
+
+ANSWER_TEXTS: dict[str, AnswerTexts] = {
+    "hu": AnswerTexts(NO_ANSWER_TEXT, INTRO_TEXT, CLOSING_TEXT, "„", "”"),
+    "en": AnswerTexts(
+        no_answer="The uploaded documents do not answer this question.",
+        intro="The following passages relate to the question:\n\n",
+        closing="Demo mode: the answer was found by keyword matching.",
+        open_quote="“",
+        close_quote="”",
+    ),
+    # Machine-written (native review pending, like the UI translations).
+    "hi": AnswerTexts(
+        no_answer="अपलोड किए गए दस्तावेज़ों में इस प्रश्न का उत्तर नहीं मिला।",
+        intro="प्रश्न से संबंधित अंश नीचे दिए गए हैं:\n\n",
+        closing="डेमो मोड: उत्तर कीवर्ड मिलान से तैयार किया गया।",
+        open_quote="“",
+        close_quote="”",
+    ),
+    "mr": AnswerTexts(
+        no_answer="अपलोड केलेल्या कागदपत्रांत या प्रश्नाचे उत्तर सापडले नाही.",
+        intro="प्रश्नाशी संबंधित उतारे खाली दिले आहेत:\n\n",
+        closing="डेमो मोड: उत्तर कीवर्ड जुळवणीने तयार केले.",
+        open_quote="“",
+        close_quote="”",
+    ),
+}
+"""Per answer language: ``hu`` (Hungarian profile) and the India output languages ``en``, ``hi``, ``mr``."""
+
+
+def answer_language(ctx: DemoContext) -> str:
+    """``hu`` for the Hungarian profile; for India the output language of ``extras`` (``en`` by default)."""
+    if legal_profile(ctx) != INDIA_PROFILE:
+        return "hu"
+    language = ctx.extras.get("output_language")
+    return language if language in ("en", "hi", "mr") else "en"
+
+
+def terms(text: str, *, profile: str = "hu") -> Counter[str]:
+    """Content-word stems of ``text`` (numbers of 2+ digits are kept whole). ``profile="in"``: the
+    :func:`~verdictum.ai.demo.analysis.term_key` keys of its :data:`WORD_RE` words."""
+    if profile == INDIA_PROFILE:
+        return term_counts(text)
     stems: Counter[str] = Counter()
     for word in _WORD_RE.findall(text.casefold()):
         if word in _STOPWORDS:
@@ -89,20 +148,23 @@ def _required_overlap(question_terms: Counter[str]) -> int:
     return 1 if len(question_terms) <= 2 else 2
 
 
-def rank_blocks(documents: Sequence[CitationDocument], question: str) -> list[_Candidate]:
+def rank_blocks(
+    documents: Sequence[CitationDocument], question: str, *, profile: str = "hu"
+) -> list[_Candidate]:
     """Blocks with enough overlap with ``question``: most distinct question terms first, then the densest
     match (matched occurrences per word, so a focused paragraph beats a long page), then document order."""
-    wanted = terms(question)
+    word_re = WORD_RE if profile == INDIA_PROFILE else _WORD_RE
+    wanted = terms(question, profile=profile)
     if not wanted:
         return []
     required = _required_overlap(wanted)
     candidates: list[_Candidate] = []
     for document_index, document in enumerate(documents):
         for block_index, text in enumerate(document.passages):
-            found = terms(text)
+            found = terms(text, profile=profile)
             matched = [stem for stem in wanted if stem in found]
             if len(matched) >= required:
-                words = max(1, len(_WORD_RE.findall(text)))
+                words = max(1, len(word_re.findall(text)))
                 density = sum(found[stem] for stem in matched) / words
                 candidates.append(_Candidate(document_index, block_index, len(matched), density))
     candidates.sort(key=lambda c: (-c.distinct, -c.density, c.document_index, c.block_index))
@@ -127,18 +189,22 @@ def running_lines(passages: Sequence[str]) -> frozenset[str]:
     return frozenset(key for key, n in counts.items() if n >= 3 or (n >= 2 and len(variants[key]) > 1))
 
 
-def best_sentence(text: str, question: str, running: frozenset[str] = frozenset()) -> str:
+def best_sentence(
+    text: str, question: str, running: frozenset[str] = frozenset(), *, profile: str = "hu"
+) -> str:
     """The sentence of ``text`` sharing the most question stems, shortened. On ties a complete sentence beats
-    a heading, then the first one wins. Lines in ``running`` (see :func:`running_lines`) are ignored."""
+    a heading, then the first one wins. Lines in ``running`` (see :func:`running_lines`) are ignored.
+    ``profile="in"``: the danda ends a sentence too."""
     if running:
         text = "\n".join(line for line in text.splitlines() if _line_key(line) not in running)
-    wanted = terms(question)
+    wanted = terms(question, profile=profile)
+    endings = _IN_SENTENCE_END if profile == INDIA_PROFILE else _SENTENCE_END
     best = ""
     best_key = (-1, False)
-    for start, end in sentence_spans(text):
+    for start, end in sentence_spans(text, profile=profile):
         sentence = text[start:end]
-        found = terms(sentence)
-        key = (sum(1 for stem in wanted if stem in found), sentence.rstrip().endswith(_SENTENCE_END))
+        found = terms(sentence, profile=profile)
+        key = (sum(1 for stem in wanted if stem in found), sentence.rstrip().endswith(endings))
         if key > best_key:
             best, best_key = sentence, key
     return shorten(best or text, MAX_SENTENCE_CHARS)
@@ -160,24 +226,27 @@ def _labels(ctx: DemoContext, documents: Sequence[CitationDocument]) -> list[lis
 
 @register_qa
 def answer(ctx: DemoContext, documents: list[CitationDocument], question: str) -> list[CitedTextBlock]:
+    language = answer_language(ctx)
+    texts = ANSWER_TEXTS[language]
+    profile = "hu" if language == "hu" else INDIA_PROFILE
     query = raw_question(ctx, question)
-    ranked = rank_blocks(documents, query)[:MAX_CITED_BLOCKS]
+    ranked = rank_blocks(documents, query, profile=profile)[:MAX_CITED_BLOCKS]
     if not ranked:
-        return [CitedTextBlock(text=NO_ANSWER_TEXT, citations=[])]
+        return [CitedTextBlock(text=texts.no_answer, citations=[])]
     labels = _labels(ctx, documents)
     running = {
         index: running_lines(documents[index].passages) for index in {c.document_index for c in ranked}
     }
-    blocks = [CitedTextBlock(text=INTRO_TEXT, citations=[])]
+    blocks = [CitedTextBlock(text=texts.intro, citations=[])]
     for candidate in ranked:
         document = documents[candidate.document_index]
         passage = document.passages[candidate.block_index]
         label = labels[candidate.document_index][candidate.block_index]
         where = f"{document.title}, {label}" if label else document.title
-        quote = best_sentence(passage, query, running[candidate.document_index])
+        quote = best_sentence(passage, query, running[candidate.document_index], profile=profile)
         blocks.append(
             CitedTextBlock(
-                text=f"{where}: „{quote}”",
+                text=f"{where}: {texts.open_quote}{quote}{texts.close_quote}",
                 citations=[
                     RawCitation(
                         document_index=candidate.document_index,
@@ -189,16 +258,19 @@ def answer(ctx: DemoContext, documents: list[CitationDocument], question: str) -
             )
         )
         blocks.append(CitedTextBlock(text=PARAGRAPH_BREAK, citations=[]))
-    blocks.append(CitedTextBlock(text=CLOSING_TEXT, citations=[]))
+    blocks.append(CitedTextBlock(text=texts.closing, citations=[]))
     return blocks
 
 
 __all__ = [
+    "ANSWER_TEXTS",
     "CLOSING_TEXT",
     "INTRO_TEXT",
     "NO_ANSWER_TEXT",
     "PARAGRAPH_BREAK",
+    "AnswerTexts",
     "answer",
+    "answer_language",
     "best_sentence",
     "rank_blocks",
     "raw_question",

@@ -3,22 +3,27 @@ import { IconAlertCircle, IconArrowLeft, IconDownload, IconLoader2 } from '@tabl
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
+import { useFirm } from '../api/auth';
 import { useCase } from '../api/cases';
 import { downloadAndSave, isApiError } from '../api/client';
 import { documentsApi, useDocument, useDocumentPage, type DocumentDetail } from '../api/documents';
 import { useChunk } from '../api/sources';
+import { isContentLanguage } from '../api/types';
+import { caseRoleAtLeast } from '../auth/context';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LoadingState } from '../components/LoadingState';
 import { useNotifyError } from '../components/notify';
 import { PageHeader } from '../components/PageHeader';
 import { casePath } from '../features/cases/caseUtils';
-import { DocumentStatusBadge, DocumentWarnings, OcrBadge } from '../features/documents/DocumentBadges';
+import { ChangeLanguageButton, RerunAsButton } from '../features/documents/ChangeLanguage';
+import { DocumentStatusBadge, DocumentWarnings, LanguageBadge, OcrBadge } from '../features/documents/DocumentBadges';
 import {
   documentViewerPath,
   isSafeCode,
   parseIdParam,
   parsePageParam,
+  rerunLanguage,
   resolvePage,
 } from '../features/documents/documentUtils';
 import { PageList, PageMeta, PageNavigator, PageTextView } from '../features/documents/DocumentViewer';
@@ -121,13 +126,44 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
               <PageTextView
                 page={pageQuery.data}
                 highlightChunkId={chunkId}
-                ocrUnavailable={document.warnings.includes('ocr_unavailable')}
+                ocrUnavailable={
+                  document.warnings.includes('ocr_unavailable') || document.warnings.includes('ocr_language_unavailable')
+                }
+                language={document.content_language}
               />
             )}
           </Stack>
         </Paper>
       </Grid.Col>
     </Grid>
+  );
+}
+
+/**
+ * Language, OCR marker and warnings of a document, with the language actions for editors: "Change
+ * language…" and, when the text looks like another allowed language, "Re-run OCR as …".
+ */
+function DocumentLanguageBar({ document, canEdit }: { document: DocumentDetail; canEdit: boolean }) {
+  const { t } = useTranslation('documents');
+  const firm = useFirm();
+  const rerun = rerunLanguage(document, firm);
+  const detected = document.detected_language;
+  const mismatch = document.warnings.includes('language_mismatch') && isContentLanguage(detected);
+  // Only a processed (or failed) document can be processed again; the server answers 409 otherwise.
+  const settled = document.status === 'ready' || document.status === 'failed';
+  return (
+    <Group gap="xs" mt={-8} mb="md" wrap="wrap" data-testid="document-language-bar">
+      <LanguageBadge language={document.content_language} />
+      {document.ocr_used && <OcrBadge />}
+      <DocumentWarnings warnings={document.warnings} />
+      {mismatch && (
+        <Text size="xs" c="dimmed" data-testid="detected-language">
+          {t('change_language.detected', { language: t(`common:content_languages.${detected}`) })}
+        </Text>
+      )}
+      {canEdit && settled && rerun && <RerunAsButton document={document} language={rerun} />}
+      {canEdit && settled && (firm?.document_languages.length ?? 0) > 1 && <ChangeLanguageButton document={document} />}
+    </Group>
   );
 }
 
@@ -226,11 +262,8 @@ export default function DocumentPage() {
   return (
     <>
       {header}
-      {document && (document.ocr_used || document.warnings.length > 0) && (
-        <Group gap="xs" mt={-8} mb="md" wrap="wrap">
-          {document.ocr_used && <OcrBadge />}
-          <DocumentWarnings warnings={document.warnings} />
-        </Group>
+      {document && (
+        <DocumentLanguageBar document={document} canEdit={caseRoleAtLeast(caseQuery.data?.my_role, 'editor')} />
       )}
       {body}
     </>

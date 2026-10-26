@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { assertFirmLanguage, FIRM_TIMEZONE, RUN_FIRM } from './e2e/support/firm';
 import { BROWSER_LOCALE, RUN_LANGUAGE } from './e2e/support/i18n';
 
 /**
@@ -6,9 +7,12 @@ import { BROWSER_LOCALE, RUN_LANGUAGE } from './e2e/support/i18n';
  * proxying to the FastAPI backend with seeded demo data). Override the target with E2E_BASE_URL.
  * Browsers are installed separately: `npx playwright install chromium`.
  *
- * E2E_LANG picks the UI language of the run: `en` (default) or `hu`. The browser locale follows
- * it (en-GB / hu-HU, the app's own `Intl` locales).
+ * E2E_FIRM picks the demo firm (`hu`, the default, or `in`, the Indian firm) and with it the time
+ * zone (Europe/Budapest / Asia/Kolkata). E2E_LANG picks the UI language of the run: `en` (default)
+ * or `hu` for the Hungarian firm, `en`, `hi` or `mr` for the Indian firm. The browser locale
+ * follows it (en-GB / hu-HU / hi-IN / mr-IN).
  */
+assertFirmLanguage(RUN_FIRM, RUN_LANGUAGE);
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 const browserLocale = BROWSER_LOCALE[RUN_LANGUAGE];
 
@@ -25,7 +29,7 @@ export default defineConfig({
   use: {
     baseURL,
     locale: browserLocale,
-    timezoneId: 'Europe/Budapest',
+    timezoneId: FIRM_TIMEZONE[RUN_FIRM],
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

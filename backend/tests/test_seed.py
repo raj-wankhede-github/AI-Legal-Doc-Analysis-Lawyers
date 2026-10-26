@@ -1,20 +1,28 @@
 """Demo seed (``python -m verdictum.seed``): the demo data contract, the illustrative history, idempotency
 and interrupted runs, production refusal, the password rules, tenant isolation of the seeded firms through
-the API, ``--skip-ai`` and the preflight checks.
+the API, ``--skip-ai`` and the preflight checks; the Indian demo firm (legal profile ``in``), its sample case
+in English, Hindi and Marathi, add-on mode (an older Hungarian demo database gets only the Indian firm),
+``--only`` and the per-set completion markers.
 
-Runs on SQLite with the offline demo provider and OCR off (the scanned invoice is stored with
-``ocr_unavailable``); nothing touches the network.
+Runs on SQLite with the offline demo provider and OCR off (the scanned invoice and the scanned cheque return
+memo are stored with ``ocr_unavailable``); nothing touches the network.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import io
+import json
 import re
 import shutil
-from collections.abc import Callable, Mapping
+import sys
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import cache
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -26,8 +34,12 @@ from sqlalchemy.orm import Session
 from tests.conftest import ApiClient
 from tests.factories import login, make_firm, make_user
 from verdictum import jobs, seed
+from verdictum.ai.demo import analysis as demo_analysis
 from verdictum.ai.schemas.drafting import has_missing_marker
 from verdictum.config import Settings, override_settings
+from verdictum.legal_content.hu_taxonomy import HU_TAXONOMY
+from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
+from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import (
     AIUsage,
     AnalysisRun,
@@ -52,9 +64,53 @@ from verdictum.services.template_library import DEFAULT_TEMPLATES, REQUIRED_TAXO
 from verdictum.timeutils import utcnow
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+IN_SAMPLES = SAMPLES / "in"
+CASE_FACTS_IN = SAMPLES / "source" / "in" / "case_facts_in.py"
 pytestmark = pytest.mark.skipif(not (SAMPLES / "manifest.json").exists(), reason="samples/ is not available")
+needs_in_samples = pytest.mark.skipif(
+    not (IN_SAMPLES / "manifest.json").exists(), reason="samples/in is not available"
+)
 
 CUSTOM_PASSWORD = "Sajat-Demo-Jelszo-2026"
+HU_SLUGS = ("kovacs-tarsai", "horvath-legal")
+IN_SLUG = "deshpande-advocates"
+
+
+@cache
+def case_facts_in() -> ModuleType:
+    """``samples/source/in/case_facts_in.py``, the single source of the Indian demo names (never re-typed)."""
+    name = "_verdictum_seed_test_case_facts_in"
+    spec = importlib.util.spec_from_file_location(name, CASE_FACTS_IN)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses resolve their module while the file executes
+    spec.loader.exec_module(module)
+    return module
+
+
+def firm_ids(db: Session, slugs: Sequence[str]) -> list[uuid.UUID]:
+    return list(db.scalars(select(Firm.id).where(Firm.slug.in_(slugs))))
+
+
+def audit_actions(db: Session, slugs: Sequence[str]) -> dict[str, int]:
+    """Audit actions of the firms ``slugs``, counted."""
+    actions: dict[str, int] = {}
+    for action in db.scalars(select(AuditEvent.action).where(AuditEvent.firm_id.in_(firm_ids(db, slugs)))):
+        actions[action] = actions.get(action, 0) + 1
+    return actions
+
+
+def firm_counts(db: Session, slugs: Sequence[str]) -> dict[str, int]:
+    """Rows per firm-owned table for the firms ``slugs`` (add-on mode must leave them alone)."""
+    db.expire_all()
+    ids = firm_ids(db, slugs)
+    counts: dict[str, int] = {}
+    for table in Base.metadata.sorted_tables:
+        if "firm_id" in table.c:
+            counts[table.name] = int(
+                db.scalar(select(func.count()).select_from(table).where(table.c.firm_id.in_(ids))) or 0
+            )
+    return counts
 
 
 def run_seed(
@@ -103,13 +159,22 @@ def section_texts(version: DraftVersion, key: str) -> list[str]:
 
 # --------------------------------------------------------------------------- full seed
 def test_full_seed_builds_the_demo_contract(app: FastAPI, db: Session, settings: Settings) -> None:
+    """The default run seeds all three firms; the Hungarian firms are exactly what they were before the
+    Indian set existed (every count below is restricted to them)."""
     code, out, err = run_seed(settings)
     assert code == 0, err
     assert seed.DEFAULT_PASSWORD in out  # printed outside production only
     db.expire_all()
+    expected_slugs = {*HU_SLUGS, IN_SLUG} if (IN_SAMPLES / "manifest.json").exists() else set(HU_SLUGS)
+    assert set(db.scalars(select(Firm.slug))) == expected_slugs
 
     # firms, users, invitation
     firm_a, firm_b = firm_by_slug(db, "kovacs-tarsai"), firm_by_slug(db, "horvath-legal")
+    assert (firm_a.legal_profile, firm_a.default_content_language, firm_a.ocr_vision_fallback) == (
+        "hu",
+        "hu",
+        True,
+    )
     assert firm_a.name == "Kovács & Társai Ügyvédi Iroda" and firm_a.mfa_required is False
     assert Decimal(firm_a.monthly_ai_budget_usd or 0) == Decimal("50.00")
     assert firm_b.name == "Horváth Legal Kft."
@@ -124,8 +189,10 @@ def test_full_seed_builds_the_demo_contract(app: FastAPI, db: Session, settings:
         ("admin@horvath-legal.example", "Dr. Horváth Gábor", "admin")
     }
     assert all(u.password_hash.startswith("$argon2id$") and u.is_active for u in users.values())
-    # every demo account opens the English UI (Magyar stays one click away in the language menu)
-    assert {u.locale for u in db.scalars(select(User))} == {"en"}
+    # every Hungarian demo account opens the English UI (Magyar stays one click away in the language menu)
+    assert {u.locale for u in db.scalars(select(User).where(User.firm_id.in_([firm_a.id, firm_b.id])))} == {
+        "en"
+    }
     admin, lawyer, assistant, colleague = (
         users["admin@kovacs-tarsai.example"],
         users["lawyer@kovacs-tarsai.example"],
@@ -260,10 +327,7 @@ def test_full_seed_builds_the_demo_contract(app: FastAPI, db: Session, settings:
     # jobs, AI usage, audit trail
     assert set(db.scalars(select(Job.status))) == {"succeeded"}
     assert (db.scalar(select(func.count()).select_from(AIUsage).where(AIUsage.firm_id == firm_a.id)) or 0) > 0
-    actions: dict[str, int] = {}
-    for action in db.scalars(select(AuditEvent.action)):
-        actions[action] = actions.get(action, 0) + 1
-    assert actions == {
+    assert audit_actions(db, HU_SLUGS) == {
         "user.created": 5,
         "settings.updated": 1,
         "user.invited": 1,
@@ -285,16 +349,20 @@ def test_full_seed_builds_the_demo_contract(app: FastAPI, db: Session, settings:
         for e in db.scalars(select(AuditEvent).where(AuditEvent.action == "user.created"))
     }
     assert vias == {"seed"}
+    # one completion marker per set, each on its marker firm
+    markers = db.scalars(select(AuditEvent).where(AuditEvent.action == seed.COMPLETED_ACTION)).all()
+    assert {m.firm_id for m in markers} == set(firm_ids(db, ("kovacs-tarsai", IN_SLUG)))
 
 
 def test_the_illustrative_history_dates_the_demo_on_past_working_days(
     app: FastAPI, db: Session, settings: Settings
 ) -> None:
     started = utcnow()
-    code, out, err = run_seed(settings)
+    code, out, err = run_seed(settings, "--only", "hu")
     assert code == 0, err
     assert "Illustrative AI usage" in out and "no API call" in out
     db.expire_all()
+    assert set(db.scalars(select(Firm.slug))) == set(HU_SLUGS)  # --only hu
     firm = firm_by_slug(db, "kovacs-tarsai")
     seeded = [
         *db.scalars(select(Case.created_at).where(Case.firm_id == firm.id)),
@@ -404,6 +472,22 @@ def test_seeded_firms_are_isolated_through_the_api(
     body = login(make_client(), "toth.marton@kovacs-tarsai.example", seed.DEFAULT_PASSWORD)
     assert body["mfa_required"] is True
 
+    if not (IN_SAMPLES / "manifest.json").exists():
+        return
+    # the Indian firm sees only its own cases, and none of the Hungarian ids
+    firm_c = firm_by_slug(db, IN_SLUG)
+    admin_c = make_client()
+    login(admin_c, seed.ADMIN_C, seed.DEFAULT_PASSWORD)
+    own = {str(c.id) for c in db.scalars(select(Case).where(Case.firm_id == firm_c.id))}
+    assert {item["id"] for item in admin_c.get("/api/cases").json()["items"]} == own and len(own) == 4
+    for url in firm_a_urls:
+        assert admin_c.get(url).status_code == 404, url
+    in_case = db.scalars(
+        select(Case).where(Case.firm_id == firm_c.id, Case.reference_no == "DA/2026/0138")
+    ).one()
+    assert admin_a.get(f"/api/cases/{in_case.id}").status_code == 404
+    assert admin_b.get(f"/api/cases/{in_case.id}/qa").status_code == 404
+
 
 # --------------------------------------------------------------------- --skip-ai, idempotency, partial runs
 def test_skip_ai_seeds_base_data_only_and_a_second_run_changes_nothing(
@@ -413,10 +497,12 @@ def test_skip_ai_seeds_base_data_only_and_a_second_run_changes_nothing(
     assert code == 0, err
     assert "skipped (--skip-ai)" in out
     counts = table_counts(db)
-    assert counts["firms"] == 2 and counts["users"] == 5 and counts["cases"] == 6
-    assert counts["templates"] == 2 * len(DEFAULT_TEMPLATES)
-    assert counts["taxonomy_items"] == 2 * len(seed.TAXONOMY)
-    assert counts["documents"] == 5
+    india = (IN_SAMPLES / "manifest.json").exists()
+    assert counts["firms"] == 2 + india and counts["users"] == 5 + 3 * india
+    assert counts["cases"] == 6 + 4 * india
+    assert counts["templates"] == 2 * len(DEFAULT_TEMPLATES) + india * len(IN_TEMPLATES)
+    assert counts["taxonomy_items"] == 2 * len(seed.TAXONOMY) + india * len(IN_TAXONOMY)
+    assert counts["documents"] == 5 + 5 * india
     assert set(db.scalars(select(Document.status))) == {"ready"}
     for table in ("analysis_runs", "qa_exchanges", "drafts", "draft_versions", "ai_usage"):
         assert counts[table] == 0, table
@@ -434,8 +520,13 @@ def test_no_history_keeps_the_real_timestamps(app: FastAPI, db: Session, setting
     db.expire_all()
     assert all(value >= started for value in db.scalars(select(Case.created_at)))
     assert all(user.last_login_at is None for user in db.scalars(select(User)))
-    completed = db.scalars(select(AuditEvent).where(AuditEvent.action == "seed.completed")).one()
+    firm_a = firm_by_slug(db, "kovacs-tarsai")
+    completed = db.scalars(
+        select(AuditEvent).where(AuditEvent.action == "seed.completed", AuditEvent.firm_id == firm_a.id)
+    ).one()
     assert completed.details == {"with_ai": False, "history": False}
+    markers = db.scalars(select(AuditEvent).where(AuditEvent.action == "seed.completed")).all()
+    assert all(marker.details == {"with_ai": False, "history": False} for marker in markers)
 
 
 def test_an_interrupted_seed_is_reported_instead_of_taken_for_complete(
@@ -465,7 +556,8 @@ def test_no_ai_content_and_no_api_calls_with_another_ai_provider(
     assert code == 0, err
     assert "AI content skipped" in out
     db.expire_all()
-    assert db.scalar(select(func.count()).select_from(Document)) == 5
+    india = (IN_SAMPLES / "manifest.json").exists()
+    assert db.scalar(select(func.count()).select_from(Document)) == 5 + 5 * india
     for model in (AnalysisRun, QAExchange, Draft, AIUsage):
         assert db.scalar(select(func.count()).select_from(model)) == 0
 
@@ -656,7 +748,13 @@ def test_bad_samples_are_refused_before_the_database_is_opened(
 
 @pytest.mark.parametrize(
     "email",
-    ["admin@horvath-legal.example", "gyakornok@kovacs-tarsai.example", "toth.marton@kovacs-tarsai.example"],
+    [
+        "admin@horvath-legal.example",
+        "gyakornok@kovacs-tarsai.example",
+        "toth.marton@kovacs-tarsai.example",
+        pytest.param("advocate@deshpande-advocates.example", marks=needs_in_samples),
+        pytest.param("junior@deshpande-advocates.example", marks=needs_in_samples),
+    ],
 )
 def test_existing_accounts_with_demo_addresses_are_never_taken_over(
     app: FastAPI, db: Session, settings: Settings, email: str
@@ -679,5 +777,293 @@ def test_timeout_must_be_a_sensible_number_of_seconds(value: str) -> None:
 def test_demo_addresses_use_the_reserved_example_domain() -> None:
     emails = seed.demo_emails()
     assert "gyakornok@kovacs-tarsai.example" in emails and "toth.marton@kovacs-tarsai.example" in emails
+    assert {seed.ADMIN_C, seed.ADVOCATE_C, seed.CLERK_C, "junior@deshpande-advocates.example"} <= set(emails)
+    assert seed.demo_emails(["hu"]) == [e for e in emails if not e.endswith("@deshpande-advocates.example")]
     assert all(email.endswith(".example") for email in emails)  # RFC 2606: never a real mailbox
     seed.check_contract()
+
+
+def test_the_hungarian_seed_taxonomy_is_the_hungarian_profile_taxonomy() -> None:
+    assert tuple((s.kind, s.key, s.labels["hu"], s.labels["en"]) for s in HU_TAXONOMY) == seed.TAXONOMY
+    assert len(seed.TAXONOMY) == 14
+    assert seed.TAXONOMY[0] == ("case_type", "polgari", "Polgári jog", "Civil law")
+    assert seed.TAXONOMY[-1] == ("objective", "jogi_velemeny", "Jogi vélemény", "Legal opinion")
+
+
+# --------------------------------------------------------------------------- the Indian demo firm
+@needs_in_samples
+def test_the_indian_firm_constants_come_from_the_sample_case_facts() -> None:
+    demo = case_facts_in().DEMO_FIRM
+    firm = seed.FIRM_C
+    assert (firm.name, firm.slug, firm.legal_profile) == (demo["name"], demo["slug"], demo["legal_profile"])
+    assert (firm.default_content_language, firm.ocr_vision_fallback) == (
+        demo["default_content_language"],
+        demo["ocr_vision_fallback"],
+    )
+    assert firm.monthly_ai_budget_usd == Decimal(str(demo["monthly_ai_budget_usd"]))
+    assert [(u.email, u.full_name, u.role, u.locale) for u in firm.users] == [
+        (u["email"], u["name"], u["role"], u["locale"]) for u in demo["users"]
+    ]
+    invitation = demo["pending_invitation"]
+    assert firm.invitations == ((invitation["email"], invitation["role"]),)
+    assert tuple(case.title for case in firm.cases) == demo["metadata_only_cases"]
+    assert all(email.endswith("@" + demo["email_domain"]) for email in seed.demo_emails(["in"]))
+    manifest = json.loads((IN_SAMPLES / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["case"]["law_firm"] == firm.name
+
+
+def test_sample_sets_read_language_neutral_manifest_keys(settings: Settings) -> None:
+    sets = seed.load_sample_sets(SAMPLES, only="all", max_file_bytes=settings.max_upload_bytes)
+    hungarian = sets["hu"]
+    assert hungarian.case.content_language is None
+    assert (hungarian.case.description or "").startswith("Az Építő-Mester Kft. (Vállalkozó)")
+    assert {sample.content_language for sample in hungarian.files} == {None}
+    assert list(seed.load_sample_sets(SAMPLES, only="hu", max_file_bytes=settings.max_upload_bytes)) == ["hu"]
+    if not (IN_SAMPLES / "manifest.json").exists():
+        return
+    manifest = json.loads((IN_SAMPLES / "manifest.json").read_text(encoding="utf-8"))
+    india = sets["in"]
+    assert india.case.content_language == "en" and india.case.description == manifest["case"]["description"]
+    assert [sample.name for sample in india.files] == manifest["upload_order"]
+    assert [sample.content_language for sample in india.files] == ["en", "hi", "mr", "mr", "en"]
+
+
+@needs_in_samples
+def test_the_indian_demo_firm_contract(app: FastAPI, db: Session, settings: Settings) -> None:
+    started = utcnow()
+    code, out, err = run_seed(settings, "--only", "in")
+    assert code == 0, err
+    assert 'Firm "Deshpande & Associates, Advocates" (deshpande-advocates)' in out and seed.ADVOCATE_C in out
+    db.expire_all()
+    assert set(db.scalars(select(Firm.slug))) == {IN_SLUG}  # --only in
+    facts = case_facts_in()
+
+    # firm, users and their interface languages, invitation
+    firm = firm_by_slug(db, IN_SLUG)
+    assert (firm.name, firm.legal_profile, firm.default_content_language) == (facts.LAW_FIRM.en, "in", "en")
+    assert firm.ocr_vision_fallback is False and Decimal(firm.monthly_ai_budget_usd or 0) == Decimal("30.00")
+    assert {(u.email, u.role, u.locale) for u in users_of(db, firm).values()} == {
+        (seed.ADMIN_C, "admin", "en"),
+        (seed.ADVOCATE_C, "lawyer", "mr"),
+        (seed.CLERK_C, "assistant", "hi"),
+    }
+    invitation = db.scalars(select(Invitation).where(Invitation.firm_id == firm.id)).one()
+    assert (invitation.email, invitation.role, invitation.accepted_at) == (
+        "junior@deshpande-advocates.example",
+        "lawyer",
+        None,
+    )
+
+    # the India taxonomy and the nine starter templates, installed with the profile defaults
+    items = db.scalars(select(TaxonomyItem).where(TaxonomyItem.firm_id == firm.id)).all()
+    assert {(i.kind, i.key) for i in items} == {(s.kind, s.key) for s in IN_TAXONOMY}
+    cheque = next(i for i in items if i.key == "cheque_dishonour")
+    assert cheque.label_hi and cheque.label_mr and cheque.label_hu == cheque.label_en
+    templates = db.scalars(select(Template).where(Template.firm_id == firm.id)).all()
+    assert {t.name for t in templates} == {spec["name"] for spec in IN_TEMPLATES}
+    assert all(t.is_starter and t.is_active for t in templates)
+    installed = db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.firm_id == firm.id, AuditEvent.action == "firm.defaults_installed"
+        )
+    ).one()
+    assert installed.details is not None
+    assert (installed.details["legal_profile"], installed.details["via"]) == ("in", "seed")
+
+    # cases: three metadata-only cases and the sample case, all in English
+    cases = {c.reference_no: c for c in db.scalars(select(Case).where(Case.firm_id == firm.id))}
+    assert {c.title for c in cases.values()} == {*facts.DEMO_FIRM["metadata_only_cases"], facts.CASE_TITLE}
+    case = cases["DA/2026/0138"]
+    assert (case.case_type, case.procedural_stage) == ("cheque_dishonour", "pre_litigation")
+    assert (case.client_name, case.opposing_party) == (facts.CLIENT.en, facts.DRAWER.en)
+    assert {c.content_language for c in cases.values()} == {"en"}
+
+    # documents in upload order, each in its own language (chunks too)
+    manifest = json.loads((IN_SAMPLES / "manifest.json").read_text(encoding="utf-8"))
+    documents = {
+        d.filename: d
+        for d in db.scalars(
+            select(Document).where(Document.case_id == case.id).order_by(Document.created_at, Document.id)
+        )
+    }
+    assert list(documents) == manifest["upload_order"]
+    assert {name: d.content_language for name, d in documents.items()} == {
+        d["filename"]: d["content_language"] for d in manifest["documents"]
+    }
+    assert all(d.status == "ready" for d in documents.values())
+    assert "ocr_unavailable" in documents["03_cheque_return_memo_scanned.pdf"].warnings  # OCR is off in tests
+    for name in ("02_delivery_receipt_hi.docx", "04_reply_notice_mr.docx"):
+        chunk_languages = set(
+            db.scalars(select(Chunk.language).where(Chunk.document_id == documents[name].id))
+        )
+        assert chunk_languages == {documents[name].content_language}
+
+    # analysis: the Indian sample case is recognised (English fixture prose) and every quote verifies
+    fixtures = demo_analysis.load_sample_fixtures("in")
+    runs = db.scalars(
+        select(AnalysisRun).where(AnalysisRun.case_id == case.id).order_by(AnalysisRun.created_at)
+    ).all()
+    assert [(r.step, r.status) for r in runs] == [
+        ("facts", "succeeded"),
+        ("issues", "succeeded"),
+        ("evidence", "succeeded"),
+    ]
+    assert all(r.result and r.result["review"]["unverified"] == 0 for r in runs)
+    facts_result = runs[0].result or {}
+    assert facts_result["case_summary"] == fixtures.facts.case_summary
+    memo_note = fixtures.documents.missing_optional_notes["03_cheque_return_memo_scanned.pdf"]
+    assert memo_note in facts_result["open_questions"]  # the scan has no text without OCR
+    issues = runs[1].result or {}
+    assert runs[1].instructions == seed.IN_ANALYSIS_PLAN[1][1]
+    assert issues["issues"][0]["title"] == "The 'security cheque' defence"
+    assert "“security”" in issues["overall_assessment"]
+
+    # questions: answers in the case language (English) with citations; the Marathi question finds the reply
+    exchanges = {e.question: e for e in db.scalars(select(QAExchange).where(QAExchange.case_id == case.id))}
+    assert set(exchanges) == {question for _, question, _ in seed.IN_QUESTIONS}
+    for exchange in exchanges.values():
+        blocks = exchange.answer["blocks"]
+        assert blocks[0]["text"].startswith("The following passages relate to the question")
+        assert any(block["citations"] for block in blocks)
+    marathi = [block for block in exchanges[seed.IN_QUESTIONS[3][1]].answer["blocks"] if block["citations"]]
+    assert marathi[0]["citations"][0]["filename"] == "04_reply_notice_mr.docx"  # the best match: the reply
+    security = exchanges[seed.IN_QUESTIONS[2][1]].answer["blocks"]
+    assert any("सुरक्षा" in block["text"] for block in security if block["citations"])
+
+    # drafts: the English complaint v1-v3 and the Marathi complaint v1
+    drafts = {d.title: d for d in db.scalars(select(Draft).where(Draft.case_id == case.id))}
+    assert set(drafts) == {seed.COMPLAINT_TITLE, seed.COMPLAINT_MR_TITLE}
+    versions = db.scalars(
+        select(DraftVersion)
+        .where(DraftVersion.draft_id == drafts[seed.COMPLAINT_TITLE].id)
+        .order_by(DraftVersion.version_no)
+    ).all()
+    assert [(v.version_no, v.source) for v in versions] == [
+        (1, "ai_generate"),
+        (2, "ai_revise"),
+        (3, "manual_edit"),
+    ]
+    assert versions[0].content["generation"]["output_language"] == "en"
+    assert versions[1].feedback == seed.COMPLAINT_FEEDBACK
+    added = section_texts(versions[1], "dishonour_and_notice")[-1]
+    assert added.startswith("Further, the reply of the accused dated 22.09.2026") and "१४.०९.२०२६" in added
+    edited = [
+        p
+        for s in versions[2].content["sections"]
+        if s["key"] == seed.COMPLAINT_EDIT_SECTION
+        for p in s["paragraphs"]
+        if p.get("edited")
+    ]
+    assert len(edited) == 1 and seed.COMPLAINT_EDIT_TEXT in edited[0]["text"]
+    assert not has_missing_marker(edited[0]["text"]) and edited[0]["needs_review"] is False
+    for version in versions[:2]:
+        sources = [src for s in version.content["sections"] for p in s["paragraphs"] for src in p["sources"]]
+        assert sources and all(src["verified"] for src in sources)
+    (marathi_version,) = db.scalars(
+        select(DraftVersion).where(DraftVersion.draft_id == drafts[seed.COMPLAINT_MR_TITLE].id)
+    ).all()
+    assert marathi_version.content["generation"]["output_language"] == "mr"
+    stored = json.dumps(marathi_version.content, ensure_ascii=False)
+    assert "HIÁNYZÓ" not in stored and "Hiányzó" not in stored and "[[MISSING:" in stored
+    synopsis = "\n".join(section_texts(marathi_version, "synopsis"))
+    assert synopsis.startswith("तारखा व घटनांचा सारांश") and "004512" in synopsis
+
+    # audit trail and the firm's own completion marker; the history dates the demo on past working days
+    assert audit_actions(db, [IN_SLUG]) == {
+        "user.created": 3,
+        "settings.updated": 1,
+        "user.invited": 1,
+        "firm.defaults_installed": 1,
+        "case.created": 4,
+        "case.member.added": 5,
+        "document.uploaded": 5,
+        "analysis.requested": 3,
+        "qa.asked": 4,
+        "draft.created": 2,
+        "draft.revised": 1,
+        "draft.edited": 1,
+        "seed.completed": 1,
+    }
+    dated = [
+        *db.scalars(select(Case.created_at).where(Case.firm_id == firm.id)),
+        *db.scalars(select(DraftVersion.created_at).where(DraftVersion.firm_id == firm.id)),
+    ]
+    assert all(value < started - timedelta(hours=12) and value.weekday() < 5 for value in dated)
+    usage = db.scalars(
+        select(AIUsage).where(AIUsage.firm_id == firm.id, AIUsage.model == seed.ILLUSTRATIVE_MODEL_LABEL)
+    ).all()
+    assert usage and sum((row.cost_usd for row in usage), Decimal(0)) < Decimal("30.00")
+
+
+@needs_in_samples
+def test_add_on_mode_adds_only_the_indian_firm_to_a_hungarian_demo(
+    app: FastAPI, db: Session, settings: Settings
+) -> None:
+    code, _, err = run_seed(settings, "--only", "hu", "--skip-ai")  # a demo seeded before the Indian set
+    assert code == 0, err
+    hungarian = firm_counts(db, HU_SLUGS)
+
+    code, out, err = run_seed(settings, "--skip-ai")
+    assert code == 0, err
+    assert "partly loaded" in out and "adding the Indian demo firm only" in out
+    assert "(kovacs-tarsai)" not in out  # the Hungarian firms are not seeded again
+    db.expire_all()
+    assert set(db.scalars(select(Firm.slug))) == {*HU_SLUGS, IN_SLUG}
+    assert firm_counts(db, HU_SLUGS) == hungarian
+    assert audit_actions(db, [IN_SLUG])["seed.completed"] == 1
+
+    everything = table_counts(db)
+    code, out, err = run_seed(settings)  # both sets complete: idempotent
+    assert code == 0, err
+    assert 'already loaded (firms "kovacs-tarsai", "deshpande-advocates" exist)' in out
+    assert table_counts(db) == everything
+
+
+@needs_in_samples
+def test_an_interrupted_indian_set_keeps_the_hungarian_set_complete(
+    app: FastAPI, db: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise seed.SeedError("simulated failure while installing the India defaults")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(seed.legal_profiles, "install_profile_defaults", broken)
+        code, _, err = run_seed(settings, "--skip-ai")
+    assert code == seed.EXIT_FAILED and "simulated failure" in err
+    db.expire_all()
+    assert audit_actions(db, HU_SLUGS)["seed.completed"] == 1  # the Hungarian set finished first
+    assert IN_SLUG in set(db.scalars(select(Firm.slug)))
+
+    code, out, err = run_seed(settings, "--skip-ai")  # the rerun reports the interrupted Indian set
+    assert code == seed.EXIT_FAILED
+    assert f'firm "{IN_SLUG}" exists, but the seed that created it did not finish' in err
+    assert "already loaded" not in out
+
+
+@needs_in_samples
+def test_an_existing_firm_with_the_indian_slug_is_never_taken_for_the_demo(
+    app: FastAPI, db: Session, settings: Settings
+) -> None:
+    make_firm(db, slug=IN_SLUG, legal_profile="in")
+    before = table_counts(db)
+    code, _, err = run_seed(settings, "--only", "in")
+    assert code == seed.EXIT_FAILED and "did not finish" in err
+    assert table_counts(db) == before
+
+
+def test_only_in_needs_the_indian_samples(
+    app: FastAPI, db: Session, settings: Settings, tmp_path: Path
+) -> None:
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    for path in SAMPLES.iterdir():
+        if path.is_file():
+            shutil.copyfile(path, samples / path.name)
+    code, _, err = run_seed(settings, "--only", "in", samples=samples)
+    assert code == seed.EXIT_REFUSED and "no manifest.json" in err
+    assert table_counts(db)["firms"] == 0
+
+    code, out, err = run_seed(settings, "--skip-ai", "--no-history", samples=samples)
+    assert code == 0, err
+    assert "Indian sample set not found" in out
+    assert set(db.scalars(select(Firm.slug))) == set(HU_SLUGS)

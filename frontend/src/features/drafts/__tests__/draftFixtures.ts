@@ -132,7 +132,12 @@ export function makeContent(sections?: DraftSection[]): DraftContent {
     missing_information: ['a kijavítás határideje', 'a közös bejárási jegyzőkönyv'],
     review: computeDraftReview(list),
     context: { included_passages: 108, total_passages: 108, truncated: false },
-    generation: { model: 'demo-offline', prompt_version: 'draft_section@2026-10-17.2', template_version: 1 },
+    generation: {
+      model: 'demo-offline',
+      prompt_version: 'draft_section@2026-10-17.2',
+      template_version: 1,
+      output_language: null,
+    },
   };
 }
 
@@ -190,6 +195,7 @@ export function makeTemplate(overrides: Partial<Template> = {}): Template {
     procedural_stage: 'peren_kivuli',
     objective: null,
     language: 'hu',
+    is_starter: false,
     is_active: true,
     version: 3,
     sections: [

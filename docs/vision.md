@@ -141,7 +141,7 @@ flowchart LR
   end
   subgraph RM["Roadmap - proposed"]
     direction TB
-    R1["Functional E2E tests, default-template install"]
+    R1["Functional E2E tests"]
     R2["E-mail invitations, malware scanning"]
     R3["Large-case retrieval<br/>embeddings or hybrid search"]
     R4["Firm letterhead and tables in DOCX"]
@@ -938,16 +938,12 @@ The repository ships four Hungarian default templates as data in
 The payment-demand template has 10 sections (7 written by the AI); the statement of claim has 12, the
 defence 11 and the employment-law opinion 9.
 
-**[Partial]** A new firm created with `python -m verdictum.cli create-admin` starts with **no
-categories and no templates**. Through the UI, the administrator creates the categories
-(*Beállítások → Kategóriák*) and then builds templates by hand (*Sablonok → Új sablon*); the UI has no
-"install default templates" action. From code, a developer can call
-`verdictum.services.templates.install_default_templates`, but only after the category keys the defaults
-refer to exist (`REQUIRED_TAXONOMY` in `template_library.py`: the stages `peren_kivuli` and
-`elsofoku`, the case type `munkajog` and the four objective keys), because templates are validated
-against the firm's categories. The one-command demo seed (`python -m verdictum.seed`, `make seed`,
-`make stack-seed`; **[Built]** on 2026-10-19) installs the categories and the four default templates, but only
-for its two fictional demo firms.
+**[Built]** A new firm created with `python -m verdictum.cli create-admin` starts with **no
+categories and no templates** unless `--install-defaults` is given. In the UI, *Install missing defaults*
+(*Beállítások*, admin only) installs the legal profile's default categories and templates (for a Hungarian firm
+the four of `template_library.py`); the administrator can also create categories (*Beállítások → Kategóriák*) and
+build templates by hand (*Sablonok → Új sablon*). The one-command demo seed (`python -m verdictum.seed`, `make seed`,
+`make stack-seed`; **[Built]** on 2026-10-19) installs them for its fictional demo firms.
 
 ### 8.13 Administration **[Built]**
 
@@ -1113,10 +1109,8 @@ Verdictum deliberately does **not**:
 
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
-- No functional Playwright end-to-end tests. The only spec captures the screenshots; it does not drive the
+- No functional Playwright end-to-end tests. The only specs capture the screenshots; they do not drive the
   workflows and does not run in CI.
-- No install path for the default categories and templates in a real firm (only the demo seed installs them,
-  for its demo firms).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - No e-mail sending, no password-reset flow and no malware scanning.

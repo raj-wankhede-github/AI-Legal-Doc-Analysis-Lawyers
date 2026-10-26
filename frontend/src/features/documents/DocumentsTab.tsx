@@ -16,10 +16,12 @@ import { UploadPanel } from './UploadPanel';
 export interface DocumentsTabProps {
   caseId: string;
   myRole: CaseRole | null;
+  /** The case language: the default document language of new uploads. */
+  caseLanguage?: string | null;
 }
 
 /** Case "documents" tab: upload (editors), search, and the processed document list. */
-export function DocumentsTab({ caseId, myRole }: DocumentsTabProps) {
+export function DocumentsTab({ caseId, myRole, caseLanguage }: DocumentsTabProps) {
   const { t } = useTranslation('documents');
   const { data: meta } = useMeta();
   const documentsQuery = useCaseDocuments(caseId);
@@ -36,7 +38,7 @@ export function DocumentsTab({ caseId, myRole }: DocumentsTabProps) {
             <Title order={3} size="h4">
               {t('upload')}
             </Title>
-            <UploadPanel caseId={caseId} maxMb={maxUploadMb(meta)} />
+            <UploadPanel caseId={caseId} maxMb={maxUploadMb(meta)} defaultLanguage={caseLanguage} />
           </Stack>
         </Card>
       )}

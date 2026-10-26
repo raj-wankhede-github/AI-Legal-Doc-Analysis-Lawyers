@@ -23,7 +23,7 @@ import type {
   VersionSource,
 } from '../../api/drafts';
 import type { SectionKind } from '../../api/templates';
-import type { Support, UserRef, VerifiedSource } from '../../api/types';
+import { isContentLanguage, type Support, type UserRef, type VerifiedSource } from '../../api/types';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -182,6 +182,7 @@ function parseGeneration(value: unknown): DraftGenerationInfo | null {
     model: asNullableString(record['model']),
     prompt_version: asNullableString(record['prompt_version']),
     template_version: asPositiveInt(record['template_version']),
+    output_language: isContentLanguage(record['output_language']) ? record['output_language'] : null,
   };
 }
 

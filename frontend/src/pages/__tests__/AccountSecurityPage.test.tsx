@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me, SessionInfo } from '../../api/types';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeFirm, makeMe } from '../../test/fixtures';
+import { makeFirm, makeIndiaFirm, makeMe } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import AccountSecurityPage from '../AccountSecurityPage';
 
@@ -323,6 +323,22 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     // The saved locale switches the UI language (the notice may appear in either language).
     expect(await screen.findByRole('heading', { level: 2, name: 'Account security' })).toBeInTheDocument();
     expect(await screen.findByText(/^(A profil elmentve\.|Your profile was saved\.)$/)).toBeInTheDocument();
+  });
+
+  it('shows the legal profile of the firm next to the firm and role', async () => {
+    setup();
+    const { unmount } = render();
+    expect(within(screen.getByTestId('profile-card')).getByTestId('profile-legal-profile')).toHaveTextContent(
+      'Magyarország (HU)',
+    );
+    unmount();
+
+    setup();
+    render(makeMe({ locale: 'en', firm: makeIndiaFirm({ name: 'Deshpande & Associates, Advocates' }) }));
+    const card = await screen.findByTestId('profile-card');
+    expect(card).toHaveTextContent('Deshpande & Associates, Advocates · Lawyer');
+    expect(within(card).getByTestId('profile-legal-profile')).toHaveTextContent('Legal profile');
+    expect(within(card).getByTestId('profile-legal-profile')).toHaveTextContent('India (IN)');
   });
 
   it('saves Hindi as the interface language and switches the UI to Hindi', async () => {

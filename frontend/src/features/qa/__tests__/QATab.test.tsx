@@ -1,9 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { QAExchange } from '../../../api/qa';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse } from '../../../test/fetchMock';
-import { makeChunk, makeMe } from '../../../test/fixtures';
+import { makeChunk, makeIndiaFirm, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { QATab } from '../QATab';
 import { CASE_ID, feeExchange, handoverCitation, handoverExchange, LAWYER } from './fixtures';
@@ -46,6 +46,38 @@ describe('QATab – empty state and permissions', () => {
     expect(input).toHaveValue('Mikor történt a műszaki átadás-átvétel?');
     expect(input).toHaveFocus();
     expect(input).toHaveAttribute('maxlength', '2000');
+  });
+
+  it('shows Indian example questions (cheque dishonour) to an India-profile firm', async () => {
+    installFetchMock().on('GET', QA_PATH, []);
+    const { user } = renderWithProviders(<QATab caseId={CASE_ID} myRole="editor" />, {
+      me: makeMe({ locale: 'en', firm: makeIndiaFirm() }),
+      route: `/cases/${CASE_ID}/qa`,
+      path: '/cases/:caseId/:tab?',
+    });
+    const examples = await screen.findByTestId('qa-examples');
+    expect(within(examples).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'When was the cheque returned unpaid, and why?',
+      'When was the legal notice served on the drawer?',
+      'Does the drawer claim the cheque was only a security cheque?',
+      'Is there proof of the alleged cash payment of ₹50,000?',
+    ]);
+    await user.click(within(examples).getByRole('button', { name: 'When was the cheque returned unpaid, and why?' }));
+    expect(screen.getByRole('textbox', { name: 'Question' })).toHaveValue('When was the cheque returned unpaid, and why?');
+  });
+
+  it('shows the Indian examples in Marathi in the Marathi interface', async () => {
+    installFetchMock().on('GET', QA_PATH, []);
+    renderWithProviders(<QATab caseId={CASE_ID} myRole="viewer" />, {
+      me: makeMe({ locale: 'mr', firm: makeIndiaFirm() }),
+      route: `/cases/${CASE_ID}/qa`,
+      path: '/cases/:caseId/:tab?',
+    });
+    const examples = await screen.findByTestId('qa-examples');
+    await waitFor(() => expect(examples.textContent).toMatch(/[\u0900-\u097F]/));
+    // Marathi sentences end with a full stop or a question mark, never with the danda.
+    expect(examples.textContent).not.toMatch(/।/);
+    expect(examples.textContent).not.toMatch(/átadás/);
   });
 
   it.each<CaseRole | null>(['viewer', null])('role %s can read the history but cannot ask', async (role) => {

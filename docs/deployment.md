@@ -272,7 +272,8 @@ The script reads these from `.env` as data (it never executes the file).
 | `VERDICTUM_TEST_DATABASE_URL` | `backend/tests/conftest.py` | Run the backend tests on PostgreSQL ([Testing](testing.md#5-postgresql-tests)) |
 | `VITE_API_PROXY_TARGET` | `frontend/vite.config.ts` | Backend origin of the Vite dev/preview proxy (default `http://localhost:8000`) |
 | `E2E_BASE_URL` | `frontend/playwright.config.ts` | Target of Playwright runs (default `http://localhost:5173`) |
-| `E2E_LANG` | `frontend/e2e/support/i18n.ts`, `frontend/playwright.config.ts` | UI language of a Playwright run and the screenshot folder it writes: `en` (default, `docs/images/screenshots-en/`) or `hu` (`docs/images/screenshots/`). `npm run screenshots` and `npm run screenshots:hu` set it themselves |
+| `E2E_FIRM` | `frontend/e2e/support/firm.ts`, `frontend/playwright.config.ts` | Demo firm of a Playwright run: `hu` (default, the Hungarian firm) or `in` (the Indian firm: spec `screenshots-in.spec.ts`, time zone Asia/Kolkata, folder `docs/images/screenshots-in/<lang>/`). The screenshot npm scripts set it themselves |
+| `E2E_LANG` | `frontend/e2e/support/i18n.ts`, `frontend/playwright.config.ts` | UI language of a Playwright run and the screenshot folder it writes: `en` (default, `docs/images/screenshots-en/`) or `hu` (`docs/images/screenshots/`) for the Hungarian firm; `en`, `hi` or `mr` for the Indian firm. The screenshot npm scripts set it themselves |
 | `E2E_OVERWRITE_HU_SET` | `frontend/e2e/run-screenshots.js`, `frontend/e2e/support/app.ts` | `1` allows a Hungarian run to overwrite the published Hungarian screenshots in `docs/images/screenshots/`; without it the run stops before writing anything there |
 | `VERDICTUM_SAMPLES_DIR` | compose `seed` service, `verdictum.seed` | Folder with `manifest.json` and the sample files (the compose service mounts `samples/` at `/samples`; outside compose the default is `<repo>/samples`) |
 | `VERDICTUM_SEED_PASSWORD` | `verdictum.seed` | Password of the demo accounts (`--password-stdin` takes precedence). Optional outside production when `VERDICTUM_PUBLIC_URL` is a localhost address (default: the public `Verdictum-Demo-2026!`); required for any other public URL, and required, different from that default, with `--allow-production`. Not passed to containers by `docker-compose.yml`: pipe it in with `--password-stdin` or hand it over with `-e VERDICTUM_SEED_PASSWORD` ([§9.1](#91-demo-data-evaluation-only)) |
@@ -462,13 +463,15 @@ All options and the password policy are listed in [Development §7](development.
 administrator of a firm has lost access).
 
 After signing in, the administrator must create at least one case type and one procedural stage before the
-first case can be created; the CLI creates no taxonomy and no templates.
+first case can be created. The CLI creates no taxonomy and no templates unless `--install-defaults` is given; an
+administrator can also install the legal profile's defaults at any time (Settings → *Install missing defaults*).
 
 ### 9.1 Demo data (evaluation only)
 
 On an evaluation stack (the local evaluation profile of `.env.example`), the opt-in `seed` service loads
-fictional demo data instead: two firms with users, categories, the four default templates and cases, and the
-sample case from `samples/` with its documents, analyses, questions and drafts. The README screenshots were taken
+fictional demo data instead: two Hungarian firms with users, categories, the four default templates and cases,
+and the sample case from `samples/` with its documents, analyses, questions and drafts; and an Indian firm (India
+legal profile) with the Indian sample case from `samples/in/` (English, Hindi and Marathi documents). The README screenshots were taken
 from such a stack.
 
 ```bash
@@ -480,7 +483,9 @@ The service runs after `migrate`, uses the stack's database and document storage
 read-only. It processes the demo firms' documents itself, OCR included (the worker may pick up some of the
 jobs; the seed never runs another firm's jobs), and prints the demo accounts and the sign-in URL when it is done.
 The accounts are `admin@kovacs-tarsai.example`, `lawyer@kovacs-tarsai.example`,
-`assistant@kovacs-tarsai.example` and, in a second firm, `admin@horvath-legal.example`; a fifth account,
+`assistant@kovacs-tarsai.example`, in a second firm `admin@horvath-legal.example`, and in the Indian firm
+`admin@deshpande-advocates.example`, `advocate@deshpande-advocates.example` and `clerk@deshpande-advocates.example`;
+another account,
 `toth.marton@kovacs-tarsai.example`, has two-step sign-in on with a secret that is never shown, so it is for
 display only. All of them use the public password `Verdictum-Demo-2026!` when `VERDICTUM_PUBLIC_URL` is a
 localhost address and no password is supplied. For a stack reachable under another name, supply your own. That

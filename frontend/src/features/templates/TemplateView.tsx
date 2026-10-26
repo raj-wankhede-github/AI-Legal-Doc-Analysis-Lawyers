@@ -1,11 +1,13 @@
 import { Alert, Badge, Grid, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { useTaxonomyLabel } from '../../api/auth';
+import { useFirm, useTaxonomyLabel } from '../../api/auth';
 import type { Template } from '../../api/templates';
 import { StatusBadge } from '../../components';
 import { MarkedText } from '../drafts/MarkedText';
 import { PlaceholderHelp } from './PlaceholderHelp';
+import { StarterNotice } from './StarterTemplate';
+import { showsTemplateLanguages } from './templateModel';
 
 export interface TemplateViewProps {
   template: Template;
@@ -15,6 +17,7 @@ export interface TemplateViewProps {
 export function TemplateView({ template }: TemplateViewProps) {
   const { t } = useTranslation('templates');
   const label = useTaxonomyLabel();
+  const showLanguage = showsTemplateLanguages(useFirm(), [template]);
   const any = t('list.any');
   return (
     <Grid gap="lg">
@@ -23,6 +26,7 @@ export function TemplateView({ template }: TemplateViewProps) {
           <Alert role="note" color="gray" variant="light" icon={<IconLock size={18} />} data-testid="template-read-only">
             {t('editor.read_only')}
           </Alert>
+          {template.is_starter && <StarterNotice />}
           <Paper withBorder p="md">
             <Stack gap="xs">
               <Group gap="xs">
@@ -55,6 +59,14 @@ export function TemplateView({ template }: TemplateViewProps) {
                   </Text>
                   {template.objective ? label('objective', template.objective) : any}
                 </Text>
+                {showLanguage && template.language && (
+                  <Text size="sm" data-testid="template-language">
+                    <Text span c="dimmed">
+                      {t('fields.language')}:{' '}
+                    </Text>
+                    {t(`languages.${template.language}`, { defaultValue: template.language })}
+                  </Text>
+                )}
               </Group>
             </Stack>
           </Paper>

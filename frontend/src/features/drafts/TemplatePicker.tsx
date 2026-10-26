@@ -1,7 +1,9 @@
 import { Badge, Group, Radio, ScrollArea, Stack, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
-import { useTaxonomyLabel } from '../../api/auth';
+import { useFirm, useTaxonomyLabel } from '../../api/auth';
 import type { Template } from '../../api/templates';
+import { StarterBadge } from '../templates/StarterTemplate';
+import { showsTemplateLanguages } from '../templates/templateModel';
 
 export interface TemplatePickerProps {
   templates: Template[];
@@ -10,10 +12,14 @@ export interface TemplatePickerProps {
   error?: string;
 }
 
-/** Radio cards of the available templates (name, description, taxonomy, section counts). */
+/**
+ * Radio cards of the available templates (name, description, taxonomy, section counts), with the
+ * drafts' language for firms that write in several languages and a badge on starter templates.
+ */
 export function TemplatePicker({ templates, value, onChange, error }: TemplatePickerProps) {
   const { t } = useTranslation('drafts');
   const label = useTaxonomyLabel();
+  const showLanguage = showsTemplateLanguages(useFirm(), templates);
   return (
     <Radio.Group
       value={value}
@@ -43,9 +49,17 @@ export function TemplatePicker({ templates, value, onChange, error }: TemplatePi
                 <Group wrap="nowrap" align="flex-start" gap="sm">
                   <Radio.Indicator mt={2} />
                   <Stack gap={4} style={{ minWidth: 0 }}>
-                    <Text fw={600} size="sm">
-                      {template.name}
-                    </Text>
+                    <Group gap={6} wrap="wrap">
+                      <Text fw={600} size="sm">
+                        {template.name}
+                      </Text>
+                      {template.is_starter && <StarterBadge />}
+                      {showLanguage && template.language && (
+                        <Badge size="xs" variant="outline" color="gray" data-testid="template-option-language">
+                          {t(`templates:languages.${template.language}`, { defaultValue: template.language })}
+                        </Badge>
+                      )}
+                    </Group>
                     {template.description && (
                       <Text size="xs" c="dimmed" lineClamp={2}>
                         {template.description}

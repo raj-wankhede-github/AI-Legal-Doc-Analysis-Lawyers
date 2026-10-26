@@ -16,6 +16,14 @@ Deterministic and grounded like the real model is required to be:
   marker when the documents have nothing to offer);
 * amounts are written with no-break spaces between the digit groups and before ``Ft`` (Hungarian typography;
   an amount never wraps in the middle).
+
+India-profile firms (``extras["legal_profile"] == "in"``, design D15) take a separate path that writes the
+draft's output language (``en``, ``hi``, ``mr``): :class:`InFacts` reads Indian cheque-dishonour documents in
+English, Hindi and Marathi (ASCII or Devanagari digits, the danda-aware sentence split), ``IN_COMPOSERS``
+write the sections of the s.138 complaint in English and Marathi (the seeded templates T4 and T5), every other
+section gets the language-aware generic composer, and revise mode applies the feedback in the draft language.
+Missing data becomes ``[[MISSING: …]]`` in the draft language; quotes stay verbatim in their original script.
+The Hungarian path above is unchanged.
 """
 
 from __future__ import annotations
@@ -28,10 +36,14 @@ from functools import cached_property
 from typing import Any
 
 from verdictum.ai.demo import register_structured
+from verdictum.ai.demo.analysis import DEVA_DIGITS, INDIA_PROFILE, legal_profile, term_keys
+from verdictum.ai.demo.analysis import split_sentences as split_sentences_by_profile
+from verdictum.ai.output_text import draft_texts
 from verdictum.ai.provider import DemoContext, Passage
 from verdictum.ai.schemas.common import SourceRef
 from verdictum.ai.schemas.drafting import DraftParagraph, DraftSectionOutput, missing_markers
 from verdictum.ai.verification import match_score
+from verdictum.languages import UNCERTAIN_MARKERS, missing_marker
 
 MAX_QUOTE = 300
 NBSP = "\u00a0"
@@ -274,18 +286,23 @@ def _compile(pattern: Pattern) -> re.Pattern[str]:
 
 
 class Corpus:
-    """Lines and sentences of the passages, in document order."""
+    """Lines and sentences of the passages, in document order. ``profile="in"``: India-profile documents
+    (the danda-aware sentence split and the Indian samples' fictional-notice footers)."""
 
-    def __init__(self, passages: Sequence[Passage]) -> None:
+    def __init__(self, passages: Sequence[Passage], *, profile: str = "hu") -> None:
         self.passages = list(passages)
+        self.profile = profile
         self.units: list[Unit] = []
         self.lines_by_passage: dict[str, list[Unit]] = {}
+        india = profile == INDIA_PROFILE
+        footer = IN_FOOTER_RE if india else FOOTER_RE
+        sentences_of = split_sentences_in if india else split_sentences
         seen: set[tuple[str, str]] = set()
         for passage in self.passages:
             lines: list[Unit] = []
             blocks: list[list[str]] = [[]]
             for line_no, raw in enumerate(passage.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
-                if not raw.strip() or FOOTER_RE.search(raw):
+                if not raw.strip() or footer.search(raw):
                     blocks.append([])
                     continue
                 blocks[-1].append(raw)
@@ -300,7 +317,7 @@ class Corpus:
                 if not block:
                     continue
                 joined = _HYPHEN_BREAK_RE.sub("", "\n".join(block))
-                for sentence in split_sentences(joined):
+                for sentence in sentences_of(joined):
                     if len(sentence) >= 3 and (passage.ref, sentence) not in seen:
                         self.units.append(Unit(len(self.units), passage, sentence, "sentence"))
                         seen.add((passage.ref, sentence))
@@ -717,6 +734,8 @@ class Facts:
 class Writer:
     paragraphs: list[DraftParagraph] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    language: str = "hu"
+    """Language of the default review notes (the draft's output language)."""
 
     def add(
         self,
@@ -739,6 +758,8 @@ class Writer:
             if marker not in self.missing:
                 self.missing.append(marker)
         flagged = needs_review or bool(markers)
+        if flagged and note is None and self.language != "hu":
+            note = draft_texts(self.language).marker_note if markers else IN_REVIEW_NOTES[self.language]
         if flagged and note is None:
             note = "Hiányzó adatot tartalmaz." if markers else "Ellenőrizendő."
         self.paragraphs.append(
@@ -1518,8 +1539,9 @@ COMPOSERS: dict[tuple[str | None, str], Composer] = {
 
 
 # =========================================================================== revise
-def revise(s: Section, w: Writer) -> None:
-    current = s.ctx.extras.get("current_section") or {}
+def _keep_current_paragraphs(ctx: DemoContext, w: Writer) -> set[str]:
+    """Revise mode: copy the paragraphs of the current section into ``w``; returns the quotes they cite."""
+    current = ctx.extras.get("current_section") or {}
     cited: set[str] = set()
     for paragraph in current.get("paragraphs", []) if isinstance(current, Mapping) else []:
         if not isinstance(paragraph, Mapping):
@@ -1544,6 +1566,11 @@ def revise(s: Section, w: Writer) -> None:
         for marker in missing_markers(text):
             if marker not in w.missing:
                 w.missing.append(marker)
+    return cited
+
+
+def revise(s: Section, w: Writer) -> None:
+    cited = _keep_current_paragraphs(s.ctx, w)
     feedback = collapse(str(s.ctx.extras.get("feedback") or ""))
     hits = s.corpus.relevant(stems(feedback), exclude=cited, limit=1)
     if hits:
@@ -1564,6 +1591,1367 @@ def revise(s: Section, w: Writer) -> None:
         )
 
 
+# =========================================================================== India profile (design D15)
+# India-profile firms (extras["legal_profile"] == "in") get dedicated composers for the two seeded s.138
+# complaint templates only (objective cheque_complaint, English T4 and Marathi T5: IN_COMPOSERS), a
+# language-aware generic composer for every other section and a language-aware revise mode, all writing in
+# the draft's output language. Facts come from InFacts (patterns of Indian cheque-dishonour documents in
+# English, Hindi and Marathi, read with ASCII or Devanagari digits); every paragraph that states a fact cites
+# verbatim units, and a fact the documents lack becomes a [[MISSING: …]] marker. Names, banks and the reason
+# for return are written as the documents give them, dates as dd.mm.yyyy and amounts as "₹ 4,50,000/-".
+# Statutory references are hints marked "(to be verified)" in the output language (verify with an advocate);
+# the Marathi text is machine-written (native review pending).
+IN_FOOTER_RE = re.compile(
+    r"Fictional sample document|काल्पनिक नमूना दस्तावेज़|काल्पनिक नमुना दस्तऐवज|\bPage \d+ of \d+\b"
+)
+IN_REVIEW_NOTES: dict[str, str] = {"en": "To be checked.", "hi": "जाँच आवश्यक।", "mr": "तपासणी आवश्यक."}
+_IN_D = "[0-9०-९]"
+IN_DATE_RE = re.compile(
+    rf"(?<![0-9०-९.])({_IN_D}{{1,2}})[./-]({_IN_D}{{1,2}})[./-]((?:19|20|१९|२०){_IN_D}{{2}})(?![0-9०-९])"
+)
+IN_AMOUNT_RE = re.compile(
+    r"(?:₹|(?<![\wऀ-ॿ])(?:Rs\.?|INR|रु\.|रू\.))\s?"
+    r"([0-9०-९]+(?:,[0-9०-९]{2,3})*(?:\.[0-9०-९]{1,2})?)(?:/-)?"
+)
+IN_CHEQUE_NO_RE = re.compile(
+    r"(?:Cheque|cheque|CHQ|चेक|धनादेश)\s*(?:No\.?|Number|क्र\.|क्रमांक|नं\.|संख्या)?\s*([0-9०-९]{6})(?![0-9०-९])"
+)
+IN_INVOICE_RE = re.compile(r"(?<![\w/-])([A-Z]{1,6}/\d{4}-\d{2}/\d{3,6})(?![\w/])")
+_IN_GROUPED_RE = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{2})*,\d{3})(?![\d,])")
+_BANK_NAME = r"[A-Z][^,;\n]*?(?:Ltd\.|Limited|Bank(?: Ltd\.| Limited)?)(?: \(fictional\))?"
+_BRANCH = r"(?:,\s*([A-Z][\w-]*(?: [A-Z][\w-]*)* Branch))?"
+DRAWN_ON_RE = re.compile(rf"drawn on ({_BANK_NAME}){_BRANCH}")
+COLLECTING_BANK_RE = re.compile(
+    rf"(?:through its banker|account No\.[^,;]*? with),?\s+({_BANK_NAME}){_BRANCH}"
+)
+RETURN_REASON_RE = re.compile(
+    r"remark\s+[\"“]([^\"”]{3,60})[\"”]"
+    r"|[\"“]((?:Funds Insufficient|Exceeds Arrangement|Account Closed|Payment Stopped|Signature Differs)"
+    r"[^\"”]{0,30})[\"”]"
+    r"|(अपुरा निधी|अपर्याप्त निधि|अपर्याप्त राशि)",
+    re.IGNORECASE,
+)
+REGISTERED_OFFICE_RE = re.compile(r"(?:registered office|office) at\s+(.{5,160}?[–-]\s?\d{6})")
+REPRESENTATIVE_IN_RE = re.compile(
+    r"acting through its ([A-Z][a-z]+(?: [A-Z][a-z]+)*),\s+"
+    r"((?:Mr|Ms|Mrs|Shri|Smt)\.?\s+[A-Z][a-z]+(?: [A-Z][a-z]+){0,2})"
+)
+COURT_PLACE_RE = re.compile(r"competent court at ([A-Z][a-z]+)")
+_IN_PIN_RE = re.compile(r"[–-]\s?\d{6}")
+_DATE_LINE_RE = re.compile(
+    r"^(?:दि\.|दिनांक|पावती दिनांक|Date|Dated|Statement date)\s*:?\s*" + IN_DATE_RE.pattern
+)
+_NOTICE_MODES: tuple[tuple[str, str, str, str], ...] = (
+    # (needle, English, Hindi, Marathi)
+    ("registered post", "Registered Post A.D.", "पंजीकृत डाक ए.डी.", "नोंदणीकृत पोस्ट (पोचपावतीसह)"),
+    ("speed post", "Speed Post", "स्पीड पोस्ट", "स्पीड पोस्ट"),
+    ("courier", "courier", "कूरियर", "कुरिअर"),
+    ("e-mail", "e-mail", "ई-मेल", "ई-मेल"),
+)
+_REPRESENTATIVE_TITLES_MR: dict[str, str] = {"Director": "संचालक", "Partner": "भागीदार", "Manager": "व्यवस्थापक"}
+# Words of section titles, instructions and feedback that say what to write, not what to look for.
+_IN_INSTRUCTION_WORDS = frozenset(
+    {
+        "add", "state", "mention", "include", "write", "insert", "describe", "set", "out", "cite", "each",
+        "every", "exactly", "documents", "document", "paragraph", "paragraphs", "numbered", "section",
+        "missing", "placeholder", "needs_review", "review_note", "advocate", "lawyer", "guidance", "verify",
+        "verified", "output", "language", "fact", "facts", "source", "sources", "never", "only", "one",
+        "line", "item", "items", "list", "short", "description", "statutory", "references",
+    }
+)  # fmt: skip
+
+
+def _missing(description: str) -> str:
+    return f"[[MISSING: {description}]]"
+
+
+def split_sentences_in(text: str) -> list[str]:
+    """India-profile sentence split (``analysis.sentence_spans(profile="in")``), whitespace collapsed."""
+    return [s for s in (collapse(x) for x in split_sentences_by_profile(text, profile=INDIA_PROFILE)) if s]
+
+
+def dmy(value: date) -> str:
+    """``10.08.2026`` (the date form of the Indian documents)."""
+    return f"{value.day:02d}.{value.month:02d}.{value.year}"
+
+
+def rupees(number: str) -> str:
+    """``₹ 4,50,000/-`` for the digits ``4,50,000`` or ``४,५०,०००``."""
+    return f"₹ {number.translate(DEVA_DIGITS)}/-"
+
+
+def _in_date(match: re.Match[str] | None) -> date | None:
+    if match is None:
+        return None
+    try:
+        return date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
+    except ValueError:
+        return None
+
+
+def in_date_near(hit: Hit | None, anchor: Pattern) -> date | None:
+    """The date in the unit closest to the first match of ``anchor`` (the first date without one)."""
+    if hit is None:
+        return None
+    dates = list(IN_DATE_RE.finditer(hit.text))
+    if not dates:
+        return None
+    anchor_match = _compile(anchor).search(hit.text)
+    if anchor_match is None:
+        return _in_date(dates[0])
+    center = (anchor_match.start() + anchor_match.end()) // 2
+    return _in_date(min(dates, key=lambda m: abs((m.start() + m.end()) // 2 - center)))
+
+
+def in_dates_of(text: str) -> set[str]:
+    """Every date of ``text`` as ``dd.mm.yyyy`` (Devanagari digits read as ASCII)."""
+    return {dmy(parsed) for match in IN_DATE_RE.finditer(text) if (parsed := _in_date(match)) is not None}
+
+
+def in_terms(text: str) -> set[str]:
+    """Keyword keys of ``text`` (``analysis.term_keys``) without the words that only say what to write and
+    without short numbers (the day, month and year of a date match everywhere; dates count apart)."""
+    return {
+        term
+        for term in term_keys(text)
+        if term not in _IN_INSTRUCTION_WORDS and not (term.isdigit() and len(term) < 5)
+    }
+
+
+def _hit_of(unit: Unit) -> Hit:
+    return Hit(unit, ((0, min(len(unit.text), MAX_QUOTE)),), ())
+
+
+def _complete_units(corpus: Corpus) -> list[Unit]:
+    """Sentence units, and line units that are not part of a sentence unit of their passage (a one-sentence
+    Word paragraph is stored once, as a line); never a wrapped PDF line, which is a piece of a sentence."""
+    sentences: dict[str, list[str]] = {}
+    for unit in corpus.units:
+        if unit.kind == "sentence":
+            sentences.setdefault(unit.passage.ref, []).append(unit.text)
+    return [
+        unit
+        for unit in corpus.units
+        if unit.kind == "sentence" or not any(unit.text in s for s in sentences.get(unit.passage.ref, []))
+    ]
+
+
+def relevant_in(
+    corpus: Corpus, terms: set[str], dates: set[str], *, exclude: Iterable[str] = (), limit: int = 3
+) -> list[Hit]:
+    """:meth:`Corpus.relevant` for India-profile text: keyword overlap plus a date the request names (weighted
+    three times: a date points at the passage that records it, in whatever language)."""
+    scored: list[tuple[int, int, Unit]] = []
+    for unit in _complete_units(corpus):
+        if not 30 <= len(unit.text) <= 350 or is_heading(unit.text):
+            continue
+        score = len(terms & in_terms(unit.text)) + 3 * len(dates & in_dates_of(unit.text))
+        if score:
+            scored.append((-score, unit.order, unit))
+    scored.sort(key=lambda item: (item[0], item[1]))
+    chosen: list[str] = [collapse(x).casefold() for x in exclude if x]
+    hits: list[Hit] = []
+    for _, _, unit in scored:
+        key = unit.text.casefold()
+        if any(key in other or other in key for other in chosen):
+            continue
+        chosen.append(key)
+        hits.append(_hit_of(unit))
+        if len(hits) >= limit:
+            break
+    return hits
+
+
+@dataclass(frozen=True)
+class InInvoice:
+    no: str
+    issued: str | None
+    amount: str | None
+    hit: Hit
+
+
+@dataclass(frozen=True)
+class InDocument:
+    """A case document as a draft names it: its kind, its date and the unit that identifies it."""
+
+    kind: str  # notice | reply | memo | statement | receipt | invoice | other
+    date: str | None
+    hit: Hit
+
+
+_IN_DOC_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("reply", re.compile(r"बाबत उत्तर|in reply to|reply to (?:your|the)|नोटिस का उत्तर|नोटिशीस उत्तर", re.I)),
+    ("notice", re.compile(r"LEGAL NOTICE|Legal notice under Section|कानूनी नोटिस|कायदेशीर नोटीस", re.I)),
+    ("memo", re.compile(r"return memo|परत ज्ञापन|वापसी ज्ञापन", re.I)),
+    ("statement", re.compile(r"statement of account|ledger|खाते उतारा|खाता विवरण", re.I)),
+    ("receipt", re.compile(r"पावती|goods receipt|delivery receipt|रसीद", re.I)),
+    ("invoice", re.compile(r"tax invoice|invoice no|बीजक", re.I)),
+)
+_IN_DOC_LABELS: dict[str, dict[str, tuple[str, str]]] = {
+    # kind -> language -> (label with {date}, label without a date); English labels without the article.
+    "notice": {
+        "en": (
+            "legal notice dated {date} under Section 138(b) of the Negotiable Instruments Act, 1881",
+            "legal notice under Section 138(b) of the Negotiable Instruments Act, 1881",
+        ),
+        "hi": (
+            "परक्राम्य लिखत अधिनियम, 1881 की धारा 138(b) के अंतर्गत दिनांक {date} का कानूनी नोटिस",
+            "कानूनी नोटिस",
+        ),
+        "mr": (
+            "परक्राम्य संलेख अधिनियम, 1881 च्या कलम 138(b) अन्वये दिनांक {date} ची कायदेशीर नोटीस",
+            "कायदेशीर नोटीस",
+        ),
+    },
+    "reply": {
+        "en": ("reply of the accused dated {date}", "reply of the accused"),
+        "hi": ("आरोपी का दिनांक {date} का उत्तर", "आरोपी का उत्तर"),
+        "mr": ("आरोपीचे दिनांक {date} चे उत्तर", "आरोपीचे उत्तर"),
+    },
+    "memo": {
+        "en": ("cheque return memo dated {date}", "cheque return memo"),
+        "hi": ("दिनांक {date} का चेक वापसी ज्ञापन", "चेक वापसी ज्ञापन"),
+        "mr": ("दिनांक {date} चे धनादेश परत ज्ञापन", "धनादेश परत ज्ञापन"),
+    },
+    "statement": {
+        "en": ("statement of account dated {date}", "statement of account"),
+        "hi": ("दिनांक {date} का खाता विवरण", "खाता विवरण"),
+        "mr": ("दिनांक {date} चा खाते उतारा", "खाते उतारा"),
+    },
+    "receipt": {
+        "en": ("goods receipt dated {date}", "goods receipt"),
+        "hi": ("दिनांक {date} की माल प्राप्ति पावती", "माल प्राप्ति पावती"),
+        "mr": ("दिनांक {date} ची माल प्राप्ती पावती", "माल प्राप्ती पावती"),
+    },
+    "invoice": {
+        "en": ("invoice dated {date}", "invoice"),
+        "hi": ("दिनांक {date} का बिल", "बिल"),
+        "mr": ("दिनांक {date} चे बीजक", "बीजक"),
+    },
+}
+
+
+def in_document_label(document: InDocument, language: str) -> str:
+    """How a draft in ``language`` names ``document`` (English without the article)."""
+    labels = _IN_DOC_LABELS.get(document.kind, {}).get(language if language in ("en", "hi", "mr") else "en")
+    if labels is None:
+        filename = document.hit.unit.passage.filename
+        return re.sub(r"^\d+[_ -]*", "", filename.rsplit(".", 1)[0]).replace("_", " ") or filename
+    with_date, without_date = labels
+    return with_date.format(date=document.date) if document.date else without_date
+
+
+class InFacts:
+    """Facts of an Indian cheque-dishonour matter, each with the unit that proves it."""
+
+    def __init__(self, corpus: Corpus, case: Mapping[str, Any]) -> None:
+        self.corpus = corpus
+        self.client = str(case.get("client_name") or "").strip()
+        self.opponent = str(case.get("opposing_party") or "").strip()
+
+    # ----------------------------------------------------------------- cheque
+    @cached_property
+    def cheque(self) -> Hit | None:
+        return self.corpus.find(IN_CHEQUE_NO_RE, IN_DATE_RE, IN_AMOUNT_RE, prefer=[r"drawn on", r"issued"])
+
+    @cached_property
+    def cheque_no(self) -> Value | None:
+        hit = self.cheque or self.corpus.find(IN_CHEQUE_NO_RE)
+        match = IN_CHEQUE_NO_RE.search(hit.text) if hit is not None else None
+        return Value(match.group(1).translate(DEVA_DIGITS), hit) if hit is not None and match else None
+
+    @cached_property
+    def cheque_date(self) -> Value | None:
+        parsed = in_date_near(self.cheque, r"dated|दिनांक")
+        return Value(dmy(parsed), self.cheque) if self.cheque is not None and parsed else None
+
+    @cached_property
+    def cheque_amount(self) -> Value | None:
+        hit = self.cheque
+        match = IN_AMOUNT_RE.search(hit.text) if hit is not None else None
+        return Value(rupees(match.group(1)), hit) if hit is not None and match else None
+
+    @cached_property
+    def drawee_bank(self) -> Value | None:
+        hit = self.corpus.find(DRAWN_ON_RE, prefer=[IN_CHEQUE_NO_RE])
+        match = DRAWN_ON_RE.search(hit.text) if hit is not None else None
+        return Value(_bank_text(match), hit) if hit is not None and match else None
+
+    # ----------------------------------------------------------------- presentation and dishonour
+    @cached_property
+    def presentation(self) -> Hit | None:
+        return self.corpus.find(
+            r"presented|deposited",
+            IN_DATE_RE,
+            prefer=[r"through its banker", r"for collection"],
+            exclude=r"returned",
+        )
+
+    @cached_property
+    def presented_on(self) -> Value | None:
+        parsed = in_date_near(self.presentation, r"presented|deposited|collection")
+        return Value(dmy(parsed), self.presentation) if self.presentation is not None and parsed else None
+
+    @cached_property
+    def collecting_bank(self) -> Value | None:
+        for hit in (self.presentation, self.corpus.find(COLLECTING_BANK_RE)):
+            match = COLLECTING_BANK_RE.search(hit.text) if hit is not None else None
+            if hit is not None and match:
+                return Value(_bank_text(match), hit)
+        return None
+
+    @cached_property
+    def account(self) -> Hit | None:
+        return self.corpus.find(r"account No\.", COLLECTING_BANK_RE)
+
+    @cached_property
+    def dishonour(self) -> Hit | None:
+        return self.corpus.find(
+            r"returned unpaid|dishonou?red|bounced|न वटता|अनादरित",
+            IN_DATE_RE,
+            prefer=[r"remark|reason", r"memo"],
+        )
+
+    @cached_property
+    def returned_on(self) -> Value | None:
+        parsed = in_date_near(self.dishonour, r"returned|dishonou?r|bounced|अनादर|परत")
+        return Value(dmy(parsed), self.dishonour) if self.dishonour is not None and parsed else None
+
+    @cached_property
+    def return_reason(self) -> Value | None:
+        hit = self.dishonour
+        match = RETURN_REASON_RE.search(hit.text) if hit is not None else None
+        if hit is None or match is None:
+            return None
+        return Value(next(group for group in match.groups() if group), hit)
+
+    @cached_property
+    def memo_received(self) -> Value | None:
+        hit = self.dishonour
+        if hit is None or not re.search(r"received|मिळाले|प्राप्त", hit.text) or self.returned_on is None:
+            return None
+        parsed = in_date_near(hit, r"received|मिळाले|प्राप्त")
+        return Value(dmy(parsed), hit) if parsed and dmy(parsed) != self.returned_on.text else None
+
+    # ----------------------------------------------------------------- statutory notice
+    @cached_property
+    def notice_sent(self) -> Hit | None:
+        return self.corpus.find(
+            r"\b[Ss]ent by|dispatched by|पाठविली|भेजा गया",
+            IN_DATE_RE,
+            prefer=[r"Speed Post|Registered|e-mail"],
+        )
+
+    @cached_property
+    def notice_date(self) -> Value | None:
+        parsed = in_date_near(self.notice_sent, r" on |दिनांक")
+        if self.notice_sent is not None and parsed:
+            return Value(dmy(parsed), self.notice_sent)
+        notice = next((d for d in self.documents if d.kind == "notice"), None)
+        if notice is not None and notice.date:
+            return Value(notice.date, notice.hit)
+        return None
+
+    @cached_property
+    def notice_modes(self) -> list[tuple[str, str, str]]:
+        """``(English, Hindi, Marathi)`` names of the ways the notice was sent."""
+        text = self.notice_sent.text.casefold() if self.notice_sent is not None else ""
+        return [(en, hi, mr) for needle, en, hi, mr in _NOTICE_MODES if needle in text]
+
+    @cached_property
+    def demand(self) -> Hit | None:
+        return self.corpus.find(r"call upon|calls upon|मागणी करण्यात", IN_AMOUNT_RE, prefer=[r"15|fifteen"])
+
+    @cached_property
+    def notice_received(self) -> Value | None:
+        hit = self.corpus.find(
+            r"notice|नोटीस|नोटिस",
+            IN_DATE_RE,
+            r"received|served|delivered|मिळाली|प्राप्त",
+            exclude=r"return memo|cheque return|[Ss]ent by",
+        )
+        parsed = in_date_near(hit, r"received|served|delivered|मिळाली|प्राप्त")
+        return Value(dmy(parsed), hit) if hit is not None and parsed else None
+
+    @cached_property
+    def tracking(self) -> Hit | None:
+        return self.corpus.find(r"tracking report|tracking|acknowledge?ment card|A\.D\. card|ट्रॅकिंग")
+
+    @cached_property
+    def reply_date(self) -> Value | None:
+        reply = next((d for d in self.documents if d.kind == "reply"), None)
+        return Value(reply.date, reply.hit) if reply is not None and reply.date else None
+
+    @cached_property
+    def no_payment(self) -> Hit | None:
+        return self.corpus.find(r"No payment|no payment|not been paid|not paid|कोई भुगतान नहीं")
+
+    # ----------------------------------------------------------------- debt
+    @cached_property
+    def invoices(self) -> list[InInvoice]:
+        """Invoices of the documents: table rows with number, date and amount first, then numbers in prose."""
+        found: dict[str, InInvoice] = {}
+        for unit in self.corpus.units:
+            numbers = IN_INVOICE_RE.findall(unit.text)
+            if unit.kind != "line" or "|" not in unit.text or len(numbers) != 1 or numbers[0] in found:
+                continue
+            issued = _in_date(IN_DATE_RE.search(unit.text))
+            tail = unit.text[unit.text.index(numbers[0]) + len(numbers[0]) :]
+            amount = _IN_GROUPED_RE.search(tail)
+            found[numbers[0]] = InInvoice(
+                no=numbers[0],
+                issued=dmy(issued) if issued else None,
+                amount=f"₹ {amount.group(1)}" if amount else None,
+                hit=_hit_of(unit),
+            )
+        for unit in self.corpus.units:
+            for number in IN_INVOICE_RE.findall(unit.text):
+                if number not in found:
+                    found[number] = InInvoice(no=number, issued=None, amount=None, hit=_hit_of(unit))
+        return sorted(found.values(), key=lambda invoice: invoice.no)
+
+    @cached_property
+    def supply(self) -> Hit | None:
+        return self.corpus.find(r"supplied|आपूर्ति|पुरवठा", IN_INVOICE_RE, prefer=[IN_DATE_RE])
+
+    @cached_property
+    def total(self) -> Value | None:
+        hit = self.corpus.find(
+            r"total value|total|कुल राशि", IN_AMOUNT_RE, prefer=[r"invoices|बिलों", r"goods"], exclude=r"debits"
+        )
+        match = IN_AMOUNT_RE.search(hit.text) if hit is not None else None
+        return Value(rupees(match.group(1)), hit) if hit is not None and match else None
+
+    @cached_property
+    def acknowledgment(self) -> Hit | None:
+        return self.corpus.find(r"good condition", IN_DATE_RE)
+
+    @cached_property
+    def acknowledgment_local(self) -> Hit | None:
+        return self.corpus.find(r"अच्छी हालत|सुस्थितीत|चांगल्या स्थितीत")
+
+    @cached_property
+    def balance(self) -> Value | None:
+        hit = self.corpus.find(r"balance due|outstanding", IN_AMOUNT_RE)
+        if hit is None:
+            return None
+        position = re.search(r"balance due|outstanding", hit.text)
+        match = IN_AMOUNT_RE.search(hit.text, position.end() if position else 0)
+        return Value(rupees(match.group(1)), hit) if match else None
+
+    @cached_property
+    def enforceable_debt(self) -> Hit | None:
+        return self.corpus.find(r"legally enforceable debt")
+
+    @cached_property
+    def defences(self) -> list[Hit]:
+        """Passages of the accused's defences: security cheque, cash payment, quality, authority."""
+        patterns: tuple[tuple[str, str | None], ...] = (
+            (r"सुरक्षा|security cheque|as (?:a )?security", None),
+            (r"रोख|नकद|in cash", r"No cash receipt"),
+            (r"निकृष्ट|inferior|poor quality|substandard|घटिया", None),
+            (r"अधिकार नव्हता|no authority|not authori[sz]ed|अधिकार नहीं", None),
+        )
+        found = [self.corpus.find(pattern, exclude=exclude) for pattern, exclude in patterns]
+        return [hit for hit in found if hit is not None]
+
+    # ----------------------------------------------------------------- parties and court
+    @cached_property
+    def client_office(self) -> Value | None:
+        hit = self.corpus.find(REGISTERED_OFFICE_RE, prefer=[re.escape(self.client)] if self.client else [])
+        match = REGISTERED_OFFICE_RE.search(hit.text) if hit is not None else None
+        return Value(match.group(1).strip(), hit) if hit is not None and match else None
+
+    @cached_property
+    def client_representative(self) -> tuple[str, Value] | None:
+        hit = self.corpus.find(REPRESENTATIVE_IN_RE)
+        match = REPRESENTATIVE_IN_RE.search(hit.text) if hit is not None else None
+        return (match.group(1), Value(match.group(2), hit)) if hit is not None and match else None
+
+    @cached_property
+    def opponent_business(self) -> tuple[Value | None, Value | None]:
+        """``(business, address)`` of a proprietor accused: a "Proprietor, …" line after the name (letter
+        heads) or "Business (Proprietor: Name), address" (ledgers)."""
+        if not self.opponent:
+            return None, None
+        key = self.opponent.casefold()
+        for lines in self.corpus.lines_by_passage.values():
+            for index, line in enumerate(lines):
+                if key not in line.text.casefold() or len(line.text) > len(self.opponent) + 12:
+                    continue
+                business: Value | None = None
+                address: Value | None = None
+                for follower in lines[index + 1 : index + 5]:
+                    proprietor = re.match(r"Proprietor[,:]?\s+(.+?)[,.]?$", follower.text)
+                    if proprietor and business is None:
+                        business = Value(proprietor.group(1), _hit_of(follower))
+                    elif _IN_PIN_RE.search(follower.text) and address is None:
+                        address = Value(follower.text.rstrip(" .,"), _hit_of(follower))
+                if business is not None:
+                    return business, address
+        inline = re.compile(
+            rf"([A-Z][\w&.' -]{{2,60}}?)\s*\(Proprietor:?\s*(?:Mr\.|Shri)?\s*{re.escape(self.opponent)}\),\s*"
+            r"([^()\n]{5,120}?[–-]\s?\d{6})"
+        )
+        hit = self.corpus.find(inline)
+        match = inline.search(hit.text) if hit is not None else None
+        if hit is None or match is None:
+            return None, None
+        business_name = re.sub(r"^\w+:\s*", "", match.group(1)).strip()
+        return Value(business_name, hit), Value(match.group(2).strip(), hit)
+
+    @cached_property
+    def court_place(self) -> Value | None:
+        hit = self.corpus.find(COURT_PLACE_RE)
+        match = COURT_PLACE_RE.search(hit.text) if hit is not None else None
+        return Value(match.group(1), hit) if hit is not None and match else None
+
+    # ----------------------------------------------------------------- documents
+    @cached_property
+    def documents(self) -> list[InDocument]:
+        result: list[InDocument] = []
+        for document_ref in self.corpus.document_refs():
+            units = self.corpus.units_of(document_ref)
+            if not units:
+                continue
+            head = units[:16]
+            kind, hit = "other", _hit_of(units[0])
+            for name, pattern in _IN_DOC_KINDS:
+                matched = next((u for u in head if pattern.search(u.text)), None)
+                if matched is not None or pattern.search(units[0].passage.filename.replace("_", " ")):
+                    kind, hit = name, _hit_of(matched or units[0])
+                    break
+            result.append(InDocument(kind=kind, date=self._document_date(kind, units), hit=hit))
+        return result
+
+    def _document_date(self, kind: str, units: list[Unit]) -> str | None:
+        if kind == "notice" and self.notice_sent is not None and self.notice_sent.unit in units:
+            parsed = in_date_near(self.notice_sent, r" on ")
+            if parsed:
+                return dmy(parsed)
+        for unit in units:
+            match = _DATE_LINE_RE.match(unit.text)
+            if match:
+                parsed = _in_date(IN_DATE_RE.search(unit.text))
+                if parsed:
+                    return dmy(parsed)
+        first = next((_in_date(IN_DATE_RE.search(u.text)) for u in units if IN_DATE_RE.search(u.text)), None)
+        return dmy(first) if first else None
+
+
+def _bank_text(match: re.Match[str]) -> str:
+    return f"{match.group(1)}, {match.group(2)}" if match.group(2) else match.group(1)
+
+
+@dataclass
+class InSection:
+    key: str
+    title: str
+    instructions: str
+    objective: str | None
+    language: str
+    ctx: DemoContext
+    corpus: Corpus
+    facts: InFacts
+
+    def pick(self, en: str, mr: str) -> str:
+        """The text of the draft language (the dedicated composers write English or Marathi)."""
+        return mr if self.language == "mr" else en
+
+    def missing(self, en: str, mr: str) -> str:
+        return f"[[MISSING: {self.pick(en, mr)}]]"
+
+    def value(self, value: Value | None, en: str, mr: str) -> str:
+        return value.text if value is not None else self.missing(en, mr)
+
+    @property
+    def client(self) -> str:
+        return self.facts.client or self.missing("name of the complainant", "फिर्यादीचे नाव")
+
+    @property
+    def opponent(self) -> str:
+        return self.facts.opponent or self.missing("name of the accused", "आरोपीचे नाव")
+
+    def verify(self) -> str:
+        """The uncertainty marker of the draft language: ``(to be verified)`` / ``(पडताळणी आवश्यक)``."""
+        return UNCERTAIN_MARKERS["mr" if self.language == "mr" else "en"]
+
+    def verify_bare(self) -> str:
+        """The marker without its parentheses, for use inside a parenthesis."""
+        return self.verify().strip("()")
+
+
+InComposer = Callable[[InSection, Writer], None]
+
+
+def _mode_text(s: InSection) -> str:
+    modes = s.facts.notice_modes
+    if not modes:
+        return s.missing("mode of dispatch of the notice", "नोटीस पाठविण्याची पद्धत")
+    names = [mr if s.language == "mr" else en for en, _, mr in modes]
+    joiner = s.pick(" and ", " व ")
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + joiner + names[-1]
+
+
+def _served(s: InSection) -> date | None:
+    value = s.facts.notice_received
+    if value is None:
+        return None
+    day, month, year = (int(part) for part in value.text.split("."))
+    return date(year, month, day)
+
+
+def _plus_one_month(value: date) -> date:
+    year, month = (value.year + 1, 1) if value.month == 12 else (value.year, value.month + 1)
+    for day in range(value.day, 27, -1):
+        try:
+            return date(year, month, day)
+        except ValueError:
+            continue
+    return date(year, month, min(value.day, 28))
+
+
+def in_synopsis(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    vb = s.verify_bare()
+    no = s.value(f.cheque_no, "cheque number", "धनादेश क्रमांक")
+    cheque_date = s.value(f.cheque_date, "date of the cheque", "धनादेशाचा दिनांक")
+    amount = s.value(f.cheque_amount, "amount of the cheque", "धनादेशाची रक्कम")
+    bank = s.value(f.drawee_bank, "drawee bank and branch", "धनादेश ज्या बँकेवर काढला ती बँक व शाखा")
+    presented = s.value(f.presented_on, "date of presentation", "धनादेश सादर केल्याचा दिनांक")
+    collecting = s.value(f.collecting_bank, "collecting bank", "फिर्यादीची बँक")
+    returned = s.value(f.returned_on, "date of the return memo", "धनादेश परत आल्याचा दिनांक")
+    reason = s.value(f.return_reason, "reason for return", "परत येण्याचे कारण")
+    informed = s.value(f.memo_received, "date of receipt of the return memo", "परत ज्ञापन मिळाल्याचा दिनांक")
+    notice = s.value(f.notice_date, "date of the statutory notice", "वैधानिक नोटिशीचा दिनांक")
+    served = s.value(f.notice_received, "date of service of the notice", "नोटीस मिळाल्याचा दिनांक")
+    reply = s.value(f.reply_date, "date of the reply", "उत्तराचा दिनांक")
+    service = _served(s)
+    if service is not None:
+        deadline, cause = service + timedelta(days=15), service + timedelta(days=16)
+        expiry = s.pick(
+            f"8. Expiry of the 15 days for payment: {dmy(deadline)}; cause of action: {dmy(cause)} (computed "
+            "from "
+            f"the date of service – {vb}).",
+            f"8. रक्कम अदा करण्याची 15 दिवसांची मुदत संपली: {dmy(deadline)}; फिर्यादीचे कारण उद्भवले: {dmy(cause)} "
+            f"(नोटीस मिळाल्याच्या दिनांकावरून गणना – {vb}).",
+        )
+    else:
+        expiry = s.pick(
+            "8. Expiry of the 15 days for payment and cause of action: "
+            + _missing("date of service of the notice, from which both are computed")
+            + ".",
+            "8. 15 दिवसांची मुदत संपण्याचा व फिर्यादीचे कारण उद्भवण्याचा दिनांक: "
+            + _missing("नोटीस मिळाल्याचा दिनांक, ज्यावरून दोन्हींची गणना होते")
+            + ".",
+        )
+    lines = [
+        s.pick("SYNOPSIS OF DATES AND EVENTS", "तारखा व घटनांचा सारांश"),
+        s.pick(
+            f"1. Parties: {s.client} (complainant) v. {s.opponent} (accused).",
+            f"1. पक्षकार: {s.client} (फिर्यादी) विरुद्ध {s.opponent} (आरोपी).",
+        ),
+        s.pick(
+            f"2. Cheque: No. {no} dated {cheque_date} for {amount}, drawn on {bank}.",
+            f"2. धनादेश: क्रमांक {no}, दिनांक {cheque_date}, रक्कम {amount}, {bank} वर काढलेला.",
+        ),
+        s.pick(
+            f"3. Presented for collection: {presented}, through {collecting}.",
+            f"3. वटविण्यासाठी सादर: दिनांक {presented}, {collecting} मार्फत.",
+        ),
+        s.pick(
+            f"4. Returned unpaid: {returned}, reason “{reason}”.",
+            f"4. न वटता परत: दिनांक {returned}, कारण “{reason}”.",
+        ),
+        s.pick(
+            f"5. Information of dishonour (return memo) received: {informed}.",
+            f"5. अनादराची माहिती (परत ज्ञापन) मिळाल्याचा दिनांक: {informed}.",
+        ),
+        s.pick(
+            f"6. Statutory notice: dated {notice}, sent by {_mode_text(s)}; received by the accused on "
+            f"{served}.",
+            f"6. वैधानिक नोटीस: दिनांक {notice}, {_mode_text(s)} द्वारे पाठविली; आरोपीस दिनांक {served} रोजी "
+            "मिळाली.",
+        ),
+        s.pick(f"7. Reply of the accused: {reply}.", f"7. आरोपीचे उत्तर: दिनांक {reply}."),
+        expiry,
+    ]
+    w.add(
+        "\n".join(lines),
+        f.cheque,
+        _h(f.drawee_bank),
+        f.presentation,
+        f.dishonour,
+        _h(f.notice_date),
+        _h(f.notice_received),
+        _h(f.reply_date),
+        needs_review=True,
+        note=s.pick(
+            "Sanjabij Tari v. Kishore S. Borcar (2025): check the prescribed synopsis format and the "
+            "court's "
+            f"practice {v}; the dates after item 7 are computed.",
+            f"Sanjabij Tari v. Kishore S. Borcar (2025): सारांशाचा विहित नमुना व न्यायालयाची पद्धत तपासा {v}; "
+            "मुद्दा 7 नंतरचे दिनांक गणनेने काढलेले आहेत.",
+        ),
+    )
+
+
+def _constitution(name: str, language: str) -> str | None:
+    if re.search(r"Pvt\.? Ltd\.?|Private Limited", name):
+        return "खाजगी मर्यादित कंपनी" if language == "mr" else "a private limited company"
+    if re.search(r"\bLtd\.?$|\bLimited$", name):
+        return "कंपनी" if language == "mr" else "a company"
+    if re.search(r"\bLLP$", name):
+        return "मर्यादित दायित्व भागीदारी संस्था" if language == "mr" else "a limited liability partnership"
+    return None
+
+
+def in_parties(s: InSection, w: Writer) -> None:
+    f = s.facts
+    constitution = _constitution(f.client, s.language)
+    office = s.value(f.client_office, "registered office of the complainant", "फिर्यादीचे नोंदणीकृत कार्यालय")
+    authorisation = s.missing(
+        "board resolution or power of attorney authorising the representative",
+        "प्रतिनिधीस अधिकार देणारा संचालक मंडळाचा ठराव किंवा मुखत्यारपत्र",
+    )
+    representative = f.client_representative
+    if representative is not None:
+        title, name = representative
+        acts = s.pick(
+            f"acts through its {title}, {name.text}, whose authority is filed with the complaint: "
+            f"{authorisation}",
+            f"आपल्या {_REPRESENTATIVE_TITLES_MR.get(title, title)}, {name.text}, यांच्यामार्फत ही फिर्याद दाखल "
+            "करीत "
+            f"आहे; त्यांच्या अधिकाराचा पुरावा: {authorisation}",
+        )
+    else:
+        acts = s.pick(
+            "acts through its authorised representative "
+            + _missing("name and designation of the representative")
+            + f", whose authority is filed with the complaint: {authorisation}",
+            "आपल्या अधिकृत प्रतिनिधीमार्फत ("
+            + _missing("प्रतिनिधीचे नाव व पद")
+            + f") ही फिर्याद दाखल करीत आहे; त्यांच्या अधिकाराचा पुरावा: {authorisation}",
+        )
+    kind = constitution or s.missing("constitution of the complainant", "फिर्यादीचे स्वरूप")
+    w.add(
+        s.pick(
+            f"1. The complainant, {s.client}, is {kind} having its registered office at {office}, and "
+            f"{acts}.",
+            f"1. फिर्यादी {s.client} ही {kind} असून तिचे नोंदणीकृत कार्यालय {office} येथे आहे. फिर्यादी {acts}.",
+        ),
+        _h(f.client_office),
+        _h(representative[1] if representative is not None else None),
+    )
+    business, address = f.opponent_business
+    if business is not None:
+        where = s.value(address, "address of the accused", "आरोपीचा पत्ता")
+        w.add(
+            s.pick(
+                f"2. The accused, {s.opponent}, is the proprietor of {business.text}, {where}, and the "
+                "drawer of "
+                "the cheque in question.",
+                f"2. आरोपी {s.opponent} हे {business.text} या व्यवसायाचे मालक (प्रोप्रायटर) असून त्यांचा पत्ता "
+                f"{where} असा आहे. आरोपी हे प्रस्तुत धनादेशाचे आहरणकर्ता आहेत.",
+            ),
+            business.hit,
+            _h(address),
+        )
+    else:
+        w.add(
+            s.pick(
+                f"2. The accused, {s.opponent}, is the drawer of the cheque in question: "
+                + _missing("constitution and address of the accused")
+                + ".",
+                f"2. आरोपी {s.opponent} हे प्रस्तुत धनादेशाचे आहरणकर्ता आहेत: "
+                + _missing("आरोपीचे स्वरूप व पत्ता")
+                + ".",
+            ),
+            f.cheque,
+        )
+
+
+def _invoice_list(s: InSection) -> tuple[str, list[Hit | None]]:
+    invoices = s.facts.invoices
+    if not invoices:
+        return s.missing("invoice numbers and dates", "बीजक क्रमांक व दिनांक"), []
+    parts = []
+    for invoice in invoices:
+        details = ", ".join(x for x in (invoice.issued, invoice.amount) if x)
+        parts.append(f"{invoice.no} ({details})" if details else invoice.no)
+    joiner = s.pick(" and ", " व ")
+    text = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + joiner + parts[-1]
+    return text, [invoice.hit for invoice in invoices]
+
+
+def in_debt_and_cheque(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    invoices, invoice_hits = _invoice_list(s)
+    w.add(
+        s.pick(
+            f"1. The complainant supplied goods to the accused under Invoice Nos. {invoices}.",
+            f"1. फिर्यादीने बीजक क्रमांक {invoices} अन्वये आरोपीस माल पुरविला.",
+        ),
+        f.supply,
+        *invoice_hits,
+    )
+    if f.total is not None:
+        w.add(
+            s.pick(
+                f"2. The total value of the goods supplied is {f.total.text}.",
+                f"2. पुरविलेल्या मालाचे एकूण मूल्य {f.total.text} आहे.",
+            ),
+            f.total.hit,
+        )
+    if f.acknowledgment is not None or f.acknowledgment_local is not None:
+        when = in_date_near(f.acknowledgment, r"acknowledged|writing")
+        on = dmy(when) if when else s.missing("date of the acknowledgment", "पोचपावतीचा दिनांक")
+        w.add(
+            s.pick(
+                f"3. The accused's site supervisor acknowledged in writing on {on} that the goods were "
+                "received "
+                "in good condition.",
+                f"3. आरोपीच्या साइट पर्यवेक्षकाने दिनांक {on} रोजी सर्व माल सुस्थितीत मिळाल्याचे लेखी मान्य केले.",
+            ),
+            f.acknowledgment,
+            f.acknowledgment_local,
+        )
+    if f.balance is not None:
+        w.add(
+            s.pick(
+                f"4. According to the complainant's statement of account, {f.balance.text} is due from the "
+                "accused.",
+                f"4. फिर्यादीच्या खाते उताऱ्यानुसार आरोपीकडून {f.balance.text} इतकी रक्कम येणे बाकी आहे.",
+            ),
+            f.balance.hit,
+        )
+    defences = f.defences
+    no = s.value(f.cheque_no, "cheque number", "धनादेश क्रमांक")
+    on = s.value(f.cheque_date, "date of the cheque", "धनादेशाचा दिनांक")
+    amount = s.value(f.cheque_amount, "amount of the cheque", "धनादेशाची रक्कम")
+    bank = s.value(f.drawee_bank, "drawee bank and branch", "बँक व शाखा")
+    reply = next((d for d in f.documents if d.kind == "reply"), None)
+    label = in_document_label(reply, s.language) if reply is not None else None
+    raised_by = s.pick(f"The {label}" if label else "The documents", f"{label} यात" if label else "कागदपत्रांत")
+    w.add(
+        s.pick(
+            f"5. Towards discharge of the said liability, the accused issued Cheque No. {no} dated {on} for "
+            f"{amount}, drawn on {bank}, in favour of the complainant.",
+            f"5. सदर देण्याच्या फेडीसाठी आरोपीने फिर्यादीच्या नावे {bank} वर काढलेला धनादेश क्रमांक {no}, दिनांक "
+            f"{on}, रक्कम {amount} दिला.",
+        ),
+        f.cheque,
+        _h(f.drawee_bank),
+        needs_review=bool(defences),
+        note=(
+            s.pick(
+                f"{raised_by} raises defences (security cheque, cash payment, quality, the supervisor's "
+                "authority, as far as stated there): decide how to meet them; on security cheques see "
+                "Sripati "
+                f"Singh v. State of Jharkhand, 2021 {v}.",
+                f"{raised_by} आरोपीचे बचाव आहेत (सुरक्षा धनादेश, रोख रक्कम, मालाचा दर्जा, पर्यवेक्षकाचा अधिकार – "
+                "जेथे नमूद आहेत): त्यांना कसे उत्तर द्यायचे ते ठरवा; सुरक्षा धनादेशाबाबत Sripati Singh v. State "
+                f"of Jharkhand, 2021 पाहा {v}.",
+            )
+            if defences
+            else None
+        ),
+    )
+    w.add(
+        s.pick(
+            "6. The cheque was issued for the discharge of a legally enforceable debt or liability; under "
+            "Section "
+            "139 of the Negotiable Instruments Act, 1881 the holder is presumed to have received it for the "
+            f"discharge of a debt or liability {v}.",
+            "6. सदर धनादेश कायदेशीररीत्या वसूलपात्र कर्ज किंवा दायित्वाच्या फेडीसाठी देण्यात आला होता; परक्राम्य "
+            "संलेख अधिनियम, 1881 च्या कलम 139 अन्वये धारकाने तो कर्ज किंवा दायित्वाच्या फेडीसाठी स्वीकारला असे "
+            f"गृहीत धरले जाते {v}.",
+        ),
+        f.enforceable_debt,
+    )
+
+
+def in_dishonour_and_notice(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    presented = s.value(f.presented_on, "date of presentation", "धनादेश सादर केल्याचा दिनांक")
+    collecting = s.value(f.collecting_bank, "collecting bank", "फिर्यादीची बँक")
+    w.add(
+        s.pick(
+            f"1. The complainant presented the cheque for collection on {presented} through its banker, "
+            f"{collecting}.",
+            f"1. फिर्यादीने सदर धनादेश दिनांक {presented} रोजी आपल्या बँकेमार्फत, {collecting}, वटविण्यासाठी सादर "
+            "केला.",
+        ),
+        f.presentation,
+    )
+    returned = s.value(f.returned_on, "date of the return memo", "धनादेश परत आल्याचा दिनांक")
+    reason = s.value(f.return_reason, "reason for return", "परत येण्याचे कारण")
+    informed = s.value(f.memo_received, "date of receipt of the return memo", "परत ज्ञापन मिळाल्याचा दिनांक")
+    w.add(
+        s.pick(
+            f"2. The cheque was returned unpaid on {returned} with the remark “{reason}”, and the "
+            "complainant "
+            f"received the cheque return memo on {informed}.",
+            f"2. सदर धनादेश दिनांक {returned} रोजी “{reason}” या शेऱ्यासह न वटता परत आला आणि फिर्यादीस धनादेश "
+            f"परत ज्ञापन दिनांक {informed} रोजी मिळाले.",
+        ),
+        f.dishonour,
+    )
+    notice = s.value(f.notice_date, "date of the statutory notice", "वैधानिक नोटिशीचा दिनांक")
+    amount = s.value(f.cheque_amount, "amount of the cheque", "धनादेशाची रक्कम")
+    w.add(
+        s.pick(
+            f"3. By its advocate's notice dated {notice} under Section 138(b) of the Negotiable Instruments "
+            "Act, "
+            f"1881, sent within 30 days of receiving the information of dishonour {v}, the complainant "
+            "called "
+            f"upon the accused to pay {amount} within 15 days of the receipt of the notice.",
+            f"3. अनादराची माहिती मिळाल्यापासून 30 दिवसांच्या आत {v} फिर्यादीने वकिलांमार्फत दिनांक {notice} रोजी "
+            f"परक्राम्य संलेख अधिनियम, 1881 च्या कलम 138(b) अन्वये नोटीस पाठवून नोटीस मिळाल्यापासून 15 दिवसांच्या "
+            f"आत {amount} इतकी रक्कम अदा करण्याची मागणी केली.",
+        ),
+        _h(f.notice_date),
+        f.demand,
+        needs_review=True,
+        note=s.pick(
+            "Check that the notice was sent within 30 days of the information of dishonour (proviso (b) to "
+            "Section 138).",
+            "अनादराची माहिती मिळाल्यापासून 30 दिवसांच्या आत नोटीस पाठविली हे तपासा (कलम 138 चे परंतुक (b)).",
+        ),
+    )
+    when = in_date_near(f.notice_sent, r" on |दिनांक")
+    sent_on = dmy(when) if when else notice
+    w.add(
+        s.pick(
+            f"4. The notice was sent by {_mode_text(s)} on {sent_on}.",
+            f"4. सदर नोटीस दिनांक {sent_on} रोजी {_mode_text(s)} द्वारे पाठविण्यात आली.",
+        ),
+        f.notice_sent,
+    )
+    if f.tracking is not None:
+        w.add(
+            s.pick(
+                "5. The delivery of the notice is shown by the postal record in the file.",
+                "5. नोटीस पोहोचल्याचे पोस्टाच्या अभिलेखावरून दिसते.",
+            ),
+            f.tracking,
+        )
+    else:
+        w.add(
+            s.pick(
+                "5. Proof of delivery of the notice: "
+                + _missing("India Post tracking report showing the delivery of the notice")
+                + ".",
+                "5. नोटीस पोहोचल्याचा पुरावा: " + _missing("नोटीस पोहोचल्याचा इंडिया पोस्ट ट्रॅकिंग अहवाल") + ".",
+            ),
+            needs_review=True,
+            note=s.pick(
+                "No postal tracking report or acknowledgment card is in the file; the date of service "
+                "decides "
+                "the cause of action.",
+                "फाइलमध्ये पोस्टाचा ट्रॅकिंग अहवाल किंवा पोचपावती नाही; नोटीस मिळाल्याच्या दिनांकावर फिर्यादीचे "
+                "कारण अवलंबून आहे.",
+            ),
+        )
+    if f.reply_date is not None:
+        w.add(
+            s.pick(
+                f"6. The accused sent a reply dated {f.reply_date.text} through his advocate.",
+                f"6. आरोपीने आपल्या वकिलांमार्फत दिनांक {f.reply_date.text} रोजी उत्तर पाठविले.",
+            ),
+            f.reply_date.hit,
+        )
+    if f.no_payment is not None:
+        w.add(
+            s.pick(
+                "7. No payment has been received from the accused after the return of the cheque.",
+                "7. धनादेश परत आल्यानंतर आरोपीकडून कोणतीही रक्कम मिळालेली नाही.",
+            ),
+            f.no_payment,
+        )
+
+
+def in_cause_of_action(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    vb = s.verify_bare()
+    service = _served(s)
+    if service is None or f.notice_received is None:
+        w.add(
+            s.pick(
+                "1. The date on which the accused received the notice: "
+                + _missing("date of service of the notice; the cause of action is computed from it")
+                + ".",
+                "1. आरोपीस नोटीस मिळाल्याचा दिनांक: "
+                + _missing("नोटीस मिळाल्याचा दिनांक; त्यावरून फिर्यादीच्या कारणाची गणना होते")
+                + ".",
+            ),
+            needs_review=True,
+        )
+        return
+    deadline, cause = service + timedelta(days=15), service + timedelta(days=16)
+    later = _plus_one_month(cause)
+    conservative = later - timedelta(days=1)
+    w.add(
+        s.pick(
+            f"1. The accused received the notice on {f.notice_received.text}.",
+            f"1. आरोपीस नोटीस दिनांक {f.notice_received.text} रोजी मिळाली.",
+        ),
+        f.notice_received.hit,
+    )
+    w.add(
+        s.pick(
+            "2. The period of 15 days for payment under proviso (c) to Section 138 expired on "
+            f"{dmy(deadline)} "
+            f"without payment, and the cause of action arose on {dmy(cause)} (computed from the date of "
+            "receipt "
+            f"of the notice – {vb}).",
+            f"2. कलम 138 च्या परंतुक (c) प्रमाणे रक्कम अदा करण्याची 15 दिवसांची मुदत दिनांक {dmy(deadline)} रोजी "
+            f"संपली व रक्कम अदा न झाल्याने फिर्यादीचे कारण दिनांक {dmy(cause)} रोजी उद्भवले (नोटीस मिळाल्याच्या "
+            f"दिनांकावरून गणना – {vb}).",
+        ),
+        f.notice_received.hit,
+        f.no_payment,
+        needs_review=True,
+        note=s.pick(
+            "Computed by the demo from the documented date of service; verify.",
+            "नोंदलेल्या दिनांकावरून डेमोने केलेली गणना; पडताळा.",
+        ),
+    )
+    w.add(
+        s.pick(
+            "3. Under Section 142(1)(b) of the Negotiable Instruments Act, 1881 the complaint must be filed "
+            "within "
+            f"one month of the date on which the cause of action arises {v}. Courts exclude the day on which "
+            "the "
+            "cause of action arises when computing the month (Saketh India Ltd. v. India Securities Ltd., "
+            "1999; "
+            f"Econ Antri Ltd. v. Rom Industries Ltd., 2014 – {vb}): the last date is {dmy(conservative)} on "
+            "the "
+            f"conservative reading and {dmy(later)} when that day is excluded (both {vb}). The complaint "
+            "should "
+            f"therefore be filed by {dmy(conservative)}.",
+            "3. परक्राम्य संलेख अधिनियम, 1881 च्या कलम 142(1)(b) प्रमाणे फिर्यादीचे कारण उद्भवल्यापासून एका "
+            f"महिन्याच्या आत फिर्याद दाखल करणे आवश्यक आहे {v}. महिन्याची गणना करताना फिर्यादीचे कारण उद्भवल्याचा "
+            "दिवस वगळला जातो (Saketh India Ltd. v. India Securities Ltd., 1999; Econ Antri Ltd. v. Rom "
+            "Industries "
+            f"Ltd., 2014 – {vb}): काटेकोर गणनेनुसार शेवटचा दिनांक {dmy(conservative)} व तो दिवस वगळल्यास "
+            f"{dmy(later)} आहे (दोन्ही {vb}). त्यामुळे फिर्याद {dmy(conservative)} पर्यंत दाखल करावी.",
+        ),
+        needs_review=True,
+        note=s.pick(
+            "Both candidate last dates are computed; confirm the limitation with the advocate.",
+            "दोन्ही संभाव्य शेवटचे दिनांक गणनेने काढलेले आहेत; मुदतीची वकिलांकडून खात्री करा.",
+        ),
+    )
+    w.add(
+        s.pick(
+            "4. The present complaint is filed within one month of the date on which the cause of action "
+            "arose "
+            f"and is within limitation {v}.",
+            f"4. प्रस्तुत फिर्याद फिर्यादीचे कारण उद्भवल्यापासून एका महिन्याच्या आत, मुदतीत दाखल केली जात आहे {v}.",
+        ),
+        needs_review=True,
+        note=s.pick(
+            "Confirm the filing date against the last date above.",
+            "दाखल करण्याचा दिनांक वरील शेवटच्या दिनांकाशी पडताळा.",
+        ),
+    )
+
+
+def in_jurisdiction(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    vb = s.verify_bare()
+    if f.collecting_bank is None:
+        w.add(
+            s.pick(
+                "1. Territorial jurisdiction under Section 142(2)(a) of the Negotiable Instruments Act, 1881 "
+                f"{v}: " + _missing("branch of the bank where the complainant maintains its account") + ".",
+                f"1. परक्राम्य संलेख अधिनियम, 1881 च्या कलम 142(2)(a) प्रमाणे अधिकारक्षेत्र {v}: "
+                + _missing("फिर्यादीचे खाते असलेली बँकेची शाखा")
+                + ".",
+            ),
+            needs_review=True,
+        )
+        return
+    bank = f.collecting_bank.text
+    w.add(
+        s.pick(
+            f"1. The complainant delivered the cheque for collection through its account with {bank}. Under "
+            f"Section 142(2)(a) of the Negotiable Instruments Act, 1881, as amended in 2015 {v}, the "
+            "complaint lies "
+            "before the Court within whose local limits that branch is situated.",
+            f"1. फिर्यादीने सदर धनादेश {bank} येथील आपल्या खात्यामार्फत वटविण्यासाठी सादर केला. परक्राम्य संलेख "
+            f"अधिनियम, 1881 च्या कलम 142(2)(a) प्रमाणे (2015 ची सुधारणा – {vb}) ज्या न्यायालयाच्या स्थानिक हद्दीत ती "
+            "शाखा आहे, त्या न्यायालयास प्रस्तुत फिर्याद चालविण्याचे अधिकारक्षेत्र आहे.",
+        ),
+        f.collecting_bank.hit,
+        f.account,
+        needs_review=True,
+        note=s.pick(
+            "Confirm that the branch lies within the local limits of this Court.",
+            "ती शाखा या न्यायालयाच्या स्थानिक हद्दीत असल्याची खात्री करा.",
+        ),
+    )
+    if f.court_place is not None:
+        w.add(
+            s.pick(
+                "2. The statutory notice states that the complaint would be filed before the competent "
+                "court at "
+                f"{f.court_place.text}.",
+                f"2. वैधानिक नोटिशीत फिर्याद {f.court_place.text} येथील सक्षम न्यायालयात दाखल करण्यात येईल असे "
+                "नमूद आहे.",
+            ),
+            f.court_place.hit,
+        )
+
+
+def in_reliefs(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    vb = s.verify_bare()
+    amount = s.value(f.cheque_amount, "amount of the cheque", "धनादेशाची रक्कम")
+    w.add(
+        s.pick(
+            "It is therefore most respectfully prayed that this Hon'ble Court may be pleased to:\n"
+            "(a) take cognizance of the offence punishable under Section 138 of the Negotiable Instruments "
+            "Act, "
+            "1881 and issue process against the accused;\n"
+            "(b) try and punish the accused under Section 138 of the said Act;\n"
+            "(c) direct the accused to pay interim compensation under Section 143A of the said Act (up to "
+            "20% of "
+            f"the cheque amount of {amount});\n"
+            "(d) award compensation to the complainant under Section 357 CrPC / Section 395 BNSS (which of "
+            "them "
+            f"applies: {vb});\n"
+            "(e) pass any other order this Hon'ble Court deems fit in the interest of justice.",
+            "सबब, माननीय न्यायालयास नम्र प्रार्थना की:\n"
+            "(a) परक्राम्य संलेख अधिनियम, 1881 च्या कलम 138 अन्वये शिक्षापात्र गुन्ह्याची दखल घेऊन आरोपीविरुद्ध "
+            "आदेशिका काढावी;\n"
+            "(b) आरोपीविरुद्ध कलम 138 अन्वये खटला चालवून त्यास शिक्षा द्यावी;\n"
+            f"(c) कलम 143A अन्वये आरोपीस अंतरिम भरपाई देण्याचा आदेश द्यावा (धनादेशाच्या {amount} या रकमेच्या "
+            "कमाल 20%);\n"
+            "(d) फौजदारी प्रक्रिया संहितेचे कलम 357 / भारतीय नागरिक सुरक्षा संहितेचे कलम 395 अन्वये फिर्यादीस "
+            f"भरपाई मंजूर करावी (कोणती संहिता लागू – {vb});\n"
+            "(e) न्यायहितास्तव योग्य वाटेल असा अन्य आदेश द्यावा.",
+        ),
+        f.cheque,
+        needs_review=True,
+        note=s.pick(
+            "Under the proviso to Section 223(1) BNSS no cognizance is to be taken without giving the "
+            "accused an "
+            "opportunity of being heard; High Courts differ on whether this applies to s.138 complaints "
+            f"{v}.",
+            "भारतीय नागरिक सुरक्षा संहितेच्या कलम 223(1) च्या परंतुकानुसार आरोपीस सुनावणीची संधी दिल्याशिवाय दखल "
+            "घेऊ नये; हे कलम 138 च्या फिर्यादींना लागू होते की नाही याबाबत उच्च न्यायालयांचे मत भिन्न आहे "
+            f"{v}.",
+        ),
+    )
+
+
+def in_list_of_documents(s: InSection, w: Writer) -> None:
+    f = s.facts
+    v = s.verify()
+    vb = s.verify_bare()
+    documents = {d.kind: d for d in f.documents}
+    hits: list[Hit | None] = []
+
+    def present(kind: str, missing_en: str, missing_mr: str, suffix_en: str = "", suffix_mr: str = "") -> str:
+        document = documents.get(kind)
+        if document is None:
+            fallback = _IN_DOC_LABELS[kind]["mr" if s.language == "mr" else "en"][1]
+            return f"{_capital(fallback)}: {s.missing(missing_en, missing_mr)}"
+        hits.append(document.hit)
+        return _capital(in_document_label(document, s.language)) + s.pick(suffix_en, suffix_mr)
+
+    no = s.value(f.cheque_no, "cheque number", "धनादेश क्रमांक")
+    on = s.value(f.cheque_date, "date of the cheque", "धनादेशाचा दिनांक")
+    invoices = ", ".join(invoice.no for invoice in f.invoices) or s.missing("invoice numbers", "बीजक क्रमांक")
+    lines = [
+        s.pick("LIST OF DOCUMENTS", "कागदपत्रांची यादी"),
+        s.pick(
+            "1. Authorisation of the complainant's representative: "
+            + _missing("board resolution or power of attorney"),
+            "1. फिर्यादीच्या अधिकृत प्रतिनिधीचा अधिकार: " + _missing("संचालक मंडळाचा ठराव किंवा मुखत्यारपत्र"),
+        ),
+        s.pick(
+            f"2. Original Cheque No. {no} dated {on}: " + _missing("the original cheque"),
+            f"2. मूळ धनादेश क्रमांक {no}, दिनांक {on}: " + _missing("मूळ धनादेश"),
+        ),
+        "3. "
+        + present(
+            "memo",
+            "the bank's cheque return memo",
+            "बँकेचे धनादेश परत ज्ञापन",
+            " (scanned copy; the original is needed)",
+            " (स्कॅन प्रत; मूळ आवश्यक)",
+        ),
+        "4. " + present("notice", "copy of the statutory notice", "वैधानिक नोटिशीची प्रत", " (copy)", " (प्रत)"),
+        s.pick(
+            "5. Postal receipts and proof of delivery of the notice: "
+            + _missing("postal receipts and the proof of delivery"),
+            "5. नोटीस पाठविल्याच्या पावत्या व पोहोचल्याचा पुरावा: " + _missing("पोस्टाच्या पावत्या व पोहोच पुरावा"),
+        ),
+        "6. " + present("reply", "reply of the accused, if any", "आरोपीचे उत्तर (असल्यास)"),
+        "7. " + present("receipt", "acknowledgment of delivery of the goods", "माल मिळाल्याची पोचपावती"),
+        "8. " + present("statement", "statement of account", "खाते उतारा"),
+        s.pick(
+            f"9. Invoices {invoices}: " + _missing("copies of the invoices"),
+            f"9. बीजके {invoices}: " + _missing("बीजकांच्या प्रती"),
+        ),
+        s.pick(
+            "10. Affidavit of evidence of the complainant (Section 145 of the Negotiable Instruments Act "
+            f"– {vb}): "
+            "to be filed",
+            f"10. फिर्यादीचे पुराव्याचे शपथपत्र (परक्राम्य संलेख अधिनियमाचे कलम 145 – {vb}): दाखल करावयाचे",
+        ),
+        s.pick(
+            "11. Certificate under Section 63 of the Bharatiya Sakshya Adhiniyam, 2023 for the electronic "
+            "records "
+            f"(e-mail, ledger print-out) {v}: to be filed",
+            "11. इलेक्ट्रॉनिक अभिलेखांसाठी (ई-मेल, खाते उताऱ्याची प्रत) भारतीय साक्ष्य अधिनियम, 2023 च्या कलम 63 "
+            f"अन्वये प्रमाणपत्र {v}: दाखल करावयाचे",
+        ),
+    ]
+    w.add("\n".join(lines), *hits)
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+IN_COMPOSERS: dict[tuple[str, str], InComposer] = {
+    ("cheque_complaint", "synopsis"): in_synopsis,
+    ("cheque_complaint", "parties"): in_parties,
+    ("cheque_complaint", "debt_and_cheque"): in_debt_and_cheque,
+    ("cheque_complaint", "dishonour_and_notice"): in_dishonour_and_notice,
+    ("cheque_complaint", "cause_of_action_limitation"): in_cause_of_action,
+    ("cheque_complaint", "jurisdiction"): in_jurisdiction,
+    ("cheque_complaint", "reliefs"): in_reliefs,
+    ("cheque_complaint", "list_of_documents"): in_list_of_documents,
+}
+"""Composers of the s.138 complaint (T4 English, T5 Marathi), keyed by (objective, section key)."""
+IN_COMPOSER_LANGUAGES = frozenset({"en", "mr"})
+"""Languages the dedicated composers write; any other language gets the generic composer."""
+
+# Texts of the generic composer and of revise mode, per draft language (Hindi and Marathi machine-written).
+_IN_QUOTE_LEAD: dict[str, str] = {
+    "en": "According to {source}: “{quote}”",
+    "hi": "{source} के अनुसार: “{quote}”",
+    "mr": "{source} नुसार: “{quote}”",
+}
+_IN_NOTHING_FOUND: dict[str, str] = {
+    "en": "data for the section “{title}” not found in the documents",
+    "hi": "“{title}” खंड के लिए आवश्यक जानकारी दस्तावेज़ों में नहीं मिली",
+    "mr": "“{title}” विभागासाठी आवश्यक माहिती कागदपत्रांत सापडली नाही",
+}
+_IN_REVISION_LEAD: dict[str, str] = {
+    "en": "Further, {source} records: “{quote}”",
+    "hi": "इसके अतिरिक्त, {source} में दर्ज है: “{quote}”",
+    "mr": "याशिवाय, {source} मध्ये नमूद आहे: “{quote}”",
+}
+_IN_REVISION_NOTE: dict[str, str] = {
+    "en": "Added in line with the advocate's feedback – to be checked.",
+    "hi": "अधिवक्ता की टिप्पणी के अनुसार जोड़ा गया – जाँच आवश्यक।",
+    "mr": "वकिलांच्या सूचनेनुसार जोडले – तपासणी आवश्यक.",
+}
+_IN_REVISION_NOTHING: dict[str, str] = {
+    "en": "the data needed for the addition requested in the feedback (“{excerpt}”) is not in the documents",
+    "hi": "टिप्पणी (“{excerpt}”) में माँगी गई जानकारी दस्तावेज़ों में नहीं मिली",
+    "mr": "सूचनेत (“{excerpt}”) मागितलेली माहिती कागदपत्रांत सापडली नाही",
+}
+
+
+def _in_text_language(language: str) -> str:
+    return language if language in ("en", "hi", "mr") else "en"
+
+
+def in_source_name(s: InSection, passage: Passage) -> str:
+    """How a paragraph names its source: the document's kind and date and the page label, never a file name
+    when the kind is known (``the reply of the accused dated 22.09.2026 (¶ 1–12)``)."""
+    language = _in_text_language(s.language)
+    document = next(
+        (d for d in s.facts.documents if d.hit.unit.passage.document_ref == passage.document_ref), None
+    )
+    label = in_document_label(document, language) if document is not None else passage.filename
+    if language == "en" and document is not None and document.kind != "other":
+        label = f"the {label}"
+    return f"{label} ({passage.page_label})"
+
+
+def generic_in(s: InSection, w: Writer) -> None:
+    """Any India-profile section without a dedicated composer: the most relevant passages, quoted verbatim
+    with a lead-in in the draft language, or a marker when the documents have nothing for the section."""
+    language = _in_text_language(s.language)
+    terms = in_terms(s.title) | in_terms(s.instructions)
+    for hit in relevant_in(s.corpus, terms, set(), limit=3):
+        w.add(
+            _IN_QUOTE_LEAD[language].format(source=in_source_name(s, hit.unit.passage), quote=hit.quote()),
+            hit,
+        )
+    if not w.paragraphs:
+        w.add(missing_marker(language, _IN_NOTHING_FOUND[language].format(title=s.title)))
+
+
+def revise_in(s: InSection, w: Writer) -> None:
+    """Revise mode for India-profile drafts: the current paragraphs are kept and the feedback is applied as
+    a flagged paragraph quoting the passage it points at (its keywords, and a date it names), in the draft
+    language; a marker when the documents have nothing to offer."""
+    language = _in_text_language(s.language)
+    cited = _keep_current_paragraphs(s.ctx, w)
+    feedback = collapse(str(s.ctx.extras.get("feedback") or ""))
+    hits = relevant_in(s.corpus, in_terms(feedback), in_dates_of(feedback), exclude=cited, limit=1)
+    if hits:
+        hit = hits[0]
+        w.add(
+            _IN_REVISION_LEAD[language].format(source=in_source_name(s, hit.unit.passage), quote=hit.quote()),
+            hit,
+            needs_review=True,
+            note=_IN_REVISION_NOTE[language],
+        )
+    else:
+        excerpt = feedback if len(feedback) <= 80 else feedback[:77].rstrip() + "…"
+        w.add(missing_marker(language, _IN_REVISION_NOTHING[language].format(excerpt=excerpt)))
+
+
+def draft_section_in(
+    ctx: DemoContext, section_info: Mapping[str, Any], template_info: Mapping[str, Any]
+) -> DraftSectionOutput:
+    """India-profile drafting: the dedicated composers for the s.138 complaint in English and Marathi, the
+    generic composer otherwise, revise mode; everything written in the draft's output language."""
+    language = str(ctx.extras.get("output_language") or template_info.get("language") or "en")
+    key = str(section_info.get("key") or "")
+    corpus = Corpus(ctx.passages, profile=INDIA_PROFILE)
+    section = InSection(
+        key=key,
+        title=str(section_info.get("title") or key or "Section"),
+        instructions=str(section_info.get("instructions") or ""),
+        objective=str(template_info.get("objective")) if template_info.get("objective") else None,
+        language=language,
+        ctx=ctx,
+        corpus=corpus,
+        facts=InFacts(corpus, ctx.case),
+    )
+    writer = Writer(language=_in_text_language(language))
+    if ctx.extras.get("mode") == "revise":
+        revise_in(section, writer)
+    else:
+        composer = (
+            IN_COMPOSERS.get((section.objective or "", key)) if language in IN_COMPOSER_LANGUAGES else None
+        )
+        (composer or generic_in)(section, writer)
+    if not writer.paragraphs:
+        text_language = _in_text_language(language)
+        writer.add(
+            missing_marker(text_language, _IN_NOTHING_FOUND[text_language].format(title=section.title))
+        )
+    return writer.output()
+
+
 # =========================================================================== entry point
 @register_structured(DraftSectionOutput)
 def draft_section(ctx: DemoContext, instruction: str) -> DraftSectionOutput:
@@ -1572,6 +2960,8 @@ def draft_section(ctx: DemoContext, instruction: str) -> DraftSectionOutput:
     raw_template = ctx.extras.get("template")
     section_info: Mapping[str, Any] = raw_section if isinstance(raw_section, Mapping) else {}
     template_info: Mapping[str, Any] = raw_template if isinstance(raw_template, Mapping) else {}
+    if legal_profile(ctx) == INDIA_PROFILE:
+        return draft_section_in(ctx, section_info, template_info)
     key = str(section_info.get("key") or "")
     corpus = Corpus(ctx.passages)
     section = Section(
@@ -1594,4 +2984,15 @@ def draft_section(ctx: DemoContext, instruction: str) -> DraftSectionOutput:
     return writer.output()
 
 
-__all__ = ["COMPOSERS", "Corpus", "Facts", "article", "draft_section", "split_sentences"]
+__all__ = [
+    "COMPOSERS",
+    "IN_COMPOSERS",
+    "Corpus",
+    "Facts",
+    "InFacts",
+    "article",
+    "draft_section",
+    "draft_section_in",
+    "split_sentences",
+    "split_sentences_in",
+]

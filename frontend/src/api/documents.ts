@@ -21,7 +21,7 @@ import {
   type AuthEventDetail,
 } from './client';
 import { caseKeys } from './cases';
-import type { Id, IsoDateTime, UserRef } from './types';
+import { isContentLanguage, type ContentLanguage, type Id, type IsoDateTime, type UserRef } from './types';
 
 // ---------------------------------------------------------------------------------------------
 // Types (field names mirror the backend JSON)
@@ -48,6 +48,16 @@ export interface CaseDocument {
   created_at: IsoDateTime;
   processed_at: IsoDateTime | null;
   uploaded_by: UserRef | null;
+  /**
+   * Language chosen at upload: decides the OCR models, the stored page labels and the search
+   * configuration. Changed only with `PATCH /api/documents/{id}` (the document is processed again).
+   */
+  content_language: ContentLanguage;
+  /**
+   * Language detected in the extracted text (`null`: not sure). A clear disagreement with
+   * `content_language` comes with the warning `language_mismatch`; the language never changes by itself.
+   */
+  detected_language: ContentLanguage | null;
 }
 
 export interface DocumentPageInfo {
@@ -92,6 +102,8 @@ export interface SearchHit {
   /** `[start, end)` offsets into `snippet`. */
   highlights: [number, number][];
   score: number;
+  /** Content language of the passage (its document's language), for `lang` on the snippet. */
+  language: ContentLanguage;
 }
 
 export interface SearchResponse {
@@ -123,6 +135,11 @@ export interface UploadOptions {
   /** Called with the uploaded fraction (0–1) as the request body is sent. */
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
+  /**
+   * Content language of the document (multipart field `language`). Sent only when it is a known
+   * content language; without it the server uses the case language.
+   */
+  language?: string | null;
 }
 
 const SESSION_INVALID_CODES = new Set(['not_authenticated', 'session_expired']);
@@ -229,6 +246,7 @@ export async function uploadDocument(caseId: string, file: File, options: Upload
   const path = apiPath`/api/cases/${caseId}/documents`;
   const form = new FormData();
   form.append('file', file, file.name);
+  if (isContentLanguage(options.language)) form.append('language', options.language);
   if (typeof XMLHttpRequest === 'undefined') {
     const created = await api.upload<CaseDocument>(path, form, { signal: options.signal });
     options.onProgress?.(1);
@@ -258,6 +276,12 @@ export const documentsApi = {
   page: (documentId: string, pageNo: number, signal?: AbortSignal) =>
     api.get<DocumentPageText>(apiPath`/api/documents/${documentId}/pages/${pageNo}`, { signal }),
   remove: (documentId: string) => api.delete(apiPath`/api/documents/${documentId}`),
+  /**
+   * `PATCH /api/documents/{id}`: process the document again in another content language (OCR,
+   * page labels, search). 409 `conflict` while it is being processed.
+   */
+  updateLanguage: (documentId: string, contentLanguage: ContentLanguage) =>
+    api.patch<CaseDocument>(apiPath`/api/documents/${documentId}`, { content_language: contentLanguage }),
   filePath: (documentId: string) => apiPath`/api/documents/${documentId}/file`,
   search: (caseId: string, q: string, signal?: AbortSignal) =>
     api.get<SearchResponse>(apiPath`/api/cases/${caseId}/search`, {
@@ -316,6 +340,33 @@ export function useCaseSearch(caseId: string, query: string) {
     queryFn: ({ signal }) => documentsApi.search(caseId, q, signal),
     enabled: !!caseId && q.length >= SEARCH_MIN_LENGTH && q.length <= SEARCH_MAX_LENGTH,
     staleTime: 30_000,
+  });
+}
+
+/**
+ * Changes a document's content language. The server re-processes the document, which replaces all
+ * of its pages and passages (new chunk ids), so every cached view of the document is refreshed and
+ * cached passages are dropped (source links then open the page, see `SourceDrawer`). A 409 means
+ * the document is being processed: the cached document is refreshed as well, so the UI shows that.
+ */
+export function useUpdateDocumentLanguage(caseId: string, documentId: string) {
+  const queryClient = useQueryClient();
+  const refresh = async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: documentKeys.detail(documentId) }),
+      queryClient.invalidateQueries({ queryKey: documentKeys.list(caseId) }),
+      queryClient.invalidateQueries({ queryKey: ['cases', caseId, 'search'] }),
+    ]);
+  };
+  return useMutation({
+    mutationFn: (contentLanguage: ContentLanguage) => documentsApi.updateLanguage(documentId, contentLanguage),
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: ['chunks'] });
+      await refresh();
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.status === 409) await refresh();
+    },
   });
 }
 

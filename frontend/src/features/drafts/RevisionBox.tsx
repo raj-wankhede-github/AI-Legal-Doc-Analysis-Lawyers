@@ -8,6 +8,7 @@ import {
   useReviseDraft,
   type DraftSection,
 } from '../../api/drafts';
+import { useProfileContext } from '../../api/auth';
 import { notifySuccess } from '../../components';
 import { DraftErrorAlert } from './DraftErrorAlert';
 import { cleanMultiline } from './draftUtils';
@@ -26,6 +27,7 @@ export interface RevisionBoxProps {
  */
 export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxProps) {
   const { t } = useTranslation('drafts');
+  const profile = useProfileContext();
   const [feedback, setFeedback] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
@@ -83,7 +85,7 @@ export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxPr
           <Stack gap={2}>
             <Textarea
               label={t('revise.feedback_label')}
-              placeholder={t('revise.feedback_placeholder')}
+              placeholder={t('revise.feedback_placeholder', { context: profile })}
               value={feedback}
               onChange={(event) => setFeedback(event.currentTarget.value)}
               error={feedbackError}

@@ -108,3 +108,37 @@ backup: ## Dump PostgreSQL + archive the document store into ./backups (see depl
 clean: ## Remove local caches and build output (keeps virtualenv, node_modules and data)
 	rm -rf backend/.pytest_cache backend/.mypy_cache backend/.ruff_cache backend/htmlcov backend/.coverage \
 		backend/coverage.xml frontend/dist frontend/coverage
+
+# ----------------------------------------------------------------------------- OCR proof (Docker)
+# The Hindi/Marathi OCR proof of CI, locally: builds the backend image under a name that cannot collide with
+# your own tags, checks its Tesseract models (hun, eng, hin, mar) and runs `python -m verdictum.ocr_selftest`
+# on samples/ocr-smoke in a locked-down container (ARGS=--report-only: sanity gates only, no thresholds).
+# It deletes nothing: at the end it prints the commands that remove only the images this run added
+# (docs/design/indic/DESIGN.md, Appendix D).
+OCR_SMOKE_IMAGE := verdictum-indic-verify/api:indic
+
+.PHONY: ocr-smoke
+ocr-smoke: ## Build the backend image and run the Hindi/Marathi OCR self-test in it (deletes nothing)
+	@images_before="$$(docker image ls -q --no-trunc | sort -u)"; \
+	cache_before="$$(docker builder du 2>/dev/null | tail -n 1 || true)"; \
+	fixtures="$$(cd samples/ocr-smoke && { pwd -W 2>/dev/null || pwd; })"; \
+	status=0; \
+	( docker build -t $(OCR_SMOKE_IMAGE) backend || exit; \
+	  langs="$$(docker run --rm --network none --entrypoint tesseract $(OCR_SMOKE_IMAGE) --list-langs 2>/dev/null)" \
+	    || exit; \
+	  for l in hun eng hin mar; do \
+	    printf '%s\n' "$$langs" | grep -qx "$$l" \
+	      || { echo "tesseract language pack missing in image: $$l" >&2; exit 1; }; \
+	  done; \
+	  docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL \
+	    --security-opt no-new-privileges:true \
+	    -v "$$fixtures:/fixtures:ro" $(OCR_SMOKE_IMAGE) \
+	    python -m verdictum.ocr_selftest --fixtures /fixtures $(ARGS) \
+	) || status=$$?; \
+	added="$$(comm -13 <(printf '%s\n' "$$images_before") <(docker image ls -q --no-trunc | sort -u))"; \
+	echo; \
+	echo "make ocr-smoke deleted nothing. To remove only what this run added (DESIGN.md Appendix D):"; \
+	if [ -n "$$added" ]; then printf '  docker image rm -f %s\n' $$added; else echo "  (no new images)"; fi; \
+	echo "  build cache before this run: $${cache_before:-unknown} (now: docker builder du)"; \
+	echo "  docker builder prune -af   # only if the cache was empty (Total: 0B) before this run"; \
+	exit $$status

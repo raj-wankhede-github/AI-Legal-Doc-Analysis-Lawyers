@@ -24,6 +24,7 @@ import type {
   LoginRequest,
   LoginResponse,
   Me,
+  MeFirm,
   Meta,
   MfaDisableRequest,
   MfaEnableResponse,
@@ -299,6 +300,30 @@ export function useDirectory() {
     enabled: isFullySignedIn(me),
     staleTime: 60_000,
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Legal profile
+// ---------------------------------------------------------------------------------------------
+
+/** The signed-in user's firm (`undefined` while loading or signed out). */
+export function useFirm(): MeFirm | undefined {
+  const { data: me } = useMe();
+  return me ? me.firm : undefined;
+}
+
+/**
+ * i18next `context` of profile-specific texts: India-profile firms get the `<key>_in` variant
+ * (Indian examples in placeholders and example questions), every other firm the base key.
+ * Usage: `t('form.title_placeholder', { context: profileContext(firm) })`.
+ */
+export function profileContext(firm: Pick<MeFirm, 'legal_profile'> | null | undefined): 'in' | undefined {
+  return firm?.legal_profile === 'in' ? 'in' : undefined;
+}
+
+/** {@link profileContext} of the signed-in user's firm. */
+export function useProfileContext(): 'in' | undefined {
+  return profileContext(useFirm());
 }
 
 // ---------------------------------------------------------------------------------------------

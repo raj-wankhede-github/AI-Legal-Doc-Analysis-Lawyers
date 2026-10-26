@@ -852,8 +852,8 @@ make test-frontend                 # Vitest
 ```
 
 **Not yet done:** an independent penetration test, a dedicated multi-lens security review, functional
-Playwright E2E specs (the only spec, `frontend/e2e/screenshots.spec.ts`, signs in through the real login form and
-captures screenshots; it tests no security behaviour), and evaluation runs against the real Claude API.
+Playwright E2E specs (the only specs, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts`, sign in
+through the real login form and capture screenshots; they test no security behaviour), and evaluation runs against the real Claude API.
 
 ## Known gaps and residual risks
 
@@ -885,7 +885,7 @@ Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, 
 | 21 | The ACME flow and HTTPS Host-mismatch handling with a real domain were not verified (no public DNS during the build) | Possible differences at go-live | Verify on the target host |
 | 22 | Cookies do not use the `__Host-` prefix; HSTS has no `preload` | Weaker protection against subdomain cookie injection (the CSRF token is HMAC-bound, so tossing does not help) | Optional hardening |
 | 23 | No WebAuthn/passkeys; TOTP can be phished in real time | Account takeover through phishing | Next: WebAuthn |
-| 24 | The demo seed (`python -m verdictum.seed`) creates five demo accounts (`…@kovacs-tarsai.example`, `admin@horvath-legal.example`; one with MFA on and a secret that is never shown) that share one password, by default the public `Verdictum-Demo-2026!` | Anyone who knows the public password can sign in to a seeded stack that is reachable from a network | The public password is used only when `VERDICTUM_PUBLIC_URL` is a localhost address; the seed refuses `VERDICTUM_ENV=production`, and a run without `VERDICTUM_ENV` against a non-SQLite database; `--allow-production` also requires a password of its own (`--password-stdin` or `VERDICTUM_SEED_PASSWORD`) and a configuration that passes the production checks; the password must pass the policy and is printed only when it is the public default outside production; the compose `seed` service is opt-in (profile `demo`); existing accounts are never taken over, and the seed runs no other firm's background jobs. Seed only local evaluation stacks bound to `127.0.0.1`, and never a database with client data ([Deployment §12](deployment.md#12-production-readiness-checklist)) |
+| 24 | The demo seed (`python -m verdictum.seed`) creates eight demo accounts (`…@kovacs-tarsai.example`, `admin@horvath-legal.example`, `…@deshpande-advocates.example`; one with MFA on and a secret that is never shown) that share one password, by default the public `Verdictum-Demo-2026!` | Anyone who knows the public password can sign in to a seeded stack that is reachable from a network | The public password is used only when `VERDICTUM_PUBLIC_URL` is a localhost address; the seed refuses `VERDICTUM_ENV=production`, and a run without `VERDICTUM_ENV` against a non-SQLite database; `--allow-production` also requires a password of its own (`--password-stdin` or `VERDICTUM_SEED_PASSWORD`) and a configuration that passes the production checks; the password must pass the policy and is printed only when it is the public default outside production; the compose `seed` service is opt-in (profile `demo`); existing accounts are never taken over, and the seed runs no other firm's background jobs. Seed only local evaluation stacks bound to `127.0.0.1`, and never a database with client data ([Deployment §12](deployment.md#12-production-readiness-checklist)) |
 
 ## Production hardening checklist
 

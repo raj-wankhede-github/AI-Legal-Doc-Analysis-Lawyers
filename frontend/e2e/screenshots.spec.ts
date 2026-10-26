@@ -1,6 +1,7 @@
 /**
- * README screenshots: drives the real UI with the demo seed data and writes 1440 px wide PNGs
- * (except 23, a 2× close-up of the header).
+ * README screenshots of the Hungarian demo firm (`E2E_FIRM=hu`, the default; the Indian firm's set
+ * is `screenshots-in.spec.ts`): drives the real UI with the demo seed data and writes 1440 px wide
+ * PNGs (except 23, a 2× close-up of the header).
  * `E2E_LANG` picks the UI language and the output folder:
  *
  * - `en` (default): `docs/images/screenshots-en/` — 01-login.png … 21-account-security.png,
@@ -36,6 +37,7 @@
  * covered by labelled boxes in the image; they are never captured.
  */
 import type { Locator, Page } from '@playwright/test';
+import { RUN_FIRM } from './support/firm';
 import { OTHER_LANGUAGE, RUN_LANGUAGE, escapeRegExp, tr, type Language } from './support/i18n';
 import {
   CONTENT_TIMEOUT,
@@ -71,6 +73,11 @@ import {
 
 test.use({ colorScheme: 'light', reducedMotion: 'reduce' });
 test.describe.configure({ mode: 'default', timeout: 90_000 });
+test.skip(RUN_FIRM !== 'hu', 'Screenshots of the Hungarian demo firm (E2E_FIRM=hu)');
+
+/** The languages of this set (`firm.ts`): English and Hungarian. */
+type SetLanguage = 'en' | 'hu';
+const inSet = (language: Language): SetLanguage => (language === 'hu' ? 'hu' : 'en');
 
 /** The page title (`PageHeader` renders it as the only level-2 heading). */
 const pageTitle = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 2, name });
@@ -79,13 +86,13 @@ const pageTitle = (page: Page, name: string | RegExp) => page.getByRole('heading
 const TALL = 1600;
 
 /** A money amount as the app formats it per UI language (en-GB "US$50.00", hu-HU "50,00 USD"). */
-const AMOUNT: Readonly<Record<Language, RegExp>> = {
+const AMOUNT: Readonly<Record<SetLanguage, RegExp>> = {
   en: /US\$\d[\d,]*\.\d{2}/,
   hu: /\d[\d\s\u00a0\u202f]*,\d{2,4}[\s\u00a0\u202f]USD/,
 };
 
 /** Labels of the boxes that cover the MFA enrolment secrets in shot 21 (not UI texts). */
-const COVER_LABELS: Readonly<Record<Language, { qr: string; secret: string }>> = {
+const COVER_LABELS: Readonly<Record<SetLanguage, { qr: string; secret: string }>> = {
   en: { qr: 'QR code hidden (demo)', secret: 'Secret hidden' },
   hu: { qr: 'QR-kód elrejtve (demó)', secret: 'Kulcs elrejtve' },
 };
@@ -392,7 +399,7 @@ test.describe('signed in as the demo firm admin', () => {
     await expect(app.getByTestId('budget-card')).toBeVisible({ timeout: CONTENT_TIMEOUT });
     await expect(app.getByTestId('usage-kpis')).toBeVisible();
     // Amounts in the UI language's number format (English: decimal point, "US$50.00").
-    await expect.soft(app.getByTestId('budget-card')).toContainText(AMOUNT[RUN_LANGUAGE]);
+    await expect.soft(app.getByTestId('budget-card')).toContainText(AMOUNT[inSet(RUN_LANGUAGE)]);
     const byDay = app.getByTestId('usage-by-day');
     await expect(byDay).toBeVisible();
     // The seed's illustrative usage history gives the cost chart (the default metric) its bars.
@@ -448,8 +455,8 @@ test.describe('signed in as the demo firm admin', () => {
       await snap(app, '21-account-security.png', {
         fullPage: true,
         cover: [
-          { locator: setup.getByTestId('mfa-qr'), label: COVER_LABELS[RUN_LANGUAGE].qr },
-          { locator: setup.getByTestId('mfa-secret'), label: COVER_LABELS[RUN_LANGUAGE].secret },
+          { locator: setup.getByTestId('mfa-qr'), label: COVER_LABELS[inSet(RUN_LANGUAGE)].qr },
+          { locator: setup.getByTestId('mfa-secret'), label: COVER_LABELS[inSet(RUN_LANGUAGE)].secret },
         ],
       });
     } finally {
@@ -472,7 +479,7 @@ test.describe('signed in as the demo firm admin', () => {
         await expect(navCases.first()).toBeVisible();
         await expect(app.getByRole('article', { name: SAMPLE_CASE_TITLE })).toBeVisible({ timeout: CONTENT_TIMEOUT });
         await expect(app.getByTestId('ai-cost-tile')).toBeVisible();
-        await expect.soft(app.getByTestId('ai-cost-tile')).toContainText(AMOUNT[other]);
+        await expect.soft(app.getByTestId('ai-cost-tile')).toContainText(AMOUNT[inSet(other)]);
         await snap(app, OTHER_LANGUAGE_SHOT, { language: other });
       } else {
         // The case overview in English: navigation, case details and the five workflow steps (the

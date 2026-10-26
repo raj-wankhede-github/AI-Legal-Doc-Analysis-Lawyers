@@ -9,6 +9,7 @@ import {
   type AnalysisRun,
   type AnalysisStep,
 } from '../../api/analysis';
+import { useProfileContext } from '../../api/auth';
 import { hasErrorCode } from '../../api/client';
 import { ErrorAlert } from '../../components';
 
@@ -28,6 +29,7 @@ export interface StepRunFormProps {
 /** Lawyer guidance textarea + run button (rendered for editors and owners only). */
 export function StepRunForm({ caseId, step, guidance, onGuidanceChange, hasRuns, busy, onStarted }: StepRunFormProps) {
   const { t } = useTranslation('analysis');
+  const profile = useProfileContext();
   const start = useStartAnalysis(caseId);
   const [localError, setLocalError] = useState<string | null>(null);
   const length = guidance.length;
@@ -50,7 +52,7 @@ export function StepRunForm({ caseId, step, guidance, onGuidanceChange, hasRuns,
         <Textarea
           label={t('guidance.label')}
           description={t('guidance.description')}
-          placeholder={t('guidance.placeholder')}
+          placeholder={t('guidance.placeholder', { context: profile })}
           value={guidance}
           onChange={(event) => {
             onGuidanceChange(event.currentTarget.value);

@@ -6,7 +6,10 @@ housekeeping (expired rate-limit buckets, long-expired sessions). Stops graceful
 ``VERDICTUM_WORKER_EMBEDDED=true``).
 
 At start-up the worker logs ``ocr.language_pack_missing`` once when a Tesseract model of the OCR allow-list
-(``VERDICTUM_OCR_LANGUAGES``) is not installed: OCR of that language would fail on every page.
+(``VERDICTUM_OCR_LANGUAGES``) is not installed. Tesseract does not fail for such a language: it warns, reads
+the page with the remaining model (``eng``) and returns unusable low-confidence Latin text, stored with
+``ocr_low_confidence`` (or re-read by vision where that is enabled). This log line and the OCR self-test
+(:mod:`verdictum.ocr_selftest`) are what catch it.
 """
 
 from __future__ import annotations

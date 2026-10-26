@@ -26,11 +26,12 @@ import {
   useCreateTaxonomyItem,
   useUpdateTaxonomyItem,
   type AdminTaxonomyItem,
+  type CreateTaxonomyItemRequest,
   type UpdateTaxonomyItemRequest,
 } from '../../api/admin';
-import { taxonomyLabel } from '../../api/auth';
+import { taxonomyLabel, useFirm } from '../../api/auth';
 import { isApiError } from '../../api/client';
-import type { TaxonomyKind } from '../../api/types';
+import type { LegalProfile, TaxonomyKind } from '../../api/types';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess, useNotifyError } from '../../components/notify';
 import {
@@ -44,18 +45,50 @@ import {
   TAXONOMY_SORT_MAX,
 } from './adminUtils';
 
-type FieldName = 'key' | 'label_hu' | 'label_en' | 'sort_order';
+type LabelField = 'label_hu' | 'label_en' | 'label_hi' | 'label_mr';
+type FieldName = 'key' | LabelField | 'sort_order';
+type FieldErrorCode = 'key_invalid' | 'label_invalid' | 'sort_invalid' | 'key_exists';
+
+/**
+ * The label columns an admin edits, per legal profile. Hungarian firms keep the Hungarian and the
+ * English label, both required. India-profile firms edit the English label (required; the server
+ * mirrors it into the Hungarian one) and optional Hindi and Marathi labels. The first field
+ * suggests the key.
+ */
+const LABEL_FIELDS: Readonly<Record<LegalProfile, readonly { field: LabelField; required: boolean }[]>> = {
+  hu: [
+    { field: 'label_hu', required: true },
+    { field: 'label_en', required: true },
+  ],
+  in: [
+    { field: 'label_en', required: true },
+    { field: 'label_hi', required: false },
+    { field: 'label_mr', required: false },
+  ],
+};
+
+type Labels = Partial<Record<LabelField, string>>;
+
+/** A required label must be 1–100 characters; an optional one may also be empty. */
+function labelOk(value: string, required: boolean): boolean {
+  return required ? isValidTaxonomyLabel(value) : cleanLabel(value).length === 0 || isValidTaxonomyLabel(value);
+}
+
+function useLabelFields(): readonly { field: LabelField; required: boolean }[] {
+  return LABEL_FIELDS[useFirm()?.legal_profile ?? 'hu'];
+}
 
 /** Maps server validation / conflict errors onto form fields; the rest is shown as an alert. */
-function serverFieldErrors(error: unknown): Partial<Record<FieldName, 'key_invalid' | 'label_invalid' | 'sort_invalid' | 'key_exists'>> {
+function serverFieldErrors(error: unknown): Partial<Record<FieldName, FieldErrorCode>> {
   if (!isApiError(error)) return {};
   if (error.code === 'taxonomy_key_exists') return { key: 'key_exists' };
   if (error.code !== 'validation_error') return {};
   const fields = fieldErrors(error.details);
-  const result: Partial<Record<FieldName, 'key_invalid' | 'label_invalid' | 'sort_invalid' | 'key_exists'>> = {};
+  const result: Partial<Record<FieldName, FieldErrorCode>> = {};
   if (fields['key']) result.key = 'key_invalid';
-  if (fields['label_hu']) result.label_hu = 'label_invalid';
-  if (fields['label_en']) result.label_en = 'label_invalid';
+  for (const field of ['label_hu', 'label_en', 'label_hi', 'label_mr'] as const) {
+    if (fields[field]) result[field] = 'label_invalid';
+  }
   if (fields['sort_order']) result.sort_order = 'sort_invalid';
   return result;
 }
@@ -81,38 +114,47 @@ function AddItemForm({ kind, nextSortOrder }: { kind: TaxonomyKind; nextSortOrde
   const { t, i18n } = useTranslation('admin');
   const errorText = useFieldErrorText();
   const create = useCreateTaxonomyItem();
+  const fields = useLabelFields();
   const [key, setKey] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
-  const [labelHu, setLabelHu] = useState('');
-  const [labelEn, setLabelEn] = useState('');
+  const [labels, setLabels] = useState<Labels>({});
   const [submitted, setSubmitted] = useState(false);
 
   const keyOk = TAXONOMY_KEY_PATTERN.test(key);
-  const huOk = isValidTaxonomyLabel(labelHu);
-  const enOk = isValidTaxonomyLabel(labelEn);
+  const labelsOk = fields.every(({ field, required }) => labelOk(labels[field] ?? '', required));
   const server = serverFieldErrors(create.error);
   const hasFieldError = Object.keys(server).length > 0;
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setSubmitted(true);
-    if (!keyOk || !huOk || !enOk || create.isPending) return;
-    const labels = { label_hu: cleanLabel(labelHu), label_en: cleanLabel(labelEn) };
+    if (!keyOk || !labelsOk || create.isPending) return;
+    // Optional labels are sent only when filled in.
+    const cleaned: Labels = {};
+    for (const { field } of fields) {
+      const value = cleanLabel(labels[field] ?? '');
+      if (value) cleaned[field] = value;
+    }
+    const body: CreateTaxonomyItemRequest = {
+      kind,
+      key,
+      ...cleaned,
+      label_en: cleaned.label_en ?? '',
+      sort_order: Math.min(nextSortOrder, TAXONOMY_SORT_MAX),
+    };
     try {
-      await create.mutateAsync({
-        kind,
-        key,
-        ...labels,
-        sort_order: Math.min(nextSortOrder, TAXONOMY_SORT_MAX),
-      });
-      // The notification is interface text: the label in the UI language (English unless it is Hungarian).
-      const label = taxonomyLabel(labels, i18n.resolvedLanguage ?? i18n.language);
+      await create.mutateAsync(body);
+      // The notification is interface text: the label in the UI language (English unless it is
+      // Hungarian, or a Hindi or Marathi label in that interface).
+      const label = taxonomyLabel(
+        { label_hu: cleaned.label_hu ?? '', label_en: body.label_en, label_hi: cleaned.label_hi, label_mr: cleaned.label_mr },
+        i18n.resolvedLanguage ?? i18n.language,
+      );
       notifySuccess(i18n.t('admin:taxonomy.added', { label }));
       create.reset();
       setKey('');
       setKeyTouched(false);
-      setLabelHu('');
-      setLabelEn('');
+      setLabels({});
       setSubmitted(false);
     } catch {
       // Field errors / alert below.
@@ -127,26 +169,23 @@ function AddItemForm({ kind, nextSortOrder }: { kind: TaxonomyKind; nextSortOrde
             {t('taxonomy.add_title')}
           </Text>
           <Group align="flex-start" gap="sm" wrap="wrap">
-            <TextInput
-              label={t('taxonomy.columns.label_hu')}
-              value={labelHu}
-              maxLength={TAXONOMY_LABEL_MAX + 20}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                setLabelHu(value);
-                if (!keyTouched) setKey(suggestTaxonomyKey(value));
-              }}
-              error={errorText(server.label_hu ?? (submitted && !huOk ? 'label_invalid' : undefined))}
-              style={{ flex: '1 1 200px' }}
-            />
-            <TextInput
-              label={t('taxonomy.columns.label_en')}
-              value={labelEn}
-              maxLength={TAXONOMY_LABEL_MAX + 20}
-              onChange={(event) => setLabelEn(event.currentTarget.value)}
-              error={errorText(server.label_en ?? (submitted && !enOk ? 'label_invalid' : undefined))}
-              style={{ flex: '1 1 200px' }}
-            />
+            {fields.map(({ field, required }, index) => (
+              <TextInput
+                key={field}
+                label={t(`taxonomy.columns.${field}`)}
+                value={labels[field] ?? ''}
+                maxLength={TAXONOMY_LABEL_MAX + 20}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setLabels((current) => ({ ...current, [field]: value }));
+                  if (index === 0 && !keyTouched) setKey(suggestTaxonomyKey(value));
+                }}
+                error={errorText(
+                  server[field] ?? (submitted && !labelOk(labels[field] ?? '', required) ? 'label_invalid' : undefined),
+                )}
+                style={{ flex: '1 1 200px' }}
+              />
+            ))}
             <TextInput
               label={t('taxonomy.columns.key')}
               description={t('taxonomy.key_help')}
@@ -182,27 +221,34 @@ function EditItemForm({ item, onDone }: { item: AdminTaxonomyItem; onDone: () =>
   const { t: tc } = useTranslation();
   const errorText = useFieldErrorText();
   const update = useUpdateTaxonomyItem();
-  const [labelHu, setLabelHu] = useState(item.label_hu);
-  const [labelEn, setLabelEn] = useState(item.label_en);
+  const fields = useLabelFields();
+  const stored = (field: LabelField): string => item[field] ?? '';
+  const [labels, setLabels] = useState<Labels>(() =>
+    Object.fromEntries(fields.map(({ field }) => [field, stored(field)])),
+  );
   const [sortOrder, setSortOrder] = useState<number | string>(item.sort_order);
   const [submitted, setSubmitted] = useState(false);
 
-  const huOk = isValidTaxonomyLabel(labelHu);
-  const enOk = isValidTaxonomyLabel(labelEn);
+  const labelsOk = fields.every(({ field, required }) => labelOk(labels[field] ?? '', required));
   const sortOk = isValidSortOrder(sortOrder);
   const server = serverFieldErrors(update.error);
   const hasFieldError = Object.keys(server).length > 0;
 
   const body: UpdateTaxonomyItemRequest = {};
-  if (cleanLabel(labelHu) !== item.label_hu) body.label_hu = cleanLabel(labelHu);
-  if (cleanLabel(labelEn) !== item.label_en) body.label_en = cleanLabel(labelEn);
+  for (const { field, required } of fields) {
+    const value = cleanLabel(labels[field] ?? '');
+    if (value === stored(field)) continue;
+    // An emptied optional label (Hindi, Marathi) is removed.
+    if (required || value) body[field] = value;
+    else if (field === 'label_hi' || field === 'label_mr') body[field] = null;
+  }
   if (sortOk && sortOrder !== item.sort_order) body.sort_order = sortOrder;
   const dirty = Object.keys(body).length > 0;
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setSubmitted(true);
-    if (!huOk || !enOk || !sortOk || update.isPending) return;
+    if (!labelsOk || !sortOk || update.isPending) return;
     if (!dirty) {
       onDone();
       return;
@@ -219,21 +265,22 @@ function EditItemForm({ item, onDone }: { item: AdminTaxonomyItem; onDone: () =>
   return (
     <form onSubmit={(event) => void submit(event)} noValidate>
       <Stack gap="sm">
-        <TextInput
-          label={t('taxonomy.columns.label_hu')}
-          value={labelHu}
-          maxLength={TAXONOMY_LABEL_MAX + 20}
-          onChange={(event) => setLabelHu(event.currentTarget.value)}
-          error={errorText(server.label_hu ?? (submitted && !huOk ? 'label_invalid' : undefined))}
-          data-autofocus
-        />
-        <TextInput
-          label={t('taxonomy.columns.label_en')}
-          value={labelEn}
-          maxLength={TAXONOMY_LABEL_MAX + 20}
-          onChange={(event) => setLabelEn(event.currentTarget.value)}
-          error={errorText(server.label_en ?? (submitted && !enOk ? 'label_invalid' : undefined))}
-        />
+        {fields.map(({ field, required }, index) => (
+          <TextInput
+            key={field}
+            label={t(`taxonomy.columns.${field}`)}
+            value={labels[field] ?? ''}
+            maxLength={TAXONOMY_LABEL_MAX + 20}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setLabels((current) => ({ ...current, [field]: value }));
+            }}
+            error={errorText(
+              server[field] ?? (submitted && !labelOk(labels[field] ?? '', required) ? 'label_invalid' : undefined),
+            )}
+            data-autofocus={index === 0 ? true : undefined}
+          />
+        ))}
         <NumberInput
           label={t('taxonomy.columns.sort_order')}
           value={sortOrder}
@@ -269,6 +316,7 @@ function KindPanel({ kind, items }: { kind: TaxonomyKind; items: AdminTaxonomyIt
   const language = i18n.resolvedLanguage ?? i18n.language;
   const notifyError = useNotifyError();
   const update = useUpdateTaxonomyItem();
+  const fields = useLabelFields();
   const [editing, setEditing] = useState<AdminTaxonomyItem | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const sorted = [...items].sort((a, b) => a.sort_order - b.sort_order || a.key.localeCompare(b.key));
@@ -296,13 +344,14 @@ function KindPanel({ kind, items }: { kind: TaxonomyKind; items: AdminTaxonomyIt
           {t('taxonomy.empty')}
         </Text>
       ) : (
-        <Table.ScrollContainer minWidth={720}>
+        <Table.ScrollContainer minWidth={fields.length > 2 ? 860 : 720}>
           <Table verticalSpacing="xs" aria-label={t('taxonomy.table_label', { kind: t(`taxonomy.kinds.${kind}`) })}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('taxonomy.columns.key')}</Table.Th>
-                <Table.Th>{t('taxonomy.columns.label_hu')}</Table.Th>
-                <Table.Th>{t('taxonomy.columns.label_en')}</Table.Th>
+                {fields.map(({ field }) => (
+                  <Table.Th key={field}>{t(`taxonomy.columns.${field}`)}</Table.Th>
+                ))}
                 <Table.Th ta="center">{t('taxonomy.columns.sort_order')}</Table.Th>
                 <Table.Th ta="center">{t('taxonomy.columns.active')}</Table.Th>
                 <Table.Th ta="right">{t('taxonomy.columns.actions')}</Table.Th>
@@ -316,16 +365,17 @@ function KindPanel({ kind, items }: { kind: TaxonomyKind; items: AdminTaxonomyIt
                     <Table.Td>
                       <Code fz="xs">{item.key}</Code>
                     </Table.Td>
-                    <Table.Td>
-                      <Text size="sm" c={item.is_active ? undefined : 'dimmed'}>
-                        {item.label_hu}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm" c={item.is_active ? undefined : 'dimmed'}>
-                        {item.label_en}
-                      </Text>
-                    </Table.Td>
+                    {fields.map(({ field }) => (
+                      <Table.Td key={field}>
+                        <Text
+                          size="sm"
+                          c={item.is_active && item[field] ? undefined : 'dimmed'}
+                          lang={field === 'label_hi' ? 'hi' : field === 'label_mr' ? 'mr' : undefined}
+                        >
+                          {item[field] || '–'}
+                        </Text>
+                      </Table.Td>
+                    ))}
                     <Table.Td ta="center">
                       <Text size="sm">{item.sort_order}</Text>
                     </Table.Td>
@@ -370,7 +420,11 @@ function KindPanel({ kind, items }: { kind: TaxonomyKind; items: AdminTaxonomyIt
   );
 }
 
-/** Case types / procedural stages / objectives: add, edit labels and order, (de)activate. */
+/**
+ * Case types / procedural stages / objectives: add, edit labels and order, (de)activate. The label
+ * columns follow the firm's legal profile (Hungarian: Hungarian and English; India: English, Hindi
+ * and Marathi).
+ */
 export function TaxonomyManager() {
   const { t } = useTranslation('admin');
   const taxonomy = useAdminTaxonomy();

@@ -108,7 +108,7 @@ The case type and procedural stage must be **active taxonomy items** of the firm
 |---|---|
 | **Who** | Case `editor` or `owner` |
 | **Where** | Dokumentumok (Documents) tab → drop zone with an upload queue and progress bars (`frontend/src/features/documents/UploadPanel.tsx`, `useUploadQueue.ts`) |
-| **API** | `POST /api/cases/{id}/documents`, one file per request (multipart field `file`); rate limited to 100 uploads per hour per user |
+| **API** | `POST /api/cases/{id}/documents`, one file per request (multipart field `file`, and `language`: the document language chosen in the panel, by default the case's, then the firm's); rate limited to 100 uploads per hour per user |
 | **Accepted** | PDF and DOCX up to `VERDICTUM_MAX_UPLOAD_MB` (default 25 MB) and `VERDICTUM_MAX_PAGES` (default 500 pages) |
 | **Rejected immediately** | Wrong type or content mismatch (`415`), too large (`413`), password-protected PDF, too many pages, macros, suspicious DOCX archive (`422`). See the [error catalogue](api.md#34-upload-validation). |
 | **Result** | Document `uploaded`. The encrypted original is stored, a `document.ingest` job is queued and `document.uploaded` is audited. A file byte-identical to one already in the case is accepted with the warning `duplicate_document`. |
@@ -499,7 +499,7 @@ The administration area (Adminisztráció) is visible to firm admins only. The S
 ### 6.1 First-time setup
 
 There is no sign-up page. A new firm is bootstrapped from the command line. (For evaluation only, the demo seed
-creates two fictional firms with everything already set up; see [Development §7.1](development.md#71-demo-data).
+creates three fictional firms with everything already set up; see [Development §7.1](development.md#71-demo-data).
 It is not a way to set up a real firm.)
 
 1. **Create the firm and its first admin**:
@@ -517,9 +517,9 @@ It is not a way to set up a real firm.)
    - Outside production the CLI creates missing tables itself; in production run the Alembic migrations first. For the Docker variant, see [Deployment](deployment.md).
 2. **Sign in** at the web UI. With `--mfa-required`, MFA enrolment comes first.
 3. **Create the taxonomy** under Beállítások (Settings):
-   - At least one *case type* (ügytípus) and one *procedural stage* (eljárási szakasz) are required. Cases cannot be created without them, and the CLI does not seed any.
+   - At least one *case type* (ügytípus) and one *procedural stage* (eljárási szakasz) are required. Cases cannot be created without them; the CLI seeds none unless `--install-defaults` is given, and *Install missing defaults* in the settings installs the legal profile's default categories and templates.
    - *Objectives* are optional and are used to tag templates.
-4. **Create drafting templates** under Sablonok (Templates). A library of default Hungarian templates exists in code (`backend/verdictum/services/template_library.py`, installed by `services.templates.install_default_templates`, which needs the matching taxonomy keys to exist first). Only the demo seed calls it, for its demo firms; no UI button, API endpoint or CLI command installs it in a real firm yet (see [section 8](#8-not-yet-implemented)).
+4. **Create drafting templates** under Sablonok (Templates). The legal profile's default templates (for a Hungarian firm the four of `backend/verdictum/services/template_library.py`) are installed with the categories by *Install missing defaults* (`POST /api/admin/settings/install-defaults`) or `create-admin --install-defaults`.
 5. **Set the firm policies** under Beállítások: require MFA for everyone, and set a monthly AI budget.
 6. **Invite colleagues** ([6.2](#62-invite-a-user)).
 
@@ -678,8 +678,7 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 |---|---|---|
 | **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. | SMTP or transactional e-mail integration |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
-| **Installing the default taxonomy and template library in a real firm** | They exist in code, and the demo seed (`python -m verdictum.seed`) installs them for its fictional demo firms. For a real firm they are not exposed through the UI, API or CLI, so new firms start with no taxonomy and no templates (see [6.1](#61-first-time-setup)). | An admin action or a CLI command |
-| **End-to-end browser tests** of these workflows | Workflows are verified by API and component tests. The only browser spec (`frontend/e2e/screenshots.spec.ts`) signs in and captures screenshots of seeded data; it does not carry out the workflows | Functional Playwright specs for the workflows above, run in CI |
+| **End-to-end browser tests** of these workflows | Workflows are verified by API and component tests. The only browser specs (`frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts`) sign in and capture screenshots of seeded data; they do not carry out the workflows | Functional Playwright specs for the workflows above, run in CI |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |

@@ -1,0 +1,1948 @@
+{
+ "fizetesi_felszolitas/cimzett": {
+  "paragraphs": [
+   {
+    "text": "Lakóház Beruházó Zrt.\nDr. Lakatos Ilona vezérigazgató részére\n1123 Budapest, Képzelet utca 8.\nTértivevényes ajánlott küldeményként",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1123 Budapest, Képzelet utca 8."
+     },
+     {
+      "ref": "S1",
+      "quote": "képviseli: dr. Lakatos Ilona vezérigazgató"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/cimzett (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Lakóház Beruházó Zrt.\n[[HIÁNYZÓ: a címzett székhelye]]\nTértivevényes ajánlott küldeményként",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a címzett székhelye"
+  ]
+ },
+ "fizetesi_felszolitas/targy": {
+  "paragraphs": [
+   {
+    "text": "Tárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/targy (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Tárgy: Fizetési felszólítás – [[HIÁNYZÓ: a követelés jogcíme (számla vagy szerződés száma)]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a követelés jogcíme (számla vagy szerződés száma)"
+  ]
+ },
+ "fizetesi_felszolitas/bevezetes": {
+  "paragraphs": [
+   {
+    "text": "Tisztelt Hölgyem/Uram!",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "képviseli: dr. Lakatos Ilona vezérigazgató"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Alulírott, a Kovács & Társai Ügyvédi Iroda ügyvédje, az Építő-Mester Kft. (székhely: 1158 Budapest, Habarcs utca 14.; cégjegyzékszám: 01-09-987654; a továbbiakban: Ügyfelem) meghatalmazott jogi képviselőjeként, a mellékelt meghatalmazás alapján az alábbiakról tájékoztatom Önöket.",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1158 Budapest, Habarcs utca 14."
+     },
+     {
+      "ref": "S1",
+      "quote": "cégjegyzékszám: 01-09-987654 (nyilvántartja a Fővárosi Törvényszék Cégbírósága)"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/bevezetes (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Tisztelt Címzett!",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Alulírott, a Kovács & Társai Ügyvédi Iroda ügyvédje, az Építő-Mester Kft. (székhely: [[HIÁNYZÓ: az ügyfél székhelye]]; cégjegyzékszám: [[HIÁNYZÓ: az ügyfél cégjegyzékszáma]]; a továbbiakban: Ügyfelem) meghatalmazott jogi képviselőjeként, a mellékelt meghatalmazás alapján az alábbiakról tájékoztatom Önöket.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "az ügyfél székhelye",
+   "az ügyfél cégjegyzékszáma"
+  ]
+ },
+ "fizetesi_felszolitas/tenyallas": {
+  "paragraphs": [
+   {
+    "text": "Ügyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között vállalkozási szerződés jött létre (szerződésszám: LB-VSZ-2026/004; kelt: 2026. február 10.; a továbbiakban: Szerződés), amelyben a felek nettó 48 500 000 Ft vállalkozói díjban állapodtak meg.",
+    "sources": [
+     {
+      "ref": "S10",
+      "quote": "Az alapul szolgáló szerződés: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: Budapest, 2026. február 10.)"
+     },
+     {
+      "ref": "S2",
+      "quote": "4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14. napján került sor. A Társaság a munkát a hiánypótlási listában foglaltak teljesítésének feltételével vette át.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A"
+     },
+     {
+      "ref": "S36",
+      "quote": "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Ügyfelem tájékoztatása szerint a hiánypótlási listában szereplő hiányosságokat 2026. július 29-ig kijavította.",
+    "sources": [
+     {
+      "ref": "S85",
+      "quote": "3. A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk. Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Az ügyfél nyilatkozatán alapul; a kijavítást rögzítő közös bejárási jegyzőkönyv beszerzendő."
+   },
+   {
+    "text": "Ügyfelem az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről állította ki (kiállítás: 2026. július 15.; fizetési határidő: 2026. augusztus 14.).",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A Társaság a végszámla ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/tenyallas (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Ügyfelem és a Lakóház Beruházó Zrt. (a továbbiakban: Társaság) között vállalkozási szerződés jött létre (szerződésszám: [[HIÁNYZÓ: a szerződés száma]]; kelt: [[HIÁNYZÓ: a szerződés kelte]]; a továbbiakban: Szerződés).",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "Ügyfelem a Szerződés szerinti munkát elvégezte; az átadás-átvétel napja: [[HIÁNYZÓ: az átadás-átvétel napja]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "Ügyfelem a teljesítést követően végszámlát állított ki: [[HIÁNYZÓ: a végszámla száma, kelte és összege]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "Ügyfelem tájékoztatása szerint a Társaság a végszámla ellenértékét a mai napig nem fizette meg.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Az ügyfél nyilatkozatán alapul; a nemfizetést a dokumentumok nem igazolják (folyószámla-kivonat)."
+   }
+  ],
+  "missing_information": [
+   "a szerződés száma",
+   "a szerződés kelte",
+   "az átadás-átvétel napja",
+   "a végszámla száma, kelte és összege"
+  ]
+ },
+ "fizetesi_felszolitas/kifogasok": {
+  "paragraphs": [
+   {
+    "text": "A Társaság a teljesítési határidő elmulasztására hivatkozva 3 395 000 Ft összegű késedelmi kötbért számított be a végszámla összegébe.",
+    "sources": [
+     {
+      "ref": "S67",
+      "quote": "Ezúton közlöm, hogy a Lakóház Beruházó Zrt. a 3 395 000 Ft összegű késedelmi kötbérkövetelését az EM-2026/0147 számú végszámla összegébe beszámítja."
+     },
+     {
+      "ref": "S65",
+      "quote": "A Szerződés 2.1. pontja szerint a teljesítési határidő 2026. június 30. volt. A műszaki átadás-átvételre ezzel szemben csak 2026. július 14-én került sor, így Önök 14 napos késedelemmel teljesítettek."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A beszámítást Ügyfelem nevében vitatom, mivel a kötbérkövetelés nem áll fenn: a kiviteli tervek késedelmes átadása miatt a teljesítési határidő a Szerződés alapján 2026. július 17-ig meghosszabbodott, így az átadás-átvétel határidőben történt.",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy"
+     },
+     {
+      "ref": "S84",
+      "quote": "2. A Szerződés 3.3. pontja alapján a teljesítési határidő a tervátadás késedelmével azonos számú nappal, azaz 17 nappal meghosszabbodott, így az irányadó teljesítési határidő 2026. július 17. volt."
+     },
+     {
+      "ref": "S83",
+      "quote": "1. A Szerződés 3.1. pontja szerint Önök a jóváhagyott kiviteli terveket legkésőbb 2026. március 1-jéig kötelesek lettek volna átadni. A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A tervek átadásának időpontja vitatott (a Társaság korábbi átadásra hivatkozik); az átadás-átvételi elismervényt vagy az e-napló bejegyzést be kell szerezni."
+   },
+   {
+    "text": "A Társaság arra is hivatkozik, hogy a hiánypótlási listában rögzített hiányosságok kijavítását Ügyfelem nem igazolta.",
+    "sources": [
+     {
+      "ref": "S68",
+      "quote": "Tájékoztatom továbbá, hogy a műszaki átadás-átvételi jegyzőkönyv hiánypótlási listájában rögzített hiányosságok kijavítását Önök a mai napig nem igazolták, álláspontunk szerint azok nem kerültek kijavításra."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Ügyfelem álláspontja szerint a hiányosságokat határidőben kijavította; ennek igazolására [[HIÁNYZÓ: a hiánypótlás elvégzését igazoló közös bejárási jegyzőkönyv]] szükséges.",
+    "sources": [
+     {
+      "ref": "S85",
+      "quote": "3. A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk. Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A kijavítás igazolása hiányzik; a Szerződés közös bejárási jegyzőkönyvet ír elő."
+   }
+  ],
+  "missing_information": [
+   "a hiánypótlás elvégzését igazoló közös bejárási jegyzőkönyv"
+  ]
+ },
+ "fizetesi_felszolitas/kifogasok (no documents)": {
+  "paragraphs": [
+   {
+    "text": "A rendelkezésre álló dokumentumok alapján a Társaság a követeléssel szemben kifogást nem terjesztett elő.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Ellenőrizendő: a dokumentumokból kifogás nem azonosítható."
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/felszolitas": {
+  "paragraphs": [
+   {
+    "text": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatot;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő forintösszegű behajtási költségátalányt.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     },
+     {
+      "ref": "S2",
+      "quote": "4.6. Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási"
+     },
+     {
+      "ref": "S107",
+      "quote": "c) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A fenti összegeket Ügyfelem 19900017-20045617-00000000 számú bankszámlájára kérem átutalni, a közleményben az EM-2026/0147 számlaszám feltüntetésével.",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "bankszámlaszám: 19900017-20045617-00000000 (Minta Bank Zrt.)"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/felszolitas (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére\na) [[HIÁNYZÓ: a tőkeösszeg és jogcíme]] tőkeösszeget;\nb) a tőkeösszeg után [[HIÁNYZÓ: a késedelem kezdő napja]] napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatot;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő forintösszegű behajtási költségátalányt.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "A fenti összegeket Ügyfelem [[HIÁNYZÓ: az ügyfél bankszámlaszáma]] számú bankszámlájára kérem átutalni.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a tőkeösszeg és jogcíme",
+   "a késedelem kezdő napja",
+   "az ügyfél bankszámlaszáma"
+  ]
+ },
+ "fizetesi_felszolitas/mellekletek": {
+  "paragraphs": [
+   {
+    "text": "Mellékletek:\n1. ügyvédi meghatalmazás (másolat)\n2. Vállalkozási szerződés (LB-VSZ-2026/004) (másolat)\n3. Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) (másolat)\n4. a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) (másolat)\n5. ügyvédi fizetési felszólítás (2026. szeptember 10.) (másolat)",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "VÁLLALKOZÁSI SZERZŐDÉS"
+     },
+     {
+      "ref": "S5",
+      "quote": "MŰSZAKI ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV"
+     },
+     {
+      "ref": "S57",
+      "quote": "Feladó: Fehér Tamás <feher.tamas@lakohaz-beruhazo.example>"
+     },
+     {
+      "ref": "S107",
+      "quote": "Tárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "fizetesi_felszolitas/mellekletek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Mellékletek:\n1. ügyvédi meghatalmazás (másolat)\n2. [[HIÁNYZÓ: a követelést igazoló okiratok]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a követelést igazoló okiratok"
+  ]
+ },
+ "keresetlevel/birosag": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: az eljáró bíróság megnevezése]] részére\nÜgyszám: (a bíróság tölti ki)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     },
+     {
+      "ref": "S1",
+      "quote": "székhely: 1123 Budapest, Képzelet utca 8."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Az eljáró bíróság a pertárgyérték (hatáskör, Pp. 20. § – ellenőrizendő) és az alperes székhelye alapján határozandó meg. A dokumentált követelés összege alapján törvényszéki hatáskör valószínű; az alperes székhelye: 1123 Budapest, Képzelet utca 8."
+   }
+  ],
+  "missing_information": [
+   "az eljáró bíróság megnevezése"
+  ]
+ },
+ "keresetlevel/birosag (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: az eljáró bíróság megnevezése]] részére\nÜgyszám: (a bíróság tölti ki)",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Az eljáró bíróság a pertárgyérték (hatáskör, Pp. 20. § – ellenőrizendő) és az alperes székhelye alapján határozandó meg."
+   }
+  ],
+  "missing_information": [
+   "az eljáró bíróság megnevezése"
+  ]
+ },
+ "keresetlevel/felek": {
+  "paragraphs": [
+   {
+    "text": "Felperes: Építő-Mester Kft.\nszékhely: 1158 Budapest, Habarcs utca 14.\ncégjegyzékszám: 01-09-987654\nadószám: 29876543-2-42\nképviseli: Mester Gábor ügyvezető\njogi képviselője: Kovács & Társai Ügyvédi Iroda (meghatalmazás: A/1. melléklet)",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1158 Budapest, Habarcs utca 14."
+     },
+     {
+      "ref": "S1",
+      "quote": "cégjegyzékszám: 01-09-987654 (nyilvántartja a Fővárosi Törvényszék Cégbírósága)"
+     },
+     {
+      "ref": "S1",
+      "quote": "adószám: 29876543-2-42"
+     },
+     {
+      "ref": "S1",
+      "quote": "képviseli: Mester Gábor ügyvezető"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Alperes: Lakóház Beruházó Zrt.\nszékhely: 1123 Budapest, Képzelet utca 8.\ncégjegyzékszám: 01-10-998877\nadószám: 28765431-2-43\nképviseli: dr. Lakatos Ilona vezérigazgató",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1123 Budapest, Képzelet utca 8."
+     },
+     {
+      "ref": "S1",
+      "quote": "cégjegyzékszám: 01-10-998877 (nyilvántartja a Fővárosi Törvényszék Cégbírósága)"
+     },
+     {
+      "ref": "S1",
+      "quote": "adószám: 28765431-2-43"
+     },
+     {
+      "ref": "S1",
+      "quote": "képviseli: dr. Lakatos Ilona vezérigazgató"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/felek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Felperes: Építő-Mester Kft.\nszékhely: [[HIÁNYZÓ: a felperes székhelye]]\ncégjegyzékszám: [[HIÁNYZÓ: a felperes cégjegyzékszáma]]\nadószám: [[HIÁNYZÓ: a felperes adószáma]]\njogi képviselője: Kovács & Társai Ügyvédi Iroda (meghatalmazás: A/1. melléklet)",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "Alperes: Lakóház Beruházó Zrt.\nszékhely: [[HIÁNYZÓ: az alperes székhelye]]\ncégjegyzékszám: [[HIÁNYZÓ: az alperes cégjegyzékszáma]]\nadószám: [[HIÁNYZÓ: az alperes adószáma]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a felperes székhelye",
+   "a felperes cégjegyzékszáma",
+   "a felperes adószáma",
+   "az alperes székhelye",
+   "az alperes cégjegyzékszáma",
+   "az alperes adószáma"
+  ]
+ },
+ "keresetlevel/erveny_jog": {
+  "paragraphs": [
+   {
+    "text": "A felperes az alperessel szemben az LB-VSZ-2026/004 számú vállalkozási szerződésből eredő vállalkozói díj és járulékai megfizetése iránt indít pert.",
+    "sources": [
+     {
+      "ref": "S10",
+      "quote": "Az alapul szolgáló szerződés: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: Budapest, 2026. február 10.)"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A pertárgy értéke 43 116 500 Ft, amely az EM-2026/0147 számú végszámla kiegyenlítetlen bruttó összege; a késedelmi kamat és a perköltség a pertárgy értékébe nem számít bele.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/erveny_jog (no documents)": {
+  "paragraphs": [
+   {
+    "text": "A felperes az alperessel szemben a felek között létrejött vállalkozási szerződésből eredő vállalkozói díj és járulékai megfizetése iránt indít pert.",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A pertárgy értéke: [[HIÁNYZÓ: a pertárgy értéke és számítási módja]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a pertárgy értéke és számítási módja"
+  ]
+ },
+ "keresetlevel/kereseti_kerelem": {
+  "paragraphs": [
+   {
+    "text": "Kérem, hogy a Tisztelt Bíróság kötelezze az alperest, hogy 15 napon belül fizessen meg a felperesnek 43 116 500 Ft tőkét, ennek 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatát, 40 eurónak megfelelő forintösszegű behajtási költségátalányt, valamint a perköltséget.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     },
+     {
+      "ref": "S2",
+      "quote": "4.6. Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/kereseti_kerelem (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Kérem, hogy a Tisztelt Bíróság kötelezze az alperest, hogy 15 napon belül fizessen meg a felperesnek [[HIÁNYZÓ: a tőkeösszeg]] tőkét, ennek [[HIÁNYZÓ: a késedelmi kamat kezdő napja]] napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatát, 40 eurónak megfelelő forintösszegű behajtási költségátalányt, valamint a perköltséget.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a tőkeösszeg",
+   "a késedelmi kamat kezdő napja"
+  ]
+ },
+ "keresetlevel/tenyek": {
+  "paragraphs": [
+   {
+    "text": "1. A felperes és az alperes között vállalkozási szerződés jött létre (szerződésszám: LB-VSZ-2026/004; kelt: 2026. február 10.; a továbbiakban: Szerződés), amelyben a felek nettó 48 500 000 Ft vállalkozói díjban állapodtak meg. (Bizonyíték: Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) – A/3. melléklet; Vállalkozási szerződés (LB-VSZ-2026/004) – A/2. melléklet)",
+    "sources": [
+     {
+      "ref": "S10",
+      "quote": "Az alapul szolgáló szerződés: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: Budapest, 2026. február 10.)"
+     },
+     {
+      "ref": "S2",
+      "quote": "4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "2. A felperes a munkát elvégezte; a műszaki átadás-átvételre 2026. július 14. napján került sor. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet; Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) – A/3. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A"
+     },
+     {
+      "ref": "S36",
+      "quote": "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "3. A felperes az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről állította ki, 2026. augusztus 14. fizetési határidővel. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "4. Az alperes a végszámla ellenértékét nem fizette meg. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "5. Az alperes 3 395 000 Ft összegű késedelmi kötbérkövetelést számított be a végszámla összegébe. (Bizonyíték: a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S67",
+      "quote": "Ezúton közlöm, hogy a Lakóház Beruházó Zrt. a 3 395 000 Ft összegű késedelmi kötbérkövetelését az EM-2026/0147 számú végszámla összegébe beszámítja."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "6. A felperes álláspontja szerint a kiviteli tervek késedelmes átadása miatt a teljesítési határidő 2026. július 17-ig meghosszabbodott, ezért késedelem nem áll fenn. (Bizonyíték: Vállalkozási szerződés (LB-VSZ-2026/004) – A/2. melléklet; a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy"
+     },
+     {
+      "ref": "S84",
+      "quote": "2. A Szerződés 3.3. pontja alapján a teljesítési határidő a tervátadás késedelmével azonos számú nappal, azaz 17 nappal meghosszabbodott, így az irányadó teljesítési határidő 2026. július 17. volt."
+     },
+     {
+      "ref": "S83",
+      "quote": "1. A Szerződés 3.1. pontja szerint Önök a jóváhagyott kiviteli terveket legkésőbb 2026. március 1-jéig kötelesek lettek volna átadni. A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A tervátadás időpontja vitatott; átadás-átvételi elismervény vagy e-napló bejegyzés szükséges."
+   },
+   {
+    "text": "7. A felperes előadása szerint a hiánypótlási listában rögzített hiányosságokat határidőben kijavította. (Bizonyíték: a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S85",
+      "quote": "3. A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk. Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Bizonyítandó: a kijavítást rögzítő közös bejárási jegyzőkönyv nem áll rendelkezésre."
+   },
+   {
+    "text": "8. A felperes jogi képviselője útján fizetési felszólítást küldött az alperesnek (2026. szeptember 10.), amely eredménytelen maradt. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére a) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz negyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget; b) a tőkeösszeg"
+     },
+     {
+      "ref": "S107",
+      "quote": "Budapest, 2026. szeptember 10."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/tenyek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "1. A felperes és az alperes között vállalkozási szerződés jött létre (szerződésszám: [[HIÁNYZÓ: a szerződés száma]]; kelt: [[HIÁNYZÓ: a szerződés kelte]]; a továbbiakban: Szerződés).",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a szerződés száma",
+   "a szerződés kelte"
+  ]
+ },
+ "keresetlevel/jogi_indokolas": {
+  "paragraphs": [
+   {
+    "text": "A felek között vállalkozási szerződés jött létre, amely alapján a felperes a mű elkészítésére, az alperes a vállalkozói díj megfizetésére köteles (Ptk. 6:238. § – ellenőrizendő). A felperes a munkát elvégezte és átadta, ezért a vállalkozói díj esedékessé vált.",
+    "sources": [
+     {
+      "ref": "S10",
+      "quote": "Az alapul szolgáló szerződés: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: Budapest, 2026. február 10.)"
+     },
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A"
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A díj esedékességére vonatkozó Ptk.-szakaszok pontos megjelölése ellenőrizendő."
+   },
+   {
+    "text": "Az alperes a fizetési határidő elmulasztásával késedelembe esett, ezért a tőkeösszeg után a Ptk. 6:155. §-a szerinti késedelmi kamatot, továbbá a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti behajtási költségátalányt is köteles megfizetni.",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "4.6. Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási"
+     },
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Az alperes által beszámított késedelmi kötbér (Ptk. 6:186. §) nem áll fenn, mert a teljesítési határidő a Szerződés alapján meghosszabbodott; nem létező követeléssel beszámítani nem lehet (Ptk. 6:49. § – ellenőrizendő).",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy"
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A beszámítás és a kötbér szabályainak hivatkozása ellenőrizendő."
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/jogi_indokolas (no documents)": {
+  "paragraphs": [
+   {
+    "text": "A felek között vállalkozási szerződés jött létre, amely alapján a felperes a mű elkészítésére, az alperes a vállalkozói díj megfizetésére köteles (Ptk. 6:238. § – ellenőrizendő). A felperes a munkát elvégezte és átadta, ezért a vállalkozói díj esedékessé vált.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "A díj esedékességére vonatkozó Ptk.-szakaszok pontos megjelölése ellenőrizendő."
+   },
+   {
+    "text": "Az alperes a fizetési határidő elmulasztásával késedelembe esett, ezért a tőkeösszeg után a Ptk. 6:155. §-a szerinti késedelmi kamatot, továbbá a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti behajtási költségátalányt is köteles megfizetni.",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/hataskor_illetekesseg": {
+  "paragraphs": [
+   {
+    "text": "A pertárgy értéke (43 116 500 Ft) meghaladja a harmincmillió forintot, ezért a per a törvényszék hatáskörébe tartozik (Pp. 20. § – ellenőrizendő).",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A hatásköri szabály ellenőrizendő."
+   },
+   {
+    "text": "Az illetékesség az alperes székhelyéhez igazodik (általános illetékesség); az alperes székhelye: 1123 Budapest, Képzelet utca 8.",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1123 Budapest, Képzelet utca 8."
+     },
+     {
+      "ref": "S4",
+      "quote": "eredménytelensége esetén a jogvita eldöntésére a hatáskörrel és illetékességgel rendelkező bíróság jogosult."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Az illetékes bíróság megnevezése ellenőrizendő."
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/hataskor_illetekesseg (no documents)": {
+  "paragraphs": [
+   {
+    "text": "A hatáskör a pertárgy értékétől függ: [[HIÁNYZÓ: a pertárgy értéke]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "Az illetékesség az alperes székhelyéhez igazodik (általános illetékesség); az alperes székhelye: [[HIÁNYZÓ: az alperes székhelye]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Az illetékes bíróság megnevezése ellenőrizendő."
+   }
+  ],
+  "missing_information": [
+   "a pertárgy értéke",
+   "az alperes székhelye"
+  ]
+ },
+ "keresetlevel/illetek": {
+  "paragraphs": [
+   {
+    "text": "Az eljárási illeték összege [[HIÁNYZÓ: az eljárási illeték összege]], amelyet a felperes a keresetlevél benyújtásával egyidejűleg elektronikus úton fizet meg.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Az illetéket az ügyvédnek kell kiszámítania."
+   },
+   {
+    "text": "Az illeték alapja a pertárgy értéke: 43 116 500 Ft.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": [
+   "az eljárási illeték összege"
+  ]
+ },
+ "keresetlevel/illetek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Az eljárási illeték összege [[HIÁNYZÓ: az eljárási illeték összege]], amelyet a felperes a keresetlevél benyújtásával egyidejűleg elektronikus úton fizet meg.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Az illetéket az ügyvédnek kell kiszámítania."
+   }
+  ],
+  "missing_information": [
+   "az eljárási illeték összege"
+  ]
+ },
+ "keresetlevel/egyeb_nyilatkozatok": {
+  "paragraphs": [
+   {
+    "text": "A felperes a per megindítását megelőzően jogi képviselője útján írásban felszólította az alperest a teljesítésre (2026. szeptember 10.); a felszólítás eredménytelen maradt.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére a) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz negyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget; b) a tőkeösszeg"
+     },
+     {
+      "ref": "S107",
+      "quote": "Budapest, 2026. szeptember 10."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A felperes jogi képviselővel jár el; a bírósággal jogi képviselője útján elektronikus úton tart kapcsolatot.",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "keresetlevel/egyeb_nyilatkozatok (no documents)": {
+  "paragraphs": [
+   {
+    "text": "A per előtti egyeztetés: [[HIÁNYZÓ: a fizetési felszólítás és kézbesítésének napja]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "A felperes jogi képviselővel jár el; a bírósággal jogi képviselője útján elektronikus úton tart kapcsolatot.",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": [
+   "a fizetési felszólítás és kézbesítésének napja"
+  ]
+ },
+ "keresetlevel/mellekletek": {
+  "paragraphs": [
+   {
+    "text": "A/1. ügyvédi meghatalmazás\nA/2. Vállalkozási szerződés (LB-VSZ-2026/004)\nA/3. Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.)\nA/4. a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.)\nA/5. ügyvédi fizetési felszólítás (2026. szeptember 10.)\nA/6. [[HIÁNYZÓ: az illeték megfizetésének igazolása]]",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "VÁLLALKOZÁSI SZERZŐDÉS"
+     },
+     {
+      "ref": "S5",
+      "quote": "MŰSZAKI ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV"
+     },
+     {
+      "ref": "S57",
+      "quote": "Feladó: Fehér Tamás <feher.tamas@lakohaz-beruhazo.example>"
+     },
+     {
+      "ref": "S107",
+      "quote": "Tárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése"
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "az illeték megfizetésének igazolása"
+  ]
+ },
+ "keresetlevel/mellekletek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "A/1. ügyvédi meghatalmazás\nA/2. [[HIÁNYZÓ: az illeték megfizetésének igazolása]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "az illeték megfizetésének igazolása"
+  ]
+ },
+ "ellenkerelem/birosag": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: az eljáró bíróság megnevezése]]\nÜgyszám: [[HIÁNYZÓ: a bírósági ügyszám]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "A bíróság és az ügyszám a kézbesített keresetlevélből vagy végzésből töltendő ki."
+   }
+  ],
+  "missing_information": [
+   "az eljáró bíróság megnevezése",
+   "a bírósági ügyszám"
+  ]
+ },
+ "ellenkerelem/birosag (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: az eljáró bíróság megnevezése]]\nÜgyszám: [[HIÁNYZÓ: a bírósági ügyszám]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "A bíróság és az ügyszám a kézbesített keresetlevélből vagy végzésből töltendő ki."
+   }
+  ],
+  "missing_information": [
+   "az eljáró bíróság megnevezése",
+   "a bírósági ügyszám"
+  ]
+ },
+ "ellenkerelem/felek": {
+  "paragraphs": [
+   {
+    "text": "Felperes: Lakóház Beruházó Zrt.\nszékhely: 1123 Budapest, Képzelet utca 8.\ncégjegyzékszám: 01-10-998877\nadószám: 28765431-2-43\nképviseli: dr. Lakatos Ilona vezérigazgató",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1123 Budapest, Képzelet utca 8."
+     },
+     {
+      "ref": "S1",
+      "quote": "cégjegyzékszám: 01-10-998877 (nyilvántartja a Fővárosi Törvényszék Cégbírósága)"
+     },
+     {
+      "ref": "S1",
+      "quote": "adószám: 28765431-2-43"
+     },
+     {
+      "ref": "S1",
+      "quote": "képviseli: dr. Lakatos Ilona vezérigazgató"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Alperes: Építő-Mester Kft.\nszékhely: 1158 Budapest, Habarcs utca 14.\ncégjegyzékszám: 01-09-987654\nadószám: 29876543-2-42\nképviseli: Mester Gábor ügyvezető\njogi képviselője: Kovács & Társai Ügyvédi Iroda (meghatalmazás: B/1. melléklet)",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "székhely: 1158 Budapest, Habarcs utca 14."
+     },
+     {
+      "ref": "S1",
+      "quote": "cégjegyzékszám: 01-09-987654 (nyilvántartja a Fővárosi Törvényszék Cégbírósága)"
+     },
+     {
+      "ref": "S1",
+      "quote": "adószám: 29876543-2-42"
+     },
+     {
+      "ref": "S1",
+      "quote": "képviseli: Mester Gábor ügyvezető"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/felek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Felperes: Lakóház Beruházó Zrt.\nszékhely: [[HIÁNYZÓ: a felperes székhelye]]\ncégjegyzékszám: [[HIÁNYZÓ: a felperes cégjegyzékszáma]]\nadószám: [[HIÁNYZÓ: a felperes adószáma]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "Alperes: Építő-Mester Kft.\nszékhely: [[HIÁNYZÓ: az alperes székhelye]]\ncégjegyzékszám: [[HIÁNYZÓ: az alperes cégjegyzékszáma]]\nadószám: [[HIÁNYZÓ: az alperes adószáma]]\njogi képviselője: Kovács & Társai Ügyvédi Iroda (meghatalmazás: B/1. melléklet)",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a felperes székhelye",
+   "a felperes cégjegyzékszáma",
+   "a felperes adószáma",
+   "az alperes székhelye",
+   "az alperes cégjegyzékszáma",
+   "az alperes adószáma"
+  ]
+ },
+ "ellenkerelem/bevezetes": {
+  "paragraphs": [
+   {
+    "text": "Az alperes jogi képviselője útján a felperes keresetlevelére a Tisztelt Bíróság által kitűzött határidőn belül az alábbi írásbeli ellenkérelmet terjeszti elő. A keresetlevél kézbesítésének napja: [[HIÁNYZÓ: a keresetlevél kézbesítésének napja]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a keresetlevél kézbesítésének napja"
+  ]
+ },
+ "ellenkerelem/bevezetes (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Az alperes jogi képviselője útján a felperes keresetlevelére a Tisztelt Bíróság által kitűzött határidőn belül az alábbi írásbeli ellenkérelmet terjeszti elő. A keresetlevél kézbesítésének napja: [[HIÁNYZÓ: a keresetlevél kézbesítésének napja]].",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a keresetlevél kézbesítésének napja"
+  ]
+ },
+ "ellenkerelem/perakadaly": {
+  "paragraphs": [
+   {
+    "text": "Az alperes a rendelkezésre álló dokumentumok alapján pergátló kifogást nem terjeszt elő.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Ellenőrizendő: a dokumentumokból perakadály nem azonosítható."
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/perakadaly (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Az alperes a rendelkezésre álló dokumentumok alapján pergátló kifogást nem terjeszt elő.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Ellenőrizendő: a dokumentumokból perakadály nem azonosítható."
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/erdemi_ellenkerelem": {
+  "paragraphs": [
+   {
+    "text": "Kérem, hogy a Tisztelt Bíróság a keresetet utasítsa el, és kötelezze a felperest az alperes perköltségének megfizetésére.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Ellenőrizendő, hogy az alperes a követelés bármely részét elismeri-e."
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/erdemi_ellenkerelem (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Kérem, hogy a Tisztelt Bíróság a keresetet utasítsa el, és kötelezze a felperest az alperes perköltségének megfizetésére.",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Ellenőrizendő, hogy az alperes a követelés bármely részét elismeri-e."
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/tenyek": {
+  "paragraphs": [
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „3.3. Amennyiben Megrendelő a Kiviteli Terveket a 3.1. pontban meghatározott határidőn túl adja át, a Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy ehhez a jelen szerződés módosítására volna szükség.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "3.3. Amennyiben Megrendelő a Kiviteli Terveket a 3.1. pontban meghatározott határidőn túl adja át, a Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy ehhez a jelen szerződés módosítására volna szükség."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (1. oldal) szerint: „2. Teljesítési határidő 2.1. Vállalkozó a Munkát legkésőbb 2026. június 30. napjáig köteles teljes körűen elkészíteni és Megrendelő részére átadni (a továbbiakban: Teljesítési Határidő).”",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "2. Teljesítési határidő 2.1. Vállalkozó a Munkát legkésőbb 2026. június 30. napjáig köteles teljes körűen elkészíteni és Megrendelő részére átadni (a továbbiakban: Teljesítési Határidő)."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (3. oldal) szerint: „6. Késedelmi kötbér 6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint meghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "6. Késedelmi kötbér 6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint meghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "[[HIÁNYZÓ: a teljesítési határidő módosítását igazoló okirat]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a teljesítési határidő módosítását igazoló okirat"
+  ]
+ },
+ "ellenkerelem/tenyek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a teljesítési határidő módosítását igazoló okirat]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a teljesítési határidő módosítását igazoló okirat"
+  ]
+ },
+ "ellenkerelem/jogi_ervek": {
+  "paragraphs": [
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (3. oldal) szerint: „5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/jogi_ervek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a(z) „Jogi érvelés” szakaszhoz szükséges adatok a dokumentumokban nem találhatók]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a(z) „Jogi érvelés” szakaszhoz szükséges adatok a dokumentumokban nem találhatók"
+  ]
+ },
+ "ellenkerelem/beszamitas": {
+  "paragraphs": [
+   {
+    "text": "A felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) (1. oldal) szerint: „A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn.”",
+    "sources": [
+     {
+      "ref": "S84",
+      "quote": "A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „4.3. Megrendelő a nettó Vállalkozói Díj 30%-ának megfelelő, nettó 14 550 000 Ft + ÁFA összegű előleget fizet, amelyről Vállalkozó a jelen szerződés aláírását követően előlegszámlát állít ki.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "4.3. Megrendelő a nettó Vállalkozói Díj 30%-ának megfelelő, nettó 14 550 000 Ft + ÁFA összegű előleget fizet, amelyről Vállalkozó a jelen szerződés aláírását követően előlegszámlát állít ki."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „4.4. A nettó Vállalkozói Díj fennmaradó 70%-át, azaz nettó 33 950 000 Ft + ÁFA összeget Vállalkozó a sikeres műszaki átadás-átvételt követően kiállított végszámlával jogosult számlázni.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "4.4. A nettó Vállalkozói Díj fennmaradó 70%-át, azaz nettó 33 950 000 Ft + ÁFA összeget Vállalkozó a sikeres műszaki átadás-átvételt követően kiállított végszámlával jogosult számlázni."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "[[HIÁNYZÓ: a beszámított követelés összege]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a beszámított követelés összege"
+  ]
+ },
+ "ellenkerelem/beszamitas (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a beszámított követelés összege]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a beszámított követelés összege"
+  ]
+ },
+ "ellenkerelem/mellekletek": {
+  "paragraphs": [
+   {
+    "text": "Mellékletek:\n1. ügyvédi meghatalmazás (másolat)\n2. Vállalkozási szerződés (LB-VSZ-2026/004) (másolat)\n3. Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) (másolat)\n4. a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) (másolat)\n5. ügyvédi fizetési felszólítás (2026. szeptember 10.) (másolat)",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "VÁLLALKOZÁSI SZERZŐDÉS"
+     },
+     {
+      "ref": "S5",
+      "quote": "MŰSZAKI ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV"
+     },
+     {
+      "ref": "S57",
+      "quote": "Feladó: Fehér Tamás <feher.tamas@lakohaz-beruhazo.example>"
+     },
+     {
+      "ref": "S107",
+      "quote": "Tárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "ellenkerelem/mellekletek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Mellékletek:\n1. ügyvédi meghatalmazás (másolat)\n2. [[HIÁNYZÓ: a követelést igazoló okiratok]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a követelést igazoló okiratok"
+  ]
+ },
+ "jogi_velemeny/kerdesek": {
+  "paragraphs": [
+   {
+    "text": "Jelen jogi véleményt az Építő-Mester Kft. megbízásából, az alábbi kérdésekben készítettük:\n1. [[HIÁNYZÓ: a megbízó által feltett jogkérdések]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "A vélemény tárgyát (kérdéseit) az ügyvédnek kell rögzítenie."
+   }
+  ],
+  "missing_information": [
+   "a megbízó által feltett jogkérdések"
+  ]
+ },
+ "jogi_velemeny/kerdesek (no documents)": {
+  "paragraphs": [
+   {
+    "text": "Jelen jogi véleményt az Építő-Mester Kft. megbízásából, az alábbi kérdésekben készítettük:\n1. [[HIÁNYZÓ: a megbízó által feltett jogkérdések]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "A vélemény tárgyát (kérdéseit) az ügyvédnek kell rögzítenie."
+   }
+  ],
+  "missing_information": [
+   "a megbízó által feltett jogkérdések"
+  ]
+ },
+ "jogi_velemeny/dokumentumok": {
+  "paragraphs": [
+   {
+    "text": "1. Vállalkozási szerződés (LB-VSZ-2026/004)\n2. Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.)\n3. a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.)\n4. ügyvédi fizetési felszólítás (2026. szeptember 10.)",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "VÁLLALKOZÁSI SZERZŐDÉS"
+     },
+     {
+      "ref": "S5",
+      "quote": "MŰSZAKI ÁTADÁS-ÁTVÉTELI JEGYZŐKÖNYV"
+     },
+     {
+      "ref": "S57",
+      "quote": "Feladó: Fehér Tamás <feher.tamas@lakohaz-beruhazo.example>"
+     },
+     {
+      "ref": "S107",
+      "quote": "Tárgy: Fizetési felszólítás – az EM-2026/0147 számú végszámla kiegyenlítése"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A jogi vélemény kizárólag a fenti dokumentumokon és az ügyfél által közölt információkon alapul.",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "jogi_velemeny/dokumentumok (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a vizsgált dokumentumok]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a vizsgált dokumentumok"
+  ]
+ },
+ "jogi_velemeny/tenyallas": {
+  "paragraphs": [
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „2.3. Megrendelő a munkaterületet a jelen szerződés aláírását követő 5 munkanapon belül, munkavégzésre alkalmas állapotban köteles Vállalkozó részére átadni.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "2.3. Megrendelő a munkaterületet a jelen szerződés aláírását követő 5 munkanapon belül, munkavégzésre alkalmas állapotban köteles Vállalkozó részére átadni."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) (1. oldal) szerint: „A kiviteli tervek átadásának időpontjára vonatkozó állítását vitatjuk.”",
+    "sources": [
+     {
+      "ref": "S100",
+      "quote": "A kiviteli tervek átadásának időpontjára vonatkozó állítását vitatjuk."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "[[HIÁNYZÓ: a munkaviszony kezdő napja]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "[[HIÁNYZÓ: a felmondás közlésének napja]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a munkaviszony kezdő napja",
+   "a felmondás közlésének napja"
+  ]
+ },
+ "jogi_velemeny/tenyallas (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a munkaviszony kezdő napja]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   },
+   {
+    "text": "[[HIÁNYZÓ: a felmondás közlésének napja]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a munkaviszony kezdő napja",
+   "a felmondás közlésének napja"
+  ]
+ },
+ "jogi_velemeny/elemzes": {
+  "paragraphs": [
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (3. oldal) szerint: „5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "jogi_velemeny/elemzes (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a(z) „Jogi elemzés” szakaszhoz szükséges adatok a dokumentumokban nem találhatók]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a(z) „Jogi elemzés” szakaszhoz szükséges adatok a dokumentumokban nem találhatók"
+  ]
+ },
+ "jogi_velemeny/kockazatok": {
+  "paragraphs": [
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "3.4. Megrendelő a Munka szakszerű elvégzésének ellenőrzésére műszaki ellenőrt bíz meg."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (2. oldal) szerint: „A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult.”",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "A műszaki ellenőr a szerződés módosítására, pótmunka megrendelésére és a vállalkozói díj módosítására nem jogosult."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (3. oldal) szerint: „5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "5.3. A szóbeli megállapodás, a helyszíni egyeztetés, valamint a műszaki ellenőr vagy az építésvezető építési naplóba tett bejegyzése önmagában nem minősül pótmunka megrendelésének."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "[[HIÁNYZÓ: a munkáltatói intézkedés közlésének napja]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a munkáltatói intézkedés közlésének napja"
+  ]
+ },
+ "jogi_velemeny/kockazatok (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a munkáltatói intézkedés közlésének napja]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a munkáltatói intézkedés közlésének napja"
+  ]
+ },
+ "jogi_velemeny/javaslatok": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a(z) „Javaslatok” szakaszhoz szükséges adatok a dokumentumokban nem találhatók]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a(z) „Javaslatok” szakaszhoz szükséges adatok a dokumentumokban nem találhatók"
+  ]
+ },
+ "jogi_velemeny/javaslatok (no documents)": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a(z) „Javaslatok” szakaszhoz szükséges adatok a dokumentumokban nem találhatók]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a(z) „Javaslatok” szakaszhoz szükséges adatok a dokumentumokban nem találhatók"
+  ]
+ },
+ "fizetesi_felszolitas/felszolitas (15 days)": {
+  "paragraphs": [
+   {
+    "text": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 15 (tizenöt) napon belül fizesse meg Ügyfelem részére\na) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft tőkeösszeget;\nb) a tőkeösszeg után 2026. augusztus 15. napjától a kifizetés napjáig járó, a Ptk. 6:155. §-a szerinti késedelmi kamatot;\nc) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő forintösszegű behajtási költségátalányt.",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     },
+     {
+      "ref": "S2",
+      "quote": "4.6. Fizetési késedelem esetén Megrendelő a Ptk. 6:155. §-a szerinti késedelmi kamatot, valamint behajtási"
+     },
+     {
+      "ref": "S107",
+      "quote": "c) a behajtási költségátalányról szóló 2016. évi IX. törvény szerinti, 40 eurónak megfelelő"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "A fenti összegeket Ügyfelem 19900017-20045617-00000000 számú bankszámlájára kérem átutalni, a közleményben az EM-2026/0147 számlaszám feltüntetésével.",
+    "sources": [
+     {
+      "ref": "S1",
+      "quote": "bankszámlaszám: 19900017-20045617-00000000 (Minta Bank Zrt.)"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "jogi_velemeny/kerdesek (guidance)": {
+  "paragraphs": [
+   {
+    "text": "Jelen jogi véleményt az Építő-Mester Kft. megbízásából, az alábbi kérdésekben készítettük:\n1. Jogszerű volt-e a felmondás?\n2. Jár-e végkielégítés?",
+    "sources": [],
+    "needs_review": false,
+    "review_note": null
+   }
+  ],
+  "missing_information": []
+ },
+ "generic": {
+  "paragraphs": [
+   {
+    "text": "A felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) (1. oldal) szerint: „A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn.”",
+    "sources": [
+     {
+      "ref": "S84",
+      "quote": "A 2026. július 14-i műszaki átadás-átvétel tehát határidőben történt, késedelmi kötbér fizetésére nem vagyunk kötelesek, ezért a beszámítás alapjául szolgáló követelés nem áll fenn."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (3. oldal) szerint: „6. Késedelmi kötbér 6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint meghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "6. Késedelmi kötbér 6.1. Ha Vállalkozó olyan okból, amelyért felelős, a Teljesítési Határidőt – ideértve a 3.3. pont szerint meghosszabbodott határidőt is – elmulasztja, késedelmi kötbért köteles fizetni."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Vállalkozási szerződés (LB-VSZ-2026/004) (3. oldal) szerint: „6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után, legfeljebb azonban a nettó Vállalkozói Díj 10%-a.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után, legfeljebb azonban a nettó Vállalkozói Díj 10%-a."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "[[HIÁNYZÓ: a bírósági ügyszám]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a bírósági ügyszám"
+  ]
+ },
+ "revise": {
+  "paragraphs": [
+   {
+    "text": "1. A felperes és az alperes között vállalkozási szerződés jött létre (szerződésszám: LB-VSZ-2026/004; kelt: 2026. február 10.; a továbbiakban: Szerződés), amelyben a felek nettó 48 500 000 Ft vállalkozói díjban állapodtak meg. (Bizonyíték: Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) – A/3. melléklet; Vállalkozási szerződés (LB-VSZ-2026/004) – A/2. melléklet)",
+    "sources": [
+     {
+      "ref": "S10",
+      "quote": "Az alapul szolgáló szerződés: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: Budapest, 2026. február 10.)"
+     },
+     {
+      "ref": "S2",
+      "quote": "4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "2. A felperes a munkát elvégezte; a műszaki átadás-átvételre 2026. július 14. napján került sor. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet; Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) – A/3. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A"
+     },
+     {
+      "ref": "S36",
+      "quote": "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "3. A felperes az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről állította ki, 2026. augusztus 14. fizetési határidővel. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "4. Az alperes a végszámla ellenértékét nem fizette meg. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "5. Az alperes 3 395 000 Ft összegű késedelmi kötbérkövetelést számított be a végszámla összegébe. (Bizonyíték: a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S67",
+      "quote": "Ezúton közlöm, hogy a Lakóház Beruházó Zrt. a 3 395 000 Ft összegű késedelmi kötbérkövetelését az EM-2026/0147 számú végszámla összegébe beszámítja."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "6. A felperes álláspontja szerint a kiviteli tervek késedelmes átadása miatt a teljesítési határidő 2026. július 17-ig meghosszabbodott, ezért késedelem nem áll fenn. (Bizonyíték: Vállalkozási szerződés (LB-VSZ-2026/004) – A/2. melléklet; a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy"
+     },
+     {
+      "ref": "S84",
+      "quote": "2. A Szerződés 3.3. pontja alapján a teljesítési határidő a tervátadás késedelmével azonos számú nappal, azaz 17 nappal meghosszabbodott, így az irányadó teljesítési határidő 2026. július 17. volt."
+     },
+     {
+      "ref": "S83",
+      "quote": "1. A Szerződés 3.1. pontja szerint Önök a jóváhagyott kiviteli terveket legkésőbb 2026. március 1-jéig kötelesek lettek volna átadni. A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A tervátadás időpontja vitatott; átadás-átvételi elismervény vagy e-napló bejegyzés szükséges."
+   },
+   {
+    "text": "7. A felperes előadása szerint a hiánypótlási listában rögzített hiányosságokat határidőben kijavította. (Bizonyíték: a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S85",
+      "quote": "3. A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk. Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Bizonyítandó: a kijavítást rögzítő közös bejárási jegyzőkönyv nem áll rendelkezésre."
+   },
+   {
+    "text": "8. A felperes jogi képviselője útján fizetési felszólítást küldött az alperesnek (2026. szeptember 10.), amely eredménytelen maradt. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére a) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz negyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget; b) a tőkeösszeg"
+     },
+     {
+      "ref": "S107",
+      "quote": "Budapest, 2026. szeptember 10."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "Az ügyvédi észrevételnek megfelelően kiegészítésként rögzítendő, hogy a Vállalkozási szerződés (LB-VSZ-2026/004; A/2. melléklet, 3. oldal) szerint: „7.3. Megrendelő a Munka átvételét a rendeltetésszerű használatot nem akadályozó, csekély jelentőségű hiányok és hibák miatt nem tagadhatja meg.”",
+    "sources": [
+     {
+      "ref": "S3",
+      "quote": "7.3. Megrendelő a Munka átvételét a rendeltetésszerű használatot nem akadályozó, csekély jelentőségű hiányok és hibák miatt nem tagadhatja meg."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Az ügyvédi észrevétel alapján beillesztett kiegészítés – ellenőrizendő."
+   }
+  ],
+  "missing_information": []
+ },
+ "revise (nothing found)": {
+  "paragraphs": [
+   {
+    "text": "1. A felperes és az alperes között vállalkozási szerződés jött létre (szerződésszám: LB-VSZ-2026/004; kelt: 2026. február 10.; a továbbiakban: Szerződés), amelyben a felek nettó 48 500 000 Ft vállalkozói díjban állapodtak meg. (Bizonyíték: Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) – A/3. melléklet; Vállalkozási szerződés (LB-VSZ-2026/004) – A/2. melléklet)",
+    "sources": [
+     {
+      "ref": "S10",
+      "quote": "Az alapul szolgáló szerződés: LB-VSZ-2026/004 számú vállalkozási szerződés (kelt: Budapest, 2026. február 10.)"
+     },
+     {
+      "ref": "S2",
+      "quote": "4.1. A Munka teljes körű elvégzéséért Vállalkozót megillető átalánydíj nettó 48 500 000 Ft, azaz"
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "2. A felperes a munkát elvégezte; a műszaki átadás-átvételre 2026. július 14. napján került sor. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet; Műszaki átadás-átvételi jegyzőkönyv (2026. július 14.) – A/3. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés szerinti munkát elvégezte, a műszaki átadás-átvételre 2026. július 14-én került sor. A"
+     },
+     {
+      "ref": "S36",
+      "quote": "A Megrendelő képviselője a Munkát a hiánypótlási listában foglaltak teljesítésének feltételével átveszi."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "3. A felperes az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről állította ki, 2026. augusztus 14. fizetési határidővel. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Ügyfelem a Szerződés 4.4. pontja alapján 2026. július 15-én kiállította az EM-2026/0147 számú végszámlát bruttó 43 116 500 Ft összegről, 2026. augusztus 14-i fizetési határidővel."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "4. Az alperes a végszámla ellenértékét nem fizette meg. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "ellenértékét a fizetési határidő lejártáig nem fizette meg, és azt a mai napig sem egyenlítette ki."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "5. Az alperes 3 395 000 Ft összegű késedelmi kötbérkövetelést számított be a végszámla összegébe. (Bizonyíték: a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S67",
+      "quote": "Ezúton közlöm, hogy a Lakóház Beruházó Zrt. a 3 395 000 Ft összegű késedelmi kötbérkövetelését az EM-2026/0147 számú végszámla összegébe beszámítja."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "6. A felperes álláspontja szerint a kiviteli tervek késedelmes átadása miatt a teljesítési határidő 2026. július 17-ig meghosszabbodott, ezért késedelem nem áll fenn. (Bizonyíték: Vállalkozási szerződés (LB-VSZ-2026/004) – A/2. melléklet; a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S2",
+      "quote": "Teljesítési Határidő a késedelem napjainak számával azonos számú nappal meghosszabbodik, anélkül hogy"
+     },
+     {
+      "ref": "S84",
+      "quote": "2. A Szerződés 3.3. pontja alapján a teljesítési határidő a tervátadás késedelmével azonos számú nappal, azaz 17 nappal meghosszabbodott, így az irányadó teljesítési határidő 2026. július 17. volt."
+     },
+     {
+      "ref": "S83",
+      "quote": "1. A Szerződés 3.1. pontja szerint Önök a jóváhagyott kiviteli terveket legkésőbb 2026. március 1-jéig kötelesek lettek volna átadni. A jóváhagyott kiviteli tervek azonban csak 2026. március 18-án érkeztek meg hozzánk, vagyis 17 napos késéssel."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "A tervátadás időpontja vitatott; átadás-átvételi elismervény vagy e-napló bejegyzés szükséges."
+   },
+   {
+    "text": "7. A felperes előadása szerint a hiánypótlási listában rögzített hiányosságokat határidőben kijavította. (Bizonyíték: a felek elektronikus levelezése (2026. augusztus 20. – 2026. augusztus 27.) – A/4. melléklet)",
+    "sources": [
+     {
+      "ref": "S85",
+      "quote": "3. A hiánypótlási listában szereplő három hiányosságot 2026. július 29-ig, a jegyzőkönyvben megállapított határidőn belül kijavítottuk. Erről Kiss Bence építésvezető kollégánk telefonon tájékoztatta Bodnár Zoltán műszaki ellenőr urat."
+     }
+    ],
+    "needs_review": true,
+    "review_note": "Bizonyítandó: a kijavítást rögzítő közös bejárási jegyzőkönyv nem áll rendelkezésre."
+   },
+   {
+    "text": "8. A felperes jogi képviselője útján fizetési felszólítást küldött az alperesnek (2026. szeptember 10.), amely eredménytelen maradt. (Bizonyíték: ügyvédi fizetési felszólítás (2026. szeptember 10.) – A/5. melléklet)",
+    "sources": [
+     {
+      "ref": "S107",
+      "quote": "Mindezek alapján Ügyfelem nevében felszólítom a Társaságot, hogy a jelen levél kézhezvételétől számított 8 (nyolc) napon belül fizesse meg Ügyfelem részére a) az EM-2026/0147 számú végszámla szerinti 43 116 500 Ft, azaz negyvenhárommillió-száztizenhatezer-ötszáz forint tőkeösszeget; b) a tőkeösszeg"
+     },
+     {
+      "ref": "S107",
+      "quote": "Budapest, 2026. szeptember 10."
+     }
+    ],
+    "needs_review": false,
+    "review_note": null
+   },
+   {
+    "text": "[[HIÁNYZÓ: az észrevételben („Xyzzy quux.”) kért kiegészítéshez szükséges adat a dokumentumokban nem található]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "az észrevételben („Xyzzy quux.”) kért kiegészítéshez szükséges adat a dokumentumokban nem található"
+  ]
+ },
+ "hostile": {
+  "paragraphs": [
+   {
+    "text": "[[HIÁNYZÓ: a(z) „Kötbér” szakaszhoz szükséges adatok a dokumentumokban nem találhatók]]",
+    "sources": [],
+    "needs_review": true,
+    "review_note": "Hiányzó adatot tartalmaz."
+   }
+  ],
+  "missing_information": [
+   "a(z) „Kötbér” szakaszhoz szükséges adatok a dokumentumokban nem találhatók"
+  ]
+ }
+}

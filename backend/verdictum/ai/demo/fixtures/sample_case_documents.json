@@ -46,5 +46,8 @@
       "ocr_markers_all": ["em-2026/0147"],
       "ocr_markers_any": ["számla sorszáma", "szamla sorszama", "sorszáma", "sorszama", "végszámla", "vegszamla"]
     }
-  ]
+  ],
+  "missing_optional_notes": {
+    "03_vegszamla_szkennelt.pdf": "A szkennelt végszámla (EM-2026/0147) szövege nem szerepel az elemzett szakaszok között (például mert a szövegfelismerés nem futott le); a számla adatait az eredeti példányon kell ellenőrizni."
+  }
 }

@@ -1,7 +1,8 @@
 import { Badge, Group, Loader, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconCopy, IconEyeSearch } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCopy, IconEyeSearch, IconLanguage } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { DocumentStatus } from '../../api/documents';
+import { isContentLanguage } from '../../api/types';
 import { STATUS_COLORS } from '../../components/colors';
 import { isSafeCode, KNOWN_WARNINGS } from './documentUtils';
 
@@ -37,6 +38,29 @@ export function OcrBadge() {
     <Tooltip label={t('ocr_hint')}>
       <Badge color="grape" variant="light" leftSection={<IconEyeSearch size={12} aria-hidden="true" />}>
         {t('ocr_badge')}
+      </Badge>
+    </Tooltip>
+  );
+}
+
+/**
+ * Content language of a document ("Marathi"), named in the UI language. Unknown codes are shown
+ * as sent; the tooltip says what the language is used for.
+ */
+export function LanguageBadge({ language }: { language: string | null | undefined }) {
+  const { t } = useTranslation('documents');
+  if (!language) return null;
+  const name = isContentLanguage(language) ? t(`common:content_languages.${language}`) : language;
+  return (
+    <Tooltip label={t('language_badge_title', { language: name })}>
+      <Badge
+        color="gray"
+        variant="light"
+        data-language={language}
+        data-testid="language-badge"
+        leftSection={<IconLanguage size={12} aria-hidden="true" />}
+      >
+        {name}
       </Badge>
     </Tooltip>
   );

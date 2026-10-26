@@ -18,7 +18,7 @@ import {
   type TemplateFilters,
   type TemplateInput,
 } from '../../api/templates';
-import { CONTENT_LANGUAGES, type ContentLanguage, type MeFirm } from '../../api/types';
+import { isContentLanguage, type MeFirm } from '../../api/types';
 import { cleanLine, cleanMultiline } from '../drafts/draftUtils';
 
 export interface SectionFormValue {
@@ -41,6 +41,8 @@ export interface TemplateFormValues {
   objective: string;
   /** Language of the drafts (content language code); '' = not known yet, the backend picks the firm default. */
   language: string;
+  /** Starter template of a legal profile, not yet reviewed by an advocate (shown, never sent by the form). */
+  is_starter: boolean;
   is_active: boolean;
   sections: SectionFormValue[];
 }
@@ -86,6 +88,7 @@ export function emptyTemplateForm(language: string = ''): TemplateFormValues {
     procedural_stage: '',
     objective: '',
     language,
+    is_starter: false,
     is_active: true,
     sections: [emptySection(newSectionUid())],
   };
@@ -99,6 +102,7 @@ export function formFromTemplate(template: Template): TemplateFormValues {
     procedural_stage: template.procedural_stage ?? '',
     objective: template.objective ?? '',
     language: template.language,
+    is_starter: template.is_starter,
     is_active: template.is_active,
     sections: template.sections.map((section) => ({ uid: newSectionUid(), ...section })),
   };
@@ -107,10 +111,6 @@ export function formFromTemplate(template: Template): TemplateFormValues {
 // ---------------------------------------------------------------------------------------------
 // Template language (content language of the drafts, not the interface language)
 // ---------------------------------------------------------------------------------------------
-
-function isContentLanguage(value: string): value is ContentLanguage {
-  return (CONTENT_LANGUAGES as readonly string[]).includes(value);
-}
 
 /**
  * Language of a new template, as the backend's `default_output_language`: the firm's default
@@ -205,7 +205,11 @@ export function validateTemplateForm(values: TemplateFormValues): FormErrors {
   return errors;
 }
 
-/** Request body (cleaned like the backend; only the text matching the section kind is sent). */
+/**
+ * Request body (cleaned like the backend; only the text matching the section kind is sent). The
+ * starter flag is not sent: the server keeps it on replace (false on create); only "Mark as
+ * reviewed" clears it explicitly.
+ */
 export function toTemplateInput(values: TemplateFormValues): TemplateInput {
   const description = cleanMultiline(values.description);
   return {
@@ -278,10 +282,25 @@ export function filtersFromSearch(params: URLSearchParams): TemplateFilters {
     const value = params.get(name);
     return value && FILTER_KEY.test(value) ? value : null;
   };
+  const language = params.get('language');
   return {
     case_type: read('case_type'),
     procedural_stage: read('procedural_stage'),
     objective: read('objective'),
+    language: isContentLanguage(language) ? language : null,
     include_inactive: params.get('inactive') === '1',
   };
+}
+
+/**
+ * True when templates of several languages can exist: the firm's profile offers more than one
+ * output language, or a listed template has a language outside the profile's (kept from an earlier
+ * profile). Hungarian firms then see no language column or filter.
+ */
+export function showsTemplateLanguages(
+  firm: Pick<MeFirm, 'output_languages'> | null | undefined,
+  templates: readonly { language: string }[] = [],
+): boolean {
+  const allowed: readonly string[] = firm?.output_languages ?? [];
+  return allowed.length > 1 || templates.some((template) => !!template.language && !allowed.includes(template.language));
 }

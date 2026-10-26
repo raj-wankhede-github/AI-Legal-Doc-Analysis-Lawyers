@@ -3,7 +3,7 @@
  * workflow progress and greeting selection. Kept free of React so they are easy to test.
  */
 import type { CaseDetail, CaseStatus, CreateCaseRequest, UpdateCaseRequest } from '../../api/cases';
-import type { CaseRole } from '../../api/types';
+import { isContentLanguage, type CaseRole, type MeFirm } from '../../api/types';
 
 // ---------------------------------------------------------------------------------------------
 // Tabs / paths
@@ -39,6 +39,8 @@ export interface CaseFormValues {
   opposing_party: string;
   description: string;
   status: CaseStatus;
+  /** Case language (content language code); '' = not chosen, the server uses the firm default. */
+  content_language: string;
 }
 
 export type CaseFormField = keyof CaseFormValues;
@@ -69,7 +71,48 @@ export const EMPTY_CASE_FORM: CaseFormValues = {
   opposing_party: '',
   description: '',
   status: 'open',
+  content_language: '',
 };
+
+// ---------------------------------------------------------------------------------------------
+// Case language
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * True when the firm's legal profile offers more than one case language (India: English, Hindi,
+ * Marathi). Hungarian firms write every case in Hungarian, so they never see the choice.
+ */
+export function hasCaseLanguageChoice(firm: Pick<MeFirm, 'output_languages'> | null | undefined): boolean {
+  return (firm?.output_languages.length ?? 0) > 1;
+}
+
+/**
+ * Case language preselected in the new-case form, as the server resolves a missing value: the
+ * firm default when the profile allows it for cases, else the profile's first output language.
+ * '' when the firm has no choice (the field is then not sent).
+ */
+export function defaultCaseLanguage(
+  firm: Pick<MeFirm, 'output_languages' | 'default_content_language'> | null | undefined,
+): string {
+  if (!firm || !hasCaseLanguageChoice(firm)) return '';
+  const allowed = firm.output_languages;
+  return allowed.includes(firm.default_content_language) ? firm.default_content_language : (allowed[0] ?? '');
+}
+
+/**
+ * Case languages the select offers: the firm profile's output languages, plus the case's current
+ * language when the profile no longer allows it (re-sending the stored value is accepted).
+ */
+export function caseLanguageOptions(firm: Pick<MeFirm, 'output_languages'> | null | undefined, current: string): string[] {
+  const options: string[] = [...(firm?.output_languages ?? [])];
+  if (isContentLanguage(current) && !options.includes(current)) options.push(current);
+  return options;
+}
+
+/** An empty new-case form with the firm's default case language. */
+export function newCaseForm(firm: Pick<MeFirm, 'output_languages' | 'default_content_language'> | null | undefined): CaseFormValues {
+  return { ...EMPTY_CASE_FORM, content_language: defaultCaseLanguage(firm) };
+}
 
 export function caseFormFromDetail(detail: CaseDetail): CaseFormValues {
   return {
@@ -81,6 +124,7 @@ export function caseFormFromDetail(detail: CaseDetail): CaseFormValues {
     opposing_party: detail.opposing_party ?? '',
     description: detail.description ?? '',
     status: detail.status,
+    content_language: detail.content_language,
   };
 }
 
@@ -98,7 +142,7 @@ export function validateCaseForm(values: CaseFormValues): CaseFormErrors {
   return errors;
 }
 
-/** Body for `POST /api/cases`: trimmed, optional empty fields omitted. */
+/** Body for `POST /api/cases`: trimmed, optional empty fields omitted (no case language: the firm default). */
 export function toCreateCaseRequest(values: CaseFormValues): CreateCaseRequest {
   const body: CreateCaseRequest = {
     title: values.title.trim(),
@@ -110,6 +154,7 @@ export function toCreateCaseRequest(values: CaseFormValues): CreateCaseRequest {
     const value = values[field].trim();
     if (value) body[field] = value;
   }
+  if (isContentLanguage(values.content_language)) body.content_language = values.content_language;
   return body;
 }
 
@@ -121,6 +166,9 @@ export function toUpdateCaseRequest(values: CaseFormValues, original: CaseFormVa
   if (values.case_type !== original.case_type) body.case_type = values.case_type;
   if (values.procedural_stage !== original.procedural_stage) body.procedural_stage = values.procedural_stage;
   if (values.status !== original.status) body.status = values.status;
+  if (values.content_language !== original.content_language && isContentLanguage(values.content_language)) {
+    body.content_language = values.content_language;
+  }
   const optional = ['reference_no', 'client_name', 'opposing_party', 'description'] as const;
   for (const field of optional) {
     const value = values[field].trim();

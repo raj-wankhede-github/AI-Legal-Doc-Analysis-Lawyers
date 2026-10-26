@@ -10,6 +10,7 @@ import {
   formFromTemplate,
   isFormDirty,
   serverFieldErrors,
+  showsTemplateLanguages,
   templateLanguageOptions,
   toTemplateInput,
   unknownPlaceholders,
@@ -44,6 +45,23 @@ describe('template language (content language of the drafts)', () => {
     expect(toTemplateInput(form({ language: 'xx' })).language).toBeNull();
     expect(emptyTemplateForm('en').language).toBe('en');
     expect(formFromTemplate(makeTemplate({ language: 'mr' })).language).toBe('mr');
+  });
+
+  it('keeps the stored starter flag in the form but never sends it (the server keeps it on replace)', () => {
+    expect(emptyTemplateForm('en').is_starter).toBe(false);
+    const starter = formFromTemplate(makeTemplate({ language: 'mr', is_starter: true }));
+    expect(starter.is_starter).toBe(true);
+    expect(toTemplateInput(starter)).not.toHaveProperty('is_starter');
+    expect(toTemplateInput(starter).language).toBe('mr');
+  });
+
+  it('shows the drafts language only where templates of several languages can exist', () => {
+    expect(showsTemplateLanguages(makeFirm(), [makeTemplate()])).toBe(false);
+    expect(showsTemplateLanguages(makeFirm(), [])).toBe(false);
+    expect(showsTemplateLanguages(undefined)).toBe(false);
+    expect(showsTemplateLanguages(makeIndiaFirm(), [])).toBe(true);
+    // An English template kept after a switch back to the Hungarian profile.
+    expect(showsTemplateLanguages(makeFirm(), [makeTemplate(), makeTemplate({ language: 'en' })])).toBe(true);
   });
 
   it('maps an invalid_language error onto the language field', () => {
@@ -186,7 +204,19 @@ describe('filtersFromSearch', () => {
       case_type: 'polgari',
       procedural_stage: null,
       objective: null,
+      language: null,
       include_inactive: true,
     });
+  });
+
+  it('reads the drafts language filter (content language codes only)', () => {
+    expect(filtersFromSearch(new URLSearchParams('language=mr')).language).toBe('mr');
+    expect(filtersFromSearch(new URLSearchParams('language=hi&case_type=cheque_dishonour'))).toMatchObject({
+      language: 'hi',
+      case_type: 'cheque_dishonour',
+    });
+    for (const value of ['', 'xx', 'MR', 'mr,hi', '<b>']) {
+      expect(filtersFromSearch(new URLSearchParams({ language: value })).language).toBeNull();
+    }
   });
 });

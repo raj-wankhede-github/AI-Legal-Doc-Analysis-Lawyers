@@ -1,5 +1,0 @@
-{
-  "missing_optional_notes": {
-    "03_cheque_return_memo_scanned.pdf": "The scanned cheque return memo (Cheque No. 004512) is not among the analysed passages (for example because OCR has not run); its details must be checked against the original memo issued by the bank."
-  }
-}

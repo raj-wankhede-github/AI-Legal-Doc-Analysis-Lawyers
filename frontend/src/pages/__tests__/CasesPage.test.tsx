@@ -4,7 +4,7 @@ import type { CaseSummary } from '../../api/cases';
 import type { Me } from '../../api/types';
 import { ADMIN, makeCaseDetail, makeCaseSummary } from '../../features/cases/__tests__/caseFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeAdmin, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
+import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import CasesPage from '../CasesPage';
 
@@ -142,6 +142,7 @@ describe('CasesPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Ügy létrehozása' }));
 
     expect(await screen.findByTestId('location')).toHaveTextContent(`/cases/${NEW_CASE_ID}`);
+    // A Hungarian firm has no case language choice: the request is unchanged (the server uses hu).
     expect(api.callsTo('POST', '/api/cases')[0]?.body).toEqual({
       title: 'Bérleti díj behajtása',
       reference_no: 'KT/2026/0500',
@@ -149,6 +150,54 @@ describe('CasesPage', () => {
       procedural_stage: 'elsofoku',
       client_name: 'Minta Kft.',
     });
+  });
+
+  it('lets an India-profile firm choose the case language, with Indian example placeholders', async () => {
+    const api = setup();
+    api.on('POST', '/api/cases', () =>
+      jsonResponse(makeCaseDetail({ id: NEW_CASE_ID, created_by: ADMIN, content_language: 'mr' }), { status: 201 }),
+    );
+    const { user } = render(makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    await user.click(await screen.findByRole('button', { name: 'New case' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create a new case' });
+    const title = within(dialog).getByRole('textbox', { name: /Case title/ });
+    expect(title).toHaveAttribute('placeholder', 'e.g. Complainant Pvt. Ltd. v. Accused (Cheque No. 000000)');
+    expect(within(dialog).getByRole('textbox', { name: 'Case number' })).toHaveAttribute(
+      'placeholder',
+      'e.g. ABC/2026/0001',
+    );
+    const language = within(dialog).getByRole('combobox', { name: /Case language/ }) as HTMLSelectElement;
+    expect([...language.options].map((option) => option.textContent)).toEqual(['English', 'Hindi', 'Marathi']);
+    expect(language).toHaveValue('en');
+    expect(within(dialog).getByText('Default language of new documents and of AI answers.')).toBeInTheDocument();
+
+    await fill(user, title, 'Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)');
+    await fill(user, within(dialog).getByRole('textbox', { name: 'Case number' }), 'DA/2026/0138');
+    await chooseOption(user, 'Case type', 'Civil law');
+    await chooseOption(user, 'Procedural stage', 'Pre-litigation');
+    await user.selectOptions(language, 'mr');
+    await user.click(within(dialog).getByRole('button', { name: 'Create case' }));
+
+    expect(await screen.findByTestId('location')).toHaveTextContent(`/cases/${NEW_CASE_ID}`);
+    expect(api.callsTo('POST', '/api/cases')[0]?.body).toEqual({
+      title: 'Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)',
+      reference_no: 'DA/2026/0138',
+      case_type: 'polgari',
+      procedural_stage: 'peren_kivuli',
+      content_language: 'mr',
+    });
+  });
+
+  it('shows no case language choice and the Hungarian-firm placeholders to a Hungarian firm', async () => {
+    setup();
+    const { user } = render(makeMe({ locale: 'en' }));
+    await user.click(await screen.findByRole('button', { name: 'New case' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create a new case' });
+    expect(within(dialog).queryByRole('combobox', { name: /Case language/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /Case title/ })).toHaveAttribute(
+      'placeholder',
+      'e.g. Example Builders Ltd v. Sample Developments plc',
+    );
   });
 
   it('shows taxonomy labels in English when the UI is English', async () => {

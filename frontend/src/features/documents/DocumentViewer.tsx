@@ -126,13 +126,15 @@ export interface PageTextViewProps {
   highlightChunkId: string | null;
   /** Document-level `ocr_unavailable` warning, used to explain empty scanned pages. */
   ocrUnavailable: boolean;
+  /** The document's content language (`lang` of the page text, so Devanagari gets its line height). */
+  language?: string | null;
 }
 
 /**
  * Page text in a serif reading layout with chunk boundaries marked. Untrusted document text is
  * rendered as plain text nodes only.
  */
-export function PageTextView({ page, highlightChunkId, ocrUnavailable }: PageTextViewProps) {
+export function PageTextView({ page, highlightChunkId, ocrUnavailable, language }: PageTextViewProps) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   const segments = useMemo(() => buildPageSegments(page.text, page.chunks), [page.text, page.chunks]);
@@ -163,7 +165,12 @@ export function PageTextView({ page, highlightChunkId, ocrUnavailable }: PageTex
           {t('viewer.chunk_not_found')}
         </Alert>
       )}
-      <article className={classes.page} aria-label={t('viewer.text_label', { label: pageLabel(page.label) })} data-testid="page-text">
+      <article
+        className={classes.page}
+        aria-label={t('viewer.text_label', { label: pageLabel(page.label) })}
+        lang={language ?? undefined}
+        data-testid="page-text"
+      >
         {segments.map((segment, index) => {
           if (segment.kind === 'gap') {
             return (
