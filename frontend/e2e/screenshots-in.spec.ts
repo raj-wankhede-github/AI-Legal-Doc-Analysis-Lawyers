@@ -147,11 +147,13 @@ test.describe('signed in as the admin of the Indian demo firm', () => {
   shot('04', 'document viewer: the Marathi reply', async ({ app }) => {
     const caseId = await sampleCaseId(app, SAMPLE);
     const reply = processed(await caseDocuments(app, caseId), DEMO_IN.files.reply);
-    await open(app, documentPath(caseId, reply.id));
+    // The reply's last block page: the signature and the full fictional-data notice, which every shot of a
+    // document shows (design 5, WP11 step 6). Page 1 has only the "(काल्पनिक)" sender line.
+    await open(app, `${documentPath(caseId, reply.id)}?page=${DEMO_IN.replyNotice.page}`);
     const text = app.getByTestId('page-text');
     await expect(text).toBeVisible({ timeout: CONTENT_TIMEOUT });
     await expect(text).toHaveAttribute('lang', 'mr');
-    await expect.soft(text).toContainText(DEMO_IN.searchTerm);
+    await expect.soft(text).toContainText(DEMO_IN.replyNotice.text);
     await expect
       .soft(app.getByTestId('document-language-bar').getByTestId('language-badge'))
       .toHaveAttribute('data-language', 'mr');

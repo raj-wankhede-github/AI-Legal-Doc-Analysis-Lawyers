@@ -499,7 +499,7 @@ and a member whose role is too low gets `403 forbidden`.
 | `label` | varchar(100) | PDF pages in the document's content language: `"{n}. oldal"` (hu), `"Page {n}"` (en), `"पृष्ठ {n}"` (hi, mr). `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks in every language |
 | `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text. Tesseract pages (`ocr`) of a Hindi document have each `|` that Tesseract read for a danda stored as `।`, the spaces before it removed (`ingestion/extract_pdf.ocr_page_text`); a line with two or more bars is taken for a table row and stored as read. Vision pages (whose prompt writes the danda itself and `" \| "` between table cells), text-layer and DOCX text are stored as returned or extracted |
 | `method` | varchar(20) | `text` (PDF text layer) · `ocr` (Tesseract) · `vision` (Claude vision fallback) · `docx` |
-| `ocr_confidence` | float, null | Mean Tesseract word confidence. Below 60 the document gets the `ocr_low_confidence` warning |
+| `ocr_confidence` | float, null | Mean Tesseract word confidence. Below the language's threshold (60; 83 for Hindi and Marathi) the document gets the `ocr_low_confidence` warning |
 
 A DOCX has no stable pages, so its paragraphs and table rows are grouped into blocks of at most 12 units or
 about 3,000 characters (`ingestion/extract_docx.py`).
@@ -1012,7 +1012,7 @@ A list of machine-readable codes (`services/ingestion/__init__.py`). The fronten
 | `duplicate_document` | A file with the same SHA-256 already exists in this case |
 | `pdf_active_content` | The PDF contains JavaScript or embedded files. Accepted, but flagged |
 | `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (disabled, or the demo provider is active) |
-| `ocr_low_confidence` | Mean Tesseract confidence below 60 on at least one page |
+| `ocr_low_confidence` | Mean Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi) on at least one page |
 | `ocr_failed` | OCR failed on a page |
 | `no_text` | No usable text could be extracted |
 | `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |

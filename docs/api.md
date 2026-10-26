@@ -1056,7 +1056,7 @@ Analysis runs map any code they do not know to `internal_error`, with a fixed En
 |---|---|
 | `duplicate_document` | A byte-identical file already exists in the case |
 | `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off, not available in demo mode, out of budget, or failed |
-| `ocr_low_confidence` | The Tesseract confidence was below 60 and no vision fallback replaced it |
+| `ocr_low_confidence` | The Tesseract confidence was below the language's threshold (60; 83 for Hindi and Marathi) and no vision fallback replaced it |
 | `ocr_failed` | Tesseract raised an error on a page and no vision fallback replaced it |
 | `no_text` | No text could be extracted at all |
 | `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |

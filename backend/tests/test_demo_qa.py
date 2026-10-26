@@ -8,11 +8,20 @@ from typing import Any
 
 import pytest
 
-from tests.test_demo_analysis import GOLDEN_DIR, HU_EXTRAS, hu_sample_passages, in_sample_passages
+from tests.test_demo_analysis import GOLDEN_DIR, HU_EXTRAS, hu_sample_passages
+from tests.test_drafts_helpers import IN_SAMPLES_DIR, SAMPLES_DIR, in_manifest
 from verdictum.ai.demo import DemoProvider
 from verdictum.ai.demo import qa as demo_qa
+from verdictum.ai.demo.analysis import split_sentences
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import CitationDocument, CitedTextBlock, DemoContext, Passage
+from verdictum.config import Settings
+from verdictum.languages import page_label
+from verdictum.services.ingestion.chunking import chunk_page
+from verdictum.services.ingestion.extract_docx import extract_docx
+from verdictum.services.ingestion.extract_pdf import extract_pdf
+from verdictum.services.ingestion.normalize import normalize_text
+from verdictum.services.ingestion.ocr import PageOcr
 
 DOCUMENTS = [
     CitationDocument(
@@ -320,23 +329,105 @@ def test_the_answer_language_follows_the_profile_and_the_output_language() -> No
     assert hungarian.blocks[0].text == demo_qa.INTRO_TEXT  # Hungarian answers keep their texts
 
 
-def test_the_seeded_indian_questions_on_the_real_samples() -> None:
-    passages = in_sample_passages()
+def test_india_quote_prefers_the_sentence_with_the_rare_question_term() -> None:
+    """ "Notice" and "reply" stand in most sentences of a reply notice; the sentence with "cash" answers."""
+    text = (
+        "माझ्या अशिलांच्या वतीने मी आपल्या नोटिशीस खालीलप्रमाणे उत्तर देत आहे. "
+        "माझ्या अशिलांना आपली नोटीस मिळाली. "
+        "नोटिशीतील जो मजकूर या उत्तरात मान्य केलेला नाही, तो नाकारण्यात येत आहे. "
+        "माझ्या अशिलांनी रोख रु. ५०,०००/- दिले होते."
+    )
+    question = "उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?"
+    assert demo_qa.best_sentence(text, question, profile="in") == "माझ्या अशिलांनी रोख रु. ५०,०००/- दिले होते."
+    # counted plainly (the Hungarian rule), the opening sentence's two generic terms would win
+    wanted = demo_qa.terms(question, profile="in").keys()
+    sentences = split_sentences(text, profile="in")
+    assert [len(wanted & demo_qa.terms(s, profile="in").keys()) for s in sentences] == [2, 1, 2, 1]
+
+
+def test_india_ranking_prefers_the_block_that_states_the_terms_together() -> None:
+    question = "Does the drawer claim that the cheque was given only as security?"
+    memo = CitationDocument(
+        title="03_memo.pdf",
+        context="",
+        passages=[
+            "Cheque Return Memo\nCheque No.: 004512\nDrawer: Kalpit Constructions\nThe cheque is returned."
+        ],
+    )
+    reply = CitationDocument(
+        title="04_reply_mr.docx",
+        context="",
+        passages=[
+            "धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता. "
+            "सदर धनादेश कोणत्याही कायदेशीर देण्यापोटी देण्यात आला नव्हता. "
+            "धनादेशावरील रक्कम व दिनांक माझ्या अशिलांनी लिहिलेले नाहीत."
+        ],
+    )
+    ranked = demo_qa.rank_blocks([memo, reply], question, profile="in")
+    assert [(c.document_index, c.distinct, c.cohesion) for c in ranked] == [(1, 2, 2), (0, 2, 1)]
+    assert ranked[1].density > ranked[0].density  # density alone would put the memo first
+
+
+IN_MEMO = "03_cheque_return_memo_scanned.pdf"
+IN_MEMO_OCR_TEXT = SAMPLES_DIR / "source" / "in" / "ocr_ground_truth" / "03_cheque_return_memo_scanned.txt"
+
+
+def in_ingested_passages() -> list[Passage]:
+    """The Indian sample documents as the pipeline stores them: the production extractors' PDF pages and DOCX
+    blocks (``¶ 1–12``, ``¶ 13–24``, …; the scanned memo with its OCR ground truth), cut by the production
+    chunker, so the demo answers here are the ones the seeded case shows."""
+    no_ocr = PageOcr(Settings(_env_file=None, env="test", ocr_engine="none"))  # type: ignore[call-arg]
+    languages = {d["filename"]: d["content_language"] for d in in_manifest()["documents"]}
+    result: list[Passage] = []
+    for doc_index, filename in enumerate(in_manifest()["upload_order"], start=1):
+        data = (IN_SAMPLES_DIR / filename).read_bytes()
+        if filename == IN_MEMO:  # a scan: what Tesseract reads, as its ground truth
+            memo_text = normalize_text(IN_MEMO_OCR_TEXT.read_text("utf-8"))
+            pages = [(page_label(languages[filename], 1), memo_text)]
+        elif filename.endswith(".pdf"):
+            extracted = extract_pdf(data, max_pages=50, ocr=no_ocr, language=languages[filename])
+            pages = [(page.label, page.text) for page in extracted.pages]
+        else:
+            pages = [(page.label, page.text) for page in extract_docx(data, max_blocks=50).pages]
+        for label, text in pages:
+            for chunk in chunk_page(text):
+                result.append(Passage(f"S{len(result) + 1}", f"D{doc_index}", filename, label, chunk.text))
+    return result
+
+
+def test_the_seeded_indian_questions_on_the_ingested_samples() -> None:
+    passages = in_ingested_passages()
+    reply_labels = [p.page_label for p in passages if p.filename == "04_reply_notice_mr.docx"]
+    assert reply_labels == ["¶ 1–12", "¶ 13–24", "¶ 13–24", "¶ 25–30"]  # as the seed ingests the reply
     documents = _documents_of(passages)
-
-    def answer(question: str) -> list[dict[str, Any]]:
-        ctx = DemoContext(
-            passages=passages, extras={"question": question, "legal_profile": "in", "output_language": "en"}
-        )
-        return _blocks(ctx, documents, "x")
-
     filenames = [doc.title for doc in documents]
-    returned = answer("When was the cheque returned unpaid, and for what reason?")
-    assert any("Funds Insufficient" in b["text"] for b in returned if b["citations"])
-    security = answer("Does the drawer claim that the cheque was given only as security?")
-    assert any("सुरक्षा" in b["text"] for b in security if b["citations"])
-    cash = answer("उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?")
-    first = next(b for b in cash if b["citations"])
-    assert filenames[first["citations"][0]["document_index"]] == "04_reply_notice_mr.docx"
-    assert "रोख" in first["citations"][0]["cited_text"]  # the reply's paragraph on the alleged cash payment
-    assert "रक्कम" in first["text"] or "रोख" in first["text"]
+
+    def quotes(question: str, language: str = "en") -> list[tuple[str, str]]:
+        ctx = DemoContext(
+            passages=passages,
+            extras={"question": question, "legal_profile": "in", "output_language": language},
+        )
+        return [
+            (filenames[b["citations"][0]["document_index"]], b["text"])
+            for b in _blocks(ctx, documents, "x")
+            if b["citations"]
+        ]
+
+    returned = quotes("When was the cheque returned unpaid, and for what reason?")
+    assert returned[0] == (
+        IN_MEMO,
+        f"{IN_MEMO}, Page 1: “The above cheque is returned unpaid for the reason stated above.”",
+    )  # the Marathi document's stored label पृष्ठ 1 reads Page 1 in an English answer
+    assert any("Funds Insufficient" in text for _, text in returned)
+    sent = quotes("When was the legal notice under section 138 sent, and when was it received?")
+    assert any("नोटीस दिनांक १४.०९.२०२६ रोजी मिळाली" in text for _, text in sent)  # the date of receipt
+    security = quotes("Does the drawer claim that the cheque was given only as security?")
+    assert security[0][0] == "04_reply_notice_mr.docx"
+    assert "केवळ सुरक्षा म्हणून" in security[0][1]
+    cash = quotes("उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?")
+    assert cash[0][0] == "04_reply_notice_mr.docx"
+    assert cash[0][1].startswith("04_reply_notice_mr.docx, ¶ 13–24: “५. ")  # DOCX block labels stay as stored
+    assert "रोख रु. ५०,०००/- दिले होते" in cash[0][1]  # the paragraph on the alleged cash payment
+    marathi = quotes("When was the cheque returned unpaid, and for what reason?", "mr")
+    assert marathi[0][1].startswith(f"{IN_MEMO}, पृष्ठ 1: “")
+    assert any(text.startswith("01_legal_notice_s138_en.pdf, पृष्ठ 2: “") for _, text in marathi)

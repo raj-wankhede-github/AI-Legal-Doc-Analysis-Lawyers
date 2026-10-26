@@ -415,14 +415,16 @@ def test_scanned_memo_is_image_only_at_300_dpi() -> None:
 # --------------------------------------------------------------------------------------
 # OCR proof fixtures
 # --------------------------------------------------------------------------------------
-def test_ocr_smoke_manifest_is_phase_1() -> None:
+def test_ocr_smoke_manifest_has_the_phase_2_thresholds() -> None:
     manifest = json.loads((SMOKE_DIR / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 1
     entries = manifest["fixtures"]
     assert [e["file"] for e in entries] == ["hi_clean.pdf", "mr_clean.pdf", "mr_degraded.pdf"]
     assert [e["content_language"] for e in entries] == ["hi", "mr", "mr"]
     assert [e["target_cer"] for e in entries] == [0.05, 0.05, None]
-    assert all(e["max_cer"] is None and e["enforce_must_contain"] is False for e in entries)
+    # Set from one measurement in the api image (WP11, 2026-10-27; samples/ocr-smoke/README.md). The
+    # generator writes the phase-1 values (null, false) again: set these after regenerating the pages.
+    assert [(e["max_cer"], e["enforce_must_contain"]) for e in entries] == [(0.03, False), (0.03, True), (None, False)]
     assert all(f.CHEQUE_NO in e["must_contain"] for e in entries)
 
 

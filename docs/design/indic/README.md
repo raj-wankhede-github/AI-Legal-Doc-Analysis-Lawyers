@@ -11,7 +11,7 @@ This folder holds the working design of the multilingual feature, as approved on
 DESIGN.md is a planning document. Where it disagrees with the code or with the documentation in `docs/`, the
 code and `docs/` are right. Line numbers in it refer to commit `b87e2e7`.
 
-## Status (2026-10-26)
+## Status (2026-10-27)
 
 Each wave is one phase: it is merged into `main` through a pull request when CI is green.
 
@@ -19,8 +19,8 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
 |---|---|---|
 | 1 | WP1a core contracts (language registry, text utilities, migration `0002`), WP2a/WP2b Hindi and Marathi UI, WP3 Indian legal content, WP4 Indian samples | Merged (PR #5) |
 | 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes: see "Phase 2 review fixes" below) |
-| 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Merged (this pull request) |
-| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Planned |
+| 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Merged (PR #10) |
+| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Done in this pull request (2026-10-27; the hi/mr threshold awaits the product owner's confirmation, see "Phase 4 OCR calibration" below) |
 | 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Planned |
 
 ## Decisions made after revision 3
@@ -110,5 +110,24 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
     the codes the fixtures use, because neither public layout source states a licence); a real Shree-Lipi PDF
     from a Maharashtra firm should replace them when available.
   - *Word lists, Q3:* the lists added in the phase 2 review go to the planned native-speaker review.
+- **Phase 4 OCR calibration (2026-10-27, WP11).** Where these differ from DESIGN.md (5.3, D6, Q3), the code
+  and `docs/` are right:
+  - *OCR proof (5.3 phase 2):* measured in the api image (Tesseract 5.3.0, Debian "fast" models, identical in
+    every run): gate CER `hi_clean` 0.0058, `mr_clean` 0.0015, `mr_degraded` 0.0061; so `max_cer` is 0.03 for
+    both clean pages. `enforce_must_contain` is true for `mr_clean` only: `hi_clean` reads the cheque number
+    `004512` as `004542`.
+  - *Thresholds (D6):* the degraded page is read within the 5 % target (confidence 92.7, between the clean
+    pages' 91.8 and 94.2), so no threshold puts it below without also flagging the clean demo memo (91.9).
+    hi and mr were calibrated instead on further degraded renders of the two clean proof pages (22 settings,
+    5 seeded noise draws each, 220 readings): 83. The mean confidence does not separate the readings within
+    the 5 % target from worse ones (they overlap between 83.4 and 88.4, and a reading that lost a whole line
+    still scored 87.2); 83 misclassifies the fewest: none of the 152 readings within 5 % is flagged, 8 of the
+    68 worse ones (gate CER 0.05 to 0.10) are not. (A first sweep with one unseeded noise draw per setting
+    had suggested a clean gap from 80.6 to 85.4; other draws do not keep it.) The same threshold is the bar a
+    Tesseract re-read must reach to replace a broken Hindi or Marathi text layer (D10; the Shree-Lipi test
+    page and the committed Chrome-printed fixture re-read at about 94), while the viewer's page badge turns
+    orange only below 60 (D6). Pending the product owner's confirmation; Hungarian and English stay at 60.
+  - *`tessdata_best` (Q3):* not better on the clean pages (gate CER 0.0102 and 0.0031), 0.15 points better on
+    the degraded page, about 1.3 to 1.6 times slower and about 33 MB larger; the image keeps the Debian models.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

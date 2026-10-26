@@ -8,7 +8,7 @@
 2. If Tesseract is not installed (or its language data is missing), or OCR is switched off, the vision
    fallback is used when it is enabled and the provider is not the demo provider. Otherwise the page keeps its
    (near-empty) text layer and the document gets the ``ocr_unavailable`` warning.
-3. A Tesseract confidence below the language's threshold (60 for every language until calibrated) gives
+3. A Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi, calibrated) gives
    ``ocr_low_confidence``. If the vision fallback is enabled, vision is tried for that page and its text
    replaces the low-confidence result.
 

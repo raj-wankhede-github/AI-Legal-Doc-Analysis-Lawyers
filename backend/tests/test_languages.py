@@ -57,8 +57,9 @@ def test_every_content_language_is_complete() -> None:
         assert tuple(table) == CONTENT_LANGUAGES
     for code in CONTENT_LANGUAGES:
         assert 1 <= len(TESSERACT_LANGUAGES[code]) <= 2  # never all four models for one document
-        assert LOW_CONFIDENCE_THRESHOLDS[code] == 60.0  # every language starts at 60
         assert len(MONTH_NAMES[code]) == 12
+    # Every language started at 60; hi and mr are calibrated on the OCR proof pages (languages.py).
+    assert LOW_CONFIDENCE_THRESHOLDS == {"hu": 60.0, "en": 60.0, "hi": 83.0, "mr": 83.0}
     assert MONTH_NAMES["hu"] == HU_MONTHS
     assert SCRIPT_OF == {"hu": "latin", "en": "latin", "hi": "deva", "mr": "deva"}
     assert SEARCH_PROFILE_OF == {"hu": "hungarian", "en": "english", "hi": "deva", "mr": "deva"}

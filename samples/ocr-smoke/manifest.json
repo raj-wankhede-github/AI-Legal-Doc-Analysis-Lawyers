@@ -6,7 +6,7 @@
       "content_language": "hi",
       "ground_truth": "hi_clean.gt.txt",
       "target_cer": 0.05,
-      "max_cer": null,
+      "max_cer": 0.03,
       "must_contain": [
         "004512",
         "चेक",
@@ -23,7 +23,7 @@
       "content_language": "mr",
       "ground_truth": "mr_clean.gt.txt",
       "target_cer": 0.05,
-      "max_cer": null,
+      "max_cer": 0.03,
       "must_contain": [
         "004512",
         "धनादेश",
@@ -31,7 +31,7 @@
         "न्यायालयात",
         "रक्कम"
       ],
-      "enforce_must_contain": false,
+      "enforce_must_contain": true,
       "sha256": "eb70f9189ddd471cae36659665470bd281cec945daaddbe49c5cbf08b51c2ec1",
       "size_bytes": 718747
     },
