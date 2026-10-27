@@ -6,7 +6,8 @@
   ([amendment](#amendment-2026-10-19-english-as-the-default-ui-language)); 2026-10-20, Hindi and Marathi interface
   ([amendment](#amendment-2026-10-20-hindi-and-marathi-interface)); 2026-10-20, legal profiles and document
   languages, [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
-  ([amendment](#amendment-2026-10-20-adr-0015))
+  ([amendment](#amendment-2026-10-20-adr-0015)); 2026-10-27, fixes from the UI test campaign
+  ([amendment](#amendment-2026-10-27-fixes-from-the-ui-test-campaign))
 
 ## Context
 
@@ -126,6 +127,27 @@ the two amendments above describe the states of 2026-10-19 and 2026-10-20 and st
   earlier profile). Page labels, stored in the document language, are shown in the UI language
   (`frontend/src/i18n/pageLabel.ts`); draft paragraphs carry their language as the `lang` attribute; firm
   categories fall back from the UI language to English, then Hungarian.
+
+## Amendment (2026-10-27): fixes from the UI test campaign
+
+This section records changes made after a UI test campaign; the amendments above stay as written.
+
+- **`@mantine/dates`** joins the Mantine packages of the Components row: `frontend/src/features/admin/DayInput.tsx`
+  replaces the browser's date inputs in the audit-log filters and the usage report's custom period, so a day is
+  shown in the UI language's format (`2026. okt. 27.`, `27 Oct 2026`) with a translated calendar, not in the
+  browser's own format.
+- **The theme is built in the UI language** (`localizedTheme` in `frontend/src/theme.ts`, provided by
+  `frontend/src/components/AppMantineProvider.tsx` in the app and in the tests): the close buttons of dialogs and
+  drawers, the password show/hide toggle and the pagination arrows are named in it; menus no longer render
+  Mantine's focus placeholder inside `role="menu"`; dimmed, gold and red text reach at least 4.5:1 contrast. Every
+  font stack names Noto Sans Devanagari (`src/__tests__/fontStacks.test.ts`).
+- **Tab titles.** Every page sets the browser tab title `<page> – Verdictum` in the UI language
+  (`frontend/src/components/useDocumentTitle.ts`); pages about one case, document or draft use a generic name, so
+  client names do not end up in the browser history.
+- **Bundles.** The four locales have 1,502 keys each in the same 11 namespaces (the 1,442 above are the count of
+  2026-10-20). Vitest runs about 920 tests in 58 files (493 in the decision table are the count of 2026-10-17);
+  Playwright has two screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`), and
+  still no functional spec.
 
 ## References
 

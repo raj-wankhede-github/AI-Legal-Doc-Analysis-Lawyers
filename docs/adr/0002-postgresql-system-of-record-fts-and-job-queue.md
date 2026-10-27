@@ -4,7 +4,8 @@
 - **Date:** 2026-10-17
 - **Amended:** 2026-10-20, full-text search per chunk language,
   [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
-  ([amendment](#amendment-2026-10-20-adr-0015))
+  ([amendment](#amendment-2026-10-20-adr-0015)); 2026-10-27, prefix match in the Hungarian and English search
+  ([amendment](#amendment-2026-10-27-prefix-match-in-the-hungarian-and-english-search))
 
 ## Context
 
@@ -32,7 +33,7 @@ development and fast tests through a small number of dialect branches.
 | System of record | SQLAlchemy 2 typed ORM (`backend/verdictum/models/`), Alembic migrations (`backend/alembic/`); JSON columns become `JSONB` on PostgreSQL (`JSONType` in `backend/verdictum/db.py`) |
 | Job queue | `jobs` table (`backend/verdictum/jobs.py`): `enqueue` in the caller's transaction; `claim_next` with `SELECT … FOR UPDATE SKIP LOCKED` (a conditional `UPDATE` on SQLite); retryable errors back off `30 s * 2**attempts` (60 s, then 120 s) up to `max_attempts` (default 3); running jobs locked for more than 15 minutes are re-queued or failed; `on_failure` hooks mark the domain row failed; payloads capped at 4 KB and limited to ids |
 | Worker | `backend/verdictum/worker.py` polls every `VERDICTUM_WORKER_POLL_SECONDS` (default 2 s), processes up to 10 due jobs per pass, and runs housekeeping every 10 minutes |
-| Full-text search | `to_tsvector('hungarian', text) @@ websearch_to_tsquery('hungarian', :q)` ranked by `ts_rank` (`backend/verdictum/services/search.py`); expression GIN index `ix_chunks_fts` created by the migration; on SQLite a Python scorer with Hungarian-friendly prefix matching |
+| Full-text search | `to_tsvector('hungarian', text) @@ websearch_to_tsquery('hungarian', :q)` ranked by `ts_rank` (`backend/verdictum/services/search.py`); expression GIN index `ix_chunks_fts` created by the migration; on SQLite a Python scorer with Hungarian-friendly prefix matching. Amended 2026-10-27 ([amendment](#amendment-2026-10-27-prefix-match-in-the-hungarian-and-english-search)): the PostgreSQL statement also matches by that prefix rule on `to_tsvector('simple', text)` (index `ix_chunks_fts_simple`, migration `0003`), because the Snowball stemmer alone missed inflected forms (`kötbért` for `kötbér`) and phrases across hyphenated words |
 | Rate limiting | `rate_limit_buckets` with a single atomic `INSERT … ON CONFLICT DO UPDATE … RETURNING` per hit, each in its own short transaction (`backend/verdictum/security/rate_limit.py`) |
 
 ## Consequences
@@ -107,6 +108,30 @@ Per-case search now covers Hungarian, English, Hindi and Marathi text.
   the next step if search on large cases gets slow.
 - PostgreSQL must use UTF-8: the first statement of migration `0002` stops on any other server encoding, before it
   changes anything ([deployment.md](../deployment.md)).
+
+## Amendment (2026-10-27): prefix match in the Hungarian and English search
+
+This section records a later change to the full-text search row; the amendment above describes the state of
+2026-10-20 (with the digit point of 2026-10-26) and stays as written.
+
+- In the `hungarian` and `english` branches PostgreSQL matches a query word by the Snowball stemmer
+  (`websearch_to_tsquery`) **or** by the prefix of its stem on `to_tsvector('simple', text)`, the rule the SQLite
+  scorer always used (`search.prefix_tsquery`), and ranks a passage by the better `ts_rank`. The UI audit of
+  2026-10-27 found that the stemmer alone missed `kötbért` for `kötbér` (stems `kötb` and `kötbér`), the phrase
+  `"műszaki átadás"` inside `műszaki átadás-átvételi`, and the later groups of hyphenated numbers (`987654` in
+  `01-09-987654`).
+- An exclusion applies to the whole query (`(a | b) & !c`, as in the Devanagari branch and on SQLite; before, the
+  precedence of `websearch_to_tsquery`, `a | (b & !c)`), and an excluded word excludes a passage by either rule.
+- Migration `0003` adds the GIN index `ix_chunks_fts_simple` on `to_tsvector('simple', text)`. It is not partial,
+  because the statement of a Hungarian-only case has no language predicate. The RLS point under "Harder" applies to
+  it too.
+- This supersedes "the statement above, unchanged" and "runs exactly the earlier statement" of the amendment above:
+  a case whose ready documents are all Hungarian still runs the Hungarian statement without a language predicate,
+  now with the prefix arm; only a query with nothing to include (exclusions or stopwords only) keeps the earlier
+  statement. The golden snapshot `search_without_devanagari_digits.json` was regenerated for the new statements;
+  the digit point holds as before (a query without Devanagari digits runs only as typed).
+- Highlights also mark the words the stemmer matched (`search.snowball_lexemes`, one `ts_lexize` round trip), and
+  the search response lists the query words skipped as stopwords (`ignored_words`).
 
 ## References
 

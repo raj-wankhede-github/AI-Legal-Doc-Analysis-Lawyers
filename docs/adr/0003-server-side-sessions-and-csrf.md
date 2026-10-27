@@ -37,6 +37,9 @@ so browser cookies with `SameSite=Strict` work without cross-site configuration.
   `POST`, `PUT`, `PATCH` and `DELETE` (`frontend/src/api/client.ts`).
 - The server recomputes the expected value from the **server-side** session id, so a token planted by an
   attacker or taken from another session never validates (`403 csrf_failed`).
+- Since 2026-10-27 `GET /api/auth/me` sets the cookie again, with the same attributes, when the browser's copy is
+  missing or does not match the session, so reloading the app repairs a damaged cookie. The value is derived from
+  the session id and readable by JavaScript anyway, so this hands out nothing new.
 - Independently, `SecurityMiddleware` rejects unsafe requests whose `Origin` (or, without `Origin`, `Referer`)
   is not in `VERDICTUM_ALLOWED_ORIGINS` (`403 origin_rejected`). This also covers unauthenticated endpoints such
   as login.
@@ -62,8 +65,9 @@ endpoints needed to finish those steps (`backend/verdictum/api/deps.py`).
 - Expired sessions accumulate until the worker's housekeeping (every 10 minutes) deletes those whose absolute
   expiry or revocation lies more than 30 days in the past.
 - The CSRF key is derived from the *active* master key, so a master-key rotation invalidates the `vd_csrf`
-  cookies of existing sessions: their write requests fail with `403 csrf_failed` until the user signs in again
-  ([ADR 0008](0008-aes-gcm-encryption-at-rest-hkdf-keys.md)).
+  cookies of existing sessions: their write requests fail with `403 csrf_failed` until the app is reloaded
+  (`GET /api/auth/me` re-issues a `vd_csrf` cookie that does not match the session; added after the UI audit of
+  2026-10-27) or the user signs in again ([ADR 0008](0008-aes-gcm-encryption-at-rest-hkdf-keys.md)).
 
 ## Alternatives considered
 

@@ -13,7 +13,8 @@ It also records the copyleft check for this release.
 > **Status (as of 2026-10-17).** The versions are the ones installed in the development environment
 > (`backend/.venv` and `frontend/node_modules`). Licences were read from the installed package metadata,
 > `frontend/package-lock.json` and the Debian copyright files. The entries for Hindi and Marathi (the Tesseract
-> language packs, the Devanagari fonts and the Shree-Lipi test encoder) were checked on 2026-10-26 and 2026-10-27.
+> language packs, the Devanagari fonts and the Shree-Lipi test encoder) were checked on 2026-10-26 and 2026-10-27,
+> and the frontend counts were taken again on 2026-10-27, after `@mantine/dates` was added.
 > The licence notes are engineering information to support the client's own review. **They are not legal advice.**
 
 Related documents: [Security](security.md) (sub-processors, supply-chain controls) ·
@@ -61,8 +62,8 @@ follows three rules:
 |---|---|---|---|
 | Backend runtime (closure of `verdictum`'s dependencies, as resolved on the Windows development machine; see §3 for the Linux differences) | 48 Python distributions (17 direct) | `psycopg` 3.3.6 and `psycopg-binary` 3.3.6: **LGPL-3.0-only** | Used unmodified, as a separately installed and replaceable Python package |
 | Backend dev environment (all of `backend/.venv`) | 92 distributions | `certifi` 2026.7.22 and `pathspec` 1.1.1: **MPL-2.0** | Development and test tooling only, not in the runtime closure (see §5) |
-| Frontend production closure (`package-lock.json`, non-dev) | 121 npm packages | none | All permissive, plus the OFL-1.1 Inter and Noto Sans Devanagari fonts |
-| Frontend installed tree (`node_modules`) | 359 installed packages (344 top-level, plus 15 nested copies) | `lightningcss` 1.33.0 and its platform binary: **MPL-2.0** | Build-time only, through Vite. Not shipped in the bundle. |
+| Frontend production closure (`package-lock.json`, non-dev) | 122 npm packages | none | All permissive, plus the OFL-1.1 Inter and Noto Sans Devanagari fonts |
+| Frontend installed tree (`node_modules`) | 361 installed packages (346 top-level, plus 15 nested copies) | `lightningcss` 1.33.0 and its platform binary: **MPL-2.0** | Build-time only, through Vite. Not shipped in the bundle. |
 | Backend image system packages | Debian 12 base + 59 packages from the Tesseract install | LGPL libraries and `libgomp` (GPL-3+ with the GCC Runtime Library Exception) | Unmodified distribution packages used by the separate `tesseract` program, not by Verdictum's code (see §9) |
 
 **No GPL or AGPL package is in the Python or npm runtime dependencies.**
@@ -228,12 +229,13 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | @mantine/core | `^9.7.2` | 9.7.2 | MIT | UI component library |
 | @mantine/hooks | `^9.7.2` | 9.7.2 | MIT | UI hooks |
 | @mantine/charts | `^9.7.2` | 9.7.2 | MIT | Charts on the usage and costs page (built on recharts) |
+| @mantine/dates | `^9.7.2` | 9.7.2 | MIT | Calendar day fields of the audit log and usage filters, which write the day in the interface language (`frontend/src/features/admin/DayInput.tsx`) |
 | @mantine/dropzone | `^9.7.2` | 9.7.2 | MIT | Upload drop zone |
 | @mantine/modals | `^9.7.2` | 9.7.2 | MIT | Dialogs and confirmations |
 | @mantine/notifications | `^9.7.2` | 9.7.2 | MIT | Toast notifications |
 | @tabler/icons-react | `^3.49.0` | 3.49.0 | MIT | Icons |
 | @tanstack/react-query | `^5.104.3` | 5.104.3 | MIT | Server state, caching and polling of job-backed resources |
-| dayjs | `^1.11.23` | 1.11.23 | MIT | Dates, with the Hungarian, Hindi and Marathi locales (`frontend/src/i18n/index.ts`; English is built in) |
+| dayjs | `^1.11.23` | 1.11.23 | MIT | Dates (required by @mantine/dates: month and weekday names of the calendar), with the Hungarian, Hindi and Marathi locales (`frontend/src/i18n/index.ts`; English is built in) |
 | diff | `^9.0.0` | 9.0.0 | BSD-3-Clause | Word diff between draft versions |
 | i18next | `^26.4.7` | 26.4.7 | MIT | Internationalisation (English, Hungarian, Hindi and Marathi) |
 | react-i18next | `^17.0.20` | 17.0.20 | MIT | React bindings for i18next |
@@ -243,12 +245,12 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | react-router | `^7.18.4` | 7.18.4 | MIT | Routing |
 | recharts | `^3.10.1` | 3.10.1 | MIT | Chart engine used by @mantine/charts |
 
-**Production dependency closure.** `frontend/package-lock.json` resolves these 19 packages to **121 packages**.
+**Production dependency closure.** `frontend/package-lock.json` resolves these 20 packages to **122 packages**.
 Entries marked `dev` or `devOptional` are excluded from that count. Their licences are:
 
 | Licence | Packages |
 |---|---:|
-| MIT | 95 |
+| MIT | 96 |
 | ISC | 18 |
 | BSD-3-Clause | 3 (`d3-ease`, `diff`, `react-transition-group`) |
 | 0BSD | 1 (`tslib`) |
@@ -304,7 +306,8 @@ The web image installs dependencies with `npm ci --ignore-scripts`, so dependenc
 | Font | Where | Licence | How it is used |
 |---|---|---|---|
 | **Inter** (`@fontsource/inter` 5.3.0) | Web UI | SIL Open Font License 1.1 | Self-hosted: the `latin` and `latin-ext` subsets, weights 400, 500, 600 and 700, imported in `frontend/src/styles/global.css` and bundled into the build. It is served from the same origin (CSP `font-src 'self' data:`), so no font CDN is contacted. |
-| **Noto Sans Devanagari** (`@fontsource/noto-sans-devanagari` 5.3.0) | Web UI, Hindi and Marathi text | SIL Open Font License 1.1 | Self-hosted: the `devanagari` subset only, weights 400, 500, 600 and 700 (woff2 about 53 kB per weight), declared with its `unicode-range` in `frontend/src/styles/global.css`, so the browser fetches it only for text that contains Devanagari characters. Second in the font stack after Inter (`frontend/src/theme.ts`). Same origin, so CSP `font-src 'self'` holds. |
+| **Noto Sans Devanagari** (`@fontsource/noto-sans-devanagari` 5.3.0) | Web UI, Hindi and Marathi text | SIL Open Font License 1.1 | Self-hosted: the `devanagari` subset only, weights 400, 500, 600 and 700 (woff2 about 53 kB per weight), declared with its `unicode-range` in `frontend/src/styles/global.css`, so the browser fetches it only for text that contains Devanagari characters. Second in the font stack after Inter (`frontend/src/theme.ts`), and named in the monospace stack and in the serif stack of the document viewer's page text (`frontend/src/features/documents/DocumentViewer.module.css`) before the generic family, so no system font is needed for Devanagari anywhere (`frontend/src/__tests__/fontStacks.test.ts`). Same origin, so CSP `font-src 'self'` holds. |
+| Serif fonts of the document viewer (Georgia, Iowan Old Style, Palatino Linotype, Book Antiqua, Palatino, Times New Roman) | Web UI, page text in the document viewer | n/a | Referenced by name only. Not bundled; a font is used only if it is installed on the viewer's device. |
 | System fonts (`system-ui`, Segoe UI, Roboto, Helvetica Neue, Arial; monospace `JetBrains Mono`, `ui-monospace`, …) | Web UI fallbacks (`frontend/src/theme.ts`) | n/a | Referenced by name only. Not bundled; a font is used only if it is installed on the viewer's device. |
 | Calibri (body text), Cambria (headings) | Exported DOCX (`BODY_FONT` and `HEADING_FONT` in `backend/verdictum/services/docx_export.py`) | n/a | Referenced by name only and **not embedded**. Word uses the installed fonts or substitutes others. |
 | DejaVu (`fonts-dejavu-core`) | Backend image | Bitstream Vera-derived licence (free) | Pulled in by `fontconfig` as a dependency of the Tesseract install. Never served to users. |
@@ -429,8 +432,8 @@ gap 15).
 |---|---|---|
 | Python runtime | Walked the dependency closure of the installed `verdictum` distribution through `importlib.metadata`, evaluating environment markers and extras, and read each distribution's `License-Expression`, `License` or classifier metadata. | 48 distributions. Copyleft: `psycopg` and `psycopg-binary` (LGPL-3.0-only). |
 | Python, whole dev environment | Licence metadata of every distribution in `backend/.venv` | Additionally `certifi` and `pathspec` (MPL-2.0), both development-only (§5) |
-| npm runtime | `frontend/package-lock.json`, with entries marked `dev` or `devOptional` excluded | 121 packages, all permissive or OFL (§6) |
-| npm, whole tree | A licence scan of the installed `node_modules`: 359 packages (344 top-level, plus 15 nested copies). The 25 lockfile entries for other platforms' optional binaries are not installed. | `lightningcss` and its platform binary (MPL-2.0), build-time only (§7) |
+| npm runtime | `frontend/package-lock.json`, with entries marked `dev` or `devOptional` excluded | 122 packages, all permissive or OFL (§6; recounted on 2026-10-27) |
+| npm, whole tree | A licence scan of the installed `node_modules`: 361 packages (346 top-level, plus 15 nested copies; again on 2026-10-27). The 25 lockfile entries for other platforms' optional binaries are not installed. | `lightningcss` and its platform binary (MPL-2.0), build-time only (§7) |
 | Backend image OS packages | Simulated `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng` on `python:3.12-slim-bookworm`, followed by reading `/usr/share/doc/*/copyright` after a real install in a throwaway container; `tesseract-ocr-hin` and `tesseract-ocr-mar` (no dependencies, `dpkg-query` in the built image, 2026-10-26) added | 59 packages. The LGPL and GCC-exception libraries listed in §9 are used by the separate `tesseract` process. |
 
 **No licence check runs in CI yet.** Adding an automated licence gate (for example a licence-report tool for pip

@@ -5,7 +5,7 @@ and how reviewed they are, the rules a translator follows, the fixed legal terms
 a machine translation.
 
 > **Status (as of 2026-10-27).** The interface is available in English, Hungarian, Hindi and Marathi. The Hindi and
-> Marathi texts are **machine-translated (2026-10-20, last changed 2026-10-21) and awaiting review by a native
+> Marathi texts are **machine-translated (2026-10-20, last changed 2026-10-27) and awaiting review by a native
 > speaker.** Until that review is done, the language dropdown marks both with an *MT* badge. Legal terms in Hindi and
 > Marathi must also be checked by an Indian advocate before any client demo in India (DESIGN Q8, Q9). The product
 > owner confirmed on 2026-10-21 that an Indian advocate and Hindi and Marathi native speakers are available and will
@@ -50,32 +50,53 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 128 | navigation, roles, statuses, source passages, language names | MT, review pending | MT, review pending |
-| `auth` | 55 | sign-in, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 91 | API error codes, password rules | MT, review pending | MT, review pending |
-| `cases` | 156 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
-| `documents` | 120 | upload, document language, warnings, search, viewer | MT, review pending | MT, review pending |
-| `analysis` | 118 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
+| `common` | 148 | navigation, roles, statuses, source passages, language names, control labels | MT, review pending | MT, review pending |
+| `auth` | 56 | sign-in, two-step verification, invitations | MT, review pending | MT, review pending |
+| `errors` | 92 | API error codes, password rules | MT, review pending | MT, review pending |
+| `cases` | 158 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
+| `documents` | 132 | upload, document language, warnings, search, viewer | MT, review pending | MT, review pending |
+| `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
-| `drafts` | 182 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
-| `templates` | 97 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 375 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
-| `account` | 83 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,442** | | | |
+| `drafts` | 186 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
+| `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
+| `admin` | 391 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
+| `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
+| **Total** | **1,502** | | | |
 
-The 1,442 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,502 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
-in the UI language). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the
-strings changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the
-illustrative label) were machine-written that day.
+in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
+`account:mfa.recovery_file_name`, `cases:empty_no_create`, `cases:dashboard.no_open_cases_hint_no_create`; the
+labels and hints of the document warnings `no_text`, `pdf_active_content` and `ocr_failed`, `documents:list.blocks`,
+`documents:list.blocks_hint` and `documents:viewer.block_count` for Word files, and `errors:empty_file`), plus 8
+keys from the search and source-drawer fixes of the same audit (`documents:search.results_more`,
+`documents:search.common_words`, `documents:viewer.highlighted_search`, `common:source.open_numbered`,
+`common:source.open_deleted`, `common:source.document_deleted`, `common:source.deleted_badge`,
+`common:source.whole_passage`), plus `common:source.open_deleted_unnumbered` and
+`analysis:review.deleted_sources` from the same audit, plus 6 keys from its drafting and template fixes
+(`drafts:not_found_title`, `drafts:not_found_text`, `drafts:paragraph.flag`, `drafts:new.template_inactive`,
+`templates:editor.not_found_title`, `templates:editor.not_found_text`), plus 30 keys from its accessibility,
+administration and layout fixes (`common:nav.account` for the phone menu, `common:password_visibility`,
+`common:source.quoted`, the four `common:pagination.*` and seven `common:date_picker.*` control labels, the 13
+`admin:audit.targets.*` names, `admin:audit.actions.auth_login_mfa_pending`,
+`admin:settings.vision_fallback_deployment_off_firm_on` and `admin:settings.profile_confirm_vision_off_deployment_off`).
+Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
+2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
+machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys
+and of the reworded `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
+`errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
+`documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of
+naming translated terms that cannot match Hungarian documents).
 
 ## 2. Where the texts live and how they load
 
 - Files: `frontend/src/i18n/locales/<language>/<namespace>.json`, eleven namespaces per language
   (`frontend/src/i18n/index.ts`, `NAMESPACES`).
 - The dropdown entries are defined in `frontend/src/i18n/languages.ts` (`LANGUAGE_CHOICES`). `review: 'machine'`
-  shows the *MT* badge with the tooltip `common:languages_review_hint`.
+  shows the *MT* badge with the tooltip `common:languages_review_hint`. The language picker of the profile card
+  (Account security) takes the same entries and writes *हिन्दी (Hindi) · MT* and *मराठी (Marathi) · MT*, with the
+  same hint under the field while one of them is selected.
 - English and Hungarian are imported statically, so they never flash untranslated keys.
 - Hindi and Marathi are loaded on first use with `import.meta.glob('./locales/{hi,mr}/*.json')`, one chunk per
   namespace. `ensureLanguageLoaded(language)` registers all eleven namespaces before the language is switched. Every
@@ -250,7 +271,8 @@ merges. The reviewer picks the way that suits them:
   - every error code the UI needs is translated;
   - every Hindi and Marathi string contains a Devanagari letter. The exceptions: the English text has no letters
     (for example `{{current}} / {{total}}`), or the key is listed in `LATIN_ALLOWED_KEYS` (brand and language
-    names, codes such as OCR, UTC and currency codes, the version tag, e-mail and proper-name examples).
+    names, codes such as OCR, UTC and currency codes, the version tag, e-mail and proper-name examples, and the
+    file name of the downloaded recovery codes, `verdictum-recovery-codes.txt`).
 - `frontend/src/i18n/__tests__/terminology.test.ts`:
   - Hungarian writes "MI", never "AI";
   - Hindi and Marathi keep "AI" and the brand names Verdictum and Claude;
@@ -267,7 +289,9 @@ merges. The reviewer picks the way that suits them:
     device: the browser language is never detected.
 - `frontend/src/i18n/__tests__/lazyLoad.test.ts`: a Hindi bundle loads on demand with all eleven namespaces, the
   English text shows until it arrives, and a later language switch wins over a slower earlier one.
-- `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi.
+- `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi; USD
+  amounts with a fixed number of decimals; the wait of a `Retry-After` hint written as seconds, minutes or hours
+  in each language and never rounded down (*15 minutes*, *15 perc*).
 
 ## 7. Fonts, digits and formats
 
@@ -276,8 +300,11 @@ merges. The reviewer picks the way that suits them:
   weights 400, 500, 600 and 700 is bundled, declared with its `unicode-range` in
   `frontend/src/styles/global.css`. The browser therefore downloads it only for text that contains Devanagari
   characters, never for an English or Hungarian screen. Inter stays first in the font stack
-  (`frontend/src/theme.ts`), so Latin text keeps Inter. Headless Linux Chromium (CI, Docker screenshots) renders
-  Devanagari with it instead of empty boxes.
+  (`frontend/src/theme.ts`), so Latin text keeps Inter. The document viewer reads page text in a serif stack
+  (`frontend/src/features/documents/DocumentViewer.module.css`) that names Noto Sans Devanagari before the generic
+  `serif`, so a Hindi or Marathi document uses it too, in every interface language. Headless Linux Chromium (CI,
+  Docker screenshots) renders Devanagari with it instead of empty boxes; `fontStacks.test.ts` fails when a font
+  stack in the frontend leaves it out.
 - Line height: Devanagari content gets `line-height: 1.75`, so vowel signs above and below the headline are not
   clipped. It applies to elements with `lang="hi"` or `lang="mr"` and to passage text in a Hindi or Marathi UI.
 - Numbers and dates use `Intl` (`frontend/src/i18n/format.ts`):
@@ -292,7 +319,15 @@ merges. The reviewer picks the way that suits them:
   Plain `mr-IN` would print Devanagari digits (`$२२.२९`). Page numbers, `{{count}}` values, number inputs and stored
   page labels use Latin digits, so `-u-nu-latn` keeps one screen from mixing both. Hindi CLDR already uses Latin
   digits.
-- dayjs registers the `hi` and `mr` locales; the active one follows the UI language.
+- dayjs registers the `hi` and `mr` locales; the active one follows the UI language. The day fields of the audit
+  log and usage filters (`frontend/src/features/admin/DayInput.tsx`, built on `@mantine/dates`) show the chosen
+  day in the UI language's format (*27 Oct 2026*, *2026. okt. 27.*), not the browser's, and their calendar has
+  translated month and weekday names and buttons; the week starts on Monday in English and Hungarian and on
+  Sunday in Hindi and Marathi.
+- A wait (`Retry-After` of a rate limit or lockout) is written as a duration in the UI language, rounded up:
+  seconds under a minute, minutes under 90 minutes, then hours to the half hour (`formatWaitDuration`).
+- Quotation marks follow the UI language (`common:source.quoted`): „…” in Hungarian, “…” in English, Hindi and
+  Marathi, for example around the quote in a source chip's tooltip.
 
 ## 8. Bundle sizes
 

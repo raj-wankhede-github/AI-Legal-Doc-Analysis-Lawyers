@@ -98,8 +98,8 @@ with AI vision. New India-profile firms have AI vision off, so the demo reads th
 Measured on 2026-10-27 in the Docker stack (Tesseract 5.3.0 with the Debian "fast" models, offline demo seed):
 
 * the memo reads with a mean confidence of 91.9, above 83, the low-confidence threshold for Hindi and Marathi
-  pages (pending the product owner's confirmation), so it gets no warning; its character error rate against the
-  ground truth is 0.0074, and its page label is `पृष्ठ 1`;
+  pages, so it gets no warning; its character error rate against the ground truth is 0.0074, and its page
+  label is `पृष्ठ 1`;
 * the OCR text has small recognition errors, which the screenshots show: the IFSC `FICT0NUC021` reads as
   `FICTONUCG2?`, and the rupee sign `₹` as `रे`;
 * search across the five documents: `धनादेश` finds 03 and 04; `004512` and `००४५१२` both find 01, 03, 04

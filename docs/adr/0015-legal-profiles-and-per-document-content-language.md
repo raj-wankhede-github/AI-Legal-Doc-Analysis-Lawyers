@@ -79,7 +79,7 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
    primary model is not allowed, Tesseract is not used for the document and its pages without text get
    `ocr_language_unavailable` unless vision reads them. The low-confidence threshold is per language
    (`LOW_CONFIDENCE_THRESHOLDS`): every language started at 60; on 2026-10-27 `hi` and `mr` were calibrated to 83
-   (pending the product owner's confirmation), `hu` and `en` stay at 60. The vision fallback needs the deployment
+   (confirmed by the product owner the same day), `hu` and `en` stay at 60. The vision fallback needs the deployment
    switch and the firm's switch (`firms.ocr_vision_fallback`); for non-Hungarian documents it uses the
    `ocr_transcribe_generic` prompt with a language hint taken from a constant. Hindi Tesseract text gets a `|` read
    for a danda turned back into `।` (2026-10-21). Details: the amendment of
@@ -97,7 +97,10 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
    Devanagari digits runs in both digit forms in the `hungarian` and `english` branches (`००४५१२` also as
    `004512`), on the query side only; a query without Devanagari digits is unchanged byte for byte, so `004512`
    still does not find `००४५१२` written in an English or Hungarian passage. Details: the amendment of
-   [ADR 0002](0002-postgresql-system-of-record-fts-and-job-queue.md#amendment-2026-10-20-adr-0015).
+   [ADR 0002](0002-postgresql-system-of-record-fts-and-job-queue.md#amendment-2026-10-20-adr-0015). On 2026-10-27,
+   independently of this record, the `hungarian` and `english` branches also began to match by stem prefix on the
+   `simple` vector (migration `0003`), so a Hungarian-only case no longer runs exactly the earlier statement
+   ([ADR 0002, amendment of 2026-10-27](0002-postgresql-system-of-record-fts-and-job-queue.md#amendment-2026-10-27-prefix-match-in-the-hungarian-and-english-search)).
 6. **Script-scoped folding in quote verification** (`ai/verification.py`; this changes step 3 of
    [ADR 0005](0005-grounding-structured-outputs-quote-verification-citations.md)). Devanagari spelling variants that
    look the same to a reader (digits, nukta, chandrabindu, nukta letters) are folded on both sides
@@ -109,8 +112,9 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
    words, as Chrome prints Devanagari) or written in a legacy 8-bit font is re-read with the document's Tesseract
    models: no paid call, and no image leaves the server. Since 2026-10-26 Shree-Lipi (Shree-Dev glyph codes) is the
    primary legacy-font check, also on pages with English lines, and the Kruti Dev check is the second signal. The
-   reading replaces the layer only when its confidence reaches the language threshold (83 for `hi` and `mr`,
-   pending confirmation) and it is better; otherwise the layer is kept and the document gets `text_layer_suspect`.
+   reading replaces the layer only when its confidence reaches the language threshold (83 for `hi` and `mr`)
+   and it is better; otherwise the layer is kept and the document gets `text_layer_suspect` (the threshold and
+   this rule were confirmed by the product owner on 2026-10-27).
 8. **Separate prompt files and schema descriptions for the India profile.** `languages.prompt_id` appends `_in`
    for India-profile firms. Eight prompt files are new: seven `_in` files (version `2026-10-21.1`) and
    `ocr_transcribe_generic` (`2026-10-20.1`). The Hungarian prompt files are unchanged and pinned by SHA-256 in
@@ -119,7 +123,8 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
    always did.
 9. **Output-language rules** (`languages.output_language_for`). `hu` profile: always Hungarian. `in` profile:
    drafting writes in the template language when the profile allows it, else in the case language; analysis and
-   Q&A write in the case language, whatever the language of the question; the fallback is English. Uncertainty
+   Q&A write in the case language, whatever the language of the question; the fallback is English (the offline
+   demo provider writes India analyses in English whatever the case language, design D15). Uncertainty
    and missing-data markers follow the output language (`(to be verified)`, `(सत्यापन आवश्यक)`,
    `(पडताळणी आवश्यक)`; `[[MISSING: …]]` outside Hungarian, where
    [ADR 0014](0014-section-based-drafting-with-immutable-versions.md) names only `[[HIÁNYZÓ: …]]`).
@@ -149,7 +154,8 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
 **Easier**
 
 - Hungarian documents in Hungarian-profile firms are processed as before: the same OCR string, thresholds,
-  labels, search statement, prompts, schema, demo output and DOCX export, pinned by prompt hashes, golden
+  labels, search statement (until the deliberate prefix-match fix of 2026-10-27, decision 5), prompts, schema,
+  demo output and DOCX export, pinned by prompt hashes, golden
   snapshots and the Hungarian-only search statement test. What these firms gain is optional: a document can be
   marked as English (`eng` OCR, `Page N` labels, `english` search), and the firm settings offer the profile and
   vision switches and the install-defaults action.
@@ -178,9 +184,8 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
   Indian advocate (prompts, categories, templates, demo fixtures) must review the content before it is used with
   clients in India; the "verify" tags, the *MT* badge and the starter-template notices stay until then.
 - Vision costs money for scans: Devanagari scans that Tesseract reads poorly need vision for good text, and the
-  threshold of 83 (pending confirmation) sends more Hindi and Marathi pages there, each a paid call. New
-  India-profile firms start with vision off, so their administrator (and the operator, for the deployment switch)
-  must turn it on.
+  threshold of 83 sends more Hindi and Marathi pages there, each a paid call. New India-profile firms start with
+  vision off, so their administrator (and the operator, for the deployment switch) must turn it on.
 - The Devanagari token estimate (one token per code point) is conservative, so large Hindi or Marathi cases are
   truncated earlier until it is calibrated.
 - Users choose each document's language; a wrong choice gives `language_mismatch` and needs a re-run.
@@ -219,7 +224,6 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
   stemmer.
 - OCR measurements on real Indian scans exist: thresholds, `tessdata_best`, `mar+eng` against `mar+hin+eng`.
 - The Devanagari token estimate is calibrated with the token-counting API (change `estimate_tokens` only).
-- The product owner confirms or changes the Hindi and Marathi threshold of 83.
 - A real Shree-Lipi PDF from a Maharashtra firm is available as a test fixture.
 - A third legal profile is planned (taxonomy labels would move to a JSON column in a new ADR).
 - p95 search latency on large mixed cases exceeds 500 ms (a stored `tsvector` column per language, in a new ADR).

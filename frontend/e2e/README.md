@@ -151,15 +151,16 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   Magyar, Hindi and Marathi. It is captured at 2× in its own browser context
   (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
-  (not `aria-disabled`) and carry the *MT* badge. The committed image was retaken on 2026-10-27
-  (with `17-template-editor.png`); the rest of the English set is from 2026-10-19.
+  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-27
+  (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19.
 - `19` checks the amount format of the UI language (English `US$50.00`, Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
   locales; the Hindi and Marathi runs of the Indian spec use `hi-IN` and `mr-IN`). `locale` sets
-  only `navigator.language`, while native controls such as the audit log's date inputs follow the
-  browser's UI language. With `hu-HU` the field order becomes Hungarian (the placeholder letters
-  may still be English, depending on the browser build); on Windows, Chromium shows every English
-  locale as `mm/dd/yyyy`.
+  only `navigator.language`; native browser controls would follow the browser's UI language instead.
+  The app has none left where this shows: the date fields of the audit log and the usage page are
+  the app's own calendar fields (`DayInput`), which write the day in the UI language (*1 Oct 2026*,
+  *2026. okt. 1.*). The Hungarian set of 2026-10-19 predates them and still shows the browser's
+  native date inputs.
 - A new browser starts in English, the app's default. The Hungarian run picks Magyar in the
   dropdown on the sign-in page (`01`, stored on the device) and after signing in (saved on the
   account). The signed-in UI follows the language saved on the account, so every page load
@@ -194,9 +195,10 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   `06` (to the end of the results) and `12` (the firm settings card); `height` 1600 px for `07`
   and `08`; `09` sized like the English `12` (the last two answers and the question box); `13` a
   `region` at 2× like the English `23`.
-- Fonts: the app's own text renders Devanagari with the bundled Noto Sans Devanagari, so no system
-  font is needed for it. The document viewer's serif page text (`04`, `05`) has no Devanagari font
-  of its own, so the browser uses a system font there.
+- Fonts: the app renders Devanagari with the bundled Noto Sans Devanagari, so no system font is
+  needed for it. That includes the document viewer's serif page text (`04`, `05`), whose font stack
+  lists Noto Sans Devanagari before the generic `serif` since 2026-10-27 (`fontStacks.test.ts`
+  checks every stack); the committed shots were captured after that change.
 - The committed set was captured on 2026-10-27 (Playwright 1.64.1, its Chromium on Windows) from
   the Docker stack with the demo seed; see [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
@@ -221,8 +223,9 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   `[data-status]` on
   status badges, `[data-error-code]` on error alerts, `[data-step]`/`[data-state]` on workflow
   and analysis steps, `[data-chunk-id]`/`[data-highlighted]` in the document viewer.
-- Log in through the real login form (`signIn()` in `support/app.ts`; cookies are HttpOnly and
-  SameSite=Strict — do not try to inject session cookies).
+- Log in through the real login form (`signIn()` in `support/app.ts`; the session cookie `vd_session`
+  is HttpOnly, and it and the CSRF cookie `vd_csrf` are SameSite=Strict — do not try to inject
+  session cookies).
 - Background work (ingestion, analysis, drafting) is asynchronous: wait for UI state
   (`StatusBadge` "Processed" / "Succeeded", in Hungarian "Feldolgozva" / "Sikeres", polling
   indicators gone) with `expect(...).toBeVisible({ timeout })`, never with fixed sleeps.

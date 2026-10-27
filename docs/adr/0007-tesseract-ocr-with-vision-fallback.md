@@ -90,8 +90,9 @@ prompt and the labels `N. oldal`.
   "fast" models, about 3.2 MB together); the build fails when one of the four models is missing.
 - **Threshold per language** (`languages.LOW_CONFIDENCE_THRESHOLDS`) instead of 60 for every page: `hu` and `en`
   60, `hi` and `mr` 83. Every language started at 60; `hi` and `mr` were calibrated on 2026-10-27 on the fictional
-  OCR proof pages and 220 degraded readings of them, and 83 is pending the product owner's confirmation
-  ([testing.md](../testing.md)). The viewer's page badge still turns orange only below 60.
+  OCR proof pages and 220 degraded readings of them, and the product owner confirmed 83 the same day
+  ([testing.md](../testing.md)). The viewer's page badge turns orange below the same per-language threshold (a
+  frontend mirror of the values, kept equal by a test).
 - **Vision fallback per firm.** Vision needs the deployment switch and the firm's own switch
   (`firms.ocr_vision_fallback`): on for existing and new Hungarian-profile firms, off for new India-profile firms;
   moving a firm to the India profile switches it off (unless the same request sets it), and a profile switch never

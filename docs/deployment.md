@@ -414,6 +414,9 @@ docker compose up -d                                     # recreates api and wor
   Marathi UI locales) and two partial full-text indexes for English and Devanagari chunks. Existing rows are
   backfilled to the previous behaviour (every firm `hu`, every case, document and chunk `hu`, vision OCR on). It
   adds no tables, so RLS policies and grants are unchanged.
+- The third revision, `0003_prefix_search_index.py`, adds the GIN index `ix_chunks_fts_simple` on
+  `to_tsvector('simple', text)` for the stem-prefix match of Hungarian and English search (PostgreSQL only; it
+  changes no data, and its downgrade drops the index).
 - Details of every table, policy and grant: [Data model §5–6](data-model.md#5-tenant-isolation-and-row-level-security).
 - `0002` requires a UTF-8 database ([§7.3](#73-database-encoding)). The migration runs in one transaction: its
   `ALTER TABLE` statements lock `firms`, `users`, `taxonomy_items`, `cases`, `documents`, `chunks` and `templates`
@@ -429,17 +432,17 @@ docker compose run --rm migrate alembic current      # show the applied revision
 docker compose run --rm migrate alembic history      # list revisions
 ```
 
-> **Full-text search under RLS.** PostgreSQL does not use the GIN full-text indexes (`ix_chunks_fts`, and the
-> partial `ix_chunks_fts_en` and `ix_chunks_fts_deva` of `0002`) for the application role, because the `@@`
-> operator is not `LEAKPROOF` and may not be evaluated ahead of the RLS policy. Case-scoped search therefore uses a
+> **Full-text search under RLS.** PostgreSQL does not use the GIN full-text indexes (`ix_chunks_fts`, the
+> partial `ix_chunks_fts_en` and `ix_chunks_fts_deva` of `0002`, `ix_chunks_fts_simple` of `0003`) for the
+> application role, because the `@@` operator is not `LEAKPROOF` and may not be evaluated ahead of the RLS policy. Case-scoped search therefore uses a
 > btree index on the case or firm (`ix_chunks_case_id` or `ix_chunks_firm_id`; no sequential scan), which is fine
 > for per-case search. Fast cross-case search at scale would need a DBA decision (for example reviewing and
 > marking the function `LEAKPROOF` as a superuser). This behaviour is asserted for every search profile in
 > `backend/tests/test_postgres_rls.py`.
 
-Downgrading (`alembic downgrade base`) removes **all** tables and data; it exists for tests. Downgrading only
-`0002` (`alembic downgrade 0001`) drops the language and legal-profile columns and moves users with the Hindi or
-Marathi interface to English. To roll back a release, restore a backup ([§11](#11-backup-and-restore)).
+Downgrading (`alembic downgrade base`) removes **all** tables and data; it exists for tests. `alembic downgrade
+0001` first drops the index of `0003`, then the language and legal-profile columns of `0002`, and moves users with
+the Hindi or Marathi interface to English. To roll back a release, restore a backup ([§11](#11-backup-and-restore)).
 
 ### 7.3 Database encoding
 
@@ -530,7 +533,7 @@ On the synthetic OCR proof pages of `samples/ocr-smoke` it reached a character e
 0.15 % (Marathi) and 0.61 % (a degraded Marathi page). On renders of the clean pages degraded further (low
 resolution, skew, blur, grain, JPEG artefacts), 68 of 220 readings were worse than 5 %, and the page confidence did
 not separate them cleanly from the good ones. Real Indian scans have not been measured yet. A Hindi or Marathi page
-whose mean confidence is below 83 (calibrated on 2026-10-27, pending the product owner's confirmation; 60 for
+whose mean confidence is below 83 (calibrated on 2026-10-27 and confirmed by the product owner; 60 for
 Hungarian and English) gets the warning `ocr_low_confidence`. In that measurement the threshold flagged 60 of the 68
 poor readings and none of the 152 good ones ([Testing](testing.md)).
 

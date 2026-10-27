@@ -10,7 +10,7 @@ Devanagari scans. CI and `make ocr-smoke` run them with `python -m verdictum.ocr
 |---|---|---|---|---|
 | `hi_clean.pdf` | hi | `hin+eng` | 300 DPI, rotation 0.2°, blur 0.25, light noise (0.5×), JPEG 85 | CER target 5 % |
 | `mr_clean.pdf` | mr | `mar+eng` | as `hi_clean` | CER target 5 % |
-| `mr_degraded.pdf` | mr | `mar+eng` | 200 DPI, rotation 1.2°, blur 0.8, 2× noise, JPEG 55 | a harder scan of the same text; Tesseract still reads it within the 5 % target (gate CER 0.0061, confidence 92.7), so it stays above the hi/mr low-confidence threshold (83, chosen on 220 readings of further degraded renders of the clean pages, where it misclassifies the fewest; `backend/verdictum/languages.py`; pending the product owner's confirmation) |
+| `mr_degraded.pdf` | mr | `mar+eng` | 200 DPI, rotation 1.2°, blur 0.8, 2× noise, JPEG 55 | a harder scan of the same text; Tesseract still reads it within the 5 % target (gate CER 0.0061, confidence 92.7), so it stays above the hi/mr low-confidence threshold (83, chosen on 220 readings of further degraded renders of the clean pages, where it misclassifies the fewest; `backend/verdictum/languages.py`) |
 
 Layout: one A4 page, 15 lines, one column of left-aligned lines, body text 15 pt. Every source line renders
 as exactly one line, and nothing else shares a line with it. So Tesseract's `--psm 3` reading order equals the
@@ -49,7 +49,9 @@ inside Chrome-printed Devanagari words and sometimes repeats a syllable, and pyp
   api image (Tesseract 5.3.0, Debian "fast" models, read-only container without network; seven runs per page,
   identical in every run; the raw CER equals the gate CER on all three pages):
   * `hi_clean`: gate CER 0.0058, confidence 91.8, so `max_cer` 0.03; `enforce_must_contain` stays `false`,
-    because the page reads the cheque number `004512` as `004542` (and `138` as `738`, the rupee sign as `F`);
+    because the page reads the cheque number `004512` as `004542` (and `138` as `738`, the rupee sign as `F`;
+    deferred by the product owner on 2026-10-27, open bug
+    [OB-1](../../docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number));
   * `mr_clean`: gate CER 0.0015, confidence 94.2, so `max_cer` 0.03; all tokens found, so
     `enforce_must_contain` is `true`;
   * `mr_degraded`: gate CER 0.0061, confidence 92.7; `max_cer` `null`, `enforce_must_contain` `false`.

@@ -10,8 +10,9 @@ what is **not** covered yet.
 > and PostgreSQL) and the container-image Trivy scan. No independent penetration test or dedicated
 > multi-lens security review has been done yet. The GDPR notes are engineering considerations, **not legal
 > advice**. The controls of the document languages and legal profiles (Hindi, Marathi and the India profile,
-> merged into `main` in phases from 2026-10-20) and the DPDP notes were checked against the code on 2026-10-27;
-> the DPDP notes are not legal advice either and are marked "verify".
+> merged into `main` in phases from 2026-10-20) and the DPDP notes were checked against the code on 2026-10-27,
+> and so were the changes of that day's UI test campaign (sign-out, the CSRF cookie repair, rate-limit codes, the
+> audit of MFA sign-ins); the DPDP notes are not legal advice either and are marked "verify".
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -213,7 +214,7 @@ paths are under `backend/tests/` and use `file::test_name`.
 | Control | Code | Proving tests |
 |---|---|---|
 | Origin/Referer allow-list for every POST/PUT/PATCH/DELETE (`403 origin_rejected`) | `security/middleware.py` | `test_sessions_csrf.py::test_cross_origin_unsafe_requests_are_rejected`, `::test_missing_origin_requires_same_origin_referer`, `::test_safe_methods_skip_origin_check`, `test_invitations.py::test_accept_requires_allowed_origin` |
-| Session-bound CSRF token (`vd_csrf` cookie = HMAC of the server-side session id; sent back in `X-CSRF-Token`) | `security/csrf.py`, `api/deps.py` | `test_sessions_csrf.py::test_unsafe_request_without_csrf_header_is_rejected`, `::test_csrf_token_of_another_session_is_rejected`, `::test_csrf_cookie_tossing_does_not_help`, `test_admin_access.py::test_unsafe_admin_requests_need_csrf` |
+| Session-bound CSRF token (`vd_csrf` cookie = HMAC of the server-side session id; sent back in `X-CSRF-Token`) | `security/csrf.py`, `api/deps.py` | `test_sessions_csrf.py::test_unsafe_request_without_csrf_header_is_rejected`, `::test_csrf_token_of_another_session_is_rejected`, `::test_csrf_cookie_tossing_does_not_help`, `test_admin_access.py::test_unsafe_admin_requests_need_csrf`, `test_sessions_csrf.py::test_me_reissues_a_damaged_or_missing_csrf_cookie` |
 | The SPA sends the header only on unsafe methods and builds paths safely | `frontend/src/api/client.ts` | `frontend/src/api/__tests__/client.test.ts` ("never sends the CSRF header on safe methods…", `apiPath` cases) |
 
 ### MFA and invitations
@@ -281,7 +282,7 @@ changed through the database or the API.
 |---|---|---|
 | Language codes come from allow-lists end to end: the upload field `language`, a document's or case's content language, a template language and the firm's default language must be allowed by the firm's legal profile (422 `validation_error`, field code `invalid_language`); interface locales are one of four; every content-language, interface-locale and template-language column has a database CHECK (the detected language `documents.language` has none; only the server writes it) | `languages.py`, `api/documents.py`, `services/ingestion/pipeline.py`, `services/cases.py`, `api/templates.py`, `services/admin.py`, `backend/alembic/versions/0002_languages_and_legal_profile.py` | `test_ingestion_pipeline.py::test_invalid_or_forbidden_upload_language_is_rejected`, `test_documents_api.py::test_language_change_rejects_languages_outside_the_profile`, `test_cases_api.py::test_hungarian_case_rejects_other_languages_with_invalid_language`, `test_templates_api.py::test_language_outside_the_hungarian_profile_reports_invalid_language`, `test_admin_settings.py::test_default_language_outside_the_profile_reports_invalid_language`, `test_account.py::test_unknown_ui_languages_are_rejected`, `test_migrations.py::test_offline_sql_of_0002` |
 | The Tesseract language string never comes from a request: it is built from the document's content language (`TESSERACT_LANGUAGES`, at most two models) within the validated deployment allow-list `VERDICTUM_OCR_LANGUAGES` (an invalid value gives `hun+eng`) and validated again before the subprocess starts | `languages.py::tesseract_languages_for`, `services/ingestion/ocr.py` | `test_languages.py::test_tesseract_languages_for`, `test_ingestion_extract.py::test_invalid_language_setting_falls_back_to_default`, `::test_page_ocr_rejects_an_invalid_language_string`, `::test_resolve_ocr_languages_within_the_allow_list` |
-| Search: the full-text configurations (`hungarian`, `english`, `simple`), the Devanagari fold table of `translate()` and the language predicates are SQL constants, never bound parameters; only the query text, the scope and the limit are bound. A case whose documents are all Hungarian runs the earlier statement unchanged | `services/search.py`, `text/scripts.py` (`sql_unicode_literal`) | `test_search_service.py::test_mixed_statement_uses_literal_configs_folds_and_language_predicates`, `::test_hu_only_case_compiles_to_todays_statement`, `::test_postgres_mixed_case_binds_no_language_values`, `test_text_scripts.py::test_sql_literals_equal_the_migration_constants`, `::test_sql_unicode_literal_never_emits_quotes_or_raw_backslashes`, `test_postgres_rls.py::test_bound_language_predicate_would_lose_the_partial_index` |
+| Search: the full-text configurations (`hungarian`, `english`, `simple`), the Devanagari fold table of `translate()` and the language predicates are SQL constants, never bound parameters; only the query text, the scope and the limit are bound. A case whose documents are all Hungarian runs the recorded Hungarian statement, without a language predicate | `services/search.py`, `text/scripts.py` (`sql_unicode_literal`) | `test_search_service.py::test_mixed_statement_uses_literal_configs_folds_and_language_predicates`, `::test_hu_only_case_compiles_to_the_hungarian_statement`, `::test_postgres_mixed_case_binds_no_language_values`, `test_text_scripts.py::test_sql_literals_equal_the_migration_constants`, `::test_sql_unicode_literal_never_emits_quotes_or_raw_backslashes`, `test_postgres_rls.py::test_bound_language_predicate_would_lose_the_partial_index` |
 | The vision OCR prompt and its language hint come from constants: `ocr_transcribe` unchanged for Hungarian, `ocr_transcribe_generic` with `VISION_LANGUAGE_HINTS` for the other languages; no document, case or user text reaches the OCR prompt | `languages.py`, `ai/anthropic_provider.py::ocr_prompt`, `services/ingestion/pipeline.py::_vision_transcriber` | `test_languages.py::test_vision_hints`, `test_ingestion_pipeline.py::test_vision_hint_and_content_language_per_language`, `::test_hungarian_vision_hint_stays_hun_eng_with_the_full_allow_list`, `test_ai_anthropic_provider.py::test_hungarian_transcription_is_unchanged` |
 | Vision OCR fails closed: it needs the deployment switch, the firm switch, a non-demo provider and budget left. New India-profile firms (also from the CLI) start with the firm switch off; a switch from the Hungarian to the India profile turns it off unless the same request sets it, and a profile switch never turns it on | `languages.py` (`PROFILES`), `services/ingestion/pipeline.py::_vision_transcriber`, `services/admin.py`, `cli.py` | `test_ingestion_pipeline.py::test_new_indian_firms_have_vision_off_and_hungarian_firms_on`, `::test_vision_is_skipped_when_the_firm_switch_is_off`, `::test_vision_is_never_used_in_demo_mode`, `::test_vision_skipped_when_budget_is_exhausted`, `test_admin_settings.py::test_switch_hu_to_in_installs_defaults_and_turns_vision_off`, `::test_switch_keeps_the_vision_switch_that_the_same_request_sets`, `::test_switch_in_to_hu_never_turns_vision_on`, `test_postgres_profiles.py::test_cli_installs_india_defaults_as_the_app_role` |
 | Suspect Hindi and Marathi text layers (fragmented, or a Shree-Lipi or Kruti Dev legacy font) are read again with Tesseract only, never with vision, so a text layer never causes a paid call or sends an image; the re-read replaces the layer only at the language's confidence threshold | `services/ingestion/extract_pdf.py`, `services/ingestion/ocr.py::PageOcr.recognize` (`allow_vision=False`) | `test_ingestion_extract.py::test_recognize_without_vision_never_calls_vision`, `::test_low_confidence_reread_keeps_the_layer_and_never_calls_vision`, `::test_the_production_threshold_gates_replacing_a_suspect_layer` |
@@ -380,8 +381,8 @@ missing.
 It is not a guard against *code execution* inside the API or worker. Such an attacker can set `app.firm_id` to
 any value and also holds the master key from the environment.
 
-**Performance note.** Under RLS, PostgreSQL does not use the full-text GIN index `ix_chunks_fts`, because
-`ts_match_vq` is not `LEAKPROOF`. Case-scoped search uses `ix_chunks_case_id` instead, which the tests assert.
+**Performance note.** Under RLS, PostgreSQL does not use the full-text GIN indexes (`ix_chunks_fts` and the
+per-language and prefix indexes of migrations `0002` and `0003`), because `ts_match_vq` is not `LEAKPROOF`. Case-scoped search uses `ix_chunks_case_id` instead, which the tests assert.
 Cross-case search at scale would need a reviewed DBA decision.
 
 ## Authentication, sessions, CSRF and MFA
@@ -404,9 +405,10 @@ Cross-case search at scale would need a reviewed DBA decision.
 | Unknown e-mail | 5 failures / 15 min per e-mail hash, so lockout is not an existence oracle | `429 too_many_attempts` |
 | Failed logins per IP | 20 / 15 min (failures only, so a firm behind one NAT is not locked out) | `429 too_many_attempts` |
 | MFA verify | 10 / 15 min per session **and** 20 / 15 min per user | `429 too_many_attempts` |
-| MFA setup | 10 / 15 min per user | `429 too_many_attempts` |
-| Password change | 5 / 15 min per user | `429 too_many_attempts` |
-| Invitation lookup / accept | 30 and 10 / 15 min per IP | `429 rate_limited` / `too_many_attempts` |
+| MFA setup | 10 / 15 min per user | `429 rate_limited` |
+| MFA enable and disable | Count against the per-user MFA limit (20 / 15 min) | `429 rate_limited` |
+| Password change | 5 / 15 min per user | `429 rate_limited` |
+| Invitation lookup / accept | 30 and 10 / 15 min per IP | `429 rate_limited` |
 | Invitation creation, audit CSV export | 30 / hour per admin | `429 rate_limited` |
 | AI endpoints (analysis, Q&A, draft create, revise) | 30 / hour per user (`rate_limit("ai", 30, 3600)`) | `429 rate_limited` |
 | Document upload and change of a document's language (shared) | 100 / hour per user | `429 rate_limited` |
@@ -498,7 +500,7 @@ only from the case role.
 | Action | Endpoint(s) | admin | lawyer | assistant |
 |---|---|:-:|:-:|:-:|
 | Create a case (creator becomes owner) | `POST /api/cases` | Yes | Yes | No (403) |
-| List cases | `GET /api/cases` | all firm cases (`my_role` may be null) | own memberships | own memberships |
+| List cases | `GET /api/cases` | all firm cases (`my_role` may be null); own memberships with `mine=true` | own memberships | own memberships |
 | View case metadata without membership | `GET /api/cases/{id}` | Yes (metadata only) | No (404) | No (404) |
 | Manage members of any firm case (including adding themselves; audited `self_added`) | `POST/PATCH/DELETE /api/cases/{id}/members…` | Yes | owner only | owner only |
 | Read templates | `GET /api/templates`, `GET /api/templates/{id}` | Yes (inactive too) | Yes | Yes |
@@ -625,8 +627,9 @@ Outside production, the development key only produces a loud warning.
   (`test_crypto.py::test_key_rotation_keeps_old_blobs_readable`). The full runbook is in
   [Operations](operations.md).
 - **Side effects of a rotation** (verified against the code):
-  - existing sessions' CSRF tokens stop validating, so users must sign in again. Revoking all sessions at
-    rotation time makes this explicit;
+  - existing sessions' CSRF tokens stop validating, so changes fail with `403 csrf_failed` until the app is
+    reloaded (`GET /api/auth/me` then re-issues the CSRF cookie) or the user signs in again. Revoking all
+    sessions at rotation time makes this explicit;
   - **existing MFA recovery codes stop matching**, because they are HMACs under the active key only. Users
     must regenerate them by disabling and re-enabling MFA (with their still-working TOTP code), or an admin
     runs reset-mfa. In a firm that requires MFA, self-service disabling is refused, so only the admin reset
@@ -664,7 +667,10 @@ Other measures:
   `verdictum.lang`, and the light/dark colour scheme that Mantine stores), and `sessionStorage` only a language
   picked on a sign-in page (`verdictum.lang.sign-in-choice`, `en`, `hu`, `hi` or `mr`) until it is saved to the account. All path
   parameters go through `apiPath` (percent-encoding, `.`/`..` rejected). `safeNextPath` blocks open
-  redirects. On login, logout, invitation acceptance and session loss, `resetUserScopedCache`
+  redirects. Sign-out is confirmed only after the server has ended the session (`204`, or `401` when it had
+  already ended); when the logout request fails the user stays signed in and is told so, because a cleared
+  screen over a live session cookie would let the next user of a shared computer back in (`useLogout`,
+  `frontend/src/api/auth.ts`). On login, logout, invitation acceptance and session loss, `resetUserScopedCache`
   (`frontend/src/api/auth.ts`) removes every cached query except the `me` probe, so one user's data is never
   shown to the next user of the browser. Original files are only ever downloaded, never rendered in the page.
 
@@ -701,8 +707,8 @@ Vision OCR is the only path on which images of client documents go to the AI pro
 
 1. **When.** A PDF page without a usable text layer is read by Tesseract first. Vision is tried only when Tesseract
    cannot read the page (switched off, not installed, no model for the document's language, or a failure) or its
-   confidence is below the language's threshold (60; 83 for Hindi and Marathi, pending the product owner's
-   confirmation). Suspect text layers are re-read with Tesseract only and never go to vision; DOCX files never do.
+   confidence is below the language's threshold (60; 83 for Hindi and Marathi). Suspect text layers are re-read
+   with Tesseract only and never go to vision; DOCX files never do.
 2. **Gate.** The deployment switch `VERDICTUM_OCR_VISION_FALLBACK` and the firm's switch must both be on, the
    provider must not be `demo`, and the firm's monthly budget is checked before every page. New India-profile firms
    start with the firm switch off, because images of client documents would leave the host (the code cites the
@@ -885,7 +891,7 @@ items, depth 4). Recorded actions:
 
 | Area | Actions |
 |---|---|
-| Authentication | `auth.login.success`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
+| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor |
 | Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked` |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
@@ -932,15 +938,17 @@ Details are in [Deployment](deployment.md); the security-relevant parts of `dock
 
 How the suite is organised and how to run it is in [Testing](testing.md). In short:
 
-- **Backend (pytest):** about 2,200 tests, of which a large share are security tests (see the
+- **Backend (pytest):** about 2,270 tests, of which a large share are security tests (see the
   [control catalogue](#control-catalogue)). The exact counts, with the environment-gated skips, are in
   [Testing](testing.md). The security-focused subset passed on SQLite on 2026-10-17. It covers auth,
   sessions/CSRF, middleware, crypto, MFA, dependencies, config, storage, invitations, audit, passwords, upload
   validation, AI verification and context, template rendering, admin access and migrations. PostgreSQL-only
   tests (marked `postgres`: RLS, roles, grants, append-only audit, migrations) are skipped without
   `VERDICTUM_TEST_DATABASE_URL`.
-- **Frontend (Vitest, 53 files and 780 tests passing on 2026-10-27):** XSS-inertness, CSRF header handling,
-  `apiPath`, open-redirect protection, secret hygiene in the query cache, role-gated routes.
+- **Frontend (Vitest, 919 tests in 58 files on 2026-10-27; the counts and the latest results are in
+  [Testing](testing.md#1-summary)):** XSS-inertness, CSRF header handling, `apiPath`, open-redirect protection,
+  secret hygiene in the query cache, role-gated routes, and a sign-out that is confirmed only after the server
+  ended the session.
 - **Static analysis and dependencies:** ruff (including the `S` bandit rules), mypy `--strict`,
   `bandit -ll -ii`, `pip-audit`, `npm audit --audit-level=high --omit=dev`, ESLint security rules, and Trivy
   on both images (fails on fixable CRITICAL).
@@ -968,7 +976,7 @@ through the real login form and capture screenshots; they test no security behav
 ## Known gaps and residual risks
 
 Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added;
-items 25 and 26 on 2026-10-27).
+items 12, 25 and 26 on 2026-10-27).
 "Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
@@ -984,7 +992,7 @@ items 25 and 26 on 2026-10-27).
 | 9 | RLS exemptions and the pre-tenant audit insert policy | Bugs in queries on `users`, `firms`, `auth_sessions`, `invitations` or `jobs` are not caught by RLS | Explicit `firm_id` filters and isolation tests. Next: call `set_tenant` before pre-auth audit writes and narrow `audit_insert_untenanted` |
 | 10 | Code execution in the API or worker defeats RLS and exposes the master key | Full compromise of all tenants | Container hardening; parsers are kept up to date. Next: sandbox the parsing/OCR step, use a KMS-held key |
 | 11 | Extracted text, AI results and drafts are not encrypted by the application | Readable from a raw database volume or an unencrypted dump | Volume or disk encryption and `age`-encrypted backups (operator) |
-| 12 | Key rotation side effects | Recovery codes become invalid; users must sign in again; retired keys must be kept | Documented procedure. Next: a re-encryption tool and recovery-code regeneration |
+| 12 | Key rotation side effects | Recovery codes become invalid; users must reload the app (or sign in again) before they can make changes; retired keys must be kept | Documented procedure. Next: a re-encryption tool and recovery-code regeneration |
 | 13 | The audit log is kept forever, holds personal data, and can be altered by a superuser or the schema-owner role (by dropping the triggers) | Conflicts with erasure requests; tampering by an operator | Append-only triggers. Next: retention policy, off-host log shipping, optional hash chaining |
 | 14 | Python dependencies are not hash-locked: the image installs the newest wheels that satisfy the `>=` ranges in `backend/pyproject.toml` (the frontend uses `package-lock.json` with `npm ci`) | Backend builds are not fully reproducible, and a compromised new release could be picked up | pip-audit, Trivy and Dependabot. Next: a hashed lock file (`uv` or `pip-tools`) |
 | 15 | No egress filtering: `api` and `worker` can reach any internet host | Easier exfiltration after a compromise | Next: firewall egress to the AI provider endpoints only |

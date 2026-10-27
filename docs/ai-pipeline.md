@@ -208,7 +208,7 @@ inference in India. Check this with AWS before relying on it. The decision recor
 > `Settings.production_problems()` covers the master keys, secure cookies, the database, the allowed
 > origins and the public URL, but not the provider. When the demo provider is active, `GET /api/meta`
 > (authenticated) returns `demo_mode: true`, and the UI shows a gold **DEMÓ MÓD / DEMO MODE** badge in the
-> header (`frontend/src/layout/AppLayout.tsx`).
+> header, on phones in the navigation drawer (`frontend/src/layout/AppLayout.tsx`).
 
 ---
 
@@ -391,12 +391,13 @@ the India profile turns it off, and no profile switch ever turns it on. With bot
 The same threshold also gates one more thing. A Tesseract re-read of a broken Hindi or Marathi text layer (words split
 apart, or a legacy Shree-Lipi or Kruti Dev font; never vision) replaces the layer only when its mean confidence
 reaches the threshold and it is better; otherwise the layer stays and the document gets `text_layer_suspect`. With
-83 for Hindi and Marathi (calibrated on 2026-10-27; the value awaits the product owner's confirmation), a re-read
+83 for Hindi and Marathi (calibrated on 2026-10-27 and confirmed by the product owner the same day), a re-read
 at 60 to 82.9 no longer replaces the layer, as it did while every language was at 60 (the Shree-Lipi test page
-and the committed Chrome-printed fixture re-read at about 94). The document viewer's page badge turns orange
-only below 60 (`LOW_CONFIDENCE_THRESHOLD` in `frontend/src/features/documents/documentUtils.ts`, a display hint
-by design, D6), so a Hindi or Marathi page read at 60 to 82 shows a teal page badge while the document carries the
-`ocr_low_confidence` warning.
+and the committed Chrome-printed fixture re-read at about 94). The document viewer's page badge uses the same
+per-language threshold (`LOW_CONFIDENCE_THRESHOLDS` in `frontend/src/features/documents/documentUtils.ts`, kept
+equal to the backend's by a test), so a Hindi or Marathi page read below 83 shows an orange page badge, matching
+the document's `ocr_low_confidence` warning. (DESIGN D6 had kept the badge at 60 as a display hint while every
+language was at 60; the 2026-10-27 UI audit found the teal badge next to the warning misleading.)
 
 How 83 was chosen: Tesseract 5.3.0 with the Debian "fast" models read degraded renders of the Hindi and Marathi
 proof pages (220 seeded readings). The mean confidence does not separate the readings within 5 % character error
@@ -445,12 +446,14 @@ stays cacheable.
 - **Hungarian profile:** always Hungarian.
 - **India profile, analysis and Q&A:** the case language (`cases.content_language`), whatever language the
   documents or the question are written in. The demo's Marathi question on the English sample case gets an
-  English answer.
+  English answer. The offline demo provider is the exception for analyses: its India analyses are English
+  whatever the case language (design D15; the demo answers follow the case language).
 - **India profile, drafting:** the template's language if the profile allows it, otherwise the case language. A
   revision keeps the language the draft was generated in while the profile still allows it. The language is stored
   in `DraftVersion.content.generation.output_language` (only for non-Hungarian drafts). Fixed sections are rendered
-  in the template's language, and the notes the service writes into a draft follow the draft's language
-  (`ai/output_text.py`, `DRAFT_TEXTS`).
+  in the template's language, with their review notes (an empty case field is named as its marker names it:
+  "Missing from the case data: reference number."); the other notes the service writes into a draft follow the
+  draft's language (`ai/output_text.py`, `DRAFT_TEXTS`).
 - **Fallback:** a language the profile does not allow, such as the `hu` case of a firm that switched to India,
   gives English.
 - **Not a factor:** the user's interface language (`users.locale`) never changes AI output.
@@ -467,8 +470,8 @@ them.
 |---|---|---|---|---|---|
 | `hu` | `hun+eng` | 60 | `ocr_transcribe` | the Tesseract string, e.g. `hun+eng` | `1. oldal` |
 | `en` | `eng` | 60 | `ocr_transcribe_generic` | `English` | `Page 1` |
-| `hi` | `hin+eng` | 83 (awaiting confirmation) | `ocr_transcribe_generic` | `Hindi (Devanagari script), with some English` | `पृष्ठ 1` |
-| `mr` | `mar+eng` | 83 (awaiting confirmation) | `ocr_transcribe_generic` | `Marathi (Devanagari script), possibly with Hindi and English` | `पृष्ठ 1` |
+| `hi` | `hin+eng` | 83 | `ocr_transcribe_generic` | `Hindi (Devanagari script), with some English` | `पृष्ठ 1` |
+| `mr` | `mar+eng` | 83 | `ocr_transcribe_generic` | `Marathi (Devanagari script), possibly with Hindi and English` | `पृष्ठ 1` |
 
 The threshold gates two things: the `ocr_low_confidence` warning together with a vision re-read, and whether a
 Tesseract re-read may replace a broken Hindi or Marathi text layer ([§4.3](#43-vision-ocr-calls)). The stored page
@@ -841,7 +844,9 @@ the passage supports the statement it is attached to. That judgement stays with 
 | `no_source` | no sources | Nincs forrás / No source (red). Drafts: "Forrás nélkül" |
 
 The badge component is `frontend/src/components/SupportBadge.tsx`. Analysis results show a review banner
-built from the `review` counts (`frontend/src/features/analysis/ReviewBanner.tsx`).
+built from the `review` counts (`frontend/src/features/analysis/ReviewBanner.tsx`), plus a line with the number of
+statements that cite a document deleted from the case since the run. Their source chips are grey with "Document
+deleted" instead of "Verified quote" (`features/analysis/deletedSources.ts`); the stored `support` does not change.
 
 > **Do not confuse `support` with `EvidenceItem.status`.** `status` (`supported`, `partially_supported`,
 > `unsupported`, `contradicted`) is the **model's legal assessment** of how well the documents prove an
@@ -918,6 +923,12 @@ Quotes are not fuzzy-matched here. A citation is a pointer into the content bloc
 Verdictum checks its bounds itself. The risk that remains is answer text **without** a citation, which is what
 `has_uncited_content` flags.
 
+Because these citations cover whole content blocks, `cited_text` is usually the whole passage. The source
+drawer therefore highlights the sentence the answer block quotes from it (`answerQuote` in
+`frontend/src/features/qa/citations.ts`: the longest quotation of the block found in the passage), and when the
+block quotes nothing narrower it says that the whole passage is cited instead of highlighting all of it
+(2026-10-27).
+
 `ai/context.py` also has an equivalent helper, `build_citation_documents`, with a slightly different
 `context` string. Only tests use it; the request path uses the `services/qa.py` version.
 
@@ -935,7 +946,8 @@ sections. Each AI section is one `generate_structured` call with `DraftSectionOu
 - „Munkajogi jogi vélemény” (employment-law opinion)
 
 The India profile installs nine starter templates (`IN_TEMPLATES` in `legal_content/in_templates.py`). Each is
-flagged `is_starter` and must be reviewed by an advocate before use. They cover six documents:
+flagged `is_starter` and must be reviewed by an advocate before use; *Mark as reviewed* (`PUT` with
+`is_starter: false`) clears the flag and drops the starter notice from the description. They cover six documents:
 
 - the s.138 legal notice in English, Hindi and Marathi;
 - the s.138/142 complaint in English and Marathi;
@@ -1237,9 +1249,9 @@ The decision record is [ADR 0012](adr/0012-offline-demo-provider.md).
 
 | Module | Behaviour |
 |---|---|
-| `ai/demo/analysis.py` | **Sample case.** If the passages contain the bundled fictional sample documents (`samples/`), the hand-written Hungarian outputs in `ai/demo/fixtures/sample_case_{facts,issues,evidence}.json` are returned. The documents are recognised by verbatim signature sentences (`fixtures/sample_case_documents.json`). Fixture quotes are located in the actual passages at runtime, so refs are correct whatever the chunking. A quote that no single passage contains is shortened to the longest verbatim prefix or suffix (at least 25 characters) found in one passage, or dropped. It is never invented. **Any other documents:** conservative heuristics. Facts are sentences with dates, amounts and party markers. Issues and evidence are keyword-driven outlines marked as preliminary. Notes say when the lawyer's guidance was recorded but not used, and when the context was truncated. **India-profile firms** (`extras["legal_profile"] == "in"`): the Indian sample case (`samples/in/`) is recognised the same way and gets the English fixtures `in_sample_case_*.json`; other documents get English heuristics that read Indian dates (also in Hindi and Marathi, with Devanagari digits), rupee amounts with lakh grouping and Indian party roles, every legal basis marked "(to be verified)". A firm is matched only against the sample case of its own profile, so the Hungarian path is unchanged (a Hungarian firm never gets the Indian fixtures, an India firm never the Hungarian ones). |
-| `ai/demo/qa.py` | Keyword overlap: 6-character stems with Hungarian stopwords removed. The best 3 passage blocks above a minimum overlap are cited, each with a short lead-in and its most relevant sentence. With no match, the answer says "A feltöltött dokumentumok alapján erre nem található válasz." ("The uploaded documents contain no answer to this.") and has no citations. For India-profile firms the framing is written in the output language (English, Hindi or Marathi), and the terms also drop English, Hindi and Marathi stopwords, stem Devanagari words, read Devanagari digits as Latin ones and use a small English/Hindi/Marathi glossary of the demo case's legal terms. Two India-only refinements: blocks with the same number of question terms are ranked by how many of them one sentence holds before density, and the quoted sentence weighs each question term by how few sentences of the passage contain it (so the reply's sentence on the cash payment beats its opening sentence, which only says "notice" and "reply"); the lead-in names a PDF page in the answer language (`Page 1` in an English answer, even for a Marathi document stored as `पृष्ठ 1`), DOCX block labels stay as stored. Hungarian answers are unchanged (golden snapshot `backend/tests/golden/hu_demo_qa.json`). |
-| `ai/demo/drafting.py` | Patterns tuned to Hungarian legal documents extract facts such as the contract, invoice, handover, set-off, deadline extension, party identifiers and bank account. Paragraphs only state what the quoted text says. The `COMPOSERS` table holds dedicated composers for the AI sections of the payment-demand and statement-of-claim templates, for some sections of the statement of defence and the legal opinion, and for any `dokumentumok` / `mellekletek` section. All other sections get a generic composer that quotes the most relevant passages and marks the data the instructions ask for. Every quote is pre-checked with `match_score`, and missing data becomes `[[HIÁNYZÓ: …]]`. Revise mode keeps the current paragraphs and visibly applies the feedback: either an added, flagged paragraph grounded in the most relevant passage, or a marker. For India-profile firms, `IN_COMPOSERS` cover the AI sections of the s.138 complaint in English and Marathi (facts of the cheque, notice and reply, each with a verbatim source; missing data becomes `[[MISSING: …]]`), and every other section gets a generic composer with a lead-in in the template's language. |
+| `ai/demo/analysis.py` | **Sample case.** If the passages contain the bundled fictional sample documents (`samples/`), the hand-written Hungarian outputs in `ai/demo/fixtures/sample_case_{facts,issues,evidence}.json` are returned. The documents are recognised by verbatim signature sentences (`fixtures/sample_case_documents.json`). Fixture quotes are located in the actual passages at runtime, so refs are correct whatever the chunking. A quote that no single passage contains is shortened to the longest verbatim prefix or suffix (at least 25 characters) found in one passage, or dropped. It is never invented. **Any other documents:** conservative heuristics. Facts are sentences with dates, amounts and party markers. Issues and evidence are keyword-driven outlines marked as preliminary. Notes say when the lawyer's guidance was recorded but not used, and when the context was truncated. **India-profile firms** (`extras["legal_profile"] == "in"`): the Indian sample case (`samples/in/`) is recognised the same way and gets the English fixtures `in_sample_case_*.json`; other documents get English heuristics (English prose also in a Hindi or Marathi case; only the quotes keep their script) that read Indian dates (also in Hindi and Marathi, with Devanagari digits), rupee amounts with lakh grouping and Indian party roles, every legal basis marked "(to be verified)". A firm is matched only against the sample case of its own profile, so the Hungarian path is unchanged (a Hungarian firm never gets the Indian fixtures, an India firm never the Hungarian ones). |
+| `ai/demo/qa.py` | Keyword overlap: 6-character stems with Hungarian stopwords removed. The best 3 passage blocks above a minimum overlap are cited, each with a short lead-in and its most relevant sentence. With no match, the answer says "A feltöltött dokumentumok alapján erre nem található válasz." ("The uploaded documents contain no answer to this.") and has no citations. For India-profile firms the framing is written in the output language (English, Hindi or Marathi), and the terms also drop English, Hindi and Marathi stopwords, stem Devanagari words, read Devanagari digits as Latin ones and use a small English/Hindi/Marathi glossary of the demo case's legal terms. Two India-only refinements: blocks with the same number of question terms are ranked by how many of them one sentence holds before density, and the quoted sentence weighs each question term by how few sentences of the passage contain it (so the reply's sentence on the cash payment beats its opening sentence, which only says "notice" and "reply"); the lead-in names a PDF page in the answer language (`Page 1` in an English answer, even for a Marathi document stored as `पृष्ठ 1`), DOCX block labels stay as stored. For Hungarian-profile firms an English question word goes through a small glossary to the Hungarian words of the sample case (`HU_QUESTION_GLOSSARY`: `handover` asks for `átadás` and `átvétel`; added 2026-10-27), because the English interface offers English example questions: the demo matches words, it does not translate. Hungarian answers are unchanged (golden snapshot `backend/tests/golden/hu_demo_qa.json`). |
+| `ai/demo/drafting.py` | Patterns tuned to Hungarian legal documents extract facts such as the contract, invoice, handover, set-off, deadline extension, party identifiers and bank account. Paragraphs only state what the quoted text says. The `COMPOSERS` table holds dedicated composers for the AI sections of the payment-demand and statement-of-claim templates, for some sections of the statement of defence and the legal opinion, and for any `dokumentumok` / `mellekletek` section. All other sections get a generic composer that quotes the most relevant passages and marks the data the instructions ask for. Every quote is pre-checked with `match_score`, and missing data becomes `[[HIÁNYZÓ: …]]`. Revise mode keeps the current paragraphs and visibly applies the feedback: either an added, flagged paragraph grounded in the most relevant passage, or a marker. For India-profile firms, `IN_COMPOSERS` cover the AI sections of the s.138 complaint in English and Marathi (facts of the cheque, notice and reply, each with a verbatim source; missing data becomes `[[MISSING: …]]`), and every other section gets a generic composer with a lead-in in the template's language. That composer writes page labels in the draft language too (an English document's *Page 1* is *पृष्ठ 1* in a Hindi draft) and does not quote a passage again that an earlier section of the draft already quotes (it reads `previous_sections`). |
 
 The sample case in `samples/` consists of five fictional documents: a construction contract, a handover
 protocol, a scanned final invoice, correspondence and a payment demand. They deliberately contain evidence
@@ -1286,7 +1298,7 @@ deliberately simple.
 | Hungarian legal content | Prompt wording, template instructions, demo fixtures and metadata labels have not been reviewed by a Hungarian lawyer | Legal review by the client's team before production |
 | Indian legal content and Hindi/Marathi text | The `_in` prompts, the schema overrides, the nine starter templates and the India demo fixtures name statutes and judgments as "verify" hints. The Hindi and Marathi markers, role words and notes are machine-written | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo (agreed with the product owner) |
 | Token estimate for Devanagari | One estimated token per Devanagari code point is a conservative guess, so Hindi and Marathi cases are cut earlier than necessary | Count the India demo case with the token-counting API (one call, needs an API key) and adjust `text.scripts.estimate_tokens` only |
-| Devanagari OCR threshold | 83 for Hindi and Marathi was calibrated on synthetic proof pages, not on real scans, and awaits the product owner's confirmation | Measure on real scanned Indian documents; change only `LOW_CONFIDENCE_THRESHOLDS` |
+| Devanagari OCR threshold | 83 for Hindi and Marathi was calibrated on synthetic proof pages, not on real scans (the product owner confirmed the value on 2026-10-27) | Measure on real scanned Indian documents; change only `LOW_CONFIDENCE_THRESHOLDS` |
 | Streaming | All calls are non-streaming with a 600 s timeout per attempt. Long generations risk timeouts, and a larger `max_tokens` makes that more likely (see [§3](#3-models-effort-and-other-settings)) | Switch to `messages.stream(...).get_final_message()` if longer outputs are needed |
 | Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
 | Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |
@@ -1321,8 +1333,8 @@ are described in [Testing](testing.md).
 | `backend/tests/test_ai_provider.py`, `test_ai_demo.py` | 15 + 19 | Provider selection, error codes, demo provider contract, the language parameters |
 | `backend/tests/test_analysis_job.py`, `test_analysis_api.py` | 29 + 19 | Analysis job lifecycle, retries, prior-result view, API rules; India prompts, output language and focus terms |
 | `backend/tests/test_qa_citations.py`, `test_qa_api.py` | 43 + 31 | Citation grouping and resolution, `has_uncited_content` (also in Hindi and Marathi), API errors; India prompts in the case language |
-| `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 22 + 30 + 32 + 2 | Generation and revision jobs, resume, optional sections, flags, demo drafting; the draft language (template before case language) and the notes in it (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |
-| `backend/tests/test_demo_analysis.py`, `test_demo_qa.py`, `test_demo_sample_fixtures.py`, `test_demo_sample_fixtures_in.py` | 32 + 22 + 6 + 8 | Demo generators for both profiles; the seeded Indian questions; both sample-fixture sets quote their sample documents verbatim |
+| `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 22 + 39 + 35 + 2 | Generation and revision jobs, resume, optional sections, flags (also flagging by hand and clearing a flag once the empty case field is filled in), demo drafting (page labels in the draft language, no passage quoted twice); the draft language (template before case language) and the notes in it (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |
+| `backend/tests/test_demo_analysis.py`, `test_demo_qa.py`, `test_demo_sample_fixtures.py`, `test_demo_sample_fixtures_in.py` | 35 + 24 + 6 + 8 | Demo generators for both profiles; English demo analyses in a Hindi or Marathi case; the seeded Indian questions; the English example questions on the Hungarian sample case; both sample-fixture sets quote their sample documents verbatim |
 | `backend/tests/test_admin_usage.py` | 29 | Usage report and budget status |
 
 The ten `tests/test_ai_*.py` files together collect 357 tests. Run only these AI-core tests from

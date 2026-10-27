@@ -1,11 +1,11 @@
 # Verdictum documentation
 
 This folder is the handover documentation for Verdictum v0.1.0. Verdictum is a secure, multi-tenant platform
-for analysing and drafting legal documents, built for Hungarian law firms, with a second legal profile for
-Indian firms (English, Hindi and Marathi documents). The documents describe the code in this repository as of
-**2026-10-17**, with the demo seed and the screenshots added on **2026-10-19**, and the Hindi, Marathi and India
-legal profile work added from **2026-10-20 to 2026-10-27**. Where something is not implemented, they say so
-plainly.
+for analysing and drafting legal documents for law firms in Hungary and India: built first for Hungarian law
+firms, with a second legal profile for Indian firms (English, Hindi and Marathi documents). The documents
+describe the code in this repository as of **2026-10-17**, with the demo seed and the screenshots added on
+**2026-10-19**, the Hindi, Marathi and India legal profile work added from **2026-10-20 to 2026-10-27**, and the
+fixes of the UI test campaign of **2026-10-27**. Where something is not implemented, they say so plainly.
 
 New here? Read the [project README](../README.md) first. It covers the overview, a quickstart and the status.
 
@@ -46,6 +46,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | [development.md](development.md) | Local setup on Windows, macOS and Linux; running the API, worker and web app; demo mode; creating the first firm and admin with the real CLI; Tesseract OCR on a developer machine (with the Hindi and Marathi models); project structure; coding conventions; i18n rules; checklists for common changes. |
 | [api.md](api.md) | The HTTP API reference (73 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
 | [testing.md](testing.md) | Test strategy, what each suite covers, the catalogue of security tests, and how to run everything (SQLite, PostgreSQL with RLS and migrations, frontend, linters and scanners). Also the Hindi and Marathi OCR proof, the CI pipeline, test data, coverage and known gaps. |
+| [open-bugs.md](open-bugs.md) | Open bugs and known defects whose fix was deferred, each with a stable id (OB-n), its status, impact, how to reproduce it, a workaround and the proposed fix. What is not tested yet is in [testing.md §13](testing.md#13-gaps-and-next-steps), planned work in the [roadmap](../README.md#status-and-roadmap). |
 | [deployment.md](deployment.md) | Production deployment with Docker Compose: every environment variable (including the OCR language allow-list), TLS with Caddy, database roles and migrations (the database must be UTF-8), choosing the Claude API or Bedrock (with notes for Indian firms on Bedrock regions and the DPDP Act), bootstrapping the first admin, scaling, and backup and restore. |
 | [operations.md](operations.md) | The maintenance runbook: health and readiness (including the OCR language packs and self-test), logs and request ids, the job monitor, usage and budgets, user administration, key rotation, dependency updates, upgrades, data deletion requests, troubleshooting (including the document language warnings) and incident response basics. |
 | [third-party.md](third-party.md) | Every runtime and build dependency with its version and licence, the system packages in the Docker images, fonts, and external services with their data flows and cost notes. Includes the results of the copyleft check. |
@@ -180,5 +181,6 @@ flowchart TB
 | a significant architectural choice | a new ADR in [adr/](adr/README.md); never rewrite an accepted one |
 | a dependency in `backend/pyproject.toml` or `frontend/package.json` | [third-party.md](third-party.md), including the licence check |
 | a security control or a known gap | [security.md](security.md), [../SECURITY.md](../SECURITY.md) if the summary changes |
+| a defect you find but do not fix now, or the fix of a listed one | [open-bugs.md](open-bugs.md) (add an entry, or move it to "Closed" with the date and the change that fixed it) |
 | a feature's status | [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [../README.md](../README.md) (status and roadmap) |
 | a screen shown in the screenshots, or the demo seed | re-capture with `npm run screenshots` (English set) or `npm run screenshots:in`, `screenshots:in:hi` and `screenshots:in:mr` (the Indian demo firm's set) against the seeded stack; the Hungarian set is kept as published and `npm run screenshots:hu` overwrites it only with `E2E_OVERWRITE_HU_SET=1` ([../frontend/e2e/README.md](../frontend/e2e/README.md)), then check the captions in [screenshots.md](screenshots.md) and [../README.md](../README.md#screenshots) |

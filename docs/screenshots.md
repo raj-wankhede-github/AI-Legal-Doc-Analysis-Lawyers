@@ -3,8 +3,8 @@
 This page has three screenshot galleries of Verdictum v0.1.0: two of the Hungarian demo firm, one for each of
 its interface languages, and one of the Indian demo firm:
 
-- **[English interface (default)](#english-interface-default)**: 23 screenshots in `docs/images/screenshots-en/`.
-  English is the default language of the sign-in page and of new user accounts.
+- **[English interface (default)](#english-interface-default)**: 23 screenshots in `docs/images/screenshots-en/`,
+  captured on 2026-10-27. English is the default language of the sign-in page and of new user accounts.
 - **[Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)**: 19 screenshots in
   `docs/images/screenshots-in/`, captured on 2026-10-27: the full set of 13 with the English interface, and
   three each with the Hindi and the Marathi interface. The case has English, Hindi and Marathi documents.
@@ -14,24 +14,24 @@ its interface languages, and one of the Indian demo firm:
   replaced the HU/EN switch**, when Hungarian was still the default, so it shows the old two-button switch.
 
 Since 2026-10-20, Hindi and Marathi can be selected in the language dropdown as machine translations awaiting
-native review, marked *MT* ([translations.md](translations.md)). The English and Hungarian galleries were
-captured before that, except the English set's [screenshot 23](#language-menu) and
-[screenshot 17](#template-editor), retaken on 2026-10-27. The [Indian gallery](#indian-demo-firm-india-legal-profile)
-shows the Hindi and Marathi interface.
+native review, marked *MT* ([translations.md](translations.md)). The Hungarian gallery was captured before
+that (on 2026-10-19); the English gallery shows the dropdown with all four languages
+([screenshot 23](#language-menu)). The [Indian gallery](#indian-demo-firm-india-legal-profile) also shows the
+Hindi and Marathi interface.
 
 The English and Hungarian galleries follow the order a lawyer works through a case: sign in, open a case, add
 documents, run the guided analysis, ask questions, draft, then the templates, administration and account pages.
 The Indian gallery follows the same order with fewer screens. The [project README](../README.md#screenshots)
 shows the most important English ones.
 
-**How they were made.** The English and Hungarian sets were captured on 2026-10-19 from the local Docker
-Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on `http://localhost:8080`, the local
-evaluation profile of `.env.example`). Playwright signed in through the real login form in Chromium at 1440 px
-wide and captured each screen with `frontend/e2e/screenshots.spec.ts`; some images are taller than 900 px to
-show a whole page or section, and the language menu (23) is a 576 × 196 px crop of the header captured at twice
-the resolution (1152 × 392 px image). The English set was captured after the language dropdown was added, from a
-freshly rebuilt and reseeded stack. The Hungarian set was captured earlier the same day. English shots 17 and 23
-were retaken on 2026-10-27 from a freshly seeded stack of the same kind. The data comes from the demo seed
+**How they were made.** The English set was captured on 2026-10-27, the Hungarian set on 2026-10-19, both from
+the local Docker Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on
+`http://localhost:8080`, the local evaluation profile of `.env.example`). Playwright signed in through the real
+login form in Chromium at 1440 px wide and captured each screen with `frontend/e2e/screenshots.spec.ts`; some
+images are taller than 900 px to show a whole page or section, and the language menu (23) is a 576 × 196 px crop
+of the header captured at twice the resolution (1152 × 392 px image). The English set was captured from a freshly
+rebuilt and reseeded stack (Playwright 1.64.1 with its Chromium on Windows), the same run as the
+[Indian gallery](#indian-demo-firm-india-legal-profile). The data comes from the demo seed
 (`python -m verdictum.seed`, see [Development §7.1](development.md#71-demo-data)). The signed-in user is
 **Dr. Kovács Anna** (`admin@kovacs-tarsai.example`), the firm's administrator and an owner of the sample case.
 
@@ -124,7 +124,7 @@ saved on the account applies.
 #### Dashboard
 
 The dashboard of the firm administrator. It shows her open cases (3), the documents in them (5) and this
-month's AI cost against the firm's monthly budget: US$22.29 of US$50.00, 45%, 170 AI calls. In the English
+month's AI cost against the firm's monthly budget: US$28.98 of US$50.00, 58%, 210 AI calls. In the English
 interface amounts use decimal points (`US$50.00`); in Hungarian they read `50,00 USD`. These cost figures are
 **illustrative demo data** from the seed (see the notice above). Below are her open cases with case type,
 procedural stage, document count, her case role and the date of the last change. The *DEMO MODE* badge in the
@@ -156,18 +156,22 @@ case removes its documents, analyses, questions and drafts, while the audit log 
 
 #### Documents tab
 
-The upload area (PDF or DOCX, up to 25 MB per file), a search box for the case's documents, and the five sample
-documents, all processed (*Ready*). The scanned final invoice `03_vegszamla_szkennelt.pdf` is an image without a
-text layer. Its *OCR* badge shows that its text was recognised by Tesseract in the Docker stack.
+The upload area with the **document language** (*Hungarian*, preselected; it selects the OCR models, the search
+configuration and the page labels) and the drop zone (PDF or DOCX, up to 25 MB per file), a search box for the
+case's documents, and the five sample documents, all processed (*Ready*), each with its language badge
+(*Hungarian*). The scanned final invoice `03_vegszamla_szkennelt.pdf` is an image without a text layer. Its *OCR*
+badge shows that its text was recognised by Tesseract in the Docker stack. A Word file has no fixed pages, so its
+*Pages* cell reads *Blocks: N*, the number of paragraph blocks the viewer shows.
 
-![Documents tab with the upload area, the search box and five processed documents, one with an OCR badge](images/screenshots-en/05-documents.png)
+![Documents tab with the document language select, the upload area, the search box and five processed Hungarian documents, one with an OCR badge](images/screenshots-en/05-documents.png)
 
 #### Document viewer
 
 The viewer on the scanned invoice, opened the way a source reference opens it, with one passage highlighted:
 the invoice totals (net, VAT, gross; amount payable 43 116 500 Ft). The image shows the whole page: the file
-name, *Pages: 1* and the *OCR* badge at the top, the page list (*Page 1*) with the OCR confidence of the page
-(*OCR 90%*), and the recognised text under the heading *Page 1*. The text is **raw OCR output**, so some words
+name and *Pages: 1* at the top, the *Hungarian* and *OCR* badges with *Change language…* (which processes the
+document again in another language of the firm's profile), the page list (*Page 1*) with the OCR confidence of
+the page (*OCR 90%*), and the recognised text under the heading *Page 1*. The text is **raw OCR output**, so some words
 and table rows are imperfect, for example "elélegszamla" and the garbled table header above the totals. Answers
 and analyses cite this text, and quote verification is tolerant of such recognition errors.
 
@@ -175,11 +179,14 @@ and analyses cite this text, and quote verification is tolerant of such recognit
 
 #### Full-text search
 
-A search for *kötbér* (penalty for late performance) on the documents tab of the sample case: six hits in the
-contract and the e-mail export, each with its document, page or paragraph label and the matches highlighted,
-including inflected forms such as *kötbért*. On PostgreSQL, search uses the `hungarian` full-text configuration.
+A search for *kötbér* (penalty for late performance) on the documents tab of the sample case: eight hits
+(*Results: 8*) in the contract, the e-mail export and the payment demand, each with its document, page or
+paragraph label and the matches highlighted, including inflected and compound forms such as *kötbért*,
+*kötbérigényét* and *kötbérkövetelés*. On PostgreSQL a word matches by the `hungarian` full-text configuration
+(Snowball stemmer) or by its stem prefix, as on SQLite, so the payment demand that only says *kötbért* is found
+too.
 
-![Search results for "kötbér" with six highlighted hits in two documents, below the case header and tabs](images/screenshots-en/07-search.png)
+![Search results for "kötbér" with eight highlighted hits in three documents, below the case header and tabs](images/screenshots-en/07-search.png)
 
 ### 4. Guided analysis
 
@@ -294,7 +301,7 @@ version: v1*), and each draft records the template version it was made from.
 
 The placeholder card names both missing-data markers (*[[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts*)
 and gives the date example in English (*17 October 2026*), noting that the date is written in the template's
-language (retaken on 2026-10-27; the image of 2026-10-19 still showed the Hungarian examples).
+language.
 
 ![Template editor with basic data, the list of placeholders and the first section](images/screenshots-en/17-template-editor.png)
 
@@ -312,12 +319,13 @@ not send e-mail, so the administrator copies the link.
 
 #### Usage and costs
 
-The AI usage report for the current month. The monthly budget card reads US$22.29 / US$50.00 (45%, *OK*,
-remaining US$27.71). Tiles show the total cost, AI calls (170), input, output and cache-read tokens and
-failed calls; below are the daily cost chart and the breakdown by purpose. Amounts use decimal points, and
-large numbers are grouped with commas (2,654,995 input tokens). Totals and budgets are shown with two decimals;
-the costs per purpose have four (US$4.9940, US$4.9793, …), so the column lines up. **These are illustrative demo figures**: the
-seed wrote usage rows with plausible Claude token counts for three weeks of work on the sample case, priced with
+The AI usage report for the current month (*1 Oct 2026 – 27 Oct 2026 (UTC)*). The monthly budget card reads
+US$28.98 / US$50.00 (58%, *OK*, remaining US$21.02). Tiles show the total cost, AI calls (210), input, output
+and cache-read tokens and failed calls; below are the daily cost chart and the breakdown by purpose. Amounts use
+decimal points, and large numbers are grouped with commas (3,449,337 input tokens). Totals and budgets are shown
+with two decimals; the costs per purpose have four (US$6.7257, US$6.6660, …), so the column lines up. **These
+are illustrative demo figures**: the seed wrote usage rows with plausible Claude token counts for the work on the
+sample case over the past weeks (working days only), priced with
 the app's price table and labelled *claude-opus-5-5 (illustrative)* in the list of recent calls further down the
 page (the label is interface text in the UI language, *illusztratív* in Hungarian, also on stacks seeded before
 2026-10-21, which store the Hungarian label). No API call was made; the demo provider's own calls are recorded at
@@ -327,13 +335,14 @@ zero cost.
 
 #### Audit log
 
-The audit log with filters for action type, actor and date range, and a CSV export. It is filtered to the actor
+The audit log with filters for action type, actor and day range, and a CSV export. It is filtered to the actor
 Dr. Szabó Péter, the lawyer who uploaded the sample documents, ran the analyses, asked questions and created and
 revised the drafts. Each entry has the time, the action with its machine name (for example *Draft created*,
-`draft.created`), the actor, the affected item and the IP address (none here: the seed acted without an HTTP
-request). Audit entries keep their real time, so they show the day the seed ran, not the illustrative dates of
-the records. The date fields are the browser's own date inputs; Chromium on Windows shows them as
-`mm/dd/yyyy` in English.
+`draft.created`), the actor, the affected item with its kind (*Draft*, *Question and answer*, *Analysis run*) and
+the start of its id, and the IP address (none here: the seed acted without an HTTP request). Audit entries keep
+their real time, so they show the day the seed ran, not the illustrative dates of the records. The empty *From
+day* and *To day* fields open a calendar and write the picked day like the rest of the page in the interface
+language (*1 Oct 2026* in English, *2026. okt. 1.* in Hungarian); the days are UTC days.
 
 ![Audit log filtered to one lawyer, with his draft, question and analysis entries](images/screenshots-en/20-admin-audit.png)
 
@@ -341,7 +350,8 @@ the records. The date fields are the browser's own date inputs; Chromium on Wind
 
 #### Profile, password, two-step verification and sessions
 
-The account security page: the profile with the *Interface language* (*English*), a password change with the
+The account security page: the profile with the firm's legal profile (*Hungary (HU)*) and the *Interface
+language* (*English*), a password change with the
 requirements checked as you type, the two-step verification setup step, and the active session. The QR code
 and the secret were hidden and covered with labelled boxes before the screenshot was taken, so they are not in
 the image; two-step verification was not switched on.
@@ -355,8 +365,7 @@ the image; two-step verification was not switched on.
 The open language dropdown in the header. The sign-in page has the same dropdown, and the profile's
 *Interface language* field offers the same choices. *English* is selected and *Magyar* (Hungarian) can be
 chosen. *हिन्दी (Hindi)* and *मराठी (Marathi)* can be chosen as well and carry an *MT* badge (machine translation,
-native review pending); retaken on 2026-10-27 (the image of 2026-10-19 still showed them greyed out as *Coming
-soon*). In the signed-in app the choice is saved on the user's account and on the device. In this
+native review pending). In the signed-in app the choice is saved on the user's account and on the device. In this
 close-up the page content below the header is left out (hidden while the image was taken), so the crop does not
 cut through the dashboard behind the list.
 
@@ -365,8 +374,8 @@ cut through the dashboard behind the list.
 #### The interface in Magyar
 
 The dashboard after choosing *Magyar* in the dropdown: the whole interface is in Hungarian (*Irányítópult*,
-*Nyitott ügyeim*, *DEMÓ MÓD*), with Hungarian number formats (*22,29 USD*, *Havi keret: 50,00 USD*) and
-dates (*2026. okt. 15.*). The Hungarian gallery [below](#hungarian-interface-magyar) shows every screen in
+*Nyitott ügyeim*, *DEMÓ MÓD*), with Hungarian number formats (*28,98 USD*, *Havi keret: 50,00 USD*) and
+dates (*2026. okt. 23.*). The Hungarian gallery [below](#hungarian-interface-magyar) shows every screen in
 Hungarian.
 
 ![The dashboard with the Hungarian interface, the language dropdown showing Magyar](images/screenshots-en/22-hungarian-ui.png)
@@ -460,8 +469,9 @@ extracted text disagrees with it, the document only gets the warning *Language m
 धनादेश, 004512*). The five sample documents are all
 processed (*Ready*), each with its language badge: English for the notice and the statement of account, Hindi
 for the delivery receipt, Marathi for the return memo and the reply. The memo is a scanned PDF without a text
-layer, so it carries the *OCR* badge: Tesseract read it with the Marathi and English models (`mar+eng`). For a
-Word file the page count is the number of paragraph blocks the viewer shows (see 04).
+layer, so it carries the *OCR* badge: Tesseract read it with the Marathi and English models (`mar+eng`). A Word
+file has no fixed pages, so its *Pages* cell reads *Blocks: N*, the number of paragraph blocks the viewer shows
+(see 04), and the viewer's header says *Paragraph blocks: N*.
 
 ![Documents tab with the document language select, the search box and five processed documents with English, Hindi and Marathi language badges, the scanned memo with an OCR badge](images/screenshots-in/en/03-documents.png)
 
@@ -469,12 +479,13 @@ Word file the page count is the number of paragraph blocks the viewer shows (see
 
 The viewer on the drawer's Marathi reply (`04_reply_notice_mr.docx`). Next to the file name are the language
 badge (*Marathi*) and *Change language…*, which processes the document again in another language of the firm's
-profile. Word files have no fixed pages, so the text is split into blocks of paragraphs: *¶ 1–12*, *¶ 13–24* and
-*¶ 25–30*. The shot shows the last block, because only there is the full fictional-data notice (*काल्पनिक नमुना
-दस्तऐवज – Verdictum डेमो*) part of the extracted text; the copies in the Word header and footer are not
-extracted. The block holds the closing, the signature of the drawer's (fictional) advocate, the date in
-Devanagari digits (*दि. २२.०९.२०२६*), the copy line and the notice. The viewer's serif reading font has no
-Devanagari letters, so the browser draws them with a system font.
+profile. Word files have no fixed pages, so the text is split into blocks of paragraphs (*Paragraph blocks: 3*):
+*¶ 1–12*, *¶ 13–24* and *¶ 25–30*. The shot shows the last block, because only there is the full fictional-data
+notice (*काल्पनिक नमुना दस्तऐवज – Verdictum डेमो*) part of the extracted text; the copies in the Word header and
+footer are not extracted. The block holds the closing, the signature of the drawer's (fictional) advocate, the
+date in Devanagari digits (*दि. २२.०९.२०२६*), the copy line and the notice. The viewer's serif reading font has no
+Devanagari letters, so they are drawn with the app's bundled Noto Sans Devanagari, as in the rest of the
+interface, not with a system font.
 
 ![Document viewer on the Marathi reply with the Marathi language badge, the change-language button, three paragraph blocks and the last block with the signature and the fictional-data notice](images/screenshots-in/en/04-document-viewer-marathi.png)
 
@@ -489,9 +500,9 @@ list (*पृष्ठे*), the blocks labelled *Word परिच्छेद*
 The bank's bilingual return memo (`03_cheque_return_memo_scanned.pdf`), an image-only scan that Tesseract read
 with the Marathi and English models. The header shows the *Marathi* and *OCR* badges, and the page list the OCR
 confidence of the page (*OCR 92%*; the stored mean confidence is 91.9). That is above 83, the low-confidence
-threshold for Hindi and Marathi pages (pending the product owner's confirmation), so the document has no
-warning. The page label is stored as *पृष्ठ 1*, in the document's language, and the English interface shows
-it as *Page 1*. The text is **raw Tesseract output** with small recognition errors: the IFSC code reads
+threshold for Hindi and Marathi pages, so the document has no warning. The page label is stored as
+*पृष्ठ 1*, in the document's language, and the English interface shows it as *Page 1*. The text is
+**raw Tesseract output** with small recognition errors: the IFSC code reads
 *FICTONUCG2?* instead of *FICT0NUC021*, and the rupee sign is read as *रे* (*रे 4,50,000/-*). These are real OCR
 results, not a rendering defect. The dates, the cheque number 004512, the digits of the amount, the names and
 the account number are read correctly; the character error rate of the page against its source text is 0.0074.
@@ -499,7 +510,7 @@ Answers and analyses cite this stored text, errors included: answers through the
 analyses and drafts through quotes that quote verification checks against it. Its fuzzy match tolerates small
 letter slips but never a changed number, so a quote that corrected the IFSC would be marked unverified. AI vision
 is off for this firm and this deployment, so no page image went to an AI provider. Here, too, the Devanagari
-letters are drawn with a system font.
+letters are drawn with the bundled Noto Sans Devanagari.
 
 ![Document viewer on the scanned Marathi and English return memo with the OCR badge, the page confidence of 92% and the recognised text](images/screenshots-in/en/05-document-viewer-scan.png)
 
@@ -639,8 +650,9 @@ here are short; the [English gallery](#english-interface-default) above explains
 
 > **Captured before the language dropdown.** These 22 screenshots were taken on 2026-10-19, before the language
 > dropdown replaced the HU/EN switch and before English became the default. They show the old two-button HU/EN
-> switch at the top right of every page, and the last one shows the English interface. The screens are
-> otherwise the same.
+> switch at the top right of every page, and the last one shows the English interface. They also predate the
+> later changes that the English gallery of 2026-10-27 shows, among them the document language at upload,
+> *Blocks: N* for Word files, the eight search hits for *kötbér* and the calendar date fields of the audit log.
 
 ### HU 1. Sign-in, dashboard and cases
 
