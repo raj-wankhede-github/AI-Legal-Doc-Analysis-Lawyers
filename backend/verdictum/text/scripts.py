@@ -8,6 +8,8 @@
 * :func:`fold_search` (search keys, also as SQL ``translate()`` arguments) and :func:`fold_match` (quote
   verification, highlights) fold spelling variants that look the same to a reader: Devanagari digits, the
   nukta, chandrabindu and the three NFC-composed nukta letters. Stored text is never folded.
+  :func:`fold_deva_digits` folds only the Devanagari digits (the Latin-digit form of a query in the Hungarian
+  and English search branches).
 * :func:`grapheme_clusters`, :func:`deva_fragmentation`, :func:`script_counts`, :func:`dominant_script` and
   :func:`devanagari_share` measure text for language detection and for broken PDF text layers.
 * :func:`estimate_tokens` is the conservative token estimate used by chunking and the AI context.
@@ -81,6 +83,9 @@ SEARCH_FOLD_TO: Final[str] = "0123456789  " + _chars(0x0902, 0x0928, 0x0930, 0x0
 _SEARCH_FOLD: Final = str.maketrans(
     SEARCH_FOLD_FROM[: len(SEARCH_FOLD_TO)], SEARCH_FOLD_TO, SEARCH_FOLD_FROM[len(SEARCH_FOLD_TO) :]
 )
+# The ten Devanagari digits U+0966-U+096F (the first ten characters of SEARCH_FOLD_FROM).
+DEVA_DIGITS: Final[str] = _chars(*range(0x0966, 0x0970))
+_DEVA_DIGIT_FOLD: Final = str.maketrans(DEVA_DIGITS, "0123456789")
 
 
 def _is_devanagari(ch: str) -> bool:
@@ -204,6 +209,14 @@ def fold_search(text: str) -> str:
     return text.translate(_SEARCH_FOLD)
 
 
+def fold_deva_digits(text: str) -> str:
+    """``text`` with each Devanagari digit (U+0966-U+096F) replaced by its ASCII digit and nothing else
+    changed: an equal string for text without Devanagari digits. Search uses it for the Latin-digit form of a
+    query in the Hungarian and English branches (``services/search.py``); digits of other scripts are left as
+    they are."""
+    return text.translate(_DEVA_DIGIT_FOLD)
+
+
 # fold_match: the nukta is removed, chandrabindu becomes anusvara, the nukta letters their base letters, and
 # every decimal digit except ASCII 0-9 its ASCII value (for str patterns ``\d`` is exactly the Unicode ``Nd``
 # category). A fixed pattern and a fixed table: fold_match keeps no per-character state, whatever text (for
@@ -297,6 +310,7 @@ def estimate_tokens(text: str) -> int:
 
 __all__ = [
     "DANDA",
+    "DEVA_DIGITS",
     "DEVA_FRAGMENTATION_MIN_TOKENS",
     "DEVA_FRAGMENTATION_THRESHOLD",
     "DOUBLE_DANDA",
@@ -310,6 +324,7 @@ __all__ = [
     "devanagari_share",
     "dominant_script",
     "estimate_tokens",
+    "fold_deva_digits",
     "fold_match",
     "fold_search",
     "grapheme_clusters",

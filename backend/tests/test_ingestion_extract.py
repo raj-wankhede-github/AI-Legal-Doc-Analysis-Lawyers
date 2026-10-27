@@ -13,12 +13,14 @@ import itertools
 import json
 import shutil
 import unicodedata
+from functools import cache
 
 import pytesseract
 import pytest
 from PIL import Image
 from rapidfuzz.distance import Levenshtein
 
+from tests.fixtures.ingestion import shree_lipi
 from tests.fixtures.ingestion.builders import (
     DEVA_TEXT_LAYER_PDF,
     DEVA_TEXT_LAYER_SOURCE,
@@ -33,22 +35,30 @@ from tests.fixtures.ingestion.builders import (
     SAMPLE_PDF,
     docx_bytes,
     image_pdf,
+    image_with_text_layer_pdf,
     minimal_docx_entries,
+    render_pdf_page,
+    shree_lipi_lines,
+    shree_lipi_sentences,
     text_pdf,
     unicode_text_pdf,
     zip_bytes,
 )
 from verdictum.config import Settings
 from verdictum.languages import LOW_CONFIDENCE_THRESHOLDS, OCR_DANDA_LANGUAGES
-from verdictum.services.ingestion import IngestionError
+from verdictum.services.ingestion import EN_MARKERS, HU_MARKERS, IngestionError
 from verdictum.services.ingestion import ocr as ocr_module
 from verdictum.services.ingestion.chunking import chunk_page, sentence_spans
 from verdictum.services.ingestion.extract_docx import BLOCK_CHARS, extract_docx
 from verdictum.services.ingestion.extract_pdf import (
+    LEGACY_FONT_MAX_LATIN_MARKERS,
     MIN_TEXT_CHARS,
+    SHREE_LIPI_MIN_GLYPH_CODE_SHARE,
+    SHREE_LIPI_MIN_SYMBOLS,
     extract_pdf,
     ocr_page_text,
     pdf_page_label,
+    shree_lipi_score,
     text_layer_suspect,
 )
 from verdictum.services.ingestion.normalize import normalize_text
@@ -59,7 +69,7 @@ from verdictum.services.ingestion.ocr import (
     render_scale,
     resolve_ocr_languages,
 )
-from verdictum.text.scripts import deva_fragmentation, devanagari_share, fold_match, fold_search
+from verdictum.text.scripts import WORD_RE, deva_fragmentation, devanagari_share, fold_match, fold_search
 
 FULL_ALLOW_LIST = "hun+eng+hin+mar"
 
@@ -785,6 +795,331 @@ def test_text_layer_suspect_rules():
         "नोटिशीतील मजकूर माझ्या अशिलांना मान्य नाही. सदर रकमेची पावती माझ्या अशिलांना देण्यात आली नाही."
     )
     assert text_layer_suspect(reply, "mr") is None
+
+
+# --------------------------------------------------------------------------- Shree-Lipi layers (2026-10-26)
+# Shree-Lipi is the primary legacy-font check (product owner: the target firms are mostly in Maharashtra);
+# the Kruti Dev check stays as the second signal. The layers are the real sentences of the Indian samples
+# (samples/source/in/case_facts_in.py) encoded as Shree-Dev-0714 codes (fixtures/ingestion/shree_lipi.py).
+ENGLISH_LINES_ON_A_MARATHI_PAGE = [
+    "Cheque No. 004512 dated 10.08.2026 drawn on Udaharan Sahakari Bank Ltd. (fictional), Hinjewadi Branch.",
+    "The cheque was returned unpaid on 14.08.2026 with the remark Funds Insufficient.",
+]
+ORDINARY_LATIN_TEXT = (
+    "Café au lait at the Hôtel Rénové: Mr. Kovács Ödön and Ms. Szűcs Éva paid ₹ 4,50,000 at 25°C in Zürich. "
+    "The naïve façade, a résumé, déjà vu, Ångström, Øresund and Æsir; ½ kg, 3×4 m², Rs. 590/- and § 138."
+)
+# Underscores everywhere (a worst case): more than 15 % of the tokens, but one symbol only.
+UNDERSCORE_LETTERHEAD = (
+    "Kalpit Legal Chambers, Office No. 7, Karve Road, Kothrud, Pune 411000. E-mail: "
+    "meera_deshpande@deshpande-advocates.example, accounts_team@mulshi-valley.example, "
+    "s_more@more-law.example. Ref: DA/2026/0138. Enclosures: notice_scan_01.pdf, memo_scan_02.pdf, "
+    "statement_of_account.pdf"
+)
+# Uploaded files listed by URL and Windows path, with symbols next to letters (°C, Nº, approx~10): the URLs
+# and paths are left out like e-mail addresses (counted, they gave a share of 0.18 with 5 symbols).
+ENGLISH_FILE_LIST = (
+    "Documents uploaded: https://example.org/files/notice_scan_01.pdf, "
+    "https://example.org/~legal/reply_mr.pdf, "
+    r"D:\Cases\2026\Notice\memo_scan.pdf, C:\Users\Clerk\Desktop\statement_of_account.xlsx, "
+    "temperature 25°C, Nº 5, the ratio 3:2, approx~10 cases, 2^10, file_name_final_v2.docx, "
+    "see clause 4(b), as per Section 138 of the N.I. Act read with Section 142, the complainant states "
+    "that the "
+    "accused issued the cheque towards discharge of a legally enforceable debt and liability. "
+) * 2
+
+
+def _shree_lipi_text(language: str) -> str:
+    return "\n".join(shree_lipi_lines(shree_lipi_sentences(language)))
+
+
+def _mixed_page_lines() -> list[str]:
+    """A Marathi Shree-Lipi page with two English lines (set in a Latin font) in the middle."""
+    marathi = shree_lipi_lines(shree_lipi_sentences("mr"))
+    return [*marathi[:6], *ENGLISH_LINES_ON_A_MARATHI_PAGE, *marathi[6:]]
+
+
+def _latin_markers(text: str) -> int:
+    return sum(1 for token in WORD_RE.findall(text.casefold()) if token in EN_MARKERS | HU_MARKERS)
+
+
+SHREE_LIPI_HAND_CHECKED = {
+    "धनादेश क्रमांक ००४५१२": "YZmXoe H«_m§H 004512",
+    "माझ्या अशिलांना": "_mÂ`m Apebm§Zm",
+    "निर्णय फिर्यादीने": "pZU©` p\\`m©XrZo",
+    "शुद्ध प्रत स्वतः बँकेत": "ewÕ àV ñdV… ~±HoV",
+    "ॲड. हूँ। TMT": "A°S. hy±& TMT",
+}
+
+
+def _shree_lipi_fixture_texts() -> list[str]:
+    """Everything the Shree-Lipi fixtures encode: the Marathi and Hindi sample sentences, the Marathi OCR
+    proof page (``₹`` written रु.) and the hand-checked strings."""
+    truth = (OCR_SMOKE_DIR / "mr_clean.gt.txt").read_text(encoding="utf-8").replace("₹", "रु.")
+    return [*shree_lipi_sentences("mr"), *shree_lipi_sentences("hi"), truth, *SHREE_LIPI_HAND_CHECKED]
+
+
+def test_the_shree_lipi_fixture_encoder():
+    """Hand-checked codes (Shree-Dev-0714 layout, see the encoder's sources): consonants on ASCII letters and
+    symbols, half forms and conjuncts on Latin-1, the short-i sign first, the reph last, digits as ASCII."""
+    for text, codes in SHREE_LIPI_HAND_CHECKED.items():
+        assert shree_lipi.encode(text) == codes
+    # No code: the caller writes रु. for ₹, the fixtures avoid the eyelash ra, and the encoder knows only the
+    # letters, half forms and signs the fixtures use (no ङ, no half ह, no virama at a word end).
+    for unknown in ("₹ 4,50,000", "अपुऱ्या", "वाङ्मय", "ब्राह्मण", "वाक्"):
+        with pytest.raises(ValueError):
+            shree_lipi.encode(unknown)
+
+
+def test_the_shree_lipi_encoder_holds_only_codes_the_fixtures_use(monkeypatch):
+    """Neither source of the layout licenses its table (see the encoder's docstring), so the encoder keeps
+    only the codes the fixtures use: every table entry is looked up while the fixture texts are encoded, and
+    each single code (rakar, reph, nukta, short i, danda) is written for a text that does not contain it."""
+    used: dict[str, set[str]] = {}
+
+    class Recording(dict[str, str]):
+        def __init__(self, name: str, data: dict[str, str]) -> None:
+            super().__init__(data)
+            self.name = name
+
+        def __getitem__(self, key: str) -> str:
+            used.setdefault(self.name, set()).add(key)
+            return super().__getitem__(key)
+
+        def __contains__(self, key: object) -> bool:
+            found = super().__contains__(key)
+            if found and isinstance(key, str):
+                used.setdefault(self.name, set()).add(key)
+            return found
+
+    tables = {name: dict(getattr(shree_lipi, name)) for name in shree_lipi.TABLES}
+    assert sum(len(table) for table in tables.values()) == 73  # the count the encoder's docstring states
+    for name, table in tables.items():
+        monkeypatch.setattr(shree_lipi, name, Recording(name, table))
+    texts = _shree_lipi_fixture_texts()
+    encoded = [shree_lipi.encode(text) for text in texts]
+    unused = {name: sorted(set(table) - used.get(name, set())) for name, table in tables.items()}
+    assert not any(unused.values()), unused
+    singles = (
+        shree_lipi.RAKAR,
+        shree_lipi.REPH,
+        shree_lipi.NUKTA_CODE,
+        shree_lipi.SHORT_I,
+        shree_lipi.DANDA_CODE,
+    )
+    for code in singles:
+        assert any(code in out and code not in text for text, out in zip(texts, encoded, strict=True)), code
+
+
+@pytest.mark.parametrize("language", ["mr", "hi"])
+def test_shree_lipi_layer_round_trips_through_pdfium_and_is_legacy_font(language):
+    lines = shree_lipi_lines(shree_lipi_sentences(language))
+    off = PageOcr(_settings(ocr_engine="none"))
+    layer = extract_pdf(text_pdf([lines]), max_pages=5, ocr=off, language="en").pages[0].text
+    assert layer == "\n".join(lines)  # Windows-1252 codes come back as written
+    assert devanagari_share(layer) == 0.0
+    assert text_layer_suspect(layer, language) == "legacy_font"
+
+
+@pytest.mark.parametrize(("language", "tesseract"), [("mr", "mar+eng"), ("hi", "hin+eng")], ids=["mr", "hi"])
+def test_shree_lipi_layer_is_replaced_by_a_tesseract_reading(fake_tesseract, language, tesseract):
+    sentences = shree_lipi_sentences(language)
+    fake = fake_tesseract(result=_tesseract_data(_line_words(sentences, 89.0)))
+    settings = _settings(ocr_languages=FULL_ALLOW_LIST)
+    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, language), vision=_forbidden_vision)
+    result = extract_pdf(text_pdf([shree_lipi_lines(sentences)]), max_pages=5, ocr=ocr, language=language)
+    page = result.pages[0]
+    assert [call["lang"] for call in fake.calls] == [tesseract]  # one Tesseract-only re-read, never vision
+    assert (page.method, page.ocr_confidence, page.label) == ("ocr", 89.0, "पृष्ठ 1")
+    assert page.text == normalize_text("\n\n".join(sentences))
+    assert (result.warnings, result.ocr_used) == ([], True)
+
+
+def test_a_shree_lipi_page_with_english_lines_is_legacy_font(fake_tesseract):
+    """The English lines bring function words, which stop the Kruti Dev check; the Shree-Lipi check does not
+    depend on them."""
+    lines = _mixed_page_lines()
+    text = "\n".join(lines)
+    assert _latin_markers(text) > LEGACY_FONT_MAX_LATIN_MARKERS  # the Kruti Dev check alone would pass it
+    score = shree_lipi_score(text)
+    assert score.share >= 0.3 and score.symbols >= 7  # measured 0.37 and 8
+    assert text_layer_suspect(text, "mr") == "legacy_font"
+    reading = [
+        *shree_lipi_sentences("mr")[:4],
+        *ENGLISH_LINES_ON_A_MARATHI_PAGE,
+        *shree_lipi_sentences("mr")[4:],
+    ]
+    fake = fake_tesseract(result=_tesseract_data(_line_words(reading, 87.0)))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(text_pdf([lines]), max_pages=5, ocr=ocr, language="mr")
+    assert len(fake.calls) == 1
+    assert (result.pages[0].method, result.warnings) == ("ocr", [])
+    assert "Funds Insufficient" in result.pages[0].text and "धनादेश" in result.pages[0].text
+
+
+def test_shree_lipi_layer_is_kept_when_ocr_does_not_find_devanagari(fake_tesseract):
+    lines = shree_lipi_lines(shree_lipi_sentences("mr"))
+    fake_tesseract(result=_tesseract_data(_line_words(lines, 92.0)))  # Tesseract reads the same gibberish
+    ocr = PageOcr(_settings(), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(text_pdf([lines]), max_pages=5, ocr=ocr, language="mr")
+    assert (result.pages[0].method, result.pages[0].text) == ("text", "\n".join(lines))
+    assert result.warnings == ["text_layer_suspect"]
+    off = extract_pdf(
+        text_pdf([lines]), max_pages=5, ocr=PageOcr(_settings(ocr_engine="none")), language="hi"
+    )
+    assert (off.pages[0].method, off.warnings) == ("text", ["text_layer_suspect"])
+
+
+@pytest.mark.parametrize("language", ["hu", "en"])
+def test_latin_languages_never_check_a_shree_lipi_layer(fake_tesseract, language):
+    fake = fake_tesseract(result=_tesseract_data(_line_words(shree_lipi_sentences("mr"), 95.0)))
+    data = text_pdf([shree_lipi_lines(shree_lipi_sentences("mr"))])
+    result = extract_pdf(data, max_pages=5, ocr=PageOcr(_settings()), language=language)
+    assert fake.calls == []
+    assert (result.pages[0].method, result.warnings) == ("text", [])
+    assert text_layer_suspect(result.pages[0].text, language) is None
+
+
+@pytest.mark.parametrize("source", ["mr_reply", "hi_receipt", "mr_ocr_proof_page", "mixed_page"])
+def test_shree_lipi_calibration_positives(source):
+    """Measured: 0.46 / 8 symbols (Marathi reply), 0.43 / 9 (Hindi receipt), 0.29 / 9 (the Marathi OCR proof
+    page with its English line, ₹ written रु.), 0.37 / 8 (two English lines). Thresholds: 0.15 and 4."""
+    if source == "mixed_page":
+        text = "\n".join(_mixed_page_lines())
+    elif source == "mr_ocr_proof_page":
+        truth = (OCR_SMOKE_DIR / "mr_clean.gt.txt").read_text(encoding="utf-8").replace("₹", "रु.")
+        text = shree_lipi.encode(truth)
+    else:
+        text = _shree_lipi_text("mr" if source == "mr_reply" else "hi")
+    score = shree_lipi_score(text)
+    assert (SHREE_LIPI_MIN_GLYPH_CODE_SHARE, SHREE_LIPI_MIN_SYMBOLS) == (0.15, 4)
+    assert score.share >= 0.28 and score.symbols >= 8, score  # margins of 1.9x and 2x at least
+    assert text_layer_suspect(text, "mr") == text_layer_suspect(text, "hi") == "legacy_font"
+
+
+def _sample_text_layers() -> list[tuple[str, str]]:
+    """Every text layer of the repository's samples that a Hindi or Marathi document could carry:
+    ``(name, text)`` per PDF page or DOCX block (English, Hungarian, Hindi, Marathi)."""
+    off = PageOcr(_settings(ocr_engine="none"))
+    layers: list[tuple[str, str]] = []
+    pdfs = [SAMPLE_PDF, REPO_SAMPLES_DIR / "05_fizetesi_felszolitas.pdf", IN_NOTICE_EN_PDF]
+    for path in pdfs:
+        for page in extract_pdf(path.read_bytes(), max_pages=50, ocr=off, language="en").pages:
+            layers.append((f"{path.name} {page.label}", page.text))
+    docxs = [SAMPLE_DOCX, REPO_SAMPLES_DIR / "04_levelezes.docx", IN_RECEIPT_HI_DOCX, IN_REPLY_MR_DOCX]
+    for path in [*docxs, IN_STATEMENT_EN_DOCX]:
+        for page in extract_docx(path.read_bytes(), max_blocks=500).pages:
+            layers.append((f"{path.name} {page.label}", page.text))
+    return layers
+
+
+def test_shree_lipi_check_never_flags_the_sample_text_layers():
+    """Calibration negatives: every sample text layer measures 0 (no glyph-code token at all)."""
+    layers = _sample_text_layers()
+    assert len(layers) >= 20
+    for name, text in layers:
+        assert shree_lipi_score(text) == (0.0, 0), name
+        for language in ("hi", "mr"):
+            assert text_layer_suspect(text, language) is None, name
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "statement_page_1",
+        "table_annexure",
+        "annexure",
+        "ordinary_latin",
+        "underscore_letterhead",
+        "file_list",
+        "kruti_dev",
+    ],
+)
+def test_shree_lipi_check_is_not_fooled_by_tables_accents_or_underscores(source):
+    """Measured: 0 (sample 05 page 1, the bank statement, the annexure), 0.03 / 1 symbol (accented Latin-1
+    letters, ₹ and °), 0.06 / 2 (Kruti Dev, which the second signal flags). The underscore letterhead passes
+    the share (0.19) and is stopped by the symbol count (1); the file list has 4 symbols (_ ° º ~) and is
+    stopped by the share (0.10), once its URLs and Windows paths are left out."""
+    texts = {
+        "statement_page_1": extract_docx(IN_STATEMENT_EN_DOCX.read_bytes(), max_blocks=500).pages[0].text,
+        "table_annexure": "\n".join(ENGLISH_TABLE_ANNEXURE_LINES),
+        "annexure": "\n".join(ENGLISH_ANNEXURE_LINES),
+        "ordinary_latin": ORDINARY_LATIN_TEXT,
+        "underscore_letterhead": UNDERSCORE_LETTERHEAD,
+        "file_list": ENGLISH_FILE_LIST,
+        "kruti_dev": "\n".join(LEGACY_FONT_LINES),
+    }
+    text = texts[source]
+    score = shree_lipi_score(text)
+    if source == "underscore_letterhead":
+        assert score.share >= SHREE_LIPI_MIN_GLYPH_CODE_SHARE and score.symbols == 1, score
+    elif source == "file_list":
+        assert score.share < 0.11 and score.symbols == 4, score
+        # The left-out tokens: two URLs and two Windows paths per copy, each with a glyph-code symbol.
+        assert shree_lipi_score(text.replace("://", " ").replace(":\\", " ")).share > score.share
+    else:
+        assert score.share < SHREE_LIPI_MIN_GLYPH_CODE_SHARE and score.symbols <= 2, score
+    expected = "legacy_font" if source == "kruti_dev" else None
+    for language in ("hi", "mr"):
+        assert text_layer_suspect(text, language) == expected
+
+
+def test_chrome_printed_marathi_layer_stays_fragmented_not_legacy_font():
+    off = PageOcr(_settings(ocr_engine="none"))
+    layer = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=off, language="en").pages[0].text
+    assert shree_lipi_score(layer) == (0.0, 0)
+    assert text_layer_suspect(layer, "mr") == text_layer_suspect(layer, "hi") == "fragmented"
+
+
+@cache
+def _shree_lipi_scan_pdf() -> tuple[bytes, str]:
+    """The Marathi OCR proof page (``mr_clean.pdf``, 300 DPI) with its ground truth as an invisible
+    Shree-Lipi text layer: Devanagari glyphs on the page, legacy codes in the layer. Also the ground truth."""
+    truth = (OCR_SMOKE_DIR / "mr_clean.gt.txt").read_text(encoding="utf-8")
+    lines = [shree_lipi.encode(line.replace("₹", "रु.")) for line in truth.splitlines() if line.strip()]
+    image = render_pdf_page((OCR_SMOKE_DIR / "mr_clean.pdf").read_bytes(), dpi=300)
+    return image_with_text_layer_pdf(image, lines, dpi=300), truth
+
+
+def test_shree_lipi_scan_fixture_has_the_legacy_layer_and_the_devanagari_image(fake_tesseract):
+    data, _ = _shree_lipi_scan_pdf()
+    off = PageOcr(_settings(ocr_engine="none"))
+    layer = extract_pdf(data, max_pages=5, ocr=off, language="en").pages[0].text
+    assert layer.startswith("YZmXoe naV Amë`m~m~V")  # धनादेश परत आल्याबाबत
+    assert text_layer_suspect(layer, "mr") == "legacy_font"
+    fake = fake_tesseract(result=_tesseract_data([(1, 1, 1, "धनादेश", 90.0)]))
+    ocr = PageOcr(_settings(ocr_languages=FULL_ALLOW_LIST), languages="mar+eng", vision=_forbidden_vision)
+    result = extract_pdf(data, max_pages=5, ocr=ocr, language="mr")
+    assert (result.pages[0].method, result.pages[0].text) == ("ocr", "धनादेश")
+    width, _ = fake.calls[0]["size"]
+    assert abs(width - 2480) <= 3  # the page is re-rendered at 300 DPI, as every OCR page
+
+
+@pytest.mark.skipif(
+    shutil.which("tesseract") is None, reason="Tesseract is not installed (it is in the Docker image)"
+)
+def test_real_tesseract_rereads_a_shree_lipi_layer():
+    """A page whose glyphs are Devanagari and whose text layer is Shree-Lipi: real Tesseract (mar+eng, never
+    vision) reads the page, and its mostly Devanagari text replaces the layer."""
+    if "mar" not in set(pytesseract.get_languages(config="")):
+        pytest.skip("the Tesseract Marathi model (mar) is not installed")
+    data, truth = _shree_lipi_scan_pdf()
+    settings = _settings(ocr_languages=FULL_ALLOW_LIST)
+    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, "mr"), vision=_forbidden_vision)
+    result = extract_pdf(data, max_pages=5, ocr=ocr, language="mr")
+    page = result.pages[0]
+    gate_truth = _gate_text(truth)
+    cer_gate = Levenshtein.distance(_gate_text(page.text), gate_truth) / len(gate_truth)
+    print(
+        json.dumps({"method": page.method, "confidence": page.ocr_confidence, "cer_gate": round(cer_gate, 4)})
+    )
+    assert page.method == "ocr", result.warnings
+    assert result.warnings == []
+    assert devanagari_share(page.text) >= 0.6
+    assert shree_lipi_score(page.text).share < SHREE_LIPI_MIN_GLYPH_CODE_SHARE  # no legacy codes left
+    # The proof pages' 5 % target: the image is a 300 DPI re-render of mr_clean.pdf, whose gate CER measured
+    # 0.0015 to 0.0061 in the api image (docs/testing.md).
+    assert cer_gate <= 0.05
 
 
 @pytest.mark.skipif(

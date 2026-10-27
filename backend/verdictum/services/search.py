@@ -38,6 +38,16 @@ Queries are NFC-normalised and stripped of invisible code points first (``text.s
 like the stored text: a decomposed (macOS) or pasted query compares like a typed one. Stored text is never
 folded; only search keys are.
 
+Digits are script-neutral (product owner, 2026-10-26): in the ``hungarian`` and ``english`` branches a query
+with Devanagari digits runs in both digit forms (:func:`digit_forms`): as typed, which finds Devanagari digits
+written in such a passage as before, or with Latin digits (``text.scripts.fold_deva_digits``; ``००४५१२`` also
+as ``004512``), which finds the numbers those passages usually write. An excluded word with Devanagari digits
+is excluded in both forms. PostgreSQL ORs the two ``websearch_to_tsquery`` values (``||``) and ranks a
+passage by the better of the two; SQLite ORs the two parsed queries. This is query-side only: the stored text
+and the index expressions stay as they are (no migration, no re-index), and a GIN expression index serves any
+``tsquery`` value. A query without Devanagari digits is unchanged, byte for byte, so its statement and its
+results are too; the Latin-digit query ``004512`` still finds only ``004512`` there.
+
 Results carry a plain-text snippet (~240 characters around the first hit, line breaks shown as spaces, ``…``
 where text was cut) and highlight offsets ``[start, end)`` relative to the snippet. No markup is ever added:
 the frontend renders the snippet as text.
@@ -51,7 +61,7 @@ import re
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, NamedTuple
 
 from sqlalchemy import (
     BindParameter,
@@ -75,6 +85,7 @@ from verdictum.text.scripts import (
     SEARCH_FOLD_FROM,
     SEARCH_FOLD_TO,
     WORD_RE,
+    fold_deva_digits,
     fold_search,
     normalize_query,
     sql_unicode_literal,
@@ -218,15 +229,36 @@ def _deva_term(text: str, *, phrase: bool) -> QueryTerm | None:
     return QueryTerm(tuple(tokens), tuple(prefixes), tuple(operands))
 
 
+def _union(first: list[Any], second: list[Any]) -> list[Any]:
+    return [*first, *(item for item in second if item not in first)]
+
+
 def parse_query(query: str, profile: SearchProfile = "hungarian") -> ParsedQuery:
     """Parse the ``websearch`` subset (quoted phrases, ``-exclusion``, ``or``) for a search profile.
 
     The query is normalised first (:func:`~verdictum.text.scripts.normalize_query`). ``hungarian`` and
     ``english`` share today's tokens and stopwords; ``deva`` folds its tokens and skips Devanagari stopwords.
+    A ``hungarian`` or ``english`` query with Devanagari digits matches in both digit forms, as the
+    PostgreSQL branches do (:func:`digit_forms`): the alternatives of the query as typed and of the query with
+    Latin digits (:func:`~verdictum.text.scripts.fold_deva_digits`), and the excluded terms of both.
     """
+    text = normalize_query(query).translate(_QUOTES)
+    if profile != "deva":
+        latin = fold_deva_digits(text)
+        if latin != text:
+            typed, folded = _parse(text, profile), _parse(latin, profile)
+            return ParsedQuery(
+                alternatives=_union(typed.alternatives, folded.alternatives),
+                excluded=_union(typed.excluded, folded.excluded),
+                profile=profile,
+            )
+    return _parse(text, profile)
+
+
+def _parse(text: str, profile: SearchProfile) -> ParsedQuery:
     make_term = _deva_term if profile == "deva" else _term
     parsed = ParsedQuery(alternatives=[[]], profile=profile)
-    for match in _QUERY_TOKEN_RE.finditer(normalize_query(query).translate(_QUOTES)):
+    for match in _QUERY_TOKEN_RE.finditer(text):
         negate_phrase, phrase, word = match.group(1), match.group(2), match.group(3)
         if phrase is not None:
             term = make_term(phrase, phrase=True)
@@ -246,6 +278,48 @@ def parse_query(query: str, profile: SearchProfile = "hungarian") -> ParsedQuery
             parsed.alternatives[-1].append(term)
     parsed.alternatives = [alt for alt in parsed.alternatives if alt]
     return parsed
+
+
+class DigitForms(NamedTuple):
+    """The two ``websearch_to_tsquery`` texts of a query with Devanagari digits (:func:`digit_forms`)."""
+
+    typed: str  # the query as typed
+    latin: str  # the query with Latin digits
+
+
+def digit_forms(query: str) -> DigitForms | None:
+    """The query as typed and with Latin digits, for the ``hungarian`` and ``english`` branches on PostgreSQL;
+    ``None`` for a query without a Devanagari digit, which is bound as typed (today's statement).
+
+    Each excluded word or phrase with a Devanagari digit is followed by its other digit form in both texts
+    (``cheque -००४५१२`` gives ``cheque -००४५१२ -004512`` and ``cheque -004512 -००४५१२``), so the OR of the two
+    ``tsquery`` values excludes a passage that has the number in either form, in the same place of
+    ``websearch_to_tsquery``'s precedence. An unclosed excluded phrase is closed first. Only ``"`` delimits a
+    phrase, as for ``websearch_to_tsquery``; the digits are folded one for one, so offsets agree in both
+    texts.
+    """
+    latin = fold_deva_digits(query)
+    if latin == query:
+        return None
+    typed_parts: list[str] = []
+    latin_parts: list[str] = []
+    start = 0
+    for match in _QUERY_TOKEN_RE.finditer(query):
+        negate_phrase, phrase, word = match.group(1), match.group(2), match.group(3)
+        if phrase is not None and negate_phrase == "-":
+            body, closing = phrase, "" if match.end() - match.start() == len(phrase) + 3 else '"'
+            template = ' -"{}"'
+        elif word is not None and word.startswith("-") and len(word) > 1:
+            body, closing, template = word[1:], "", " -{}"
+        else:
+            continue
+        folded = fold_deva_digits(body)
+        if folded == body:
+            continue
+        typed_parts.append(query[start : match.end()] + closing + template.format(folded))
+        latin_parts.append(latin[start : match.end()] + closing + template.format(body))
+        start = match.end()
+    return DigitForms("".join([*typed_parts, query[start:]]), "".join([*latin_parts, latin[start:]]))
 
 
 def _grouped(parts: list[str], operator: str) -> str:
@@ -494,20 +568,48 @@ def _vector(profile: SearchProfile) -> ColumnElement[Any]:
     return func.to_tsvector(config, Chunk.text)
 
 
+def _either_digit_form(
+    vector: ColumnElement[Any],
+    config: ColumnElement[Any],
+    typed: BindParameter[str],
+    latin: BindParameter[str],
+) -> tuple[ColumnElement[bool], ColumnElement[Any]]:
+    """Match and rank of a ``hungarian`` or ``english`` branch for a query with Devanagari digits:
+    ``vector @@ (websearch_to_tsquery(typed) || websearch_to_tsquery(latin))``, ranked by the better of the
+    two ``ts_rank`` values. The ``||`` value is still a constant ``tsquery``, so the GIN expression index
+    serves it."""
+    typed_query = func.websearch_to_tsquery(config, typed)
+    latin_query = func.websearch_to_tsquery(config, latin)
+    match = vector.op("@@")(typed_query.op("||")(latin_query).self_group())
+    return match, func.greatest(func.ts_rank(vector, typed_query), func.ts_rank(vector, latin_query))
+
+
+def _digit_params(forms: DigitForms) -> tuple[BindParameter[str], BindParameter[str]]:
+    return bindparam("q", forms.typed), bindparam("q_latin", forms.latin)
+
+
 def _hungarian_statement(
     query: str, *, firm_id: uuid.UUID | None, case_id: uuid.UUID | None, limit: int
 ) -> Any:
-    """The statement used before content languages existed, unchanged (pinned by a golden-string test)."""
+    """The statement used before content languages existed, unchanged (pinned by a golden-string test) for a
+    query without Devanagari digits; with them, its match and rank take both digit forms
+    (:func:`_either_digit_form`)."""
     config: ColumnElement[Any] = literal_column(
         "'hungarian'::regconfig"
     )  # constant SQL, identical to the index expression
     vector = func.to_tsvector(config, Chunk.text)
-    tsquery = func.websearch_to_tsquery(config, query)
-    rank = func.ts_rank(vector, tsquery).label("rank")
+    forms = digit_forms(query)
+    if forms is None:
+        tsquery = func.websearch_to_tsquery(config, query)
+        match: ColumnElement[bool] = vector.op("@@")(tsquery)
+        rank_expr: ColumnElement[Any] = func.ts_rank(vector, tsquery)
+    else:
+        match, rank_expr = _either_digit_form(vector, config, *_digit_params(forms))
+    rank = rank_expr.label("rank")
     return (
         _base_query(firm_id, case_id)
         .add_columns(rank)
-        .where(vector.op("@@")(tsquery))
+        .where(match)
         .order_by(rank.desc(), Document.created_at, Document.id, Chunk.chunk_index)
         .limit(limit)
     )
@@ -530,17 +632,25 @@ def search_statement(
     exclusions only (``-memo``) finds nothing in any branch, as on SQLite: ``websearch_to_tsquery`` would turn
     it into "every passage without the word" for Hungarian and English passages only. ``firm_id`` and
     ``case_id`` must be passed; ``None`` is for EXPLAIN tests of the index plans only.
+
+    A query with Devanagari digits runs in both digit forms in the Hungarian and English branches
+    (:func:`digit_forms`, :func:`_either_digit_form`; the typed form bound as ``q``, the Latin one as
+    ``q_latin``). The deva branch folds the digits on both sides anyway. A query without Devanagari digits
+    gets the statement it got before, byte for byte.
     """
     present = set(languages)
     if present == {"hu"}:
         return _hungarian_statement(query, firm_id=firm_id, case_id=case_id, limit=limit)
     profiles = {profile_of(language) for language in present}
+    forms = digit_forms(query)
     query_param: BindParameter[str] = bindparam("q", query)
+    digit_params = None if forms is None else _digit_params(forms)
     branches: list[tuple[ColumnElement[bool], ColumnElement[bool], ColumnElement[Any]]] = []
     for profile in _PROFILES:
         if profile not in profiles:
             continue
         config: ColumnElement[Any] = literal_column(_REGCONFIG[profile])
+        vector = _vector(profile)
         if profile == "deva":
             deva_query = deva_tsquery(parse_query(query, "deva"))
             if deva_query is None:
@@ -550,8 +660,12 @@ def search_statement(
             parsed = parse_query(query, profile)
             if parsed.is_empty and parsed.excluded:
                 continue  # exclusions only (the deva branch and SQLite find nothing for them either)
+            if digit_params is not None:
+                branches.append(
+                    (_language_predicate(profile), *_either_digit_form(vector, config, *digit_params))
+                )
+                continue
             tsquery = func.websearch_to_tsquery(config, query_param)
-        vector = _vector(profile)
         branches.append(
             (_language_predicate(profile), vector.op("@@")(tsquery), func.ts_rank(vector, tsquery))
         )
@@ -655,12 +769,14 @@ __all__ = [
     "MAX_LIMIT",
     "MAX_QUERY_LENGTH",
     "SNIPPET_CHARS",
+    "DigitForms",
     "ParsedQuery",
     "QueryTerm",
     "SearchHit",
     "SearchProfile",
     "build_snippet",
     "deva_tsquery",
+    "digit_forms",
     "highlight_spans",
     "match_text",
     "parse_query",

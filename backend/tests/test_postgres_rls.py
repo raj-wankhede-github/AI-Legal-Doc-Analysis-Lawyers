@@ -614,6 +614,32 @@ def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv, profile: str)
     assert _uses_index(generic, FTS_INDEX_OF[profile]), generic
 
 
+@pytest.mark.parametrize(
+    ("profile", "query"),
+    [("hungarian", "vállalkozási díj -९९९९"), ("english", "dishonoured ००४५१२")],
+)
+def test_fts_gin_index_serves_a_devanagari_digit_query_outside_rls(
+    rls_env: RlsEnv, profile: str, query: str
+) -> None:
+    """A query with Devanagari digits matches ``websearch_to_tsquery(q) || websearch_to_tsquery(q_latin)``
+    in the Hungarian and English branches (2026-10-26). That is still a constant ``tsquery``, so the
+    unchanged GIN expression index serves it, also in the generic plan: no migration was needed. (On these
+    few rows the planner may prefer a nested loop from ``documents``, so nested loops are switched off, as
+    for the mixed-language statement.)"""
+    languages, _, _ = SEARCH_PROFILES[profile]
+    statement = search_statement(query, languages, firm_id=None, case_id=None)
+    assert statement is not None
+    with rls_env.admin_engine.connect() as conn, conn.begin():
+        assert " || websearch_to_tsquery(" in str(statement.compile(conn))
+        found = {row.id for row in conn.execute(statement)}
+        conn.execute(text("SET LOCAL enable_nestloop = off"))
+        plan = _plan(conn, statement)
+        generic = _generic_plan(conn, statement)
+    assert _expected_chunks(profile, rls_env.firm_a, rls_env.firm_b) <= found
+    assert _uses_index(plan, FTS_INDEX_OF[profile]), plan
+    assert _uses_index(generic, FTS_INDEX_OF[profile]), generic
+
+
 def test_bound_language_predicate_would_lose_the_partial_index(rls_env: RlsEnv) -> None:
     """Negative control (critic A-N1): the same English arm with the language as a bound parameter cannot use
     ``ix_chunks_fts_en`` in a generic plan, because ``language = $1`` does not prove ``language = 'en'``."""
