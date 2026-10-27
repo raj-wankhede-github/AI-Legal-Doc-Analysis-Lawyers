@@ -20,9 +20,9 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
 | 1 | WP1a core contracts (language registry, text utilities, migration `0002`), WP2a/WP2b Hindi and Marathi UI, WP3 Indian legal content, WP4 Indian samples | Merged (PR #5) |
 | 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes merged as PR #9, see "Phase 2 review fixes" below) |
 | 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Merged (PR #10) |
-| – | Answers after the phase 2 review (D10, D11): Devanagari digits in search also find Latin digits, Shree-Lipi legacy-font detection | Open as PR #15, CI green (see "Answers after the phase 2 review" below) |
-| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Open as PR #16, CI green; it contains #15, which is to be merged first (2026-10-27; the hi/mr threshold awaits the product owner's confirmation, see "Phase 4 OCR calibration" below) |
-| 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Done in this pull request (2026-10-27; stacked on #16, see "Phase 5 documentation" below) |
+| – | Answers after the phase 2 review (D10, D11): Devanagari digits in search also find Latin digits, Shree-Lipi legacy-font detection | Merged (PR #15, 2026-10-27; see "Answers after the phase 2 review" below) |
+| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Merged (PR #16, 2026-10-27; the hi/mr threshold awaits the product owner's confirmation, see "Phase 4 OCR calibration" below) |
+| 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Merged (PR #17, 2026-10-27; see "Phase 5 documentation" below) |
 
 ## Decisions made after revision 3
 
