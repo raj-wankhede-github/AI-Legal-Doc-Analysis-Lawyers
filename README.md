@@ -21,7 +21,7 @@ a provider abstraction (Claude API, Amazon Bedrock in an EU region, or an offlin
 | | |
 |---|---|
 | **API** | 73 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 2,219 pytest tests in 72 modules: on SQLite 2,158 passed and 61 skipped (environment-gated), 0 failed |
+| **Backend tests** | 2,228 pytest tests in 72 modules: on SQLite 2,167 passed and 61 skipped (environment-gated), 0 failed |
 | **Frontend tests** | 780 Vitest tests in 53 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface in English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Documents, search, OCR, prompts and Word export are Hungarian-first; firms with the India legal profile work with English, Hindi and Marathi documents: the document language is chosen at upload and can be changed later, and the legal profile is set in the firm settings (see [Status and roadmap](#status-and-roadmap)) |
@@ -162,10 +162,9 @@ English is the default and Magyar is a full Hungarian translation of every scree
 on their account and on the device. Hindi (हिन्दी) and Marathi (मराठी) are selectable as well: their texts are
 machine translations awaiting review by a native speaker, so the dropdown marks them with an *MT* badge (see
 [docs/translations.md](docs/translations.md)). The interface language never changes the language of documents, OCR
-or AI output. The screenshot below predates that change and still shows Hindi and Marathi greyed out as
-*Coming soon*.
+or AI output.
 
-![The language dropdown with English selected, Magyar selectable, and Hindi and Marathi greyed out as coming soon](docs/images/screenshots-en/23-language-menu.png)
+![The language dropdown with English selected, and Magyar, Hindi and Marathi selectable, Hindi and Marathi with the MT badge](docs/images/screenshots-en/23-language-menu.png)
 
 More in [docs/screenshots.md](docs/screenshots.md): the case list and overview, full-text search, the drafts
 list, templates and the template editor, users and invitations, the audit log, account security with MFA, the
@@ -308,15 +307,15 @@ independent penetration test. Before production use, work through the
 
 ## Testing and quality
 
-| Suite | Scope | Result (2026-10-17, updated 2026-10-26) |
+| Suite | Scope | Result (2026-10-17, updated 2026-10-27) |
 |---|---|---|
-| Backend, `backend/tests/` (72 test modules, 2,219 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,158 passed, 61 skipped, 0 failed** on SQLite (2026-10-26). Of the skips, 54 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `hin` and `mar` models (all seven pass in the api image). |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,211 passed, 8 skipped** (2026-10-26, local `deploy/scripts/test-pg.sh`, after the Shree-Lipi check and the digit-neutral search and their review fixes; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 54 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard, per-language search plans, concurrent profile and language changes) all pass. |
+| Backend, `backend/tests/` (72 test modules, 2,228 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,167 passed, 61 skipped, 0 failed** on SQLite (2026-10-27). Of the skips, 54 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `hin` and `mar` models (all seven pass in the api image). |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,220 passed, 8 skipped** (2026-10-27, local `deploy/scripts/test-pg.sh`, phase 4 close-out; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 54 `postgres`-marked tests (RLS, roles, migrations including `0002` and its UTF-8 guard, per-language search plans, concurrent profile and language changes) all pass. |
 | Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **780 tests in 53 files**, all passing |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 94 tests (39 + 55), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
-| Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. |
-| Browser, `frontend/e2e/screenshots.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content | **23 passed** for the English set (2026-10-19, local run); the Hungarian set was captured earlier that day, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
+| Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). |
+| Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set (2026-10-19, local run; shots 17 and 23 retaken on 2026-10-27); the Hungarian set was captured earlier that day, before the language dropdown (22 passed). Indian set: **13 + 3 + 3 passed** (2026-10-27). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
 
 The CI workflow (`.github/workflows/ci.yml`) has five jobs:
 
@@ -602,12 +601,15 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   - the screens: the document language at upload, *Change language…* and *Re-run OCR as …* on a document, the
     firm's legal profile, default document language and vision-OCR switch, *Install missing defaults*, starter
     templates with *Mark as reviewed*, and examples and placeholders that follow the firm's profile.
+- **Hindi, Marathi and the India legal profile, phase 4** (2026-10-27):
+  - OCR calibration on the Devanagari proof pages (character error rates of 0.15 % to 0.61 %, `max_cer` 0.03 for
+    the clean pages, a low-confidence threshold of 83 for Hindi and Marathi pending the product owner's
+    confirmation; the larger `tessdata_best` models were not better, so the image keeps the Debian models);
+  - a functional run against the Docker stack, and the Indian screenshot set
+    ([docs/images/screenshots-in/](docs/images/screenshots-in/): English, Hindi, Marathi).
 
-**Upcoming: Hindi, Marathi and India profile, phases 4 and 5** (planned, not started):
+**Upcoming: Hindi, Marathi and India profile, phase 5** (planned, not started):
 
-- **Phase 4:** OCR calibration on the Devanagari samples (per-language confidence thresholds, a comparison with
-  the larger `tessdata_best` models, target character error rate at most 5%), a functional Playwright run, and an
-  Indian screenshot set.
 - **Phase 5:** the full documentation pass, an ADR for the multilingual model, and the final `CLAUDE.md`.
 
 **Next steps** (proposed order; the itemised list is in

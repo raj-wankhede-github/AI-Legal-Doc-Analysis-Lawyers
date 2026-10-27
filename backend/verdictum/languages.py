@@ -112,13 +112,22 @@ VISION_LANGUAGE_HINTS: Final[Mapping[ContentLanguage, str | None]] = {
     "hi": "Hindi (Devanagari script), with some English",
     "mr": "Marathi (Devanagari script), possibly with Hindi and English",
 }
-# Mean Tesseract confidence below which a page counts as low confidence (and vision may re-read it).
-# Every language starts at 60; hi and mr are calibrated on the OCR proof fixtures.
+# Mean Tesseract confidence below which a page counts as low confidence (and vision may re-read it). It is
+# also the bar a Tesseract re-read must reach to replace a broken hi/mr text layer (extract_pdf, D10).
+# Every language started at 60. hi and mr were calibrated on 2026-10-27 in the api image (Tesseract 5.3.0,
+# Debian "fast" hin/mar models) on the OCR proof pages (samples/ocr-smoke): hi_clean reads at 91.8 (gate CER
+# 0.0058), mr_clean at 94.2 (0.0015), the Indian demo memo (samples/in/03) at 91.9. mr_degraded reads at 92.7
+# with gate CER 0.0061, within the 5 % target, so it stays above the threshold (a value between 92.7 and 94.2
+# would flag the demo memo and hi_clean). On renders of hi_clean and mr_clean degraded further (75-200 DPI,
+# skew, blur, grain, JPEG; 22 settings x 5 seeded noise draws = 220 readings) the mean confidence does not
+# separate readings within the 5 % target from worse ones: they overlap between 83.4 and 88.4, and a reading
+# that lost a whole line still scored 87.2 (CER 0.098). 83 misclassifies the fewest: no reading within 5 % is
+# flagged, 8 of the 68 worse ones (CER 0.05 to 0.10, confidence 83.6 to 88.4) are not.
 LOW_CONFIDENCE_THRESHOLDS: Final[Mapping[ContentLanguage, float]] = {
     "hu": 60.0,
     "en": 60.0,
-    "hi": 60.0,
-    "mr": 60.0,
+    "hi": 83.0,
+    "mr": 83.0,
 }
 # Content languages whose Tesseract page text gets each "|" read for a danda turned back into the danda
 # (text.scripts.restore_ocr_danda; vision text is left as read, its prompt writes the danda and " | " between

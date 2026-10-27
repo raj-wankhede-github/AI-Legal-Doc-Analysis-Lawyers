@@ -22,7 +22,8 @@ Gates (exit code 1 when one fails, 0 otherwise; 2 for an unusable ``--fixtures``
   :data:`MIN_DEVANAGARI_SHARE` of them Devanagari (a page read as Latin gibberish fails here);
 * **thresholds, only when the manifest sets them and ``--report-only`` is not given:** the gate CER is at
   most ``max_cer``, and every ``must_contain`` token is found (after ``fold_search``) when
-  ``enforce_must_contain`` is true. In phase 1 the manifest sets neither, so only the sanity gates apply.
+  ``enforce_must_contain`` is true. In phase 1 the manifest set neither (only the sanity gates applied);
+  since the measurement in the api image (phase 2) it sets them for the clean pages.
 
 CER is the Levenshtein distance divided by the length of the ground truth. The **gate CER** compares both
 texts after ``normalize_text`` and ``fold_match`` with whitespace runs collapsed, so a Devanagari digit read

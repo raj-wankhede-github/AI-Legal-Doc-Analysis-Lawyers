@@ -238,8 +238,15 @@ def test_ocr_punctuation_and_digits_are_judged_like_search_and_quote_verificatio
         assert record["missing_tokens"] == []  # must_contain is matched after fold_search ("004512")
 
 
-def test_the_committed_phase_1_manifest_gates_only_on_the_sanity_checks(tesseract, capsys):
-    assert all(f["max_cer"] is None and not f["enforce_must_contain"] for f in COMMITTED_MANIFEST["fixtures"])
+def test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds(tesseract, capsys):
+    # Measured in the api image on 2026-10-27 (gate CER hi_clean 0.0058, mr_clean 0.0015):
+    # max_cer = min(0.05, ceil((gate CER + 0.02) * 100) / 100). The tokens are enforced only where the real
+    # reading found them all (hi_clean reads the cheque number 004512 as 004542); the degraded page has none.
+    assert [(f["file"], f["max_cer"], f["enforce_must_contain"]) for f in COMMITTED_MANIFEST["fixtures"]] == [
+        ("hi_clean.pdf", 0.03, False),
+        ("mr_clean.pdf", 0.03, True),
+        ("mr_degraded.pdf", None, False),
+    ]
     # A poor reading: the line with "न्यायालय" (Hindi) / "न्यायालयात" (Marathi) is lost.
     tesseract(
         {
@@ -248,11 +255,34 @@ def test_the_committed_phase_1_manifest_gates_only_on_the_sanity_checks(tesserac
         }
     )
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
-    assert code == 0, err
+    assert code == 1
     by_file = _by_file(records)
     assert by_file["hi_clean.pdf"]["missing_tokens"] == ["न्यायालय"]
     assert by_file["mr_clean.pdf"]["missing_tokens"] == ["न्यायालयात"]
-    assert all(record["cer_gate"] > 0.02 and record["ok"] for record in by_file.values())
+    assert all(record["cer_gate"] > 0.03 for record in by_file.values())
+    assert {name: record["ok"] for name, record in by_file.items()} == {
+        "hi_clean.pdf": False,
+        "mr_clean.pdf": False,
+        "mr_degraded.pdf": True,
+    }
+    assert "FAILED hi_clean.pdf: gate CER" in err
+    assert "FAILED hi_clean.pdf: tokens not found" not in err
+    assert "FAILED mr_clean.pdf: tokens not found" in err
+    # --report-only keeps the phase-1 behaviour: the same reading passes the sanity gates.
+    code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR), "--report-only")
+    assert code == 0, err
+    assert all(record["ok"] for record in records)
+
+
+@pytest.mark.parametrize(("confidence", "warnings"), [(82.9, ["ocr_low_confidence"]), (83.0, [])])
+def test_the_record_shows_the_calibrated_low_confidence_threshold(tesseract, capsys, confidence, warnings):
+    # hi and mr are calibrated at 83 (languages.LOW_CONFIDENCE_THRESHOLDS). The warning is reported, not
+    # gated: the self-test gates on the CER and the tokens, ingestion uses the warning (or vision).
+    tesseract(confidence=confidence)
+    code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
+    assert code == 0, err
+    for record in _by_file(records).values():
+        assert (record["confidence"], record["warnings"]) == (confidence, warnings)
 
 
 # --------------------------------------------------------------------------- manifest thresholds (phase 2)

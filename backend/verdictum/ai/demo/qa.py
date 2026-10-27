@@ -13,7 +13,17 @@ India-profile firms (``extras["legal_profile"] == "in"``, design D15): the frami
 output language (``en``, ``hi`` or ``mr``), quotes stand in “…”, and the terms are
 :func:`verdictum.ai.demo.analysis.term_key` keys (``WORD_RE`` words, English, Hindi and Marathi stopwords,
 Devanagari words stemmed, Devanagari digits read as ASCII digits, a small glossary across the three
-languages); the best sentence is found with the danda-aware split. Hungarian answers are unchanged.
+languages); the best sentence is found with the danda-aware split. Two India-only refinements, because the
+three languages share few words and a reply notice says "notice" and "reply" in nearly every sentence:
+
+* blocks with the same number of question terms are ranked by how many of them one sentence holds (the
+  passage that states the answer, not the one that only mentions its words apart), then by density;
+* in the quote, each question term spreads one point over the sentences of the passage that contain it, so a
+  sentence with the one term that is rare in the passage ("cash") beats one with two generic ones.
+
+The lead-in names a PDF page in the answer language (``Page 1`` in an English answer, also for a Marathi
+document whose stored label is ``पृष्ठ 1``); DOCX block labels (``¶ a–b``) stay as stored. Hungarian answers
+are unchanged.
 
 When nothing in the documents matches, the answer says so explicitly and carries no citations.
 """
@@ -25,10 +35,12 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 from verdictum.ai.demo import register_qa
 from verdictum.ai.demo.analysis import INDIA_PROFILE, legal_profile, sentence_spans, shorten, term_counts
 from verdictum.ai.provider import CitationDocument, CitedTextBlock, DemoContext, RawCitation
+from verdictum.languages import page_label, parse_page_label
 from verdictum.text.scripts import WORD_RE
 
 NO_ANSWER_TEXT = "A feltöltött dokumentumok alapján erre nem található válasz."
@@ -142,6 +154,7 @@ class _Candidate:
     block_index: int
     distinct: int
     density: float
+    cohesion: int = 0  # India profile: most question terms in one sentence of the block (0 for Hungarian)
 
 
 def _required_overlap(question_terms: Counter[str]) -> int:
@@ -151,23 +164,35 @@ def _required_overlap(question_terms: Counter[str]) -> int:
 def rank_blocks(
     documents: Sequence[CitationDocument], question: str, *, profile: str = "hu"
 ) -> list[_Candidate]:
-    """Blocks with enough overlap with ``question``: most distinct question terms first, then the densest
-    match (matched occurrences per word, so a focused paragraph beats a long page), then document order."""
-    word_re = WORD_RE if profile == INDIA_PROFILE else _WORD_RE
+    """Blocks with enough overlap with ``question``: most distinct question terms first, then (India profile)
+    the most question terms within one sentence, then the densest match (matched occurrences per word, so a
+    focused paragraph beats a long page), then document order."""
+    india = profile == INDIA_PROFILE
+    word_re = WORD_RE if india else _WORD_RE
     wanted = terms(question, profile=profile)
     if not wanted:
         return []
     required = _required_overlap(wanted)
     candidates: list[_Candidate] = []
     for document_index, document in enumerate(documents):
+        running = running_lines(document.passages) if india else frozenset()
         for block_index, text in enumerate(document.passages):
             found = terms(text, profile=profile)
             matched = [stem for stem in wanted if stem in found]
             if len(matched) >= required:
                 words = max(1, len(word_re.findall(text)))
                 density = sum(found[stem] for stem in matched) / words
-                candidates.append(_Candidate(document_index, block_index, len(matched), density))
-    candidates.sort(key=lambda c: (-c.distinct, -c.density, c.document_index, c.block_index))
+                cohesion = 0
+                if india:
+                    cohesion = max(
+                        (
+                            sum(1 for stem in matched if stem in sentence_terms)
+                            for sentence_terms in _sentence_terms(text, running, profile)
+                        ),
+                        default=0,
+                    )
+                candidates.append(_Candidate(document_index, block_index, len(matched), density, cohesion))
+    candidates.sort(key=lambda c: (-c.distinct, -c.cohesion, -c.density, c.document_index, c.block_index))
     return candidates
 
 
@@ -189,25 +214,47 @@ def running_lines(passages: Sequence[str]) -> frozenset[str]:
     return frozenset(key for key, n in counts.items() if n >= 3 or (n >= 2 and len(variants[key]) > 1))
 
 
+def _without_running(text: str, running: frozenset[str]) -> str:
+    if not running:
+        return text
+    return "\n".join(line for line in text.splitlines() if _line_key(line) not in running)
+
+
+def _sentences(text: str, running: frozenset[str], profile: str) -> list[str]:
+    """The sentences of ``text`` without the lines in ``running``."""
+    text = _without_running(text, running)
+    return [text[start:end] for start, end in sentence_spans(text, profile=profile)]
+
+
+def _sentence_terms(text: str, running: frozenset[str], profile: str) -> list[Counter[str]]:
+    return [terms(sentence, profile=profile) for sentence in _sentences(text, running, profile)]
+
+
 def best_sentence(
     text: str, question: str, running: frozenset[str] = frozenset(), *, profile: str = "hu"
 ) -> str:
     """The sentence of ``text`` sharing the most question stems, shortened. On ties a complete sentence beats
     a heading, then the first one wins. Lines in ``running`` (see :func:`running_lines`) are ignored.
-    ``profile="in"``: the danda ends a sentence too."""
-    if running:
-        text = "\n".join(line for line in text.splitlines() if _line_key(line) not in running)
+    ``profile="in"``: the danda ends a sentence too, and each question term counts ``1 / n`` when ``n``
+    sentences of ``text`` contain it (a term found in every sentence says little about which one answers)."""
     wanted = terms(question, profile=profile)
-    endings = _IN_SENTENCE_END if profile == INDIA_PROFILE else _SENTENCE_END
+    india = profile == INDIA_PROFILE
+    endings = _IN_SENTENCE_END if india else _SENTENCE_END
+    sentences = _sentences(text, running, profile)
+    found = [terms(sentence, profile=profile) for sentence in sentences]
+    spread = {stem: sum(1 for sentence_terms in found if stem in sentence_terms) for stem in wanted}
     best = ""
-    best_key = (-1, False)
-    for start, end in sentence_spans(text, profile=profile):
-        sentence = text[start:end]
-        found = terms(sentence, profile=profile)
-        key = (sum(1 for stem in wanted if stem in found), sentence.rstrip().endswith(endings))
+    best_key: tuple[Fraction, bool] = (Fraction(-1), False)
+    for sentence, sentence_terms in zip(sentences, found, strict=True):
+        matched = [stem for stem in wanted if stem in sentence_terms]
+        if india:
+            score = sum((Fraction(1, spread[stem]) for stem in matched), Fraction(0))
+        else:
+            score = Fraction(len(matched))
+        key = (score, sentence.rstrip().endswith(endings))
         if key > best_key:
             best, best_key = sentence, key
-    return shorten(best or text, MAX_SENTENCE_CHARS)
+    return shorten(best or _without_running(text, running), MAX_SENTENCE_CHARS)
 
 
 def _labels(ctx: DemoContext, documents: Sequence[CitationDocument]) -> list[list[str]]:
@@ -242,6 +289,9 @@ def answer(ctx: DemoContext, documents: list[CitationDocument], question: str) -
         document = documents[candidate.document_index]
         passage = document.passages[candidate.block_index]
         label = labels[candidate.document_index][candidate.block_index]
+        page_no = parse_page_label(label) if profile == INDIA_PROFILE else None
+        if page_no is not None:  # the stored label is in the document's language; the answer has its own
+            label = page_label(language, page_no)
         where = f"{document.title}, {label}" if label else document.title
         quote = best_sentence(passage, query, running[candidate.document_index], profile=profile)
         blocks.append(

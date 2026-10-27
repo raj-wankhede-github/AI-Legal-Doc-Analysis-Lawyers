@@ -393,11 +393,11 @@ def test_vision_reads_pages_of_a_language_without_a_tesseract_model(fake_tessera
 
 def test_the_language_threshold_decides_low_confidence(fake_tesseract):
     fake_tesseract(result=_tesseract_data([(1, 1, 1, "धनादेश", 72.0), (1, 1, 1, "क्रमांक", 68.0)]))
-    assert LOW_CONFIDENCE_THRESHOLDS == {"hu": 60.0, "en": 60.0, "hi": 60.0, "mr": 60.0}
+    assert LOW_CONFIDENCE_THRESHOLDS == {"hu": 60.0, "en": 60.0, "hi": 83.0, "mr": 83.0}
     default = extract_pdf(image_pdf(["x"]), max_pages=10, ocr=PageOcr(_settings(), languages="mar+eng"))
-    assert default.warnings == []
-    strict = PageOcr(_settings(), languages="mar+eng", threshold=75.0)
-    assert extract_pdf(image_pdf(["x"]), max_pages=10, ocr=strict).warnings == ["ocr_low_confidence"]
+    assert default.warnings == []  # the PageOcr default (60)
+    marathi = PageOcr(_settings(), languages="mar+eng", threshold=LOW_CONFIDENCE_THRESHOLDS["mr"])
+    assert extract_pdf(image_pdf(["x"]), max_pages=10, ocr=marathi).warnings == ["ocr_low_confidence"]
 
 
 def test_recognize_without_vision_never_calls_vision(fake_tesseract):
@@ -676,6 +676,42 @@ def test_low_confidence_reread_keeps_the_layer_and_never_calls_vision(fake_tesse
     assert (page.method, page.ocr_confidence) == ("text", None)
     assert deva_fragmentation(page.text) >= 0.3  # the PDFium layer is kept
     assert result.warnings == ["text_layer_suspect"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "confidence", "replaced"),
+    [
+        ("fragmented", 82.9, False),
+        ("fragmented", 83.0, True),
+        ("legacy_font", 75.0, False),
+        ("legacy_font", 82.9, False),
+        ("legacy_font", 83.0, True),
+    ],
+)
+def test_the_production_threshold_gates_replacing_a_suspect_layer(fake_tesseract, kind, confidence, replaced):
+    """The pipeline builds ``PageOcr`` with ``LOW_CONFIDENCE_THRESHOLDS[content_language]``, and a re-read
+    replaces a suspect layer only at or above it (D10). Since the phase-4 calibration that is 83 for Hindi and
+    Marathi: a reading at 60 to 82.9, which replaced the layer while every language was at 60, now keeps the
+    layer and warns (the real-Tesseract re-reads of both fixtures measure about 94; open product decision)."""
+    if kind == "fragmented":
+        data, reading = DEVA_TEXT_LAYER_PDF.read_bytes(), _source_lines()
+    else:
+        sentences = shree_lipi_sentences("mr")
+        data, reading = text_pdf([shree_lipi_lines(sentences)]), list(sentences)
+    fake = fake_tesseract(result=_tesseract_data(_line_words(reading, confidence)))
+    ocr = PageOcr(
+        _settings(ocr_languages=FULL_ALLOW_LIST),
+        languages="mar+eng",
+        vision=_forbidden_vision,
+        threshold=LOW_CONFIDENCE_THRESHOLDS["mr"],
+    )
+    result = extract_pdf(data, max_pages=5, ocr=ocr, language="mr")
+    page = result.pages[0]
+    assert len(fake.calls) == 1  # one Tesseract-only re-read, never vision
+    if replaced:
+        assert (page.method, page.ocr_confidence, result.warnings) == ("ocr", confidence, [])
+    else:
+        assert (page.method, page.ocr_confidence, result.warnings) == ("text", None, ["text_layer_suspect"])
 
 
 def test_reread_that_is_not_better_keeps_the_layer(fake_tesseract):
@@ -1105,7 +1141,12 @@ def test_real_tesseract_rereads_a_shree_lipi_layer():
         pytest.skip("the Tesseract Marathi model (mar) is not installed")
     data, truth = _shree_lipi_scan_pdf()
     settings = _settings(ocr_languages=FULL_ALLOW_LIST)
-    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, "mr"), vision=_forbidden_vision)
+    ocr = PageOcr(
+        settings,
+        languages=resolve_ocr_languages(settings, "mr"),
+        vision=_forbidden_vision,
+        threshold=LOW_CONFIDENCE_THRESHOLDS["mr"],  # as the pipeline builds it: the re-read must reach 83
+    )
     result = extract_pdf(data, max_pages=5, ocr=ocr, language="mr")
     page = result.pages[0]
     gate_truth = _gate_text(truth)
@@ -1129,7 +1170,12 @@ def test_real_tesseract_rereads_the_fragmented_marathi_layer():
     if "mar" not in set(pytesseract.get_languages(config="")):
         pytest.skip("the Tesseract Marathi model (mar) is not installed")
     settings = _settings(ocr_languages=FULL_ALLOW_LIST)
-    ocr = PageOcr(settings, languages=resolve_ocr_languages(settings, "mr"), vision=_forbidden_vision)
+    ocr = PageOcr(
+        settings,
+        languages=resolve_ocr_languages(settings, "mr"),
+        vision=_forbidden_vision,
+        threshold=LOW_CONFIDENCE_THRESHOLDS["mr"],  # as the pipeline builds it: the re-read must reach 83
+    )
     result = extract_pdf(DEVA_TEXT_LAYER_PDF.read_bytes(), max_pages=5, ocr=ocr, language="mr")
     page = result.pages[0]
     truth = _gate_text(" ".join(_source_lines()))
@@ -1214,6 +1260,8 @@ def test_real_tesseract_reads_devanagari_scans(fixture):
     letters = sum(1 for ch in page.text if unicodedata.category(ch).startswith("L"))
     assert letters >= 200
     assert devanagari_share(page.text) >= 0.6
+    # Every proof page, mr_degraded too, reads above the calibrated hi/mr threshold (languages.py).
+    assert "ocr_low_confidence" not in result.warnings
     # Phase-2 thresholds, once the manifest sets them.
     if fixture["max_cer"] is not None:
         assert cer_gate <= fixture["max_cer"]

@@ -145,8 +145,8 @@ must be a member of that case.
   Magyar, Hindi and Marathi. It is captured at 2× in its own browser context
   (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
-  (not `aria-disabled`) and carry the *MT* badge. The committed image was taken on 2026-10-19,
-  when they were still greyed out as *Coming soon*; it has not been retaken since.
+  (not `aria-disabled`) and carry the *MT* badge. The committed image was retaken on 2026-10-27
+  (with `17-template-editor.png`); the rest of the English set is from 2026-10-19.
 - `19` checks the amount format of the UI language (English `US$50.00`, Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
   locales). `locale` sets only `navigator.language`, while native controls such as the audit
@@ -179,7 +179,8 @@ must be a member of that case.
 - `screenshots-in.spec.ts` registers only the shots of the run language's set (English: 01–13;
   Hindi: 01, 09, 13; Marathi: 04, 06, 11), so `--list` shows exactly the set. The Hindi and
   Marathi runs switch the UI with the header dropdown (saved on the demo admin's account).
-- The case data keeps its own language in every set: the Marathi reply (`04`), the scanned
+- The case data keeps its own language in every set: the Marathi reply (`04`, its last block page
+  `¶ 25–30` with the signature and the full fictional-data notice, which page 1 lacks), the scanned
   Marathi return memo read by Tesseract `mar+eng` (`05`, needs the `mar` pack; vision is off for
   Indian firms), the search for `धनादेश` (`06`), the Marathi complaint (`11`).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo

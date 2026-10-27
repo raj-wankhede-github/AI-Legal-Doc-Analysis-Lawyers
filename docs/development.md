@@ -659,5 +659,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests | The only specs are `frontend/e2e/screenshots.spec.ts`, which signs in and captures the screenshots (23 in English, 22 in Hungarian) against a seeded stack, and `screenshots-in.spec.ts` for the Indian demo firm (written, first run planned in phase 4) ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
+| Functional Playwright E2E tests | The only specs are `frontend/e2e/screenshots.spec.ts`, which signs in and captures the screenshots (23 in English, 22 in Hungarian) against a seeded stack, and `screenshots-in.spec.ts` for the Indian demo firm (13 in English, 3 each in Hindi and Marathi; first run 2026-10-27, phase 4) ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link |

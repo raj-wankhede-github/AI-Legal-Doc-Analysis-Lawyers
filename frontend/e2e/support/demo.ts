@@ -59,6 +59,12 @@ export const DEMO_IN = {
   documentCount: 5,
   /** Devanagari search term ("cheque" in Marathi): the reply, and the memo once it was OCR'd. */
   searchTerm: 'धनादेश',
+  /**
+   * The Marathi reply's fictional-data notice (`NOTICE["mr"]` of `samples/source/in/case_facts_in.py`). It is
+   * the reply's last paragraph (¶ 30), so the viewer shows it on block page 3 (¶ 25–30); the copies in the
+   * Word header and footer are not extracted.
+   */
+  replyNotice: { page: 3, text: 'काल्पनिक नमुना दस्तऐवज – Verdictum डेमो' },
   /** The English complaint with versions v1 (AI) → v2 (AI revision) → v3 (manual edit). */
   complaintDraft: /^Complaint u\/s 138 NI Act/,
   /** The Marathi complaint ("फिर्याद – मुळशी व्हॅली विरुद्ध कुलकर्णी"), v1. */

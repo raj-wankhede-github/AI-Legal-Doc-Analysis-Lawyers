@@ -266,7 +266,7 @@ sequenceDiagram
     W->>W: re-validate, read the text layer page by page
     opt page with fewer than 25 visible characters
         W->>T: render at 300 DPI, image_to_data with the document language's models (hu: hun+eng)
-        opt Tesseract unavailable or failed, or confidence below 60, and fallback enabled
+        opt Tesseract unavailable or failed, or confidence below the language's threshold, and fallback enabled
             W->>V: transcribe_page_image with a PNG, budget checked per page
         end
     end

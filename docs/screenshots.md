@@ -10,8 +10,10 @@ This page has two screenshot galleries of Verdictum v0.1.0, one for each interfa
   replaced the HU/EN switch**, when Hungarian was still the default, so it shows the old two-button switch.
 
 Since 2026-10-20, Hindi and Marathi can be selected in the language dropdown as machine translations awaiting
-native review, marked *MT* ([translations.md](translations.md)). Both galleries were captured before that; the
-English set's [screenshot 23](#language-menu) still shows them greyed out as *Coming soon*.
+native review, marked *MT* ([translations.md](translations.md)). Both galleries were captured before that,
+except the English set's [screenshot 23](#language-menu) and [screenshot 17](#template-editor), retaken on
+2026-10-27. The screenshots of the Indian demo firm (English, Hindi and Marathi interface) are in
+`docs/images/screenshots-in/`.
 
 Both galleries follow the order a lawyer works through a case: sign in, open a case, add documents, run the
 guided analysis, ask questions, draft, then the templates, administration and account pages. The
@@ -21,9 +23,10 @@ guided analysis, ask questions, draft, then the templates, administration and ac
 (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on `http://localhost:8080`, the local evaluation
 profile of `.env.example`). Playwright signed in through the real login form in Chromium at 1440 px wide and
 captured each screen with `frontend/e2e/screenshots.spec.ts`; some images are taller than 900 px to show a whole
-page or section, and the language menu (23) is a 560 × 187 px crop of the header captured at twice the
-resolution (1120 × 374 px image). The English set was captured after the language dropdown was added, from a
-freshly rebuilt and reseeded stack. The Hungarian set was captured earlier the same day. The data comes from the demo seed
+page or section, and the language menu (23) is a 576 × 196 px crop of the header captured at twice the
+resolution (1152 × 392 px image). The English set was captured after the language dropdown was added, from a
+freshly rebuilt and reseeded stack. The Hungarian set was captured earlier the same day. English shots 17 and 23
+were retaken on 2026-10-27 from a freshly seeded stack of the same kind. The data comes from the demo seed
 (`python -m verdictum.seed`, see [Development §7.1](development.md#71-demo-data)). The signed-in user is
 **Dr. Kovács Anna** (`admin@kovacs-tarsai.example`), the firm's administrator and an owner of the sample case.
 
@@ -275,10 +278,9 @@ languages of the firm's legal profile (Hungarian profile: Hungarian only; India 
 Marathi), plus the template's stored language when that is another one. Saving a template increases its version
 number, and each draft records the template version it was made from.
 
-**Not yet re-captured (2026-10-21):** in this image the placeholder card still shows two Hungarian examples in
-the English interface: the missing-data marker `[[HIÁNYZÓ: …]]` alone and the date *2026. október 17.* The
-interface now names both markers (*[[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts*) and gives the date
-example in English (*17 October 2026*), noting that the date is written in the template's language.
+The placeholder card names both missing-data markers (*[[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts*)
+and gives the date example in English (*17 October 2026*), noting that the date is written in the template's
+language (retaken on 2026-10-27; the image of 2026-10-19 still showed the Hungarian examples).
 
 ![Template editor with basic data, the list of placeholders and the first section](images/screenshots-en/17-template-editor.png)
 
@@ -338,14 +340,13 @@ the image; two-step verification was not switched on.
 
 The open language dropdown in the header. The sign-in page has the same dropdown, and the profile's
 *Interface language* field offers the same choices. *English* is selected and *Magyar* (Hungarian) can be
-chosen. *हिन्दी (Hindi)* and *मराठी (Marathi)* are listed greyed out with a *Coming soon* hint: this shot was
-taken on 2026-10-19, before they became selectable. Since 2026-10-20 they can be chosen and carry an *MT* badge
-(machine translation, native review pending). In the signed-in app the choice is saved on the user's account and
-on the device. In this
+chosen. *हिन्दी (Hindi)* and *मराठी (Marathi)* can be chosen as well and carry an *MT* badge (machine translation,
+native review pending); retaken on 2026-10-27 (the image of 2026-10-19 still showed them greyed out as *Coming
+soon*). In the signed-in app the choice is saved on the user's account and on the device. In this
 close-up the page content below the header is left out (hidden while the image was taken), so the crop does not
 cut through the dashboard behind the list.
 
-![The open language dropdown with English selected, Magyar selectable, and Hindi and Marathi greyed out with a "Coming soon" hint](images/screenshots-en/23-language-menu.png)
+![The open language dropdown with English selected, and Magyar, Hindi and Marathi selectable, Hindi and Marathi with the MT badge](images/screenshots-en/23-language-menu.png)
 
 #### The interface in Magyar
 
