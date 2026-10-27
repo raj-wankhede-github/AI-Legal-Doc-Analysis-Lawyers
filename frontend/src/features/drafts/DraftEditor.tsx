@@ -41,7 +41,14 @@ import {
 } from '../../api/drafts';
 import type { CaseRole } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
-import { ConfirmButton, LoadingState, notifySuccess, notifyWarning, useNotifyError } from '../../components';
+import {
+  ConfirmButton,
+  LoadingState,
+  notifySuccess,
+  notifyWarning,
+  useDocumentTitle,
+  useNotifyError,
+} from '../../components';
 import { useFormatters } from '../../i18n/format';
 import { DraftErrorAlert } from './DraftErrorAlert';
 import { DraftSectionView } from './DraftSectionView';
@@ -51,7 +58,9 @@ import {
   aiSections,
   buildEditPlan,
   caseDraftsPath,
+  draftLanguage,
   flaggedParagraphDomIds,
+  initialParagraphState,
   paragraphKey,
   parseVersionParam,
   type ParagraphDraftState,
@@ -76,7 +85,7 @@ function initialEdits(version: DraftVersion): Map<string, ParagraphDraftState> {
   const edits = new Map<string, ParagraphDraftState>();
   for (const section of version.content.sections) {
     for (const paragraph of section.paragraphs) {
-      edits.set(paragraphKey(section.key, paragraph.id), { text: paragraph.text, reviewed: false });
+      edits.set(paragraphKey(section.key, paragraph.id), initialParagraphState(paragraph));
     }
   }
   return edits;
@@ -94,6 +103,7 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
   const queryClient = useQueryClient();
   const notifyError = useNotifyError();
   const [searchParams, setSearchParams] = useSearchParams();
+  useDocumentTitle(t('editor_title')); // not the draft title: tab titles reach the browser history
 
   // ---- permissions and state -------------------------------------------------------------
   const canEdit = caseRoleAtLeast(role, 'editor');
@@ -409,7 +419,7 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
                     sectionIndex={index}
                     caseId={caseId}
                     activeDomId={activeDomId}
-                    lang={shown.content.generation?.output_language ?? undefined}
+                    lang={draftLanguage(shown.content)}
                     edits={editing ? edits : undefined}
                     onEditChange={editing ? onEditChange : undefined}
                   />

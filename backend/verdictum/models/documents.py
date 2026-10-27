@@ -1,10 +1,10 @@
 """Documents, their pages (PDF page / DOCX block) and retrieval chunks.
 
-On PostgreSQL the Alembic migrations add three expression GIN indexes for full-text search, one per search
-configuration: ``ix_chunks_fts`` on ``to_tsvector('hungarian', text)``, the partial ``ix_chunks_fts_en`` on
-``to_tsvector('english', text)`` (``language = 'en'``) and the partial ``ix_chunks_fts_deva`` on the folded
-``simple`` vector of Hindi and Marathi chunks. They are intentionally not mapped here so the ORM stays
-portable to SQLite.
+On PostgreSQL the Alembic migrations add four expression GIN indexes for full-text search: ``ix_chunks_fts``
+on ``to_tsvector('hungarian', text)``, the partial ``ix_chunks_fts_en`` on ``to_tsvector('english', text)``
+(``language = 'en'``), the partial ``ix_chunks_fts_deva`` on the folded ``simple`` vector of Hindi and Marathi
+chunks, and ``ix_chunks_fts_simple`` on ``to_tsvector('simple', text)`` (the prefix arm of the Hungarian and
+English search, migration 0003). They are intentionally not mapped here so the ORM stays portable to SQLite.
 """
 
 from __future__ import annotations

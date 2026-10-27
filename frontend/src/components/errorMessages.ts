@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../api/client';
+import { formatWaitDuration } from '../i18n/format';
 
 export interface ErrorDescription {
   /** Error code (`unknown` for non-API errors). */
@@ -20,8 +21,11 @@ export interface ErrorDescription {
 
 const PASSWORD_REASON_PATTERN = /^password_[a-z_]+$/;
 
-/** Builds a translated description of any thrown value. */
-export function describeError(error: unknown, t: TFunction): ErrorDescription {
+/**
+ * Builds a translated description of any thrown value. `language` (the UI language `t` belongs to)
+ * formats numbers in the hints, such as the wait of a `Retry-After` ("15 minutes").
+ */
+export function describeError(error: unknown, t: TFunction, language: string | undefined): ErrorDescription {
   if (!isApiError(error)) {
     return { code: 'unknown', message: t('errors:unknown'), hints: [], requestId: null };
   }
@@ -42,7 +46,7 @@ export function describeError(error: unknown, t: TFunction): ErrorDescription {
     if (fields.length > 0) hints.push(t('errors:alert.fields', { fields: fields.join(', ') }));
   }
   if (error.retryAfterSeconds !== null && error.retryAfterSeconds > 0) {
-    hints.push(t('errors:alert.retry_after', { seconds: error.retryAfterSeconds }));
+    hints.push(t('errors:alert.retry_after', { duration: formatWaitDuration(error.retryAfterSeconds, language) }));
   }
   return {
     code: error.code,
@@ -54,6 +58,7 @@ export function describeError(error: unknown, t: TFunction): ErrorDescription {
 
 /** Hook returning `(error) => translated message` (main message only, for notifications). */
 export function useErrorMessage(): (error: unknown) => string {
-  const { t } = useTranslation();
-  return useCallback((error: unknown) => describeError(error, t).message, [t]);
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  return useCallback((error: unknown) => describeError(error, t, language).message, [t, language]);
 }

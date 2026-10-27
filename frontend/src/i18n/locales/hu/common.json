@@ -14,6 +14,7 @@
     "admin_settings": "Beállítások",
     "account_security": "Fiók biztonsága",
     "logout": "Kijelentkezés",
+    "account": "Fiók",
     "toggle_navigation": "Navigáció megnyitása vagy bezárása",
     "user_menu": "Felhasználói menü",
     "language": "Nyelv",
@@ -44,6 +45,7 @@
   "demo_mode_hint": "Az MI-válaszokat egy offline demó szolgáltató állítja elő; a Claude API nincs bekapcsolva.",
   "ai_review_notice": "Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel.",
   "language_save_failed": "A nyelvi beállítást nem sikerült menteni a fiókjába.",
+  "password_visibility": "A jelszó megjelenítése",
   "actions": {
     "save": "Mentés",
     "cancel": "Mégse",
@@ -126,12 +128,19 @@
     "verified": "Ellenőrzött idézet",
     "not_verified": "Nem ellenőrzött idézet",
     "quote": "Hivatkozott idézet",
+    "quoted": "„{{text}}”",
     "quote_not_found": "A hivatkozott idézet nem található pontosan ebben a szakaszban. Ellenőrizze a szöveget kézzel.",
     "passage_replaced": "Ez a szövegrész a dokumentum újrafeldolgozásakor lecserélődött. A tárolt idézet látható; a megtalálásához nyissa meg az oldalt.",
     "unknown_source": "Ismeretlen forrás",
     "unknown_source_hint": "A modell olyan forrásra hivatkozott, amely nem szerepelt az ügy dokumentumai között.",
     "open_in_document": "Megnyitás a dokumentumban",
-    "passage_text": "A szakasz szövege"
+    "passage_text": "A szakasz szövege",
+    "open_numbered": "{{number}}. forrás megnyitása: {{source}}",
+    "open_deleted": "{{number}}. forrás megnyitása (a dokumentumot törölték): {{source}}",
+    "open_deleted_unnumbered": "Forrás megnyitása (a dokumentumot törölték): {{source}}",
+    "document_deleted": "A hivatkozott dokumentumot törölték az ügyből. A tárolt idézet látható.",
+    "deleted_badge": "Dokumentum törölve",
+    "whole_passage": "A hivatkozás a teljes szakaszra vonatkozik."
   },
   "confirm": {
     "title": "Biztosan folytatja?",
@@ -152,7 +161,20 @@
     "reload": "Oldal újratöltése"
   },
   "pagination": {
-    "total": "Összesen: {{count}}"
+    "total": "Összesen: {{count}}",
+    "first": "Első oldal",
+    "previous": "Előző oldal",
+    "next": "Következő oldal",
+    "last": "Utolsó oldal"
+  },
+  "date_picker": {
+    "previous_month": "Előző hónap",
+    "next_month": "Következő hónap",
+    "previous_year": "Előző év",
+    "next_year": "Következő év",
+    "previous_decade": "Előző évtized",
+    "next_decade": "Következő évtized",
+    "clear": "Dátum törlése"
   },
   "footer": "© {{year}} Verdictum"
 }

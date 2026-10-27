@@ -123,7 +123,7 @@ export const ParagraphCard = memo(function ParagraphCard({
                 {t('paragraph.remove_hint')}
               </Text>
             )}
-            {paragraph.needs_review && (
+            {paragraph.needs_review ? (
               <Checkbox
                 size="xs"
                 label={t('paragraph.reviewed')}
@@ -131,6 +131,16 @@ export const ParagraphCard = memo(function ParagraphCard({
                 checked={editState.reviewed}
                 onChange={(event) =>
                   onEditChange(editKey, { ...editState, reviewed: event.currentTarget.checked })
+                }
+              />
+            ) : (
+              // Any other paragraph can be flagged by hand: a doubtful one, or one marked reviewed by mistake.
+              <Checkbox
+                size="xs"
+                label={t('paragraph.flag')}
+                checked={editState.flagged}
+                onChange={(event) =>
+                  onEditChange(editKey, { ...editState, flagged: event.currentTarget.checked })
                 }
               />
             )}

@@ -2,12 +2,13 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import i18n, { setLanguage } from '../../i18n';
-import { errorResponse, installFetchMock } from '../../test/fetchMock';
+import { emptyResponse, errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import { makeMe, makeMfaPendingMe, makeTaxonomy } from '../../test/fixtures';
 import { createTestQueryClient, TestProviders } from '../../test/utils';
 import {
   authKeys,
   deriveAuthStatus,
+  endSession,
   fetchMe,
   findTaxonomyItem,
   isFullySignedIn,
@@ -34,6 +35,40 @@ describe('auth state helpers', () => {
     await expect(fetchMe()).resolves.toBeNull();
     installFetchMock().once('GET', '/api/auth/me', () => errorResponse(500, 'internal_error'));
     await expect(fetchMe()).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('endSession (sign-out)', () => {
+  it('resolves once the session is gone: revoked now (204) or already ended (401)', async () => {
+    installFetchMock().once('POST', '/api/auth/logout', () => emptyResponse());
+    await expect(endSession()).resolves.toBeUndefined();
+    installFetchMock().once('POST', '/api/auth/logout', () => errorResponse(401, 'session_expired'));
+    await expect(endSession()).resolves.toBeUndefined();
+  });
+
+  it('rejects while the session may still be valid (offline, 5xx)', async () => {
+    installFetchMock().on('POST', '/api/auth/logout', () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(endSession()).rejects.toMatchObject({ code: 'network_error' });
+    installFetchMock().on('POST', '/api/auth/logout', () => errorResponse(503, 'service_unavailable'));
+    await expect(endSession()).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('on csrf_failed lets GET /api/auth/me re-issue the token and tries once more', async () => {
+    const api = installFetchMock()
+      .on('POST', '/api/auth/logout', () => errorResponse(403, 'csrf_failed'))
+      .on('GET', '/api/auth/me', () => jsonResponse(makeMe()));
+    await expect(endSession()).rejects.toMatchObject({ code: 'csrf_failed' });
+    expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(2);
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
+
+    // The session ended meanwhile: nothing left to sign out of.
+    const gone = installFetchMock()
+      .on('POST', '/api/auth/logout', () => errorResponse(403, 'csrf_failed'))
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'));
+    await expect(endSession()).resolves.toBeUndefined();
+    expect(gone.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
   });
 });
 

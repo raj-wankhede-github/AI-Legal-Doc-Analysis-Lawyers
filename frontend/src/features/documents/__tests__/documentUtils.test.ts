@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import i18n, { ensureLanguageLoaded } from '../../../i18n';
 import { makeFirm, makeIndiaFirm, makeMeta } from '../../../test/fixtures';
 import {
   buildPageSegments,
@@ -6,14 +9,21 @@ import {
   confidencePercent,
   defaultUploadLanguage,
   documentViewerPath,
+  isLowConfidence,
   isSafeCode,
+  isSettled,
+  isWordDocument,
   KNOWN_WARNINGS,
+  LOW_CONFIDENCE_THRESHOLDS,
+  lowConfidenceThreshold,
   maxUploadMb,
+  parseHighlightKind,
   parseIdParam,
   parsePageParam,
   rerunLanguage,
   resolvePage,
   toHighlightRanges,
+  uploadErrorCode,
   uploadLanguageHints,
 } from '../documentUtils';
 
@@ -29,8 +39,20 @@ describe('upload checks', () => {
     expect(checkUploadFile({ name: 'makro.docm', size: 1000 }, 25 * MB)).toBe('unsupported_file_type');
     expect(checkUploadFile({ name: 'program.exe', size: 1000 }, 25 * MB)).toBe('unsupported_file_type');
     expect(checkUploadFile({ name: 'noextension', size: 1000 }, 25 * MB)).toBe('unsupported_file_type');
-    expect(checkUploadFile({ name: 'ures.pdf', size: 0 }, 25 * MB)).toBe('unsupported_file_type');
+    // An empty file of an allowed type is empty, not of an unsupported type.
+    expect(checkUploadFile({ name: 'ures.pdf', size: 0 }, 25 * MB)).toBe('empty_file');
+    expect(checkUploadFile({ name: 'ures.docx', size: 0 }, 25 * MB)).toBe('empty_file');
+    expect(checkUploadFile({ name: 'ures.exe', size: 0 }, 25 * MB)).toBe('unsupported_file_type');
     expect(checkUploadFile({ name: 'nagy.pdf', size: 25 * MB + 1 }, 25 * MB)).toBe('file_too_large');
+  });
+
+  it('shows the server rejection of an empty file as empty_file', () => {
+    expect(uploadErrorCode({ code: 'unsupported_file_type', details: { reason: 'empty_file' } })).toBe('empty_file');
+    expect(uploadErrorCode({ code: 'unsupported_file_type', details: { reason: 'content_mismatch' } })).toBe(
+      'unsupported_file_type',
+    );
+    expect(uploadErrorCode({ code: 'unsupported_file_type', details: null })).toBe('unsupported_file_type');
+    expect(uploadErrorCode({ code: 'pdf_encrypted', details: { reason: 'empty_file' } })).toBe('pdf_encrypted');
   });
 
   it('uses max_upload_mb from /api/meta when present, else 25 MB', () => {
@@ -49,19 +71,79 @@ describe('upload checks', () => {
   });
 });
 
-describe('document language', () => {
-  it('knows exactly the three new warning codes besides the existing ones', () => {
-    expect([...KNOWN_WARNINGS].sort()).toEqual(
-      [
-        'duplicate_document',
-        'language_mismatch',
-        'ocr_language_unavailable',
-        'ocr_low_confidence',
-        'ocr_unavailable',
-        'text_layer_suspect',
-      ].sort(),
-    );
+/** Values of the `WARNING_*` constants of the backend (`services/ingestion/__init__.py`, read as text). */
+function backendWarningCodes(): string[] {
+  const source = readFileSync(resolve(process.cwd(), '../backend/verdictum/services/ingestion/__init__.py'), 'utf8');
+  return [...source.matchAll(/^WARNING_[A-Z_]+ = "([a-z_]+)"/gm)].map((match) => match[1]!);
+}
+
+/** `LOW_CONFIDENCE_THRESHOLDS` of the backend registry (`verdictum/languages.py`, read as text). */
+function backendLowConfidenceThresholds(): Record<string, number> {
+  const source = readFileSync(resolve(process.cwd(), '../backend/verdictum/languages.py'), 'utf8');
+  const block = /^LOW_CONFIDENCE_THRESHOLDS[^{]*\{([^}]*)\}/m.exec(source)?.[1];
+  if (!block) throw new Error('LOW_CONFIDENCE_THRESHOLDS not found in languages.py');
+  return Object.fromEntries([...block.matchAll(/"([a-z]{2})": ([\d.]+)/g)].map((match) => [match[1]!, Number(match[2])]));
+}
+
+describe('warnings', () => {
+  it('knows every warning code of the backend, with a label and a hint in every language', async () => {
+    const backend = backendWarningCodes();
+    // no_text, pdf_active_content and ocr_failed among them: they used to show only "Warning (code)".
+    expect(backend).toEqual(expect.arrayContaining(['no_text', 'pdf_active_content', 'ocr_failed']));
+    expect([...KNOWN_WARNINGS].sort()).toEqual([...backend].sort());
+    await ensureLanguageLoaded('hi');
+    await ensureLanguageLoaded('mr');
+    for (const language of ['en', 'hu', 'hi', 'mr']) {
+      const t = i18n.getFixedT(language, 'documents');
+      for (const code of KNOWN_WARNINGS) {
+        expect(i18n.exists(`documents:warnings.${code}`, { lng: language }), `${language} warnings.${code}`).toBe(true);
+        expect(i18n.exists(`documents:warning_hints.${code}`, { lng: language }), `${language} hint ${code}`).toBe(true);
+        expect(t(`warnings.${code}`)).not.toBe(t('warnings.unknown'));
+      }
+    }
   });
+});
+
+describe('OCR confidence thresholds', () => {
+  it('mirror the backend registry (60, and 83 for Hindi and Marathi)', () => {
+    expect(LOW_CONFIDENCE_THRESHOLDS).toEqual(backendLowConfidenceThresholds());
+    expect(LOW_CONFIDENCE_THRESHOLDS).toEqual({ hu: 60, en: 60, hi: 83, mr: 83 });
+  });
+
+  it('flag a page by the threshold of the document language, on the unrounded value', () => {
+    // A Marathi or Hindi scan at 62 % is uncertain (the document gets ocr_low_confidence); English is not.
+    expect(isLowConfidence(62.1, 'mr')).toBe(true);
+    expect(isLowConfidence(62.1, 'hi')).toBe(true);
+    expect(isLowConfidence(62.1, 'en')).toBe(false);
+    expect(isLowConfidence(62.1, 'hu')).toBe(false);
+    expect(isLowConfidence(82.6, 'mr')).toBe(true);
+    expect(isLowConfidence(83, 'mr')).toBe(false);
+    expect(isLowConfidence(59.9, 'hu')).toBe(true);
+    // Unknown or missing language: the default threshold; no confidence: never flagged.
+    expect(lowConfidenceThreshold('xx')).toBe(60);
+    expect(lowConfidenceThreshold(null)).toBe(60);
+    expect(isLowConfidence(null, 'mr')).toBe(false);
+    expect(isLowConfidence(Number.NaN, 'mr')).toBe(false);
+  });
+});
+
+describe('document status and kind', () => {
+  it('treats ready and failed documents as settled', () => {
+    expect(isSettled('ready')).toBe(true);
+    expect(isSettled('failed')).toBe(true);
+    expect(isSettled('uploaded')).toBe(false);
+    expect(isSettled('processing')).toBe(false);
+  });
+
+  it('recognises Word files by their MIME type', () => {
+    expect(isWordDocument({ mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })).toBe(
+      true,
+    );
+    expect(isWordDocument({ mime_type: 'application/pdf' })).toBe(false);
+  });
+});
+
+describe('document language', () => {
 
   it('preselects the case language when the profile allows it for documents, else the firm default', () => {
     expect(defaultUploadLanguage(makeFirm(), 'hu')).toBe('hu');
@@ -127,6 +209,14 @@ describe('viewer links and params', () => {
     expect(documentViewerPath('c 1', 'd/1')).toBe('/cases/c%201/documents/d%2F1');
     expect(documentViewerPath('c1', 'd1', { page: 3, chunk: 'ch-9' })).toBe('/cases/c1/documents/d1?page=3&chunk=ch-9');
     expect(documentViewerPath('c1', 'd1', { page: 0 })).toBe('/cases/c1/documents/d1');
+    // A search hit says so (the viewer then announces "Search hit"); without a chunk there is nothing to mark.
+    expect(documentViewerPath('c1', 'd1', { page: 3, chunk: 'ch-9', from: 'search' })).toBe(
+      '/cases/c1/documents/d1?page=3&chunk=ch-9&from=search',
+    );
+    expect(documentViewerPath('c1', 'd1', { page: 3, from: 'search' })).toBe('/cases/c1/documents/d1?page=3');
+    expect(parseHighlightKind('search')).toBe('search');
+    expect(parseHighlightKind(null)).toBe('cited');
+    expect(parseHighlightKind('<script>')).toBe('cited');
   });
 
   it('parses only positive integer pages and id-shaped chunk ids', () => {

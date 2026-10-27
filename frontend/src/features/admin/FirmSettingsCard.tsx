@@ -44,6 +44,7 @@ import {
 import { useAuth } from '../../auth/context';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess, useNotifyError } from '../../components/notify';
+import { usdInputFormat } from '../../i18n/format';
 import { MAX_BUDGET_USD, parseBudgetInput } from './adminUtils';
 
 const FIRM_NAME_MAX_LENGTH = 200;
@@ -117,8 +118,10 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
   const budgetError = budgetResult.ok ? undefined : t(`settings.budget.errors.${budgetResult.error}`);
   // The default document language comes from the (possibly newly chosen) profile's output languages.
   const languageOptions = LEGAL_PROFILE_SPECS[legalProfile].output_languages;
-  // The deployment switch is the master switch: when it is off, the firm switch has no effect.
+  // The deployment switch is the master switch: when it is off, the firm switch has no effect, so it
+  // is shown off and disabled; the note under it says whether the firm's own setting is on.
   const deploymentVisionOff = meta?.ocr_vision_fallback === false;
+  const usdFormat = usdInputFormat(language);
 
   const changes: UpdateFirmSettingsRequest = {};
   if (trimmedName !== initial.name) changes.name = trimmedName;
@@ -218,7 +221,7 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
             />
           )}
           <Switch
-            checked={visionFallback}
+            checked={visionFallback && !deploymentVisionOff}
             onChange={(event) => setVisionFallback(event.currentTarget.checked)}
             label={t('settings.vision_fallback')}
             description={t('settings.vision_fallback_hint')}
@@ -228,7 +231,9 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
           />
           {deploymentVisionOff && (
             <Text size="xs" c="dimmed" data-testid="vision-deployment-off">
-              {t('settings.vision_fallback_deployment_off')}
+              {visionFallback
+                ? t('settings.vision_fallback_deployment_off_firm_on')
+                : t('settings.vision_fallback_deployment_off')}
             </Text>
           )}
         </Stack>
@@ -273,9 +278,13 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
             clampBehavior="none"
             allowNegative={false}
             decimalScale={2}
-            decimalSeparator={language.startsWith('hu') ? ',' : '.'}
+            fixedDecimalScale
+            decimalSeparator={usdFormat.decimalSeparator}
             allowedDecimalSeparators={['.', ',']}
-            prefix="$ "
+            thousandSeparator={usdFormat.thousandSeparator}
+            thousandsGroupStyle={usdFormat.thousandsGroupStyle}
+            prefix={usdFormat.prefix}
+            suffix={usdFormat.suffix}
             hideControls
             error={budgetError}
             maw={520}
@@ -301,7 +310,9 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
           <Text size="sm">{t('settings.profile_confirm_text')}</Text>
           {switchTurnsVisionOff(initial, changes) && (
             <Alert color="orange" variant="light" icon={<IconAlertTriangle size={18} />} data-testid="profile-confirm-vision-off">
-              {t('settings.profile_confirm_vision_off')}
+              {deploymentVisionOff
+                ? t('settings.profile_confirm_vision_off_deployment_off')
+                : t('settings.profile_confirm_vision_off')}
             </Alert>
           )}
           <Group justify="flex-end" gap="sm">

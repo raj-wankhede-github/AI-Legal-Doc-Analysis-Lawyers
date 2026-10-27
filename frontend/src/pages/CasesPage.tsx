@@ -1,7 +1,7 @@
 import { Button, Card, Group, Pagination, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useDebouncedCallback, useDisclosure } from '@mantine/hooks';
 import { IconBriefcase, IconPlus, IconSearch } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { isCaseStatus, useCases, type CaseStatus } from '../api/cases';
@@ -70,6 +70,25 @@ export default function CasesPage() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const filtered = q !== '' || status !== 'open';
 
+  // An empty page although cases match (a page past the last one: an old link, an edited URL, or cases closed
+  // and then Back): move to the last page that exists. Never the "No cases yet" state, which would leave the
+  // user without a pager. While the moved-to page loads, its placeholder (the empty page) shows as loading.
+  const emptyPage = casesQuery.isSuccess && items.length === 0 && total > 0 && page > 1;
+  const strandedPage = emptyPage && !casesQuery.isPlaceholderData ? page : null;
+  useEffect(() => {
+    if (strandedPage === null) return;
+    const target = strandedPage > pageCount ? pageCount : 1;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (target > 1) next.set('page', String(target));
+        else next.delete('page');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [strandedPage, pageCount, setSearchParams]);
+
   const clearFilters = (): void => {
     setSearchInput('');
     applySearch.cancel();
@@ -120,13 +139,13 @@ export default function CasesPage() {
             />
           </Group>
 
-          {casesQuery.isPending && <LoadingState />}
+          {(casesQuery.isPending || emptyPage) && <LoadingState />}
           {casesQuery.isError && <ErrorAlert error={casesQuery.error} onRetry={() => void casesQuery.refetch()} />}
-          {casesQuery.isSuccess && items.length === 0 && (
+          {casesQuery.isSuccess && items.length === 0 && !emptyPage && (
             <EmptyState
               framed={false}
               icon={<IconBriefcase size={28} stroke={1.5} />}
-              title={filtered ? t('list.no_results') : t('empty')}
+              title={filtered ? t('list.no_results') : t(canCreate ? 'empty' : 'empty_no_create')}
               description={filtered ? t('list.no_results_hint') : undefined}
               action={
                 filtered ? (

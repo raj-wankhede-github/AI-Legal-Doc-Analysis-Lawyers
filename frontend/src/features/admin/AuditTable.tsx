@@ -5,13 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { AuditEntry } from '../../api/admin';
 import { useFormatters } from '../../i18n/format';
-import { codeKey, formatDetails } from './adminUtils';
+import { auditActionKey, codeKey, formatDetails } from './adminUtils';
 
 const COLUMN_COUNT = 6;
 
-function ActionCell({ action }: { action: string }) {
+function ActionCell({ action, details }: { action: string; details: AuditEntry['details'] }) {
   const { t, i18n } = useTranslation('admin');
-  const key = codeKey(action);
+  const key = auditActionKey(action, details);
   const label = key && i18n.exists(`admin:audit.actions.${key}`) ? t(`audit.actions.${key}`) : '';
   return (
     <Stack gap={2}>
@@ -24,6 +24,24 @@ function ActionCell({ action }: { action: string }) {
         {action}
       </Code>
     </Stack>
+  );
+}
+
+/** The translated kind of the affected object (`user`, `audit_log` …); an unknown type stays a code. */
+function TargetType({ type }: { type: string }) {
+  const { t, i18n } = useTranslation('admin');
+  const key = codeKey(type);
+  if (key && i18n.exists(`admin:audit.targets.${key}`)) {
+    return (
+      <Text size="sm" data-testid="audit-target-type" data-type={type}>
+        {t(`audit.targets.${key}`)}
+      </Text>
+    );
+  }
+  return (
+    <Code fz="xs" style={{ alignSelf: 'flex-start' }} data-testid="audit-target-type" data-type={type}>
+      {type}
+    </Code>
   );
 }
 
@@ -41,7 +59,7 @@ function AuditRow({ entry }: { entry: AuditEntry }) {
           <Text size="sm">{format.dateTime(entry.created_at)}</Text>
         </Table.Td>
         <Table.Td>
-          <ActionCell action={entry.action} />
+          <ActionCell action={entry.action} details={entry.details} />
         </Table.Td>
         <Table.Td>
           {entry.actor ? (
@@ -60,7 +78,7 @@ function AuditRow({ entry }: { entry: AuditEntry }) {
         <Table.Td>
           {entry.target_type || entry.target_id ? (
             <Stack gap={0}>
-              {entry.target_type && <Text size="sm">{entry.target_type}</Text>}
+              {entry.target_type && <TargetType type={entry.target_type} />}
               {entry.target_id && (
                 <Tooltip label={entry.target_id}>
                   <Text size="xs" c="dimmed" ff="monospace">

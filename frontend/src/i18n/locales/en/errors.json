@@ -2,7 +2,7 @@
   "alert": {
     "title": "An error occurred",
     "request_id": "Reference ID: {{id}}",
-    "retry_after": "Please try again in {{seconds}} seconds.",
+    "retry_after": "Please try again in {{duration}}.",
     "fields": "Please check the following fields: {{fields}}"
   },
   "password_reasons": {
@@ -17,7 +17,7 @@
   "session_expired": "Your session has expired. Please sign in again.",
   "invalid_credentials": "Incorrect email address or password.",
   "too_many_attempts": "Too many failed attempts. The account has been temporarily locked for security reasons; please try again later.",
-  "rate_limited": "Too many requests in a short time. Please wait a moment and try again.",
+  "rate_limited": "Too many requests in a short time. Please wait and try again.",
   "csrf_failed": "The security token is invalid. Reload the page and try again.",
   "origin_rejected": "The request came from a source that is not allowed.",
   "forbidden": "You do not have permission to perform this action.",
@@ -40,6 +40,7 @@
   "ai_request_failed": "The AI request failed. Try again or notify your system administrator.",
   "ai_error": "An error occurred during AI processing.",
   "file_too_large": "The file is too large.",
+  "empty_file": "The file is empty. Upload a PDF or DOCX file with content.",
   "payload_too_large": "The request exceeds the allowed size.",
   "unsupported_file_type": "Unsupported file type. Only PDF and DOCX files can be uploaded.",
   "unsupported_media_type": "Unsupported data format.",

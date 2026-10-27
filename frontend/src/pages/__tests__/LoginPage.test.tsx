@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Me } from '../../api/types';
-import i18n, { LANGUAGE_STORAGE_KEY, signInLanguage, storedLanguage } from '../../i18n';
+import type { Locale, Me } from '../../api/types';
+import i18n, { ensureLanguageLoaded, LANGUAGE_STORAGE_KEY, signInLanguage, storedLanguage } from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import { makeMe, makeMfaPendingMe } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
@@ -47,6 +47,22 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });
 
+  it.each<[Locale, string]>([
+    ['hu', 'A jelszó megjelenítése'],
+    ['en', 'Show password'],
+    ['hi', 'पासवर्ड दिखाएँ'],
+    ['mr', 'पासवर्ड दाखवा'],
+  ])('[%s] names the password visibility toggle in the interface language', async (locale, name) => {
+    installFetchMock();
+    await ensureLanguageLoaded(locale);
+    await i18n.changeLanguage(locale);
+    renderLogin();
+    await screen.findAllByRole('heading');
+    const toggle = document.querySelector('.mantine-PasswordInput-visibilityToggle');
+    expect(toggle).toHaveAttribute('aria-label', name);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('validates the form client-side before calling the API', async () => {
     const api = installFetchMock();
     const { user } = renderLogin();
@@ -80,7 +96,8 @@ describe('LoginPage', () => {
     const { user } = renderLogin();
     await fillAndSubmit(user, 'lawyer@kovacs-tarsai.hu', 'Verdictum-Demo-2026!');
     expect(await screen.findByText(/Túl sok sikertelen próbálkozás/)).toBeInTheDocument();
-    expect(screen.getByText('Próbálja újra 900 másodperc múlva.')).toBeInTheDocument();
+    // Retry-After 900 s, shown as a duration a person reads at a glance.
+    expect(screen.getByText('Próbálja újra 15 perc múlva.')).toBeInTheDocument();
   });
 
   it('redirects to /login/mfa when the server requires a second factor, keeping next', async () => {

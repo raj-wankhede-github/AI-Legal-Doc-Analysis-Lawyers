@@ -32,10 +32,16 @@ from verdictum.services.search import (
     build_snippet,
     deva_tsquery,
     digit_forms,
+    highlight_spans,
     parse_query,
+    prefix_exclusion_tsquery,
+    prefix_tsquery,
     profile_of,
+    run_search,
     search,
     search_statement,
+    snowball_exclusion_query,
+    snowball_lexemes,
     stem,
     tokenize,
 )
@@ -298,6 +304,11 @@ def _statements(db: Session) -> Iterator[list[tuple[str, Any]]]:
         event.remove(engine, "before_cursor_execute", before)
 
 
+def _search_sql(statements: list[tuple[str, Any]]) -> tuple[str, Any]:
+    """The search statement among the captured ones (the languages query runs first, the lexemes last)."""
+    return next(item for item in statements if "ORDER BY rank DESC" in item[0])
+
+
 def _pg_sql(statement: Any) -> tuple[str, dict[str, Any]]:
     compiled = statement.compile(dialect=psycopg.dialect())
     return str(compiled), dict(compiled.params)
@@ -318,8 +329,9 @@ HI_REPLY = "प्रतिवादी ने क़ानूनी नोट�
 HI_COMPLAINTS = "शिकायतकर्ता की सभी शिकायतें निराधार हैं।\n\nएक और शिकायत दर्ज की गई।"
 EN_NOTICE = "The cheque No. 004512 dated 14.09.2026 for Rs. 4,50,000 was returned unpaid."
 
-# Today's HU statement (before content languages): a case whose ready documents are all hu still runs it.
-GOLDEN_HU_SQL = (
+# The HU statement before the prefix arm (and before content languages): a case whose ready documents are all
+# hu still runs it for a query with nothing to include (exclusions or stopwords only).
+SNOWBALL_HU_SQL = (
     "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, "
     "chunks.language, documents.filename, documents.created_at, document_pages.label, "
     "ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), "
@@ -331,6 +343,26 @@ GOLDEN_HU_SQL = (
     "AND documents.status = %(status_1)s::VARCHAR "
     "AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ "
     "websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) "
+    "ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n"
+    " LIMIT %(param_1)s::INTEGER"
+)
+# The HU statement since 2026-10-27: the Snowball match OR the prefix arm on the simple vector (the SQLite
+# rule), ranked by the better of the two. Still no language predicate in a case whose documents are all hu.
+GOLDEN_HU_SQL = (
+    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, "
+    "chunks.language, documents.filename, documents.created_at, document_pages.label, "
+    "greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), "
+    "websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)), "
+    "ts_rank(to_tsvector('simple'::regconfig, chunks.text), "
+    "to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AS rank \n"
+    "FROM chunks JOIN documents ON documents.id = chunks.document_id "
+    "JOIN document_pages ON document_pages.id = chunks.page_id \n"
+    "WHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID "
+    "AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID "
+    "AND documents.status = %(status_1)s::VARCHAR "
+    "AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ "
+    "websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) "
+    "OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) "
     "ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n"
     " LIMIT %(param_1)s::INTEGER"
 )
@@ -410,11 +442,12 @@ def test_nfd_query_parses_like_the_nfc_query() -> None:
 
 
 # --------------------------------------------------------------------------- languages: the statement
-def test_hu_only_case_compiles_to_todays_statement() -> None:
+def test_hu_only_case_compiles_to_the_hungarian_statement() -> None:
     firm_id, case_id = uuid.uuid4(), uuid.uuid4()
     sql, params = _pg_sql(search_statement("kötbér", {"hu"}, firm_id=firm_id, case_id=case_id, limit=20))
     assert sql == GOLDEN_HU_SQL
     assert params["websearch_to_tsquery_1"] == "kötbér"
+    assert params["pq"] == "( 'kötbé':* )"  # the stem prefix also finds kötbért and kötbérigény
 
 
 def test_mixed_statement_uses_literal_configs_folds_and_language_predicates() -> None:
@@ -426,8 +459,8 @@ def test_mixed_statement_uses_literal_configs_folds_and_language_predicates() ->
     fold_from, fold_to = sql_unicode_literal(SEARCH_FOLD_FROM), sql_unicode_literal(SEARCH_FOLD_TO)
     fold = f"translate(chunks.text, {fold_from}, {fold_to})"
     where = sql.split("WHERE", 1)[1]
-    hu_arm = "chunks.language = 'hu' AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ "
-    en_arm = "chunks.language = 'en' AND (to_tsvector('english'::regconfig, chunks.text) @@ "
+    hu_arm = "chunks.language = 'hu' AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ "
+    en_arm = "chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ "
     deva_arm = f"chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, {fold}) @@ "
     assert where.index(hu_arm) < where.index(en_arm) < where.index(deva_arm)  # language predicate first
     assert "to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)" in sql
@@ -436,6 +469,9 @@ def test_mixed_statement_uses_literal_configs_folds_and_language_predicates() ->
     assert set(params) == {
         "q",
         "dq",
+        "pq",
+        "px",
+        "sx",
         "firm_id_1",
         "case_id_1",
         "firm_id_2",
@@ -445,6 +481,14 @@ def test_mixed_statement_uses_literal_configs_folds_and_language_predicates() ->
     }
     assert params["q"] == "धनादेश or cheque -memo"
     assert params["dq"] == "( 'धनादेश':* | 'cheque':* ) & !( 'memo':* )"
+    # The prefix arm of the hu and en branches (one value for both) and the exclusions by either rule.
+    assert params["pq"] == "( 'धनादे':* | 'chequ':* )"
+    assert (params["px"], params["sx"]) == ("( 'memo':* )", '"memo"')
+    assert (
+        sql.count("to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s")
+        == 2
+    )
+    assert where.count("AND NOT (") == 2  # an excluded word excludes a hu or en passage by either rule
 
 
 def test_statement_has_one_branch_per_profile_present() -> None:
@@ -455,7 +499,7 @@ def test_statement_has_one_branch_per_profile_present() -> None:
     assert "chunks.language IN ('hi', 'mr')" in hi_sql and "websearch_to_tsquery" not in hi_sql
     assert set(hi_params) == {"dq", "firm_id_1", "case_id_1", "firm_id_2", "case_id_2", "status_1", "param_1"}
     hu_en_sql, _ = _pg_sql(search_statement("kötbér", {"hu", "en"}, firm_id=firm_id, case_id=case_id))
-    assert "chunks.language = 'hu' AND" in hu_en_sql and "'simple'" not in hu_en_sql
+    assert "chunks.language = 'hu' AND" in hu_en_sql and "translate(" not in hu_en_sql  # no deva branch
     # Stopwords only: nothing to search in a deva-only case, but the English branch of a mixed case runs.
     assert search_statement("आहे", {"mr"}, firm_id=firm_id, case_id=case_id) is None
     assert search_statement("आहे", {"mr", "en"}, firm_id=firm_id, case_id=case_id) is not None
@@ -465,7 +509,7 @@ def test_statement_has_one_branch_per_profile_present() -> None:
 def test_statement_without_scope_is_for_index_plans_only() -> None:
     sql, params = _pg_sql(search_statement("notice", {"en"}, firm_id=None, case_id=None))
     assert "firm_id" not in sql and "case_id" not in sql
-    assert set(params) == {"q", "status_1", "param_1"}
+    assert set(params) == {"q", "pq", "status_1", "param_1"}
 
 
 # --------------------------------------------------------------------------- languages: matching
@@ -583,14 +627,14 @@ OR_EXCLUSION_CASES = {
 @pytest.mark.parametrize("language", sorted(OR_EXCLUSION_CASES))
 def test_or_with_exclusion_semantics_per_branch(db: Session, language: str) -> None:
     query, chunks = OR_EXCLUSION_CASES[language]
-    a_c, _b_c, a_only, b_only = chunks
+    _a_c, _b_c, a_only, b_only = chunks
     profile = "hu" if language == "hu" else "in"
     firm, case = _case_with(db, (language, ["\n\n".join(chunks)], "doc.pdf"), legal_profile=profile)
     found = _snippets(db, firm, case, query)
-    if _is_postgres(db) and language in ("hu", "en"):
-        assert found == {a_c, a_only, b_only}  # websearch_to_tsquery precedence (kept): a | (b & !c)
-    else:
-        assert found == {a_only, b_only}  # deva branch and the Python path: (a | b) & !c
+    # (a | b) & !c in every branch and on both backends. Until 2026-10-27 the hungarian and english branches
+    # on PostgreSQL kept websearch_to_tsquery's precedence, a | (b & !c); the exclusion now also has to remove
+    # what the prefix arm finds, so it applies to the whole query there too.
+    assert found == {a_only, b_only}
 
 
 def test_mixed_language_case_returns_hits_from_every_language(db: Session) -> None:
@@ -624,7 +668,7 @@ def test_a_query_of_exclusions_only_finds_nothing_in_a_case_with_other_languages
     mixed_sql, _ = _pg_sql(search_statement("cheque -memo", {"mr", "en"}, firm_id=firm_id, case_id=case_id))
     assert "chunks.language = 'en' AND" in mixed_sql  # with a word to find, the English branch runs
     hu_sql, _ = _pg_sql(search_statement("-kamat", {"hu"}, firm_id=firm_id, case_id=case_id))
-    assert hu_sql == _pg_sql(search_statement("kötbér", {"hu"}, firm_id=firm_id, case_id=case_id))[0]
+    assert hu_sql == SNOWBALL_HU_SQL  # nothing to include: no prefix arm
     firm, case = _case_with(
         db,
         ("en", ["The notice arrived.\n\nThe memo arrived."], "notice_en.pdf"),
@@ -835,6 +879,8 @@ def test_queries_without_devanagari_digits_compile_to_the_recorded_statements() 
     sql_index, params = expected["statements"]["hu|kötbér"]
     assert expected["sql"][sql_index] == GOLDEN_HU_SQL
     assert params["websearch_to_tsquery_1"] == "kötbér"
+    sql_index, _ = expected["statements"]["hu|-kamat"]
+    assert expected["sql"][sql_index] == SNOWBALL_HU_SQL
 
 
 def test_queries_without_devanagari_digits_return_the_recorded_results(db: Session) -> None:
@@ -898,10 +944,21 @@ def test_a_devanagari_digit_query_runs_in_both_digit_forms(languages: tuple[str,
             expected_sql = _either_form_sql(_either_form_sql(latin_sql, "hungarian", "q"), "english", "q")
         assert sql == expected_sql, query
         assert (expected_sql != latin_sql) == bool({"hu", "en"} & set(languages)), query
-        expected_params = {k: v for k, v in latin_params.items() if k not in ("q", "websearch_to_tsquery_1")}
+        prefix = ("pq", "px", "sx")
+        expected_params = {
+            k: v for k, v in latin_params.items() if k not in ("q", "websearch_to_tsquery_1", *prefix)
+        }
         if expected_sql != latin_sql:
             expected_params |= {"q": forms.typed, "q_latin": forms.latin}
-        assert params == expected_params, query
+        assert {k: v for k, v in params.items() if k not in prefix} == expected_params, query
+        # The prefix arm of a hu or en branch matches both digit forms through the parse (parse_query keeps
+        # both); a deva-only case has none.
+        parsed = parse_query(query)
+        has_prefix_arm = bool({"hu", "en"} & set(languages)) and not parsed.is_empty
+        assert params.get("pq") == (prefix_tsquery(parsed) if has_prefix_arm else None), query
+        if has_prefix_arm:
+            assert params.get("px") == prefix_exclusion_tsquery(parsed), query
+            assert params.get("sx") == snowball_exclusion_query(parsed), query
 
 
 def test_digit_forms_keep_the_query_and_exclude_both_forms() -> None:
@@ -992,7 +1049,7 @@ def test_a_hungarian_case_finds_both_digit_forms_with_a_devanagari_digit_query(d
     assert highlighted("csekket -००४५१२") == {}
     assert highlighted("csekket -004512") == {"level.pdf": ["csekket"]}  # unchanged
     if _is_postgres(db):
-        sql, params = statements[-1]
+        sql, params = _search_sql(statements)
         assert sql == _either_form_sql(GOLDEN_HU_SQL, "hungarian", "websearch_to_tsquery_1") != GOLDEN_HU_SQL
         assert (params["q"], params["q_latin"]) == ("००४५१२", "004512")
 
@@ -1004,10 +1061,11 @@ def test_postgres_hu_only_case_runs_todays_statement(db: Session) -> None:
     with _statements(db) as statements:
         hits = search(db, world.firm.id, world.case.id, unicodedata.normalize("NFD", "kötbér"))
     assert hits
-    (languages_query, _), (sql, params) = statements[0], statements[-1]
+    (languages_query, _), (sql, params) = statements[0], _search_sql(statements)
     assert "DISTINCT documents.content_language" in languages_query
     assert sql == GOLDEN_HU_SQL
     assert params["websearch_to_tsquery_1"] == "kötbér"  # the bound query is NFC
+    assert "ts_lexize" in statements[-1][0]  # the highlight lexemes, after the search
 
 
 @pytest.mark.postgres
@@ -1015,6 +1073,108 @@ def test_postgres_mixed_case_binds_no_language_values(db: Session) -> None:
     firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"), ("en", [EN_NOTICE], "notice_en.pdf"))
     with _statements(db) as statements:
         assert search(db, firm.id, case.id, "004512")
-    sql, params = statements[-1]
+    sql, params = _search_sql(statements)
     assert "chunks.language IN ('hi', 'mr')" in sql and "chunks.language = 'en'" in sql
     assert [key for key, value in params.items() if value in ("hu", "en", "hi", "mr")] == []
+
+
+# --------------------------------------------------------------------------- prefix arm (2026-10-27)
+# The Snowball stemmer of PostgreSQL's hungarian configuration stems "kötbért" to "kötb" but "kötbér" to
+# "kötbér", and puts a hyphenated word before its parts ("műszaki átadás-átvételi" is műsz:1,
+# átadás-átvétel:2, átadás:3), so "kötbér" and the phrase "műszaki átadás" missed passages; a later group of
+# a hyphenated number ("01-09-987654") is stored as "-987654". The hu and en branches now also match by the
+# SQLite rule on the simple vector. These tests run on both backends.
+HANDOVER_PAGE = "A műszaki átadás-átvételi eljárás 2026. július 14-én kezdődött."
+DEMAND_PAGE = (
+    "A Megrendelő 3 395 000 Ft összegű késedelmi kötbért számított be, amelyet a Vállalkozó vitat.\n\n"
+    "A Megrendelő a kötbért a vállalkozói díjba beszámítja.\n\n"
+    "Cégjegyzékszám: 01-09-987654; számlaszám: 19900017-20045617-00000000."
+)
+
+
+def _demand_world(db: Session) -> Any:
+    world = make_world(db)
+    make_document(db, world.case, world.owner, pages=[HANDOVER_PAGE], filename="jegyzokonyv.pdf")
+    make_document(db, world.case, world.owner, pages=[DEMAND_PAGE], filename="felszolitas.pdf")
+    return world
+
+
+def test_a_phrase_ending_on_the_first_half_of_a_hyphenated_word_is_found(db: Session) -> None:
+    world = _demand_world(db)
+    hits = search(db, world.firm.id, world.case.id, '"műszaki átadás"')
+    assert [(hit.filename, _highlighted(hit)) for hit in hits] == [("jegyzokonyv.pdf", ["műszaki átadás"])]
+    assert prefix_tsquery(parse_query('"műszaki átadás"')) == "( ( 'műszak':* <-> 'átadá':* ) )"
+    # the whole compound and the second half still work as before
+    assert len(search(db, world.firm.id, world.case.id, '"műszaki átadás-átvételi"')) == 1
+    assert len(search(db, world.firm.id, world.case.id, '"átvételi eljárás"')) == 1
+
+
+def test_the_base_form_finds_the_inflected_form_the_stemmer_cuts_short(db: Session) -> None:
+    world = _demand_world(db)
+    hits = search(db, world.firm.id, world.case.id, "kötbér")
+    assert {hit.filename for hit in hits} == {"felszolitas.pdf"}
+    assert {text for hit in hits for text in _highlighted(hit)} == {"kötbért"}
+    # an excluded word excludes its inflected forms too (beszámítás -> beszámítja)
+    excluded = search(db, world.firm.id, world.case.id, "kötbér -beszámítás")
+    assert len(excluded) == 1 and "beszámítja" not in excluded[0].snippet
+
+
+def test_a_later_group_of_a_hyphenated_number_is_found(db: Session) -> None:
+    world = _demand_world(db)
+    for query, number in (("987654", "987654"), ("20045617", "20045617"), ("19900017", "19900017")):
+        hits = search(db, world.firm.id, world.case.id, query)
+        assert [_highlighted(hit) for hit in hits] == [[number]], query
+    assert prefix_tsquery(parse_query("987654")) == "( ( '987654' | '-987654' ) )"
+
+
+def test_stopwords_are_reported_as_ignored(db: Session) -> None:
+    world = _demand_world(db)
+    for query, ignored in (("mint", ["mint"]), ("a az és", ["a", "az", "és"]), ("kötbér mint", ["mint"])):
+        result = run_search(db, world.firm.id, world.case.id, query)
+        assert result.ignored_words == ignored, query
+    assert run_search(db, world.firm.id, world.case.id, "mint").hits == []
+    assert (
+        run_search(db, world.firm.id, world.case.id, "kötbér -mint").ignored_words == []
+    )  # excluded: not said
+    assert run_search(db, world.firm.id, world.case.id, '"mint"').ignored_words == []  # quoted: searched
+    # Devanagari stopwords count only where the case has Hindi or Marathi documents.
+    assert run_search(db, world.firm.id, world.case.id, "आहे").ignored_words == []
+    firm, case = _case_with(db, ("mr", [MR_MEMO], "memo_mr.pdf"))
+    assert run_search(db, firm.id, case.id, "आहे").ignored_words == ["आहे"]
+
+
+def test_search_endpoint_reports_ignored_words(db: Session, client: Any) -> None:
+    world = _demand_world(db)
+    login(client, world.viewer)
+    body = client.get(f"/api/cases/{world.case.id}/search", params={"q": "mint"}).json()
+    assert body == {"items": [], "ignored_words": ["mint"]}
+    body = client.get(f"/api/cases/{world.case.id}/search", params={"q": "kötbér"}).json()
+    assert body["ignored_words"] == [] and body["items"]
+
+
+def test_highlights_follow_the_snowball_lexemes_when_given() -> None:
+    text = "A teljesítés napja 2026. július 14.; a napon a felek jegyzőkönyvet vettek fel."
+    parsed = parse_query("napjáig")
+    assert highlight_spans(parsed, text) == []  # the prefix rule alone ("napjá") finds nothing here
+    lexemes = {"napjáig": "nap", "napja": "nap", "napon": "nap", "teljesítés": "teljesítés"}
+    spans = highlight_spans(parsed, text, lexemes)
+    assert [text[start:end] for start, end in spans] == ["napja", "napon"]
+    # a stopword has no lexeme and never matches by it
+    assert highlight_spans(parse_query("napjáig"), "a a a", {"napjáig": "nap"}) == []
+
+
+@pytest.mark.postgres
+def test_postgres_highlights_every_snowball_hit(db: Session) -> None:
+    world = make_world(db)
+    make_document(
+        db,
+        world.case,
+        world.owner,
+        pages=["A teljesítés napja 2026. július 14.\n\nA felek a napon jegyzőkönyvet vettek fel."],
+    )
+    hits = search(db, world.firm.id, world.case.id, "napjáig")
+    assert hits
+    assert all(_highlighted(hit) for hit in hits), [hit.snippet for hit in hits]
+    lexemes = snowball_lexemes(db, ["kötbér", "kötbért", "mint", "copies", "copy"])
+    assert lexemes["hungarian"]["kötbért"] == "kötb" and "mint" not in lexemes["hungarian"]
+    assert lexemes["english"]["copies"] == lexemes["english"]["copy"]

@@ -63,6 +63,33 @@ describe('AppLayout', () => {
     expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument();
   });
 
+  it('keeps a phone header to language and user menu, and offers the rest in the drawer', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta({ demo_mode: true }))
+      .on('POST', '/api/auth/logout', () => emptyResponse());
+    const { user } = renderLayout(makeMe());
+    await screen.findByText('HOME CONTENT');
+    // Header: the demo badge and the colour scheme switch only from `sm` up (where the navigation is
+    // a sidebar); below that the row would push the user menu off a 360-414 px screen.
+    const badge = await screen.findByTestId('demo-badge');
+    expect(badge).toHaveClass('mantine-visible-from-sm');
+    expect(badge.getAttribute('style')).toContain('--mantine-color-gold-8'); // 5.1:1 for the white label
+    expect(screen.getByTestId('header-color-scheme')).toHaveClass('mantine-visible-from-sm');
+    expect(screen.getByTestId('user-menu')).not.toHaveClass('mantine-visible-from-sm');
+    expect(screen.getByRole('combobox', { name: 'Nyelv' })).toBeInTheDocument();
+
+    // Drawer (phones only): account security, colour scheme, sign-out and the demo notice.
+    expect(screen.getByTestId('drawer-account')).toHaveClass('mantine-hidden-from-sm');
+    const drawer = within(screen.getByRole('group', { name: 'Fiók' }));
+    expect(drawer.getByRole('link', { name: 'Fiók biztonsága' })).toHaveAttribute('href', '/account/security');
+    expect(within(screen.getByTestId('drawer-demo-mode')).getByText('DEMÓ MÓD')).toBeInTheDocument();
+    await user.click(drawer.getByRole('button', { name: 'Sötét mód' }));
+    expect(await drawer.findByRole('button', { name: 'Világos mód' })).toBeInTheDocument();
+    await user.click(drawer.getByRole('button', { name: 'Kijelentkezés' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/login');
+    expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
+  });
+
   it('marks the active section', async () => {
     installFetchMock().on('GET', '/api/meta', makeMeta());
     renderLayout(makeMe(), '/cases');
@@ -79,6 +106,9 @@ describe('AppLayout', () => {
     const nav = within(navigation());
     expect(nav.getByText('Fiók biztonsága')).toBeInTheDocument();
     expect(nav.queryByText('Ügyek')).not.toBeInTheDocument();
+    // The phone part of the drawer does not repeat it; sign-out is there.
+    expect(screen.getAllByRole('link', { name: 'Fiók biztonsága' })).toHaveLength(1);
+    expect(within(screen.getByRole('group', { name: 'Fiók' })).getByRole('button', { name: 'Kijelentkezés' })).toBeInTheDocument();
     expect(api.callsTo('GET', '/api/meta')).toHaveLength(0);
   });
 
@@ -125,5 +155,80 @@ describe('AppLayout', () => {
     expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
     expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
     expect(queryClient.getQueryData(['cases', 'x'])).toBeUndefined();
+    expect(await screen.findByText('Sikeresen kijelentkezett.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the API is down (503)', () => errorResponse(503, 'service_unavailable'), 'A szolgáltatás átmenetileg nem érhető el'],
+    [
+      'the network is gone',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'Nem sikerült kapcsolódni a szerverhez',
+    ],
+    ['the CSRF token stays invalid', () => errorResponse(403, 'csrf_failed'), 'A biztonsági token érvénytelen'],
+  ])('does not claim a sign-out when %s: the user stays signed in and is told so', async (_case, reply, reason) => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/me', makeMe())
+      .on('POST', '/api/auth/logout', reply);
+    const { user, queryClient } = renderLayout(makeMe());
+    await screen.findByText('HOME CONTENT');
+    queryClient.setQueryData(['cases', 'x'], { title: 'Bizalmas' });
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+
+    expect(
+      await screen.findByText('A kijelentkezés nem sikerült. Még be van jelentkezve; kérjük, próbálja újra.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(reason))).toBeInTheDocument();
+    expect(screen.queryByText('Sikeresen kijelentkezett.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
+    expect(screen.getByText('HOME CONTENT')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(makeMe());
+    expect(queryClient.getQueryData(['cases', 'x'])).toEqual({ title: 'Bizalmas' });
+    expect(api.callsTo('POST', '/api/auth/logout').length).toBeGreaterThanOrEqual(1);
+
+    // Trying again once the server answers signs out for real.
+    api.on('POST', '/api/auth/logout', () => emptyResponse());
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/login');
+    expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
+  });
+
+  it('repairs a damaged CSRF cookie through /api/auth/me and signs out on the second try', async () => {
+    document.cookie = 'vd_csrf=tampered-token; path=/';
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .once('POST', '/api/auth/logout', () => errorResponse(403, 'csrf_failed')) // answers first
+      .on('GET', '/api/auth/me', () => {
+        document.cookie = 'vd_csrf=session-token; path=/'; // what the server's Set-Cookie does
+        return jsonResponse(makeMe());
+      });
+    const { user, queryClient } = renderLayout(makeMe());
+    await screen.findByText('HOME CONTENT');
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/login');
+    const attempts = api.callsTo('POST', '/api/auth/logout');
+    expect(attempts.map((call) => call.headers.get('X-CSRF-Token'))).toEqual(['tampered-token', 'session-token']);
+    expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
+    expect(await screen.findByText('Sikeresen kijelentkezett.')).toBeInTheDocument();
+  });
+
+  it('treats 401 as signed out: the session had already ended on the server', async () => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('POST', '/api/auth/logout', () => errorResponse(401, 'session_expired'));
+    const { user, queryClient } = renderLayout(makeMe());
+    await screen.findByText('HOME CONTENT');
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/login');
+    expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
+    expect(screen.queryByText('A kijelentkezés nem sikerült. Még be van jelentkezve; kérjük, próbálja újra.')).toBeNull();
   });
 });

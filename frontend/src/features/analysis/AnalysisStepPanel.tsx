@@ -19,6 +19,8 @@ export interface AnalysisStepPanelProps {
   step: AnalysisStep;
   /** Every run of the case, newest first. */
   allRuns: readonly AnalysisRunSummary[];
+  /** When `allRuns` was last loaded (`dataUpdatedAt` of the run list). */
+  runsUpdatedAt: number;
   canRun: boolean;
   guidance: string;
   onGuidanceChange: (value: string) => void;
@@ -33,6 +35,7 @@ export function AnalysisStepPanel({
   caseId,
   step,
   allRuns,
+  runsUpdatedAt,
   canRun,
   guidance,
   onGuidanceChange,
@@ -87,6 +90,7 @@ export function AnalysisStepPanel({
               onGuidanceChange={onGuidanceChange}
               hasRuns={stepRuns.length > 0}
               busy={activeRun !== null}
+              runsUpdatedAt={runsUpdatedAt}
               // Show the default (latest succeeded) result again; the new run reports live status.
               onStarted={() => onSelectRun(undefined)}
             />

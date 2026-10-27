@@ -1,4 +1,5 @@
-import { Button, Card, DataList, Grid, Group, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Button, Card, DataList, Grid, Group, Paper, SimpleGrid, Stack, Text, Title, useMantineTheme } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -95,6 +96,9 @@ export function OverviewTab({ caseData }: OverviewTabProps) {
   const isMember = caseData.my_role !== null;
   const isOwner = caseRoleAtLeast(caseData.my_role, 'owner');
   const notSet = <Text span c="dimmed">{t('common:not_set')}</Text>;
+  // On a phone the label column would leave the values about 125 px: labels go above the values.
+  const theme = useMantineTheme();
+  const phone = useMediaQuery(`(max-width: ${theme.breakpoints.xs})`) === true;
 
   return (
     <Stack gap="lg">
@@ -119,7 +123,12 @@ export function OverviewTab({ caseData }: OverviewTabProps) {
                   </Button>
                 )}
               </Group>
-              <DataList withDivider labelWidth="170px" data-testid="case-details">
+              <DataList
+                withDivider
+                labelWidth="170px"
+                orientation={phone ? 'vertical' : 'horizontal'}
+                data-testid="case-details"
+              >
                 <DataList.Item>
                   <DataList.ItemLabel>{t('fields.title')}</DataList.ItemLabel>
                   <DataList.ItemValue>{caseData.title}</DataList.ItemValue>

@@ -132,4 +132,8 @@ def test_password_change_errors(client, db):
         "/api/auth/password", json={"current_password": DEFAULT_PASSWORD, "new_password": NEW_PASSWORD}
     )
     assert limited.status_code == 429
-    assert limited.json()["error"]["code"] == "too_many_attempts"
+    # A request limit, not the login lockout: the neutral code, whose text does not claim a locked account.
+    assert limited.json()["error"]["code"] == "rate_limited"
+    assert limited.headers["Retry-After"] == str(limited.json()["error"]["details"]["retry_after"])
+    assert client.get("/api/auth/me").status_code == 200
+    assert login(client, user)["user"] is not None  # signing in is not blocked either

@@ -103,6 +103,17 @@ export function formatIsoDay(iso: string, language?: string, style: 'long' | 'sh
   return new Intl.DateTimeFormat(intlLocale(language), options).format(new Date(`${iso}T00:00:00Z`));
 }
 
+/**
+ * Month and year of an ISO day in `language`, as a calendar header writes it: `October 2026`,
+ * `2026. október` (Hungarian puts the year first and writes the month in lower case), `अक्तूबर 2026`.
+ */
+export function formatIsoMonth(iso: string, language?: string): string {
+  if (!isIsoDate(iso)) return iso;
+  return new Intl.DateTimeFormat(intlLocale(language), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+    new Date(`${iso}T00:00:00Z`),
+  );
+}
+
 /** Inclusive number of days between two ISO dates (`null` when invalid). */
 export function periodDays(from: string, to: string): number | null {
   if (!isIsoDate(from) || !isIsoDate(to)) return null;
@@ -305,6 +316,36 @@ export const AUDIT_ACTION_PREFIXES = [
 ] as const;
 
 const AUDIT_ACTION_PATTERN = /^[a-z0-9_.]{1,100}$/;
+
+/**
+ * The `target_type` values the server writes (`audit.record(target_type=...)` in `backend/verdictum`);
+ * each has a label in `admin:audit.targets.*`. Unknown types are shown as their code.
+ */
+export const AUDIT_TARGET_TYPES = [
+  'analysis_run',
+  'audit_log',
+  'case',
+  'document',
+  'draft',
+  'firm',
+  'invitation',
+  'job',
+  'qa_exchange',
+  'session',
+  'taxonomy_item',
+  'template',
+  'user',
+] as const;
+
+/**
+ * The `admin:audit.actions.*` key of an entry's label. Before 2026-10-27 the server recorded the correct
+ * password of a user with two-step verification as `auth.login.success` with `details.mfa_pending: true`,
+ * although the second factor was still missing; such entries get the label of `auth.login.mfa_pending`.
+ */
+export function auditActionKey(action: string, details: Record<string, unknown> | null): string | null {
+  if (action === 'auth.login.success' && details?.mfa_pending === true) return 'auth_login_mfa_pending';
+  return codeKey(action);
+}
 
 export interface AuditSearchState {
   filters: AuditFilters;

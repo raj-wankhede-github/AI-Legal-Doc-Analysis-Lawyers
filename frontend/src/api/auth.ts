@@ -15,7 +15,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiPath, apiRequest, isApiError } from './client';
+import { api, apiPath, apiRequest, hasErrorCode, isApiError } from './client';
 import type {
   ChangePasswordRequest,
   DirectoryUser,
@@ -33,6 +33,7 @@ import type {
   SessionInfo,
   Tax,
   Taxonomy,
+  TaxonomyGroups,
   TaxonomyKind,
   TaxonomyLabels,
   UpdateMeRequest,
@@ -179,12 +180,44 @@ export function useVerifyMfa() {
   });
 }
 
+/** A failed request that still means the session is gone: 401 (expired, revoked elsewhere, no cookie). */
+function sessionAlreadyEnded(error: unknown): boolean {
+  return isApiError(error) && error.status === 401;
+}
+
+/**
+ * Ends the server-side session (`POST /api/auth/logout`). Resolves only when the session is gone:
+ * revoked now (204) or already ended (401). A `403 csrf_failed` means the `vd_csrf` cookie no
+ * longer matches the session (deleted or damaged): `GET /api/auth/me` issues it again and the
+ * logout is repeated once. Any other failure (offline, 5xx, a second CSRF failure) rejects, because
+ * the session may still be valid and the browser would be signed in again on the next visit.
+ */
+export async function endSession(): Promise<void> {
+  try {
+    await authApi.logout();
+    return;
+  } catch (error) {
+    if (sessionAlreadyEnded(error)) return;
+    if (!hasErrorCode(error, 'csrf_failed')) throw error;
+  }
+  if ((await fetchMe()) === null) return;
+  try {
+    await authApi.logout();
+  } catch (error) {
+    if (!sessionAlreadyEnded(error)) throw error;
+  }
+}
+
+/**
+ * Signs out. Local state (the `me` probe and every cached query) is cleared only once the server
+ * has ended the session ({@link endSession}); when that fails the user stays signed in, so the
+ * caller can say so instead of confirming a sign-out that did not happen.
+ */
 export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => authApi.logout(),
-    // Clear local state even if the request fails (e.g. session already expired or offline).
-    onSettled: async () => {
+    mutationFn: endSession,
+    onSuccess: async () => {
       await resetUserScopedCache(queryClient);
       queryClient.setQueryData(authKeys.me, null);
     },
@@ -330,7 +363,7 @@ export function useProfileContext(): 'in' | undefined {
 // Taxonomy labels
 // ---------------------------------------------------------------------------------------------
 
-const TAXONOMY_FIELD: Record<TaxonomyKind, keyof Taxonomy> = {
+const TAXONOMY_FIELD: Record<TaxonomyKind, keyof TaxonomyGroups> = {
   case_type: 'case_types',
   procedural_stage: 'procedural_stages',
   objective: 'objectives',
@@ -351,14 +384,20 @@ export function taxonomyLabel(item: TaxonomyLabels | undefined, language: string
   return own[language.slice(0, 2)] || item.label_en || item.label_hu;
 }
 
-/** Finds a taxonomy item by kind and key. */
+/**
+ * Finds a taxonomy item by kind and key, for its label: an active item, else a deactivated one
+ * (an existing case or template keeps a deactivated key and still shows its label).
+ */
 export function findTaxonomyItem(
   taxonomy: Taxonomy | undefined,
   kind: TaxonomyKind,
   key: string | null | undefined,
 ): Tax | undefined {
   if (!taxonomy || !key) return undefined;
-  return taxonomy[TAXONOMY_FIELD[kind]].find((item) => item.key === key);
+  const field = TAXONOMY_FIELD[kind];
+  return (
+    taxonomy[field].find((item) => item.key === key) ?? taxonomy.inactive?.[field].find((item) => item.key === key)
+  );
 }
 
 /**

@@ -33,4 +33,5 @@ export {
 export { StatusBadge, type StatusBadgeProps } from './StatusBadge';
 export { StatusPage, type StatusPageProps } from './StatusPage';
 export { SupportBadge, type SupportBadgeProps } from './SupportBadge';
+export { documentTitle, useDocumentTitle } from './useDocumentTitle';
 export { Wordmark, type WordmarkProps } from './Wordmark';

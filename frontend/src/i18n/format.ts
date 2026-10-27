@@ -89,6 +89,68 @@ export function formatUsd(
   }).format(amount);
 }
 
+/** How {@link usdInputFormat} describes the number format of a USD input (Mantine `NumberInput` props). */
+export interface UsdInputFormat {
+  prefix: string;
+  suffix: string;
+  decimalSeparator: string;
+  thousandSeparator: string;
+  /** `lakh` for Indian grouping (`12,34,567`), else `thousand` (`1,234,567`). */
+  thousandsGroupStyle: 'thousand' | 'lakh';
+}
+
+/**
+ * How {@link formatUsd} writes an amount in `language`, for USD number inputs: the text around the
+ * number (`US$` before it in English, ` USD` after it in Hungarian, `$` in Hindi and Marathi), the
+ * decimal and thousands separators and the digit grouping, so an input shows `US$1,234.50` or
+ * `1 234,50 USD` like the rest of the app. One difference stays: `Intl` leaves a four-digit amount
+ * ungrouped in Hungarian (`1234,50 USD`), which the input cannot express; it groups from four digits.
+ */
+export function usdInputFormat(language?: string): UsdInputFormat {
+  const parts = new Intl.NumberFormat(intlLocale(language), {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: USD_DIGITS.total,
+  }).formatToParts(1_234_567.5);
+  const first = parts.findIndex((part) => part.type === 'integer');
+  const last = parts.findIndex((part) => part.type === 'fraction');
+  const text = (items: Intl.NumberFormatPart[]) => items.map((part) => part.value).join('');
+  // Indian grouping writes the digits before the last three in pairs: 12,34,567.
+  const groups = parts.filter((part) => part.type === 'integer').map((part) => part.value.length);
+  return {
+    prefix: text(parts.slice(0, first)),
+    suffix: text(parts.slice(last + 1)),
+    decimalSeparator: parts.find((part) => part.type === 'decimal')?.value ?? '.',
+    thousandSeparator: parts.find((part) => part.type === 'group')?.value ?? ',',
+    thousandsGroupStyle: groups.slice(1, -1).includes(2) ? 'lakh' : 'thousand',
+  };
+}
+
+export type WaitUnit = 'second' | 'minute' | 'hour';
+
+/**
+ * A wait in the unit a person would name: seconds under a minute, whole minutes under 90 minutes,
+ * else hours to the half hour. Always rounded up, so the hint is never shorter than the real wait.
+ */
+export function waitDuration(seconds: number): { value: number; unit: WaitUnit } {
+  const whole = Math.max(1, Math.ceil(seconds));
+  if (whole < 60) return { value: whole, unit: 'second' };
+  const minutes = Math.ceil(whole / 60);
+  if (minutes < 90) return { value: minutes, unit: 'minute' };
+  return { value: Math.ceil(minutes / 30) / 2, unit: 'hour' };
+}
+
+/** A wait such as `15 minutes`, `2.5 hours` or `45 seconds` in the UI language (`Retry-After`). */
+export function formatWaitDuration(seconds: number, language?: string): string {
+  const { value, unit } = waitDuration(seconds);
+  return new Intl.NumberFormat(intlLocale(language), {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
 export function formatBytes(bytes: number | null | undefined, language?: string): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '';
   const units = ['B', 'KB', 'MB', 'GB'];

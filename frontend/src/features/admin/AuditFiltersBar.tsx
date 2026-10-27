@@ -1,9 +1,10 @@
-import { Button, Card, Group, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Card, Group, Select, Stack, Text } from '@mantine/core';
 import { IconFilterOff } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAdminUsers, type AuditFilters } from '../../api/admin';
 import { AUDIT_ACTION_PREFIXES, isIsoDate, type DateRangeError } from './adminUtils';
+import { DayInput } from './DayInput';
 
 export interface AuditFiltersBarProps {
   filters: AuditFilters;
@@ -85,24 +86,20 @@ export function AuditFiltersBar({ filters, rangeError, onChange }: AuditFiltersB
             w={300}
             comboboxProps={{ withinPortal: true }}
           />
-          <TextInput
-            type="date"
+          <DayInput
             label={t('audit.filters.from')}
-            value={filters.from ?? ''}
-            onChange={(event) => setDate('from', event.currentTarget.value)}
-            min="2000-01-01"
-            max="2999-12-31"
-            w={170}
+            value={filters.from}
+            onChange={(value) => setDate('from', value)}
+            clearable
+            w={190}
             error={rangeError !== null}
           />
-          <TextInput
-            type="date"
+          <DayInput
             label={t('audit.filters.to')}
-            value={filters.to ?? ''}
-            onChange={(event) => setDate('to', event.currentTarget.value)}
-            min="2000-01-01"
-            max="2999-12-31"
-            w={170}
+            value={filters.to}
+            onChange={(value) => setDate('to', value)}
+            clearable
+            w={190}
             error={rangeError !== null}
           />
           <Button

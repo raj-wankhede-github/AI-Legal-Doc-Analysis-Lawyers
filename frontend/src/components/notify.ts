@@ -34,7 +34,7 @@ export function useNotifyError(): (error: unknown, title?: ReactNode) => void {
   return useCallback(
     (error: unknown, title?: ReactNode) => {
       const t = i18n.getFixedT(i18n.language);
-      const description = describeError(error, t);
+      const description = describeError(error, t, i18n.language);
       notifications.show({
         color: 'red',
         icon: createElement(IconAlertCircle, { size: 18 }),

@@ -189,9 +189,15 @@ def set_session_cookies(response: Response, issued: IssuedSession, settings: Set
         httponly=True,
         samesite="strict",
     )
+    set_csrf_cookie(response, issued.csrf_token, settings)
+
+
+def set_csrf_cookie(response: Response, csrf_token: str, settings: Settings) -> None:
+    """``vd_csrf`` alone, with the attributes :func:`set_session_cookies` gives it. ``GET /api/auth/me``
+    re-issues it this way when the browser's copy no longer matches the session."""
     response.set_cookie(
         CSRF_COOKIE,
-        issued.csrf_token,
+        csrf_token,
         path="/",
         secure=settings.cookie_secure,
         httponly=False,

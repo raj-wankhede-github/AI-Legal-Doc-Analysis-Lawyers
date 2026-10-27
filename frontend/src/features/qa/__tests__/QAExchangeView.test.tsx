@@ -1,7 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { QAExchange } from '../../../api/qa';
-import { makeMe } from '../../../test/fixtures';
+import { installFetchMock } from '../../../test/fetchMock';
+import { makeChunk, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { splitTrailingWhitespace } from '../citations';
 import { QAExchangeView } from '../QAExchangeView';
@@ -49,5 +50,60 @@ describe('QAExchangeView – citation chips', () => {
     expect(splitTrailingWhitespace('Idézet.\n\n')).toEqual({ body: 'Idézet.', trailing: '\n\n' });
     expect(splitTrailingWhitespace('A  b\n c')).toEqual({ body: 'A  b\n c', trailing: '' });
     expect(splitTrailingWhitespace(' \n')).toEqual({ body: '', trailing: ' \n' });
+  });
+});
+
+describe('QAExchangeView – the quote in the source drawer', () => {
+  // A block-level citation, as the demo provider and the Claude API return it: cited_text is the whole passage.
+  const passage =
+    '4. A Vállalkozó a munkát 2026. július 14-én átadta. A Megrendelő a Munkát a mai napon hiánypótlással átveszi.\n' +
+    '5. A felek egyéb észrevételt nem tettek.';
+  const wholeCitation = { ...handoverCitation, cited_text: passage };
+  const quoting: QAExchange = {
+    ...exchange,
+    answer: {
+      ...exchange.answer,
+      blocks: [
+        {
+          text: 'Jegyzőkönyv, ¶ 1–6: „A Megrendelő a Munkát a mai napon hiánypótlással átveszi.”\n\n',
+          citations: [wholeCitation],
+        },
+      ],
+    },
+  };
+
+  it('shows and highlights only the sentence the answer quotes, not the whole passage', async () => {
+    installFetchMock().on(
+      'GET',
+      `/api/chunks/${handoverCitation.chunk_id}`,
+      makeChunk({ id: handoverCitation.chunk_id, document_id: handoverCitation.document_id, text: passage }),
+    );
+    const { user } = renderWithProviders(<QAExchangeView exchange={quoting} caseId={CASE_ID} />, { me: makeMe() });
+    await user.click(screen.getByRole('button', { name: /^1\. forrás megnyitása: / }));
+    const text = await screen.findByTestId('passage-text');
+    const marks = text.querySelectorAll('mark');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveTextContent('A Megrendelő a Munkát a mai napon hiánypótlással átveszi.');
+    expect(screen.getByText('A Megrendelő a Munkát a mai napon hiánypótlással átveszi.', { selector: 'blockquote *, blockquote' })).toBeInTheDocument();
+    expect(screen.queryByTestId('whole-passage')).not.toBeInTheDocument();
+  });
+
+  it('says that the whole passage is cited when the answer quotes nothing from it', async () => {
+    installFetchMock().on(
+      'GET',
+      `/api/chunks/${handoverCitation.chunk_id}`,
+      makeChunk({ id: handoverCitation.chunk_id, document_id: handoverCitation.document_id, text: passage }),
+    );
+    const paraphrase: QAExchange = {
+      ...quoting,
+      answer: { ...quoting.answer, blocks: [{ text: 'A munkát július 14-én átvették.', citations: [wholeCitation] }] },
+    };
+    const { user } = renderWithProviders(<QAExchangeView exchange={paraphrase} caseId={CASE_ID} />, { me: makeMe() });
+    await user.click(screen.getByRole('button', { name: /^1\. forrás megnyitása: / }));
+    const text = await screen.findByTestId('passage-text');
+    expect(text.querySelectorAll('mark')).toHaveLength(0);
+    expect(text.textContent).toBe(passage);
+    expect(screen.getByTestId('whole-passage')).toHaveTextContent('A hivatkozás a teljes szakaszra vonatkozik.');
+    expect(screen.queryByText('Hivatkozott idézet')).not.toBeInTheDocument(); // the passage is not repeated
   });
 });

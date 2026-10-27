@@ -1,4 +1,4 @@
-"""Verdictum — legal document analysis and drafting platform for Hungarian law firms."""
+"""Verdictum — legal document analysis and drafting platform for law firms in Hungary and India."""
 
 from __future__ import annotations
 

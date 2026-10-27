@@ -2,6 +2,7 @@ import { Alert, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCaseDocuments } from '../../api/documents';
 import { useAskQuestion, usePendingQuestions, useQAHistory } from '../../api/qa';
 import type { CaseRole } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
@@ -27,6 +28,12 @@ export function QATab({ caseId, myRole }: QATabProps) {
   const history = useQAHistory(caseId);
   const ask = useAskQuestion(caseId);
   const pendingQuestions = usePendingQuestions(caseId);
+  // The case's documents tell which citations point to a deleted document.
+  const documents = useCaseDocuments(caseId);
+  const documentIds = useMemo(
+    () => (documents.data ? new Set(documents.data.map((document) => document.id)) : undefined),
+    [documents.data],
+  );
   const canAsk = caseRoleAtLeast(myRole, 'editor');
   const [question, setQuestion] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -83,7 +90,7 @@ export function QATab({ caseId, myRole }: QATabProps) {
       ) : (
         <Stack gap="xl" role="log" aria-label={t('history_label')} data-testid="qa-history">
           {exchanges.map((exchange) => (
-            <QAExchangeView key={exchange.id} exchange={exchange} caseId={caseId} />
+            <QAExchangeView key={exchange.id} exchange={exchange} caseId={caseId} documentIds={documentIds} />
           ))}
           {pendingQuestions.map((pendingQuestion, index) => (
             <Stack key={index} gap="xs" data-testid="qa-pending">

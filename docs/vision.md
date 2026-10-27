@@ -1,7 +1,7 @@
 # Verdictum: product vision and the finished product
 
-Verdictum is a secure, multi-tenant workspace where Hungarian law firms turn case documents into a
-grounded legal assessment and a reviewable first draft. AI statements point to the page and passage
+Verdictum is a secure, multi-tenant workspace where law firms in Hungary and India turn case documents
+into a grounded legal assessment and a reviewable first draft. AI statements point to the page and passage
 they came from, and the server checks the quotes. Anything without a verified source is flagged for the
 lawyer. Indian firms use the same workspace with the India legal profile: English, Hindi and Marathi
 documents, with India categories, prompts and starter templates ([§8.15](#815-the-india-legal-profile-built)).
@@ -266,7 +266,8 @@ On small screens the brand panel is hidden, and the tagline appears above the si
   user stays on the page. Code attempts are rate-limited per session and per user.
 - **Lockout.** After five failed sign-ins the account is locked for 15 minutes. Each further failure
   doubles the lock, up to 4 hours. An administrator can unlock the account. Unknown e-mail addresses get
-  the same treatment, so the response does not reveal whether an account exists.
+  the same treatment, so the response does not reveal whether an account exists. The message says how long
+  to wait, rounded up, e.g. "Próbálja újra 15 perc múlva." (try again in 15 minutes).
 - **Session expiry.** By default a session ends after 30 minutes of inactivity or 12 hours in total
   (`VERDICTUM_SESSION_IDLE_MINUTES`, `VERDICTUM_SESSION_ABSOLUTE_HOURS`). The user then returns to the
   login page with the notice "A munkamenete lejárt. Kérjük, jelentkezzen be újra."
@@ -285,7 +286,16 @@ The shell is `frontend/src/layout/AppLayout.tsx`, built on a Mantine AppShell.
   the device;
 - a light/dark mode toggle;
 - the user menu, showing name, firm and role, with *Fiók biztonsága* (account security) and
-  *Kijelentkezés* (sign out).
+  *Kijelentkezés* (sign out). *Sikeresen kijelentkezett.* (signed out) appears only once the server has ended
+  the session; when that fails, the user stays signed in and a red notice says to try again.
+
+On a phone (below 768 px) the header keeps only the menu button, the wordmark, the language dropdown and the
+user menu (as an avatar). The demo badge and the light/dark switch move into a *Fiók* (account) section of the
+menu drawer, which also offers account security and sign-out, so they stay in reach.
+
+Each page sets its own browser tab title in the interface language, e.g. *Ügyek – Verdictum*. Pages about
+one case, document or draft use a generic name (*Ügy részletei*, *Dokumentum*), so client names do not end up in
+the browser history.
 
 **Left navigation**
 
@@ -337,14 +347,16 @@ The dashboard is `frontend/src/pages/DashboardPage.tsx`.
 ```
 
 - **Greeting.** The greeting depends on the time of day (*Jó reggelt / Jó napot / Jó estét*).
-- **Tiles.** Two tiles count the user's open cases and the documents in them.
+- **Tiles.** Two tiles count the user's open cases and the documents in them, all of them however many
+  there are (an administrator's own cases only, not every case of the firm).
 - **AI-cost tile (administrators only).** It shows this month's spend. When a monthly budget is set,
   it also shows a progress bar.
 - **Case cards.** Up to nine of the user's open cases are shown as cards. Each card has the reference
   number, the client, case-type and stage badges, the document count, the user's case role and the
   last change.
 - **New case.** *Új ügy* opens the create-case dialog. It is available to the `admin` and `lawyer`
-  firm roles.
+  firm roles. With no open case, an assistant, who cannot create cases, is asked to have a colleague add
+  them to one instead.
 
 ### 8.4 Cases list and case creation **[Built]**
 
@@ -354,7 +366,9 @@ The cases list is `CasesPage.tsx`, with `CasesTable.tsx` and `CreateCaseModal.ts
 
 - A searchable, paginated table with the columns *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*,
   *Eljárási szakasz*, *Saját szerepkör*, *Dokumentumok* and *Utoljára módosítva*.
-- The status filter defaults to *Nyitott*; *Összes* shows every status. Filters live in the URL.
+- The status filter defaults to *Nyitott*; *Összes* shows every status. Filters live in the URL. A page
+  number past the last page (an old link, or cases closed in the meantime) moves to the last page that
+  exists.
 - Members see their own cases. Administrators see every case of the firm; where they are not a member,
   the role column says *Nem tag*.
 
@@ -430,6 +444,7 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
 | Áttekintés | Dokumentumok (5) | Elemzés | Kérdések és válaszok | Tervezetek | Tagok (2)    |
 +------------+==================+---------+----------------------+------------+--------------+
 +-- Dokumentum feltöltése -------------------------------------------------------------------+
+|  A dokumentum nyelve  [ Magyar v ]                                                         |
 |  : - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  :    |
 |  :  Húzza ide a fájlokat, vagy kattintson a tallózáshoz                               :    |
 |  :  PDF vagy DOCX, fájlonként legfeljebb 25 MB. A szkennelt dokumentumokat a rendszer :    |
@@ -447,12 +462,12 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
 |    naptári nap után, legfeljebb azonban …"                                                 |
 +--------------------------------------------------------------------------------------------+
 +-- Az ügy dokumentumai  [5 dokumentum]  (o) A feldolgozás állapota automatikusan frissül. --+
-| Fájlnév                         Állapot              OCR     Oldalak  Méret   Feltöltötte  |
-| 01_vallalkozasi_szerzodes.pdf   [Kész]               –       4        …       Dr. Minta M. |
-| 02_atadas_atveteli_jegyzok…     [Kész]               –       …        …       Dr. Minta M. |
-| 03_vegszamla_szkennelt.pdf      [Kész]               [OCR]   1        …       Dr. Minta M. |
-| 04_levelezes.docx               [Feldolgozás alatt]  –       –        …       Dr. Minta M. |
-| 05_fizetesi_felszolitas.pdf     [Feldolgozásra vár]  –       –        …       Dr. Minta M. |
+| Fájlnév                 Állapot             Nyelv   OCR    Oldalak     Méret  Feltöltötte  |
+| 01_vallalkozasi_szerz…  [Kész]              Magyar  –      4           …      Dr. Minta M. |
+| 02_atadas_atveteli_j…   [Kész]              Magyar  –      Blokkok: …  …      Dr. Minta M. |
+| 03_vegszamla_szkenn…    [Kész]              Magyar  [OCR]  1           …      Dr. Minta M. |
+| 04_levelezes.docx       [Feldolgozás alatt] Magyar  –      –           …      Dr. Minta M. |
+| 05_fizetesi_felszo…     [Feldolgozásra vár] Magyar  –      –           …      Dr. Minta M. |
 |                                        (download) (Törlés: owners only)                    |
 +--------------------------------------------------------------------------------------------+
 ```
@@ -479,8 +494,7 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
 - Warnings are shown under the file name:
   - *Szövegfelismerés nem érhető el*: OCR is not installed. This happens on a developer machine
     without Tesseract; the Docker image includes Tesseract (`hun`, `eng`, `hin`, `mar`).
-  - *Bizonytalan szövegfelismerés*: OCR confidence is low (below 60; for Hindi and Marathi below 83, a
-    threshold pending the product owner's confirmation).
+  - *Bizonytalan szövegfelismerés*: OCR confidence is low (below 60; for Hindi and Marathi below 83).
   - *Az OCR-nyelv nem érhető el* (OCR language not available): the deployment has no Tesseract model for the
     document's language, so scanned pages have no text.
   - *Lehet, hogy hibás a nyelv* (the language may be wrong): the text looks like another script or language
@@ -492,32 +506,54 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
     layer has split words or a legacy font (Shree-Lipi, Kruti Dev), which a Tesseract re-read could not
     replace.
   - *Lehetséges másolat*: the same file already exists in the case.
-- A rejected or failed file shows a translated error, e.g. an encrypted PDF, macros in a Word file, or
-  a suspicious archive.
+  - *Sikertelen szövegfelismerés* (text recognition failed): OCR stopped with an error on some scanned pages,
+    which therefore have no text.
+  - *Nincs kinyerhető szöveg* (no text found): nothing could be extracted, so search and the AI features
+    cannot use the document.
+  - *Aktív tartalom a PDF-ben* (active content in the PDF): the PDF contains JavaScript or embedded files,
+    which Verdictum never runs or extracts.
+
+  Each warning has a translated label and a tooltip that explains it.
+- A rejected or failed file shows a translated error, e.g. an encrypted PDF, macros in a Word file, a
+  suspicious archive, or an empty file (*A fájl üres.*).
 
 **Search**
 
 - The search runs across all ready documents of the case, each passage in its own language. On PostgreSQL it
   uses full-text search with the `hungarian` configuration for Hungarian passages (word-stem matching),
   `english` for English ones and a Devanagari-folded `simple` configuration with stem prefixes for Hindi and
-  Marathi ones; the SQLite development database uses a simpler prefix-stem fallback. It also supports `"exact phrases"`, `-exclusions` and identifiers such as
+  Marathi ones; Hungarian and English words also match by stem prefix, which the SQLite development database
+  uses alone. It also supports `"exact phrases"`, `-exclusions` and identifiers such as
   `EM-2026/0147`.
 - Digits are script-neutral: a query with Devanagari digits (`००४५१२`) also finds the number written in Latin
   digits (`004512`) in every language, and in Hindi and Marathi passages the two digit forms always match.
+- The list shows the first 20 hits and says so when more passages match (*Az első 20 találat. További
+  szavakkal szűkítheti a keresést.*). A query of very common words only (such as *mint*) is answered with a
+  hint that they are too common to be searched on their own.
 - Each hit links straight to the right page, with the passage highlighted. Snippets are plain text, so
-  markup in a document is shown literally.
+  markup in a document is shown literally. The query and its results are kept when the lawyer opens a hit
+  and comes back, until *Keresés törlése* (clear search) or sign-out.
 
 **Viewer**
 
 - A page list on the left. Each page shows its method (*Szövegréteg* for a text layer, *OCR*,
   *AI-átírás* for vision OCR, *Word-bekezdések* for Word paragraphs) and, for OCR pages, an *OCR NN%*
-  confidence badge.
+  confidence badge. The badge turns orange below the document language's low-confidence threshold (60; 83 for
+  Hindi and Marathi), the same threshold that gives the document its warning.
+- A Word file has no fixed pages: the page list shows its paragraph blocks (up to 12 paragraphs each,
+  e.g. *¶ 1–12*), the documents list counts them as *Blokkok: N* and the viewer's header as
+  *Bekezdésblokkok: N*.
 - The page text on the right, with previous and next navigation and *Eredeti letöltése* (download the
-  original).
-- A link from a source chip scrolls to the cited passage and highlights it.
-- The document's language as a badge and, for editors and owners, *Nyelv módosítása…* (change the language):
-  the document is processed again in the new language, and source links in earlier analyses, answers and
-  drafts then open the page instead of the exact passage.
+  original). Devanagari text is drawn with the bundled Noto Sans Devanagari font.
+- A link from a source chip scrolls to the cited passage and highlights it. A link from a search hit is
+  announced to screen readers as a search hit, not as a cited passage.
+- Every document in the list opens the viewer. A failed one shows its error, and one still waiting or being
+  processed shows a notice and refreshes itself when it is ready.
+- The document's language as a badge and, for editors and owners of a processed or failed document, *Nyelv
+  módosítása…* (change the language): the document is processed again in the new language, and source links
+  in earlier analyses, answers and drafts then open the page instead of the exact passage. The warnings of the
+  previous run are dropped, and the viewer shows the new text once processing ends, also in another open tab.
+  If a colleague started processing in the meantime, the dialog stays open and says so.
 
 **[Roadmap]**
 
@@ -655,8 +691,11 @@ v A végszámla szerinti vállalkozói díj esedékessége                   [Er
   - Navy: a verified quote.
   - Orange: a quote that could not be matched exactly (*Nem ellenőrzött idézet*).
   - Red and disabled: a reference to a passage that was not part of the request (*Ismeretlen forrás*).
+  - Grey: the cited document was deleted from the case after the run (*Dokumentum törölve*). The drawer
+    then shows the stored quote, without an error.
 - **Review banner.** Above each result, a *Forrásellenőrzés* (source check) banner counts how many
-  statements are supported, need checking, or have no source.
+  statements are supported, need checking, or have no source. When a cited document was deleted since the
+  run, a further line counts the statements that cite it; the run's own counts stay as they were.
 - **Partial analysis.** If the documents did not fit the context budget, the banner says *Részleges
   elemzés* and gives the number of passages that were included.
 
@@ -739,7 +778,13 @@ shows:
 - a link, *Megnyitás a dokumentumban*, that opens the document viewer at that page and scrolls to the
   passage.
 
-If the quote cannot be found exactly, the drawer warns the lawyer to check by hand.
+If the quote cannot be found exactly, the drawer warns the lawyer to check by hand. For an answer, the quote
+is the sentence the answer itself quotes from the passage; when the answer quotes nothing, the drawer says
+*A hivatkozás a teljes szakaszra vonatkozik.* (the whole passage is cited) instead of repeating and
+highlighting the whole passage. When the cited document has been deleted from the case, its chip is grey and
+the drawer shows the stored file name, page and quote, with no error and nothing to retry. Each numbered chip
+is named for screen readers with its file and page (*1. forrás megnyitása: 01_vallalkozasi_szerzodes.pdf,
+3. oldal*).
 
 **Permissions.** Editors and owners can ask questions. Viewers see the history read-only.
 
@@ -778,7 +823,9 @@ sections).
    facts as `[[HIÁNYZÓ: …]]`.
 5. **Generate.** *Tervezet generálása* (editors and owners) starts a background job after the rate
    limit and budget checks. The job writes the AI sections one by one in template order, saves progress
-   after each one and resumes from there if the job is retried. Only active templates can be used.
+   after each one and resumes from there if the job is retried. Only active templates can be used: if an
+   administrator deactivated the chosen template while the dialog was open, the dialog says so, drops the
+   choice and reloads the template list.
 
 ### 8.10 Draft editor: review flags, manual editing, AI revision, versions and diff **[Built]**
 
@@ -845,8 +892,10 @@ bekezdés* (next flagged paragraph) steps through the flagged paragraphs and sho
 
 - **Saving.** The lawyer edits paragraphs in place. *Mentés új verzióként* (save as a new version)
   creates an immutable version, and older versions are kept.
-- **Clearing a flag.** For a flagged paragraph, "Ellenőriztem, a jelölés törölhető" (I checked it, the
-  flag can be cleared) removes the flag, unless a missing-data marker remains.
+- **Clearing a flag.** For a paragraph marked *Felülvizsgálandó* (needs review), "Ellenőriztem, a jelölés
+  törölhető" (I checked it, the flag can be cleared) removes the mark, unless a missing-data marker remains.
+- **Flagging a paragraph.** Any other paragraph offers "Felülvizsgálatra jelölöm a bekezdést" (flag this
+  paragraph for review): for a doubtful paragraph, or one marked reviewed by mistake in an earlier version.
 - **Concurrent changes.** If a colleague saved a newer version in the meantime, a conflict panel keeps
   the lawyer's text and offers *Legfrissebb verzió betöltése* (load the latest version).
 - **Leaving the page.** Leaving with unsaved edits asks for confirmation.
@@ -974,10 +1023,10 @@ An India-profile firm gets nine starter templates instead, for six documents
 Negotiable Instruments Act in English, Hindi and Marathi; the complaint under sections 138 and 142 in English
 and Marathi; and, in English, a plaint, a written statement, a regular bail application and a consumer
 complaint. Each carries a *Starter template* badge and the notice that an advocate must review it before use
-(English interface); an administrator removes the flag with *Mark as reviewed* in the editor. Their statutory
-references are hints marked "verify", and their Hindi and Marathi text is machine-written. Because the India
-profile has three output languages, the template list then also shows each template's language, with a
-language filter.
+(English interface); an administrator removes the flag, and that notice, with *Mark as reviewed* in the
+editor. Their statutory references are hints marked "verify", and their Hindi and Marathi text is
+machine-written. Because the India profile has three output languages, the template list then also shows each
+template's language, with a language filter.
 
 **[Built]** A new firm created with `python -m verdictum.cli create-admin` starts with **no
 categories and no templates** unless `--install-defaults` is given. In the UI, *Install missing defaults*
@@ -997,7 +1046,7 @@ server.
   - role, changed with a confirmation;
   - status;
   - two-step verification;
-  - last sign-in.
+  - last sign-in (for a user with two-step verification, only a sign-in that passed the second step).
 
   The row actions are deactivate or reactivate, reset MFA, revoke sessions and unlock. The page also
   has the **invitations** panel: create an invitation (e-mail address and firm role), then copy the
@@ -1006,7 +1055,9 @@ server.
   **[Roadmap]** E-mail delivery of invitations.
 - **Használat és költségek**: see the wireframe below.
 - **Naplózás** (`AdminAuditPage.tsx`): the security and activity log, filtered by action group,
-  actor and day range. The details are shown as plain JSON. *CSV exportálás* exports up to 100,000
+  actor and day range. The day fields write the date in the interface language (*2026. okt. 1.*) and open
+  a calendar. The action and the affected item's type (*Tervezet*, *Felhasználó*, …) are translated; the
+  details are shown as plain JSON. *CSV exportálás* exports up to 100,000
   rows; formulas are neutralised against CSV injection, and the export itself is audited.
 - **Feladatok** (`AdminJobsPage.tsx`): the background jobs (document processing, analysis, draft
   generation and revision), with status tabs, attempts, errors and *Újraindítás* (retry) for failed
@@ -1065,13 +1116,14 @@ The usage page has:
 
 The page is `pages/AccountSecurityPage.tsx`, titled *Fiók biztonsága*. It has four cards:
 
-- **Profile.** Name and UI language.
+- **Profile.** Name and UI language; Hindi and Marathi are marked *MT* (machine translation) here too.
 - **Password change.** After a change, all other devices are signed out.
 - **Two-step verification.** Setup works like this:
   1. The user scans a QR code, which is generated locally in the browser, or types in the key.
   2. The user confirms with a 6-digit code.
   3. The page shows **10 one-time recovery codes** once. The user can copy them or download them as
-     `.txt`.
+     `.txt` (`verdictum-helyreallitasi-kodok.txt` in Hungarian, `verdictum-recovery-codes.txt` in the other
+     interface languages).
 
   Turning MFA off requires the password plus a code, and it is not possible while the firm makes MFA
   mandatory.
@@ -1092,7 +1144,7 @@ what changes is the content they work with. The Indian demo firm's screenshots a
 - **Languages.** Documents are in English, Hindi or Marathi, chosen per document (§8.6). Tesseract reads
   scans with `eng`, `hin+eng` or `mar+eng`, and Hindi and Marathi PDF pages are labelled *पृष्ठ 3*. Analyses and
   answers are written in the case's language, drafts in the template's language, and the Word export follows
-  the draft's language.
+  the draft's language. The offline demo provider writes analyses in English whatever the case language.
 - **Hindi and Marathi text.** Search folds Devanagari spelling variants and digits and matches light word
   stems. Quote verification folds the same variants and rejects a quote whose number changed or whose word
   gained a negating prefix (वैध/अवैध). Marathi sentences end with the full stop, Hindi ones with the danda
@@ -1115,7 +1167,8 @@ what changes is the content they work with. The Indian demo firm's screenshots a
 of the categories, templates, prompts and demo content; a manual check of the fictional company and bank names
 against the MCA company register and the RBI bank lists; a real Shree-Lipi PDF from a Maharashtra firm as a
 test fixture next to the synthetic Shree-Dev ones; a measured token estimate for Devanagari (today one token per
-code point); and the product owner's confirmation of the Hindi and Marathi OCR threshold of 83.
+code point); and OCR measurements on real Hindi and Marathi scans (the threshold of 83, confirmed by the
+product owner on 2026-10-27, rests on generated proof pages).
 
 ---
 
@@ -1131,7 +1184,7 @@ code point); and the product owner's confirmation of the Hindi and Marathi OCR t
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price and effort configuration without code; streaming for long outputs; per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,200 backend tests, 780 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image. | A functional Playwright end-to-end suite in CI; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image. | A functional Playwright end-to-end suite in CI; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1178,19 +1231,25 @@ Verdictum deliberately does **not**:
 **Verified**
 
 - 73 API operations in the OpenAPI schema.
-- About 2,200 backend tests (2,228 collected): on SQLite 2,167 passed and 61 skipped on 2026-10-27. The
-  skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL full-text search, concurrency; 54 tests)
-  or a local Tesseract binary (7 tests; six of them need the Marathi model, four of those also the Hindi one).
-  They run when a PostgreSQL database or Tesseract is available, as in CI: on PostgreSQL 17, 2,220 passed and
-  8 skipped.
-- 780 frontend tests in 53 files, and 94 sample-document tests.
+- About 2,270 backend tests (2,272 collected): on SQLite 2,210 passed and 62 skipped on 2026-10-27, after the
+  fixes of the UI test campaign. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
+  full-text search, concurrency; 55 tests) or a local Tesseract binary (7 tests; six of them need the Marathi
+  model, four of those also the Hindi one).
+  They run when a PostgreSQL database or Tesseract is available, as in CI: on PostgreSQL 17, 2,264 passed and
+  8 skipped on the same day.
+- 919 frontend tests in 58 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
-- On GitHub Actions all five CI jobs pass: backend (SQLite, 95% coverage), backend on PostgreSQL, frontend,
-  sample documents, and container images (builds, the Hindi and Marathi OCR self-test, Trivy scan, compose
-  smoke test).
+- On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
+  (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,
+  the Hindi and Marathi OCR self-test, Trivy scan, compose smoke test).
 - A production-mode Docker stack brought up locally, including Tesseract OCR of the scanned sample
   invoice (89.6% confidence). On 2026-10-27 the local Docker stack with the Hindi and Marathi models read the
   scanned memo of the Indian sample case with 91.9% confidence.
+- A manual browser test of the seeded Docker stack in seven areas on 2026-10-27, from sign-in to
+  accessibility. Its 61 confirmed bug reports were fixed, each with a test that fails without the fix. A
+  follow-up pass the same day (category manager, draft deletion, manual paragraph flags, the AI-budget stop,
+  colour contrast in both schemes) fixed seven more defects the same way, and the English and Indian screenshot
+  sets were captured again afterwards.
 
 **Not yet done**
 

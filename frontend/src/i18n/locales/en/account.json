@@ -60,6 +60,7 @@
     "recovery_done": "I have saved the codes",
     "recovery_file_header": "Verdictum – recovery codes ({{email}})",
     "recovery_file_note": "Each code can be used once. Keep them safe and never share them.",
+    "recovery_file_name": "verdictum-recovery-codes.txt",
     "disable": "Disable two-step verification",
     "disable_text": "To disable it, enter your password and an authenticator or recovery code.",
     "disable_password": "Password",

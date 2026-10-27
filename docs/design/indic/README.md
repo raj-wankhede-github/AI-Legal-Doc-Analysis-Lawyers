@@ -6,7 +6,7 @@ This folder holds the working design of the multilingual feature, as approved on
 |---|---|
 | [DESIGN.md](DESIGN.md) | The design (revision 2 plus the approval rules in §0.6): decisions D1 to D20, schema and migration, API and frontend changes, Indian legal content, the demo case, the test plan and the work packages. |
 | [WORK_PACKAGES.json](WORK_PACKAGES.json) | The machine-readable list of the 14 work packages in 5 waves (matches DESIGN.md §7). |
-| [USER_DECISIONS.md](USER_DECISIONS.md) | The product owner's binding decisions (OCR per document, vision fallback defaults, no auto-detect), the answers after phase 2 (2026-10-21: expert review, register check, sentence ends) and the answers after the phase 2 review (2026-10-26: Devanagari digits in search, Shree-Lipi, word-list review). |
+| [USER_DECISIONS.md](USER_DECISIONS.md) | The product owner's binding decisions (OCR per document, vision fallback defaults, no auto-detect), the answers after phase 2 (2026-10-21: expert review, register check, sentence ends), the answers after the phase 2 review (2026-10-26: Devanagari digits in search, Shree-Lipi, word-list review) and the answers after phases 4 and 5 (2026-10-27: the hi/mr threshold 83 and Shree-Lipi confirmed, the Hindi proof page's misread cheque number deferred). |
 
 DESIGN.md is a planning document. Where it disagrees with the code or with the documentation in `docs/`, the
 code and `docs/` are right. Line numbers in it refer to commit `b87e2e7`.
@@ -21,7 +21,7 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
 | 2 | WP1b per-document OCR, labels, detection and documents API; WP6 Devanagari search and quote verification; WP7 India prompts and AI services; WP8 legal profile, admin settings and default installation | Merged (PR #6 and #7); its code review was done at the start of phase 3 (fixes merged as PR #9, see "Phase 2 review fixes" below) |
 | 3 | WP5 Docker and CI (hin/mar packs in CI, OCR self-test); WP9 Indian demo firm and demo provider; WP10 frontend (upload language, change document language, firm profile settings) | Merged (PR #10) |
 | – | Answers after the phase 2 review (D10, D11): Devanagari digits in search also find Latin digits, Shree-Lipi legacy-font detection | Merged (PR #15, 2026-10-27; see "Answers after the phase 2 review" below) |
-| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Merged (PR #16, 2026-10-27; the hi/mr threshold awaits the product owner's confirmation, see "Phase 4 OCR calibration" below) |
+| 4 | WP11 OCR calibration (per-language thresholds, `tessdata_best` comparison), functional Playwright run, Indian screenshot set | Merged (PR #16, 2026-10-27; the product owner confirmed the hi/mr threshold the same day, see "Phase 4 OCR calibration" below) |
 | 5 | WP12 documentation pass, ADR for the multilingual model, final `CLAUDE.md` | Merged (PR #17, 2026-10-27; see "Phase 5 documentation" below) |
 
 ## Decisions made after revision 3
@@ -116,7 +116,8 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   - *OCR proof (5.3 phase 2):* measured in the api image (Tesseract 5.3.0, Debian "fast" models, identical in
     every run): gate CER `hi_clean` 0.0058, `mr_clean` 0.0015, `mr_degraded` 0.0061; so `max_cer` is 0.03 for
     both clean pages. `enforce_must_contain` is true for `mr_clean` only: `hi_clean` reads the cheque number
-    `004512` as `004542`.
+    `004512` as `004542` (deferred by the product owner on 2026-10-27, open bug
+    [OB-1](../../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).
   - *Thresholds (D6):* the degraded page is read within the 5 % target (confidence 92.7, between the clean
     pages' 91.8 and 94.2), so no threshold puts it below without also flagging the clean demo memo (91.9).
     hi and mr were calibrated instead on further degraded renders of the two clean proof pages (22 settings,
@@ -127,7 +128,7 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
     had suggested a clean gap from 80.6 to 85.4; other draws do not keep it.) The same threshold is the bar a
     Tesseract re-read must reach to replace a broken Hindi or Marathi text layer (D10; the Shree-Lipi test
     page and the committed Chrome-printed fixture re-read at about 94), while the viewer's page badge turns
-    orange only below 60 (D6). Pending the product owner's confirmation; Hungarian and English stay at 60.
+    orange only below 60 (D6). Confirmed by the product owner on 2026-10-27; Hungarian and English stay at 60.
   - *`tessdata_best` (Q3):* not better on the clean pages (gate CER 0.0102 and 0.0031), 0.15 points better on
     the degraded page, about 1.3 to 1.6 times slower and about 33 MB larger; the image keeps the Debian models.
 - **Phase 5 documentation (2026-10-27, WP12).** Where these differ from DESIGN.md (§8, Q13), the code and
@@ -142,8 +143,8 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   - *Numbers:* the documentation takes its numbers from the code, from commands run on 2026-10-27 and from the
     phase 4 measurements, not from the estimates in DESIGN.md. The headline test counts are the local ones:
     2,228 backend tests in 72 modules (on SQLite 2,167 passed and 61 skipped), 780 frontend tests in 53 files
-    and 94 sample tests; the CI run of PR #16 has the same totals. The hi/mr threshold 83 is always given as
-    pending the product owner's confirmation.
+    and 94 sample tests; the CI run of PR #16 has the same totals. The hi/mr threshold 83 is given as confirmed
+    by the product owner (2026-10-27, see the answers below).
   - *Bedrock in India (Q13):* `VERDICTUM_BEDROCK_REGION=ap-south-1` does not keep inference in India. As of
     2026-10-27, Anthropic's Bedrock page lists only the global endpoint type, with routing across regions, for
     Mumbai and Hyderabad. The documentation says so (verify with AWS) and keeps `eu-central-1` as the default
@@ -154,5 +155,15 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
   - *Screenshots:* the Indian gallery (19 images: 13 English, 3 Hindi, 3 Marathi) is in
     [screenshots.md](../../screenshots.md#indian-demo-firm-india-legal-profile), captioned from the images
     themselves, including the real recognition errors of the scanned memo.
+- **Answers after phases 4 and 5 (2026-10-27, [USER_DECISIONS](USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27)).**
+  - *ADR 0015* stays Accepted.
+  - *Tagline:* the README tagline and the opening product sentences of `docs/` name law firms in Hungary and
+    India; the Hungarian profile is still described as the first one.
+  - *Thresholds (D6, D10):* the hi/mr threshold 83 is confirmed, and so is the rule that a Tesseract re-read
+    below it does not replace a fragmented, Shree-Lipi or Kruti Dev text layer (the layer is kept with
+    `text_layer_suspect`).
+  - *Legacy fonts (D10):* Shree-Lipi as the primary check and Kruti Dev as the second signal is confirmed.
+  - *OCR proof:* the misread cheque number on `hi_clean` stays for now and is open bug
+    [OB-1](../../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), to be revisited.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

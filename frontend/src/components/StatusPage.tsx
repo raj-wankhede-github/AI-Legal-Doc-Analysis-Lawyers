@@ -1,5 +1,6 @@
 import { Center, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { useDocumentTitle } from './useDocumentTitle';
 
 export interface StatusPageProps {
   icon: ReactNode;
@@ -10,10 +11,22 @@ export interface StatusPageProps {
   actions?: ReactNode;
   color?: string;
   fullScreen?: boolean;
+  /** Page name in the browser tab; defaults to `title` when that is text. */
+  documentTitle?: string;
 }
 
 /** Centered full-area message used for 404/403/unexpected error screens. */
-export function StatusPage({ icon, code, title, description, actions, color = 'navy', fullScreen = false }: StatusPageProps) {
+export function StatusPage({
+  icon,
+  code,
+  title,
+  description,
+  actions,
+  color = 'navy',
+  fullScreen = false,
+  documentTitle,
+}: StatusPageProps) {
+  useDocumentTitle(documentTitle ?? (typeof title === 'string' ? title : null));
   return (
     <Center mih={fullScreen ? '100vh' : '60vh'} p="md">
       <Stack align="center" gap="sm" maw={520} ta="center">

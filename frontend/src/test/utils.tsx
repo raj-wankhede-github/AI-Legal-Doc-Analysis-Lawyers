@@ -15,7 +15,6 @@
  * language is Hungarian (setup.ts switches to `hu` before each test; the app itself defaults to
  * English). Use `<LocationDisplay />` (testid `location`) to assert redirects.
  */
-import { MantineProvider } from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -27,8 +26,8 @@ import { createMemoryRouter, RouterProvider, useLocation, type RouteObject } fro
 import { authKeys } from '../api/auth';
 import type { Me } from '../api/types';
 import { AuthProvider } from '../auth/AuthProvider';
+import { AppMantineProvider } from '../components/AppMantineProvider';
 import i18n from '../i18n';
-import { theme } from '../theme';
 
 /** QueryClient for tests: no retries, no garbage collection during a test. */
 export function createTestQueryClient(): QueryClient {
@@ -43,14 +42,14 @@ export function createTestQueryClient(): QueryClient {
 export function TestProviders({ children, queryClient }: { children: ReactNode; queryClient: QueryClient }) {
   return (
     <I18nextProvider i18n={i18n}>
-      <MantineProvider theme={theme} env="test">
+      <AppMantineProvider env="test">
         <QueryClientProvider client={queryClient}>
           <ModalsProvider>
             <Notifications />
             <AuthProvider>{children}</AuthProvider>
           </ModalsProvider>
         </QueryClientProvider>
-      </MantineProvider>
+      </AppMantineProvider>
     </I18nextProvider>
   );
 }

@@ -93,6 +93,8 @@ export function AnalysisTab({ caseId, myRole }: AnalysisTabProps) {
             const number = stepIndex(value) + 1;
             const label = t(`steps.${value}.label`);
             const description = t(`step_state.${state}`);
+            // The panel is keyed by its step: the Stepper renders the active step's panel in one slot, and a
+            // reused panel would carry the run form's state (such as a start error) over to another step.
             return (
               <Stepper.Step
                 key={value}
@@ -109,9 +111,11 @@ export function AnalysisTab({ caseId, myRole }: AnalysisTabProps) {
                 data-state={state}
               >
                 <AnalysisStepPanel
+                  key={value}
                   caseId={caseId}
                   step={value}
                   allRuns={runs}
+                  runsUpdatedAt={runsQuery.dataUpdatedAt}
                   canRun={canRun}
                   guidance={guidance[value]}
                   onGuidanceChange={(text) => setGuidance((current) => ({ ...current, [value]: text }))}

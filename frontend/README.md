@@ -27,7 +27,9 @@ downloads only for text with Devanagari characters.
 src/
   main.tsx, App.tsx          entry + providers (i18n → Mantine → Query → modals/notifications → auth → router)
   router.tsx                 all routes, lazy pages, RequireAuth / RequireRole guards
-  theme.ts                   navy (#1B2A4A) + gold (#B8964E) Mantine theme, Inter, then Noto Sans Devanagari
+  theme.ts                   navy (#1B2A4A) + gold (#B8964E) Mantine theme, Inter, then Noto Sans Devanagari;
+                             localizedTheme (close, password and pagination controls named in the UI language)
+                             and contrast-safe text colours, applied by components/AppMantineProvider.tsx
   api/                       client.ts (fetch wrapper), types.ts, auth.ts, sources.ts, queryClient.ts, <feature>.ts
   auth/                      AuthProvider, context (useAuth), RequireAuth, RequireRole, redirect/codes/password helpers
   components/                shared UI (PageHeader, EmptyState, StatusBadge, SupportBadge, SourceChip, SourceDrawer, …)
@@ -35,7 +37,7 @@ src/
   layout/AppLayout.tsx       authenticated shell
   pages/                     route components (default exports)
   features/<feature>/        feature-specific components
-  test/                      setup, renderWithProviders, fetch mock, fixtures
+  test/                      setup, renderWithProviders, fetch mock, fixtures, calendar helper (dates.ts)
 ```
 
 ## Security rules for contributors

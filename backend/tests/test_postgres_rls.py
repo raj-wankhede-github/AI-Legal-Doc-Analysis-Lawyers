@@ -596,7 +596,10 @@ def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv, profile: str)
 
     Checked on the statement the search service compiles, also once psycopg has prepared it (after 5
     executions) and in the generic plan, where only the literal language predicates can prove the partial
-    indexes.
+    indexes. The hungarian and english statements OR the Snowball match with the prefix arm on the simple
+    vector (2026-10-27), so they reach the chunks through a ``BitmapOr`` of their own index and
+    ``ix_chunks_fts_simple``. (On these few rows the planner may prefer a nested loop from ``documents``, so
+    nested loops are switched off, as for the mixed-language statement.)
     """
     statement = _fts_query(profile, None)
     with rls_env.admin_engine.connect() as conn, conn.begin():  # superuser: RLS does not apply
@@ -605,6 +608,7 @@ def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv, profile: str)
             text("SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE :pattern"),
             {"pattern": "%to_tsvector%"},
         ).scalar_one()
+        conn.execute(text("SET LOCAL enable_nestloop = off"))
         plan = _plan(conn, statement)
         generic = _generic_plan(conn, statement)
     assert all(found == results[0] for found in results)
@@ -612,6 +616,9 @@ def test_fts_gin_index_serves_queries_outside_rls(rls_env: RlsEnv, profile: str)
     assert prepared >= 1  # psycopg's automatic prepare kicked in
     assert _uses_index(plan, FTS_INDEX_OF[profile]), plan
     assert _uses_index(generic, FTS_INDEX_OF[profile]), generic
+    if profile != "deva":
+        assert _uses_index(plan, "ix_chunks_fts_simple") and "Seq Scan" not in plan, plan
+        assert _uses_index(generic, "ix_chunks_fts_simple"), generic
 
 
 @pytest.mark.parametrize(

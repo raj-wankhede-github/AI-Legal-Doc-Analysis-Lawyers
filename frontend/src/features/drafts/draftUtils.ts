@@ -14,6 +14,7 @@ import type {
 } from '../../api/drafts';
 import { MAX_PARAGRAPH_TEXT } from '../../api/drafts';
 import type { SectionKind } from '../../api/templates';
+import type { ContentLanguage } from '../../api/types';
 
 // ---------------------------------------------------------------------------------------------
 // Paths
@@ -69,6 +70,16 @@ export function flaggedParagraphDomIds(sections: readonly DraftSection[]): strin
     });
   });
   return ids;
+}
+
+/**
+ * Language of a draft's text, for the `lang` attribute of its paragraphs and edit fields (WCAG
+ * 3.1.2, Language of Parts): `generation.output_language`, which the backend records only for
+ * drafts that are not Hungarian, so a draft without it is Hungarian (as the backend's
+ * `content_language_of` and the Word export read it).
+ */
+export function draftLanguage(content: Pick<DraftContent, 'generation'> | null | undefined): ContentLanguage {
+  return content?.generation?.output_language ?? 'hu';
 }
 
 /** AI sections (the only ones an AI revision can target). */
@@ -137,6 +148,16 @@ export interface ParagraphDraftState {
   text: string;
   /** The lawyer confirmed the flagged paragraph (sends `needs_review: false`). */
   reviewed: boolean;
+  /**
+   * The lawyer flagged a paragraph that is not marked for review, e.g. a doubtful one or one marked
+   * reviewed by mistake in an earlier version (sends `needs_review: true`).
+   */
+  flagged: boolean;
+}
+
+/** Edit state of a paragraph as it is in the base version (no change). */
+export function initialParagraphState(paragraph: Pick<DraftParagraph, 'text'>): ParagraphDraftState {
+  return { text: paragraph.text, reviewed: false, flagged: false };
 }
 
 /** Key of a paragraph inside a version (section key + paragraph id). */
@@ -154,8 +175,9 @@ export interface EditPlan {
 
 /**
  * Builds the `POST /versions` body from the edit state: only paragraphs whose cleaned text differs
- * from the base version, or that were confirmed as reviewed, are sent. Empty text removes the
- * paragraph (backend semantics).
+ * from the base version, that were confirmed as reviewed (`needs_review: false`) or that were
+ * flagged for review (`needs_review: true`) are sent. Empty text removes the paragraph (backend
+ * semantics).
  */
 export function buildEditPlan(
   content: DraftContent,
@@ -176,10 +198,14 @@ export function buildEditPlan(
       if (text.length > MAX_PARAGRAPH_TEXT) tooLong.push(key);
       const textChanged = text !== paragraph.text;
       const confirm = state.reviewed && paragraph.needs_review && text !== '';
-      if (!textChanged && !confirm) continue;
+      const flag = state.flagged && !paragraph.needs_review && text !== '';
+      if (!textChanged && !confirm && !flag) continue;
       if (text === '') removed += 1;
       else changed += 1;
-      paragraphs.push(confirm ? { id: paragraph.id, text, needs_review: false } : { id: paragraph.id, text });
+      const edit: ParagraphEdit = { id: paragraph.id, text };
+      if (confirm) edit.needs_review = false;
+      else if (flag) edit.needs_review = true;
+      paragraphs.push(edit);
     }
     if (paragraphs.length > 0) sections.push({ key: section.key, paragraphs });
   }

@@ -40,6 +40,7 @@ from verdictum.languages import (
     missing_marker,
     profile_spec,
 )
+from verdictum.legal_content import strip_starter_disclaimer
 from verdictum.models import Case, Firm, TaxonomyItem, Template
 from verdictum.schemas.templates import TemplateIn
 from verdictum.services import taxonomy
@@ -171,6 +172,16 @@ def placeholder_values(
     }
 
 
+def missing_value_label(name: str, language: str = "hu") -> str:
+    """What the case field of an allowlisted placeholder is called in ``language``.
+
+    ``case.reference_no`` -> ``ügyszám``, ``reference number``, ``संदर्भ संख्या``: the description in its
+    missing-data marker and the name in the review note of the paragraph. Hungarian for an unknown language;
+    an unknown name stays as it is.
+    """
+    return MISSING_VALUE_LABELS.get(language, MISSING_VALUE_LABELS["hu"]).get(name, name)
+
+
 def render_fixed_text(text: str, values: Mapping[str, str | None], *, language: str = "hu") -> RenderedText:
     """Replace allowlisted ``{{placeholders}}`` in one pass (see module docstring).
 
@@ -178,7 +189,6 @@ def render_fixed_text(text: str, values: Mapping[str, str | None], *, language: 
     in ``language`` (``[[HIÁNYZÓ: ügyszám]]``, ``[[MISSING: reference number]]``) so the lawyer sees the gap.
     Unknown placeholders stay verbatim.
     """
-    labels = MISSING_VALUE_LABELS.get(language, MISSING_VALUE_LABELS["hu"])
     unknown: list[str] = []
     missing: list[str] = []
 
@@ -190,7 +200,7 @@ def render_fixed_text(text: str, values: Mapping[str, str | None], *, language: 
         value = values[name]
         if value is None:
             missing.append(name)
-            return missing_marker(language, labels.get(name, name))
+            return missing_marker(language, missing_value_label(name, language))
         return value
 
     rendered = _PLACEHOLDER_RE.sub(replace, text)
@@ -399,14 +409,19 @@ def create_template(
 def replace_template(db: Session, template: Template, data: TemplateIn) -> Template:
     """Full replacement (``PUT``); bumps ``version``. Drafts keep the version they were generated from.
 
-    ``language`` and ``is_starter`` left out (``None``) keep their stored values.
+    ``language`` and ``is_starter`` left out (``None``) keep their stored values. Clearing the starter flag
+    (*Mark as reviewed*) also drops the starter notice the description starts with: the advocate has reviewed
+    the template, so "must be reviewed" no longer holds.
     """
     validate_template(db, template.firm_id, data, stored_language=template.language)
     template.language = template_language(db, template.firm_id, data, stored=template.language)
+    description = data.description or ""
+    if data.is_starter is False and template.is_starter:
+        description = strip_starter_disclaimer(description)
     if data.is_starter is not None:
         template.is_starter = data.is_starter
     template.name = data.name
-    template.description = data.description or None
+    template.description = description or None
     template.case_type = data.case_type
     template.procedural_stage = data.procedural_stage
     template.objective = data.objective
@@ -490,6 +505,7 @@ __all__ = [
     "list_templates",
     "local_today",
     "missing_taxonomy",
+    "missing_value_label",
     "placeholder_values",
     "render_fixed_text",
     "replace_template",

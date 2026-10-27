@@ -104,6 +104,7 @@ Two independent layers protect state-changing requests (`POST`, `PUT`, `PATCH`, 
    - The `X-CSRF-Token` header must equal the HMAC of the *server-side* session id.
    - Otherwise the request fails with `403 csrf_failed`.
    - A token planted by an attacker, or copied from another session, never validates.
+   - A `vd_csrf` cookie that is missing or no longer matches the session (damaged, or signed before a master-key rotation) is set again by `GET /api/auth/me`, so reloading the app repairs `403 csrf_failed` ([2.2](#22-authentication-and-account-apiauth)).
 
 The two public unsafe endpoints, `POST /api/auth/login` and `POST /api/invitations/{token}/accept`, have no session yet. They rely on the Origin check and on `SameSite=Strict` cookies. In the tables below, **CSRF = yes** means the `X-CSRF-Token` header is required.
 
@@ -166,7 +167,7 @@ Field limits for each endpoint are listed in its details below.
   - `GET /api/admin/audit`
   - `GET /api/admin/jobs`
 - **Limit only.** `GET /api/cases/{id}/analyses` and `GET /api/cases/{id}/qa` take `?limit=` (1–200, default 100) without an offset and return a plain array, newest first.
-- **Search.** `GET /api/cases/{id}/search` takes `?limit=` (1–50, default 20) and returns `{"items": [...]}` without a total.
+- **Search.** `GET /api/cases/{id}/search` takes `?limit=` (1–50, default 20) and returns `{"items": [...], "ignored_words": [...]}` without a total. The web client asks for 21 hits and shows 20, so it can say "First 20 results" when more passages match.
 - **Plain arrays.** All other list endpoints return a plain JSON array without paging.
 
 ### 1.7 Rate limits
@@ -185,13 +186,15 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | `login:unknown` | 5 attempts per 15 min | hash of an e-mail with no active account | `POST /auth/login` | `too_many_attempts` |
 | Account lockout (user row) | 5 consecutive failures lock the account for 15 min. Each further failure doubles the lock, up to 4 h. | account | `POST /auth/login` | `too_many_attempts` |
 | `mfa:session` | 10 per 15 min | session | `POST /auth/mfa/verify` | `too_many_attempts` |
-| `mfa:user` | 20 per 15 min | user | `POST /auth/mfa/verify`, `/mfa/enable`, `/mfa/disable` | `too_many_attempts` |
-| `mfa-setup:user` | 10 per 15 min | user | `POST /auth/mfa/setup` | `too_many_attempts` |
-| `password:user` | 5 per 15 min | user | `POST /auth/password` | `too_many_attempts` |
+| `mfa:user` | 20 per 15 min | user | `POST /auth/mfa/verify`; `/mfa/enable` and `/mfa/disable` use the same bucket | `too_many_attempts` (verify), `rate_limited` (enable, disable) |
+| `mfa-setup:user` | 10 per 15 min | user | `POST /auth/mfa/setup` | `rate_limited` |
+| `password:user` | 5 per 15 min (every request counts, successful changes included) | user | `POST /auth/password` | `rate_limited` |
 | `invite-view:ip` | 30 per 15 min | client IP | `GET /invitations/{token}` | `rate_limited` |
-| `invite-accept:ip` | 10 per 15 min | client IP | `POST /invitations/{token}/accept` | `too_many_attempts` |
+| `invite-accept:ip` | 10 per 15 min | client IP | `POST /invitations/{token}/accept` | `rate_limited` |
 | `invite-create:user` | 30 per hour | admin | `POST /admin/invitations` | `rate_limited` |
 | `audit-export:user` | 30 per hour | admin | `GET /admin/audit/export.csv` | `rate_limited` |
+
+`too_many_attempts` is reserved for the sign-in path (login, MFA verification). The SPA words it as a temporary account lock, which matches the per-account lockout and, on purpose, the login limits that must not reveal whether an account exists. Invitation acceptance (no account exists yet) and the limits of the signed-in account actions (password change, MFA setup, enable and disable) lock nothing, so they answer `rate_limited`. The SPA shows `Retry-After` as a duration in the UI language, rounded up: seconds under a minute, minutes under 90 minutes, then hours ("try again in 15 minutes").
 
 The client IP is the socket peer. `X-Forwarded-For` is honoured only when `VERDICTUM_TRUST_PROXY_HEADERS=true`; the client address is then the `VERDICTUM_TRUSTED_PROXY_COUNT`-th entry from the right, because entries further left are supplied by the client (`backend/verdictum/security/request_info.py`).
 
@@ -263,7 +266,7 @@ Four language terms appear across the API. What each code means lives in code (`
 | Legal profile | `hu` (Hungary), `in` (India) | `firm.legal_profile` in `GET /api/auth/me`, `GET`/`PATCH /api/admin/settings` |
 | Content language | `hu`, `en`, `hi`, `mr` | Documents (upload field `language`, `content_language`), cases (`content_language`), templates (`language`), search hits (`language`), the firm's `default_content_language` |
 | Allowed languages per profile | `hu`: documents `hu`, `en`; output `hu`. `in`: documents and output `en`, `hi`, `mr` (default `en`) | `firm.document_languages` and `firm.output_languages` in `GET /api/auth/me`. Uploads and document language changes must use a document language; cases, templates and the firm default must use an output language |
-| Output language | `hu`, `en`, `hi`, `mr` | The language the AI writes in. Not a request field: the server derives it (`languages.output_language_for`). Hungarian-profile firms: always `hu`. India-profile firms: analysis and Q&A use the case language; drafting uses the template language when the profile allows it, else the case language; anything else gives `en` |
+| Output language | `hu`, `en`, `hi`, `mr` | The language the AI writes in. Not a request field: the server derives it (`languages.output_language_for`). Hungarian-profile firms: always `hu`. India-profile firms: analysis and Q&A use the case language; drafting uses the template language when the profile allows it, else the case language; anything else gives `en`. The offline demo provider is the exception for analyses: it writes those of India-profile firms in English whatever the case language ([AI pipeline §4.4](ai-pipeline.md#44-legal-profiles-and-languages)) |
 | UI locale | `en` (default), `hu`, `hi`, `mr` | `locale` of `PATCH /api/auth/me`, the invitation accept and the admin user list. It changes only the interface language, never AI output |
 
 A value outside the four codes fails request parsing (`422 validation_error`). A valid code that the firm's profile does not allow gives `422 validation_error` with the field code `invalid_language` (for example `details.fields.content_language = ["invalid_language"]`). The upload field `language` and the body of `PATCH /api/documents/{document_id}` take any string and answer `invalid_language` for unknown codes too.
@@ -319,7 +322,9 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 - **Errors:**
   - `401 invalid_credentials`: unknown e-mail, inactive account or wrong password. The three cases give the same answer, and an Argon2 verification always runs so timing does not reveal accounts.
   - `429 too_many_attempts` with `Retry-After`: account locked, IP limit reached, or unknown-address limit reached.
-- **Audit:** `auth.login.success`, `auth.login.failure`, `auth.login.locked`.
+- **Audit:** `auth.login.success`, `auth.login.failure`, `auth.login.locked`. For an MFA user the correct password is
+  recorded as `auth.login.mfa_pending` and does not change `last_login_at`; `auth.login.success` and `last_login_at`
+  follow only after `POST /mfa/verify`, so a password used without the second factor never looks like a sign-in.
 
 **`POST /api/auth/mfa/verify`**
 
@@ -327,17 +332,21 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 - **Behaviour:** TOTP steps and recovery codes are single use.
 - **Returns:** `{user: Me}` after rotating the session.
 - **Errors:** `409 mfa_not_pending`, `400 invalid_mfa_code`, `429 too_many_attempts`.
-- **Audit:** `auth.mfa.verified` (with the method and the number of recovery codes left), `auth.mfa.failure`.
+- **Audit:** `auth.mfa.verified` (with the method and the number of recovery codes left), then `auth.login.success`
+  (`{mfa_pending: false, mfa_method}`), which also sets the user's `last_login_at`; `auth.mfa.failure`.
 
 **`POST /api/auth/logout`**
 
 - **Behaviour:** revokes the current session and clears both cookies.
+- **Errors:** `401` when the session had already ended, `403 csrf_failed`.
+- **SPA:** the sign-out is confirmed, and local state cleared, only after `204` or `401`. On `403 csrf_failed` the SPA calls `GET /api/auth/me` (which re-issues `vd_csrf`) and repeats the logout once. Any other failure (offline, `5xx`) keeps the user signed in and says that sign-out failed, because the session is still valid.
 - **Audit:** `auth.logout`.
 
 **`GET /api/auth/me`**
 
 - **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`).
 - **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`.
+- **CSRF cookie:** when the request's `vd_csrf` cookie is missing or does not match the session (a damaged cookie, or a master-key rotation), the response sets it again, with the attributes it gets at sign-in. Reloading the app therefore repairs `403 csrf_failed`. The token is the HMAC of the server-side session id and the cookie is readable by JavaScript anyway, so this hands out nothing new.
 
 **`PATCH /api/auth/me`**
 
@@ -352,21 +361,21 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 - **Errors:**
   - `400 invalid_current_password`.
   - `422 weak_password` with `details = {field, reasons}`. The possible `reasons` are `password_too_short`, `password_too_long`, `password_contains_email`, `password_too_common`, `password_repetitive` and `password_unchanged`.
-  - `429 too_many_attempts`.
+  - `429 rate_limited` (`password:user`; the account is not locked).
 - **Audit:** `auth.password.changed`, `auth.password.failure`.
 
 **`POST /api/auth/mfa/setup`**
 
 - **Behaviour:** generates a TOTP secret and stores it encrypted as *pending*.
 - **Returns:** `{secret, otpauth_uri}`. The SPA renders the QR code locally.
-- **Errors:** `409 mfa_already_enabled`, `429 too_many_attempts`.
+- **Errors:** `409 mfa_already_enabled`, `429 rate_limited`.
 
 **`POST /api/auth/mfa/enable`**
 
 - **Body:** `{code}`. The code is checked against the pending secret.
 - **Returns:** `{recovery_codes: [10 codes]}`. The codes are shown once; only their hashes are stored.
 - **Effects:** every other session is revoked and the current one is rotated.
-- **Errors:** `409 mfa_already_enabled`, `409 mfa_setup_required`, `400 invalid_mfa_code`, `429 too_many_attempts`.
+- **Errors:** `409 mfa_already_enabled`, `409 mfa_setup_required`, `400 invalid_mfa_code`, `429 rate_limited`.
 - **Audit:** `auth.mfa.enabled`.
 
 **`POST /api/auth/mfa/disable`**
@@ -378,7 +387,7 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
   - `409 mfa_not_enabled`.
   - `400 invalid_password`.
   - `400 invalid_mfa_code`.
-  - `429 too_many_attempts`.
+  - `429 rate_limited`.
 - **Audit:** `auth.mfa.disabled`, `auth.mfa.failure`.
 
 **`GET /api/auth/sessions`**
@@ -416,7 +425,7 @@ The token is the 256-bit random value from the invite link `{VERDICTUM_PUBLIC_UR
   - Claims the invitation with a conditional `UPDATE`, so the token works exactly once even under concurrent requests.
   - Signs the new user in by setting the cookies.
 - **Returns:** `{user: Me}`. If the firm requires MFA, the next Full request answers `403 mfa_enrollment_required` and the SPA sends the user to enrolment.
-- **Errors:** `404 not_found`, `409 email_taken`, `422 weak_password`, `422 validation_error`, `429 too_many_attempts`.
+- **Errors:** `404 not_found`, `409 email_taken`, `422 weak_password`, `422 validation_error`, `429 rate_limited`.
 - **Audit:** `invitation.accepted`.
 
 ### 2.4 Directory, taxonomy and metadata
@@ -430,7 +439,7 @@ Router: `backend/verdictum/api/users.py`
 | GET | `/api/meta` | Full, any firm role | — | — | 200 |
 
 - **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
-- **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en, label_hi, label_mr}` (`label_hi` and `label_mr` may be `null`; for items of the India profile `label_hu` mirrors `label_en`).
+- **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en, label_hi, label_mr}` (`label_hi` and `label_mr` may be `null`; for items of the India profile `label_hu` mirrors `label_en`). It also returns `inactive`, the deactivated items grouped the same way: an existing case or template keeps such a key, and the SPA shows its label (in an edit form marked "(inactive)"). Pickers offer only the active lists.
 - **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback}`. The SPA uses it for the demo-mode badge in the header, for the upload size limit and for the hints under the upload language choice. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`false` with the demo provider).
 
 ### 2.5 Cases and members
@@ -450,7 +459,8 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 
 **`GET /api/cases`**
 
-- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `limit`, `offset`.
+- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `mine` (boolean, default `false`), `limit`, `offset`.
+- **Visibility:** a firm admin sees every case of the firm; everybody else sees the cases they are a member of. `mine=true` limits a firm admin to their own cases as well, so `total` counts them (the dashboard's tiles read every page of `?status=open&mine=true&limit=200`).
 - **Search:** `q` is a case-insensitive substring match on title, reference number (`ügyszám`), client and opposing party.
 - **Order:** most recently updated first.
 - **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, content_language, my_role, document_count, created_at, updated_at}`. `content_language` is the case language (`hu`, `en`, `hi`, `mr`). `my_role` is `null` for an admin who is not a member.
@@ -531,7 +541,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 - **Body:** `multipart/form-data` with exactly one `file` field, PDF or DOCX, and an optional `language` field (the content language: `hu`, `en`, `hi` or `mr`, one the firm's legal profile allows for documents). Without it the case's language is used, then the firm's default. The body is parsed only after authentication, CSRF, the rate limit and the case-role check have passed, so unauthorised clients never make the server spool a file.
 - **Validation:** the file is checked by magic bytes, extension, PDF structure (pypdfium2) and DOCX ZIP safety rules (`backend/verdictum/services/ingestion/validate.py`).
 - **Storage:** the file is encrypted at rest. The `document.ingest` job is enqueued in the same transaction.
-- **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by, content_language, detected_language}`. The content language selects the OCR models, the page labels (`N. oldal`, `Page N`, `पृष्ठ N`) and the search configuration; `detected_language` is the heuristic result after ingestion (or `null`). Ingestion never changes the content language; a clear disagreement adds the warning `language_mismatch`.
+- **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by, content_language, detected_language}`. The content language selects the OCR models, the page labels (`N. oldal`, `Page N`, `पृष्ठ N`) and the search configuration; `detected_language` is the heuristic result after ingestion (or `null`). Ingestion never changes the content language; a clear disagreement adds the warning `language_mismatch`. After ingestion `page_count` is the number of stored pages: PDF pages, or for a DOCX its paragraph blocks (the web client shows those as *Blocks*, not pages).
 - **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`.
 - **Errors:**
 
@@ -570,7 +580,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`PATCH /api/documents/{document_id}`**
 
 - **Body:** `{content_language}`. Processes the document again in another language (the "re-run OCR as …" action for a `language_mismatch` warning).
-- **Effects:** one atomic update of a `ready` or `failed` document: the language is set, its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document no longer resolve to their passage (`GET /api/chunks/{id}` returns 404): the frontend then checks with `GET /api/documents/{id}` that the document still exists and shows the stored quote and a link to the cited page. A deleted document takes its chunks with it; for its citations the drawer keeps the not-found error.
+- **Effects:** one atomic update of a `ready` or `failed` document: the language is set and the warnings of the previous processing run are dropped (the new run sets its own; the upload warnings `duplicate_document` and `pdf_active_content` stay), its queued and failed ingest jobs are dropped and one new `document.ingest` job is queued. The same language again returns 200 without a change. Page and chunk ids change on re-ingestion, so stored citations of the document no longer resolve to their passage (`GET /api/chunks/{id}` returns 404): the frontend then checks with `GET /api/documents/{id}` that the document still exists and shows the stored quote and a link to the cited page. A deleted document takes its chunks with it; for its citations the drawer says that the document was deleted and shows the stored file name, page and quote, with no error and nothing to retry (a Q&A or analysis source chip whose document is no longer in the case's document list is grey and opens that view without a request).
 - **Returns:** `DocumentOut`. After a change its `status` is `uploaded` and polling works as after an upload ([1.10](#110-asynchronous-operations)).
 - **Errors:**
   - `409 conflict` while the document is `uploaded` or `processing` (checked first, so this also applies to the stored language), or when a concurrent request changed it first: the change is one conditional `UPDATE`, so a double click queues one job.
@@ -590,13 +600,13 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`GET /api/cases/{case_id}/search`**
 
 - **Query:** `q` (required, 1–200 characters; supports `"exact phrase"`, `-excluded` and `a or b`), `limit` (1–50, default 20).
-- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it.
+- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights: [[start, end]], score, language}], ignored_words: [...]}`. `language` is the passage's content language (`hu`, `en`, `hi` or `mr`). Only `ready` documents are searched. The snippet is plain text (~240 characters); `highlights` are offsets into it and mark every word the search matched, also by stem. `ignored_words` lists the words of the query (as typed) that were not searched because they are stopwords of a language of the case's documents (`mint`, `the`, `आहे`); the web client then says that the word is too common instead of only "No results".
 - **Engine:** each passage is searched in its own language. Every query is NFC-normalised and stripped of invisible characters first.
-  - **Hungarian and English passages:** PostgreSQL uses `websearch_to_tsquery` with the `hungarian` or `english` configuration (a case whose ready documents are all Hungarian runs exactly the earlier statement). The precedence is `websearch_to_tsquery`'s: `a or b -c` = `a | (b & !c)`.
+  - **Hungarian and English passages:** PostgreSQL matches a word by the Snowball stemmer of the `hungarian` or `english` configuration (`websearch_to_tsquery`) or, since 2026-10-27, by the stem prefix that SQLite uses, on the `simple` vector (`kötbér` also finds `kötbért` and `kötbérigény`, which the stemmer reduces differently; the phrase `"műszaki átadás"` finds `műszaki átadás-átvételi`; `987654` finds the last group of `01-09-987654`). A passage is ranked by the better of the two. An exclusion applies to the whole query (`a or b -c` = `(a | b) & !c`) and excludes a passage by either rule (`-beszámítás` also excludes `beszámítja`). A case whose ready documents are all Hungarian runs this without a language predicate.
   - **Hindi and Marathi passages:** the `simple` configuration over a Devanagari-folded text (digits, danda, nukta, chandrabindu): words match by stem prefix, short or numeric words exactly, identifiers such as `14.09.2026` as one unit, and Hindi/Marathi stopwords are dropped. An exclusion applies to the whole query there.
   - **Exclusions only:** a query of exclusions only (`-memo`) finds nothing; only on PostgreSQL, a case whose ready documents are all Hungarian keeps the earlier statement, which returns the passages without the word.
   - **Digits are script-neutral:** in English and Hungarian passages a query with Devanagari digits (`००४५१२`) is searched in both digit forms, as typed (Devanagari digits written in such a passage, as before) and with Latin digits (`004512`), and a passage is ranked by the better of the two; an excluded number (`-००४५१२`) is excluded in both forms. Hindi and Marathi passages match either form, as the folding covers both sides there. A query without Devanagari digits is unchanged: `004512` finds Latin digits only in English and Hungarian passages. This is query-side only (no migration, no re-index).
-  - **Indexes:** the migrations create one GIN index per configuration (`hungarian` for all chunks, partial ones for English and for Hindi/Marathi chunks), but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)).
+  - **Indexes:** the migrations create one GIN index per configuration (`hungarian` for all chunks, partial ones for English and for Hindi/Marathi chunks) and one on the `simple` vector of all chunks for the prefix match (migration `0003`), but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)).
   - **SQLite** uses a Python fallback with prefix matching, with each passage's language.
 - **Errors:** `422` for an empty query.
 
@@ -722,7 +732,7 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 
 **`PUT /api/templates/{template_id}`**
 
-- **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved. `language` and `is_starter` left out keep their stored values; the stored language is accepted even when the profile no longer allows it.
+- **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved. `language` and `is_starter` left out keep their stored values; the stored language is accepted even when the profile no longer allows it. Clearing the starter flag (`is_starter: false` on a starter template, *Mark as reviewed*) also removes the starter notice ("Starter template – must be reviewed by an advocate before use…", in the template's language) from the start of the description.
 - **Existing drafts:** stored draft versions never change. `drafts.template_version` records the template version a draft was generated from. A later AI revision of a section reads that section's *current* template instructions.
 - **Audit:** `template.updated` (with `language` and `is_starter`).
 
@@ -789,6 +799,8 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 - **Rules:**
   - Listed paragraphs get the new text. Empty text removes the paragraph. Unlisted paragraphs are copied unchanged.
   - `needs_review: false` marks a paragraph as reviewed. It has no effect while a `[[HIÁNYZÓ: …]]` or `[[MISSING: …]]` marker is still in the text.
+  - `needs_review: true` flags a paragraph for review; without a review note it gets "Flagged for review by the advocate" in the draft language.
+  - A paragraph whose new text no longer has the marker its old text had is cleared automatically when the marker was the only reason for the flag: no review note, the generic marker note, or the note of template text that lists empty case fields ("Missing from the case data: reference number."). Any other note (an unknown placeholder, the lawyer's or the model's) keeps the flag.
 - **Concurrency:** optimistic. `base_version_no` must equal `current_version_no`.
 - **Returns:** the new `manual_edit` version.
 - **Errors:**
@@ -954,7 +966,7 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
   - **Audit:** `taxonomy.created`.
 - **`PATCH /admin/taxonomy/{id}`**
   - **Body:** `{label_hu?, label_en?, label_hi?, label_mr?, sort_order?, is_active?}`. `kind` and `key` cannot be changed. `label_hi` or `label_mr` set to `null` or blank removes the label. In India-profile firms `label_hu` is ignored: it follows `label_en` for items whose `label_hu` mirrors it, and a Hungarian item kept from an earlier `hu` profile keeps its Hungarian label.
-  - **Effects:** an inactive item disappears from `GET /api/taxonomy` and cannot be used for new cases or templates. Existing cases and templates keep their key.
+  - **Effects:** an inactive item moves to the `inactive` lists of `GET /api/taxonomy` and cannot be used for new cases or templates. Existing cases and templates keep their key and show its label.
   - **Audit:** `taxonomy.updated` (before and after values).
 
 ---
@@ -983,8 +995,8 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `unsupported_media_type` | 415 | Framework-level media type rejection | framework |
 | `validation_error` | 422 | Request or field validation failed; `details.fields` (and `details.errors` from request parsing). Service-level field codes include `invalid_key` and `invalid_language` (a language the firm's legal profile does not allow, [1.11](#111-languages-and-legal-profiles)) | framework, services |
 | `weak_password` | 422 | Password policy failed; `details = {field, reasons}` | password change, invitation accept |
-| `rate_limited` | 429 | Rate limit reached; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
-| `too_many_attempts` | 429 | Brute-force protection (login, MFA, password, invite accept); `details.retry_after` and `Retry-After` | auth, invitations |
+| `rate_limited` | 429 | Rate limit reached, including the password-change, MFA setup, enable and disable, and invitation-accept limits; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
+| `too_many_attempts` | 429 | Brute-force protection on the sign-in path (login lockout and limits, MFA verification); `details.retry_after` and `Retry-After` | auth |
 | `internal_error` | 500 | Unexpected error, or a stored file that fails its integrity check; internals are never exposed | error handlers, document download, Q&A |
 | `service_unavailable` | 503 | Database unavailable (readiness probe), or the API is unreachable behind Caddy (upstream 502–504) | `GET /ready`; Caddy edge |
 
@@ -1086,7 +1098,7 @@ Analysis runs map any code they do not know to `internal_error`, with a fixed En
 |---|---|
 | `duplicate_document` | A byte-identical file already exists in the case |
 | `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off (the deployment switch or the firm's switch), not available in demo mode, out of budget, or failed |
-| `ocr_low_confidence` | The Tesseract confidence was below the language's threshold (60; 83 for Hindi and Marathi, pending the product owner's confirmation) and no vision fallback replaced it |
+| `ocr_low_confidence` | The Tesseract confidence was below the language's threshold (60; 83 for Hindi and Marathi) and no vision fallback replaced it |
 | `ocr_failed` | Tesseract raised an error on a page and no vision fallback replaced it |
 | `no_text` | No text could be extracted at all |
 | `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |
@@ -1106,7 +1118,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 
 | Area | Actions |
 |---|---|
-| Authentication | `auth.login.success`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
+| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |

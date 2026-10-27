@@ -150,7 +150,7 @@ def test_accept_is_rate_limited_per_ip(client):
         assert client.post("/api/invitations/" + "u" * 43 + "/accept", json=ACCEPT_BODY).status_code == 404
     limited = client.post("/api/invitations/" + "u" * 43 + "/accept", json=ACCEPT_BODY)
     assert limited.status_code == 429
-    assert limited.json()["error"]["code"] == "too_many_attempts"
+    assert limited.json()["error"]["code"] == "rate_limited"
 
 
 def test_lookup_is_rate_limited_per_ip(client):

@@ -523,10 +523,13 @@ def test_output_texts_cover_every_language() -> None:
             and "{title}" in texts.failed_missing
         )
         assert not any(re.search("[áéíóöőúüű]", v) for v in values), language  # no Hungarian left
-        devanagari = sum(bool(re.search("[ऀ-ॿ]", v)) for v in values)
-        assert devanagari == (len(values) if language != "en" else 0), language
+        # Every text is written in the language's script; `full_stop` is punctuation, checked below.
+        words = [getattr(texts, name) for name in texts.__dataclass_fields__ if name != "full_stop"]
+        devanagari = sum(bool(re.search("[ऀ-ॿ]", v)) for v in words)
+        assert devanagari == (len(words) if language != "en" else 0), language
         # Sentence ends: Marathi uses the full stop (as English), Hindi the danda.
         full_stop = {"hi": "।", "mr": ".", "en": "."}[language]
+        assert texts.full_stop == full_stop, language
         for note in (texts.marker_note, texts.lawyer_flag_note, texts.failed_note):
             assert note.endswith(full_stop), (language, note)
         if language == "mr":

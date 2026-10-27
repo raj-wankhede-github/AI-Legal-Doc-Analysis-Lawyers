@@ -3,6 +3,7 @@ import {
   AppShell,
   Avatar,
   Badge,
+  Box,
   Burger,
   Container,
   Divider,
@@ -43,7 +44,7 @@ import type { Me } from '../api/types';
 import { useAuth } from '../auth/context';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
-import { notifySuccess } from '../components/notify';
+import { notifySuccess, useNotifyError } from '../components/notify';
 import { Wordmark } from '../components/Wordmark';
 
 interface NavItemProps {
@@ -73,39 +74,55 @@ function NavItem({ to, label, icon: ItemIcon, end = false, onNavigate }: NavItem
   );
 }
 
-function ColorSchemeToggle() {
+/** The colour scheme switch: the label and icon name the scheme it switches to. */
+function useColorSchemeSwitch() {
   const { t } = useTranslation();
   const { setColorScheme } = useMantineColorScheme();
   const computed = useComputedColorScheme('light', { getInitialValueInEffect: true });
-  const nextLabel = computed === 'dark' ? t('nav.light_mode') : t('nav.dark_mode');
+  const dark = computed === 'dark';
+  return {
+    label: dark ? t('nav.light_mode') : t('nav.dark_mode'),
+    Icon: dark ? IconSun : IconMoon,
+    toggle: () => setColorScheme(dark ? 'light' : 'dark'),
+  };
+}
+
+function ColorSchemeToggle() {
+  const { label, Icon, toggle } = useColorSchemeSwitch();
   return (
-    <Tooltip label={nextLabel}>
-      <ActionIcon
-        variant="subtle"
-        color="gray"
-        size="lg"
-        aria-label={nextLabel}
-        onClick={() => setColorScheme(computed === 'dark' ? 'light' : 'dark')}
-      >
-        {computed === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+    <Tooltip label={label}>
+      <ActionIcon variant="subtle" color="gray" size="lg" aria-label={label} onClick={toggle}>
+        <Icon size={18} />
       </ActionIcon>
     </Tooltip>
   );
 }
 
-function UserMenu({ me }: { me: Me }) {
+/**
+ * Signs out. The confirmation appears only once the server has ended the session. When that fails
+ * the user stays signed in and on this page, and is told so: on a shared computer a false "signed
+ * out" would leave the session open for the next person.
+ */
+function useSignOut() {
   const { t } = useTranslation();
   const logout = useLogout();
   const navigate = useNavigate();
-
+  const notifyError = useNotifyError();
   const signOut = (): void => {
     logout.mutate(undefined, {
-      onSettled: () => {
+      onSuccess: () => {
         notifySuccess(t('auth:logged_out'));
         void navigate('/login', { replace: true });
       },
+      onError: (error) => notifyError(error, t('auth:logout_failed')),
     });
   };
+  return { signOut, pending: logout.isPending };
+}
+
+function UserMenu({ me }: { me: Me }) {
+  const { t } = useTranslation();
+  const { signOut, pending } = useSignOut();
 
   return (
     <Menu position="bottom-end" width={260} withinPortal shadow="md">
@@ -121,7 +138,10 @@ function UserMenu({ me }: { me: Me }) {
                 {me.firm.name}
               </Text>
             </Stack>
-            <IconChevronDown size={14} aria-hidden="true" />
+            {/* Phones show the avatar alone, so every header control fits (see AppLayout). */}
+            <Box visibleFrom="xs" lh={0}>
+              <IconChevronDown size={14} aria-hidden="true" />
+            </Box>
           </Group>
         </UnstyledButton>
       </Menu.Target>
@@ -138,11 +158,78 @@ function UserMenu({ me }: { me: Me }) {
         <Menu.Item component={Link} to="/account/security" leftSection={<IconShieldLock size={16} />}>
           {t('nav.account_security')}
         </Menu.Item>
-        <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={signOut} disabled={logout.isPending}>
+        <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={signOut} disabled={pending}>
           {t('nav.logout')}
         </Menu.Item>
       </Menu.Dropdown>
     </Menu>
+  );
+}
+
+/** The demo-mode badge; gold shade 8 keeps the white label at 5.1:1 (shade 7 gave 3.7:1). */
+const DEMO_BADGE_PROPS = { color: 'gold.8', variant: 'filled', radius: 'sm' } as const;
+
+interface PhoneDrawerSectionProps {
+  me: Me | null | undefined;
+  /** Account security is already the only navigation entry while MFA enrolment is pending. */
+  showAccountSecurity: boolean;
+  demoMode: boolean;
+  onNavigate: () => void;
+}
+
+/**
+ * Phone-width part of the burger drawer (hidden from `sm` up): what the header has no room for on
+ * a phone (demo badge, colour scheme switch) plus account security and sign-out, so these stay
+ * reachable even where the header row is cut off (narrow screens, enlarged text).
+ */
+function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate }: PhoneDrawerSectionProps) {
+  const { t } = useTranslation();
+  const scheme = useColorSchemeSwitch();
+  const { signOut, pending } = useSignOut();
+  return (
+    <Box hiddenFrom="sm" role="group" aria-labelledby="vd-drawer-account" data-testid="drawer-account">
+      <Text id="vd-drawer-account" size="xs" fw={700} c="dimmed" tt="uppercase" mt="lg" mb={6} px="sm">
+        {t('nav.account')}
+      </Text>
+      {me && (
+        <Text size="xs" c="dimmed" px="sm" mb={6} style={{ overflowWrap: 'anywhere' }}>
+          {me.full_name} · {me.firm.name}
+        </Text>
+      )}
+      {showAccountSecurity && (
+        <NavItem to="/account/security" label={t('nav.account_security')} icon={IconShieldLock} onNavigate={onNavigate} />
+      )}
+      <NavLink
+        component="button"
+        type="button"
+        label={scheme.label}
+        leftSection={<scheme.Icon size={18} stroke={1.6} aria-hidden="true" />}
+        onClick={scheme.toggle}
+        style={{ borderRadius: 'var(--mantine-radius-md)' }}
+        mb={2}
+      />
+      {me && (
+        <NavLink
+          component="button"
+          type="button"
+          label={t('nav.logout')}
+          leftSection={<IconLogout size={18} stroke={1.6} aria-hidden="true" />}
+          onClick={signOut}
+          disabled={pending}
+          styles={{ label: { color: 'var(--mantine-color-red-text)' } }}
+          style={{ borderRadius: 'var(--mantine-radius-md)' }}
+          mb={2}
+        />
+      )}
+      {demoMode && (
+        <Stack gap={4} px="sm" mt="sm" align="flex-start" data-testid="drawer-demo-mode">
+          <Badge {...DEMO_BADGE_PROPS}>{t('demo_mode')}</Badge>
+          <Text size="xs" c="dimmed">
+            {t('demo_mode_hint')}
+          </Text>
+        </Stack>
+      )}
+    </Box>
   );
 }
 
@@ -177,16 +264,24 @@ export function AppLayout() {
               <Wordmark size="sm" />
             </UnstyledButton>
           </Group>
+          {/*
+            Below `sm` (where the navigation becomes the burger drawer) the header keeps only the
+            language and the user menu; the demo badge and the colour scheme switch move into the
+            drawer (PhoneDrawerSection), so the row fits a 360 px phone and the user menu stays
+            tappable.
+          */}
           <Group gap="sm" wrap="nowrap">
             {meta.data?.demo_mode && (
               <Tooltip label={t('demo_mode_hint')}>
-                <Badge color="gold" variant="filled" radius="sm" data-testid="demo-badge">
+                <Badge {...DEMO_BADGE_PROPS} visibleFrom="sm" data-testid="demo-badge">
                   {t('demo_mode')}
                 </Badge>
               </Tooltip>
             )}
             <LanguageSwitch persist />
-            <ColorSchemeToggle />
+            <Box visibleFrom="sm" lh={0} data-testid="header-color-scheme">
+              <ColorSchemeToggle />
+            </Box>
             {me && <UserMenu me={me} />}
           </Group>
         </Group>
@@ -232,6 +327,12 @@ export function AppLayout() {
               />
             )}
           </nav>
+          <PhoneDrawerSection
+            me={me}
+            showAccountSecurity={fullyAuthenticated}
+            demoMode={meta.data?.demo_mode === true}
+            onNavigate={closeNavbar}
+          />
         </AppShell.Section>
         <AppShell.Section>
           <Divider my="sm" />

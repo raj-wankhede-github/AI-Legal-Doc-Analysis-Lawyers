@@ -13,6 +13,16 @@ Security properties (spec §4):
   session (10 / 15 min) and per user (20 / 15 min) so new logins cannot reset the budget.
 * Wrong MFA codes / wrong current passwords return **400** (not 401) so the frontend does not treat them as an
   expired session.
+* For an MFA user the correct password alone is not a sign-in: it is audited as ``auth.login.mfa_pending`` and
+  leaves ``last_login_at`` alone. ``auth.login.success`` and ``last_login_at`` follow the second factor, so an
+  admin can tell a stolen password without the code from a completed sign-in.
+* ``too_many_attempts`` (shown as "the account has been temporarily locked") is used only on the sign-in path:
+  login, MFA verification. Invitation acceptance (no account exists yet) and the limits of the signed-in
+  account-security actions (password change, MFA setup, enable and disable) count every request and lock
+  nothing, so they answer the neutral ``rate_limited``.
+* ``GET /me`` re-issues the ``vd_csrf`` cookie when the browser's copy does not match the session (deleted or
+  damaged cookie, master-key rotation), so reloading the app repairs ``403 csrf_failed``. The token is derived
+  from the server-side session id, so this gives a caller nothing it could not already read.
 """
 
 from __future__ import annotations
@@ -58,6 +68,7 @@ from verdictum.schemas.auth import (
 )
 from verdictum.security import mfa
 from verdictum.security.crypto import DecryptionError
+from verdictum.security.csrf import CSRF_COOKIE, csrf_token_for, verify_csrf
 from verdictum.security.passwords import (
     dummy_verify,
     ensure_password_policy,
@@ -75,6 +86,7 @@ from verdictum.security.sessions import (
     revoke_session,
     revoke_user_sessions,
     rotate_session,
+    set_csrf_cookie,
     set_session_cookies,
 )
 from verdictum.services import audit
@@ -258,30 +270,33 @@ def login(
         db.commit()
         raise _invalid_credentials()
 
-    # ---- success
+    # ---- correct password
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
     user.failed_login_count = 0
     user.locked_until = None
-    user.last_login_at = now
+    mfa_pending = bool(user.mfa_enabled)
+    if not mfa_pending:
+        # An MFA user is signed in only after the second factor (``mfa_verify`` sets it then).
+        user.last_login_at = now
     revoke_cookie_session(request, db)
     issued = create_session(
         db,
         user=user,
         settings=settings,
-        mfa_verified=not user.mfa_enabled,
+        mfa_verified=not mfa_pending,
         ip=client_ip(request),
         user_agent=user_agent(request),
     )
     audit.record(
         db,
-        action="auth.login.success",
+        action="auth.login.mfa_pending" if mfa_pending else "auth.login.success",
         actor=user,
         firm_id=user.firm_id,
         target_type="user",
         target_id=user.id,
         request=request,
-        details={"mfa_pending": bool(user.mfa_enabled)},
+        details={"mfa_pending": mfa_pending},
     )
     db.commit()
     set_session_cookies(response, issued, settings)
@@ -341,6 +356,18 @@ def mfa_verify(
         request=request,
         details={"method": method, "recovery_codes_remaining": len(user.mfa_recovery_hashes or [])},
     )
+    # The sign-in is complete only now; the password step recorded ``auth.login.mfa_pending``.
+    user.last_login_at = utcnow()
+    audit.record(
+        db,
+        action="auth.login.success",
+        actor=user,
+        firm_id=user.firm_id,
+        target_type="user",
+        target_id=user.id,
+        request=request,
+        details={"mfa_pending": False, "mfa_method": method},
+    )
     db.commit()
     set_session_cookies(response, issued, settings)
     return MeEnvelope(user=build_me(user, auth.firm, issued.session))
@@ -368,7 +395,11 @@ def logout(
 
 # --------------------------------------------------------------------------- profile
 @router.get("/me", response_model=Me)
-def get_me(auth: AuthContext = Depends(get_auth_allow_pending)) -> Me:
+def get_me(request: Request, response: Response, auth: AuthContext = Depends(get_auth_allow_pending)) -> Me:
+    settings = get_settings(request)
+    if not verify_csrf(request.cookies.get(CSRF_COOKIE), auth.session.id, settings):
+        # Deleted, damaged or signed with a rotated key: hand the session's token out again.
+        set_csrf_cookie(response, csrf_token_for(auth.session.id, settings), settings)
     return build_me(auth.user, auth.firm, auth.session)
 
 
@@ -409,11 +440,7 @@ def change_password(
     db: Session = Depends(get_db),
 ) -> Response:
     enforce_rate_limit(
-        request,
-        f"password:user:{auth.user.id}",
-        PASSWORD_CHANGE_LIMIT,
-        PASSWORD_CHANGE_WINDOW_S,
-        code="too_many_attempts",
+        request, f"password:user:{auth.user.id}", PASSWORD_CHANGE_LIMIT, PASSWORD_CHANGE_WINDOW_S
     )
     user = auth.user
     if not verify_password(user.password_hash, body.current_password):
@@ -473,7 +500,7 @@ def mfa_setup(
     user = auth.user
     if user.mfa_enabled:
         raise conflict("mfa_already_enabled", "Multi-factor authentication is already enabled")
-    enforce_rate_limit(request, f"mfa-setup:user:{user.id}", 10, MFA_WINDOW_S, code="too_many_attempts")
+    enforce_rate_limit(request, f"mfa-setup:user:{user.id}", 10, MFA_WINDOW_S)
     settings = get_settings(request)
     secret = mfa.generate_secret()
     user.mfa_pending_secret_enc = mfa.encrypt_secret(secret, user_id=user.id, settings=settings)
@@ -492,7 +519,7 @@ def mfa_enable(
     user = auth.user
     if user.mfa_enabled:
         raise conflict("mfa_already_enabled", "Multi-factor authentication is already enabled")
-    enforce_rate_limit(request, f"mfa:user:{user.id}", MFA_USER_LIMIT, MFA_WINDOW_S, code="too_many_attempts")
+    enforce_rate_limit(request, f"mfa:user:{user.id}", MFA_USER_LIMIT, MFA_WINDOW_S)
     if user.mfa_pending_secret_enc is None:
         raise conflict("mfa_setup_required", "Start MFA setup first")
     settings = get_settings(request)
@@ -559,7 +586,7 @@ def mfa_disable(
         raise bad_request("mfa_required_by_firm", "Your firm requires multi-factor authentication")
     if not user.mfa_enabled:
         raise conflict("mfa_not_enabled", "Multi-factor authentication is not enabled")
-    enforce_rate_limit(request, f"mfa:user:{user.id}", MFA_USER_LIMIT, MFA_WINDOW_S, code="too_many_attempts")
+    enforce_rate_limit(request, f"mfa:user:{user.id}", MFA_USER_LIMIT, MFA_WINDOW_S)
     if not verify_password(user.password_hash, body.password):
         audit.record(
             db,

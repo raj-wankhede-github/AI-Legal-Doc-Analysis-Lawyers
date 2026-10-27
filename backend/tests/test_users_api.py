@@ -62,8 +62,17 @@ def test_taxonomy_is_grouped_sorted_and_firm_scoped(client, db):
     login(client, make_user(db, firm))
 
     body = client.get("/api/taxonomy").json()
-    assert set(body) == {"case_types", "procedural_stages", "objectives"}
+    assert set(body) == {"case_types", "procedural_stages", "objectives", "inactive"}
     assert [t["key"] for t in body["case_types"]] == ["polgari", "munkajog"]
+    # The deactivated item is listed apart, with its labels, so that an existing case or template
+    # that keeps its key can show "Old" instead of the key; the other firm's items never appear.
+    assert body["inactive"] == {
+        "case_types": [
+            {"key": "regi", "label_hu": "Régi", "label_en": "Old", "label_hi": None, "label_mr": None}
+        ],
+        "procedural_stages": [],
+        "objectives": [],
+    }
     assert body["procedural_stages"][0] == {
         "key": "peren_kivuli",
         "label_hu": "Peren kívüli szakasz",

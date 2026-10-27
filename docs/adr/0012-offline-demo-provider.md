@@ -4,7 +4,8 @@
 - **Date:** 2026-10-17
 - **Amended:** 2026-10-20, installable default templates and an India sample case,
   [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
-  ([amendment](#amendment-2026-10-20-adr-0015))
+  ([amendment](#amendment-2026-10-20-adr-0015)); 2026-10-27, demo fixes from the UI test campaign
+  ([amendment](#amendment-2026-10-27-demo-fixes-from-the-ui-test-campaign))
 
 ## Context
 
@@ -113,6 +114,22 @@ default templates, is no longer true.
   only for firms of its own profile; the other profile's sample documents get the generic heuristics.
 - **Hungarian output pinned.** The Hungarian demo output is unchanged and pinned by golden snapshots in
   `backend/tests/golden/` (`hu_demo_analysis.json`, `hu_demo_qa.json`, `hu_demo_drafts.json`).
+
+## Amendment (2026-10-27): demo fixes from the UI test campaign
+
+This section records changes made after a UI test campaign; the amendment above stays as written, and the golden
+snapshots of the Hungarian demo output still match.
+
+- **Language of India demo analyses.** The demo writes the analyses of India-profile firms in English whatever the
+  case language (design D15; only the quotes keep their script), while its Q&A answers and drafts follow the case or
+  template language. This was the behaviour before; the README and `workflows.md` now say so, and
+  `test_demo_analysis.py` checks both the behaviour and that statement.
+- **English questions in a Hungarian firm.** The English interface offers English example questions. For
+  Hungarian-profile firms the demo Q&A maps English question words to the Hungarian words of the sample case
+  (`HU_QUESTION_GLOSSARY` in `ai/demo/qa.py`; it matches words, it does not translate), so those questions get
+  cited answers. Hungarian questions contain none of these words, so their answers are unchanged.
+- **Generic India drafting composer.** It writes page labels in the draft language (*पृष्ठ 1* in a Hindi draft)
+  and does not quote a passage again that an earlier section of the draft already quotes.
 
 ## References
 

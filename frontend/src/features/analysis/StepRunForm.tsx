@@ -1,6 +1,6 @@
 import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
 import { IconFolderOpen, IconPlayerPlay, IconRefresh } from '@tabler/icons-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import {
@@ -23,17 +23,43 @@ export interface StepRunFormProps {
   hasRuns: boolean;
   /** A run of this step is queued/running → starting another one is blocked. */
   busy: boolean;
+  /** When the case's run list (which `busy` comes from) was last loaded (`dataUpdatedAt`). */
+  runsUpdatedAt: number;
   onStarted: (run: AnalysisRun) => void;
 }
 
-/** Lawyer guidance textarea + run button (rendered for editors and owners only). */
-export function StepRunForm({ caseId, step, guidance, onGuidanceChange, hasRuns, busy, onStarted }: StepRunFormProps) {
+/**
+ * Lawyer guidance textarea + run button (rendered for editors and owners only).
+ *
+ * A start that fails with `409 analysis_in_progress` (a colleague started this step, and this page's run list had
+ * not shown it yet) keeps its error while the step is busy. The error goes as soon as a run list loaded after the
+ * request shows the step idle again, so it never stays above the finished result. Every other error stays until
+ * the next start. The parent mounts one form per step, so an error never follows the user to another step.
+ */
+export function StepRunForm({
+  caseId,
+  step,
+  guidance,
+  onGuidanceChange,
+  hasRuns,
+  busy,
+  runsUpdatedAt,
+  onStarted,
+}: StepRunFormProps) {
   const { t } = useTranslation('analysis');
   const profile = useProfileContext();
   const start = useStartAnalysis(caseId);
   const [localError, setLocalError] = useState<string | null>(null);
+  // The run list the last start was requested with: only a newer list can tell that the conflicting run is over.
+  const [requestedWithRunsAt, setRequestedWithRunsAt] = useState(0);
   const length = guidance.length;
   const tooLong = length > MAX_ANALYSIS_INSTRUCTIONS;
+  const conflict = start.isError && hasErrorCode(start.error, 'analysis_in_progress');
+  const { reset } = start;
+
+  useEffect(() => {
+    if (conflict && !busy && runsUpdatedAt > requestedWithRunsAt) reset();
+  }, [conflict, busy, runsUpdatedAt, requestedWithRunsAt, reset]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -43,6 +69,7 @@ export function StepRunForm({ caseId, step, guidance, onGuidanceChange, hasRuns,
       return;
     }
     setLocalError(null);
+    setRequestedWithRunsAt(runsUpdatedAt);
     start.mutate({ step, instructions: guidance }, { onSuccess: (run) => onStarted(run) });
   };
 

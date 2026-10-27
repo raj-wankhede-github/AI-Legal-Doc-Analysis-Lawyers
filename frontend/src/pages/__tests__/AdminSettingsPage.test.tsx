@@ -6,6 +6,7 @@ import {
   makeIndiaTaxonomyItems,
   makeSettings,
   makeTaxonomyItems,
+  plain,
 } from '../../features/admin/__tests__/adminFixtures';
 import i18n, { setLanguage } from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
@@ -45,7 +46,7 @@ describe('AdminSettingsPage — firm settings', () => {
     expect(name).toHaveValue('Kovács & Társai Ügyvédi Iroda');
     expect(screen.getByRole('switch', { name: /Kétlépcsős azonosítás kötelező/ })).not.toBeChecked();
     const budget = screen.getByLabelText('Havi MI-költségkeret (USD)');
-    expect(budget).toHaveValue('$ 100');
+    expect(plain((budget as HTMLInputElement).value)).toBe('100,00 USD');
     const save = screen.getByRole('button', { name: 'Beállítások mentése' });
     expect(save).toBeDisabled();
 
@@ -90,7 +91,7 @@ describe('AdminSettingsPage — firm settings', () => {
     // Two decimals at most (the third one cannot be typed); Hungarian UI uses a decimal comma.
     await user.clear(budget);
     await user.type(budget, '250.555');
-    expect(budget).toHaveValue('$ 250,55');
+    expect(plain((budget as HTMLInputElement).value)).toBe('250,55 USD');
     expect(screen.queryByText('A keret 0 és 100 000 USD között lehet.')).not.toBeInTheDocument();
   });
 
@@ -107,6 +108,56 @@ describe('AdminSettingsPage — firm settings', () => {
     expect(screen.getByTestId('mfa-self-warning')).toHaveTextContent('Önnek még nincs beállítva a kétlépcsős azonosítás.');
     await user.click(screen.getByRole('button', { name: 'Beállítások mentése' }));
     await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ mfa_required: true }));
+  });
+
+  it.each<[Locale, string]>([
+    ['en', 'US$10.50'],
+    ['hu', '10,50 USD'],
+    ['hi', '$10.50'],
+    ['mr', '$10.50'],
+  ])('[%s] shows the budget with two decimals and the currency like the usage page (%s)', async (locale, shown) => {
+    const api = setup(makeSettings({ monthly_ai_budget_usd: 10.5 }));
+    const { user } = renderInLanguage(locale);
+    // The Hindi and Marathi bundles load lazily: look the label up again until it is there.
+    const budget = await waitFor(
+      () => screen.getByLabelText(i18n.t('admin:settings.budget.label', { lng: locale })) as HTMLInputElement,
+    );
+    await waitFor(() => expect(plain(budget.value)).toBe(shown));
+    // Formatting only: the unchanged amount is not a change, and a typed amount is sent as a number.
+    expect(screen.getByRole('button', { name: i18n.t('admin:settings.save', { lng: locale }) })).toBeDisabled();
+    await user.clear(budget);
+    await user.type(budget, '25');
+    expect(plain(budget.value)).toBe(shown.replace('10', '25').replace('50', '00'));
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...makeSettings(), ...(request.body as Partial<FirmSettings>) }),
+    );
+    await user.click(screen.getByRole('button', { name: i18n.t('admin:settings.save', { lng: locale }) }));
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ monthly_ai_budget_usd: 25 }));
+  });
+
+  it.each<[Locale, string, string]>([
+    ['en', 'US$1,234.50', 'US$12,345.00'],
+    ['hu', '1 234,50 USD', '12 345,00 USD'],
+    ['hi', '$1,234.50', '$12,345.00'],
+    ['mr', '$1,234.50', '$12,345.00'],
+  ])('[%s] groups the thousands of the budget like the usage page (%s)', async (locale, shown, typed) => {
+    // The input showed "US$1234.50" while formatUsd elsewhere writes "US$1,234.50" (retest of t6-tenancy-5).
+    const api = setup(makeSettings({ monthly_ai_budget_usd: 1234.5 }));
+    const { user } = renderInLanguage(locale);
+    const budget = await waitFor(
+      () => screen.getByLabelText(i18n.t('admin:settings.budget.label', { lng: locale })) as HTMLInputElement,
+    );
+    await waitFor(() => expect(plain(budget.value)).toBe(shown));
+    await user.clear(budget);
+    await user.type(budget, '12345');
+    expect(plain(budget.value)).toBe(typed);
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...makeSettings(), ...(request.body as Partial<FirmSettings>) }),
+    );
+    await user.click(screen.getByRole('button', { name: i18n.t('admin:settings.save', { lng: locale }) }));
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ monthly_ai_budget_usd: 12345 }),
+    );
   });
 
   it('translates server errors', async () => {
@@ -222,6 +273,30 @@ describe('AdminSettingsPage — legal profile, languages and AI vision', () => {
     renderIndiaAdmin();
     expect(await screen.findByTestId('vision-deployment-off')).toHaveTextContent('Switched off for this deployment.');
     expect(screen.getByRole('switch', { name: /AI vision for low-confidence scans/ })).toBeDisabled();
+  });
+
+  it('shows the firm switch off when the deployment has AI vision off, and words the profile dialog for it', async () => {
+    // A Hungarian firm keeps its own setting on (the default of the profile), the deployment switch is off.
+    const api = setup();
+    api.on('GET', '/api/meta', makeMeta({ ocr_vision_fallback: false }));
+    const { user } = renderInLanguage('en');
+    const note = await screen.findByTestId('vision-deployment-off');
+    const vision = screen.getByRole('switch', { name: /AI vision for low-confidence scans/ });
+    expect(vision).toBeDisabled();
+    expect(vision).not.toBeChecked();
+    expect(note).toHaveTextContent(
+      "Switched off for this deployment. The firm's own setting is on and takes effect once the deployment switch is on.",
+    );
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /^Legal profile/ }), 'in');
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Switch legal profile?' });
+    const warning = within(dialog).getByTestId('profile-confirm-vision-off');
+    expect(warning).toHaveTextContent("The firm's own setting for AI vision for low-confidence scans will be switched off.");
+    expect(warning).toHaveTextContent('once the deployment switch is on, you can switch the firm setting on again');
+    expect(warning).not.toHaveTextContent('You can switch it on again in these settings.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(api.callsTo('PATCH', '/api/admin/settings')).toHaveLength(0);
   });
 
   it('installs the missing defaults of the current profile', async () => {

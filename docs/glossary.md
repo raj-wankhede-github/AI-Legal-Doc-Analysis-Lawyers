@@ -35,10 +35,11 @@ in the order a user meets them.
 | Használat és költségek | Usage and costs | Admin AI usage and cost report |
 | Naplózás | Audit log | Admin security and activity log |
 | Feladatok | (Background) jobs | Admin job monitor; *Újraindítás* retries a failed job |
+| Fiók | Account | Section of the menu drawer on a phone: account security, the dark/light switch and sign-out |
 | Beállítások | Settings | Firm settings and categories |
 | Fiók biztonsága | Account security | Profile, password, MFA, sessions |
 | Kijelentkezés | Sign out | |
-| DEMÓ MÓD | Demo mode | Header badge shown when the offline demo AI provider is active |
+| DEMÓ MÓD | Demo mode | Header badge shown when the offline demo AI provider is active (on a phone, in the menu drawer) |
 | MI (mesterséges intelligencia) | AI (artificial intelligence) | The UI uses both "MI" and "AI" |
 | „Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel.” | "All AI-generated content requires review by a lawyer." | The permanent notice in the navigation |
 
@@ -94,12 +95,16 @@ in the order a user meets them.
 | Szövegréteg · OCR · AI-átírás · Word-bekezdések | Text layer · OCR · AI transcription · Word paragraphs | How a page's text was obtained. *AI-átírás* is the optional Claude vision fallback. |
 | „N. oldal” | "Page N" | Page label for PDF pages of Hungarian documents, e.g. *3. oldal*. English documents store *Page N*, Hindi and Marathi documents *पृष्ठ N*; the interface shows the label in its own language. |
 | „¶ a–b” | "Paragraphs a–b" | Label for a block of paragraphs in a Word document, e.g. *¶ 12–18* |
+| Blokkok / Bekezdésblokkok | Blocks / paragraph blocks | What the documents list and the viewer count for a Word file, which has no fixed pages: blocks of up to 12 paragraphs |
 | Szövegfelismerés nem érhető el | OCR not available | Warning: Tesseract is missing. Common on developer machines; the Docker image includes it. |
 | Bizonytalan szövegfelismerés | Low-confidence OCR | Warning: check amounts, dates and names against the original |
 | Az OCR-nyelv nem érhető el | OCR language not available | Warning: this deployment has no Tesseract model for the document's language. Pages with a text layer are kept; scanned pages have no text. |
 | Lehet, hogy hibás a nyelv | Language may be wrong | Warning: the detected language or script of the text disagrees with the chosen document language. The language is never changed automatically. |
 | A szövegréteg olvashatatlan lehet | Text layer may be unreadable | Warning: the PDF's text layer looks broken (words split apart, or a legacy Devanagari font) and OCR could not replace it, so search and quotes on those pages may be unreliable |
 | Lehetséges másolat | Possible duplicate | The same file already exists in the case |
+| Nincs kinyerhető szöveg | No text found | Warning: no text could be extracted, so search and the AI features cannot use or cite the document |
+| Sikertelen szövegfelismerés | Text recognition failed | Warning: OCR failed on some scanned pages, which then have no text |
+| Aktív tartalom a PDF-ben | Active content in the PDF | Warning: the PDF contains JavaScript or embedded files. Verdictum never runs or extracts them and uses only the page text. |
 | (Irat)szakasz | Passage | A chunk of a page's text that the AI may cite. In the drafting screens, *szakasz* also means a template or draft **section**; see section 5. |
 | Forrás / Források | Source / sources | |
 | Forrásszakasz | Source passage | Title of the source drawer |
@@ -150,6 +155,7 @@ in the order a user meets them.
 | Hiányzó információk / Hiányzó adatok | Missing information / missing data | Listed in the review panel and in the Word export |
 | Felülvizsgálandó | Needs review | Badge on a flagged draft paragraph. In the review legend, *Sárga: ellenőrizendő* ("yellow: to be checked") explains the yellow left border. |
 | Kézzel módosítva | Manually edited | Paragraph badge |
+| Ellenőriztem, a jelölés törölhető / Felülvizsgálatra jelölöm a bekezdést | Reviewed, the flag can be removed / flag this paragraph for review | The two checkboxes of a paragraph in edit mode: one clears a flag, the other sets one by hand |
 | Következő megjelölt bekezdés | Next flagged paragraph | Review navigation |
 | Átdolgozás MI-vel / Visszajelzés az MI-nek | Revise with AI / feedback for the AI | The revision panel |
 | Verziótörténet / Összehasonlítás | Version history / compare | Word-level diff between two versions |
@@ -243,7 +249,7 @@ defects.
 | Áfa / fordított adózás | VAT / reverse-charge VAT | The sample uses normal 27% VAT as a documented simplification |
 | Ft, HUF, forint | Hungarian forint | Amounts are written with spaces as thousands separators: *43 116 500 Ft* |
 | „2026. július 14.” | 14 July 2026 | Hungarian date order is year, month, day. The analysis shows only as much precision as the source gives (*2026. július*, *2026*). |
-| „…” | Hungarian quotation marks | Used in the UI, for example around the quote in a source chip's tooltip |
+| „…” | Hungarian quotation marks | Used in the Hungarian UI, for example around the quote in a source chip's tooltip; the English, Hindi and Marathi interfaces use “…” |
 
 ## 9. Technical terms used in the documentation
 

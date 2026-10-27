@@ -104,11 +104,60 @@ describe('CasesPage', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  it('moves a page past the last one to the last page instead of saying "No cases yet"', async () => {
+    // 30 open cases: page 2 holds five of them, page 99 none.
+    const lastPage = Array.from({ length: 5 }, (_, index) =>
+      makeCaseSummary({ id: `c-${index}`, title: `Ügy ${26 + index}` }),
+    );
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/taxonomy', makeTaxonomy())
+      .on('GET', '/api/cases', (request) =>
+        jsonResponse({ items: request.url.searchParams.get('offset') === '25' ? lastPage : [], total: 30 }),
+      );
+    const { router } = render(makeMe({ role: 'assistant' }), '/cases?page=99');
+    expect(await screen.findAllByTestId('case-row')).toHaveLength(5);
+    expect(router.state.location.search).toBe('?page=2');
+    expect(lastListQuery(api).get('offset')).toBe('25');
+    expect(screen.getByText('Összesen: 30 ügy')).toBeInTheDocument();
+    expect(screen.getByLabelText('Oldalak')).toBeInTheDocument();
+    expect(screen.queryByText(/Még nincs ügy/)).not.toBeInTheDocument();
+  });
+
+  it('goes back to page 1 when the cases of a later page are gone', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/taxonomy', makeTaxonomy())
+      .on('GET', '/api/cases', (request) =>
+        jsonResponse({ items: request.url.searchParams.get('offset') === '0' ? [makeCaseSummary()] : [], total: 1 }),
+      );
+    const { router } = render(makeMe(), '/cases?page=2&status=closed');
+    expect(await screen.findAllByTestId('case-row')).toHaveLength(1);
+    expect(router.state.location.search).toBe('?status=closed');
+    expect(lastListQuery(api).get('offset')).toBe('0');
+  });
+
   it('hides the create button from assistants', async () => {
     setup();
     render(makeMe({ role: 'assistant' }));
     await screen.findAllByTestId('case-row');
     expect(screen.queryByRole('button', { name: 'Új ügy' })).not.toBeInTheDocument();
+  });
+
+  it('words the empty list for the role: create a case, or ask a colleague (assistants)', async () => {
+    setup([]);
+    const { unmount } = render(makeMe({ role: 'assistant' }));
+    expect(
+      await screen.findByText('Még nincs ügy. Kérje meg egy kollégáját, hogy vegye fel egy ügy tagjai közé.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Hozzon létre/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Új ügy' })).not.toBeInTheDocument();
+    unmount();
+
+    setup([]);
+    render(makeMe({ role: 'lawyer' }));
+    expect(await screen.findByText('Még nincs ügy. Hozzon létre egy új ügyet a kezdéshez.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Új ügy' })).toHaveLength(2);
   });
 
   it('validates the create form client-side before calling the API', async () => {

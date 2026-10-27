@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema) and `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns) and `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 19 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27 |
+| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`) |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -356,7 +356,8 @@ application always filters by `firm_id`.
 | `mfa_last_step` | integer, null | Last accepted TOTP time step (stops a code from being replayed) |
 | `failed_login_count` | integer | Lockout counter: 5 failures lock the account for 15 min, doubling up to 4 h (`api/auth.py`) |
 | `locked_until` | timestamptz, null | |
-| `last_login_at`, `password_changed_at`, `created_at` | timestamptz | |
+| `last_login_at` | timestamptz, null | Last completed sign-in; for an MFA user only after the second factor (a correct password alone is `auth.login.mfa_pending`) |
+| `password_changed_at`, `created_at` | timestamptz | |
 
 #### `taxonomy_items`: per-firm case types, procedural stages and drafting objectives
 
@@ -500,7 +501,7 @@ and a member whose role is too low gets `403 forbidden`.
 | `label` | varchar(100) | PDF pages in the document's content language: `"{n}. oldal"` (hu), `"Page {n}"` (en), `"पृष्ठ {n}"` (hi, mr), always with Latin digits so the label matches `page_no` (`languages.page_label`; `parse_page_label` and the frontend's `i18n/pageLabel.ts` also read Devanagari digits). `"¶ a–b"` (a range of paragraph numbers) for DOCX blocks in every language. Prompts and citations use the stored label; the UI shows the page in the user's interface language |
 | `text` | text | Canonical normalised text (`ingestion/normalize.normalize_text`). Every chunk offset points into this text. Tesseract pages (`ocr`) of a Hindi document have each `|` that Tesseract read for a danda stored as `।`, the spaces before it removed (`ingestion/extract_pdf.ocr_page_text`); a line with two or more bars is taken for a table row and stored as read. Vision pages (whose prompt writes the danda itself and `" \| "` between table cells), text-layer and DOCX text are stored as returned or extracted |
 | `method` | varchar(20) | `text` (PDF text layer) · `ocr` (Tesseract) · `vision` (Claude vision fallback) · `docx` |
-| `ocr_confidence` | float, null | Mean Tesseract word confidence. Below the language's threshold (60; 83 for Hindi and Marathi, pending the product owner's confirmation; `languages.LOW_CONFIDENCE_THRESHOLDS`) the document gets the `ocr_low_confidence` warning |
+| `ocr_confidence` | float, null | Mean Tesseract word confidence. Below the language's threshold (60; 83 for Hindi and Marathi; `languages.LOW_CONFIDENCE_THRESHOLDS`) the document gets the `ocr_low_confidence` warning |
 
 A DOCX has no stable pages, so its paragraphs and table rows are grouped into blocks of at most 12 units or
 about 3,000 characters (`ingestion/extract_docx.py`).
@@ -600,7 +601,7 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_templates_language`, migration `0002`). The API accepts one of the firm profile's output languages (a stored language is kept on `PUT`); `hu` for every Hungarian template |
 | `sections` | JSON | Ordered section definitions (§7.4) |
 | `is_active` | boolean | `DELETE /api/templates/{id}` only deactivates a template |
-| `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter` |
+| `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter`; clearing it on `PUT` (*Mark as reviewed*) also removes the starter notice from the start of `description` (`legal_content.strip_starter_disclaimer`) |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |
 | `created_at`, `updated_at` | timestamptz | |
@@ -711,9 +712,10 @@ PostgreSQL claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`. SQLite uses a c
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
 Action names written by the code (2026-10-17, rechecked 2026-10-27; the `firm.*` and `document.language_changed`
-actions came with the India legal profile): `analysis.requested`, `audit.exported`, `auth.login.failure`,
-`auth.login.locked`, `auth.login.success`, `auth.logout`, `auth.mfa.disabled`, `auth.mfa.enabled`,
-`auth.mfa.failure`, `auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`,
+actions came with the India legal profile, `auth.login.mfa_pending` with the UI audit of 2026-10-27):
+`analysis.requested`, `audit.exported`, `auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`,
+`auth.login.success`, `auth.logout`, `auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.verified`,
+`auth.password.changed`, `auth.password.failure`, `auth.session.revoked`,
 `case.created`, `case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`,
 `document.deleted`, `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`,
 `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
@@ -812,14 +814,15 @@ has changed.
 | Object | Purpose |
 |---|---|
 | Index `ix_chunks_fts`: `GIN (to_tsvector('hungarian', text))` on `chunks` | Full-text search. `services/search.py` uses exactly this expression. **Caveat from the migration and the tests:** under RLS PostgreSQL does not use this index, because the `@@` operator is not LEAKPROOF. Case-scoped search under the application role uses `ix_chunks_case_id` instead. The GIN index serves sessions that are not subject to RLS (maintenance, reporting). `alembic/env.py` hides it from autogenerate (`MIGRATION_ONLY_INDEXES`) |
-| Partial indexes `ix_chunks_fts_en`: `GIN (to_tsvector('english', text)) WHERE language = 'en'`, and `ix_chunks_fts_deva`: `GIN (to_tsvector('simple', translate(text, …))) WHERE language IN ('hi', 'mr')` (migration `0002`) | English and Devanagari (Hindi, Marathi) search. The `translate` folds Devanagari digits to Latin digits, the danda and double danda to a space, chandrabindu to anusvara and the nukta letters ऩ ऱ ऴ to न र ळ, and removes the nukta; its literals equal `verdictum.text.scripts.SEARCH_FOLD_FROM` / `SEARCH_FOLD_TO` (checked by a test). `services/search.py` builds exactly these expressions: one `OR` branch per language with a literal language check equal to the index predicate (a case with Hungarian documents only keeps the `ix_chunks_fts` statement). Hungarian and English text is not folded: a query with Devanagari digits is searched there in both digit forms on the query side (`websearch_to_tsquery(q) || websearch_to_tsquery(q_latin)`, 2026-10-26), a constant `tsquery` the same indexes serve, so no index changed. The `@postgres` tests assert that the indexes are used outside RLS; under RLS the caveat above applies. Also hidden from autogenerate |
+| Partial indexes `ix_chunks_fts_en`: `GIN (to_tsvector('english', text)) WHERE language = 'en'`, and `ix_chunks_fts_deva`: `GIN (to_tsvector('simple', translate(text, …))) WHERE language IN ('hi', 'mr')` (migration `0002`) | English and Devanagari (Hindi, Marathi) search. The `translate` folds Devanagari digits to Latin digits, the danda and double danda to a space, chandrabindu to anusvara and the nukta letters ऩ ऱ ऴ to न र ळ, and removes the nukta; its literals equal `verdictum.text.scripts.SEARCH_FOLD_FROM` / `SEARCH_FOLD_TO` (checked by a test). `services/search.py` builds exactly these expressions: one `OR` branch per language with a literal language check equal to the index predicate (a case with Hungarian documents only has no language predicate and uses the `ix_chunks_fts` expression, since 2026-10-27 together with the prefix arm on the expression of `ix_chunks_fts_simple`). Hungarian and English text is not folded: a query with Devanagari digits is searched there in both digit forms on the query side (`websearch_to_tsquery(q) || websearch_to_tsquery(q_latin)`, 2026-10-26), a constant `tsquery` the same indexes serve, so no index changed. The `@postgres` tests assert that the indexes are used outside RLS; under RLS the caveat above applies. Also hidden from autogenerate |
+| Index `ix_chunks_fts_simple`: `GIN (to_tsvector('simple', text))` on every chunk (migration `0003`) | The prefix arm of the Hungarian and English search (2026-10-27): a word also matches by the prefix of its stem, as on SQLite, which finds what the Snowball stemmer reduces differently (`kötbért`), phrases across hyphenated words and the later groups of hyphenated numbers. Not partial, because the statement of a Hungarian-only case has no language predicate. With it the Hungarian and English statements stay index-served outside RLS (a `BitmapOr` with `ix_chunks_fts` or `ix_chunks_fts_en`); under RLS the caveat above applies. Also hidden from autogenerate |
 | Policies `tenant_isolation` (13 tables) and `audit_insert_untenanted` | §5 |
 | Function `audit_events_reject_change()` (plpgsql, `search_path = pg_catalog`) | Raises `insufficient_privilege` |
 | Row trigger `audit_events_append_only` (`BEFORE UPDATE OR DELETE`) | Rejects changes to audit rows for **every** role, the table owner included, as long as the trigger exists. The application role cannot remove it (it does not own the table and has no DDL rights). The schema-owner role that `migrate` uses owns the table, so it (or a superuser) could drop or disable the trigger: keep the owner credentials out of the running application |
 | Statement trigger `audit_events_no_truncate` (`BEFORE TRUNCATE`) | Rejects TRUNCATE |
 | Grants to the app role | §5 |
 
-The three full-text indexes, as the migrations create them (the `0002` statements are one line each in the code;
+The four full-text indexes, as the migrations create them (the `0002` statements are one line each in the code;
 the `translate()` literals equal `sql_unicode_literal(SEARCH_FOLD_FROM)` and `sql_unicode_literal(SEARCH_FOLD_TO)`
 of `verdictum.text.scripts`):
 
@@ -836,6 +839,9 @@ CREATE INDEX ix_chunks_fts_deva ON chunks USING GIN
      U&'\0966\0967\0968\0969\096A\096B\096C\096D\096E\096F\0964\0965\0901\0929\0931\0934\093C',
      U&'0123456789  \0902\0928\0930\0933')))
   WHERE language IN ('hi', 'mr');
+
+-- 0003: every chunk, 'simple' configuration (the prefix match of Hungarian and English search)
+CREATE INDEX ix_chunks_fts_simple ON chunks USING GIN (to_tsvector('simple', text));
 ```
 
 The first argument lists the ten Devanagari digits, the danda and double danda, chandrabindu, the three
@@ -846,7 +852,8 @@ configuration needs a new partial index in a new migration, an entry in `MIGRATI
 (`backend/alembic/env.py`) and the same expression in `services/search.py`.
 
 `0001`'s `downgrade()` reverses all of these and then drops the tables. `0002`'s `downgrade()` drops its two indexes,
-its CHECK constraints and its columns, and moves users with the locale `hi` or `mr` to `en` (§12).
+its CHECK constraints and its columns, and moves users with the locale `hi` or `mr` to `en` (§12). `0003`'s
+`downgrade()` drops `ix_chunks_fts_simple`.
 
 ---
 
@@ -1029,6 +1036,7 @@ Built by `services/drafting.build_content` (also documented in `schemas/drafts.p
 | `paragraphs[].sources` | Verified sources (§7.1). Always empty for `fixed` sections |
 | `paragraphs[].support` | Same rule as §7.1. Fixed paragraphs are always `no_source` |
 | `paragraphs[].needs_review` | Forced to `true` while the text contains a `[[HIÁNYZÓ: …]]` or `[[MISSING: …]]` placeholder (a Hindi or Marathi keyword the model wrote is stored as `[[MISSING: …]]`) |
+| `paragraphs[].review_note` | Why the paragraph is flagged, or `null`: the model's note (at most 1,000 characters), or a note the service writes (`ai/output_text.DRAFT_TEXTS`): a missing-data marker, a flag the lawyer set by hand, or for fixed paragraphs, in the template's language, the empty case fields by name ("Missing from the case data: reference number.") and unknown placeholders. A manual edit that removes a marker clears the flag when the marker was its only reason |
 | `paragraphs[].edited` | `true` once a lawyer has changed the paragraph manually |
 | `missing_information` | Per section: the items the model reported. At top level: every `[[HIÁNYZÓ: …]]` or `[[MISSING: …]]` marker in the paragraphs plus all per-section items, deduplicated case-insensitively (at most 200) |
 | `review.flagged` | Paragraphs the UI highlights: AI paragraphs with `needs_review` or a `support` other than `supported`, and fixed paragraphs with `needs_review` |
@@ -1057,14 +1065,17 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 
 ### 7.9 `documents.warnings`
 
-A list of machine-readable codes (`services/ingestion/__init__.py`). The frontend translates them.
+A list of machine-readable codes (`services/ingestion/__init__.py`). The frontend translates every code, with a
+hint (`KNOWN_WARNINGS` in `frontend/src/features/documents/documentUtils.ts`; a test keeps it equal to the
+backend's `WARNING_*` codes). Re-processing a document in another language clears the codes of the previous run
+(`INGESTION_WARNINGS`); the two upload codes stay.
 
 | Code | Meaning |
 |---|---|
 | `duplicate_document` | A file with the same SHA-256 already exists in this case |
 | `pdf_active_content` | The PDF contains JavaScript or embedded files. Accepted, but flagged |
 | `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (off through the deployment switch or the firm's switch, the demo provider is active, the AI budget is used up, or the call failed) |
-| `ocr_low_confidence` | Mean Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi, pending the product owner's confirmation) on at least one page |
+| `ocr_low_confidence` | Mean Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi) on at least one page |
 | `ocr_failed` | OCR failed on a page |
 | `no_text` | No usable text could be extracted |
 | `ocr_language_unavailable` | Scanned pages of a language whose main Tesseract model is not in `VERDICTUM_OCR_LANGUAGES` (no Tesseract for the document) |
@@ -1149,9 +1160,9 @@ What the code deletes, when, and what it keeps.
 | Event | What is removed | What remains | Code |
 |---|---|---|---|
 | **Case deleted** (`DELETE /api/cases/{case_id}`, case owner only) | In one transaction: `chunks`, `document_pages`, `documents`, `qa_exchanges`, `analysis_runs`, `draft_versions`, `drafts`, `jobs` of the case, `case_members`, the case. Then, **after the commit**, the encrypted blobs. A blob that fails to delete is logged with its storage key and stays on the volume, still AES-256-GCM encrypted, until an operator removes it | `ai_usage` rows (`case_id` becomes `NULL` through the FK), `audit_events` (including the new `case.deleted` event, which stores the case title and the number of purged documents) | `services/cases.purge_case_rows`, `delete_case` |
-| **Document deleted** (`DELETE /api/documents/{document_id}`, case owner only) | Its `chunks` and `document_pages`, its queued or failed `document.ingest` jobs, the row. The blob is removed after the commit | `audit_events` (`document.deleted` with file name and SHA-256). Stored analysis results, Q&A answers and draft versions are **not rewritten**: their sources keep the quote text and file name, but the `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404) | `services/ingestion/pipeline.delete_document`, `api/documents.py` |
+| **Document deleted** (`DELETE /api/documents/{document_id}`, case owner only) | Its `chunks` and `document_pages`, its queued or failed `document.ingest` jobs, the row. The blob is removed after the commit | `audit_events` (`document.deleted` with file name and SHA-256). Stored analysis results, Q&A answers and draft versions are **not rewritten**: their sources keep the quote text and file name, but the `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404); the source drawer then shows the stored quote and says that the document was deleted | `services/ingestion/pipeline.delete_document`, `api/documents.py` |
 | **Document re-ingested** (admin retry of a failed `document.ingest` job) | The retry is refused for a `ready` document (409 `job_not_retryable`, reason `already_completed`). A failed document has pages and chunks only when an earlier ingestion succeeded and a later language change failed (next row). `replace_pages` is idempotent: every successful ingestion (also after a stale-lock re-queue) replaces the document's pages and chunks with new ids | Earlier AI results that cite the document then point to the old chunk ids, as above | `services/admin.retry_job`, `pipeline.replace_pages` |
-| **Document language changed** (`PATCH /api/documents/{document_id}`, case editor or owner) | Nothing at once: the document goes back to `uploaded`, its queued and failed ingest jobs are dropped and a new one is queued. Search and the AI context use only `ready` documents, so they skip it meanwhile. When the new ingestion succeeds, its `document_pages` and `chunks` are replaced with new ids | `document.language_changed` audit event. Stored analysis results, Q&A answers and draft versions keep their quote text, but after the replacement their `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404). If the new ingestion fails, the `failed` document keeps the pages and chunks of the previous language until an ingestion succeeds or the document is deleted | `services/ingestion/pipeline.change_content_language`, `replace_pages`, `mark_document_failed` |
+| **Document language changed** (`PATCH /api/documents/{document_id}`, case editor or owner) | Nothing at once: the document goes back to `uploaded`, the warnings of its previous run are cleared (the upload warnings stay), its queued and failed ingest jobs are dropped and a new one is queued. Search and the AI context use only `ready` documents, so they skip it meanwhile. When the new ingestion succeeds, its `document_pages` and `chunks` are replaced with new ids | `document.language_changed` audit event. Stored analysis results, Q&A answers and draft versions keep their quote text, but after the replacement their `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404). If the new ingestion fails, the `failed` document keeps the pages and chunks of the previous language until an ingestion succeeds or the document is deleted | `services/ingestion/pipeline.change_content_language`, `replace_pages`, `mark_document_failed` |
 | **Draft deleted** (case owner) | All its versions, then the draft | `ai_usage`, the `draft.deleted` audit event. A queued or running job for the draft stays in `jobs` and does nothing when it runs | `services/drafting.delete_draft` |
 | **Template "deleted"** | Nothing. `is_active` is set to false | Everything (`drafts.template_id` is NO ACTION) | `services/templates.deactivate_template` |
 | **User deactivated** (`PATCH /api/admin/users/{user_id}`) | Sessions are revoked | The user row and everything it created. Users are never hard-deleted (the `created_by_id` FKs are NO ACTION) | `services/admin.update_user` |
@@ -1184,14 +1195,14 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Two migrations | The schema is revision `0001` plus `0002` (languages and legal profile, §12). Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Three migrations | The schema is revision `0001` plus `0002` (languages and legal profile) and `0003` (a full-text index on PostgreSQL), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
 
 ## 12. Migrations
 
-Both revisions live in `backend/alembic/versions/`. On PostgreSQL all pending revisions run in one transaction
+The revisions live in `backend/alembic/versions/`. On PostgreSQL all pending revisions run in one transaction
 behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. The decision behind `0002` is
 [ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md).
 
@@ -1199,6 +1210,7 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 |---|---|---|
 | `0001_initial.py` (`0001`) | 2026-10-17 | The 19 tables, and on PostgreSQL the RLS policies, the append-only audit triggers, the grants and `ix_chunks_fts` (§5, §6) |
 | `0002_languages_and_legal_profile.py` (`0002`, revises `0001`) | 2026-10-20 | Hindi and Marathi, per-document content languages and the legal profile (below). No new tables |
+| `0003_prefix_search_index.py` (`0003`, revises `0002`) | 2026-10-27 | PostgreSQL only: the GIN index `ix_chunks_fts_simple` for the prefix match of Hungarian and English search (§6). Nothing else; its downgrade drops the index |
 
 ### 12.1 What migration `0002` changes
 

@@ -19,7 +19,7 @@ demo provider that needs no API key.
 | Path | What it is |
 |---|---|
 | `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (provider, `demo/`, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
-| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, ...): schema, PostgreSQL RLS, grants, triggers |
+| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, ...): schema, PostgreSQL RLS, grants, triggers, search indexes |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
 | `frontend/e2e/` | Playwright screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`; not a functional suite; not run in CI) |
@@ -68,9 +68,11 @@ Without GNU make, run the recipe from the `Makefile` directly. The full backend 
   changing one is a deliberate act with a version bump and an updated snapshot, never a side effect. The same holds
   for the Hungarian sample files (`samples/*.pdf`, `samples/*.docx`, `samples/manifest.json`), the Hungarian
   demo fixtures in `backend/verdictum/ai/demo/fixtures/` and the Hungarian demo outputs, pinned by golden snapshots
-  in `backend/tests/golden/`. Search keeps its Hungarian paths byte for byte: a case with only Hungarian documents
-  compiles to the earlier SQL statement, and a query without Devanagari digits keeps its statement and results
-  (`test_search_service.py`, golden `search_without_devanagari_digits.json`).
+  in `backend/tests/golden/`. Search statements are pinned the same way: a case with only Hungarian documents
+  compiles to the recorded Hungarian statement (`GOLDEN_HU_SQL`), and every query without Devanagari digits keeps
+  its recorded PostgreSQL statement and SQLite results (`test_search_service.py`, golden
+  `search_without_devanagari_digits.json`). They change only on purpose: the stem-prefix match added on
+  2026-10-27 regenerated the recorded statements and left the SQLite results unchanged.
 - **The Hungarian screenshot set `docs/images/screenshots/` is write-locked.** `npm run screenshots:hu` refuses to
   overwrite it unless `E2E_OVERWRITE_HU_SET=1` is set; do not set it unless the user asks for a new HU set.
 - **Interface bundles stay in step.** Every key exists in all four locale bundles (`parity.test.ts`), and the

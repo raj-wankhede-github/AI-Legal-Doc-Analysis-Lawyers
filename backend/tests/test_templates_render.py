@@ -134,14 +134,36 @@ def test_fixed_section_paragraphs_and_flags():
         "Tisztelettel:",
     ]
     first, second, third = section["paragraphs"]
-    assert first["needs_review"] is True and "case.reference_no" in first["review_note"]
-    assert second["needs_review"] is True and "{{7*7}}" in second["review_note"]
+    # The note names the empty case field as its marker does, never by its placeholder, and ends a sentence.
+    assert first["needs_review"] is True and first["review_note"] == "Az ügy adataiból hiányzik: ügyszám."
+    assert second["needs_review"] is True
+    assert second["review_note"] == "Ismeretlen helyőrző a sablonban: {{7*7}}."
     assert third["needs_review"] is False and third["review_note"] is None
     for paragraph in section["paragraphs"]:
         assert paragraph["support"] == "no_source" and paragraph["sources"] == []
         assert paragraph["edited"] is False
         assert paragraph["id"].startswith("p-") and len(paragraph["id"]) == 10
     assert len(taken) == 3
+
+
+@pytest.mark.parametrize(
+    ("language", "note"),
+    [
+        ("hu", "Az ügy adataiból hiányzik: ügyszám, az ügyfél neve."),
+        ("en", "Missing from the case data: reference number, client's name."),
+        ("hi", "मामले के विवरण में अनुपलब्ध: संदर्भ संख्या, मुवक्किल का नाम।"),
+        ("mr", "प्रकरणाच्या तपशिलात अनुपलब्ध: संदर्भ क्रमांक, अशिलाचे नाव."),
+    ],
+)
+def test_missing_case_data_note_names_the_fields_in_the_template_language(language, note):
+    spec = {"key": "heading", "title": "Heading", "kind": "fixed"}
+    spec["fixed_text"] = "{{case.reference_no}} {{case.client_name}} {{firm.name}}"
+    values = dict(VALUES, **{"case.reference_no": None, "case.client_name": None})
+    (paragraph,) = render_fixed_section(spec, values, set(), language=language)["paragraphs"]
+    assert paragraph["needs_review"] is True and paragraph["review_note"] == note
+    assert "case." not in paragraph["review_note"]  # never the placeholder name
+    for name in ("case.reference_no", "case.client_name"):  # the note and the marker name the field alike
+        assert MISSING_VALUE_LABELS[language][name] in paragraph["text"]
 
 
 def test_hungarian_dates_follow_the_budapest_calendar():

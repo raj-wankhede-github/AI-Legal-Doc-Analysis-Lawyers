@@ -72,9 +72,8 @@ def accept_invitation(
     response: Response,
     db: Session = Depends(get_db),
 ) -> MeEnvelope:
-    enforce_rate_limit(
-        request, f"invite-accept:ip:{client_ip(request)}", ACCEPT_LIMIT, WINDOW_S, code="too_many_attempts"
-    )
+    # No account exists yet, so the neutral ``rate_limited`` (not the "account locked" wording).
+    enforce_rate_limit(request, f"invite-accept:ip:{client_ip(request)}", ACCEPT_LIMIT, WINDOW_S)
     settings = get_settings(request)
     invitation = load_valid_invitation(db, token)
     email = invitation.email.strip().lower()

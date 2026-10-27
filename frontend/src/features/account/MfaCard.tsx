@@ -53,8 +53,6 @@ class MalformedEnrolmentError extends Error {
   }
 }
 
-const RECOVERY_FILE_NAME = 'verdictum-helyreallitasi-kodok.txt';
-
 // ---------------------------------------------------------------------------------------------
 // Setup flow (QR + manual key + confirmation code)
 // ---------------------------------------------------------------------------------------------
@@ -187,7 +185,7 @@ function RecoveryCodesPanel({ codes, email, onDone }: RecoveryCodesPanelProps) {
 
   const download = (): void => {
     const text = recoveryCodesText(codes, t('mfa.recovery_file_header', { email }), t('mfa.recovery_file_note'));
-    saveBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), RECOVERY_FILE_NAME);
+    saveBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), t('mfa.recovery_file_name'));
   };
 
   return (

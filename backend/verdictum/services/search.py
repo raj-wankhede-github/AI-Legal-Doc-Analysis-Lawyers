@@ -2,11 +2,18 @@
 
 Every chunk is searched with the profile of its language (``languages.SEARCH_PROFILE_OF``):
 
-* ``hungarian`` (``hu``) and ``english`` (``en``): PostgreSQL matches
-  ``to_tsvector('<config>', chunks.text) @@ websearch_to_tsquery('<config>', :q)`` and ranks with ``ts_rank``;
-  ``websearch_to_tsquery`` never raises on syntax. The Python path uses casefolded tokens that keep their
+* ``hungarian`` (``hu``) and ``english`` (``en``): the Python path uses casefolded tokens that keep their
   accents: a query word matches a token exactly, or by a Hungarian-friendly prefix "stem" (``szerződésben``
-  matches ``szerződést``).
+  matches ``szerződést``). PostgreSQL matches ``to_tsvector('<config>', chunks.text) @@
+  websearch_to_tsquery('<config>', :q)`` (the Snowball stemmer; ``websearch_to_tsquery`` never raises on
+  syntax) OR, since 2026-10-27, the same prefix rule on the ``simple`` vector, ``to_tsvector('simple',
+  chunks.text) @@ to_tsquery('simple', :pq)`` (:func:`prefix_tsquery`), and ranks by the better ``ts_rank``.
+  The Snowball stemmer alone missed passages: it stems ``kötbért`` to ``kötb`` but ``kötbér`` to
+  ``kötbér``, puts a hyphenated word before its parts (``műszaki átadás-átvételi``: ``műsz`` 1,
+  ``átadás-átvétel`` 2, ``átadás`` 3, so the phrase ``"műszaki átadás"`` never matched), and stores a later
+  group of a hyphenated number with its sign (``01-09-987654``: ``-987654``). The prefix arm finds all of
+  these, as SQLite does; highlights also mark the words the Snowball stemmer matched
+  (:func:`snowball_lexemes`).
 * ``deva`` (``hi``, ``mr``): ``to_tsvector('simple', translate(chunks.text, FROM, TO)) @@ to_tsquery('simple',
   :dq)``. ``translate`` folds Devanagari digits, the danda, chandrabindu, the nukta and the nukta letters
   (``text.scripts.fold_search``). The tsquery text is built here (:func:`deva_tsquery`): a word is matched
@@ -15,15 +22,16 @@ Every chunk is searched with the profile of its language (``languages.SEARCH_PRO
   PostgreSQL's parser splits exactly like the stored text. Hindi and Marathi stopwords are skipped.
 
 Every vector expression is written exactly like its migration index (``ix_chunks_fts``, the partial
-``ix_chunks_fts_en`` / ``ix_chunks_fts_deva``). The regconfig names, the ``translate`` arguments and the
-language predicates are SQL constants from this module, never bound parameters: a parameter would defeat
-index-expression matching, could let input reach ``regconfig``, and in a generic plan (psycopg prepares a
-statement after 5 executions) the partial-index predicates could no longer be proved. Only the query strings
-are bound.
+``ix_chunks_fts_en`` / ``ix_chunks_fts_deva``, ``ix_chunks_fts_simple`` for the prefix arm). The regconfig
+names, the ``translate`` arguments and the language predicates are SQL constants from this module, never bound
+parameters: a parameter would defeat index-expression matching, could let input reach ``regconfig``, and in a
+generic plan (psycopg prepares a statement after 5 executions) the partial-index predicates could no longer be
+proved. Only the query strings are bound.
 
 A cheap pre-query gives the languages of the case's ready documents. A case whose ready documents are all
-``hu`` runs exactly the statement used before content languages existed. Otherwise there is one ``OR`` branch
-per profile, with the language predicate first, so each row computes only its own language's vector.
+``hu`` runs the Hungarian statement without a language predicate (the statement used before content languages
+existed, plus the prefix arm). Otherwise there is one ``OR`` branch per profile, with the language predicate
+first, so each row computes only its own language's vectors.
 
 **SQLite** (development / tests) scans the case's chunks in Python, with each row's profile (the query is
 parsed lazily, once per profile). Scoring is simple: per-term ``1 + log(1 + hits)`` (prefix hits weigh 0.6),
@@ -31,8 +39,10 @@ mildly normalised by chunk length.
 
 Every profile supports the ``websearch`` syntax subset: ``"exact phrase"``, ``-excluded``, ``a or b``. Words
 that contain punctuation (``EM-2026/0147``) are matched as phrases. An exclusion applies to the whole query,
-``(a | b) & !c``, in the ``deva`` branch and on SQLite; the ``hungarian`` and ``english`` branches on
-PostgreSQL keep ``websearch_to_tsquery``'s precedence, ``a | (b & !c)`` (today's Hungarian behaviour).
+``(a | b) & !c``, in every branch and on SQLite; in the ``hungarian`` and ``english`` branches on PostgreSQL
+an excluded word excludes a passage by either rule (Snowball or prefix; until 2026-10-27 they kept
+``websearch_to_tsquery``'s precedence, ``a | (b & !c)``). Stopwords are not searched on their own; the words
+skipped are reported (:attr:`SearchResult.ignored_words`), so the interface can say why nothing was found.
 
 Queries are NFC-normalised and stripped of invisible code points first (``text.scripts.normalize_query``),
 like the stored text: a decomposed (macOS) or pasted query compares like a typed one. Stored text is never
@@ -45,8 +55,8 @@ as ``004512``), which finds the numbers those passages usually write. An exclude
 is excluded in both forms. PostgreSQL ORs the two ``websearch_to_tsquery`` values (``||``) and ranks a
 passage by the better of the two; SQLite ORs the two parsed queries. This is query-side only: the stored text
 and the index expressions stay as they are (no migration, no re-index), and a GIN expression index serves any
-``tsquery`` value. A query without Devanagari digits is unchanged, byte for byte, so its statement and its
-results are too; the Latin-digit query ``004512`` still finds only ``004512`` there.
+``tsquery`` value. A query without Devanagari digits gets the same statement as the Latin-digit query; the
+Latin-digit query ``004512`` still finds only ``004512`` there.
 
 Results carry a plain-text snippet (~240 characters around the first hit, line breaks shown as spaces, ``…``
 where text was cut) and highlight offsets ``[start, end)`` relative to the snippet. No markup is ever added:
@@ -75,6 +85,7 @@ from sqlalchemy import (
     or_,
     select,
 )
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
 from verdictum.errors import validation_failed
@@ -144,8 +155,11 @@ class QueryTerm:
     # deva only: per token the stem prefix it also matches (None: exact match only). None for hu/en terms,
     # which use match_token().
     prefixes: tuple[str | None, ...] | None = None
-    # deva only: the to_tsquery operands of the term, one per query word, joined with <->.
+    # The to_tsquery('simple') operands of the term, one per query word, joined with <->: the deva branch's
+    # query, and for hu/en terms the prefix arm of the PostgreSQL statement (match_token()'s rule).
     operands: tuple[str, ...] = ()
+    # hu/en only: the term as typed (casefolded, single spaces), for the Snowball exclusion on PostgreSQL.
+    source: str = ""
 
     @property
     def is_phrase(self) -> bool:
@@ -157,6 +171,8 @@ class ParsedQuery:
     alternatives: list[list[QueryTerm]] = field(default_factory=list)  # OR of ANDs
     excluded: list[QueryTerm] = field(default_factory=list)
     profile: SearchProfile = "hungarian"
+    # Words of the query that were not searched because they are stopwords (as typed), in query order.
+    ignored: list[str] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
@@ -179,18 +195,40 @@ def validate_query(q: str | None) -> str:
     return query
 
 
+def _tsquery_lexeme(value: str) -> str:
+    """A quoted ``to_tsquery`` operand (``'`` doubled, ``\\`` escaped)."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def _prefix_operand(token: str) -> str:
+    """The ``to_tsquery('simple', …)`` operand of one hungarian/english query token, by :func:`match_token`'s
+    rule: the stem as a prefix (``'kötbé':*`` also finds ``kötbért`` and ``kötbérigény``), exact for tokens
+    shorter than 3 characters. A number is exact, and also matches the signed form PostgreSQL's parser stores
+    for a number after a hyphen (``01-09-987654`` is ``01``, ``-09``, ``-987654``)."""
+    if token.isdigit():
+        return f"( {_tsquery_lexeme(token)} | {_tsquery_lexeme('-' + token)} )"
+    if len(token) < 3:
+        return _tsquery_lexeme(token)
+    return _tsquery_lexeme(stem(token)) + ":*"
+
+
 def _term(text: str, *, phrase: bool) -> QueryTerm | None:
-    tokens = tuple(WORD_RE.findall(text.casefold()))
+    folded = text.casefold()
+    tokens = tuple(WORD_RE.findall(folded))
     if not tokens:
         return None
     if len(tokens) == 1 and not phrase and tokens[0] in STOPWORDS:
         return None
-    return QueryTerm(tokens)
-
-
-def _tsquery_lexeme(value: str) -> str:
-    """A quoted ``to_tsquery`` operand (``'`` doubled, ``\\`` escaped)."""
-    return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
+    operands: list[str] = []
+    for word in folded.split():
+        found = list(WORD_RE.finditer(word))
+        if len(found) == 1:
+            operands.append(_prefix_operand(found[0].group()))
+        elif found:
+            # An identifier (EM-2026/0147, 4,50,000): one quoted operand, which PostgreSQL's parser splits
+            # exactly like the stored text (as in the deva branch). Its tokens match exactly.
+            operands.append(_tsquery_lexeme(word[found[0].start() : found[-1].end()]))
+    return QueryTerm(tokens, operands=tuple(operands), source=" ".join(folded.split()))
 
 
 def _deva_prefix(token: str) -> str | None:
@@ -251,8 +289,18 @@ def parse_query(query: str, profile: SearchProfile = "hungarian") -> ParsedQuery
                 alternatives=_union(typed.alternatives, folded.alternatives),
                 excluded=_union(typed.excluded, folded.excluded),
                 profile=profile,
+                ignored=_union(typed.ignored, folded.ignored),
             )
     return _parse(text, profile)
+
+
+def _is_stopword(word: str, profile: SearchProfile) -> bool:
+    """``word`` (one unquoted query word) is a single stopword of ``profile``, which :func:`_parse` skips."""
+    if profile == "deva":
+        tokens = WORD_RE.findall(fold_search(word.casefold()))
+        return len(tokens) == 1 and tokens[0] in _DEVA_STOPWORDS
+    tokens = WORD_RE.findall(word.casefold())
+    return len(tokens) == 1 and tokens[0] in STOPWORDS
 
 
 def _parse(text: str, profile: SearchProfile) -> ParsedQuery:
@@ -270,6 +318,8 @@ def _parse(text: str, profile: SearchProfile) -> ParsedQuery:
                 continue
             negated = word.startswith("-") and len(word) > 1
             term = make_term(word[1:] if negated else word, phrase=False)
+            if term is None and not negated and _is_stopword(word, profile) and word not in parsed.ignored:
+                parsed.ignored.append(word)
         if term is None:
             continue
         if negated:
@@ -338,14 +388,52 @@ def deva_tsquery(parsed: ParsedQuery) -> str | None:
         raise ValueError("deva_tsquery() needs a query parsed with the deva profile")
     if parsed.is_empty:
         return None
-    alternatives = [[_grouped(list(term.operands), "<->") for term in alt] for alt in parsed.alternatives]
-    if len(alternatives) == 1:
-        text = "( " + " & ".join(alternatives[0]) + " )"
-    else:
-        text = "( " + " | ".join(_grouped(terms, "&") for terms in alternatives) + " )"
+    text = _included_tsquery(parsed.alternatives)
     if parsed.excluded:
-        text += " & !( " + " | ".join(_grouped(list(t.operands), "<->") for t in parsed.excluded) + " )"
+        text += " & !" + _excluded_tsquery(parsed.excluded)
     return text
+
+
+def _included_tsquery(alternatives: list[list[QueryTerm]]) -> str:
+    """``( t1 & t2 )`` or ``( alt1 | alt2 )`` of the terms' operands (a phrase's joined with ``<->``)."""
+    texts = [[_grouped(list(term.operands), "<->") for term in alt] for alt in alternatives]
+    if len(texts) == 1:
+        return "( " + " & ".join(texts[0]) + " )"
+    return "( " + " | ".join(_grouped(terms, "&") for terms in texts) + " )"
+
+
+def _excluded_tsquery(excluded: list[QueryTerm]) -> str:
+    """``( excl1 | excl2 )`` of the excluded terms' operands."""
+    return "( " + " | ".join(_grouped(list(t.operands), "<->") for t in excluded) + " )"
+
+
+def prefix_tsquery(parsed: ParsedQuery) -> str | None:
+    """``to_tsquery('simple', …)`` text of the prefix arm of the hungarian and english branches on PostgreSQL:
+    the included terms with :func:`match_token`'s rule (stem prefix, exact short words and numbers), the
+    SQLite matching, which also finds what the Snowball stemmer misses (``kötbér`` -> ``kötbért``) and a
+    phrase ending on the first half of a hyphenated word (``"műszaki átadás"`` -> ``műszaki
+    átadás-átvételi``). ``None`` when nothing is left to search. Exclusions are separate
+    (:func:`prefix_exclusion_tsquery`)."""
+    if parsed.profile == "deva":
+        raise ValueError("prefix_tsquery() needs a query parsed with the hungarian or english profile")
+    return None if parsed.is_empty else _included_tsquery(parsed.alternatives)
+
+
+def prefix_exclusion_tsquery(parsed: ParsedQuery) -> str | None:
+    """``to_tsquery('simple', …)`` text of the excluded terms by :func:`match_token`'s rule, or ``None``."""
+    if parsed.profile == "deva":
+        raise ValueError(
+            "prefix_exclusion_tsquery() needs a query parsed with the hungarian or english profile"
+        )
+    return _excluded_tsquery(parsed.excluded) if parsed.excluded else None
+
+
+def snowball_exclusion_query(parsed: ParsedQuery) -> str | None:
+    """``websearch_to_tsquery`` text of the excluded terms (``"a" or "b c"``), so the Snowball stems of an
+    excluded word exclude a passage in every arm; ``None`` without exclusions."""
+    if not parsed.excluded:
+        return None
+    return " or ".join('"' + term.source.replace('"', " ") + '"' for term in parsed.excluded)
 
 
 class _ProfileQueries:
@@ -382,10 +470,17 @@ def match_token(query_token: str, token: str) -> float:
     return _PREFIX_WEIGHT if token.startswith(stem(query_token)) else 0.0
 
 
-def _token_weight(term: QueryTerm, offset: int, token: str) -> float:
+def _token_weight(
+    term: QueryTerm, offset: int, token: str, lexemes: Mapping[str, str] | None = None
+) -> float:
     query_token = term.tokens[offset]
     if term.prefixes is None:
-        return match_token(query_token, token)
+        weight = match_token(query_token, token)
+        if weight == 0.0 and lexemes is not None:
+            lexeme = lexemes.get(query_token)
+            if lexeme is not None and lexemes.get(token) == lexeme:
+                return _PREFIX_WEIGHT
+        return weight
     if token == query_token:
         return 1.0
     prefix = term.prefixes[offset]  # the same rule as the deva tsquery operand ('stem':* or exact)
@@ -410,13 +505,15 @@ def tokenize(text: str, profile: SearchProfile = "hungarian") -> list[Token]:
     return tokens
 
 
-def _term_hits(term: QueryTerm, tokens: list[Token]) -> list[tuple[int, int, float]]:
+def _term_hits(
+    term: QueryTerm, tokens: list[Token], lexemes: Mapping[str, str] | None = None
+) -> list[tuple[int, int, float]]:
     size = len(term.tokens)
     hits: list[tuple[int, int, float]] = []
     for index in range(len(tokens) - size + 1):
         weight = 1.0
         for offset in range(size):
-            token_weight = _token_weight(term, offset, tokens[index + offset][0])
+            token_weight = _token_weight(term, offset, tokens[index + offset][0], lexemes)
             if token_weight == 0.0:
                 weight = 0.0
                 break
@@ -468,13 +565,17 @@ def match_text(parsed: ParsedQuery, text: str) -> ChunkMatch | None:
     return best
 
 
-def highlight_spans(parsed: ParsedQuery, text: str) -> list[tuple[int, int]]:
-    """Spans of every include-term hit in ``text`` (used for PostgreSQL results)."""
+def highlight_spans(
+    parsed: ParsedQuery, text: str, lexemes: Mapping[str, str] | None = None
+) -> list[tuple[int, int]]:
+    """Spans of every include-term hit in ``text`` (used for PostgreSQL results). With ``lexemes`` (hungarian
+    or english, from :func:`snowball_lexemes`) a word also counts when it has the Snowball lexeme of the
+    query word, as in PostgreSQL's match (``napjáig`` and ``napon`` are both ``nap``)."""
     tokens = tokenize(text, parsed.profile)
     spans: list[tuple[int, int]] = []
     for alternative in parsed.alternatives:
         for term in alternative:
-            spans.extend((start, end) for start, end, _ in _term_hits(term, tokens))
+            spans.extend((start, end) for start, end, _ in _term_hits(term, tokens, lexemes))
     return _merge(spans)
 
 
@@ -588,23 +689,83 @@ def _digit_params(forms: DigitForms) -> tuple[BindParameter[str], BindParameter[
     return bindparam("q", forms.typed), bindparam("q_latin", forms.latin)
 
 
+def _prefix_vector() -> ColumnElement[Any]:
+    """``to_tsvector('simple', chunks.text)``: the vector of the prefix arm, written exactly like the index
+    ``ix_chunks_fts_simple`` (migration 0003)."""
+    return func.to_tsvector(literal_column(_REGCONFIG["deva"]), Chunk.text)
+
+
+@dataclass(frozen=True)
+class _PrefixParams:
+    """The bound query texts of the prefix arm and the exclusions of the hungarian and english branches; one
+    set per statement (both branches parse a query alike, so they share the values)."""
+
+    include: BindParameter[str] | None
+    exclude_prefix: BindParameter[str] | None
+    exclude_snowball: BindParameter[str] | None
+
+    @classmethod
+    def of(cls, parsed: ParsedQuery) -> _PrefixParams:
+        include, prefix_out, snowball_out = (
+            prefix_tsquery(parsed),
+            prefix_exclusion_tsquery(parsed),
+            snowball_exclusion_query(parsed),
+        )
+        return cls(
+            None if include is None else bindparam("pq", include),
+            None if prefix_out is None else bindparam("px", prefix_out),
+            None if snowball_out is None else bindparam("sx", snowball_out),
+        )
+
+
+def _with_prefix_arm(
+    snowball: tuple[ColumnElement[bool], ColumnElement[Any]],
+    vector: ColumnElement[Any],
+    config: ColumnElement[Any],
+    params: _PrefixParams,
+) -> tuple[ColumnElement[bool], ColumnElement[Any]]:
+    """Match and rank of a hungarian or english branch: the Snowball match (``websearch_to_tsquery``) OR the
+    prefix arm (:func:`prefix_tsquery` on the ``simple`` vector), ranked by the better of the two; an excluded
+    word excludes a passage by either rule (exclusions apply to the whole query, as in the deva branch and on
+    SQLite)."""
+    match, rank = snowball
+    if params.include is None:
+        # Nothing to include (a query of exclusions only, or of stopwords only): the Snowball match alone, so
+        # a case whose documents are all Hungarian keeps the earlier statement for it.
+        return match, rank
+    simple: ColumnElement[Any] = literal_column(_REGCONFIG["deva"])
+    prefix_vector = _prefix_vector()
+    prefix_query = func.to_tsquery(simple, params.include)
+    match = or_(match, prefix_vector.op("@@")(prefix_query)).self_group()
+    rank = func.greatest(rank, func.ts_rank(prefix_vector, prefix_query))
+    if params.exclude_prefix is not None and params.exclude_snowball is not None:
+        excluded = or_(
+            vector.op("@@")(func.websearch_to_tsquery(config, params.exclude_snowball)),
+            prefix_vector.op("@@")(func.to_tsquery(simple, params.exclude_prefix)),
+        )
+        match = and_(match, ~excluded)
+    return match, rank
+
+
 def _hungarian_statement(
     query: str, *, firm_id: uuid.UUID | None, case_id: uuid.UUID | None, limit: int
 ) -> Any:
-    """The statement used before content languages existed, unchanged (pinned by a golden-string test) for a
-    query without Devanagari digits; with them, its match and rank take both digit forms
-    (:func:`_either_digit_form`)."""
+    """The statement of a case whose ready documents are all Hungarian: the statement used before content
+    languages existed (``websearch_to_tsquery`` on the ``hungarian`` vector, without a language predicate),
+    OR the prefix arm, minus the exclusions by either rule (:func:`_with_prefix_arm`). With Devanagari digits
+    the Snowball match and rank take both digit forms (:func:`_either_digit_form`)."""
     config: ColumnElement[Any] = literal_column(
         "'hungarian'::regconfig"
     )  # constant SQL, identical to the index expression
     vector = func.to_tsvector(config, Chunk.text)
     forms = digit_forms(query)
+    snowball: tuple[ColumnElement[bool], ColumnElement[Any]]
     if forms is None:
         tsquery = func.websearch_to_tsquery(config, query)
-        match: ColumnElement[bool] = vector.op("@@")(tsquery)
-        rank_expr: ColumnElement[Any] = func.ts_rank(vector, tsquery)
+        snowball = (vector.op("@@")(tsquery), func.ts_rank(vector, tsquery))
     else:
-        match, rank_expr = _either_digit_form(vector, config, *_digit_params(forms))
+        snowball = _either_digit_form(vector, config, *_digit_params(forms))
+    match, rank_expr = _with_prefix_arm(snowball, vector, config, _PrefixParams.of(parse_query(query)))
     rank = rank_expr.label("rank")
     return (
         _base_query(firm_id, case_id)
@@ -626,17 +787,20 @@ def search_statement(
     """The PostgreSQL search statement (a ``Select`` with a ``rank`` column) over chunks in ``languages``.
 
     ``query`` is the normalised query (:func:`~verdictum.text.scripts.normalize_query`). ``languages`` are
-    the content languages of the case's ready documents: exactly ``{"hu"}`` gives today's statement; any other
-    set one ``OR`` branch per search profile present. ``None`` when no branch has anything to search (no
-    languages, a deva-only case and a stopword-only query, or a query of exclusions only). A query of
-    exclusions only (``-memo``) finds nothing in any branch, as on SQLite: ``websearch_to_tsquery`` would turn
-    it into "every passage without the word" for Hungarian and English passages only. ``firm_id`` and
-    ``case_id`` must be passed; ``None`` is for EXPLAIN tests of the index plans only.
+    the content languages of the case's ready documents: exactly ``{"hu"}`` gives the Hungarian statement
+    (:func:`_hungarian_statement`, no language predicate); any other set one ``OR`` branch per search profile
+    present. ``None`` when no branch has anything to search (no languages, a deva-only case and a
+    stopword-only query, or a query of exclusions only). A query of exclusions only (``-memo``) finds nothing
+    in any branch, as on SQLite: ``websearch_to_tsquery`` would turn it into "every passage without the word"
+    for Hungarian and English passages only. ``firm_id`` and ``case_id`` must be passed; ``None`` is for
+    EXPLAIN tests of the index plans only.
 
-    A query with Devanagari digits runs in both digit forms in the Hungarian and English branches
+    The hungarian and english branches match by the Snowball stemmer OR by the prefix arm (the SQLite rule,
+    :func:`prefix_tsquery`, bound as ``pq``), minus the excluded words by either rule (``sx``, ``px``); see
+    :func:`_with_prefix_arm`. A query with Devanagari digits runs in both digit forms in their Snowball match
     (:func:`digit_forms`, :func:`_either_digit_form`; the typed form bound as ``q``, the Latin one as
-    ``q_latin``). The deva branch folds the digits on both sides anyway. A query without Devanagari digits
-    gets the statement it got before, byte for byte.
+    ``q_latin``); its prefix arm has both forms anyway (:func:`parse_query`). The deva branch folds the
+    digits on both sides.
     """
     present = set(languages)
     if present == {"hu"}:
@@ -645,6 +809,9 @@ def search_statement(
     forms = digit_forms(query)
     query_param: BindParameter[str] = bindparam("q", query)
     digit_params = None if forms is None else _digit_params(forms)
+    # hungarian and english parse a query alike: one parse, one set of prefix-arm parameters for both.
+    parsed = parse_query(query, "hungarian")
+    prefix_params = _PrefixParams.of(parsed)
     branches: list[tuple[ColumnElement[bool], ColumnElement[bool], ColumnElement[Any]]] = []
     for profile in _PROFILES:
         if profile not in profiles:
@@ -656,18 +823,19 @@ def search_statement(
             if deva_query is None:
                 continue  # every word is a stopword
             tsquery = func.to_tsquery(config, bindparam("dq", deva_query))
+            branches.append(
+                (_language_predicate(profile), vector.op("@@")(tsquery), func.ts_rank(vector, tsquery))
+            )
+            continue
+        if parsed.is_empty and parsed.excluded:
+            continue  # exclusions only (the deva branch and SQLite find nothing for them either)
+        if digit_params is not None:
+            snowball = _either_digit_form(vector, config, *digit_params)
         else:
-            parsed = parse_query(query, profile)
-            if parsed.is_empty and parsed.excluded:
-                continue  # exclusions only (the deva branch and SQLite find nothing for them either)
-            if digit_params is not None:
-                branches.append(
-                    (_language_predicate(profile), *_either_digit_form(vector, config, *digit_params))
-                )
-                continue
             tsquery = func.websearch_to_tsquery(config, query_param)
+            snowball = (vector.op("@@")(tsquery), func.ts_rank(vector, tsquery))
         branches.append(
-            (_language_predicate(profile), vector.op("@@")(tsquery), func.ts_rank(vector, tsquery))
+            (_language_predicate(profile), *_with_prefix_arm(snowball, vector, config, prefix_params))
         )
     if not branches:
         return None
@@ -714,16 +882,62 @@ def _ready_languages(db: Session, firm_id: uuid.UUID, case_id: uuid.UUID) -> set
     return set(db.scalars(stmt))
 
 
+# Snowball dictionaries of the hungarian and english configurations (constant SQL, never input).
+_STEMMED_PROFILES: Final[tuple[SearchProfile, ...]] = ("hungarian", "english")
+_LEXEMES_SQL: Final = sql_text(
+    "SELECT w, ts_lexize('hungarian_stem', w) AS hungarian, ts_lexize('english_stem', w) AS english "
+    "FROM unnest(CAST(:words AS text[])) AS w"
+)
+
+
+def snowball_lexemes(db: Session, words: Iterable[str]) -> dict[SearchProfile, dict[str, str]]:
+    """Per profile with a Snowball stemmer, the lexeme of each word (casefolded ``WORD_RE`` tokens; numbers
+    are left out, they match exactly); a stopword has none. One round trip (``ts_lexize``, no table access),
+    PostgreSQL only."""
+    distinct = sorted({word for word in words if not word.isdigit()})
+    result: dict[SearchProfile, dict[str, str]] = {profile: {} for profile in _STEMMED_PROFILES}
+    if not distinct:
+        return result
+    for row in db.execute(_LEXEMES_SQL, {"words": distinct}):
+        for profile in _STEMMED_PROFILES:
+            lexemes = getattr(row, profile)
+            if lexemes:
+                result[profile][row.w] = lexemes[0]
+    return result
+
+
 def _search_postgres(
-    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, queries: _ProfileQueries, limit: int
+    db: Session,
+    firm_id: uuid.UUID,
+    case_id: uuid.UUID,
+    queries: _ProfileQueries,
+    limit: int,
+    languages: set[str],
 ) -> list[SearchHit]:
-    languages = _ready_languages(db, firm_id, case_id)
     stmt = search_statement(queries.query, languages, firm_id=firm_id, case_id=case_id, limit=limit)
     if stmt is None:
         return []
+    rows = list(db.execute(stmt))
+    # The Snowball match (napjáig also finds nap and napon) is highlighted by lexeme: the words of the
+    # hungarian and english hits and of the query, stemmed once by PostgreSQL itself.
+    words: set[str] = set()
+    for row in rows:
+        profile = profile_of(row.language)
+        if profile != "deva":
+            words.update(token for token, _, _ in tokenize(row.text))
+            words.update(
+                token for alt in queries.get(profile).alternatives for term in alt for token in term.tokens
+            )
+    lexemes = snowball_lexemes(db, words) if words else {}
     return [
-        _hit(row, round(float(row.rank), 4), highlight_spans(queries.for_language(row.language), row.text))
-        for row in db.execute(stmt)
+        _hit(
+            row,
+            round(float(row.rank), 4),
+            highlight_spans(
+                queries.for_language(row.language), row.text, lexemes.get(profile_of(row.language))
+            ),
+        )
+        for row in rows
     ]
 
 
@@ -748,20 +962,42 @@ def _search_python(
     return [_hit(row, match.score, match.spans) for _, _, _, row, match in ranked]
 
 
+@dataclass(frozen=True)
+class SearchResult:
+    hits: list[SearchHit]
+    # Words of the query that were not searched because they are stopwords of a language of the case's ready
+    # documents ("mint", "the", "आहे"), so the interface can say so instead of only "no results".
+    ignored_words: list[str]
+
+
+def run_search(
+    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, q: str | None, limit: int = DEFAULT_LIMIT
+) -> SearchResult:
+    """Ranked hits for ``q`` among the ready documents of ``case_id`` (scoped to ``firm_id``), and the words
+    of the query that were skipped as stopwords."""
+    query = normalize_query(validate_query(q)).strip()
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    if not query:  # nothing but invisible characters
+        return SearchResult([], [])
+    queries = _ProfileQueries(query)
+    languages = _ready_languages(db, firm_id, case_id)
+    profiles = {profile_of(language) for language in languages}
+    ignored: list[str] = []
+    for profile in _PROFILES:
+        if profile in profiles:
+            ignored = _union(ignored, queries.get(profile).ignored)
+    if db.get_bind().dialect.name == "postgresql":
+        return SearchResult(_search_postgres(db, firm_id, case_id, queries, limit, languages), ignored)
+    if queries.get("hungarian").is_empty and queries.get("deva").is_empty:
+        return SearchResult([], ignored)
+    return SearchResult(_search_python(db, firm_id, case_id, queries, limit), ignored)
+
+
 def search(
     db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, q: str | None, limit: int = DEFAULT_LIMIT
 ) -> list[SearchHit]:
     """Ranked hits for ``q`` among the ready documents of ``case_id`` (scoped to ``firm_id``)."""
-    query = normalize_query(validate_query(q)).strip()
-    limit = max(1, min(int(limit), MAX_LIMIT))
-    if not query:  # nothing but invisible characters
-        return []
-    queries = _ProfileQueries(query)
-    if db.get_bind().dialect.name == "postgresql":
-        return _search_postgres(db, firm_id, case_id, queries, limit)
-    if queries.get("hungarian").is_empty and queries.get("deva").is_empty:
-        return []
-    return _search_python(db, firm_id, case_id, queries, limit)
+    return run_search(db, firm_id, case_id, q, limit).hits
 
 
 __all__ = [

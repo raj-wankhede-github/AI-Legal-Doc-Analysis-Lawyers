@@ -374,10 +374,12 @@ def change_content_language(
     Not committed. Returns ``False`` for the stored language (nothing is written). Otherwise one conditional
     ``UPDATE`` moves the document from ``ready``/``failed`` to ``uploaded``; when it matches no row (a
     concurrent request or the worker got there first) the result is 409 ``conflict``, so a double click
-    enqueues one job. The document's queued and failed ingest jobs are dropped, one new ``document.ingest``
-    job is enqueued and the change is audited (``document.language_changed {from, to}``). Raises 409 while
-    the document is uploaded or processing, and 422 ``invalid_language`` for a language the firm's profile
-    does not allow.
+    enqueues one job. The same ``UPDATE`` drops the warnings of the previous processing run
+    (``INGESTION_WARNINGS``, such as ``language_mismatch`` against the old language), which the new run sets
+    again; the upload warnings ``duplicate_document`` and ``pdf_active_content`` stay. The document's queued
+    and failed ingest jobs are dropped, one new ``document.ingest`` job is enqueued and the change is audited
+    (``document.language_changed {from, to}``). Raises 409 while the document is uploaded or processing, and
+    422 ``invalid_language`` for a language the firm's profile does not allow.
     """
     if document.status not in REPROCESSABLE_STATUSES:
         raise _document_busy()
@@ -387,6 +389,8 @@ def change_content_language(
     _, spec = _firm_profile(db, document.firm_id)
     if not is_content_language(content_language) or content_language not in spec.document_languages:
         raise _invalid_language("content_language")
+    # Only the worker writes warnings, never while the document is ready or failed (the UPDATE's condition).
+    upload_warnings = [w for w in (document.warnings or []) if w not in INGESTION_WARNINGS]
     result = db.execute(
         update(Document)
         .where(
@@ -394,7 +398,12 @@ def change_content_language(
             Document.firm_id == document.firm_id,
             Document.status.in_(REPROCESSABLE_STATUSES),
         )
-        .values(content_language=content_language, status="uploaded", error_code=None)
+        .values(
+            content_language=content_language,
+            status="uploaded",
+            error_code=None,
+            warnings=upload_warnings,
+        )
         .execution_options(synchronize_session=False)
     )
     if int(getattr(result, "rowcount", 0) or 0) == 0:
@@ -418,7 +427,7 @@ def change_content_language(
         request=request,
         details={"filename": document.filename, "from": previous, "to": content_language},
     )
-    db.expire(document, ["content_language", "status", "error_code"])
+    db.expire(document, ["content_language", "status", "error_code", "warnings"])
     logger.info(
         "document language changed",
         extra={"document_id": str(document.id), "previous": previous, "content_language": content_language},

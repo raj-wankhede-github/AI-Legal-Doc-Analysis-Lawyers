@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUncitedBlock, numberCitations } from '../citations';
+import { answerQuote, isUncitedBlock, numberCitations } from '../citations';
 import { normalizeExchange, normalizeExchangeList } from '../normalize';
 import { feeExchange, handoverCitation, handoverExchange, priceCitation, remarksCitation } from './fixtures';
 
@@ -60,5 +60,32 @@ describe('Q&A normalisation', () => {
     ]);
     expect(normalizeExchangeList({ items: [handoverExchange, { question: 'no id' }], total: 2 })).toHaveLength(1);
     expect(normalizeExchangeList('nope')).toEqual([]);
+  });
+});
+
+describe('answerQuote', () => {
+  const passage =
+    '4. A Vállalkozó a munkát 2026. július 14-én átadta. A Megrendelő a Munkát a mai napon hiánypótlással átveszi.\n' +
+    '5. A felek egyéb észrevételt nem tettek.';
+
+  it('returns the sentence of the passage that the answer block quotes', () => {
+    expect(answerQuote('Jegyzőkönyv, 1. oldal: „A Megrendelő a Munkát a mai napon hiánypótlással átveszi.”', passage)).toBe(
+      'A Megrendelő a Munkát a mai napon hiánypótlással átveszi.',
+    );
+    expect(answerQuote('Minutes, Page 1: “A felek egyéb észrevételt nem tettek.”', passage)).toBe(
+      'A felek egyéb észrevételt nem tettek.',
+    );
+  });
+
+  it('takes the longest quotation found in the passage and accepts an abridged one', () => {
+    const block = '"A Vállalkozó" said: „A Vállalkozó a munkát 2026. július 14-én átadta.” and „nem szerepel”';
+    expect(answerQuote(block, passage)).toBe('A Vállalkozó a munkát 2026. július 14-én átadta.');
+    expect(answerQuote('„A Megrendelő a Munkát a mai napon …”', passage)).toBe('A Megrendelő a Munkát a mai napon …');
+  });
+
+  it('returns null without a quotation from the passage', () => {
+    expect(answerQuote('A műszaki átadás-átvétel július 14-én történt.', passage)).toBeNull();
+    expect(answerQuote('„Ez a mondat nincs a szakaszban.”', passage)).toBeNull();
+    expect(answerQuote('„rövid”', passage)).toBeNull(); // too short to point at one place
   });
 });

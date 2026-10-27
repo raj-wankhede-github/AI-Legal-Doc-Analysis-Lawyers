@@ -1,6 +1,6 @@
 import { Button, Group, NativeSelect, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
-import { profileContext, useFirm } from '../../api/auth';
+import { profileContext, useFirm, useTaxonomyLabel } from '../../api/auth';
 import { CASE_STATUSES, isCaseStatus } from '../../api/cases';
 import { isContentLanguage } from '../../api/types';
 import { useTaxonomyOptions, type SelectOption } from './caseQueries';
@@ -23,6 +23,7 @@ export interface CaseFormFieldsProps {
 }
 
 /** Keeps a currently stored but now inactive taxonomy key selectable and visible. */
+/** The options plus the stored value when it is no longer active (deactivated taxonomy item). */
 function withCurrent(options: SelectOption[], current: string, inactiveLabel: (key: string) => string): SelectOption[] {
   if (!current || options.some((option) => option.value === current)) return options;
   return [...options, { value: current, label: inactiveLabel(current) }];
@@ -42,7 +43,10 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
     const error = errors[field];
     return error ? t(error.key, error.values) : undefined;
   };
-  const inactiveLabel = (key: string): string => t('form.inactive_option', { key });
+  // A deactivated case type or stage keeps its label: "Labour law (inactive)", not the key.
+  const label = useTaxonomyLabel();
+  const inactiveLabel = (kind: 'case_type' | 'procedural_stage') => (key: string): string =>
+    t('form.inactive_option', { key: label(kind, key) });
 
   return (
     <Stack gap="md">
@@ -62,7 +66,7 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
         <Select
           label={t('fields.case_type')}
           placeholder={t('form.case_type_placeholder')}
-          data={withCurrent(taxonomy.caseTypes, values.case_type, inactiveLabel)}
+          data={withCurrent(taxonomy.caseTypes, values.case_type, inactiveLabel('case_type'))}
           value={values.case_type || null}
           onChange={(value) => onChange('case_type', value ?? '')}
           error={errorText('case_type')}
@@ -76,7 +80,7 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
         <Select
           label={t('fields.procedural_stage')}
           placeholder={t('form.procedural_stage_placeholder')}
-          data={withCurrent(taxonomy.stages, values.procedural_stage, inactiveLabel)}
+          data={withCurrent(taxonomy.stages, values.procedural_stage, inactiveLabel('procedural_stage'))}
           value={values.procedural_stage || null}
           onChange={(value) => onChange('procedural_stage', value ?? '')}
           error={errorText('procedural_stage')}

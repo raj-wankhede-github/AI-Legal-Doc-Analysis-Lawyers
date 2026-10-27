@@ -201,7 +201,7 @@ provider's request id (useful in a support ticket with the provider). Details: [
 | See costs | Admin → Usage and costs (Használat és költségek): totals, a daily chart, breakdowns by user, case and purpose (`analysis.facts`, `analysis.issues`, `analysis.evidence`, `qa`, `draft.generate`, `draft.revise`, `ocr.vision`) and the latest calls. API: `GET /api/admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: current UTC month; at most 366 days) |
 | Set a budget | Admin → Settings (Beállítások): monthly AI budget in USD. Empty = unlimited, `0` = AI disabled. API: `PATCH /api/admin/settings` with `monthly_ai_budget_usd` |
 | When the budget is used up | New AI work (analysis, Q&A, drafting, revision) is refused with `402 ai_budget_exceeded` when it is requested; the OCR vision fallback is skipped during ingestion. The check is a **soft limit**: requests already admitted still complete and are recorded. Budget months are calendar months in UTC |
-| Vision OCR on or off | Two switches, both needed: the deployment's `VERDICTUM_OCR_VISION_FALLBACK` (default off) and the firm's Admin → Settings → *AI vision for low-confidence scans*. New Hungarian-profile firms start with the firm switch on, new India-profile firms with it off, and a switch to the India profile turns it off. The demo provider never uses vision. Each page read by vision is one `ocr.vision` call against the budget ([Deployment §8.1](deployment.md#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
+| Vision OCR on or off | Two switches, both needed: the deployment's `VERDICTUM_OCR_VISION_FALLBACK` (default off) and the firm's Admin → Settings → *AI vision for low-confidence scans*. While the deployment switch is off, the firm switch is shown off and cannot be changed; a note under it says when the firm's own setting is on and takes effect once the deployment switch is on. New Hungarian-profile firms start with the firm switch on, new India-profile firms with it off, and a switch to the India profile turns it off. The demo provider never uses vision. Each page read by vision is one `ocr.vision` call against the budget ([Deployment §8.1](deployment.md#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
 | Per-user throttle | Each user may start at most 30 AI requests per hour (shared `ai` limit for analysis, Q&A and drafting); beyond that `429 rate_limited` with `Retry-After` |
 | Error spikes | The usage report's `errors` total counts calls with status `error`, `refusal` or `truncated`. Many `ai_misconfigured` errors mean a bad key or model; `ai_unavailable` means the provider was unreachable or rate-limited (retried automatically) |
 
@@ -298,10 +298,10 @@ Other protections an operator may see in support requests (all answer `429` with
 
 - more than 20 failed logins from one IP address in 15 minutes, or 5 for an unknown e-mail address, are
   throttled (`too_many_attempts`);
-- MFA verification (10 attempts per session and 20 per user in 15 minutes) and password changes (5 per user in
-  15 minutes) answer `too_many_attempts`;
-- invitation links: 30 views (`rate_limited`) and 10 acceptance attempts (`too_many_attempts`) per IP address
-  in 15 minutes;
+- MFA verification (10 attempts per session and 20 per user in 15 minutes) answers `too_many_attempts`;
+  password changes (5 per user in 15 minutes), MFA setup (10 per user in 15 minutes) and enabling or disabling
+  MFA (counted against the 20 per user) answer `rate_limited`, because they lock nothing;
+- invitation links: 30 views and 10 acceptance attempts per IP address in 15 minutes (`rate_limited`);
 - uploads and changes of a document's language (one shared bucket): 100 per user per hour; AI requests: 30 per
   user per hour (`rate_limited`).
 
@@ -342,9 +342,10 @@ Rotate on a schedule agreed with the firm, and immediately if the key may have b
 
 **Side effects (from the code; plan for them):**
 
-- **Users must sign in again.** CSRF tokens are derived from the active key, so existing sessions can no longer
-  make changes (`403 csrf_failed`) until the user signs in again. Doing the rotation in a quiet period and
-  asking users to sign out first avoids confusion.
+- **Users must reload the app (or sign in again).** CSRF tokens are derived from the active key, so existing
+  sessions can no longer make changes (`403 csrf_failed`) until the app is reloaded: `GET /api/auth/me` then
+  re-issues the CSRF cookie. Doing the rotation in a quiet period and asking users to sign out first avoids
+  confusion.
 - **MFA recovery codes stop working.** They are stored as HMACs under the active key only. TOTP codes keep
   working. Users regain recovery codes by disabling and re-enabling MFA (needs password and a TOTP code; not
   possible when the firm requires MFA) or after an admin **Reset MFA** followed by re-enrolment.
@@ -420,6 +421,10 @@ curl -fsS https://your.domain.tld/api/ready
   commits. On a database with many documents the two plain `CREATE INDEX` builds of the partial full-text indexes
   on `chunks` are the long part (`CREATE INDEX CONCURRENTLY` is not possible inside the migration transaction).
   Plan a maintenance window.
+- **Upgrading to migration `0003` (prefix search index).** It builds one more GIN index on `chunks`
+  (`ix_chunks_fts_simple`, over `to_tsvector('simple', text)`), again a plain `CREATE INDEX` inside the migration
+  transaction, which blocks writes to `chunks` while it runs; on a database with many documents plan a short
+  window. It changes no data, and its downgrade only drops the index.
 - Jobs that were running during the restart are re-queued automatically after 15 minutes (stale lock) if the
   worker did not finish them within its 120-second stop grace period.
 
@@ -459,13 +464,13 @@ Also consider:
 | In the local TLS profile, `http://localhost:8080` redirects to `https://localhost/` (port 443) and fails | Caddy's HTTP→HTTPS redirect assumes the standard HTTPS port | Open `https://localhost:8443` directly, or use ports 80/443 |
 | Login fails with `403 origin_rejected` | The address in the browser is not in `VERDICTUM_ALLOWED_ORIGINS` (scheme, host and port must match) | Correct `VERDICTUM_ALLOWED_ORIGINS`, then `docker compose up -d` |
 | Login appears to work but the user is immediately signed out on plain HTTP | `VERDICTUM_COOKIE_SECURE=true` without HTTPS: the browser drops the `Secure` cookies (most browsers make an exception for `localhost`, so this shows up on other host names) | Use HTTPS, or the local evaluation profile |
-| Changes fail with `403 csrf_failed` for everyone | Master key rotated (or the session cookie and CSRF cookie are out of sync) | Users sign out and in again ([§8.1](#81-master-key-verdictum_master_key)) |
+| Changes fail with `403 csrf_failed` for everyone | Master key rotated (or the session cookie and CSRF cookie are out of sync) | Users reload the page, which re-issues the CSRF cookie, or sign out and in again ([§8.1](#81-master-key-verdictum_master_key)) |
 | `401 session_expired` | Idle (30 min) or absolute (12 h) session limit reached | Expected; sign in again. Limits are configurable |
-| `429 rate_limited` / `too_many_attempts` | Rate limit reached | Wait for `Retry-After`; for a locked account an admin can unlock it |
+| `429 rate_limited` / `too_many_attempts` | Rate limit reached | Wait for `Retry-After` (the web client names the wait, for example "Please try again in 15 minutes."); for a locked account an admin can unlock it |
 | Uploads stay "processing" | Worker stopped or crashed; or the job is waiting for a retry | `docker compose ps worker`, `docker compose logs worker`; restart the worker; check Admin → Jobs |
 | Upload rejected with `413 file_too_large` | File larger than `VERDICTUM_MAX_UPLOAD_MB` (API) or `VERDICTUM_PROXY_MAX_UPLOAD` (Caddy) | Raise both together if larger files are needed |
 | Upload rejected or document failed with `pdf_encrypted`, `pdf_unreadable`, `docx_unreadable`, `too_many_pages`, `macro_not_allowed`, … | The file itself is the problem | Ask the user to upload an unprotected, macro-free version; `too_many_pages` is bounded by `VERDICTUM_MAX_PAGES` |
-| Scanned PDF has no text; warning `ocr_unavailable` or `ocr_low_confidence` | OCR disabled, Tesseract missing (outside the image) or a poor scan. Hindi and Marathi pages count as low confidence below 83 (pending the product owner's confirmation; 60 for Hungarian and English); the viewer's page badge turns orange only below 60 | Check `VERDICTUM_OCR_ENGINE`; consider the vision fallback: `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider **and** the firm's switch in Admin → Settings ([Deployment §8.1](deployment.md#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
+| Scanned PDF has no text; warning `ocr_unavailable` or `ocr_low_confidence` | OCR disabled, Tesseract missing (outside the image) or a poor scan. Hindi and Marathi pages count as low confidence below 83 (60 for Hungarian and English); the viewer's page badge turns orange below the same threshold | Check `VERDICTUM_OCR_ENGINE`; consider the vision fallback: `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider **and** the firm's switch in Admin → Settings ([Deployment §8.1](deployment.md#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
 | Warning `ocr_language_unavailable`, `language_mismatch` or `text_layer_suspect` on a document | The deployment has no OCR model for the document's language, the text looks like another language, or a Hindi or Marathi text layer is broken | See [§12.1](#121-document-language-warnings) |
 | Changing a document's language answers `409 conflict` | The document is still uploaded or processing, or another change got there first | Wait until it is ready or failed, then try again ([§12.2](#122-changing-a-documents-language)) |
 | `migrate` fails with `Verdictum migration 0002 needs a UTF8 database` | The database does not use UTF-8 | Move it to UTF-8 ([Deployment §7.3](deployment.md#73-database-encoding)); nothing was changed |
@@ -492,26 +497,31 @@ own; when something does not fit, the document gets a warning, which the web cli
 |---|---|---|
 | `ocr_language_unavailable` | The allow-list `VERDICTUM_OCR_LANGUAGES` lacks the first Tesseract model of the document's language (for example `hin` for a Hindi document), and vision did not read the page. Pages with a text layer are kept; scanned pages have no text | Add the model to the allow-list (the image contains `hun`, `eng`, `hin` and `mar`) and run `docker compose up -d`. Documents processed before keep their state; there is no "process again in the same language" action. Either an editor changes the document's language to another allowed one and, once that run has finished, back again ([§12.2](#122-changing-a-documents-language); two re-processings, both counted against the upload limit), or the case owner deletes it and it is uploaded again, after which the source links of earlier AI results to it answer `404` |
 | `language_mismatch` | The detected script or language disagrees with the chosen one: another script (Latin against Devanagari, unless the chosen script still has at least 20 % of the letters, as in bilingual forms), Hungarian against English, or Hindi against Marathi on strong evidence only (at least 10 marker words, 2 to 1). The language is never switched automatically | Check the document. If the language is wrong, an editor uses *Re-run OCR as …* (offered when the detected language is allowed for the firm) or *Change language…* ([§12.2](#122-changing-a-documents-language)) |
-| `text_layer_suspect` | A Hindi or Marathi PDF has a text layer that is not usable text, and a Tesseract re-read did not replace it. *Fragmented*: more than 20 % of the Devanagari words are split apart (Chrome and many other producers print Devanagari this way). *Legacy font*: non-Unicode Devanagari that reads back as Windows-1252 (Latin) characters; Shree-Lipi, the usual legacy font family in Maharashtra, is the primary check and Kruti Dev the second signal. The re-read uses Tesseract only, never vision, and replaces the layer only when it reaches the language's confidence threshold (83, pending the product owner's confirmation) and is better | Search and quotes on these pages may be unreliable. Check that the Tesseract models are installed ([§3.1](#31-ocr-language-packs-and-the-self-test)); without them the layer is kept and flagged. Otherwise upload a scan or an image-only PDF of the document, which OCR reads, or a Unicode version such as the Word file. Verdictum does not convert legacy fonts |
+| `text_layer_suspect` | A Hindi or Marathi PDF has a text layer that is not usable text, and a Tesseract re-read did not replace it. *Fragmented*: more than 20 % of the Devanagari words are split apart (Chrome and many other producers print Devanagari this way). *Legacy font*: non-Unicode Devanagari that reads back as Windows-1252 (Latin) characters; Shree-Lipi, the usual legacy font family in Maharashtra, is the primary check and Kruti Dev the second signal. The re-read uses Tesseract only, never vision, and replaces the layer only when it reaches the language's confidence threshold (83) and is better | Search and quotes on these pages may be unreliable. Check that the Tesseract models are installed ([§3.1](#31-ocr-language-packs-and-the-self-test)); without them the layer is kept and flagged. Otherwise upload a scan or an image-only PDF of the document, which OCR reads, or a Unicode version such as the Word file. Verdictum does not convert legacy fonts |
 
 `ocr_low_confidence` and `ocr_unavailable` are in the table above. For Hindi and Marathi the low-confidence
-threshold is 83 (pending the product owner's confirmation), so a page read at 60 to 82 has the warning while the
-viewer's page badge stays teal (it turns orange below 60).
+threshold is 83, so a page read below 83 has the warning and an orange page badge in the viewer (60 for
+Hungarian and English).
 
 ### 12.2 Changing a document's language
 
-An editor of the case changes the language with the document's *Change language…* action (or *Re-run OCR as …* on a
-`language_mismatch` warning). The API is `PATCH /api/documents/{document_id}` with `{"content_language": "mr"}`.
+An editor of the case changes the language with the document's *Change language…* action in the viewer (or
+*Re-run OCR as …* on a `language_mismatch` warning). A failed document opens in the viewer from the documents list
+too, so its language can be changed the same way. The API is `PATCH /api/documents/{document_id}` with
+`{"content_language": "mr"}`.
 
 - The document is processed again in the new language: OCR with that language's models, new page labels, new
   passages and the new search configuration. Its queued or failed ingest jobs are dropped and one new
-  `document.ingest` job is queued. With vision OCR on, a scan can cause new `ocr.vision` calls.
+  `document.ingest` job is queued. The warnings of the previous run are dropped at once (the upload warnings
+  `duplicate_document` and `pdf_active_content` stay), and the viewer loads the new page text once the run has
+  finished. With vision OCR on, a scan can cause new `ocr.vision` calls.
 - Only the document languages of the firm's legal profile are allowed (Hungarian profile: Hungarian and English;
   India profile: English, Hindi and Marathi); any other gets 422 `validation_error` (field code
   `invalid_language`). For a ready or failed document, the language it already has answers 200 and changes
   nothing.
 - While the document is uploaded or processing, the change answers `409 conflict`, and so does the second of two
-  concurrent changes, so a double click queues one job. Try again when the document is ready or failed.
+  concurrent changes, so a double click queues one job; the dialog stays open and says that the document is being
+  processed. Try again when the document is ready or failed.
 - Every request counts against the upload limit (100 per user per hour, shared with uploads), because a change runs
   OCR again; beyond it the answer is `429 rate_limited`.
 - It is audited as `document.language_changed` (file name, previous and new language).

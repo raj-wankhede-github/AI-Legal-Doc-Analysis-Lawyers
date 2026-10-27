@@ -64,6 +64,7 @@ from verdictum.ai.output_text import (
     NOTHING,
     DraftTexts,
     MetadataLabels,
+    as_sentence,
     draft_texts,
 )
 from verdictum.ai.prompts import load_prompt
@@ -92,7 +93,7 @@ from verdictum.languages import (
     profile_spec,
     prompt_id,
 )
-from verdictum.legal_content import STARTER_DISCLAIMERS
+from verdictum.legal_content import strip_starter_disclaimer
 from verdictum.models import (
     AnalysisRun,
     Case,
@@ -105,7 +106,12 @@ from verdictum.models import (
 )
 from verdictum.schemas.drafts import DraftVersionCreate
 from verdictum.services.analysis import taxonomy_label
-from verdictum.services.templates import placeholder_values, render_fixed_text, template_sections
+from verdictum.services.templates import (
+    missing_value_label,
+    placeholder_values,
+    render_fixed_text,
+    template_sections,
+)
 from verdictum.services.usage import record_failure, record_usage
 from verdictum.timeutils import utcnow
 
@@ -284,7 +290,9 @@ def render_fixed_section(
     """A fixed template section → paragraphs (support ``no_source``, not flagged unless a placeholder is
     unknown or a case field it needs is empty).
 
-    ``language`` is the template's language: it writes the missing-value markers and the review notes.
+    ``language`` is the template's language: it writes the missing-value markers and the review notes. A note
+    names an empty case field as its marker does (``Az ügy adataiból hiányzik: ügyszám.``), never by its
+    placeholder; each note is a sentence of its own.
     """
     texts = draft_texts(language)
     paragraphs: list[dict[str, Any]] = []
@@ -298,7 +306,8 @@ def render_fixed_section(
         if rendered.unknown_placeholders:
             notes.append(texts.unknown_placeholder + ", ".join(rendered.unknown_placeholders))
         if rendered.missing_values:
-            notes.append(texts.missing_case_data + ", ".join(rendered.missing_values))
+            fields = ", ".join(missing_value_label(name, language) for name in rendered.missing_values)
+            notes.append(texts.missing_case_data + fields)
         needs = bool(notes) or has_missing_marker(text)
         if needs and not notes:
             notes.append(texts.marker_note)
@@ -307,7 +316,7 @@ def render_fixed_section(
                 new_paragraph_id(taken),
                 text,
                 needs_review=needs,
-                review_note="; ".join(notes) if notes else None,
+                review_note=" ".join(as_sentence(note, language) for note in notes) if notes else None,
             )
         )
     return {
@@ -598,15 +607,27 @@ def _apply_flags(
     elif requested is True:
         paragraph["needs_review"] = True
         paragraph["review_note"] = old_note or texts.lawyer_flag_note
-    elif (
-        text_changed
-        and old_needs
-        and has_missing_marker(old_text)
-        and old_note in (None, "", texts.marker_note)
-    ):
+    elif text_changed and old_needs and has_missing_marker(old_text) and _marker_only_note(old_note):
         # The only reason for the flag was a placeholder the lawyer has now filled in.
         paragraph["needs_review"] = False
         paragraph["review_note"] = None
+
+
+def _marker_only_note(note: object) -> bool:
+    """True when a review note gives no reason for the flag but missing data, which the markers show.
+
+    That is no note, the generic marker note, or the note of a fixed paragraph that lists empty case fields
+    (each of which became a marker). A note that starts with anything else (an unknown placeholder, a
+    lawyer's or the model's note) keeps the flag. Notes of every draft language count: a fixed section is
+    written in its template's language, which may differ from the draft's (a Hungarian template kept after a
+    switch to the India profile)."""
+    if note is None or note == "":
+        return True
+    text = str(note)
+    return any(
+        text == texts.marker_note or text.startswith(texts.missing_case_data)
+        for texts in DRAFT_TEXTS.values()
+    )
 
 
 def apply_manual_edit(
@@ -1117,15 +1138,6 @@ def _ensure_passages(run: _Run) -> PassageSelection:
     return selection
 
 
-def _without_disclaimer(description: str) -> str:
-    """``description`` without a leading starter-template disclaimer (it is for the advocate, not a purpose
-    of the document)."""
-    for disclaimer in STARTER_DISCLAIMERS.values():
-        if description.startswith(disclaimer):
-            return description[len(disclaimer) :].strip()
-    return description
-
-
 def _template_meta(run: _Run) -> tuple[str, str]:
     template = run.template
     name = template.name if template is not None else run.draft.title
@@ -1136,7 +1148,8 @@ def _template_meta(run: _Run) -> tuple[str, str]:
         if template is not None
         else None
     )
-    description = _without_disclaimer(template.description or "") if template is not None else ""
+    # The starter notice is for the advocate, not a purpose of the document.
+    description = strip_starter_disclaimer(template.description or "") if template is not None else ""
     purpose = objective or ""
     if description:
         purpose = f"{purpose} – {description}" if purpose else description

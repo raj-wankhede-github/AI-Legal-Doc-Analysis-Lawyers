@@ -69,9 +69,14 @@ export interface CaseDetail extends CaseSummary {
 export interface CaseListParams {
   status?: CaseStatus;
   q?: string;
+  /** Only the caller's own cases, for a firm admin too (who otherwise sees every case of the firm). */
+  mine?: boolean;
   limit?: number;
   offset?: number;
 }
+
+/** Largest page `GET /api/cases` serves (`limit` 1–200). */
+export const CASE_LIST_MAX_LIMIT = 200;
 
 export interface CreateCaseRequest {
   title: string;
@@ -128,6 +133,7 @@ export const casesApi = {
       query: {
         status: params.status,
         q: params.q?.trim() || undefined,
+        mine: params.mine ? true : undefined,
         limit: params.limit,
         offset: params.offset,
       },
@@ -170,6 +176,37 @@ export function useCases(params: CaseListParams, options: { enabled?: boolean } 
     queryFn: ({ signal }) => casesApi.list(params, signal),
     placeholderData: keepPreviousData,
     enabled: options.enabled ?? true,
+  });
+}
+
+/** At most this many pages of 200 (10,000 cases) are read for the dashboard counts. */
+const MY_OPEN_CASES_MAX_PAGES = 50;
+
+/**
+ * Every open case the user is a member of (`?mine=true`, so a firm admin gets only their own
+ * cases), read page by page with the largest page size. `total` is the server's count, exact even
+ * past the page cap; `items` (newest activity first) carry the document counts.
+ */
+export async function fetchMyOpenCases(signal?: AbortSignal): Promise<Paginated<CaseSummary>> {
+  const items: CaseSummary[] = [];
+  let total = 0;
+  for (let page = 0; page < MY_OPEN_CASES_MAX_PAGES; page += 1) {
+    const result = await casesApi.list(
+      { status: 'open', mine: true, limit: CASE_LIST_MAX_LIMIT, offset: page * CASE_LIST_MAX_LIMIT },
+      signal,
+    );
+    items.push(...result.items);
+    total = result.total;
+    if (result.items.length < CASE_LIST_MAX_LIMIT || items.length >= total) break;
+  }
+  return { items, total };
+}
+
+/** The dashboard's open cases of the user (see {@link fetchMyOpenCases}); refreshed with every case list. */
+export function useMyOpenCases() {
+  return useQuery({
+    queryKey: [...caseKeys.lists(), 'mine-open'] as const,
+    queryFn: ({ signal }) => fetchMyOpenCases(signal),
   });
 }
 

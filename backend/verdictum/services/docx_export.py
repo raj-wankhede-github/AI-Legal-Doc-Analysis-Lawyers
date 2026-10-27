@@ -46,6 +46,7 @@ from docx.styles.style import ParagraphStyle
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
+from verdictum.ai.output_text import as_sentence
 from verdictum.ai.schemas.drafting import MISSING_MARKER_RE
 from verdictum.languages import page_label, parse_page_label
 from verdictum.models import Case, Draft, DraftVersion, Firm
@@ -484,10 +485,13 @@ def _text_runs(paragraph: Paragraph, text: str, *, highlight: bool) -> list[Run]
 
 
 def review_reasons(kind: str, paragraph: Mapping[str, Any], *, language: str = "hu") -> list[str]:
-    """Why a paragraph is flagged, in the draft's ``language`` (Word comment text)."""
+    """Why a paragraph is flagged, in the draft's ``language`` (Word comment text).
+
+    Every reason is a sentence: a review note without a sentence end gets the full stop of ``language``, so
+    the reasons joined in the comment do not run into each other."""
     labels = export_labels(language)
     reasons: list[str] = []
-    note = xml_safe(paragraph.get("review_note")).strip()
+    note = as_sentence(xml_safe(paragraph.get("review_note")).strip(), language)
     if paragraph.get("needs_review"):
         reasons.append(labels.review_with_note.format(note=note) if note else labels.review_paragraph)
     if kind != "fixed":

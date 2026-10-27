@@ -9,24 +9,29 @@ ADRs 0001 to 0014 were recorded on 2026-10-17, and ADR 0015 (2026-10-20) added l
 language per document for the Hindi, Marathi and India work. ADR 0009 was amended on 2026-10-19: English became
 the default UI language, with Hungarian kept as a full translation. It was amended again on 2026-10-20: Hindi and
 Marathi became selectable UI languages (machine translations, lazy-loaded). ADR 0015 amends ADRs 0002, 0005, 0006,
-0007, 0009, 0012 and 0014; each of them has a dated "Amendment (2026-10-20, ADR 0015)" section.
+0007, 0009, 0012 and 0014; each of them has a dated "Amendment (2026-10-20, ADR 0015)" section. After a UI test
+campaign on 2026-10-27, ADRs 0002 (prefix match in the Hungarian and English search, migration `0003`), 0009
+(localised theme, date fields, tab titles) and 0012 (demo fixes) got another dated amendment, and ADRs 0003, 0007,
+0008 and 0015 were updated in place (a reload now repairs a `vd_csrf` cookie that no longer matches; the viewer's
+page badge uses the per-language OCR threshold; the product owner confirmed the Hindi and Marathi threshold of 83;
+the Hungarian search statement gained the prefix match).
 
 ## Index
 
 | # | Title | Status | Area |
 |---|---|---|---|
 | [0001](0001-modular-monolith.md) | Modular monolith with an API process and a worker process | Accepted | Structure |
-| [0002](0002-postgresql-system-of-record-fts-and-job-queue.md) | PostgreSQL as system of record, full-text search and job queue (no Redis or Celery) | Accepted (amended 2026-10-20) | Persistence, jobs |
+| [0002](0002-postgresql-system-of-record-fts-and-job-queue.md) | PostgreSQL as system of record, full-text search and job queue (no Redis or Celery) | Accepted (amended 2026-10-20, 2026-10-27) | Persistence, jobs |
 | [0003](0003-server-side-sessions-and-csrf.md) | Server-side opaque sessions with signed CSRF tokens instead of JWTs | Accepted | Security |
 | [0004](0004-tenant-isolation-app-level-and-rls.md) | Tenant isolation in the application plus PostgreSQL Row-Level Security | Accepted | Security, data |
 | [0005](0005-grounding-structured-outputs-quote-verification-citations.md) | Grounding through structured outputs and server-side quote verification; native citations for Q&A | Accepted (amended 2026-10-20) | AI |
 | [0006](0006-full-context-first-passage-selection.md) | Full-context-first passage selection without embeddings in v1 | Accepted (amended 2026-10-20) | AI |
 | [0007](0007-tesseract-ocr-with-vision-fallback.md) | Local Tesseract OCR with an optional Claude vision fallback | Accepted (amended 2026-10-20) | Ingestion |
 | [0008](0008-aes-gcm-encryption-at-rest-hkdf-keys.md) | AES-256-GCM ciphertext envelope with HKDF-derived keys and key ids | Accepted | Security |
-| [0009](0009-frontend-react-mantine-tanstack-i18next.md) | React, Mantine, TanStack Query and i18next, Hungarian first | Accepted (amended 2026-10-19, 2026-10-20) | Frontend |
+| [0009](0009-frontend-react-mantine-tanstack-i18next.md) | React, Mantine, TanStack Query and i18next, Hungarian first | Accepted (amended 2026-10-19, 2026-10-20, 2026-10-27) | Frontend |
 | [0010](0010-pypdfium2-instead-of-pymupdf.md) | pypdfium2 instead of the AGPL-licensed PyMuPDF | Accepted | Ingestion, licensing |
 | [0011](0011-claude-provider-abstraction-bedrock-eu.md) | Claude through a provider abstraction, with an Amazon Bedrock EU option | Accepted | AI |
-| [0012](0012-offline-demo-provider.md) | Offline, deterministic demo provider | Accepted (amended 2026-10-20) | AI, development |
+| [0012](0012-offline-demo-provider.md) | Offline, deterministic demo provider | Accepted (amended 2026-10-20, 2026-10-27) | AI, development |
 | [0013](0013-single-host-docker-compose-behind-caddy.md) | Single-host Docker Compose deployment behind Caddy | Accepted | Deployment |
 | [0014](0014-section-based-drafting-with-immutable-versions.md) | Section-based drafting with immutable versions and optimistic concurrency | Accepted (amended 2026-10-20) | Drafting |
 | [0015](0015-legal-profiles-and-per-document-content-language.md) | Legal profiles and a content language per document | Accepted | Languages, ingestion, search, AI |

@@ -1,9 +1,13 @@
 /*
  * Reading layout for extracted page text: a calm serif column (documents are read, not coded),
- * paragraph line breaks preserved, chunk (passage) boundaries marked subtly.
+ * paragraph line breaks preserved, chunk (passage) boundaries marked subtly. None of the serif
+ * faces has Devanagari glyphs, so Hindi and Marathi text falls through to the self-hosted Noto Sans
+ * Devanagari (styles/global.css) before the generic family, as in the rest of the app; without it
+ * the system's fallback font draws it, or empty boxes where there is none (headless Linux).
  */
 .page {
-  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif;
+  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman',
+    'Noto Sans Devanagari', serif;
   font-size: 1.0625rem;
   line-height: 1.75;
   max-width: 46rem;

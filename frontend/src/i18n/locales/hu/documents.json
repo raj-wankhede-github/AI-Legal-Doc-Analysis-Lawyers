@@ -48,19 +48,25 @@
   "warnings": {
     "ocr_unavailable": "Szövegfelismerés nem érhető el",
     "ocr_low_confidence": "Bizonytalan szövegfelismerés",
+    "ocr_failed": "Sikertelen szövegfelismerés",
+    "no_text": "Nincs kinyerhető szöveg",
     "ocr_language_unavailable": "Az OCR-nyelv nem érhető el",
     "language_mismatch": "Lehet, hogy hibás a nyelv",
     "text_layer_suspect": "A szövegréteg olvashatatlan lehet",
     "duplicate_document": "Lehetséges másolat",
+    "pdf_active_content": "Aktív tartalom a PDF-ben",
     "unknown": "Figyelmeztetés"
   },
   "warning_hints": {
     "ocr_unavailable": "Egyes szkennelt oldalak szövegét nem sikerült kinyerni, mert a szövegfelismerés nem érhető el. Ezek az oldalak üresek maradnak, és nem szerepelnek az elemzésekben.",
     "ocr_low_confidence": "A szkennelt oldalak felismerése bizonytalan volt. Az összegeket, dátumokat és neveket ellenőrizze az eredeti dokumentumban.",
+    "ocr_failed": "Egyes szkennelt oldalakon a szövegfelismerés hibával leállt. Ezeknek az oldalaknak nincs szövegük, és nem szerepelnek az elemzésekben.",
+    "no_text": "A dokumentumból nem sikerült szöveget kinyerni, ezért a keresés és az MI-funkciók nem tudják használni és idézni. Ellenőrizze az eredeti fájlt és a dokumentum nyelvét.",
     "ocr_language_unavailable": "Ebben a telepítésben nincs OCR-modell a dokumentum nyelvéhez. A szövegréteggel rendelkező oldalak megmaradtak; a szkennelt oldalaknak nincs szövege.",
     "language_mismatch": "A szöveg írásrendszere eltér a kiválasztott dokumentumnyelvétől. Ellenőrizze a nyelvet, és dolgozza fel újra a dokumentumot.",
     "text_layer_suspect": "A PDF szövegrétege hibásnak tűnik (szétesett szavak, vagy régi betűkészlet, amely nem valódi dévanágari szöveget tárol), és a szövegfelismerés nem tudta helyettesíteni. Ezeken az oldalakon a keresés és az idézetek megbízhatatlanok lehetnek.",
     "duplicate_document": "Ugyanez a fájl már szerepel az ügy dokumentumai között.",
+    "pdf_active_content": "A PDF JavaScriptet vagy beágyazott fájlokat tartalmaz. A Verdictum ezeket soha nem futtatja és nem bontja ki, csak az oldalak szövegét használja. A letöltött eredeti fájlt óvatosan nyissa meg.",
     "unknown": "A feldolgozás során figyelmeztetés keletkezett ({{code}})."
   },
   "error_fallback": "A dokumentum feldolgozása nem sikerült.",
@@ -97,7 +103,9 @@
     "delete_confirm": "Biztosan törli a(z) „{{name}}” dokumentumot? Az elemzésekben és tervezetekben a rá mutató hivatkozások nem lesznek megnyithatók.",
     "deleted": "A dokumentum törölve.",
     "polling": "A feldolgozás állapota automatikusan frissül.",
-    "count": "{{count}} dokumentum"
+    "count": "{{count}} dokumentum",
+    "blocks": "Blokkok: {{count}}",
+    "blocks_hint": "A Word-fájlnak nincsenek rögzített oldalai: legfeljebb 12 bekezdésből álló blokkokban jelenik meg."
   },
   "search": {
     "title": "Keresés a dokumentumokban",
@@ -111,7 +119,9 @@
     "no_results": "Nincs találat erre: „{{query}}”.",
     "results": "Találatok: {{count}}",
     "results_label": "Keresési találatok",
-    "open": "Megnyitás a dokumentumban: {{filename}}, {{page}}"
+    "open": "Megnyitás a dokumentumban: {{filename}}, {{page}}",
+    "results_more": "Az első {{limit}} találat. További szavakkal szűkítheti a keresést.",
+    "common_words": "Önmagában nem kereshető, mert túl gyakori: {{words}}. Adjon meg egy konkrétabb szót."
   },
   "viewer": {
     "back": "Vissza a dokumentumokhoz",
@@ -141,6 +151,8 @@
     "no_pages": "A dokumentumnak nincsenek megjeleníthető oldalai.",
     "download": "Eredeti letöltése",
     "page_count": "{{count}} oldal",
-    "uploaded": "Feltöltötte: {{name}}, {{date}}"
+    "block_count": "Bekezdésblokkok: {{count}}",
+    "uploaded": "Feltöltötte: {{name}}, {{date}}",
+    "highlighted_search": "Keresési találat"
   }
 }

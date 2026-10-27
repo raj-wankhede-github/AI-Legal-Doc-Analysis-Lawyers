@@ -48,19 +48,25 @@
   "warnings": {
     "ocr_unavailable": "Text recognition unavailable",
     "ocr_low_confidence": "Uncertain text recognition",
+    "ocr_failed": "Text recognition failed",
+    "no_text": "No text found",
     "ocr_language_unavailable": "OCR language not available",
     "language_mismatch": "Language may be wrong",
     "text_layer_suspect": "Text layer may be unreadable",
     "duplicate_document": "Possible duplicate",
+    "pdf_active_content": "Active content in the PDF",
     "unknown": "Warning"
   },
   "warning_hints": {
     "ocr_unavailable": "The text of some scanned pages could not be extracted because text recognition is unavailable. These pages stay empty and are not included in analyses.",
     "ocr_low_confidence": "Text recognition of the scanned pages was uncertain. Check amounts, dates and names against the original document.",
+    "ocr_failed": "Text recognition failed on some scanned pages. These pages have no text and are not included in analyses.",
+    "no_text": "No text could be extracted from this document, so search and the AI features cannot use or cite it. Check the original file and the document language.",
     "ocr_language_unavailable": "This deployment has no OCR model for the document's language. Pages with a text layer were kept; scanned pages have no text.",
     "language_mismatch": "The text is in a different script than the selected document language. Check the language and process the document again.",
     "text_layer_suspect": "The PDF's text layer looks broken (words split apart, or a legacy font that is not real Devanagari text), and OCR could not replace it. Search and quotes on these pages may be unreliable.",
     "duplicate_document": "The same file is already among the documents of this case.",
+    "pdf_active_content": "The PDF contains JavaScript or embedded files. Verdictum never runs or extracts them and uses only the text of the pages. Open the downloaded original with care.",
     "unknown": "A warning was raised during processing ({{code}})."
   },
   "error_fallback": "The document could not be processed.",
@@ -97,12 +103,14 @@
     "delete_confirm": "Are you sure you want to delete “{{name}}”? References to it in analyses and drafts will no longer open.",
     "deleted": "The document has been deleted.",
     "polling": "The processing status refreshes automatically.",
-    "count": "{{count}} documents"
+    "count": "{{count}} documents",
+    "blocks": "Blocks: {{count}}",
+    "blocks_hint": "A Word file has no fixed pages: it is shown in blocks of up to 12 paragraphs."
   },
   "search": {
     "title": "Search the documents",
     "label": "Search term",
-    "placeholder": "e.g. late completion penalty, certificate of completion",
+    "placeholder": "Words as written in the documents, a name or a number",
     "placeholder_in": "e.g. dishonour, धनादेश, 004512",
     "submit": "Search",
     "clear": "Clear search",
@@ -111,7 +119,9 @@
     "no_results": "No results for “{{query}}”.",
     "results": "Results: {{count}}",
     "results_label": "Search results",
-    "open": "Open in document: {{filename}}, {{page}}"
+    "open": "Open in document: {{filename}}, {{page}}",
+    "results_more": "First {{limit}} results. Add words to narrow the search.",
+    "common_words": "Too common to be searched on its own: {{words}}. Add a more specific word."
   },
   "viewer": {
     "back": "Back to documents",
@@ -141,6 +151,8 @@
     "no_pages": "The document has no pages to display.",
     "download": "Download original",
     "page_count": "Pages: {{count}}",
-    "uploaded": "Uploaded by {{name}}, {{date}}"
+    "block_count": "Paragraph blocks: {{count}}",
+    "uploaded": "Uploaded by {{name}}, {{date}}",
+    "highlighted_search": "Search hit"
   }
 }

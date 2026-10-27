@@ -16,9 +16,9 @@ export interface ErrorAlertProps {
 
 /** Inline error box. Renders nothing when `error` is null/undefined. */
 export function ErrorAlert({ error, title, onRetry, hideRequestId = false }: ErrorAlertProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   if (error === null || error === undefined) return null;
-  const description = describeError(error, t);
+  const description = describeError(error, t, i18n.resolvedLanguage ?? i18n.language);
   return (
     <Alert
       color="red"

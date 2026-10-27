@@ -61,10 +61,12 @@ const ANY_LETTER = /\p{L}/u;
 /**
  * Strings that may stay in Latin script in Hindi and Marathi: brand names, language names (each
  * language is listed by its own name), codes and abbreviations used as-is (MT, OCR, UTC, currency
- * codes, the version tag `v3`) and placeholders whose English text is a proper name, a reference
- * number or an e-mail example.
+ * codes, the version tag `v3`), placeholders whose English text is a proper name, a reference
+ * number or an e-mail example, and download file names (kept ASCII so every file system and mail
+ * filter accepts them).
  */
 const LATIN_ALLOWED_KEYS = new Set<string>([
+  'account:mfa.recovery_file_name',
   'common:app_name',
   'common:footer',
   'common:languages.en',

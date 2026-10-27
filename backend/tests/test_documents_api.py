@@ -500,6 +500,10 @@ def test_language_change_reprocesses_the_document_and_is_audited(app, db, client
     changed = response.json()
     assert set(changed) == DOCUMENT_KEYS
     assert (changed["status"], changed["content_language"], changed["error_code"]) == ("uploaded", "en", None)
+    # The mismatch against the old language is gone while the document waits ("English · Language may be
+    # wrong · Detected language: English" would contradict itself); the new run sets its own warnings.
+    assert changed["warnings"] == []
+    assert client.get(f"/api/documents/{document_id}").json()["warnings"] == []
     queued = [job for job in _ingest_jobs(db, document_id) if job.status == "queued"]
     assert [job.payload for job in queued] == [{"document_id": str(document_id)}]  # the payload is unchanged
     event = _audit(db, "document.language_changed")[0]
@@ -520,6 +524,25 @@ def test_language_change_reprocesses_the_document_and_is_audited(app, db, client
     )
     assert _labels(db, document_id) == ["Page 1", "Page 2"]
     assert set(db.scalars(select(Chunk.language).where(Chunk.document_id == document_id))) == {"en"}
+
+
+def test_language_change_drops_processing_warnings_and_keeps_upload_warnings(db, client, settings):
+    world = make_world(db)
+    document = _stored_document(db, settings, world)
+    document.warnings = [
+        "duplicate_document",
+        "pdf_active_content",
+        "ocr_low_confidence",
+        "language_mismatch",
+        "no_text",
+    ]
+    db.commit()
+    login(client, world.editor)
+    response = _patch_language(client, document.id, "en")
+    assert response.status_code == 200, response.text
+    assert response.json()["warnings"] == ["duplicate_document", "pdf_active_content"]
+    db.expire_all()
+    assert db.get(Document, document.id).warnings == ["duplicate_document", "pdf_active_content"]
 
 
 def test_same_language_is_accepted_without_any_change(db, client, settings):

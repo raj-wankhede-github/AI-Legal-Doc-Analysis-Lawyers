@@ -108,12 +108,22 @@ export interface SearchHit {
 
 export interface SearchResponse {
   items: SearchHit[];
+  /**
+   * Query words that were not searched because they are too common (stopwords such as "the"), as typed.
+   * Optional: older servers do not send it.
+   */
+  ignored_words?: string[];
 }
 
 /** Server-side limits mirrored for client-side validation (the server stays authoritative). */
 export const SEARCH_MIN_LENGTH = 2;
 export const SEARCH_MAX_LENGTH = 200;
+/**
+ * Hits shown per search. One more is requested ({@link SEARCH_FETCH_LIMIT}), so the list can say that
+ * more passages match than are shown (the API returns no total).
+ */
 export const SEARCH_LIMIT = 20;
+export const SEARCH_FETCH_LIMIT = SEARCH_LIMIT + 1;
 export const DOCUMENT_POLL_INTERVAL_MS = 2_000;
 
 // ---------------------------------------------------------------------------------------------
@@ -123,7 +133,13 @@ export const DOCUMENT_POLL_INTERVAL_MS = 2_000;
 export const documentKeys = {
   list: (caseId: string) => ['cases', caseId, 'documents'] as const,
   detail: (documentId: string) => ['documents', documentId] as const,
-  page: (documentId: string, pageNo: number) => ['documents', documentId, 'pages', pageNo] as const,
+  /**
+   * One page of one processing run. `processedAt` is the document's `processed_at`: ingestion sets it whenever it
+   * stores new pages (a language change, a retried job), so text cached for an earlier run is never shown for a
+   * newer one, in this tab or after another tab or user had the document processed again.
+   */
+  page: (documentId: string, pageNo: number, processedAt: string | null) =>
+    ['documents', documentId, 'pages', pageNo, processedAt] as const,
   search: (caseId: string, q: string) => ['cases', caseId, 'search', q] as const,
 };
 
@@ -285,7 +301,7 @@ export const documentsApi = {
   filePath: (documentId: string) => apiPath`/api/documents/${documentId}/file`,
   search: (caseId: string, q: string, signal?: AbortSignal) =>
     api.get<SearchResponse>(apiPath`/api/cases/${caseId}/search`, {
-      query: { q, limit: SEARCH_LIMIT },
+      query: { q, limit: SEARCH_FETCH_LIMIT },
       signal,
     }),
   upload: uploadDocument,
@@ -322,11 +338,20 @@ export function useDocument(documentId: string | undefined) {
   });
 }
 
-/** Text and chunk boundaries of one page. Page text is immutable once the document is ready. */
-export function useDocumentPage(documentId: string | undefined, pageNo: number | null, enabled = true) {
+/**
+ * Text and chunk boundaries of one page of a processed document. The text of one processing run never changes, so
+ * it is cached per run (`processed_at`, see `documentKeys.page`): when the document is processed again, the new
+ * `processed_at` of its detail selects a new cache entry and the new text is fetched.
+ */
+export function useDocumentPage(
+  document: Pick<CaseDocument, 'id' | 'processed_at'> | undefined,
+  pageNo: number | null,
+  enabled = true,
+) {
+  const documentId = document?.id ?? '';
   return useQuery({
-    queryKey: documentKeys.page(documentId ?? '', pageNo ?? 0),
-    queryFn: ({ signal }) => documentsApi.page(documentId ?? '', pageNo ?? 0, signal),
+    queryKey: documentKeys.page(documentId, pageNo ?? 0, document?.processed_at ?? null),
+    queryFn: ({ signal }) => documentsApi.page(documentId, pageNo ?? 0, signal),
     enabled: enabled && !!documentId && pageNo !== null && pageNo > 0,
     staleTime: 5 * 60_000,
   });
@@ -345,15 +370,18 @@ export function useCaseSearch(caseId: string, query: string) {
 
 /**
  * Changes a document's content language. The server re-processes the document, which replaces all
- * of its pages and passages (new chunk ids), so every cached view of the document is refreshed and
- * cached passages are dropped (source links then open the page, see `SourceDrawer`). A 409 means
- * the document is being processed: the cached document is refreshed as well, so the UI shows that.
+ * of its pages and passages (new chunk ids), so the document, the case's document list and search
+ * are refreshed and cached passages are dropped (source links then open the page, see
+ * `SourceDrawer`). A 409 means the document is being processed: the cached document is refreshed as
+ * well, so the UI shows that. Only the detail is refreshed, not its cached pages (`exact`): the
+ * worker has not replaced them yet, and the run that does gives the document a new `processed_at`,
+ * which fetches its pages afresh (`useDocumentPage`).
  */
 export function useUpdateDocumentLanguage(caseId: string, documentId: string) {
   const queryClient = useQueryClient();
   const refresh = async (): Promise<void> => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: documentKeys.detail(documentId) }),
+      queryClient.invalidateQueries({ queryKey: documentKeys.detail(documentId), exact: true }),
       queryClient.invalidateQueries({ queryKey: documentKeys.list(caseId) }),
       queryClient.invalidateQueries({ queryKey: ['cases', caseId, 'search'] }),
     ]);

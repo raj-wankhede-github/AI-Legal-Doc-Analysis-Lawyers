@@ -388,6 +388,38 @@ describe('TemplateEditorPage – admin editor', () => {
     expect(api.callsTo('PUT', DETAIL_PATH)[0]!.body).toMatchObject({ language: 'mr' });
   });
 
+  it('keeps the label of a deactivated case type in the list and in the editor', async () => {
+    // Until 2026-10-27 a deactivated category showed as its key ("munkajog_regi (inaktív)").
+    const taxonomy = {
+      ...makeTaxonomy(),
+      inactive: {
+        case_types: [{ key: 'munkajog_regi', label_hu: 'Munkajog (régi)', label_en: 'Employment law (old)' }],
+        procedural_stages: [],
+        objectives: [],
+      },
+    };
+    const template = makeTemplate({ case_type: 'munkajog_regi' });
+    setup()
+      .on('GET', '/api/taxonomy', taxonomy)
+      .on('GET', '/api/templates', [template])
+      .on('GET', DETAIL_PATH, template);
+    const list = renderList(makeAdmin());
+    const [row] = await screen.findAllByTestId('template-row');
+    await waitFor(() => expect(within(row!).getByText('Munkajog (régi)')).toBeInTheDocument());
+    list.unmount();
+
+    renderEditor(makeAdmin());
+    await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
+    const caseType = screen.getByLabelText('Ügytípus');
+    await waitFor(() => expect(caseType).toHaveDisplayValue('Munkajog (régi) (inaktív)'));
+    expect(within(caseType).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Bármely',
+      'Polgári jog',
+      'Munkajog',
+      'Munkajog (régi) (inaktív)',
+    ]);
+  });
+
   it('deactivates an active template after confirmation', async () => {
     let current = makeTemplate();
     const api = setup().on('GET', DETAIL_PATH, () => jsonResponse(current));
@@ -399,6 +431,9 @@ describe('TemplateEditorPage – admin editor', () => {
     await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
     await user.click(screen.getByRole('button', { name: 'Sablon inaktiválása' }));
     const dialog = await screen.findByRole('dialog', { name: 'Inaktiválja a sablont?' });
+    // A soft delete: the dialog says the template can be reactivated, and nothing about "cannot be undone".
+    expect(dialog).toHaveTextContent('a sablon később újra aktiválható');
+    expect(dialog).not.toHaveTextContent('Ez a művelet nem vonható vissza.');
     await user.click(within(dialog).getByRole('button', { name: 'Sablon inaktiválása' }));
     await waitFor(() => expect(api.callsTo('DELETE', DETAIL_PATH)).toHaveLength(1));
     expect(await screen.findByTestId('template-inactive')).toBeInTheDocument();
@@ -408,8 +443,36 @@ describe('TemplateEditorPage – admin editor', () => {
   it('treats a malformed id as not found without calling the API', async () => {
     const api = setup();
     renderEditor(makeAdmin(), 't1');
-    expect(await screen.findByRole('alert')).toHaveTextContent('A keresett elem nem található');
-    expect(screen.getByRole('heading', { level: 2, name: 'Sablon szerkesztése' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'A sablon nem található' })).toBeInTheDocument();
+    expect(screen.getByText('A sablon nem létezik, vagy nincs hozzáférése a megtekintéséhez.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Vissza a sablonokhoz' })).toHaveAttribute('href', '/templates');
+    expect(screen.queryByRole('heading', { name: 'Sablon szerkesztése' })).not.toBeInTheDocument();
     expect(api.callsTo('GET', /\/api\/templates/)).toHaveLength(0);
+  });
+
+  it('shows a template of another firm or a deleted one as not found, with only a way back', async () => {
+    const missing = '00000000-0000-4000-8000-000000000000';
+    const api = setup().on('GET', `/api/templates/${missing}`, () =>
+      errorResponse(404, 'not_found', { requestId: 'req-404' }),
+    );
+    renderEditor(makeAdmin({ locale: 'en' }), missing);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Template not found' })).toBeInTheDocument();
+    expect(screen.getByText('The template does not exist or you do not have access to it.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to templates' })).toHaveAttribute('href', '/templates');
+    // A retry could never succeed, and a not-found page is not an error to report with a reference id.
+    expect(screen.queryByRole('heading', { name: 'Edit template' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reference ID/)).not.toBeInTheDocument();
+    expect(api.callsTo('GET', `/api/templates/${missing}`)).toHaveLength(1);
+  });
+
+  it('keeps the retry for other errors when the template cannot be loaded', async () => {
+    let calls = 0;
+    setup().on('GET', DETAIL_PATH, () => (++calls === 1 ? errorResponse(500, 'internal_error') : jsonResponse(makeTemplate())));
+    const { user } = renderEditor(makeAdmin());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Váratlan szerverhiba történt.');
+    await user.click(screen.getByRole('button', { name: 'Újrapróbálás' }));
+    expect(await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)')).toBeInTheDocument();
   });
 });

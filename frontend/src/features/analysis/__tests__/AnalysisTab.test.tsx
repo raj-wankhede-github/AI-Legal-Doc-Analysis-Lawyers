@@ -5,10 +5,12 @@ import type { CaseRole, Me } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
 import { makeChunk, makeIndiaFirm, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
+import { makeDocument } from '../../documents/__tests__/documentFixtures';
 import { AnalysisTab } from '../AnalysisTab';
-import { CASE_ID, factsResult, makeRun, summaryOf } from './fixtures';
+import { CASE_ID, DOCS, factsResult, makeRun, summaryOf } from './fixtures';
 
 const LIST_PATH = `/api/cases/${CASE_ID}/analyses`;
+const DOCUMENTS_PATH = `/api/cases/${CASE_ID}/documents`;
 const detailPath = (id: string) => `/api/analyses/${id}`;
 
 const factsRun = makeRun({ id: 'a0000001-0000-4000-8000-000000000001', step: 'facts' });
@@ -25,7 +27,22 @@ const evidenceRun = makeRun({
   completed_at: '2026-10-17T09:13:00Z',
 });
 
+type DocKey = keyof typeof DOCS;
+
+const ALL_DOCS = Object.keys(DOCS) as DocKey[];
+
+function documentsOf(keys: DocKey[]) {
+  return keys.map((key) => makeDocument({ id: DOCS[key].id, case_id: CASE_ID, filename: DOCS[key].filename }));
+}
+
+/** The case's documents: by default every sample document the fixtures cite. */
+function mockDocuments(api: FetchMock, keys: DocKey[] = ALL_DOCS): FetchMock {
+  api.on('GET', DOCUMENTS_PATH, documentsOf(keys));
+  return api;
+}
+
 function mockRuns(api: FetchMock, runs: AnalysisRun[]): FetchMock {
+  mockDocuments(api);
   api.on('GET', LIST_PATH, runs.map(summaryOf));
   for (const run of runs) api.on('GET', detailPath(run.id), run);
   return api;
@@ -57,6 +74,8 @@ function sourcesLines(container: HTMLElement, support: string): HTMLElement[] {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+const CONFLICT_MESSAGE = 'Ehhez a lépéshez már fut egy elemzés. Várja meg a befejezését.';
 
 describe('AnalysisTab – layout', () => {
   it('shows the three guided steps, the disclaimer and the step explanation', async () => {
@@ -424,6 +443,89 @@ describe('AnalysisTab – running analyses', () => {
     expect(await screen.findByTestId('run-status')).toHaveAttribute('data-status', 'running');
   });
 
+  it("removes the 'already running' error once the colleague's run has finished", async () => {
+    // Two tabs: this one has not seen the colleague's run yet, so its Run button is still enabled.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = mockDocuments(installFetchMock());
+    const running = makeRun({ id: factsRun.id, step: 'facts', status: 'running', completed_at: null });
+    let phase: 'idle' | 'running' | 'done' = 'idle';
+    api.on('GET', LIST_PATH, () =>
+      jsonResponse(phase === 'idle' ? [] : [summaryOf(phase === 'running' ? running : factsRun)]),
+    );
+    api.on('GET', detailPath(factsRun.id), factsRun);
+    api.on('POST', LIST_PATH, () => {
+      phase = 'running';
+      return errorResponse(409, 'analysis_in_progress');
+    });
+    const { user } = renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Elemzés indítása' }));
+    expect(await screen.findByText(CONFLICT_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByTestId('run-status')).toHaveAttribute('data-status', 'running');
+    expect(screen.getByText(CONFLICT_MESSAGE)).toBeInTheDocument(); // kept while the step is busy
+
+    phase = 'done';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ANALYSIS_POLL_INTERVAL_MS + 50);
+    });
+    expect(await screen.findByTestId('facts-result')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Újrafuttatás' })).toBeEnabled();
+    expect(screen.queryByText(CONFLICT_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("removes the 'already running' error when the colleague's run had already finished", async () => {
+    // The colleague's run finished before this tab reloaded its run list: the step is never seen busy.
+    const api = mockDocuments(installFetchMock());
+    let finished = false;
+    api.on('GET', LIST_PATH, () => jsonResponse(finished ? [summaryOf(factsRun)] : []));
+    api.on('GET', detailPath(factsRun.id), factsRun);
+    api.on('POST', LIST_PATH, () => {
+      finished = true;
+      return errorResponse(409, 'analysis_in_progress');
+    });
+    const { user } = renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Elemzés indítása' }));
+    expect(await screen.findByTestId('facts-result')).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByText(CONFLICT_MESSAGE)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Újrafuttatás' })).toBeEnabled();
+  });
+
+  it('keeps a start error with its step: another step shows no error', async () => {
+    // The Stepper renders the active step's panel in one slot; the run form of one step used to be reused for the
+    // next one, with its error.
+    const api = mockRuns(installFetchMock(), []);
+    api.on('POST', LIST_PATH, () => errorResponse(402, 'ai_budget_exceeded'));
+    const { user } = renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Elemzés indítása' }));
+    const budget = 'Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.';
+    expect(await screen.findByText(budget)).toBeInTheDocument();
+
+    await user.click(stepButton('issues'));
+    expect(await screen.findByTestId('step-panel-issues')).toBeInTheDocument();
+    expect(screen.queryByText(budget)).not.toBeInTheDocument();
+  });
+
+  it("does not show one step's 'already running' error on another step", async () => {
+    const api = mockDocuments(installFetchMock());
+    const running = makeRun({ id: issuesRun.id, step: 'issues', status: 'running', completed_at: null });
+    let conflict = false;
+    api.on('GET', LIST_PATH, () => jsonResponse(conflict ? [summaryOf(running)] : []));
+    api.on('GET', detailPath(running.id), running);
+    api.on('POST', LIST_PATH, () => {
+      conflict = true;
+      return errorResponse(409, 'analysis_in_progress');
+    });
+    const { user } = renderTab({ search: '?step=issues' });
+    await user.click(await screen.findByRole('button', { name: 'Elemzés indítása' }));
+    expect(await screen.findByText(CONFLICT_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByTestId('run-status')).toBeInTheDocument();
+
+    await user.click(stepButton('facts'));
+    expect(await screen.findByTestId('step-panel-facts')).toBeInTheDocument();
+    expect(screen.queryByText(CONFLICT_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Elemzés indítása' })).toBeEnabled();
+  });
+
   it('shows the translated error when the run list cannot be loaded', async () => {
     installFetchMock().on('GET', LIST_PATH, () => errorResponse(404, 'not_found'));
     renderTab();
@@ -500,5 +602,74 @@ describe('AnalysisTab – permissions and guidance', () => {
       'placeholder',
       'E.g. Focus on the legal basis of the penalty claim and the possibility of set-off.',
     );
+  });
+});
+
+describe('AnalysisTab – sources of a deleted document', () => {
+  // The handover minutes (02_atadas_atveteli_jegyzokonyv.docx) were deleted after the run; two statements of the
+  // facts result cite them (a party and a timeline event).
+  const handoverChip = /^Forrás megnyitása \(a dokumentumot törölték\): 02_atadas/;
+
+  it('greys their chips, notes them in the review banner and shows the stored quote in the drawer', async () => {
+    const api = mockRuns(installFetchMock(), [factsRun]);
+    mockDocuments(api, ['contract', 'invoice', 'emails', 'demand']);
+    const { user } = renderTab();
+    const result = await screen.findByTestId('facts-result');
+
+    const deletedChips = await within(result).findAllByRole('button', { name: handoverChip });
+    expect(deletedChips).toHaveLength(2);
+    for (const chip of deletedChips) expect(chip).toHaveAttribute('data-deleted', 'true');
+    // The other chips are unchanged.
+    expect(within(result).getAllByRole('button', { name: /^Forrás megnyitása:/ })).toHaveLength(9);
+    expect(screen.getByTestId('deleted-sources')).toHaveTextContent(
+      'A futtatás óta az ügyből törölt dokumentumra hivatkozó állítások: 2. Ezek forrásainál csak a tárolt idézet ' +
+        'látható, a hivatkozott szakaszok már nem léteznek.',
+    );
+    // The run's own verification counts stay as they were.
+    expect(screen.getByTestId('review-summary')).toHaveTextContent(
+      '12 állításból 9 forrással alátámasztva, 2 ellenőrizendő, 1 forrás nélkül',
+    );
+
+    const party = factsResult.parties[2]!; // Bodnár Zoltán, cited from the handover minutes
+    await user.click(within(screen.getByTestId('facts-parties')).getByRole('button', { name: handoverChip }));
+    const deleted = await screen.findByTestId('document-deleted');
+    expect(deleted).toHaveTextContent('A hivatkozott dokumentumot törölték az ügyből. A tárolt idézet látható.');
+    expect(within(deleted).getByTestId('stored-quote')).toHaveTextContent(party.sources[0]!.quote);
+    expect(screen.queryByText(/nincs jogosultsága/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Újrapróbálás' })).not.toBeInTheDocument();
+    expect(api.callsTo('GET', /^\/api\/chunks\//)).toHaveLength(0);
+  });
+
+  it('loads a document list older than the result again before it calls a document deleted', async () => {
+    // The list was loaded before a colleague uploaded the handover minutes, which the run then cited.
+    const api = mockRuns(installFetchMock(), [factsRun]);
+    let listCalls = 0;
+    api.on('GET', DOCUMENTS_PATH, () => {
+      listCalls += 1;
+      return jsonResponse(documentsOf(listCalls === 1 ? ['contract', 'invoice', 'emails', 'demand'] : ALL_DOCS));
+    });
+    api.on('GET', detailPath(factsRun.id), async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return jsonResponse(factsRun);
+    });
+    renderTab();
+    const result = await screen.findByTestId('facts-result');
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+    await vi.waitFor(() =>
+      expect(within(result).getAllByRole('button', { name: /^Forrás megnyitása:/ })).toHaveLength(11),
+    );
+    expect(within(result).queryByRole('button', { name: handoverChip })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deleted-sources')).not.toBeInTheDocument();
+  });
+
+  it('keeps every chip as it was while the document list is unavailable', async () => {
+    const api = mockRuns(installFetchMock(), [factsRun]);
+    api.on('GET', DOCUMENTS_PATH, () => errorResponse(500, 'internal_error'));
+    renderTab();
+    const result = await screen.findByTestId('facts-result');
+    await vi.waitFor(() => expect(api.callsTo('GET', DOCUMENTS_PATH)).toHaveLength(1));
+    expect(within(result).getAllByRole('button', { name: /^Forrás megnyitása:/ })).toHaveLength(11);
+    expect(within(result).queryByRole('button', { name: handoverChip })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deleted-sources')).not.toBeInTheDocument();
   });
 });

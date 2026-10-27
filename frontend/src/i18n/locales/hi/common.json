@@ -14,6 +14,7 @@
     "admin_settings": "सेटिंग्स",
     "account_security": "खाता सुरक्षा",
     "logout": "साइन आउट",
+    "account": "खाता",
     "toggle_navigation": "नेविगेशन खोलें या बंद करें",
     "user_menu": "उपयोगकर्ता मेनू",
     "language": "भाषा",
@@ -44,6 +45,7 @@
   "demo_mode_hint": "AI उत्तर एक ऑफ़लाइन डेमो प्रदाता द्वारा तैयार किए जाते हैं; Claude API सक्षम नहीं है।",
   "ai_review_notice": "AI द्वारा तैयार की गई सभी सामग्री की समीक्षा एक अधिवक्ता द्वारा की जानी आवश्यक है।",
   "language_save_failed": "आपकी भाषा प्राथमिकता आपके खाते में सहेजी नहीं जा सकी।",
+  "password_visibility": "पासवर्ड दिखाएँ",
   "actions": {
     "save": "सहेजें",
     "cancel": "रद्द करें",
@@ -126,12 +128,19 @@
     "verified": "सत्यापित उद्धरण",
     "not_verified": "असत्यापित उद्धरण",
     "quote": "उद्धृत अंश",
+    "quoted": "“{{text}}”",
     "quote_not_found": "उद्धृत अंश इस खंड में ठीक-ठीक नहीं मिल सका। कृपया पाठ को स्वयं जाँचें।",
     "passage_replaced": "दस्तावेज़ को दोबारा प्रोसेस करते समय यह अंश बदल दिया गया। सहेजा गया उद्धरण दिखाया गया है; उसे ढूँढने के लिए पृष्ठ खोलें।",
     "unknown_source": "अज्ञात स्रोत",
     "unknown_source_hint": "मॉडल ने ऐसे स्रोत का उल्लेख किया जो मामले के दस्तावेज़ों में शामिल नहीं है।",
     "open_in_document": "दस्तावेज़ में खोलें",
-    "passage_text": "अंश का पाठ"
+    "passage_text": "अंश का पाठ",
+    "open_numbered": "स्रोत {{number}} खोलें: {{source}}",
+    "open_deleted": "स्रोत {{number}} खोलें (दस्तावेज़ हटाया गया): {{source}}",
+    "open_deleted_unnumbered": "स्रोत खोलें (दस्तावेज़ हटाया गया): {{source}}",
+    "document_deleted": "उद्धृत दस्तावेज़ मामले से हटा दिया गया है। सहेजा गया उद्धरण दिखाया गया है।",
+    "deleted_badge": "दस्तावेज़ हटाया गया",
+    "whole_passage": "पूरा अंश उद्धृत है।"
   },
   "confirm": {
     "title": "क्या आप निश्चित हैं?",
@@ -152,7 +161,20 @@
     "reload": "पृष्ठ फिर से लोड करें"
   },
   "pagination": {
-    "total": "कुल: {{count}}"
+    "total": "कुल: {{count}}",
+    "first": "पहला पृष्ठ",
+    "previous": "पिछला पृष्ठ",
+    "next": "अगला पृष्ठ",
+    "last": "अंतिम पृष्ठ"
+  },
+  "date_picker": {
+    "previous_month": "पिछला महीना",
+    "next_month": "अगला महीना",
+    "previous_year": "पिछला वर्ष",
+    "next_year": "अगला वर्ष",
+    "previous_decade": "पिछला दशक",
+    "next_decade": "अगला दशक",
+    "clear": "तारीख हटाएँ"
   },
   "footer": "© {{year}} Verdictum"
 }

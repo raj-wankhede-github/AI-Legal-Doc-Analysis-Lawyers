@@ -69,8 +69,9 @@ still allow rotation without re-encrypting everything at once.
   they are deleted, so retired keys must be kept.
 - Keys that are only *derived*, not stored in a ciphertext header, follow the active master key: after a
   rotation the CSRF cookies of existing sessions stop validating (write requests answer `403 csrf_failed` until
-  the user signs in again), and MFA recovery codes hashed under the old `tokens` key stop matching until the
-  user sets up MFA again (an administrator can reset MFA). Rotation should therefore be announced to users.
+  the app is reloaded, which re-issues the cookie through `GET /api/auth/me`, or the user signs in again), and
+  MFA recovery codes hashed under the old `tokens` key stop matching until the user sets up MFA again (an
+  administrator can reset MFA). Rotation should therefore be announced to users.
 - **Only original files and MFA secrets are encrypted by the application.** Extracted page text, chunks, analysis
   results and drafts are stored in PostgreSQL in plain form, because search, passage selection and verification
   need them. They are protected by RLS, least-privilege roles, an internal-only database network, and should sit

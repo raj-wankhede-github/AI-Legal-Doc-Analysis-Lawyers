@@ -408,6 +408,50 @@ def test_manual_edit_review_flags(draft, clients):
     )
 
 
+def test_filling_an_empty_case_field_clears_the_flag_of_the_fixed_paragraph(world, app, db, clients):
+    """A fixed paragraph flagged only because a case field was empty is cleared once the lawyer replaces the
+    marker (docs/workflows.md §2.9), like a paragraph flagged for an AI marker."""
+    world.case.reference_no = None
+    db.commit()
+    draft = create_ready_draft(world, app, db)
+    owner = clients["owner"]
+    heading = first_paragraph(owner, draft.id, key="fejlec")
+    assert "Ügyszámunk: [[HIÁNYZÓ: ügyszám]]" in heading["text"]
+    assert heading["needs_review"] is True
+    assert heading["review_note"] == "Az ügy adataiból hiányzik: ügyszám."  # the field, not case.reference_no
+
+    filled = heading["text"].replace("[[HIÁNYZÓ: ügyszám]]", "KT/2026/0999")
+    response = owner.post(
+        f"/api/drafts/{draft.id}/versions", json=edit_body(1, "fejlec", heading["id"], filled)
+    )
+    assert response.status_code == 201, response.text
+    paragraph = section(response.json()["content"], "fejlec")["paragraphs"][0]
+    assert paragraph["text"] == filled and paragraph["edited"] is True
+    assert paragraph["needs_review"] is False and paragraph["review_note"] is None
+
+
+@pytest.mark.parametrize(
+    ("note", "cleared"),
+    [
+        (None, True),
+        (drafting.DEFAULT_MARKER_NOTE, True),
+        ("Az ügy adataiból hiányzik: ügyszám.", True),
+        ("Az ügy adataiból hiányzik: case.reference_no", True),  # a draft written before the labelled note
+        ("मामले के विवरण में अनुपलब्ध: संदर्भ संख्या।", True),  # a fixed section in another language
+        ("Ismeretlen helyőrző a sablonban: {{x}}. Az ügy adataiból hiányzik: ügyszám.", False),
+        (drafting.LAWYER_FLAG_NOTE, False),
+        ("A teljesítés napja vitatott.", False),  # the model's own reason
+    ],
+)
+def test_only_a_missing_data_note_is_cleared_with_its_marker(note, cleared):
+    paragraph = {"text": "Ügyszámunk: KT/2026/0999", "needs_review": True, "review_note": note}
+    drafting._apply_flags(
+        paragraph, old_text="Ügyszámunk: [[HIÁNYZÓ: ügyszám]]", text_changed=True, requested=None
+    )
+    assert paragraph["needs_review"] is (not cleared)
+    assert paragraph["review_note"] == (None if cleared else note)
+
+
 # --------------------------------------------------------------------------- status / rename / delete
 def test_status_transitions(world, draft, clients, db):
     url = f"/api/drafts/{draft.id}"

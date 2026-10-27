@@ -54,6 +54,17 @@ STARTER_DISCLAIMERS: Final[Mapping[str, str]] = MappingProxyType(
 Hindi and Marathi text needs native review). It never goes into a fixed section, which would print it into the
 legal document: the UI and the DOCX export show it instead."""
 
+
+def strip_starter_disclaimer(description: str) -> str:
+    """``description`` without a leading :data:`STARTER_DISCLAIMERS` text (in any language), stripped of the
+    blank line after it; any other description is returned unchanged. Drafting leaves the notice out of the
+    template purpose it gives the model, and a starter template marked as reviewed drops it."""
+    for disclaimer in STARTER_DISCLAIMERS.values():
+        if description.startswith(disclaimer):
+            return description[len(disclaimer) :].strip()
+    return description
+
+
 GROUNDING_RULE_IN: Final[str] = (
     "Base every fact on the case documents and cite them; where a needed fact is missing write "
     "[[MISSING: short description in the output language]]; mark uncertain statutory references "
@@ -63,4 +74,4 @@ GROUNDING_RULE_IN: Final[str] = (
 """The last paragraph of every AI-section instruction of an India-profile template (instructions are English
 whatever the template language; the drafting prompt sets the output language)."""
 
-__all__ = ["GROUNDING_RULE_IN", "STARTER_DISCLAIMERS", "TaxonomySeed"]
+__all__ = ["GROUNDING_RULE_IN", "STARTER_DISCLAIMERS", "TaxonomySeed", "strip_starter_disclaimer"]

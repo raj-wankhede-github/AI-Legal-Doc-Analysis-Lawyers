@@ -56,6 +56,7 @@ export function CaseHeader({ caseData }: { caseData: CaseDetail }) {
       <PageHeader
         breadcrumbs={[{ label: t('title'), to: '/cases' }, { label: caseData.title }]}
         title={caseData.title}
+        documentTitle={t('detail_title')}
         badge={<StatusBadge status={caseData.status} />}
         description={facts.length > 0 ? facts.join(' · ') : undefined}
         actions={

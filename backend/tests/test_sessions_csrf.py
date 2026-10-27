@@ -156,6 +156,49 @@ def test_csrf_cookie_tossing_does_not_help(client, db):
     assert response.status_code == 403
 
 
+def _csrf_set_cookies(response) -> list[str]:
+    return [c for c in response.headers.get_list("set-cookie") if c.startswith(f"{csrf.CSRF_COOKIE}=")]
+
+
+def test_me_reissues_a_damaged_or_missing_csrf_cookie(client, db):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    login(client, user)
+    token = client.csrf_token
+    session_token = client.session_token
+
+    # A matching cookie is left alone.
+    assert _csrf_set_cookies(client.get("/api/auth/me")) == []
+
+    # Damaged (an extension, a partly cleared cookie store): every change fails, sign-out included ...
+    client.set_cookie(csrf.CSRF_COOKIE, "tampered-token")
+    assert client.patch("/api/auth/me", json={"full_name": "Új Név"}).json()["error"]["code"] == "csrf_failed"
+    assert client.post("/api/auth/logout").json()["error"]["code"] == "csrf_failed"
+    # ... until the app is reloaded: GET /me hands out the session's token again, with the usual attributes.
+    repaired = client.get("/api/auth/me")
+    assert repaired.status_code == 200
+    [cookie] = _csrf_set_cookies(repaired)
+    attributes = {part.strip().lower() for part in cookie.split(";")[1:]}
+    assert {"path=/", "samesite=strict"} <= attributes
+    assert "httponly" not in attributes
+    assert not any(c.startswith("vd_session=") for c in repaired.headers.get_list("set-cookie"))
+    assert client.csrf_token == token and client.session_token == session_token
+    assert client.patch("/api/auth/me", json={"full_name": "Új Név"}).status_code == 200
+
+    # Deleted: the same.
+    client.cookies.delete(csrf.CSRF_COOKIE, domain=client.COOKIE_DOMAIN, path="/")
+    assert client.csrf_token is None
+    assert _csrf_set_cookies(client.get("/api/auth/me"))
+    assert client.csrf_token == token
+    assert client.post("/api/auth/logout").status_code == 204
+
+
+def test_me_does_not_hand_out_csrf_tokens_without_a_session(client):
+    response = client.get("/api/auth/me")
+    assert response.status_code == 401
+    assert _csrf_set_cookies(response) == []
+
+
 @pytest.mark.parametrize(
     "headers",
     [

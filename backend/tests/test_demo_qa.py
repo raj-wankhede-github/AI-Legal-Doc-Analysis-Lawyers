@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -431,3 +433,46 @@ def test_the_seeded_indian_questions_on_the_ingested_samples() -> None:
     marathi = quotes("When was the cheque returned unpaid, and for what reason?", "mr")
     assert marathi[0][1].startswith(f"{IN_MEMO}, पृष्ठ 1: “")
     assert any(text.startswith("01_legal_notice_s138_en.pdf, पृष्ठ 2: “") for _, text in marathi)
+
+
+# --------------------------------------------------------------------------- English questions, HU case
+EN_QA_BUNDLE = Path(__file__).resolve().parents[2] / "frontend/src/i18n/locales/en/qa.json"
+
+
+def test_the_english_example_questions_are_answered_from_the_hungarian_sample_case() -> None:
+    """A Hungarian-profile firm with the English interface sees English example questions (``examples.*`` of
+    the en bundle); the demo answers them from the Hungarian sample documents with citations, through
+    :data:`~verdictum.ai.demo.qa.HU_QUESTION_GLOSSARY`, instead of the no-answer text."""
+    examples = json.loads(EN_QA_BUNDLE.read_text(encoding="utf-8"))["examples"]
+    assert set(examples) == {"handover", "fee", "defects", "penalty"}
+    passages = hu_sample_passages()
+    documents = _documents_of(passages)
+    expected = {
+        "handover": "átadás-átvétel",
+        "fee": "Vállalkozói Díj",
+        "defects": "hiány",
+        "penalty": "késedelem",
+    }
+    for key, question in examples.items():
+        ctx = DemoContext(passages=passages, extras={"question": question, **HU_EXTRAS})
+        blocks = _blocks(ctx, documents, "x")
+        cited = [block["text"] for block in blocks if block["citations"]]
+        assert cited, question
+        assert demo_qa.NO_ANSWER_TEXT not in [block["text"] for block in blocks], question
+        assert any(expected[key].casefold() in text.casefold() for text in cited), (question, cited)
+
+
+def test_the_glossary_maps_only_english_question_words() -> None:
+    assert demo_qa.question_terms("When did the technical handover take place?") == Counter(
+        {"műszak": 1, "átadás": 1, "átvéte": 1}
+    )
+    # Hungarian questions keep their terms (no glossary word), so their answers are unchanged.
+    for question in HU_GOLDEN_QUESTIONS:
+        assert demo_qa.question_terms(question) == demo_qa.terms(question), question
+    # A glossary term with alternatives counts every alternative found in a passage.
+    found = demo_qa.terms("A hibák és a hiányosságok listája")
+    (defects,) = demo_qa.question_terms("defects")
+    assert demo_qa.term_count(defects, found) == 2
+    # The India profile keeps its own terms.
+    india = "cheque handover"
+    assert demo_qa.question_terms(india, profile="in") == demo_qa.terms(india, profile="in")

@@ -24,6 +24,7 @@ import { ErrorAlert } from '../components/ErrorAlert';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
 import { StatusPage } from '../components/StatusPage';
+import { useDocumentTitle } from '../components/useDocumentTitle';
 import { Wordmark } from '../components/Wordmark';
 import { currentLanguage } from '../i18n';
 import { useFormatters } from '../i18n/format';
@@ -65,6 +66,8 @@ export default function InviteAcceptPage() {
   const [submitted, setSubmitted] = useState(false);
 
   const invalid = !tokenValid || (invitation.isError && hasErrorCode(invitation.error, 'not_found', 'conflict', 'bad_request', 'validation_error'));
+  // The invalid-invitation screen (a StatusPage) names itself.
+  useDocumentTitle(invalid ? null : t('invite.title'));
 
   if (invalid) {
     return (

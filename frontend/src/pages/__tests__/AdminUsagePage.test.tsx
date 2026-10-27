@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UsageBudget, UsageReport } from '../../api/admin';
 import type { Locale } from '../../api/types';
 import { CASE_ID, makeUsageReport, plain } from '../../features/admin/__tests__/adminFixtures';
 import i18n from '../../i18n';
+import { pickDay } from '../../test/dates';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
@@ -105,6 +106,21 @@ describe('AdminUsagePage', () => {
     expect(within(rows[1]!).getByText('Rendszer')).toBeInTheDocument();
   });
 
+  it('does not force the recent calls table wider than its card on a 1366 px desktop', async () => {
+    setup();
+    render();
+    const scroll = await screen.findByTestId('usage-recent-scroll');
+    // Mantine writes the minimum as `calc(<n>rem * var(--mantine-scale))` (1 rem = 16 px).
+    const minWidth = /^calc\(([\d.]+)rem/.exec(scroll.style.getPropertyValue('--table-min-width'));
+    expect(minWidth).not.toBeNull();
+    // The card's content is about 1016 px wide at 1366 px (1090 px at 1440 px); a minimum of 1180 px
+    // cut off the Cost and Latency columns on every desktop narrower than about 1530 px.
+    expect(Number(minWidth![1]) * 16).toBeLessThanOrEqual(960);
+    // Narrow cell padding (8 px instead of 10 px) lets the Hungarian headers fit at 1366 px as well.
+    const table = within(screen.getByTestId('usage-recent')).getByRole('table');
+    expect(table.style.getPropertyValue('--table-horizontal-spacing')).toBe('calc(0.5rem * var(--mantine-scale))');
+  });
+
   it.each([
     [50, 'ok', 'teal', 'Rendben'],
     [74.99, 'ok', 'teal', 'Rendben'],
@@ -132,7 +148,7 @@ describe('AdminUsagePage', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
-  it('switches presets and validates custom periods before querying', async () => {
+  it('switches presets and rejects an inverted custom period before querying', async () => {
     const api = setup();
     const { user } = render();
     await screen.findByTestId('kpi-cost-value');
@@ -143,18 +159,30 @@ describe('AdminUsagePage', () => {
     await user.selectOptions(screen.getByLabelText('Időszak'), 'custom');
     const form = screen.getByRole('form', { name: 'Egyéni időszak' });
     const callsBefore = api.callsTo('GET', '/api/admin/usage').length;
-    fireEvent.change(within(form).getByLabelText('Kezdőnap'), { target: { value: '2026-10-10' } });
-    fireEvent.change(within(form).getByLabelText('Záró nap'), { target: { value: '2026-10-05' } });
+    await pickDay(user, within(form).getByLabelText('Kezdőnap'), '2026-09-20');
+    await pickDay(user, within(form).getByLabelText('Záró nap'), '2026-09-10');
     await user.click(within(form).getByRole('button', { name: 'Alkalmaz' }));
     expect(await screen.findByText('A kezdőnap nem lehet későbbi a záró napnál.')).toBeInTheDocument();
-    fireEvent.change(within(form).getByLabelText('Kezdőnap'), { target: { value: '2024-01-01' } });
+    expect(api.callsTo('GET', '/api/admin/usage')).toHaveLength(callsBefore);
+  });
+
+  it('rejects a custom period over 366 days and queries a valid one', async () => {
+    const api = setup();
+    const { user } = render();
+    await screen.findByTestId('kpi-cost-value');
+
+    // The custom period starts as this month (2026-10-01 to 2026-10-17).
+    await user.selectOptions(screen.getByLabelText('Időszak'), 'custom');
+    const form = screen.getByRole('form', { name: 'Egyéni időszak' });
+    const callsBefore = api.callsTo('GET', '/api/admin/usage').length;
+    await pickDay(user, within(form).getByLabelText('Kezdőnap'), '2025-09-01');
     await user.click(within(form).getByRole('button', { name: 'Alkalmaz' }));
     expect(await screen.findByText('Az időszak legfeljebb 366 nap lehet.')).toBeInTheDocument();
     expect(api.callsTo('GET', '/api/admin/usage')).toHaveLength(callsBefore);
 
-    fireEvent.change(within(form).getByLabelText('Kezdőnap'), { target: { value: '2026-09-15' } });
+    await pickDay(user, within(form).getByLabelText('Kezdőnap'), '2026-09-15');
     await user.click(within(form).getByRole('button', { name: 'Alkalmaz' }));
-    await waitFor(() => expect(lastUsageQuery(api)).toEqual({ from: '2026-09-15', to: '2026-10-05' }));
+    await waitFor(() => expect(lastUsageQuery(api)).toEqual({ from: '2026-09-15', to: '2026-10-17' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

@@ -477,7 +477,7 @@ developer machine it is optional.
 
 | Situation | Result |
 |---|---|
-| Tesseract with `hun` + `eng` (and `hin` + `mar`) data on the `PATH` | Scanned pages are OCRed at 300 DPI with the models of the document's language (`hun+eng`, `eng`, `hin+eng` or `mar+eng`); a mean confidence below the language's threshold adds an `ocr_low_confidence` warning: 60 for Hungarian and English, 83 for Hindi and Marathi (pending the product owner's confirmation; [Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)) |
+| Tesseract with `hun` + `eng` (and `hin` + `mar`) data on the `PATH` | Scanned pages are OCRed at 300 DPI with the models of the document's language (`hun+eng`, `eng`, `hin+eng` or `mar+eng`); a mean confidence below the language's threshold adds an `ocr_low_confidence` warning: 60 for Hungarian and English, 83 for Hindi and Marathi ([Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)) |
 | Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up. Hindi or Marathi scans are not read with their model: Tesseract 5.3.0 prints `Failed loading language 'mar'` (or `'hin'`) but does not fail; it reads the page with `eng` alone and returns Latin-letter garbage at low confidence (about 40 on the OCR proof pages), so the page is stored as OCR text with the warning `ocr_low_confidence`, or re-read by vision where that is enabled (checked in the api image on 2026-10-26 with a tessdata folder lacking the model). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
@@ -536,7 +536,7 @@ added.
 │   │   ├── security/            passwords, sessions, CSRF, MFA, crypto, rate limiting, HTTP middleware
 │   │   ├── models/              SQLAlchemy models (tenancy, auth, cases, documents, analysis, drafting, ops)
 │   │   └── schemas/             Pydantic request/response models
-│   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit; 0002: languages and legal profile)
+│   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit; 0002: languages and legal profile; 0003: prefix search index)
 │   ├── tests/                   pytest suite (72 test modules) + factories + fixtures/ + golden/
 │   ├── Dockerfile               api / worker / migrate image
 │   └── pyproject.toml           dependencies, ruff, mypy, pytest, coverage, bandit config
@@ -630,8 +630,14 @@ Responsibilities, interfaces and owner tests of each package are described in
   Marathi string has no Devanagari letter (except the allow-listed keys), or when a required backend error code has
   no translation in the `errors` namespace.
 - New backend error codes need an entry in `errors.json` for all four languages.
-- Format dates, numbers, money and sizes with the helpers in `frontend/src/i18n/format.ts` (`formatDate`,
-  `formatDateTime`, `formatNumber`, `formatUsd`, `formatBytes`, `useFormatters`).
+- Format dates, numbers, money, sizes and waits with the helpers in `frontend/src/i18n/format.ts` (`formatDate`,
+  `formatDateTime`, `formatNumber`, `formatUsd`, `usdInputFormat` for USD inputs, `formatBytes`,
+  `formatWaitDuration` for a `Retry-After` wait, `useFormatters`). Day fields use `DayInput`
+  (`frontend/src/features/admin/DayInput.tsx`), not the browser's date input, whose format follows the browser
+  and not the interface language.
+- Accessible names of Mantine's own controls (close buttons of dialogs and drawers, the password toggle,
+  pagination arrows) come from the theme in the interface language (`localizedTheme` in `frontend/src/theme.ts`,
+  applied by `AppMantineProvider`); do not hard-code them in English.
 - Hungarian legal terms (ügy, keresetlevél, kötbér, …) are explained in the [Glossary](glossary.md). Keep
   the established Hungarian terminology when adding UI text.
 - Backend API error messages are English and are not shown to users; the UI translates the `code`.
@@ -681,7 +687,9 @@ Responsibilities, interfaces and owner tests of each package are described in
 ### 13.4 Adding a frontend page or feature
 
 1. Page component in `frontend/src/pages/` (default export), route in `frontend/src/router.tsx` (wrap admin
-   pages in `RequireRole`).
+   pages in `RequireRole`). Give it a `PageHeader` (or a `StatusPage`), which also sets the translated browser tab
+   title `<page> – Verdictum`; a page without one calls `useDocumentTitle` itself. Pages about one case, document
+   or draft use a generic title, never the case name or file name.
 2. Feature components and query hooks in `frontend/src/features/<feature>/`.
 3. Strings in all four locale files (`en`, `hu`, `hi`, `mr`; the parity test fails otherwise).
 4. Tests with `renderWithProviders` / `renderWithRouter` (`frontend/src/test/utils.tsx`) and the fetch mock

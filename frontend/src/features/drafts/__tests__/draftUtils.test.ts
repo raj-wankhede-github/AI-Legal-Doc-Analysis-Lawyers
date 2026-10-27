@@ -6,8 +6,10 @@ import {
   diffTexts,
   diffVersions,
   draftEditorPath,
+  draftLanguage,
   flaggedParagraphDomIds,
   hasMissingMarker,
+  initialParagraphState,
   mergeReplacements,
   paragraphFlag,
   paragraphKey,
@@ -116,6 +118,17 @@ describe('splitMissingMarkers', () => {
   });
 });
 
+describe('draftLanguage', () => {
+  it('is the recorded output language, and Hungarian for a draft without one (as the backend reads it)', () => {
+    const hungarian = makeContent();
+    expect(hungarian.generation?.output_language).toBeNull();
+    expect(draftLanguage(hungarian)).toBe('hu');
+    expect(draftLanguage({ generation: null })).toBe('hu');
+    expect(draftLanguage(null)).toBe('hu');
+    expect(draftLanguage({ generation: { ...hungarian.generation!, output_language: 'hi' } })).toBe('hi');
+  });
+});
+
 describe('buildEditPlan', () => {
   const content = makeContent();
 
@@ -124,7 +137,7 @@ describe('buildEditPlan', () => {
     for (const section of content.sections) {
       for (const paragraph of section.paragraphs) {
         const key = paragraphKey(section.key, paragraph.id);
-        edits.set(key, { text: paragraph.text, reviewed: false, ...changes[key] });
+        edits.set(key, { ...initialParagraphState(paragraph), ...changes[key] });
       }
     }
     return edits;
@@ -163,6 +176,35 @@ describe('buildEditPlan', () => {
               text: 'A kijavítás határideje [[HIÁNYZÓ: a kijavítás határideje]] volt.',
               needs_review: false,
             },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('sends needs_review=true for a paragraph the lawyer flags, with or without a text change', () => {
+    const plan = buildEditPlan(
+      content,
+      1,
+      editsWith({
+        [paragraphKey('fejlec', 'p-0f0fc179')]: { flagged: true },
+        [paragraphKey('tenyallas', 'p-00000011')]: { flagged: true, text: 'A felek szerződést kötöttek.' },
+        // A paragraph that is already flagged, or that is removed, cannot be flagged again.
+        [paragraphKey('tenyallas', 'p-00000013')]: { flagged: true, text: '' },
+        [paragraphKey('tenyallas', 'p-00000014')]: { flagged: true },
+      }),
+    );
+    expect(plan.changed).toBe(2);
+    expect(plan.removed).toBe(1);
+    expect(plan.request).toEqual({
+      base_version_no: 1,
+      sections: [
+        { key: 'fejlec', paragraphs: [{ id: 'p-0f0fc179', text: content.sections[0]!.paragraphs[0]!.text, needs_review: true }] },
+        {
+          key: 'tenyallas',
+          paragraphs: [
+            { id: 'p-00000011', text: 'A felek szerződést kötöttek.', needs_review: true },
+            { id: 'p-00000013', text: '' },
           ],
         },
       ],

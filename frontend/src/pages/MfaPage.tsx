@@ -11,6 +11,8 @@ import { loginPath, safeNextPath } from '../auth/redirect';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
+import { useNotifyError } from '../components/notify';
+import { useDocumentTitle } from '../components/useDocumentTitle';
 import { Wordmark } from '../components/Wordmark';
 
 type Mode = 'totp' | 'recovery';
@@ -31,10 +33,12 @@ export default function MfaPage() {
   const navigate = useNavigate();
   const verify = useVerifyMfa();
   const logout = useLogout();
+  const notifyError = useNotifyError();
   const [mode, setMode] = useState<Mode>('totp');
   const [code, setCode] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  useDocumentTitle(t('mfa.title'));
 
   if (status === 'loading') return <LoadingState fullScreen />;
   if (status === 'anonymous') return <Navigate to={loginPath(next)} replace />;
@@ -84,7 +88,10 @@ export default function MfaPage() {
   };
 
   const cancel = (): void => {
-    logout.mutate(undefined, { onSettled: () => void navigate('/login', { replace: true }) });
+    logout.mutate(undefined, {
+      onSuccess: () => void navigate('/login', { replace: true }),
+      onError: (error) => notifyError(error, t('logout_failed')),
+    });
   };
 
   const serverError = verify.error;

@@ -220,10 +220,19 @@ export interface Tax extends TaxonomyLabels {
   key: string;
 }
 
-export interface Taxonomy {
+export interface TaxonomyGroups {
   case_types: Tax[];
   procedural_stages: Tax[];
   objectives: Tax[];
+}
+
+/** `GET /api/taxonomy`: the active items, which pickers offer. */
+export interface Taxonomy extends TaxonomyGroups {
+  /**
+   * Deactivated items, only so that an existing case or template that keeps such a key shows its
+   * label instead of the key. Never offered in a picker.
+   */
+  inactive?: TaxonomyGroups;
 }
 
 export interface Meta {

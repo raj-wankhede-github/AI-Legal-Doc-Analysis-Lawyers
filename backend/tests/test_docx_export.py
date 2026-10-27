@@ -513,6 +513,34 @@ def test_review_reasons_per_language() -> None:
     assert set(EXPORT_LABELS) == {"hu", "en", "hi", "mr"}
 
 
+@pytest.mark.parametrize(
+    ("language", "note", "expected"),
+    [
+        (
+            "hu",
+            "Az ügy adataiból hiányzik: case.reference_no",  # a note stored before notes ended a sentence
+            "Felülvizsgálandó: Az ügy adataiból hiányzik: case.reference_no. Kézzel szerkesztett bekezdés.",
+        ),
+        (
+            "hi",
+            "मामले के विवरण में अनुपलब्ध: संदर्भ संख्या",
+            "समीक्षा करें: मामले के विवरण में अनुपलब्ध: संदर्भ संख्या। अनुच्छेद हाथ से संपादित किया गया।",
+        ),
+        ("mr", "यात अनुपलब्ध माहिती आहे.", "तपासावे: यात अनुपलब्ध माहिती आहे. परिच्छेद हाताने संपादित केला."),
+        (
+            "en",
+            "Check the date (verify)",
+            "To be reviewed: Check the date (verify). Paragraph edited by hand.",
+        ),
+    ],
+)
+def test_a_review_note_ends_its_sentence_in_the_word_comment(language, note, expected) -> None:
+    """The reasons of a comment are joined one after another: a note without a sentence end gets the full
+    stop of the draft language (the danda in Hindi) instead of running into the next reason."""
+    paragraph = {"needs_review": True, "review_note": note, "support": "no_source", "edited": True}
+    assert " ".join(review_reasons("fixed", paragraph, language=language)) == expected
+
+
 def test_marathi_labels_end_sentences_with_the_full_stop_and_hindi_labels_with_the_danda() -> None:
     sentences = ("no_sources", "review_paragraph", "unverified_quote", "no_verified_source", "edited")
     marathi, hindi = EXPORT_LABELS["mr"], EXPORT_LABELS["hi"]
