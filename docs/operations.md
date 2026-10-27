@@ -1,6 +1,8 @@
 # Operations runbook
 
-> **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build). Everything here uses what
+> **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build), with the document languages and
+> legal profiles added up to 2026-10-27 (OCR language packs, language warnings, changing a document's language,
+> profile settings). Everything here uses what
 > the code and the compose stack actually provide. Verdictum v1 ships **no** metrics endpoint, alerting,
 > e-mail notifications or central log shipping; where an operator needs them, this runbook says so and suggests
 > how to add them outside the application.
@@ -34,11 +36,11 @@ key rotation, updates and upgrades, data deletion requests, troubleshooting and 
 |---|---|---|
 | `web` (Caddy) | Container healthy; certificate renewals; edge `4xx/5xx` | `docker compose ps`, `docker compose logs web` |
 | `api` | `/api/ready` returns 200; error rate; latency (`duration_ms` in the access log) | Compose healthcheck, `docker compose logs api` |
-| `worker` | Running; queued jobs do not age; failed jobs | `docker compose ps`, Admin → Feladatok (Jobs), `docker compose logs worker` |
+| `worker` | Running; queued jobs do not age; failed jobs | `docker compose ps`, Admin → Jobs (Feladatok), `docker compose logs worker` |
 | `db` | Healthy; disk usage; connection count | `docker compose ps`, `docker compose exec db psql -U postgres` |
 | `migrate` | Exited with code 0 after each deploy | `docker compose ps -a` |
 | Backups | New files every night; restore drill done | `VERDICTUM_BACKUP_DIR`, backup log |
-| AI spend | Month-to-date spend against the firm budget | Admin → Használat és költségek (Usage and costs) |
+| AI spend | Month-to-date spend against the firm budget | Admin → Usage and costs (Használat és költségek) |
 
 Useful commands (from the repository directory on the host; `make` equivalents in brackets):
 
@@ -56,7 +58,7 @@ docker compose restart api worker    # restart without recreating
 |---|---|
 | Daily | `docker compose ps -a` shows `db`, `api`, `web` healthy and `worker` running. The nightly backup produced three files (or `.age` files) and the log shows `backup.sh: done`. No failed jobs in Admin → Jobs |
 | Weekly | Review Dependabot pull requests ([§9](#9-dependency-and-image-updates)). Look at `ERROR` lines in the logs. Check disk usage of the Docker volumes (`docker system df -v`) |
-| Monthly | AI spend against the budget per firm. Audit log review of administrative actions (`user.*`, `settings.updated`, `job.retried`, `audit.exported`). Rebuild the images to pick up base-image security fixes |
+| Monthly | AI spend against the budget per firm. Audit log review of administrative actions (`user.*`, `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `job.retried`, `audit.exported`). Rebuild the images to pick up base-image security fixes, then run the OCR self-test ([§3.1](#31-ocr-language-packs-and-the-self-test)) |
 | Quarterly | Restore drill from backup on a separate host. Review user accounts (leavers deactivated, MFA enrolled). Review the master-key custody |
 
 ## 3. Health and readiness
@@ -74,7 +76,57 @@ Both API probes are unauthenticated and reveal nothing internal. For external mo
 unreachable API is reported as `503` with the error code `service_unavailable`.
 
 `GET /api/meta` (any signed-in user) returns the version, the AI provider and model, whether demo mode is on,
-the OCR engine and the upload limit; it is a quick way to confirm the running configuration.
+the OCR engine, the upload limit, the content languages whose scans the deployment can read with Tesseract
+(`ocr_content_languages`, derived from `VERDICTUM_OCR_LANGUAGES`; it does not prove that the models are installed)
+and whether the deployment's vision fallback is on (`ocr_vision_fallback`, always false with the demo provider;
+each firm has its own switch as well). It is a quick way to confirm the running configuration.
+
+### 3.1 OCR language packs and the self-test
+
+The backend image contains the Tesseract models `hun`, `eng`, `hin` and `mar`, and its build fails without one of
+them. A model can still be missing when Tesseract runs outside the image or in a custom image. Tesseract 5.3.0 does
+not fail then: it reads the page with the remaining model (`eng`). For a Hindi or Marathi document that gives
+unusable Latin text with a low confidence, which ingestion stores with the warning `ocr_low_confidence`. Two
+checks catch it:
+
+- **At worker start-up** the worker compares the allow-list (`VERDICTUM_OCR_LANGUAGES`) with the installed models
+  and logs a warning `ocr.language_pack_missing` with the fields `missing` and `allowed` when one is missing
+  (nothing when OCR is off or Tesseract is absent):
+
+  ```bash
+  docker compose logs worker | grep ocr.language_pack_missing
+  ```
+
+- **The OCR self-test** reads the Hindi and Marathi proof pages of `samples/ocr-smoke` exactly as ingestion reads a
+  scan and compares the text with the ground truth. Run it in the backend image (the image name is
+  `${VERDICTUM_IMAGE_PREFIX}/api:${VERDICTUM_IMAGE_TAG}`, by default `verdictum/api:local`), from the repository
+  directory, the same way CI does:
+
+  ```bash
+  docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL \
+      --security-opt no-new-privileges:true \
+      -v "$PWD/samples/ocr-smoke:/fixtures:ro" verdictum/api:local \
+      python -m verdictum.ocr_selftest --fixtures /fixtures
+  ```
+
+  It prints one JSON line per proof page (confidence, character error rate, missing tokens, time) and ends with
+  `all gates passed (3 fixtures)`. Exit code 0 means every gate passed, 1 that one failed (no Tesseract, a missing
+  model, a fixture whose checksum does not match, a page not read as Devanagari, a character error rate above the
+  manifest's limit or a required token not found), 2 that `--fixtures` or `--tessdata-dir` is not usable.
+  `--report-only` applies only the sanity gates, not the manifest's limits; `--tessdata-dir DIR` also runs the pages
+  with other models (for example `tessdata_best`) and prints both results side by side. On a developer machine,
+  `make ocr-smoke` builds the image and runs the same test.
+
+The self-test is `python -m verdictum.ocr_selftest`, not a subcommand of `python -m verdictum.cli`, on purpose: it
+builds its own settings (no `.env`, no secrets; the allow-list comes from `VERDICTUM_OCR_LANGUAGES`, by default
+`hun+eng+hin+mar`), never opens a database, never calls an AI provider and writes nothing but Tesseract's scratch
+files in the temp directory. So it runs in a read-only container without a database or network, in CI and before
+a stack exists.
+
+To check languages end to end on a **test** stack, `deploy/scripts/smoke_languages.py` uploads the Indian sample
+documents over the API (and, with the credentials of a Hungarian-profile firm admin, a Hungarian scan) and checks
+OCR, page labels, warnings, the change of language, search and tenant isolation ([Testing](testing.md)). It creates
+cases and documents in those firms and leaves them there, so never point it at firms that hold client data.
 
 ## 4. Logs and request ids
 
@@ -134,7 +186,9 @@ Docker logging driver or an agent reading the JSON files). No such shipping is c
 
 Useful log messages: `worker started` / `worker stopped`, `job succeeded`, `job failed, will retry`,
 `job failed`, `stale job recovered`, `maintenance finished`, `worker iteration failed`,
-`readiness check failed`, `unhandled exception`.
+`readiness check failed`, `unhandled exception`; for OCR also `ocr.language_pack_missing` (an allowed Tesseract
+model is not installed, [§3.1](#31-ocr-language-packs-and-the-self-test)), `invalid VERDICTUM_OCR_LANGUAGES; using
+the default`, `AI budget exhausted; vision OCR skipped` and `document language changed`.
 
 ## 5. AI usage, costs and budgets
 
@@ -144,9 +198,10 @@ provider's request id (useful in a support ticket with the provider). Details: [
 
 | Task | How |
 |---|---|
-| See costs | Admin → Használat és költségek (Usage and costs): totals, a daily chart, breakdowns by user, case and purpose (`analysis.facts`, `analysis.issues`, `analysis.evidence`, `qa`, `draft.generate`, `draft.revise`, `ocr.vision`) and the latest calls. API: `GET /api/admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: current UTC month; at most 366 days) |
-| Set a budget | Admin → Beállítások (Settings): monthly AI budget in USD. Empty = unlimited, `0` = AI disabled. API: `PATCH /api/admin/settings` with `monthly_ai_budget_usd` |
+| See costs | Admin → Usage and costs (Használat és költségek): totals, a daily chart, breakdowns by user, case and purpose (`analysis.facts`, `analysis.issues`, `analysis.evidence`, `qa`, `draft.generate`, `draft.revise`, `ocr.vision`) and the latest calls. API: `GET /api/admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: current UTC month; at most 366 days) |
+| Set a budget | Admin → Settings (Beállítások): monthly AI budget in USD. Empty = unlimited, `0` = AI disabled. API: `PATCH /api/admin/settings` with `monthly_ai_budget_usd` |
 | When the budget is used up | New AI work (analysis, Q&A, drafting, revision) is refused with `402 ai_budget_exceeded` when it is requested; the OCR vision fallback is skipped during ingestion. The check is a **soft limit**: requests already admitted still complete and are recorded. Budget months are calendar months in UTC |
+| Vision OCR on or off | Two switches, both needed: the deployment's `VERDICTUM_OCR_VISION_FALLBACK` (default off) and the firm's Admin → Settings → *AI vision for low-confidence scans*. New Hungarian-profile firms start with the firm switch on, new India-profile firms with it off, and a switch to the India profile turns it off. The demo provider never uses vision. Each page read by vision is one `ocr.vision` call against the budget ([Deployment §8.1](deployment.md#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
 | Per-user throttle | Each user may start at most 30 AI requests per hour (shared `ai` limit for analysis, Q&A and drafting); beyond that `429 rate_limited` with `Retry-After` |
 | Error spikes | The usage report's `errors` total counts calls with status `error`, `refusal` or `truncated`. Many `ai_misconfigured` errors mean a bad key or model; `ai_unavailable` means the provider was unreachable or rate-limited (retried automatically) |
 
@@ -161,7 +216,7 @@ log), so budgets err on the safe side. In demo mode every call costs 0.
 
 | Kind | Started by | Payload | Effect of an admin retry |
 |---|---|---|---|
-| `document.ingest` | Document upload | `document_id` | Document back to `processing`, error cleared |
+| `document.ingest` | Document upload, or a change of the document's language ([§12.2](#122-changing-a-documents-language)) | `document_id` | Document back to `processing`, error cleared |
 | `analysis.run` | Guided analysis step | `analysis_id` | Analysis run back to `queued`, errors and timestamps cleared |
 | `draft.generate` | New draft from a template | `draft_id`, `request_id` | Draft `generation_state` back to `running`; finished sections are kept and generation resumes |
 | `draft.revise` | Revision request | `draft_id`, `request_id` | As above; refused if the draft changed since the revision was requested |
@@ -195,7 +250,7 @@ stateDiagram-v2
 
 ### 6.3 Monitoring and retrying
 
-- **Admin → Feladatok (Jobs)** lists the firm's jobs (newest first), filterable by status, with the attempt
+- **Admin → Jobs (Feladatok)** lists the firm's jobs (newest first), filterable by status, with the attempt
   count and the last error code. `GET /api/admin/jobs?status=failed` is the API equivalent; the API also
   accepts a `kind` filter, which the page does not offer.
 - **Retry** a failed job with the button on that page or `POST /api/admin/jobs/{job_id}/retry`. It resets the
@@ -224,8 +279,8 @@ stateDiagram-v2
 
 ## 7. User administration and the audit log
 
-All of the following are firm-admin actions in the web client (Admin → Felhasználók / Users, Beállítások /
-Settings, Naplózás / Audit log) with the matching `/api/admin/*` endpoint. Each is written to the audit log.
+All of the following are firm-admin actions in the web client (Admin → Users / Felhasználók, Settings /
+Beállítások, Audit log / Naplózás) with the matching `/api/admin/*` endpoint. Each is written to the audit log.
 
 | Task | How | Notes |
 |---|---|---|
@@ -236,6 +291,7 @@ Settings, Naplózás / Audit log) with the matching `/api/admin/*` endpoint. Eac
 | Reset MFA | Users → reset MFA | Removes the TOTP secret and recovery codes and revokes the user's sessions (`user.mfa_reset`); the user enrols again at the next login if MFA is required. Admins cannot reset their own MFA |
 | Sign a user out everywhere | Users → revoke sessions | `auth.session.revoked` with `by_admin: true`. Used on the admin's own account, it keeps the admin's current session |
 | Require MFA for everyone | Settings → MFA required | Users without MFA must enrol before they can do anything else |
+| Change the legal profile, default document language or vision OCR | Settings → legal profile, default document language, *AI vision for low-confidence scans* | A profile switch (Hungarian or India) is non-destructive: it installs the profile's missing default categories and templates, moves a default language the new profile does not allow to the profile default, and for the India profile switches vision OCR off unless the same change sets it. Existing cases, documents, categories and templates are not changed (`firm.legal_profile_changed`). *Install missing defaults* adds what is missing at any time and changes nothing else (`firm.defaults_installed`) |
 | Lost all admin access | On the host: `docker compose run --rm api python -m verdictum.cli create-admin --use-existing-firm --firm-slug <slug> …` | Creates an additional admin in the existing firm ([Deployment §9](deployment.md#9-bootstrapping-the-first-administrator)) |
 
 Other protections an operator may see in support requests (all answer `429` with a `Retry-After` header):
@@ -246,9 +302,10 @@ Other protections an operator may see in support requests (all answer `429` with
   15 minutes) answer `too_many_attempts`;
 - invitation links: 30 views (`rate_limited`) and 10 acceptance attempts (`too_many_attempts`) per IP address
   in 15 minutes;
-- uploads: 100 per user per hour; AI requests: 30 per user per hour (`rate_limited`).
+- uploads and changes of a document's language (one shared bucket): 100 per user per hour; AI requests: 30 per
+  user per hour (`rate_limited`).
 
-**Audit log.** Naplózás (Audit log) lists events newest first, filterable by action prefix (e.g. `auth.`,
+**Audit log.** Audit log (Naplózás) lists events newest first, filterable by action prefix (e.g. `auth.`,
 `user.`), actor and date range. **CSV export** (`GET /api/admin/audit/export.csv`): UTF-8 with BOM (opens
 correctly in Excel), at most 100 000 rows (`X-Export-Truncated: true` when capped), cells that a spreadsheet
 would treat as formulas are prefixed with `'`, limited to 30 exports per admin per hour, and each export is
@@ -353,16 +410,26 @@ curl -fsS https://your.domain.tld/api/ready
   and `worker` do not start. Check `docker compose logs migrate`.
 - Read the release notes for changes to `.env.example` (new or renamed variables) before step 4.
 - **Rolling back:** check out the previous version and **restore the backup taken in step 1**. Do not rely on
-  `alembic downgrade`; the initial revision's downgrade drops every table.
+  `alembic downgrade`; the initial revision's downgrade drops every table, and the downgrade of `0002` drops the
+  language and legal-profile columns and moves users with the Hindi or Marathi interface to English.
+- **Upgrading to migration `0002` (languages and legal profile).** It needs a UTF-8 database: on any other
+  encoding `migrate` stops before changing anything ([Deployment §7.3](deployment.md#73-database-encoding)). It
+  backfills every existing firm, case, document and chunk to the earlier behaviour (Hungarian profile and content
+  language, vision switch on). The migration runs in one transaction: its `ALTER TABLE` statements lock `firms`,
+  `users`, `taxonomy_items`, `cases`, `documents`, `chunks` and `templates` exclusively (reads too) until it
+  commits. On a database with many documents the two plain `CREATE INDEX` builds of the partial full-text indexes
+  on `chunks` are the long part (`CREATE INDEX CONCURRENTLY` is not possible inside the migration transaction).
+  Plan a maintenance window.
 - Jobs that were running during the restart are re-queued automatically after 15 minutes (stale lock) if the
   worker did not finish them within its 120-second stop grace period.
 
 ## 11. Data deletion requests
 
-Verdictum is used by the law firm, which decides about deletion as the data controller. The table shows what
-the software can do today; [Data model §10](data-model.md#10-retention-and-deletion) has the exact row-level
-behaviour and [Security: privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations) the wider
-context (this is not legal advice).
+Verdictum is used by the law firm, which decides about deletion as the data controller (the Data Fiduciary under
+India's DPDP Act; verify). The table shows what the software can do today;
+[Data model §10](data-model.md#10-retention-and-deletion) has the exact row-level behaviour and
+[Security: privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations) the wider context (this
+is not legal advice).
 
 | Request | How | What remains |
 |---|---|---|
@@ -398,18 +465,75 @@ Also consider:
 | Uploads stay "processing" | Worker stopped or crashed; or the job is waiting for a retry | `docker compose ps worker`, `docker compose logs worker`; restart the worker; check Admin → Jobs |
 | Upload rejected with `413 file_too_large` | File larger than `VERDICTUM_MAX_UPLOAD_MB` (API) or `VERDICTUM_PROXY_MAX_UPLOAD` (Caddy) | Raise both together if larger files are needed |
 | Upload rejected or document failed with `pdf_encrypted`, `pdf_unreadable`, `docx_unreadable`, `too_many_pages`, `macro_not_allowed`, … | The file itself is the problem | Ask the user to upload an unprotected, macro-free version; `too_many_pages` is bounded by `VERDICTUM_MAX_PAGES` |
-| Scanned PDF has no text; warning `ocr_unavailable` or `ocr_low_confidence` | OCR disabled, Tesseract missing (outside the image) or a poor scan | Check `VERDICTUM_OCR_ENGINE`; consider `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider |
+| Scanned PDF has no text; warning `ocr_unavailable` or `ocr_low_confidence` | OCR disabled, Tesseract missing (outside the image) or a poor scan. Hindi and Marathi pages count as low confidence below 83 (pending the product owner's confirmation; 60 for Hungarian and English); the viewer's page badge turns orange only below 60 | Check `VERDICTUM_OCR_ENGINE`; consider the vision fallback: `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider **and** the firm's switch in Admin → Settings ([Deployment §8.1](deployment.md#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
+| Warning `ocr_language_unavailable`, `language_mismatch` or `text_layer_suspect` on a document | The deployment has no OCR model for the document's language, the text looks like another language, or a Hindi or Marathi text layer is broken | See [§12.1](#121-document-language-warnings) |
+| Changing a document's language answers `409 conflict` | The document is still uploaded or processing, or another change got there first | Wait until it is ready or failed, then try again ([§12.2](#122-changing-a-documents-language)) |
+| `migrate` fails with `Verdictum migration 0002 needs a UTF8 database` | The database does not use UTF-8 | Move it to UTF-8 ([Deployment §7.3](deployment.md#73-database-encoding)); nothing was changed |
+| Worker log `ocr.language_pack_missing` | A model of `VERDICTUM_OCR_LANGUAGES` is not installed (custom image or Tesseract outside the image) | Install the model or remove it from the allow-list, restart the worker, run the OCR self-test ([§3.1](#31-ocr-language-packs-and-the-self-test)) |
 | AI requests fail with `402 ai_budget_exceeded` | The firm's monthly budget is used up (the check runs when the request is made, so no job is created) | Admin → Settings: raise or remove the budget, then the user starts the request again |
 | AI jobs fail with `ai_misconfigured` | Missing or invalid API key, unknown model, or AWS credentials/permissions; for Bedrock also the missing `boto3`/`botocore` | Fix `.env`, `docker compose up -d`, then retry the failed jobs |
 | AI jobs end with `ai_unavailable` after retries | Provider outage, timeouts or rate limits | Check the provider status; retry later from Admin → Jobs |
 | `ai_refused` / `ai_output_truncated` | The model declined, or the output hit the token limit | See [AI pipeline §14](ai-pipeline.md#14-error-handling); a narrower question or fewer documents can help |
 | `ai_request_failed` | The provider rejected the request, or its response was unusable; retrying the same request does not help | Check the `ai_usage` error code and the provider request id in Admin → Usage (latest calls), and the API/worker logs |
-| Answers look generic or "canned"; a "DEMÓ MÓD" badge is shown | `VERDICTUM_LLM_PROVIDER=demo` | Expected in demo mode; configure a real provider ([Deployment §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) |
+| Answers look generic or "canned"; a "DEMO MODE" badge ("DEMÓ MÓD" in Hungarian) is shown | `VERDICTUM_LLM_PROVIDER=demo` | Expected in demo mode; configure a real provider ([Deployment §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) |
 | Cannot create a case (`validation_error` on case type or stage) | The firm has no active taxonomy | Admin → Settings: create at least one case type and one procedural stage |
 | `docker compose --profile demo run --rm seed` exits with `error: refusing to load demo data into a production environment` | `VERDICTUM_ENV=production` (also the compose default when the variable is unset) | Expected: demo accounts must not exist in production. Seed only an evaluation stack ([Deployment §9.1](deployment.md#91-demo-data-evaluation-only)) |
-| The seed says the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | On an evaluation stack only: `docker compose down -v` (**deletes all data**), `up -d`, then the seed again |
+| The seed says the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | On an evaluation stack only: start from an empty database ([§12.3](#123-resetting-a-demo-or-development-database)) |
 | `backup.sh: the db service is not running` | Backup started while the stack is down | `docker compose up -d db`, then rerun |
 | CI's container job fails on Trivy | A new fixable CRITICAL CVE in a base image or package, or a CRITICAL secret-scan finding | Rebuild with updated base images / merge the Dependabot PR. For a secret finding, check whether a real secret was baked into the image; a false positive in installed third-party packages belongs in `.github/trivy-secret.yaml` |
+
+### 12.1 Document language warnings
+
+Every document has a content language, chosen at upload (default: the case's language, otherwise the firm's
+default). It decides the OCR models, the page labels and the search configuration. Ingestion never changes it on its
+own; when something does not fit, the document gets a warning, which the web client shows with an explanation.
+
+| Warning | Meaning | What to do |
+|---|---|---|
+| `ocr_language_unavailable` | The allow-list `VERDICTUM_OCR_LANGUAGES` lacks the first Tesseract model of the document's language (for example `hin` for a Hindi document), and vision did not read the page. Pages with a text layer are kept; scanned pages have no text | Add the model to the allow-list (the image contains `hun`, `eng`, `hin` and `mar`) and run `docker compose up -d`. Documents processed before keep their state; there is no "process again in the same language" action. Either an editor changes the document's language to another allowed one and, once that run has finished, back again ([§12.2](#122-changing-a-documents-language); two re-processings, both counted against the upload limit), or the case owner deletes it and it is uploaded again, after which the source links of earlier AI results to it answer `404` |
+| `language_mismatch` | The detected script or language disagrees with the chosen one: another script (Latin against Devanagari, unless the chosen script still has at least 20 % of the letters, as in bilingual forms), Hungarian against English, or Hindi against Marathi on strong evidence only (at least 10 marker words, 2 to 1). The language is never switched automatically | Check the document. If the language is wrong, an editor uses *Re-run OCR as …* (offered when the detected language is allowed for the firm) or *Change language…* ([§12.2](#122-changing-a-documents-language)) |
+| `text_layer_suspect` | A Hindi or Marathi PDF has a text layer that is not usable text, and a Tesseract re-read did not replace it. *Fragmented*: more than 20 % of the Devanagari words are split apart (Chrome and many other producers print Devanagari this way). *Legacy font*: non-Unicode Devanagari that reads back as Windows-1252 (Latin) characters; Shree-Lipi, the usual legacy font family in Maharashtra, is the primary check and Kruti Dev the second signal. The re-read uses Tesseract only, never vision, and replaces the layer only when it reaches the language's confidence threshold (83, pending the product owner's confirmation) and is better | Search and quotes on these pages may be unreliable. Check that the Tesseract models are installed ([§3.1](#31-ocr-language-packs-and-the-self-test)); without them the layer is kept and flagged. Otherwise upload a scan or an image-only PDF of the document, which OCR reads, or a Unicode version such as the Word file. Verdictum does not convert legacy fonts |
+
+`ocr_low_confidence` and `ocr_unavailable` are in the table above. For Hindi and Marathi the low-confidence
+threshold is 83 (pending the product owner's confirmation), so a page read at 60 to 82 has the warning while the
+viewer's page badge stays teal (it turns orange below 60).
+
+### 12.2 Changing a document's language
+
+An editor of the case changes the language with the document's *Change language…* action (or *Re-run OCR as …* on a
+`language_mismatch` warning). The API is `PATCH /api/documents/{document_id}` with `{"content_language": "mr"}`.
+
+- The document is processed again in the new language: OCR with that language's models, new page labels, new
+  passages and the new search configuration. Its queued or failed ingest jobs are dropped and one new
+  `document.ingest` job is queued. With vision OCR on, a scan can cause new `ocr.vision` calls.
+- Only the document languages of the firm's legal profile are allowed (Hungarian profile: Hungarian and English;
+  India profile: English, Hindi and Marathi); any other gets 422 `validation_error` (field code
+  `invalid_language`). For a ready or failed document, the language it already has answers 200 and changes
+  nothing.
+- While the document is uploaded or processing, the change answers `409 conflict`, and so does the second of two
+  concurrent changes, so a double click queues one job. Try again when the document is ready or failed.
+- Every request counts against the upload limit (100 per user per hour, shared with uploads), because a change runs
+  OCR again; beyond it the answer is `429 rate_limited`.
+- It is audited as `document.language_changed` (file name, previous and new language).
+- Analyses, answers and drafts made before keep their quotes. Because the passages were replaced, their source links
+  now open the stored page with the stored quote instead of the exact passage.
+
+### 12.3 Resetting a demo or development database
+
+Demo data belongs on evaluation stacks only ([Deployment §9.1](deployment.md#91-demo-data-evaluation-only)), and the
+seed never changes existing data:
+
+- A stack from before the Indian languages needs no reset: `migrate` applies migration `0002` on the next
+  `docker compose up` and keeps the existing data as it was (Hungarian profile and content language). A demo seeded
+  before the Indian set existed gets only the Indian firm (Deshpande & Associates, Advocates) on the next seed run.
+  `--only hu` or `--only in` loads one set; without `samples/in` the Indian set is skipped.
+- An interrupted seed run is reported (exit code 1), not completed later. To load the demo again, start from an
+  empty database: `docker compose down -v` (this **deletes all data** of the stack, documents included), then
+  `docker compose up -d` and `docker compose --profile demo run --rm seed` (or `make stack-seed`).
+- A local development database without Docker (SQLite) is reset by deleting `backend/data/`; for one created
+  before migration `0002`, see [Development §4](development.md#4-running-the-app-locally).
+- Never reset or seed a database that holds client data. The seed refuses production mode unless it is
+  explicitly overridden ([Deployment §9.1](deployment.md#91-demo-data-evaluation-only)).
 
 ## 13. Incident response basics
 
@@ -431,8 +555,11 @@ go-live.
 4. **Assess.** Use the audit log filters (`auth.login.failure`, `auth.login.locked`, `document.downloaded`,
    `draft.exported`, `user.*`, `audit.exported`) and the request ids to establish what was accessed.
 5. **Notify.** The firm, as data controller, may have legal notification duties (for example under the GDPR
-   towards the supervisory authority and affected clients) with short deadlines. Escalate to the firm's
-   responsible person immediately; this runbook does not give legal advice.
+   towards the supervisory authority and affected clients) with short deadlines. For a firm in India, once the
+   breach rule of the DPDP Rules, 2025 applies (about May 2027), the duty is to inform each affected person and
+   the Data Protection Board without delay and to send the Board a detailed report within 72 hours of becoming
+   aware of the breach (verify with Indian counsel; [Security](security.md#india-dpdp-act-2023-and-dpdp-rules-2025)).
+   Escalate to the firm's responsible person immediately; this runbook does not give legal advice.
 6. **Recover.** Fix the root cause, restore from backup if data was damaged, and verify with
    [Deployment §12](deployment.md#12-production-readiness-checklist).
 7. **Learn.** Write a short post-incident review and update this runbook.
@@ -452,3 +579,5 @@ Vulnerability reports from third parties follow [SECURITY.md](../SECURITY.md).
 | No firm offboarding or deletion | – | Documented superuser procedure |
 | Admin job view is per firm | Superuser SQL query ([§6.3](#63-monitoring-and-retrying)) | Operator console |
 | No malware scanning of uploads | Uploads are restricted to validated PDF/DOCX, macros rejected | AV scanning step in ingestion |
+| A missing Tesseract model does not fail ingestion (Tesseract reads with `eng` alone) | The image build and CI check the models; worker log `ocr.language_pack_missing`; OCR self-test ([§3.1](#31-ocr-language-packs-and-the-self-test)) | Fail or flag such pages in ingestion (open question for the product owner) |
+| No "process again in the same language" action | Delete the document and upload it again | An admin re-process action |

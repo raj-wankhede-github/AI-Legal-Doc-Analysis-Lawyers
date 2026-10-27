@@ -1,7 +1,9 @@
 # Development guide
 
 > **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build); the demo seed
-> (`python -m verdictum.seed`, [§7.1](#71-demo-data)) was added on 2026-10-19. Every command below exists in the
+> (`python -m verdictum.seed`, [§7.1](#71-demo-data)) was added on 2026-10-19. Updated on 2026-10-27 for the
+> Hindi/Marathi work and the India legal profile, which were built and merged into `main` in phases (status per
+> phase in [docs/design/indic/README.md](design/indic/README.md)). Every command below exists in the
 > repository (`Makefile`, `backend/pyproject.toml`, `frontend/package.json`, `backend/verdictum/cli.py`,
 > `backend/verdictum/seed.py`). Things that are **not implemented yet** are marked as such and listed in
 > [§16](#16-not-yet-implemented).
@@ -41,7 +43,7 @@ for the module structure see [Building blocks](building-blocks.md).
 | Git | any recent | Source control | `.gitattributes` forces LF for shell scripts, Dockerfiles, Python, YAML, the Caddyfile and the Makefile, so Windows checkouts stay runnable inside Linux containers |
 | GNU make | optional | `make` shortcuts | Not bundled with Git for Windows. Install with `winget install ezwinports.make`, `choco install make` or `scoop install make`, then run `make` from **Git Bash**. Every target has a plain-command equivalent (see [§3](#3-setup-step-by-step)) |
 | Docker Desktop / Docker Engine with Compose v2 | optional | PostgreSQL tests (`make test-pg`), the full stack (`make up`) | Not needed for day-to-day development: the default database is SQLite |
-| Tesseract OCR with `hun` + `eng` language data | optional | OCR of scanned PDFs | Without it, scanned pages get an `ocr_unavailable` warning; text PDFs and DOCX work normally (see [§9](#9-ocr-tesseract-on-a-developer-machine)) |
+| Tesseract OCR with `hun` + `eng` language data (plus `hin` + `mar` for Hindi and Marathi scans) | optional | OCR of scanned PDFs | Without it, scanned pages get an `ocr_unavailable` warning; text PDFs and DOCX work normally (see [§9](#9-ocr-tesseract-on-a-developer-machine)) |
 
 The Makefile does not support repository paths that contain spaces.
 
@@ -133,7 +135,14 @@ Notes:
   and has no `alembic_version` table. Delete it (and `backend/data/storage`), or upgrade it in place from `backend/`
   with `.venv/Scripts/python -m alembic stamp 0001` and then `.venv/Scripts/python -m alembic upgrade head`
   (`.venv/bin/python` on Linux and macOS). On the original development machine the old database was kept as
-  `backend/data/verdictum.db.pre-0002.bak`.
+  `backend/data/verdictum.db.pre-0002.bak`. Without one of the two, queries fail on the missing columns
+  (`sqlite3.OperationalError: no such column: firms.legal_profile`).
+- **A PostgreSQL development database must use UTF-8.** Migration `0002` first checks `server_encoding` and
+  stops, before changing anything, with `Verdictum migration 0002 needs a UTF8 database (server_encoding is …)`.
+  The `postgres` Docker image, the compose stack and `make test-pg` create UTF-8 databases; on your own server
+  create it with `createdb -E UTF8 -T template0 --locale=C.UTF-8 verdictum` (PostgreSQL refuses an encoding
+  that does not match the locale, so use a UTF-8 locale the server has), or dump, recreate and restore an
+  existing one ([Deployment §7.3](deployment.md#73-database-encoding)). SQLite is not checked.
 - **Open `http://localhost:5173`, not `http://127.0.0.1:5173`.** The Vite proxy forwards the browser's
   `Origin` header unchanged (and keeps the `Host` header: `changeOrigin: false` in `frontend/vite.config.ts`),
   and the backend accepts unsafe requests (`POST`, `PUT`, `PATCH`, `DELETE`) only from the allow-listed
@@ -173,10 +182,11 @@ The settings most useful in development (the complete table with every default a
 | Variable | Development default | When to change it |
 |---|---|---|
 | `VERDICTUM_ENV` | `development` | Leave it. `production` enables the refuse-to-start checks (HTTPS origins, secure cookies, no SQLite, real master key) and hides `/api/docs` |
-| `VERDICTUM_DATABASE_URL` | `sqlite:///./data/verdictum.db` | Point at PostgreSQL, e.g. `postgresql+psycopg://user:pass@127.0.0.1:5432/verdictum`, to develop against the production database engine |
+| `VERDICTUM_DATABASE_URL` | `sqlite:///./data/verdictum.db` | Point at PostgreSQL, e.g. `postgresql+psycopg://user:pass@127.0.0.1:5432/verdictum`, to develop against the production database engine (the database must use UTF-8, [§4](#4-running-the-app-locally)) |
 | `VERDICTUM_LLM_PROVIDER` | `demo` | `anthropic` to call the real Claude API (needs `ANTHROPIC_API_KEY`; costs money) |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `true` to run the worker inside the API process |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `none` if Tesseract is not installed and you want to skip the attempt |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng` if your Tesseract has no Hindi and Marathi models: Hindi and Marathi scans then get `ocr_language_unavailable` instead of an English-only reading ([§9](#9-ocr-tesseract-on-a-developer-machine)) |
 | `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | `false` only while debugging repeated logins locally |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `DEBUG` for more detail (still JSON, still redacted) |
 | `VERDICTUM_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` | Add an origin if you serve the SPA from another host or port |
@@ -227,6 +237,8 @@ cd backend
 | `--password-stdin` | no | Read the password from the first line of standard input (automation). Without it the password is prompted twice with `getpass` |
 | `--mfa-required` | no | Require MFA for every user of the **new** firm (users must enrol right after their first sign-in). Has no effect with `--use-existing-firm` |
 | `--use-existing-firm` | no | Add another administrator to the existing firm with this slug instead of failing |
+| `--legal-profile {hu,in}` | no | The legal profile of a **new** firm (default `hu`). An `in` firm starts with English as its default document language and AI vision OCR off. With `--use-existing-firm` it must match the firm's profile; an existing firm's profile is changed in Admin → Settings |
+| `--install-defaults` | no | Install the legal profile's default categories and templates (for `in`: 24 categories and nine starter templates), audited as `firm.defaults_installed` with `via: "cli"` |
 
 - The password is never accepted as a command-line argument. It must satisfy the password policy
   (`backend/verdictum/security/passwords.py`): 12–128 characters, not on the bundled common-password
@@ -405,10 +417,56 @@ Marathi (one of them a scanned Marathi page), and `samples/ocr-smoke/` holds Hin
 ground truth ([samples/in/README.md](../samples/in/README.md)). The demo seed ([§7.1](#71-demo-data)) loads
 `samples/in` as the Indian demo firm's sample case. Their checks need the sample tooling, which is not in the backend
 virtualenv:
-`python -m pip install -r samples/source/requirements.txt` in a separate virtualenv, then
+`python -m pip install -r samples/source/requirements.txt` in a separate virtualenv (`python -m venv samples/.venv`;
+the commands of [§8.1](#81-regenerating-the-indian-samples) use that path), then
 `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` and `python samples/source/verify_samples.py --set
 in` (or `--set ocr-smoke`; the default `hu` checks the Hungarian set). Without the tooling the tests skip and the run
 passes without checking anything; `VERDICTUM_SAMPLES_STRICT=1` turns that into an error.
+
+### 8.1 Regenerating the Indian samples
+
+`samples/source/in/build_in.py` regenerates the Indian set (`samples/in/`), the OCR proof pages
+(`samples/ocr-smoke/`), the memo's OCR ground truth and the fragmented-layer test fixture
+(`backend/tests/fixtures/ingestion/deva/`). It is a manual Windows step; CI only checks the committed bytes.
+
+- **Tools:** the sample-tooling virtualenv above, Google Chrome (the pages are printed by headless Chrome, which
+  shapes Devanagari with HarfBuzz) and the two font files of Noto Serif Devanagari v2.006 (SIL Open Font License
+  1.1). The script checks the fonts against pinned SHA-256 values and embeds them; it installs nothing system-wide
+  and stops if a proprietary Devanagari font such as Nirmala UI ends up in a PDF.
+- **Ground truth** is written from the NFC source strings that were rendered, never from a PDF text layer:
+  PDFium splits Chrome-printed Devanagari words and sometimes repeats a syllable.
+- **Commands** (PowerShell, from the repository root; details in [samples/in/README.md](../samples/in/README.md)):
+
+  ```powershell
+  samples/.venv/Scripts/python samples/source/in/build_in.py --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+      --devanagari-font-dir <folder with NotoSerifDevanagari-Regular.ttf and -Bold.ttf>
+  samples/.venv/Scripts/python samples/source/verify_samples.py --set in
+  samples/.venv/Scripts/python samples/source/verify_samples.py --set ocr-smoke
+  samples/.venv/Scripts/python -m pytest samples/source/tests -q
+  ```
+
+- **Afterwards:** the script writes `samples/ocr-smoke/manifest.json` in its phase-1 form (`max_cer` null, no token
+  enforced). Put the measured gates back, after measuring again in the api image if the proof pages changed
+  ([Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)); `backend/tests/test_ocr_selftest.py` and
+  `samples/source/tests/test_samples_in.py` fail until then. The demo fixtures
+  `backend/verdictum/ai/demo/fixtures/in_sample_case_*.json` quote the documents verbatim, and the seed checks
+  every file against the SHA-256 in `samples/in/manifest.json`, so commit the refreshed manifests with the files. A
+  different Chrome version can shift line breaks.
+
+### 8.2 Screenshots of the demo firms
+
+`frontend/e2e/` captures the documentation screenshots with Playwright against a running stack with the demo seed
+([frontend/e2e/README.md](../frontend/e2e/README.md)). `E2E_FIRM` picks the demo firm:
+
+- `hu` (default): Kovács & Társai, time zone Europe/Budapest, `e2e/screenshots.spec.ts`, interface languages `en`
+  and `hu`;
+- `in`: Deshpande & Associates, Advocates, time zone Asia/Kolkata, `e2e/screenshots-in.spec.ts`, interface
+  languages `en`, `hi` and `mr`, written to `docs/images/screenshots-in/<language>/`.
+
+The npm scripts set the firm themselves (`npm run screenshots:in`, `screenshots:in:hi` and `screenshots:in:mr` pass
+`--firm in`), so set `E2E_FIRM` only when you call Playwright directly. `E2E_LANG` picks the interface language,
+`E2E_BASE_URL` the stack (default `http://localhost:5173`) and `E2E_PASSWORD` the demo password; the Hungarian set
+is overwritten only with `E2E_OVERWRITE_HU_SET=1`.
 
 ## 9. OCR (Tesseract) on a developer machine
 
@@ -419,21 +477,33 @@ developer machine it is optional.
 
 | Situation | Result |
 |---|---|
-| Tesseract with `hun` + `eng` data on the `PATH` | Scanned pages are OCRed at 300 DPI; confidence below 60 adds an `ocr_low_confidence` warning |
+| Tesseract with `hun` + `eng` (and `hin` + `mar`) data on the `PATH` | Scanned pages are OCRed at 300 DPI with the models of the document's language (`hun+eng`, `eng`, `hin+eng` or `mar+eng`); a mean confidence below the language's threshold adds an `ocr_low_confidence` warning: 60 for Hungarian and English, 83 for Hindi and Marathi (pending the product owner's confirmation; [Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)) |
 | Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up. Hindi or Marathi scans are not read with their model: Tesseract 5.3.0 prints `Failed loading language 'mar'` (or `'hin'`) but does not fail; it reads the page with `eng` alone and returns Latin-letter garbage at low confidence (about 40 on the OCR proof pages), so the page is stored as OCR text with the warning `ocr_low_confidence`, or re-read by vision where that is enabled (checked in the api image on 2026-10-26 with a tessdata folder lacking the model). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
 
-Install Tesseract with the package manager of your platform (for example the Debian/Ubuntu packages named
-above, or a Windows/macOS build that includes the Hungarian language data) and make sure `tesseract
---list-langs` lists `hun` (and `hin` and `mar` for Hindi and Marathi scans). Six backend tests need a local Tesseract
-and are skipped without it; five of them also need the `mar` model, four of them `hin` too.
+Installing Tesseract with all four models, as in the image:
+
+- **Windows:** the installer from the UB Mannheim build of Tesseract
+  (<https://github.com/UB-Mannheim/tesseract/wiki>). In its component list, pick Hindi, Marathi and Hungarian among
+  the additional language data; for an existing installation, copy `hin.traineddata`,
+  `mar.traineddata` and `hun.traineddata` from <https://github.com/tesseract-ocr/tessdata_fast> into its `tessdata`
+  folder. The installer does not add Tesseract to the `PATH`: add the installation folder (by default
+  `C:\Program Files\Tesseract-OCR`) yourself and open a new terminal.
+- **Debian/Ubuntu:** `sudo apt-get install tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin
+  tesseract-ocr-mar` (the packages of the Docker image and of CI).
+- **macOS:** `brew install tesseract tesseract-lang` (`tesseract-lang` holds every language model).
+
+Then `tesseract --list-langs` must list `eng`, `hin`, `hun` and `mar`. Seven backend tests need a local Tesseract
+and are skipped without it; six of them also need the `mar` model, four of those `hin` too, and
+`test_real_tesseract_passes_the_self_test` needs all four ([Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)).
 
 **OCR self-test.** `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke`
 reads the Hindi and Marathi OCR proof pages exactly as ingestion does and checks them: the four models `hun`, `eng`,
 `hin` and `mar` are installed, every page is read by Tesseract with a numeric confidence, the Hindi and Marathi
 pages give at least 200 letters with a Devanagari share of at least 0.6, and each file matches its manifest entry;
-the manifest's `max_cer` and `enforce_must_contain` apply only when set (`--report-only` ignores them). It prints one
+the manifest's `max_cer` and `enforce_must_contain` apply only when set (today: gate CER at most 0.03 on both clean
+pages, the tokens of `mr_clean`; `--report-only` ignores them). It prints one
 JSON line per page (CER, confidence, time) and exits 1 on a failed gate. It needs no database, no `.env` and no
 network, and exits 1 with `tesseract binary not found` on a machine without Tesseract. `--tessdata-dir DIR` reads the
 pages a second time with the models in `DIR` (for example the larger `tessdata_best` models) and prints a comparison.
@@ -454,6 +524,10 @@ added.
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
 │   │   ├── cli.py               python -m verdictum.cli create-admin
 │   │   ├── seed.py              python -m verdictum.seed: fictional demo data (§7.1)
+│   │   ├── ocr_selftest.py      python -m verdictum.ocr_selftest: Hindi/Marathi OCR proof (§9)
+│   │   ├── languages.py         content languages, legal profiles, OCR models, thresholds, page labels
+│   │   ├── text/                Unicode scripts, Devanagari folding and fragmentation, word lists
+│   │   ├── legal_content/       Hungarian and India taxonomies, India starter templates
 │   │   ├── errors.py            AppError and the JSON error envelope
 │   │   ├── logging.py           JSON logging, request ids, redaction of sensitive keys
 │   │   ├── api/                 FastAPI routers (auth, cases, documents, analysis, qa, drafts, templates, admin, …) + deps.py
@@ -463,7 +537,7 @@ added.
 │   │   ├── models/              SQLAlchemy models (tenancy, auth, cases, documents, analysis, drafting, ops)
 │   │   └── schemas/             Pydantic request/response models
 │   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit; 0002: languages and legal profile)
-│   ├── tests/                   pytest suite (66 test modules) + factories + fixtures/
+│   ├── tests/                   pytest suite (72 test modules) + factories + fixtures/ + golden/
 │   ├── Dockerfile               api / worker / migrate image
 │   └── pyproject.toml           dependencies, ruff, mypy, pytest, coverage, bandit config
 ├── frontend/                    React 19 + TypeScript + Vite SPA
@@ -476,11 +550,11 @@ added.
 │   │   ├── layout/              authenticated shell
 │   │   ├── i18n/                i18next setup, formatters, locales/{en,hu,hi,mr}/<namespace>.json
 │   │   └── test/                Vitest setup, fetch mock, render helpers, fixtures
-│   ├── e2e/                     Playwright: screenshots.spec.ts, support/ helpers, README
+│   ├── e2e/                     Playwright: screenshots.spec.ts, screenshots-in.spec.ts, support/ helpers, README
 │   ├── Dockerfile               SPA build + Caddy runtime
 │   └── vite.config.ts           dev proxy, production CSP meta tag, Vitest config
 ├── deploy/                      Caddyfile, postgres/init/01-roles.sh, scripts/backup.sh, scripts/test-pg.sh, scripts/smoke_languages.py
-├── samples/                     fictional sample case documents, manifest, generator and its tests
+├── samples/                     fictional sample cases (Hungarian; Indian in in/), OCR proof pages (ocr-smoke/), generators and tests
 ├── docs/                        this documentation
 ├── docker-compose.yml, .env.example, Makefile, .editorconfig, .gitattributes
 └── .github/                     CI workflow, Dependabot configuration, Trivy secret-scan allow-list
@@ -578,7 +652,7 @@ Responsibilities, interfaces and owner tests of each package are described in
    pattern).
 7. Tests: happy path, validation, the permission matrix (each firm role and case role), cross-firm access
    (404), CSRF (handled by the `ApiClient` fixture) and the audit event.
-8. Frontend: add the call to `frontend/src/api/<feature>.ts` with `apiPath`, translate new error codes in both
+8. Frontend: add the call to `frontend/src/api/<feature>.ts` with `apiPath`, translate new error codes in all four
    languages, and add component tests.
 9. Document it in [API reference](api.md) and, if it changes a workflow, in [Workflows](workflows.md).
 
@@ -609,7 +683,7 @@ Responsibilities, interfaces and owner tests of each package are described in
 1. Page component in `frontend/src/pages/` (default export), route in `frontend/src/router.tsx` (wrap admin
    pages in `RequireRole`).
 2. Feature components and query hooks in `frontend/src/features/<feature>/`.
-3. Strings in both `hu` and `en` locale files.
+3. Strings in all four locale files (`en`, `hu`, `hi`, `mr`; the parity test fails otherwise).
 4. Tests with `renderWithProviders` / `renderWithRouter` (`frontend/src/test/utils.tsx`) and the fetch mock
    (`frontend/src/test/fetchMock.ts`).
 
@@ -643,6 +717,9 @@ requirement or document the change relates to.
 | `Port 5173 is already in use` | Vite uses `strictPort` | Stop the other process; the port is fixed because it is in the default allowed origins |
 | Uploaded documents stay "processing" | No worker running | Start `make dev-worker`, or run the API with `VERDICTUM_WORKER_EMBEDDED=true` |
 | Scanned PDF has no text, `ocr_unavailable` warning | Tesseract not installed or not on `PATH` | [§9](#9-ocr-tesseract-on-a-developer-machine) |
+| A Hindi or Marathi scan holds Latin-letter garbage with `ocr_low_confidence`; the worker logged `ocr.language_pack_missing` | Tesseract lacks the `hin` or `mar` model and read the page with `eng` alone | Install the model ([§9](#9-ocr-tesseract-on-a-developer-machine)), then upload the document again (a processed document is re-processed only when its language is changed); or set `VERDICTUM_OCR_LANGUAGES=hun+eng` so that such scans get `ocr_language_unavailable` instead |
+| `no such column: firms.legal_profile` (or another new column) on SQLite | The development database was created before migration `0002` | Delete `backend/data/` or stamp and upgrade it ([§4](#4-running-the-app-locally)) |
+| `alembic upgrade` stops with `migration 0002 needs a UTF8 database` | The PostgreSQL database does not use UTF-8 | Recreate it with UTF-8 ([§4](#4-running-the-app-locally)) |
 | Cannot create a case | The firm has no active case type or procedural stage | Create them in Admin → Settings |
 | The seed prints that the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | Start from an empty database ([§7.1](#71-demo-data), *Reset*) |
 | The seed refuses with `refusing to load demo data into a production environment` | `VERDICTUM_ENV=production` | Expected; seed only development or evaluation databases ([§7.1](#71-demo-data)) |

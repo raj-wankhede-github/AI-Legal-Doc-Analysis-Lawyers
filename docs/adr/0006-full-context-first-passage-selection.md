@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-20, language-aware token estimate and focus terms,
+  [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -76,6 +79,20 @@ cache reads are priced at $0.20 per million tokens against $4.00 for uncached in
 - `context_info.truncated` is common in real use, or firms routinely upload case files of thousands of pages.
 - Cross-case features (a firm knowledge base, precedent search) are planned.
 - Cost per analysis step becomes a concern despite caching.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records a later change to steps 2 and 4 of the decision
+([ADR 0015](0015-legal-profiles-and-per-document-content-language.md)); the rest of the record is unchanged. The
+token estimate counts one token per Devanagari code point plus `ceil(other characters / 3)`
+(`text.scripts.estimate_tokens`), so text without Devanagari is estimated exactly as before; the Devanagari rate is
+a deliberately conservative guess until it is calibrated with the token-counting API, and until then large Hindi or
+Marathi cases are truncated earlier than necessary. Focus terms are language-aware: words are `WORD_RE` tokens, so
+a Devanagari word stays whole; Hungarian and English terms keep their six-character prefix stems; Devanagari terms
+are stemmed with `text.lexicon.deva_stem` (digits folded to Latin, Hindi and Marathi stopwords skipped) and match
+passage words by prefix. India-profile firms use their own focus terms per analysis step (`IN_FOCUS_TERMS` in
+`backend/verdictum/services/analysis.py`: English stems plus Hindi and Marathi words), and their case metadata and
+citation contexts are labelled in English. As before, the ranking only matters when a case does not fit the budget.
 
 ## References
 

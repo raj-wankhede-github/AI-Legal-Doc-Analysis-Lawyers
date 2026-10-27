@@ -12,8 +12,9 @@ It also records the copyleft check for this release.
 
 > **Status (as of 2026-10-17).** The versions are the ones installed in the development environment
 > (`backend/.venv` and `frontend/node_modules`). Licences were read from the installed package metadata,
-> `frontend/package-lock.json` and the Debian copyright files. The licence notes are engineering information to
-> support the client's own review. **They are not legal advice.**
+> `frontend/package-lock.json` and the Debian copyright files. The entries for Hindi and Marathi (the Tesseract
+> language packs, the Devanagari fonts and the Shree-Lipi test encoder) were checked on 2026-10-26 and 2026-10-27.
+> The licence notes are engineering information to support the client's own review. **They are not legal advice.**
 
 Related documents: [Security](security.md) (sub-processors, supply-chain controls) ·
 [Deployment](deployment.md) · [Operations](operations.md) (dependency updates) ·
@@ -202,7 +203,17 @@ and verify the files in `samples/`. It is not an application dependency.
 | pytest | 9.1.1 |
 
 The generator also needs Google Chrome or Chromium, for headless printing, and the Times New Roman and Arial
-fonts. On Linux the Liberation fonts can stand in (see [§8](#8-fonts)).
+fonts. On Linux the Liberation fonts can stand in (see [§8](#8-fonts)). The Indian set (`samples/source/in/build_in.py`)
+also needs the Noto Serif Devanagari v2.006 font files, which it checks against pinned SHA-256 values (§8).
+
+**Shree-Lipi test encoder (provenance).** `backend/tests/fixtures/ingestion/shree_lipi.py` turns Hindi and
+Marathi sentences into Shree-Dev-0714 glyph codes, so that the tests can build synthetic legacy-font PDF text
+layers. Shree-Lipi is a font family of Modular Infotech (Pune); no Shree-Lipi font is used, embedded or
+shipped. The codes were written by hand for this repository following two public descriptions of the layout, a
+"SHREE DEV 0714 to Unicode" converter page and the Shree-Lipi map of libindic's `unicode-conversion-maps`. Neither
+source states a licence, so no table was copied and the module keeps only the codes that the fixtures use
+(73 table entries and 5 single codes; a test fails when an entry is unused). It is test code only and is not in
+any image.
 
 ---
 
@@ -222,7 +233,7 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | @mantine/notifications | `^9.7.2` | 9.7.2 | MIT | Toast notifications |
 | @tabler/icons-react | `^3.49.0` | 3.49.0 | MIT | Icons |
 | @tanstack/react-query | `^5.104.3` | 5.104.3 | MIT | Server state, caching and polling of job-backed resources |
-| dayjs | `^1.11.23` | 1.11.23 | MIT | Dates, with the Hungarian locale (`frontend/src/i18n/index.ts`) |
+| dayjs | `^1.11.23` | 1.11.23 | MIT | Dates, with the Hungarian, Hindi and Marathi locales (`frontend/src/i18n/index.ts`; English is built in) |
 | diff | `^9.0.0` | 9.0.0 | BSD-3-Clause | Word diff between draft versions |
 | i18next | `^26.4.7` | 26.4.7 | MIT | Internationalisation (English, Hungarian, Hindi and Marathi) |
 | react-i18next | `^17.0.20` | 17.0.20 | MIT | React bindings for i18next |
@@ -266,7 +277,7 @@ none of them is shipped to the browser.
 | @testing-library/dom | `^10.4.2` | 10.4.2 | MIT | Component tests |
 | @testing-library/jest-dom | `^7.0.1` | 7.0.1 | MIT | DOM assertions |
 | @testing-library/user-event | `^14.6.8` | 14.6.8 | MIT | Simulated user input |
-| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end tests. The configuration exists; **no specs have been written yet**. |
+| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: so far the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. **Functional end-to-end specs are not written yet**, and Playwright does not run in CI. |
 | eslint | `^10.13.0` | 10.13.0 | MIT | Lint |
 | @eslint/js | `^10.0.1` | 10.0.1 | MIT | ESLint base rules |
 | typescript-eslint | `^8.71.2` | 8.71.2 | MIT | TypeScript lint rules |
@@ -301,6 +312,14 @@ The web image installs dependencies with `npm ci --ignore-scripts`, so dependenc
 | Noto Serif Devanagari v2.006 (subsets) | `backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.pdf` (embedded subset); named as the complex-script font in `samples/in/*.docx` (not embedded) | SIL Open Font License 1.1 | The only Devanagari font of the Indian samples. Downloaded from the official [notofonts release](https://github.com/notofonts/devanagari/releases/tag/NotoSerifDevanagari-v2.006), pinned by SHA-256 in `samples/source/in/build_in.py` and `samples/in/README.md`, and inlined into the generator's HTML (never installed system-wide). The scanned and OCR-proof PDFs are images and embed no font. |
 | Nirmala UI (Windows system font) | Exported DOCX of English, Hindi and Marathi drafts (`COMPLEX_SCRIPT_FONT` in `backend/verdictum/services/docx_export.py`) | n/a | Referenced by name only as the complex-script font and **not embedded**. Word uses the installed font or substitutes another Devanagari font. |
 
+Fonts embedded in the committed sample PDFs (checked on 2026-10-27 by listing each file's `/BaseFont` entries):
+`samples/in/01_legal_notice_s138_en.pdf` embeds subsets of Times New Roman (regular, bold, italic);
+`backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.pdf` embeds a subset of Noto Serif Devanagari; the
+scanned memo `samples/in/03_cheque_return_memo_scanned.pdf` and the OCR proof pages in `samples/ocr-smoke/` are
+images and embed no font. The sample DOCX files name Noto Serif Devanagari as their complex-script font and embed
+none. Nirmala UI, a Windows system font whose licence does not allow redistributing it with other software
+(verify), is in none of them.
+
 ---
 
 ## 9. Container images and system packages
@@ -308,7 +327,7 @@ The web image installs dependencies with `npm ci --ignore-scripts`, so dependenc
 | Image or stage | Base image | Contents | Licence notes |
 |---|---|---|---|
 | Backend build stage (discarded) | `python:3.12-slim-bookworm` | Builds a virtualenv from wheels only | Not shipped |
-| **Backend runtime** (`api`, `worker`, `migrate`) | `python:3.12-slim-bookworm` (Debian 12, CPython 3.12) | The virtualenv from the build stage and the application source. Tesseract is installed with `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar`. `pip` is removed. The image runs as uid 10001. | Python: PSF-2.0. Tesseract 5.3.0 and the `hun`, `eng`, `hin`, `mar` and `osd` language data (Debian `tesseract-lang`, tessdata "fast" 4.1.0): Apache-2.0. Leptonica (`liblept5` 1.82.0): BSD-style Leptonica licence. Other libraries: see below. |
+| **Backend runtime** (`api`, `worker`, `migrate`) | `python:3.12-slim-bookworm` (Debian 12, CPython 3.12) | The virtualenv from the build stage and the application source. Tesseract is installed with `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar`. `pip` is removed. The image runs as uid 10001. | Python: PSF-2.0. Tesseract 5.3.0 (Debian 5.3.0-2): Apache-2.0. Language data: Debian packages `tesseract-ocr-hun`, `tesseract-ocr-eng`, `tesseract-ocr-hin` and `tesseract-ocr-mar` (each 1:4.1.0-2, tessdata "fast" models), plus `osd`: Apache-2.0. The `hin` and `mar` models add about 3.2 MB. Leptonica (`liblept5` 1.82.0): BSD-style Leptonica licence. Other libraries: see below. |
 | Frontend build stage (discarded) | `node:24-alpine` | `npm ci --ignore-scripts`, then `npm run build` | Not shipped |
 | **Web runtime** (`web`) | `caddy:2-alpine` | Caddy, `deploy/Caddyfile` and the built SPA. `libcap` is installed only to strip Caddy's file capability (`setcap -r`), then removed in the same layer. The image runs as uid 10002. | Caddy: Apache-2.0. The SPA: see §6. |
 | **Database** (`db`) | `postgres:17-alpine` (official image, unmodified) | PostgreSQL 17 and the role script `deploy/postgres/init/01-roles.sh`, mounted read-only | PostgreSQL License (permissive) |
@@ -378,8 +397,8 @@ flowchart LR
 
 | Service | When it is used | Who calls it | Data sent | Cost notes |
 |---|---|---|---|---|
-| **Anthropic Claude API** | `VERDICTUM_LLM_PROVIDER=anthropic` | `api` for Q&A; `worker` for analysis, drafting, revision and the optional vision OCR | The system prompt; the case metadata (title, reference number, case type, procedural stage, client and opposing party, description up to 4,000 characters); the selected passages of **one** case, within `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, labelled with their document's file name and page label; the lawyer's question, guidance or revision feedback; and earlier verified results. For drafting, also the template's outline and section instructions; for a revision, also the current section text. With `VERDICTUM_OCR_VISION_FALLBACK=true`, rendered page images of poorly scanned pages are sent as well. User names and e-mail addresses are not included in AI requests. | Billed per token. The default model `claude-opus-5-5` is priced in `backend/verdictum/ai/pricing.py` at USD 4.00 (input), 20.00 (output), 5.00 (5-minute cache write) and 0.20 (cache read) per million tokens. Prompt caching lowers the cost of repeated input. Every call is recorded in `ai_usage`, and firms can set a monthly budget. |
-| **Amazon Bedrock** | `VERDICTUM_LLM_PROVIDER=bedrock`, region `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`) | Same as above | Same as above, sent to AWS in the configured region | Billed by AWS at Bedrock prices. Verdictum's cost tracking uses the Anthropic list prices in `pricing.py` unless they are overridden with `set_price`, so recorded costs can differ from the AWS invoice. There is no server-side refusal fallback on Bedrock. |
+| **Anthropic Claude API** | `VERDICTUM_LLM_PROVIDER=anthropic` | `api` for Q&A; `worker` for analysis, drafting, revision and the optional vision OCR | The system prompt; the case metadata (title, reference number, case type, procedural stage, client and opposing party, description up to 4,000 characters); the selected passages of **one** case, within `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, labelled with their document's file name and page label; the lawyer's question, guidance or revision feedback; and earlier verified results. For drafting, also the template's outline and section instructions; for a revision, also the current section text. With `VERDICTUM_OCR_VISION_FALLBACK=true` and the firm's own switch on (off for new India-profile firms), rendered page images of poorly scanned pages are sent as well, one page per request with a fixed prompt. User names and e-mail addresses are not included in AI requests. | Billed per token. The default model `claude-opus-5-5` is priced in `backend/verdictum/ai/pricing.py` at USD 4.00 (input), 20.00 (output), 5.00 (5-minute cache write) and 0.20 (cache read) per million tokens. Prompt caching lowers the cost of repeated input. Every call is recorded in `ai_usage`, and firms can set a monthly budget. |
+| **Amazon Bedrock** | `VERDICTUM_LLM_PROVIDER=bedrock`, region `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`) | Same as above | Same as above, sent to AWS in the configured region. A region that offers Claude only on the Global endpoint type, such as Mumbai (`ap-south-1`), routes requests across regions. The default model, Claude Opus 5.5, is listed on the Global endpoint type, so confirm with AWS that requests from `eu-central-1` stay in the EU before relying on EU residency (status 2026-10-27, verify; [deployment.md §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) | Billed by AWS at Bedrock prices. Verdictum's cost tracking uses the Anthropic list prices in `pricing.py` unless they are overridden with `set_price`, so recorded costs can differ from the AWS invoice. There is no server-side refusal fallback on Bedrock. |
 | **ACME certificate authority** (Let's Encrypt or ZeroSSL, through Caddy) | `VERDICTUM_SITE_ADDRESS` is a public domain name | `web` | The domain name and the ACME account. No case data. | Free |
 
 **What is never contacted.** There are no analytics, telemetry, error-tracking or advertising services. There is
@@ -436,3 +455,4 @@ These are practical notes for the client's own licence review. They are not lega
 | Project `LICENSE` | Verdictum's own licence terms | **Open.** To be agreed with the client. |
 | SBOM | CycloneDX or SPDX per release | **Open** (see §9) |
 | Sample PDFs embed Times New Roman subsets | Normal for printed PDFs; can be regenerated with Liberation fonts | Optional (see §8) |
+| Shree-Lipi test encoder | Glyph codes written by hand after two public layout descriptions that state no licence; only the codes the fixtures use are kept; test code only (see §5) | Noted. Replace the synthetic fixtures with a real Shree-Lipi PDF when one is available |

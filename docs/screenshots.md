@@ -1,37 +1,43 @@
 # Screenshots
 
-This page has two screenshot galleries of Verdictum v0.1.0, one for each interface language:
+This page has three screenshot galleries of Verdictum v0.1.0: two of the Hungarian demo firm, one for each of
+its interface languages, and one of the Indian demo firm:
 
 - **[English interface (default)](#english-interface-default)**: 23 screenshots in `docs/images/screenshots-en/`.
   English is the default language of the sign-in page and of new user accounts.
+- **[Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)**: 19 screenshots in
+  `docs/images/screenshots-in/`, captured on 2026-10-27: the full set of 13 with the English interface, and
+  three each with the Hindi and the Marathi interface. The case has English, Hindi and Marathi documents.
 - **[Hungarian interface (Magyar)](#hungarian-interface-magyar)**: 22 screenshots in `docs/images/screenshots/`.
   Every screen is fully translated into Hungarian. A user switches with the language dropdown, and the choice
   is saved on the user's account and on the device. **This set was captured before the language dropdown
   replaced the HU/EN switch**, when Hungarian was still the default, so it shows the old two-button switch.
 
 Since 2026-10-20, Hindi and Marathi can be selected in the language dropdown as machine translations awaiting
-native review, marked *MT* ([translations.md](translations.md)). Both galleries were captured before that,
-except the English set's [screenshot 23](#language-menu) and [screenshot 17](#template-editor), retaken on
-2026-10-27. The screenshots of the Indian demo firm (English, Hindi and Marathi interface) are in
-`docs/images/screenshots-in/`.
+native review, marked *MT* ([translations.md](translations.md)). The English and Hungarian galleries were
+captured before that, except the English set's [screenshot 23](#language-menu) and
+[screenshot 17](#template-editor), retaken on 2026-10-27. The [Indian gallery](#indian-demo-firm-india-legal-profile)
+shows the Hindi and Marathi interface.
 
-Both galleries follow the order a lawyer works through a case: sign in, open a case, add documents, run the
-guided analysis, ask questions, draft, then the templates, administration and account pages. The
-[project README](../README.md#screenshots) shows the most important English ones.
+The English and Hungarian galleries follow the order a lawyer works through a case: sign in, open a case, add
+documents, run the guided analysis, ask questions, draft, then the templates, administration and account pages.
+The Indian gallery follows the same order with fewer screens. The [project README](../README.md#screenshots)
+shows the most important English ones.
 
-**How they were made.** Both sets were captured on 2026-10-19 from the local Docker Compose stack
-(PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on `http://localhost:8080`, the local evaluation
-profile of `.env.example`). Playwright signed in through the real login form in Chromium at 1440 px wide and
-captured each screen with `frontend/e2e/screenshots.spec.ts`; some images are taller than 900 px to show a whole
-page or section, and the language menu (23) is a 576 × 196 px crop of the header captured at twice the
-resolution (1152 × 392 px image). The English set was captured after the language dropdown was added, from a
+**How they were made.** The English and Hungarian sets were captured on 2026-10-19 from the local Docker
+Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on `http://localhost:8080`, the local
+evaluation profile of `.env.example`). Playwright signed in through the real login form in Chromium at 1440 px
+wide and captured each screen with `frontend/e2e/screenshots.spec.ts`; some images are taller than 900 px to
+show a whole page or section, and the language menu (23) is a 576 × 196 px crop of the header captured at twice
+the resolution (1152 × 392 px image). The English set was captured after the language dropdown was added, from a
 freshly rebuilt and reseeded stack. The Hungarian set was captured earlier the same day. English shots 17 and 23
 were retaken on 2026-10-27 from a freshly seeded stack of the same kind. The data comes from the demo seed
 (`python -m verdictum.seed`, see [Development §7.1](development.md#71-demo-data)). The signed-in user is
 **Dr. Kovács Anna** (`admin@kovacs-tarsai.example`), the firm's administrator and an owner of the sample case.
 
-**Only the interface is translated.** In both sets the case content stays Hungarian, because it is the content
-of a Hungarian case. That includes:
+**Only the interface is translated.** In the English and Hungarian sets the case content stays Hungarian,
+because it is the content of a Hungarian case (the Indian gallery has
+[its own note](#indian-demo-firm-india-legal-profile)). That includes:
 
 - the sample documents;
 - case titles and descriptions;
@@ -47,24 +53,26 @@ interface shows it as *Page 1*. Paragraph ranges of Word documents (*¶ 1–12*)
 >
 > - **Offline demo mode.** No live Claude API call was made. The stack ran with
 >   `VERDICTUM_LLM_PROVIDER=demo`, so every analysis, answer and draft is the deterministic output of the offline
->   demo provider ([ADR 0012](adr/0012-offline-demo-provider.md)). For the sample case it returns hand-written
->   Hungarian results; questions are answered by keyword matching. The screenshots show the product's
->   behaviour (quote verification, citations, review flags, versions, cost tracking), **not the quality of
->   Claude's output**.
+>   demo provider ([ADR 0012](adr/0012-offline-demo-provider.md)). For the sample cases it returns hand-written
+>   results (Hungarian for the Hungarian case; English for the Indian one, except the Marathi complaint draft);
+>   questions are answered by keyword matching. The screenshots show the product's behaviour (quote
+>   verification, citations, review flags, versions, cost tracking), **not the quality of Claude's output**.
 > - **Fictional data.** Every firm, person, company, address and case is fictional. The e-mail addresses use
->   the reserved `.example` domain. The documents are the fictional sample case in
->   [`samples/`](../samples/README.md).
+>   the reserved `.example` domain. The documents are the fictional sample cases in
+>   [`samples/`](../samples/README.md) (Hungarian) and [`samples/in/`](../samples/in/README.md) (Indian).
 > - **Illustrative history.** Outside production the seed dates its records over the past weeks (working days
 >   only) and gives the users plausible last sign-ins, so the screens look like a firm at work. It also writes
->   illustrative AI usage rows, so the cost figures on the dashboard (02) and the usage report (19) are demo
->   figures, not real Claude bills. The audit log keeps real times. `--no-history` switches this off.
+>   illustrative AI usage rows, so the cost figures on the dashboard and the usage report (English and
+>   Hungarian screenshots 02 and 19) are demo figures, not real Claude bills. The audit log keeps real times.
+>   `--no-history` switches this off.
 
 To capture them again, follow [`frontend/e2e/README.md`](../frontend/e2e/README.md): start the stack, load the
-demo seed, then run `npm run screenshots` (English set) with `E2E_BASE_URL=http://localhost:8080`. Each run
-writes only into its own folder. The Hungarian set is kept as published: `npm run screenshots:hu` overwrites it
-only with `E2E_OVERWRITE_HU_SET=1`, and a re-capture would show the language dropdown instead of the old HU/EN
-switch. A screen-by-screen description of every page, with
-its rules and components, is in [vision.md §8](vision.md#8-screen-by-screen-walkthrough).
+demo seed, then run `npm run screenshots` (English set) with `E2E_BASE_URL=http://localhost:8080`, or
+`npm run screenshots:in` (Indian set; `screenshots:in:hi` and `screenshots:in:mr` for the Hindi and Marathi
+shots). Each run writes only into its own folder. The Hungarian set is kept as published:
+`npm run screenshots:hu` overwrites it only with `E2E_OVERWRITE_HU_SET=1`, and a re-capture would show the
+language dropdown instead of the old HU/EN switch. A screen-by-screen description of every page, with its rules
+and components, is in [vision.md §8](vision.md#8-screen-by-screen-walkthrough).
 
 **Contents**
 
@@ -79,6 +87,11 @@ its rules and components, is in [vision.md §8](vision.md#8-screen-by-screen-wal
   8. [Administration](#8-administration)
   9. [Account security](#9-account-security)
   10. [Languages](#10-languages)
+- [Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)
+  1. [Cases and documents](#in-1-cases-and-documents)
+  2. [Analysis and questions](#in-2-analysis-and-questions)
+  3. [Templates and drafting](#in-3-templates-and-drafting)
+  4. [Settings and languages](#in-4-settings-and-languages)
 - [Hungarian interface (Magyar)](#hungarian-interface-magyar)
   1. [Sign-in, dashboard and cases](#hu-1-sign-in-dashboard-and-cases)
   2. [Documents, OCR and search](#hu-2-documents-ocr-and-search)
@@ -275,8 +288,9 @@ stage, objective, language, active switch), the placeholders that fixed text may
 `{{case.reference_no}}`) and the first of its 12 sections, which the AI writes (*AI-written*). The template
 language is Hungarian; it is the language of the drafts, not of the interface, and the select offers the draft
 languages of the firm's legal profile (Hungarian profile: Hungarian only; India profile: English, Hindi and
-Marathi), plus the template's stored language when that is another one. Saving a template increases its version
-number, and each draft records the template version it was made from.
+Marathi), plus the template's stored language when that is another one. With Hungarian as the only choice, the
+select is greyed out here. Saving a template increases its version number (the note at the top right: *Current
+version: v1*), and each draft records the template version it was made from.
 
 The placeholder card names both missing-data markers (*[[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts*)
 and gives the date example in English (*17 October 2026*), noting that the date is written in the template's
@@ -356,6 +370,264 @@ dates (*2026. okt. 15.*). The Hungarian gallery [below](#hungarian-interface-mag
 Hungarian.
 
 ![The dashboard with the Hungarian interface, the language dropdown showing Magyar](images/screenshots-en/22-hungarian-ui.png)
+
+---
+
+## Indian demo firm (India legal profile)
+
+The India legal profile (`legal_profile = in`) at work: the fictional firm **Deshpande & Associates, Advocates**
+(Pune) and its sample case *Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)*
+(`DA/2026/0138`), a dishonoured cheque under section 138 of the Negotiable Instruments Act. The case has five
+documents in three languages: an English legal notice (PDF), a Hindi delivery receipt (DOCX), a scanned
+bilingual Marathi and English return memo (PDF without a text layer), the drawer's Marathi reply (DOCX) and an
+English statement of account (DOCX) ([`samples/in/`](../samples/in/README.md)).
+
+The full set has 13 screenshots with the English interface in `docs/images/screenshots-in/en/`. Six of them
+were also taken with another interface language, three in `hi/` (Hindi) and three in `mr/` (Marathi), with the
+same file names:
+
+- `01-cases-list.png`: English, Hindi
+- `02-case-overview.png`: English
+- `03-documents.png`: English
+- `04-document-viewer-marathi.png`: English, Marathi
+- `05-document-viewer-scan.png`: English
+- `06-search-devanagari.png`: English, Marathi
+- `07-analysis-facts.png`: English
+- `08-analysis-evidence.png`: English
+- `09-qa.png`: English, Hindi
+- `10-templates-starter.png`: English
+- `11-draft-marathi.png`: English, Marathi
+- `12-firm-settings-profile.png`: English
+- `13-language-menu.png`: English, Hindi
+
+**How they were made.** The set was captured on 2026-10-27 with `frontend/e2e/screenshots-in.spec.ts`
+(`E2E_FIRM=in`; Playwright 1.64.1 with its Chromium on Windows, 1440 px wide, browser time zone Asia/Kolkata)
+from the local Docker Compose stack of the same kind as above, loaded with the demo seed: PostgreSQL 17, the API
+and worker with Tesseract and its Hindi and Marathi models, the offline demo provider, and AI vision OCR
+switched off. Some images are taller than 900 px to show a whole page or section; the language menu (13) is a
+close-up of the header captured at twice the resolution. The signed-in user is **Adv. Meera Deshpande**
+(`admin@deshpande-advocates.example`), the firm's administrator and an owner of the sample case. The three facts
+above apply here too: offline demo mode, fictional data and an illustrative history.
+
+**Only the interface is translated.** The case content keeps its own language in every set:
+
+- each document keeps its language (English, Hindi or Marathi), and the text shown is the text extracted from it;
+- case titles and descriptions, the AI analyses and the answers are English, the case language;
+- the Marathi draft is Marathi, the language of its template.
+
+Case types, procedural stages and objectives are the India categories with an English, a Hindi and a Marathi
+label, so they follow the interface language. So do page labels in the interface: *Page 1* in English, *पृष्ठ 1*
+in Hindi and Marathi. The Hindi and Marathi interface is a machine translation awaiting review by native
+speakers, and the Hindi and Marathi legal terms await review by an Indian advocate
+([translations.md](translations.md)). The interface writes numbers and dates with Latin digits in every
+language; the Devanagari digits in these screenshots are document text.
+
+### IN 1. Cases and documents
+
+#### 01 Case list
+
+The firm's four open cases: the sample case *DA/2026/0138* (cheque dishonour, five documents), a summary suit
+for the price of the same goods (*DA/2026/0139*), a regular bail application (*DA/2026/0129*) and a consumer
+dispute over a defective car (*DA/2026/0121*). The case type and procedural stage columns show the India
+categories, for example *Cheque dishonour (NI Act s.138)* and *Pre-litigation / legal notice*. The administrator
+is a member of all four cases, as owner or editor.
+
+![Case list of the Indian demo firm with four open cases, their India case types and procedural stages, and the administrator's role in each](images/screenshots-in/en/01-cases-list.png)
+
+**Hindi interface** (`hi/01-cases-list.png`): the same list with Hindi navigation, column headings, roles
+(*स्वामी*, owner; *संपादक*, editor) and category labels (*चेक अनादरण (एनआई अधिनियम धारा 138)*, *दीवानी – धन वसूली*),
+and dates such as *22 अक्टू॰ 2026* with Latin digits. Case titles, case numbers and client names are case data
+and stay as entered. The note at the bottom of the navigation asks for review by an advocate (*अधिवक्ता*).
+
+![The case list with the Hindi interface: Hindi navigation, headings, roles and category labels, English case titles](images/screenshots-in/hi/01-cases-list.png)
+
+#### 02 Case overview
+
+The overview of the sample case. The header shows the case type and stage as tags, the case team and the user's
+role (*My role: Owner*); the tabs count 5 documents, 4 questions, 2 drafts and 3 members. The case details
+include the **case language**, *English*: the language of the case's analyses and answers, and the language
+preselected for new uploads. The English case description writes the amounts with Indian digit grouping
+(*₹ 4,50,000/-*). All five workflow steps are done.
+
+![Case overview of the cheque dishonour case with the case details including the case language, the content counts and the five completed workflow steps](images/screenshots-in/en/02-case-overview.png)
+
+#### 03 Documents with their languages
+
+The upload card asks for the **document language** first (*Used for OCR, search and page labels*). It is
+preselected with the case language and never set automatically: when the language or script detected in the
+extracted text disagrees with it, the document only gets the warning *Language may be wrong*
+(`language_mismatch`). The search box suggests an English word, a Marathi word and a number (*e.g. dishonour,
+धनादेश, 004512*). The five sample documents are all
+processed (*Ready*), each with its language badge: English for the notice and the statement of account, Hindi
+for the delivery receipt, Marathi for the return memo and the reply. The memo is a scanned PDF without a text
+layer, so it carries the *OCR* badge: Tesseract read it with the Marathi and English models (`mar+eng`). For a
+Word file the page count is the number of paragraph blocks the viewer shows (see 04).
+
+![Documents tab with the document language select, the search box and five processed documents with English, Hindi and Marathi language badges, the scanned memo with an OCR badge](images/screenshots-in/en/03-documents.png)
+
+#### 04 Document viewer: the Marathi reply
+
+The viewer on the drawer's Marathi reply (`04_reply_notice_mr.docx`). Next to the file name are the language
+badge (*Marathi*) and *Change language…*, which processes the document again in another language of the firm's
+profile. Word files have no fixed pages, so the text is split into blocks of paragraphs: *¶ 1–12*, *¶ 13–24* and
+*¶ 25–30*. The shot shows the last block, because only there is the full fictional-data notice (*काल्पनिक नमुना
+दस्तऐवज – Verdictum डेमो*) part of the extracted text; the copies in the Word header and footer are not
+extracted. The block holds the closing, the signature of the drawer's (fictional) advocate, the date in
+Devanagari digits (*दि. २२.०९.२०२६*), the copy line and the notice. The viewer's serif reading font has no
+Devanagari letters, so the browser draws them with a system font.
+
+![Document viewer on the Marathi reply with the Marathi language badge, the change-language button, three paragraph blocks and the last block with the signature and the fictional-data notice](images/screenshots-in/en/04-document-viewer-marathi.png)
+
+**Marathi interface** (`mr/04-document-viewer-marathi.png`): the same block with the Marathi interface: the page
+list (*पृष्ठे*), the blocks labelled *Word परिच्छेद* (Word paragraphs), the *तयार* (ready) badge and *भाषा बदला…*
+(change language).
+
+![The Marathi reply in the document viewer with the Marathi interface](images/screenshots-in/mr/04-document-viewer-marathi.png)
+
+#### 05 Document viewer: the scanned return memo
+
+The bank's bilingual return memo (`03_cheque_return_memo_scanned.pdf`), an image-only scan that Tesseract read
+with the Marathi and English models. The header shows the *Marathi* and *OCR* badges, and the page list the OCR
+confidence of the page (*OCR 92%*; the stored mean confidence is 91.9). That is above 83, the low-confidence
+threshold for Hindi and Marathi pages (pending the product owner's confirmation), so the document has no
+warning. The page label is stored as *पृष्ठ 1*, in the document's language, and the English interface shows
+it as *Page 1*. The text is **raw Tesseract output** with small recognition errors: the IFSC code reads
+*FICTONUCG2?* instead of *FICT0NUC021*, and the rupee sign is read as *रे* (*रे 4,50,000/-*). These are real OCR
+results, not a rendering defect. The dates, the cheque number 004512, the digits of the amount, the names and
+the account number are read correctly; the character error rate of the page against its source text is 0.0074.
+Answers and analyses cite this stored text, errors included: answers through the API's native citations,
+analyses and drafts through quotes that quote verification checks against it. Its fuzzy match tolerates small
+letter slips but never a changed number, so a quote that corrected the IFSC would be marked unverified. AI vision
+is off for this firm and this deployment, so no page image went to an AI provider. Here, too, the Devanagari
+letters are drawn with a system font.
+
+![Document viewer on the scanned Marathi and English return memo with the OCR badge, the page confidence of 92% and the recognised text](images/screenshots-in/en/05-document-viewer-scan.png)
+
+#### 06 Search for a Devanagari word
+
+A search for *धनादेश* (Marathi for "cheque") on the documents tab: three hits, in the OCR text of the memo
+(*Page 1*) and in two paragraph blocks of the Marathi reply. Hindi and Marathi passages are searched with
+PostgreSQL's `simple` configuration on a folded text (Devanagari digits, the danda and the nukta folded) and a
+light stemmer, so a word also finds its inflected forms: *धनादेशाचा* ("of the cheque") and *धनादेशावरील* ("on
+the cheque") are highlighted too. English passages are searched with the `english` configuration, Hungarian
+ones with `hungarian`. The memo's hit shows the same OCR errors as screenshot 05. Digits match across scripts
+in Hindi and Marathi passages, and a query with Devanagari digits also finds Latin digits in English and
+Hungarian ones (a Latin-digit query does not find Devanagari digits there): in the same stack, *००४५१२* and
+*004512* both found the cheque number in the notice, the memo, the reply and the statement of account.
+
+![Search results for the Marathi word for cheque with three highlighted hits in the scanned memo and the Marathi reply](images/screenshots-in/en/06-search-devanagari.png)
+
+**Marathi interface** (`mr/06-search-devanagari.png`): the same search with the Marathi interface
+(*दस्तऐवजांमध्ये शोधा*, *परिणाम: 3*); the memo's page label reads *पृष्ठ 1*, and the upload card's language select
+shows *इंग्रजी* (English).
+
+![The Devanagari search with the Marathi interface](images/screenshots-in/mr/06-search-devanagari.png)
+
+### IN 2. Analysis and questions
+
+#### 07 Analysis step 1: facts and parties
+
+The first analysis step. The source verification reports all 20 statements backed by sources, and the analysis
+took all 14 passages of the case into account. The case summary is in English, the case language, and draws on
+all five documents, the Hindi receipt and the Marathi reply included. The parties table below cites the English
+notice, the Hindi receipt (*¶ 1–12*) and the statement of account. The guidance field shows the India profile's
+example (*Focus on the security-cheque defence and the alleged cash payment.*).
+
+![Facts step of the Indian sample case with the source verification (20 of 20 statements backed), the English case summary and the parties table with source chips](images/screenshots-in/en/07-analysis-facts.png)
+
+#### 08 Analysis step 3: evidence and gaps
+
+The third step: 11 of 11 statements backed by sources. Missing evidence (5), by priority: the India Post
+tracking report for the notice, the original cheque and return memo (the file holds only a scan) and copies of
+the three invoices (high); proof of the site supervisor's authority, and the client's cash book and bank
+statements for August 2026 (medium). Three contradictions, each with the passages on both sides: the steel
+quality (the Marathi reply against the Hindi receipt), the cash payment (the reply against the statement of
+account) and the purpose of the cheque (the notice against the reply). Below starts the table of assertions and
+their support (8: 1 supported, 4 partially supported, 1 unsupported, 2 contradicted). These are the deliberate
+gaps of the sample documents
+([`samples/in/README.md`](../samples/in/README.md#deliberate-evidentiary-features-evidentiary_features-in-the-manifest)).
+
+![Evidence step with five missing items by priority and three contradictions between the Marathi reply, the Hindi receipt, the statement of account and the notice](images/screenshots-in/en/08-analysis-evidence.png)
+
+#### 09 Questions and answers
+
+The last two of the case's four questions. Adv. Meera Deshpande asked in English whether the drawer claims that
+the cheque was only security; Adv. Rohan Patil asked in Marathi what the reply says about the cash (*उत्तर
+नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?*). The answers are written in the case language, English, whatever the
+language of the question, and quote the Marathi reply, the scanned memo and the English notice word for word.
+The numbered chip after each quote opens its passage, and the sources are listed below each answer. In demo mode
+the answers are built by keyword matching, which the answer says (model `demo-offline`). The question box holds
+a typed follow-up question that was not sent.
+
+![Two answered questions, one asked in Marathi, with English answers quoting Marathi and English passages, numbered chips, source lists and the question box](images/screenshots-in/en/09-qa.png)
+
+**Hindi interface** (`hi/09-qa.png`): the same answers with the Hindi interface. The headings (*उत्तर*, answer;
+*स्रोत*, sources), the dates and the page labels in the source lists (*पृष्ठ 1*, *पृष्ठ 2*) follow the interface,
+while the answer text stays English, with *Page 1* inside it, because it is content. The unsent follow-up
+question is typed in Hindi.
+
+![The same questions and answers with the Hindi interface and a Hindi follow-up question](images/screenshots-in/hi/09-qa.png)
+
+### IN 3. Templates and drafting
+
+#### 10 Starter templates
+
+The firm's templates: the nine India starter templates that the profile's defaults installed, for six
+documents. They are the legal notice under s.138 NI Act in English, Hindi and Marathi; the complaint under
+ss.138/142 in English and Marathi; a plaint for the recovery of money (CPC Order VII / Order XXXVII); a written
+statement (CPC Order VIII); a regular bail application (BNSS s.480 / s.483); and a consumer complaint (CPA 2019
+s.35). Each carries the *Starter template* badge and the note that an advocate must review it before use. Their
+statutory references are hints marked "verify", and their Hindi and Marathi texts are machine-written. Because
+the India profile drafts in three languages, the list has a *Language* column and filter; a Hungarian firm does
+not see them.
+
+![Template list with nine starter templates in English, Hindi and Marathi, each with the starter-template badge, and a language filter](images/screenshots-in/en/10-templates-starter.png)
+
+#### 11 The Marathi draft
+
+The Marathi complaint (*फिर्याद – मुळशी व्हॅली विरुद्ध कुलकर्णी*), version 1 (AI generation), drafted from the
+Marathi s.138/142 complaint template. The case language is English, but a draft is written in the language of
+its template when the profile allows it. The first section is fixed template text that leaves the court to the
+advocate: a missing-data marker, `[[MISSING: प्रथम वर्ग न्यायदंडाधिकारी / महानगर दंडाधिकारी व ठिकाण]]` (the
+Judicial Magistrate First Class or Metropolitan Magistrate, and the place), flagged *Needs review*. The marker
+keeps the English keyword `MISSING` in English, Hindi and Marathi drafts. The *Review* panel counts 14 flagged
+paragraphs of 36 (21 backed by a source, 3 without a source, 12 template text) and lists the missing
+information in Marathi.
+
+![The Marathi complaint draft at version 1 with a missing-data marker flagged for review, template text sections and the review panel](images/screenshots-in/en/11-draft-marathi.png)
+
+**Marathi interface** (`mr/11-draft-marathi.png`): the same draft with the Marathi interface (*पुनरावलोकन*,
+review; *Word मध्ये निर्यात करा*, export to Word). Only the interface changed; the draft text is the same.
+
+![The Marathi draft with the Marathi interface](images/screenshots-in/mr/11-draft-marathi.png)
+
+### IN 4. Settings and languages
+
+#### 12 Firm settings with the legal profile
+
+The firm settings of an India-profile firm. The **legal profile**, *India (IN)*, sets the document languages,
+the categories, the starter templates and the legal frame of the AI prompts. *Install missing defaults* adds
+the profile's categories and starter templates that the firm does not have yet; it never changes or deletes
+existing ones. The **default document language** is English. *AI vision for low-confidence scans* is off: new
+India-profile firms start with it off, because it sends page images to the AI provider and is charged per page,
+and this deployment has switched vision off altogether (*Switched off for this deployment.*), so the firm's
+switch is greyed out. The monthly AI budget is US$30.
+
+![Firm settings with the legal profile India, the install-missing-defaults button, the default document language English and the AI vision switch off for this deployment](images/screenshots-in/en/12-firm-settings-profile.png)
+
+#### 13 Language menu
+
+The open language dropdown, a close-up of the header captured at twice the resolution (1208 × 392 px image).
+*English* is selected; *Magyar*, *हिन्दी (Hindi)* and *मराठी (Marathi)* can be chosen, Hindi and Marathi with the
+*MT* badge (machine translation, native review pending). The list is the same in every firm: the legal profile
+decides the document languages, not the interface languages.
+
+![The open language dropdown of the Indian demo firm with English selected, and Magyar, Hindi and Marathi selectable, Hindi and Marathi with the MT badge](images/screenshots-in/en/13-language-menu.png)
+
+**Hindi interface** (`hi/13-language-menu.png`, 1140 × 392 px): *हिन्दी (Hindi)* is selected, and the demo badge
+reads *डेमो मोड*.
+
+![The language dropdown with the Hindi interface and Hindi selected](images/screenshots-in/hi/13-language-menu.png)
 
 ---
 

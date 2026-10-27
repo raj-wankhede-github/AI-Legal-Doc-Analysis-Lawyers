@@ -17,7 +17,7 @@ Every rule here was taken from the code. The main sources are:
 
 The endpoints mentioned below are documented in detail in the [API reference](api.md). For the security reasoning behind the rules, see [Security](security.md). Hungarian UI terms are explained in the [Glossary](glossary.md).
 
-> **Status (2026-10-17).** Every workflow in sections 2–6 is implemented in the backend and the frontend (unless it is marked as not available), and is covered by backend API tests and frontend component tests. They are **not** yet covered by end-to-end browser tests: the Playwright configuration exists, but no specs have been written. Gaps that affect workflows are listed in [section 8](#8-not-yet-implemented).
+> **Status (2026-10-27).** Every workflow in sections 2–6 is implemented in the backend and the frontend (unless it is marked as not available), and is covered by backend API tests and frontend component tests. This includes the language workflows of the India legal profile, which was built and merged into `main` in phases. They are **not** yet covered by functional end-to-end browser tests: the only Playwright specs sign in and capture screenshots of seeded data (see [section 8](#8-not-yet-implemented)). Gaps that affect workflows are listed in [section 8](#8-not-yet-implemented).
 
 ---
 
@@ -43,7 +43,7 @@ Verdictum has two independent layers of roles. Both are enforced by the API; the
 | Firm role | Typical person | Extra rights |
 |---|---|---|
 | `admin` | Managing partner, office manager | Administration pages, template management, case creation; sees every case's metadata and can manage members of any case |
-| `lawyer` (ügyvéd) | Attorney | Case creation |
+| `lawyer` (ügyvéd) | Attorney (in India-profile firms: advocate) | Case creation |
 | `assistant` | Trainee, paralegal, secretary | None beyond case membership |
 
 **Case role.** This is per case, stored in `case_members.role`. Any firm role can hold any case role.
@@ -88,8 +88,8 @@ For case members, the Overview tab shows a five-step progress strip: documents �
 | **Who** | Firm `admin` or `lawyer`. Assistants do not see the button, and the API returns `403`. |
 | **Where** | Irányítópult (Dashboard) or Ügyek (Cases) → "new case" dialog (`frontend/src/features/cases/CreateCaseModal.tsx`) |
 | **API** | `POST /api/cases` |
-| **Input** | Title (required), case type and procedural stage (required, from the firm's taxonomy), reference number (ügyszám), client, opposing party, description |
-| **Result** | The case exists with status `open`, and the creator is its `owner`. Audited as `case.created`. |
+| **Input** | Title (required), case type and procedural stage (required, from the firm's taxonomy), reference number (ügyszám), client, opposing party, description. Firms whose legal profile offers several case languages (India: English, Hindi, Marathi) also pick the **case language**, which defaults to the firm's default language. It is the default language of the case's uploads and, in India-profile firms, the language of AI analysis and answers. Hungarian cases are always `hu`. |
+| **Result** | The case exists with status `open`, and the creator is its `owner`. Audited as `case.created`. A case language the profile does not allow gives 422 `validation_error` (field code `invalid_language`). |
 
 The case type and procedural stage must be **active taxonomy items** of the firm. A freshly bootstrapped firm has none, so an administrator must create them first (see [6.1](#61-first-time-setup)).
 
@@ -109,6 +109,7 @@ The case type and procedural stage must be **active taxonomy items** of the firm
 | **Who** | Case `editor` or `owner` |
 | **Where** | Dokumentumok (Documents) tab → drop zone with an upload queue and progress bars (`frontend/src/features/documents/UploadPanel.tsx`, `useUploadQueue.ts`) |
 | **API** | `POST /api/cases/{id}/documents`, one file per request (multipart field `file`, and `language`: the document language chosen in the panel, by default the case's, then the firm's); rate limited to 100 uploads per hour per user |
+| **Document language** | One of the profile's document languages: Hungarian firms `hu` or `en`, India-profile firms `en`, `hi` or `mr`. It decides the OCR models, the page labels and the search configuration of the document. The language is never set automatically: it is chosen at upload. Ingestion detects the text's language and script and flags a disagreement as `language_mismatch`. A language the profile does not allow gives 422 `validation_error` (field code `invalid_language`). Hints under the select say when this deployment cannot OCR scans in the chosen language, and, for Hindi and Marathi, whether low-confidence scans are re-read by AI vision. |
 | **Accepted** | PDF and DOCX up to `VERDICTUM_MAX_UPLOAD_MB` (default 25 MB) and `VERDICTUM_MAX_PAGES` (default 500 pages) |
 | **Rejected immediately** | Wrong type or content mismatch (`415`), too large (`413`), password-protected PDF, too many pages, macros, suspicious DOCX archive (`422`). See the [error catalogue](api.md#34-upload-validation). |
 | **Result** | Document `uploaded`. The encrypted original is stored, a `document.ingest` job is queued and `document.uploaded` is audited. A file byte-identical to one already in the case is accepted with the warning `duplicate_document`. |
@@ -123,7 +124,8 @@ The worker (`backend/verdictum/services/ingestion/pipeline.py`) does the followi
 2. Decrypts the file and re-validates it.
 3. Extracts text page by page:
    - PDF text layer with pypdfium2;
-   - pages without a usable text layer through Tesseract OCR with the document language's models (`hun+eng` for Hungarian; allow-list `VERDICTUM_OCR_LANGUAGES`, default `hun+eng+hin+mar`), with an optional Claude vision fallback for pages Tesseract cannot read or reads with low confidence (`VERDICTUM_OCR_VISION_FALLBACK`, off by default, never used with the demo provider, skipped when the AI budget is used up);
+   - pages without a usable text layer through Tesseract OCR with the document language's models (`hun+eng` for Hungarian, `eng` for English, `hin+eng` for Hindi, `mar+eng` for Marathi; allow-list `VERDICTUM_OCR_LANGUAGES`, default `hun+eng+hin+mar`), with an optional Claude vision fallback for pages Tesseract cannot read or reads with low confidence (below 60, or 83 for Hindi and Marathi; the 83 awaits the product owner's confirmation). The fallback needs the deployment switch `VERDICTUM_OCR_VISION_FALLBACK` (off by default) and the firm's own switch (off for new India-profile firms). It is never used with the demo provider and is skipped when the AI budget is used up;
+   - a Hindi or Marathi text layer that looks broken (words split apart, or a legacy Shree-Lipi or Kruti Dev font) is read again with Tesseract only, never with vision. The OCR text replaces the layer only when its confidence reaches the language's threshold (83) and it reads better than the layer. Otherwise the layer is kept and the document gets `text_layer_suspect`;
    - DOCX paragraphs and tables.
 4. Normalises the text and splits it into page-local chunks with exact character offsets.
 5. Marks the document `ready`, and records `page_count`, `ocr_used`, the detected language and any warnings.
@@ -131,10 +133,20 @@ The worker (`backend/verdictum/services/ingestion/pipeline.py`) does the followi
 | Outcome | What the user sees |
 |---|---|
 | `ready` | Pages are viewable and searchable; AI features can use the text |
-| `ready` with warnings | E.g. `ocr_unavailable`, `ocr_low_confidence` or `no_text`. The document is usable, but parts may lack text. A document with `no_text` gives the AI features nothing to cite. |
+| `ready` with warnings | E.g. `ocr_unavailable`, `ocr_low_confidence` or `no_text`. The document is usable, but parts may lack text. A document with `no_text` gives the AI features nothing to cite. Language warnings: `ocr_language_unavailable` (no OCR model for the document's language in this deployment), `language_mismatch` (the text is in another script or language than the chosen one; the viewer offers "Re-run OCR as …") and `text_layer_suspect`. |
 | `failed` with `error_code` | E.g. `pdf_unreadable`, `file_corrupted`. The owner can delete the document, and a firm admin can retry the job ([6.11](#611-monitor-and-retry-background-jobs)). |
 
 The full state machine is in [3.1](#31-document).
+
+**Change a document's language and process it again.** If a document was uploaded with the wrong language, an editor fixes it in the document viewer. Nothing changes the language by itself.
+
+| | |
+|---|---|
+| **Who** | Case `editor` or `owner` |
+| **Where** | Document viewer → "Change language…" (shown when the firm's profile has more than one document language), or the one-click "Re-run OCR as …" on a document with the `language_mismatch` warning. Both ask for confirmation (`frontend/src/features/documents/ChangeLanguage.tsx`). |
+| **API** | `PATCH /api/documents/{id}` `{content_language}`. It shares the upload rate limit (100 per hour per user), because every change runs OCR again. |
+| **Rules** | Only a `ready` or `failed` document can be changed: while it is `uploaded` or `processing`, or when a concurrent request got there first, the answer is `409 conflict`, so a double click queues one job. For a `ready` or `failed` document, the stored language gives `200` without any change. A language the profile does not allow gives 422 `validation_error` (field code `invalid_language`). |
+| **Result** | The document goes back to `uploaded`, its queued or failed ingest jobs are dropped, and one new `document.ingest` job processes it with the new language's OCR models, page labels and search configuration. The pages and passages are replaced. Audited as `document.language_changed` with the file name and the old and new language. Sources in existing analyses, answers and drafts keep their stored quote and page, and their links still open the document. |
 
 ### 2.5 Read and search the documents
 
@@ -143,7 +155,7 @@ The full state machine is in [3.1](#31-document).
 | **Who** | Any case member (`viewer`+) |
 | **Where** | Documents tab (list, search box) and the document viewer `/cases/:caseId/documents/:documentId` (`frontend/src/pages/DocumentPage.tsx`) |
 | **API** | `GET /api/cases/{id}/documents`, `GET /api/documents/{id}`, `GET /api/documents/{id}/pages/{n}`, `GET /api/cases/{id}/search?q=`, `GET /api/documents/{id}/file` |
-| **Notes** | Search is case-scoped full-text search, each passage in its own language (Hungarian, English or Devanagari FTS on PostgreSQL), with a Python fallback on SQLite. It supports `"phrases"`, `-exclusions` and `or`. Downloading an original file is audited (`document.downloaded`). |
+| **Notes** | Search is case-scoped full-text search, each passage in its own language (Hungarian, English or Devanagari FTS on PostgreSQL), with a Python fallback on SQLite. It supports `"phrases"`, `-exclusions` and `or`. Devanagari and Latin digits match each other in Hindi and Marathi passages, and a query typed with Devanagari digits (`००४५१२`) also finds `004512` in English and Hungarian passages. A query with Latin digits does not find Devanagari digits in an English or Hungarian passage. Downloading an original file is audited (`document.downloaded`). |
 
 AI-generated statements that cite the documents carry **source chips**, and statements whose source could not be verified, or that have none, are flagged for review. Clicking a chip opens a drawer with the exact cited passage, its file name and page label, fetched with `GET /api/chunks/{id}` (`frontend/src/components/SourceDrawer.tsx`).
 
@@ -167,6 +179,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Preconditions** | At least one `ready` document with text (`409 no_documents_ready`); no run of the same step created in the last 2 hours still queued or running (`409 analysis_in_progress`); monthly AI budget not exhausted (`402 ai_budget_exceeded`); at most 30 AI requests per hour per user |
 | **Result** | The run becomes `succeeded` with a verified `result`. Every quoted source is checked against the cited passage on the server: exact match, or fuzzy match with number and negation guards. Each item is marked `supported`, `unverified` or `no_source`; unverified and unsourced items are flagged for review. See [AI pipeline](ai-pipeline.md). |
 | **History** | Every run is kept. The step panel has a run-history selector. Running a step again creates a new run and does not overwrite the old one. |
+| **Language** | Hungarian firms get the results in Hungarian. India-profile firms get them in the case language (English, Hindi or Marathi), whatever the documents are written in. Quotes always stay in the language and script of their document. The user's interface language does not change the output. |
 
 ### 2.7 Questions and answers
 
@@ -178,6 +191,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Preconditions** | Same as analysis: ready text, AI budget, the shared rate limit of 30 per hour |
 | **Result** | Answer blocks with citations produced by the Claude citations feature and mapped back to document chunks on the server. If a block states facts without a citation, `has_uncited_content` is set and the UI warns the reader. |
 | **Failure** | AI errors are returned directly: `ai_unavailable` (503), `ai_refused` (422), `ai_output_truncated` (502), and so on. A usage row is recorded either way. |
+| **Language** | As for analysis: Hungarian for Hungarian firms, and the case language for India-profile firms, also when the question is asked in another language. |
 
 ### 2.8 Generate a draft from a template
 
@@ -187,7 +201,8 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Where** | Tervezetek (Drafts) tab → "Új tervezet" (new draft) dialog. The template picker is filtered by the case's taxonomy (`frontend/src/features/drafts/NewDraftModal.tsx`). |
 | **API** | `POST /api/cases/{id}/drafts` `{template_id, title?, instructions?}` → `202` |
 | **Preconditions** | An **active** template (`409 template_inactive`), at least one `ready` document (`409 no_documents_ready`), AI budget, the shared rate limit. Analysis results are optional. The API only checks that a document is `ready`; if no ready document has text, the job fails later with `no_documents_ready`. |
-| **What happens** | The `draft.generate` job walks the template's sections in order. **Fixed** sections are rendered from the template with allowlisted placeholders only (case title, reference number, client, opposing party, today, firm name); an empty case field becomes a `[[HIÁNYZÓ: …]]` marker and an unknown placeholder is kept verbatim and flagged. Each **AI** section is written by one Claude call that sees selected case passages, the latest succeeded analysis results (if any) and the sections written so far. The prompt (`backend/verdictum/ai/prompts/draft_section.md`) requires sources with verbatim quotes for every paragraph that states facts, and a `[[HIÁNYZÓ: …]]` marker instead of invented data. Sources are verified on the server. |
+| **What happens** | The `draft.generate` job walks the template's sections in order. **Fixed** sections are rendered from the template with allowlisted placeholders only (case title, reference number, client, opposing party, today, firm name); an empty case field becomes a `[[HIÁNYZÓ: …]]` marker (`[[MISSING: …]]` in English, Hindi and Marathi templates) and an unknown placeholder is kept verbatim and flagged. Each **AI** section is written by one Claude call that sees selected case passages, the latest succeeded analysis results (if any) and the sections written so far. The prompt (`backend/verdictum/ai/prompts/draft_section.md`, or `draft_section_in.md` for India-profile firms) requires sources with verbatim quotes for every paragraph that states facts, and a missing-data marker instead of invented data. Sources are verified on the server. |
+| **Language** | Hungarian firms draft in Hungarian. India-profile firms draft in the template's language (the nine India starter templates are in English, Hindi or Marathi), or in the case language if the profile does not allow the template's language. A revision keeps the draft's language. When the profile offers several languages, the template picker shows each template's language. |
 | **Progress** | `generation_progress {done, total}` is committed after every section. The editor polls every 2 s and shows a progress indicator. A retried job resumes after the last finished section, unless the template was replaced in the meantime (then it starts over). |
 | **Result** | Version 1 (`source: ai_generate`). The draft's `generation_state` returns to `idle`. |
 
@@ -198,7 +213,7 @@ The draft editor (`/cases/:caseId/drafts/:draftId`, `frontend/src/features/draft
 **Review aids:**
 
 - **Review panel.** Counters for supported, unverified and unsourced paragraphs; navigation between flagged paragraphs; and the list of missing information.
-- **Flags.** A paragraph is flagged when it is marked `needs_review` (it contains a `[[HIÁNYZÓ: …]]` marker, an unknown template placeholder, a failed optional AI section, or a lawyer flagged it), or when it is an AI paragraph whose support is not `supported`. Fixed template paragraphs are never flagged for missing sources (`drafting.is_flagged`).
+- **Flags.** A paragraph is flagged when it is marked `needs_review` (it contains a `[[HIÁNYZÓ: …]]` or `[[MISSING: …]]` marker, an unknown template placeholder, a failed optional AI section, or a lawyer flagged it), or when it is an AI paragraph whose support is not `supported`. Fixed template paragraphs are never flagged for missing sources (`drafting.is_flagged`).
 - **Version history and diff.** A word-level comparison of any two versions, section by section ("Összehasonlítás").
 
 | Action | Who | API | Result |
@@ -213,7 +228,7 @@ Rules that protect the lawyer's work:
 - **No edits while generating.** Edits and revisions are refused while a generation or revision runs (`409 generation_in_progress`).
 - **Final is frozen.** A `final` draft cannot be edited or revised (`409 draft_final`). An owner must reopen it first.
 - **Nothing is overwritten.** Every save creates a new numbered version, and old versions stay readable.
-- **Marker flags stay on.** Marking a paragraph as reviewed has no effect while it still contains a `[[HIÁNYZÓ: …]]` marker. When the lawyer replaces the marker and the marker was the only reason for the flag, the flag is cleared automatically.
+- **Marker flags stay on.** Marking a paragraph as reviewed has no effect while it still contains a `[[HIÁNYZÓ: …]]` or `[[MISSING: …]]` marker. When the lawyer replaces the marker and the marker was the only reason for the flag, the flag is cleared automatically.
 
 ### 2.10 Send for review and finalise
 
@@ -242,6 +257,8 @@ The exported document contains:
 - flagged paragraphs highlighted yellow, each with a Word comment explaining the flag;
 - missing-information markers in bold red.
 
+Drafts in English, Hindi or Marathi are exported with these texts in their own language (in English: "AI-assisted draft – must be reviewed by an advocate" and "Sources"). A draft generated from a starter template carries an extra notice that an advocate must review it.
+
 ### 2.12 Close, delete and clean up
 
 | Action | Who | Effect |
@@ -252,6 +269,30 @@ The exported document contains:
 | Delete a case | case `owner` | Permanently purges all case content (members, documents, files, analyses, Q&A, drafts, jobs). The audit trail and the AI-usage records are kept. |
 
 There is no "undo" and no soft delete for case content. See [Data model](data-model.md) for retention and deletion details.
+
+### 2.13 Walkthrough: the India demo case
+
+The demo seed ([Development §7.1](development.md#71-demo-data)) creates an India-profile firm, *Deshpande & Associates, Advocates*, with a complete cheque dishonour case. The case shows the workflows above in English, Hindi and Marathi. Everything in it is fictional, and the AI output comes from the offline demo provider (no API key, no cost). The [Screenshots](screenshots.md#indian-demo-firm-india-legal-profile) page shows these screens.
+
+1. **Sign in** as `admin@deshpande-advocates.example` (Adv. Meera Deshpande, English interface). The shared demo password is given in Development §7.1. The advocate's account opens in Marathi and the clerk's in Hindi. The language menu in the header switches any account to English, Magyar, Hindi or Marathi, and Hindi and Marathi carry the *MT* badge (machine translation, native review pending).
+2. **Open the case.** The case list shows four cases. Open *DA/2026/0138, Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)*. The cheque for ₹ 4,50,000/- that the buyer gave the supplier came back unpaid, the legal notice under s.138 NI Act was served, and the drawer replied in Marathi. The case language is English. The clerk is only a viewer of this case: she can read everything, but cannot run the AI.
+3. **Documents.** The five documents were each uploaded with their own language: the English legal notice (PDF), the Hindi goods receipt (DOCX), the bank's return memo (a scanned bilingual Marathi and English PDF), the Marathi reply (DOCX) and the English statement of account (DOCX). Each row shows its language. The upload panel offers English, Hindi and Marathi and preselects the case language ([2.3](#23-upload-documents)).
+4. **Document viewer.** The Marathi reply shows its Word paragraphs as blocks (`¶ 1–12` and so on). Tesseract read the scanned memo with the Marathi and English models (`mar+eng`). Its page label is stored as `पृष्ठ 1` and shown in the interface language, and its mean confidence of 91.9 (measured on 2026-10-27) is above the Marathi threshold of 83 (awaiting confirmation), so it has no warning. The OCR text still has small recognition errors, for example in the IFSC code, and the evidence step asks for the original memo because the file holds only a scan. If a document had been uploaded with the wrong language, "Change language…" would process it again ([2.4](#24-background-processing-ingestion)).
+5. **Search.** The search box takes words in any of the three languages and both digit forms. On the Docker demo stack (checked on 2026-10-27):
+   - `धनादेश` ("cheque" in Marathi) finds the memo and the reply (03, 04);
+   - `cheque` finds 01, 03 and 05;
+   - `004512` and `००४५१२` both find 01, 03, 04 and 05;
+   - `पावती` ("receipt") finds 02 and 04;
+   - `४,५०,०००` finds all five.
+6. **Analysis.** The advocate ran the three steps; the issues step had the guidance "Focus on the security-cheque defence and the alleged cash payment." The results are in English, the case language. Quotes from the Hindi and Marathi documents stay in Devanagari and are verified on the server like any other quote. The evidence step marks the alleged cash payment of ₹ 50,000/- as contradicted by the statement of account. It marks the service of the notice as only partially supported: the postal tracking report is missing, but the reply admits receipt. Statutory references and judgments are tagged "to be verified".
+7. **Questions and answers.** The case has four questions with citations. The last one is asked in Marathi ("उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?", "what does the reply notice say about the cash amount?"). It is answered in English and cites the paragraph of the Marathi reply on the alleged cash payment ([2.7](#27-questions-and-answers)).
+8. **Drafts.** The draft *Complaint u/s 138 NI Act – Mulshi Valley v. Kulkarni* was made from the English starter template and has three versions:
+   - version 1, generated by the AI;
+   - version 2, an AI revision with the feedback "Add that the drawer's reply admits receipt of the notice on 14.09.2026.";
+   - version 3, a manual edit that fills in the India Post tracking report.
+
+   The court stays a `[[MISSING: …]]` marker in the template's fixed text, so the current version still has flagged paragraphs. A second draft, *फिर्याद – मुळशी व्हॅली विरुद्ध कुलकर्णी* (version 1), was made from the Marathi template: the same case, written in Marathi, with `[[MISSING: …]]` markers described in Marathi. Version history and the Word export work as in [2.9](#29-review-edit-and-revise) and [2.11](#211-export-to-word).
+9. **Templates and settings.** The template list shows the nine India starter templates with their language and the *Starter template* badge. The firm settings show the legal profile India, English as the default document language, AI vision for low-confidence scans switched off, and a monthly AI budget of USD 30.00 ([6.12](#612-switch-the-legal-profile-and-install-defaults)).
 
 ---
 
@@ -271,6 +312,8 @@ stateDiagram-v2
     processing --> processing : transient storage or database error, job retried
     processing --> failed : permanent error, or retries exhausted
     failed --> processing : firm admin retries the failed job
+    ready --> uploaded : editor changes the document language
+    failed --> uploaded : editor changes the document language
     ready --> [*] : owner deletes the document
     failed --> [*] : owner deletes the document
 ```
@@ -279,7 +322,7 @@ stateDiagram-v2
 - `failed` documents carry an `error_code` (see [background codes](api.md#4-background-error-and-warning-codes)).
 - While a retryable error waits for its next attempt, the document stays `processing` and its job is back in `queued`.
 - Re-processing is idempotent: it replaces the document's pages and chunks.
-- A `ready` document cannot be re-processed through job retry (`already_completed`).
+- A `ready` document cannot be re-processed through job retry (`already_completed`). Changing its language is the way to process it again ([2.4](#24-background-processing-ingestion)): the document goes back to `uploaded` and gets a new `document.ingest` job.
 - The diagram shows the usual deletion points; an owner can in fact delete a document in any state. A queued or failed ingest job for it is deleted with it.
 
 ### 3.2 Analysis run
@@ -438,6 +481,7 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Search the case | `GET /api/cases/{id}/search` | any | viewer | no (404) |
 | Download an original file | `GET /api/documents/{id}/file` | any | viewer | no (404) |
 | Upload a document | `POST /api/cases/{id}/documents` | any | editor | no (404) |
+| Change a document's language (it is processed again) | `PATCH /api/documents/{id}` | any | editor | no (404) |
 | Delete a document | `DELETE /api/documents/{id}` | any | owner | no (404) |
 | Run an analysis step | `POST /api/cases/{id}/analyses` | any | editor | no (404) |
 | Read analyses | `GET /api/cases/{id}/analyses`, `/analyses/{id}` | any | viewer | no (404) |
@@ -473,7 +517,7 @@ All of these live on Fiók biztonsága (Account security, `/account/security`, `
 | **Forgotten password** | Not available: there is no self-service reset and an admin cannot set a password (see [section 8](#8-not-yet-implemented)). | none |
 | **Review sessions** | See active sessions (time, IP, browser) and revoke any of them | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` |
 | **Profile and language** | Full name and UI language, `en`, `hu`, `hi` or `mr`, in the profile or the header's language dropdown. English is the default for new accounts; Hindi and Marathi are machine translations awaiting native review (marked *MT*). After sign-in the account's language applies, except that a language picked on the sign-in page (or the MFA page) in the same browser tab is kept and saved to the account | `PATCH /auth/me` |
-| **Accept an invitation** | Open the link `/invite/:token`, see firm and role, set name and password. The account is created in the language the page was shown in (English, or Magyar if picked there). You are signed in; if the firm requires MFA you are taken to enrolment. | `GET /invitations/{token}`, `POST /invitations/{token}/accept` |
+| **Accept an invitation** | Open the link `/invite/:token`, see firm and role, set name and password. The account is created in the language the page was shown in (English, or the language picked there: Magyar, Hindi or Marathi). You are signed in; if the firm requires MFA you are taken to enrolment. | `GET /invitations/{token}`, `POST /invitations/{token}/accept` |
 
 Brute-force protection:
 
@@ -513,13 +557,15 @@ It is not a way to set up a real firm.)
    - `--mfa-required` is optional: it makes the new firm require MFA for every user.
    - The password is prompted twice. For automation, pass `--password-stdin` and send it on the first line of standard input. It is never accepted as an argument, and it must meet the password policy.
    - `--firm-slug` must be unique (lowercase letters, digits and hyphens). `--use-existing-firm` adds another admin to the firm with that slug; `--mfa-required` only takes effect when a new firm is created.
-   - The command is audited as `user.created`. The admin's interface language is `en` (English), the default for new accounts; it can be switched to Magyar after sign-in.
+   - `--legal-profile in` creates an India-profile firm (default `hu`). The new firm gets the profile's default document language (English) and starts with AI vision OCR off. The option applies to new firms only; an existing firm changes its profile in the settings ([6.12](#612-switch-the-legal-profile-and-install-defaults)).
+   - `--install-defaults` installs the profile's default categories and templates right away (audited as `firm.defaults_installed` with `via: "cli"` when it added something).
+   - The command is audited as `user.created`. The admin's interface language is `en` (English), the default for new accounts; it can be switched to Magyar, Hindi or Marathi after sign-in.
    - Outside production the CLI creates missing tables itself; in production run the Alembic migrations first. For the Docker variant, see [Deployment](deployment.md).
 2. **Sign in** at the web UI. With `--mfa-required`, MFA enrolment comes first.
 3. **Create the taxonomy** under Beállítások (Settings):
    - At least one *case type* (ügytípus) and one *procedural stage* (eljárási szakasz) are required. Cases cannot be created without them; the CLI seeds none unless `--install-defaults` is given, and *Install missing defaults* in the settings installs the legal profile's default categories and templates.
    - *Objectives* are optional and are used to tag templates.
-4. **Create drafting templates** under Sablonok (Templates). The legal profile's default templates (for a Hungarian firm the four of `backend/verdictum/services/template_library.py`) are installed with the categories by *Install missing defaults* (`POST /api/admin/settings/install-defaults`) or `create-admin --install-defaults`.
+4. **Create drafting templates** under Sablonok (Templates). The legal profile's default templates (for a Hungarian firm the four of `backend/verdictum/services/template_library.py`, for an India-profile firm the nine starter templates of `backend/verdictum/legal_content/in_templates.py`) are installed with the categories by *Install missing defaults* (`POST /api/admin/settings/install-defaults`) or `create-admin --install-defaults`.
 5. **Set the firm policies** under Beállítások: require MFA for everyone, and set a monthly AI budget.
 6. **Invite colleagues** ([6.2](#62-invite-a-user)).
 
@@ -579,7 +625,7 @@ Use this when a user has lost both their authenticator and their recovery codes.
 |---|---|
 | `name` | Firm name shown in the UI and in exported Word headers |
 | `mfa_required` | Every user without MFA is limited to enrolment from their next request on. No session is ended. |
-| `legal_profile` | `hu` or `in`: the jurisdiction pack (taxonomy, starter templates, prompts, document and output languages). A switch is non-destructive: the new profile's missing categories and starter templates are installed (`POST /api/admin/settings/install-defaults` installs missing ones at any time), a default language the new profile does not allow is corrected, and a switch to `in` turns vision OCR off unless the same request sets it. |
+| `legal_profile` | `hu` or `in`: the jurisdiction pack (taxonomy, starter templates, prompts, document and output languages). A switch is non-destructive: the new profile's missing categories and starter templates are installed (`POST /api/admin/settings/install-defaults` installs missing ones at any time), a default language the new profile does not allow is corrected, and a switch to `in` turns vision OCR off unless the same request sets it. See [6.12](#612-switch-the-legal-profile-and-install-defaults). |
 | `default_content_language` | The default language of new cases and uploads; one of the profile's languages (`hu`; or `en`, `hi`, `mr`). |
 | `ocr_vision_fallback` | The firm's switch for vision OCR of scanned pages (it also needs the deployment switch `VERDICTUM_OCR_VISION_FALLBACK`); off by default for new India-profile firms. |
 | `monthly_ai_budget_usd` | `null` means unlimited and `0` disables AI (0–100,000 USD, two decimals). Once the month-to-date spend (UTC calendar month) reaches the budget, new analysis, Q&A, draft and revision requests get `402 ai_budget_exceeded`. Raising the budget unblocks them immediately. The check runs when a request is made: jobs that are already queued still run, so the spend can overshoot the budget slightly. Vision OCR checks the budget page by page and is skipped once it is used up. |
@@ -598,7 +644,7 @@ Beállítások → taxonomy manager (`frontend/src/features/admin/TaxonomyManage
 
 **Rules:**
 
-- Each item has a stable `key` (2–40 characters: lowercase letters, digits and `_`, starting with a letter or digit), a Hungarian and an English label (1–100 characters each), and a sort order (0–100,000).
+- Each item has a stable `key` (2–40 characters: lowercase letters, digits and `_`, starting with a letter or digit), labels (1–100 characters each) and a sort order (0–100,000). Hungarian-profile firms give a Hungarian and an English label. India-profile firms give an English label (the server copies it into the Hungarian one) and optional Hindi and Marathi labels. Pickers show the label in the user's interface language, else English, else Hungarian.
 - Kind and key cannot be changed once created; a duplicate key of the same kind is refused (`409 taxonomy_key_exists`). There is no delete, only deactivation.
 - Deactivating an item hides it from pickers and prevents its use in new cases and templates. Existing cases keep their key. A template that still uses the key must switch to an active one the next time it is saved.
 
@@ -614,6 +660,8 @@ Sablonok (`/templates`, `/templates/:templateId`).
 - **Placeholders.** Fixed text may use `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}`. Any other `{{…}}` is accepted when saving but stays verbatim in drafts and flags the paragraph.
 - **Versioning.** Replacing a template increments its `version`. Draft versions already generated never change, and each draft records the template version it was generated from. An AI revision of an existing draft uses the section's current template instructions.
 - **Deactivating** is a soft delete: the template disappears from the new-draft picker and cannot start new drafts (`409 template_inactive`).
+- **Language.** Each template has a language, one of the profile's output languages (Hungarian firms: `hu`). In an India-profile firm it is the language of the drafts made from it.
+- **Starter templates.** The nine India templates are flagged `is_starter` and carry a *Starter template* badge: an advocate must review them before they are used. Their description starts with that notice, and a Word export of a draft made from one carries a notice that an advocate must review it. After the review, an admin clears the flag in the template editor with *Mark as reviewed* (a `PUT` with `is_starter: false`, which creates a new template version).
 
 ### 6.10 Usage, costs and the audit log
 
@@ -647,6 +695,35 @@ A retry is refused with `409 job_not_retryable` when:
 
 Retries are audited as `job.retried`. Typical causes of failed jobs and their fixes are in [Operations](operations.md).
 
+### 6.12 Switch the legal profile and install defaults
+
+The legal profile is the firm's jurisdiction pack: `hu` (Hungary) or `in` (India). It sets the document and output languages, the default categories and starter templates, the AI prompts and the default for vision OCR. A firm admin changes it under Beállítások (Settings) → *Legal profile* (`frontend/src/features/admin/FirmSettingsCard.tsx`).
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant SPA as Verdictum SPA
+    participant API
+    Admin->>SPA: Settings, pick the new legal profile, save
+    SPA-->>Admin: confirmation dialog, defaults are added and nothing is removed
+    Admin->>SPA: confirm
+    SPA->>API: PATCH /api/admin/settings with legal_profile
+    API->>API: lock the firm, switch the profile, install missing defaults
+    API-->>SPA: 200 with the new settings, audited as firm.legal_profile_changed
+```
+
+What a switch does (`services/admin.py`, `services/legal_profiles.py`):
+
+- **Adds, never removes.** The new profile's missing categories and starter templates are installed (India: 24 categories and 9 starter templates; Hungary: 14 categories and the 4 default templates). Existing cases, categories, templates, documents and drafts stay as they are. Categories are matched by kind and key and templates by name, so nothing is installed twice. A deactivated category stays deactivated.
+- **Fixes the default language.** A firm default language the new profile does not allow becomes the profile's default (India: English; Hungary: Hungarian), unless the same request sets one.
+- **Switches vision OCR off for India.** A switch to `in` turns the firm's vision OCR switch off, unless the same request sets it, and the confirmation dialog says so. No switch ever turns it on.
+- **Leaves old content readable.** Existing cases keep their language, and an edit that resends the stored language is still accepted. A case language the new profile does not allow makes the AI write in English. A Hungarian template kept after a switch to India drafts in the case language, with its fixed sections still in Hungarian.
+- **Audits it.** The event is `firm.legal_profile_changed`, with the old and new profile, the installed category keys and template names, and any side effect on the default language or vision OCR. Other fields changed in the same request still go into `settings.updated`.
+
+**Install missing defaults** (`POST /api/admin/settings/install-defaults`, the button of the same name in the settings) installs the current profile's missing categories and templates at any time, for example for a firm created without `--install-defaults`. It is idempotent and returns what it added (`{taxonomy_keys, template_names}`; empty lists when everything was already there). When it added something, it is audited as `firm.defaults_installed`. Two concurrent installs or switches run one after the other, and the second adds nothing.
+
+The India starter templates and categories are flagged for review: every statutory reference in them is a "verify" hint, and their Hindi and Marathi text is machine-written. An Indian advocate must review them before they are used for real matters.
+
 ---
 
 ## 7. Conflicts and failure rules (cheat sheet)
@@ -661,6 +738,8 @@ Retries are audited as `job.retried`. Typical causes of failed jobs and their fi
 | Editing or revising a final draft | `409 draft_final` | An owner reopens the draft |
 | Draft requested with an inactive template | `409 template_inactive` | Pick an active template, or an admin reactivates it |
 | Draft job fails although a document is `ready` | Draft `generation_state: failed`, `generation_error_code: no_documents_ready` | Upload a document with extractable text (the API only checks that some document is `ready`) |
+| Changing a document's language while it is uploaded or processing | `409 conflict` | Wait until the document is `ready` or `failed`, then try again |
+| A case, upload or document language the firm's legal profile does not allow | `422 validation_error` with `fields.<field> = ["invalid_language"]` | Pick one of the profile's languages |
 | Monthly AI budget reached | `402 ai_budget_exceeded` | A firm admin raises the budget |
 | Too many AI requests | `429 rate_limited` (30 per hour per user, shared) | Wait for the `Retry-After` period |
 | Removing or demoting the last case owner | `409 last_owner` | Make someone else owner first |
@@ -683,3 +762,4 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |
 | **Legal review of the bundled Hungarian content** | The default template texts and the demo fixtures have not yet been reviewed by a Hungarian lawyer | Review by the client's lawyers before the templates are used for real matters |
+| **Review of the India content and the Hindi and Marathi texts** | The India starter templates, categories, prompts and demo fixtures carry "verify" tags and have not been reviewed by an Indian advocate. The Hindi and Marathi interface and legal terms are machine translations (marked *MT*) | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo in India ([Translations](translations.md)) |

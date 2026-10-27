@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-20, draft language and `[[MISSING: …]]` markers,
+  [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -98,6 +101,24 @@ expensive (everything is regenerated) and failures all-or-nothing.
   typed features rather than a general expression language.
 - Evaluation shows cross-section inconsistencies: add a final consistency-check pass that flags, but does not
   rewrite, paragraphs.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records later changes ([ADR 0015](0015-legal-profiles-and-per-document-content-language.md),
+decision 9); the rest of the record is unchanged. Hungarian-profile firms draft exactly as before.
+
+- **Draft language.** India-profile firms use the `_in` prompts and draft in the template's language when the
+  profile allows it, else in the case language (`languages.output_language_for`). The language is recorded in the
+  version's generation metadata (`content.generation.output_language`, only for non-Hungarian drafts). Fixed
+  sections are rendered in the template's language, and `{{today}}` is the firm's local date in its profile's time
+  zone (`Europe/Budapest` or `Asia/Kolkata`). The placeholder allowlist is unchanged.
+- **Missing-data markers per language.** Outside Hungarian the marker is `[[MISSING: …]]`; a marker the model
+  writes with a Devanagari keyword is stored in that form (`normalize_missing_markers`). What this record says about
+  `[[HIÁNYZÓ: …]]` applies to both forms: a paragraph with a marker is flagged and stays flagged while it still
+  contains one, and a failed optional section becomes one flagged marker paragraph in the draft language.
+- **Starter templates.** Templates carry an `is_starter` flag. The nine India starter templates (statutory
+  references marked "verify") are installed with the profile's defaults (amendment of
+  [ADR 0012](0012-offline-demo-provider.md#amendment-2026-10-20-adr-0015)).
 
 ## References
 

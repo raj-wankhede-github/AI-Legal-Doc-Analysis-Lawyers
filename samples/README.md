@@ -148,9 +148,17 @@ A different Chrome version or font set can shift line breaks. If so, rebuild and
 refreshed `manifest.json`. `build_samples.py` always rewrites the hashes and fails if a verbatim
 sentence no longer matches.
 
+The Indian set and the Devanagari OCR proof pages have their own generator,
+`samples/source/in/build_in.py`, which also needs the Noto Serif Devanagari font files; see
+[`in/README.md`](in/README.md#regeneration). `pytest samples/source/tests` checks both sets (CI runs
+it with `VERDICTUM_SAMPLES_STRICT=1`, so missing generator tooling fails instead of skipping).
+
 Optional OCR legibility check (Windows built-in OCR, no installation needed):
 `samples/source/ocr_check_windows.ps1`. Even the English-only engine reads every line, identifier,
-date and amount of the simulated scan. The application itself uses Tesseract `hun+eng`.
+date and amount of the simulated scan. The application runs Tesseract only on pages without a
+usable text layer, with the models of the document's language: this Hungarian invoice with
+`hun+eng` (English documents with `eng`, Hindi ones with `hin+eng`, Marathi ones with `mar+eng`,
+such as the Indian return memo in [`in/`](in/README.md)).
 
 ## Fájlok / Files
 
@@ -159,7 +167,10 @@ samples/
   01_…05_*                     the five documents (committed outputs)
   manifest.json                generated: facts, verbatim sentences, locations, hashes
   README.md                    this file
+  in/                          the Indian sample case (English, Hindi, Marathi), see in/README.md
+  ocr-smoke/                   Devanagari OCR proof pages for the OCR self-test, see ocr-smoke/README.md
   source/
+    in/                        generator and checks of the Indian set and the OCR proof pages
     case_facts.py              single source of truth (parties, dates, amounts, number words)
     templates/*.html, base.css contract, invoice and letter (print CSS)
     docx_documents.py          python-docx builders for the handover minutes and the e-mail export
@@ -168,6 +179,6 @@ samples/
     verify_samples.py          verification (also imported by the build and the tests)
     ocr_ground_truth/          text of the invoice page before rasterisation
     ocr_check_windows.ps1      optional legibility check
-    tests/                     pytest suite
+    tests/                     pytest suite (test_samples.py: this set; test_samples_in.py: in/, ocr-smoke/)
     requirements.txt           pinned generator tooling (not an application dependency)
 ```

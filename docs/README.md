@@ -1,9 +1,11 @@
 # Verdictum documentation
 
 This folder is the handover documentation for Verdictum v0.1.0. Verdictum is a secure, multi-tenant platform
-for analysing and drafting legal documents, built for Hungarian law firms. The documents describe the code in
-this repository as of **2026-10-17**, with the demo seed and the screenshots added on **2026-10-19**. Where
-something is not implemented, they say so plainly.
+for analysing and drafting legal documents, built for Hungarian law firms, with a second legal profile for
+Indian firms (English, Hindi and Marathi documents). The documents describe the code in this repository as of
+**2026-10-17**, with the demo seed and the screenshots added on **2026-10-19**, and the Hindi, Marathi and India
+legal profile work added from **2026-10-20 to 2026-10-27**. Where something is not implemented, they say so
+plainly.
 
 New here? Read the [project README](../README.md) first. It covers the overview, a quickstart and the status.
 
@@ -13,11 +15,11 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | Document | What it covers |
 |---|---|
-| [screenshots.md](screenshots.md) | Two screenshot galleries of the running product with captions: 23 of the English interface (the default) and 22 of the Hungarian interface. Both are in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration and account security, plus the language menu (captured before Hindi and Marathi became selectable). Captured from the local Docker stack in offline demo mode, with fictional data. |
+| [screenshots.md](screenshots.md) | Screenshots of the running product with captions: 23 of the English interface (the default), 22 of the Hungarian interface, and 19 of the Indian demo firm with the India legal profile (13 in the English interface, three each in the Hindi and Marathi interfaces). The English and Hungarian galleries are in workflow order: sign-in, dashboard and cases, documents and OCR, guided analysis, Q&A, drafting, templates, administration and account security, plus, in the English set, the language menu with Hindi and Marathi. Captured from the local Docker stack in offline demo mode, with fictional data. |
 | [vision.md](vision.md) | The product vision, personas, problems and principles. It walks through the finished product screen by screen with ASCII wireframes and a user journey. It also compares v1 with the full roadmap, and lists success metrics and non-goals. |
 | [requirements-traceability.md](requirements-traceability.md) | Every client requirement (paraphrased), traced to the module that implements it, the tests that verify it, and its status (done, partial or planned). Ends with a consolidated "not yet implemented" list. |
 | [workflows.md](workflows.md) | End-to-end user workflows, from creating a case to exporting a draft. State machines for documents, analysis runs, draft generation, review status, jobs, invitations, sessions and cases. Who may do what. Administrator routines. |
-| [glossary.md](glossary.md) | The Hungarian legal and UI terms used in the product and the docs (for example *ügy*, *keresetlevél*, *ellenkérelem*, *Ptk.*, *tervezet*), with English explanations. |
+| [glossary.md](glossary.md) | The Hungarian legal and UI terms used in the product and the docs (for example *ügy*, *keresetlevél*, *ellenkérelem*, *Ptk.*, *tervezet*), with English explanations, and the Indian legal terms of the India profile (for example *plaint*, *vakalatnama*, *JMFC*), with Hindi and Marathi equivalents that still need review. |
 | [translations.md](translations.md) | The interface translations (English, Hungarian, Hindi, Marathi): review status per language and namespace, translation rules, the fixed legal terms in Hindi and Marathi, the native-speaker review procedure, the checks in the test suite, fonts and number formats, and bundle sizes. |
 
 ### Architecture and design
@@ -27,7 +29,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | [architecture.md](architecture.md) | arc42 and C4 overview: quality goals, constraints, system context, containers, and sequence diagrams for login with MFA, ingestion and OCR, analysis, Q&A, drafting, revision and DOCX export. Also deployment, cross-cutting concepts, **why this architecture fits Verdictum** (with the alternatives considered), and risks and technical debt. |
 | [building-blocks.md](building-blocks.md) | The building-block view at three levels: containers; backend and frontend packages; and the ingestion pipeline, AI layer, drafting and auth/security in detail. For each block: its responsibility, key files, interfaces, dependencies and owning tests. |
 | [data-model.md](data-model.md) | ER diagrams for all 19 tables, a catalogue of every table, tenant scoping and Row-Level Security, the shapes of the JSON columns (analysis results, draft versions and more), and retention and deletion behaviour. |
-| [adr/README.md](adr/README.md) | 14 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
+| [adr/README.md](adr/README.md) | 15 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
 | [design/indic/README.md](design/indic/README.md) | The design of the Hindi, Marathi and India legal profile work (decisions, schema, test plan, work packages) and its status per phase. A planning document: where it disagrees with the code or these docs, the code and these docs are right. |
 
 ### AI
@@ -41,18 +43,18 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | Document | What it covers |
 |---|---|
-| [development.md](development.md) | Local setup on Windows, macOS and Linux; running the API, worker and web app; demo mode; creating the first firm and admin with the real CLI; project structure; coding conventions; i18n rules; checklists for common changes. |
+| [development.md](development.md) | Local setup on Windows, macOS and Linux; running the API, worker and web app; demo mode; creating the first firm and admin with the real CLI; Tesseract OCR on a developer machine (with the Hindi and Marathi models); project structure; coding conventions; i18n rules; checklists for common changes. |
 | [api.md](api.md) | The HTTP API reference (73 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
-| [testing.md](testing.md) | Test strategy, what each suite covers, the catalogue of security tests, and how to run everything (SQLite, PostgreSQL with RLS and migrations, frontend, linters and scanners). Also the CI pipeline, test data, coverage and known gaps. |
-| [deployment.md](deployment.md) | Production deployment with Docker Compose: every environment variable, TLS with Caddy, database roles and migrations, choosing the Claude API or Bedrock, bootstrapping the first admin, scaling, and backup and restore. |
-| [operations.md](operations.md) | The maintenance runbook: health and readiness, logs and request ids, the job monitor, usage and budgets, user administration, key rotation, dependency updates, upgrades, data deletion requests, troubleshooting and incident response basics. |
+| [testing.md](testing.md) | Test strategy, what each suite covers, the catalogue of security tests, and how to run everything (SQLite, PostgreSQL with RLS and migrations, frontend, linters and scanners). Also the Hindi and Marathi OCR proof, the CI pipeline, test data, coverage and known gaps. |
+| [deployment.md](deployment.md) | Production deployment with Docker Compose: every environment variable (including the OCR language allow-list), TLS with Caddy, database roles and migrations (the database must be UTF-8), choosing the Claude API or Bedrock (with notes for Indian firms on Bedrock regions and the DPDP Act), bootstrapping the first admin, scaling, and backup and restore. |
+| [operations.md](operations.md) | The maintenance runbook: health and readiness (including the OCR language packs and self-test), logs and request ids, the job monitor, usage and budgets, user administration, key rotation, dependency updates, upgrades, data deletion requests, troubleshooting (including the document language warnings) and incident response basics. |
 | [third-party.md](third-party.md) | Every runtime and build dependency with its version and licence, the system packages in the Docker images, fonts, and external services with their data flows and cost notes. Includes the results of the copyleft check. |
 
 ### Security
 
 | Document | What it covers |
 |---|---|
-| [security.md](security.md) | Security principles, assets, actors and trust boundaries, a STRIDE threat model, and a control catalogue that names the code and test for each control. Also tenant isolation, authentication, the authorization matrix, upload hardening, encryption and key management, OWASP Top 10 for LLM Applications (2025), GDPR considerations, audit, known gaps and a production hardening checklist. |
+| [security.md](security.md) | Security principles, assets, actors and trust boundaries, a STRIDE threat model, and a control catalogue that names the code and test for each control. Also tenant isolation, authentication, the authorization matrix, upload hardening, encryption and key management, OWASP Top 10 for LLM Applications (2025), GDPR considerations and, for India-profile firms, a note on India's DPDP Act and Rules, audit, known gaps and a production hardening checklist. |
 | [../SECURITY.md](../SECURITY.md) | How to report a vulnerability, with a summary of the controls. |
 
 ### Other READMEs in the repository
@@ -61,7 +63,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 |---|---|
 | [../CLAUDE.md](../CLAUDE.md) | Guidance for AI coding agents: repository layout, commands, non-negotiable invariants and the languages model. |
 | [../frontend/README.md](../frontend/README.md) | Frontend commands, source layout and security rules for contributors. |
-| [../frontend/e2e/README.md](../frontend/e2e/README.md) | How to run the Playwright spec that captures the screenshots (`screenshots.spec.ts`) against a seeded stack, the demo accounts, and the conventions for browser specs. Functional end-to-end tests are not written yet. |
+| [../frontend/e2e/README.md](../frontend/e2e/README.md) | How to run the Playwright specs that capture the screenshots (`screenshots.spec.ts` for the Hungarian demo firm, `screenshots-in.spec.ts` for the Indian one) against a seeded stack, the demo accounts, and the conventions for browser specs. Functional end-to-end tests are not written yet. |
 | [../samples/README.md](../samples/README.md) | The fictional Hungarian sample case (five documents), in Hungarian and English. Covers its built-in evidence gaps and how to regenerate it. |
 | [../samples/in/README.md](../samples/in/README.md) | The fictional Indian sample case (a cheque-dishonour matter; documents in English, Hindi and Marathi, one a scanned Marathi page), the name collision check, and how the files are generated and verified. |
 
@@ -81,8 +83,9 @@ You are evaluating whether the build meets the brief and how the finished produc
 6. [architecture.md §10](architecture.md#10-why-this-architecture-fits-verdictum): why the technical choices fit
    a law firm.
 7. [security.md, "At a glance"](security.md#at-a-glance) and
-   [Privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations).
-8. [glossary.md](glossary.md), whenever a Hungarian term needs explaining.
+   [Privacy and GDPR considerations](security.md#privacy-and-gdpr-considerations) and, for Indian firms,
+   [India: DPDP Act and Rules](security.md#india-dpdp-act-2023-and-dpdp-rules-2025).
+8. [glossary.md](glossary.md), whenever a Hungarian or an Indian legal term needs explaining.
 
 ### Developer joining the project
 
@@ -153,15 +156,16 @@ flowchart TB
   with a "not yet implemented", "known gaps" or "risks" section. The consolidated list is
   [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list).
 - **Numbers** (test counts, coverage, the number of API operations, dependency versions) are as of
-  2026-10-17 to 2026-10-19 and were checked against the code, local test runs and the first GitHub Actions
-  runs. If the code changes, update the numbers in [../README.md](../README.md), [testing.md](testing.md),
+  2026-10-17 to 2026-10-27 and were checked against the code, local test runs and GitHub Actions runs. If the
+  code changes, update the numbers in [../README.md](../README.md), [testing.md](testing.md),
   [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [api.md](api.md),
   [architecture.md](architecture.md), [building-blocks.md](building-blocks.md), [security.md](security.md) and
   [ADR 0009](adr/0009-frontend-react-mantine-tanstack-i18next.md) together.
 - **Diagrams** are Mermaid code blocks, which GitHub renders. Keep them small and use conservative syntax.
 - **The client's job post** is paraphrased, never quoted. The sample data in `samples/` is entirely fictional.
-- **Legal content.** Hungarian legal terms and statutory references are explained to help readers, not to give
-  legal advice. The bundled legal content has not yet been reviewed by a Hungarian lawyer.
+- **Legal content.** Hungarian and Indian legal terms and statutory references are explained to help readers,
+  not to give legal advice. The bundled Hungarian legal content has not yet been reviewed by a Hungarian lawyer,
+  and the India content (categories, starter templates, prompts, demo fixtures) not by an Indian advocate.
 
 ## Keeping the documentation current
 
@@ -171,8 +175,10 @@ flowchart TB
 | a table, column or JSON shape | [data-model.md](data-model.md) |
 | a setting in `backend/verdictum/config.py` or `docker-compose.yml` | `.env.example`, [deployment.md](deployment.md) |
 | a prompt file | [prompts.md](prompts.md) (version, placeholders), [ai-pipeline.md](ai-pipeline.md) if the request shape changes |
+| an interface string in `frontend/src/i18n/locales/` | [translations.md](translations.md) (review status, fixed terms, key counts) |
+| the India categories or starter templates in `backend/verdictum/legal_content/` | [glossary.md §10](glossary.md#10-indian-legal-terms-india-profile-all-verify), [translations.md §4](translations.md#4-fixed-legal-and-product-terms) if a fixed Hindi or Marathi term changes |
 | a significant architectural choice | a new ADR in [adr/](adr/README.md); never rewrite an accepted one |
 | a dependency in `backend/pyproject.toml` or `frontend/package.json` | [third-party.md](third-party.md), including the licence check |
 | a security control or a known gap | [security.md](security.md), [../SECURITY.md](../SECURITY.md) if the summary changes |
 | a feature's status | [requirements-traceability.md](requirements-traceability.md), [vision.md](vision.md), [../README.md](../README.md) (status and roadmap) |
-| a screen shown in the screenshots, or the demo seed | re-capture with `npm run screenshots` (English set) against the seeded stack; the Hungarian set is kept as published and `npm run screenshots:hu` overwrites it only with `E2E_OVERWRITE_HU_SET=1` ([../frontend/e2e/README.md](../frontend/e2e/README.md)), then check the captions in [screenshots.md](screenshots.md) and [../README.md](../README.md#screenshots) |
+| a screen shown in the screenshots, or the demo seed | re-capture with `npm run screenshots` (English set) or `npm run screenshots:in`, `screenshots:in:hi` and `screenshots:in:mr` (the Indian demo firm's set) against the seeded stack; the Hungarian set is kept as published and `npm run screenshots:hu` overwrites it only with `E2E_OVERWRITE_HU_SET=1` ([../frontend/e2e/README.md](../frontend/e2e/README.md)), then check the captions in [screenshots.md](screenshots.md) and [../README.md](../README.md#screenshots) |

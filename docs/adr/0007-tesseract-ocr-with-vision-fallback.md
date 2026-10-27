@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Amended:** 2026-10-20, OCR language per document, allow-list, per-language thresholds,
+  [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
+  ([amendment](#amendment-2026-10-20-adr-0015))
 
 ## Context
 
@@ -65,6 +68,49 @@ job lock (`make_heartbeat`, at most once a minute) so the job is not mistaken fo
 - Users report OCR errors that matter (for example wrong amounts) on real files.
 - Table-heavy evidence (bank statements, schedules) becomes common.
 - Throughput is limited by OCR: add worker replicas first, then consider a dedicated OCR service.
+
+## Amendment (2026-10-20, ADR 0015)
+
+This section records later changes to steps 1 to 4 of the decision
+([ADR 0015](0015-legal-profiles-and-per-document-content-language.md)); the rest of the record is unchanged. Step 2
+already names the new allow-list default: that sentence was edited in place on 2026-10-20, and later changes are
+recorded here instead. For Hungarian documents nothing changed: `hun+eng`, the threshold 60, the `ocr_transcribe`
+prompt and the labels `N. oldal`.
+
+- **OCR language per document.** Each document is read with the models of its content language only
+  (`languages.TESSERACT_LANGUAGES`): `hu` `hun+eng`, `en` `eng`, `hi` `hin+eng`, `mr` `mar+eng`. The four languages
+  are never combined for one page.
+- **`VERDICTUM_OCR_LANGUAGES` is an allow-list**, default `hun+eng+hin+mar` (configuration, image, Compose and
+  `.env.example`). When a language's primary model is not allowed, Tesseract is not used for that document, and its
+  pages without text get the warning `ocr_language_unavailable` unless vision reads them. An invalid value falls
+  back to `hun+eng` with a warning. Tesseract 5.3.0 does not fail when an allowed model is not installed: it reads
+  the page with `eng` alone and returns low-confidence Latin text. The worker therefore logs
+  `ocr.language_pack_missing` at start-up, and CI checks `tesseract --list-langs` in the image.
+- **Image.** The backend image also installs `tesseract-ocr-hin` and `tesseract-ocr-mar` (Debian `1:4.1.0-2`, the
+  "fast" models, about 3.2 MB together); the build fails when one of the four models is missing.
+- **Threshold per language** (`languages.LOW_CONFIDENCE_THRESHOLDS`) instead of 60 for every page: `hu` and `en`
+  60, `hi` and `mr` 83. Every language started at 60; `hi` and `mr` were calibrated on 2026-10-27 on the fictional
+  OCR proof pages and 220 degraded readings of them, and 83 is pending the product owner's confirmation
+  ([testing.md](../testing.md)). The viewer's page badge still turns orange only below 60.
+- **Vision fallback per firm.** Vision needs the deployment switch and the firm's own switch
+  (`firms.ocr_vision_fallback`): on for existing and new Hungarian-profile firms, off for new India-profile firms;
+  moving a firm to the India profile switches it off (unless the same request sets it), and a profile switch never
+  switches it on.
+  Non-Hungarian documents use the `ocr_transcribe_generic` prompt with a language hint taken from a constant (it
+  keeps Devanagari exactly and writes neutral markers such as `[illegible]`); Hungarian documents keep
+  `ocr_transcribe` unchanged.
+- **Hindi danda** (2026-10-21). Tesseract text of Hindi documents gets a `|` read for a danda turned back into `।`;
+  Marathi, English and Hungarian OCR text and vision text stay as read.
+- **Suspect Devanagari text layers.** A Hindi or Marathi page whose text layer is fragmented or in a legacy font
+  (Shree-Lipi as the primary check since 2026-10-26, Kruti Dev as the second signal) is read again with Tesseract
+  only, never with vision. The reading replaces the layer only when its confidence reaches the language threshold
+  and it is better; otherwise the layer is kept and the document gets `text_layer_suspect`.
+- **Language check.** The detected language is stored in `documents.language`; when it disagrees with the chosen
+  language the document gets `language_mismatch`, and the language never changes by itself.
+- **Models measured.** `tessdata_best` was measured on 2026-10-27 and not adopted: not better on the clean proof
+  pages, 0.15 percentage points of character error rate better on the degraded page, about 1.3 to 1.6 times
+  slower and about 33 MB larger. The OCR self-test (`python -m verdictum.ocr_selftest`) checks the image's models
+  on the proof pages in CI (maximum character error rate 0.03 on the clean pages).
 
 ## References
 

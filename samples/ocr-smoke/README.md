@@ -10,7 +10,7 @@ Devanagari scans. CI and `make ocr-smoke` run them with `python -m verdictum.ocr
 |---|---|---|---|---|
 | `hi_clean.pdf` | hi | `hin+eng` | 300 DPI, rotation 0.2°, blur 0.25, light noise (0.5×), JPEG 85 | CER target 5 % |
 | `mr_clean.pdf` | mr | `mar+eng` | as `hi_clean` | CER target 5 % |
-| `mr_degraded.pdf` | mr | `mar+eng` | 200 DPI, rotation 1.2°, blur 0.8, 2× noise, JPEG 55 | a harder scan of the same text; Tesseract still reads it within the 5 % target (gate CER 0.0061, confidence 92.7), so it stays above the hi/mr low-confidence threshold (83, chosen on 220 readings of further degraded renders of the clean pages, where it misclassifies the fewest; `backend/verdictum/languages.py`) |
+| `mr_degraded.pdf` | mr | `mar+eng` | 200 DPI, rotation 1.2°, blur 0.8, 2× noise, JPEG 55 | a harder scan of the same text; Tesseract still reads it within the 5 % target (gate CER 0.0061, confidence 92.7), so it stays above the hi/mr low-confidence threshold (83, chosen on 220 readings of further degraded renders of the clean pages, where it misclassifies the fewest; `backend/verdictum/languages.py`; pending the product owner's confirmation) |
 
 Layout: one A4 page, 15 lines, one column of left-aligned lines, body text 15 pt. Every source line renders
 as exactly one line, and nothing else shares a line with it. So Tesseract's `--psm 3` reading order equals the
@@ -45,12 +45,20 @@ inside Chrome-printed Devanagari words and sometimes repeats a syllable, and pyp
   * the self-test reports the CER and gates only on its sanity checks.
 * **Phase 2 (now; after one measurement in the built image):** for each clean page,
   `max_cer = min(0.05, ceil((measured gate CER + 0.02) × 100) / 100)`, and `enforce_must_contain` becomes
-  `true` when all the tokens were found. The degraded page keeps `max_cer: null`. Measured on 2026-10-27
-  (Tesseract 5.3.0, Debian "fast" models, three identical runs):
-  * `hi_clean`: gate CER 0.0058, so `max_cer` 0.03; `enforce_must_contain` stays `false`, because the page
-    reads the cheque number `004512` as `004542`;
-  * `mr_clean`: gate CER 0.0015, so `max_cer` 0.03; all tokens found, so `enforce_must_contain` is `true`;
-  * `mr_degraded`: gate CER 0.0061; `max_cer` `null`, `enforce_must_contain` `false`.
+  `true` when all the tokens were found. The degraded page keeps `max_cer: null`. Measured on 2026-10-27 in the
+  api image (Tesseract 5.3.0, Debian "fast" models, read-only container without network; seven runs per page,
+  identical in every run; the raw CER equals the gate CER on all three pages):
+  * `hi_clean`: gate CER 0.0058, confidence 91.8, so `max_cer` 0.03; `enforce_must_contain` stays `false`,
+    because the page reads the cheque number `004512` as `004542` (and `138` as `738`, the rupee sign as `F`);
+  * `mr_clean`: gate CER 0.0015, confidence 94.2, so `max_cer` 0.03; all tokens found, so
+    `enforce_must_contain` is `true`;
+  * `mr_degraded`: gate CER 0.0061, confidence 92.7; `max_cer` `null`, `enforce_must_contain` `false`.
+
+  With these values the self-test passes all gates, locally and in CI. Without `--report-only` it applies
+  them; with it, only the sanity checks. The `tessdata_best` models (`--tessdata-dir`, a manual benchmark) were
+  worse on the clean pages (gate CER 0.0102 and 0.0031) and only 0.15 percentage points better on the degraded
+  one (0.0046), took about 1.3 to 1.6 times as long and would make the image about 33 MB larger, so the image keeps
+  the Debian models.
 * `must_contain` holds tokens after `fold_search`: Latin digits and no danda.
 * **Gate CER:** Levenshtein distance / ground-truth length, after `fold_match` and whitespace collapsing on
   both sides, so a Devanagari digit read as the same Latin digit is not an error. The raw CER (without
