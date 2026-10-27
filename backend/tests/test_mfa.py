@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pyotp
@@ -167,6 +168,57 @@ def test_login_with_mfa_requires_second_factor_and_restricts_pending_session(
     assert again.json()["error"]["code"] == "mfa_not_pending"
 
 
+def test_password_step_of_an_mfa_user_is_not_recorded_as_a_sign_in(client, db, settings, frozen_time):
+    """A correct password without the second factor leaves "last sign-in" alone and is audited apart."""
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    enrollment = enable_mfa(db, user, settings)
+
+    def login_events() -> list[tuple[str, dict[str, object] | None]]:
+        db.expire_all()
+        rows = db.scalars(
+            select(AuditEvent)
+            .where(AuditEvent.actor_user_id == user.id, AuditEvent.action.like("auth.login.%"))
+            .order_by(AuditEvent.created_at)
+        )
+        return [(row.action, row.details) for row in rows]
+
+    assert login(client, user) == {"mfa_required": True, "user": None}
+    assert db.get(User, user.id).last_login_at is None
+    assert login_events() == [("auth.login.mfa_pending", {"mfa_pending": True})]
+    assert client.get("/api/users/directory").status_code == 403
+
+    frozen_time.advance(minutes=1)
+    verified = client.post("/api/auth/mfa/verify", json={"code": totp_code(enrollment.secret)})
+    assert verified.status_code == 200, verified.text
+    db.expire_all()
+    assert db.get(User, user.id).last_login_at == frozen_time.now
+    assert login_events() == [
+        ("auth.login.mfa_pending", {"mfa_pending": True}),
+        ("auth.login.success", {"mfa_pending": False, "mfa_method": "totp"}),
+    ]
+
+    # A later password-only attempt keeps the completed sign-in as the last one.
+    assert client.post("/api/auth/logout").status_code == 204
+    frozen_time.advance(minutes=5)
+    assert login(client, user)["mfa_required"] is True
+    db.expire_all()
+    assert db.get(User, user.id).last_login_at == frozen_time.now - timedelta(minutes=5)
+    assert [action for action, _ in login_events()][-1] == "auth.login.mfa_pending"
+
+
+def test_login_without_mfa_is_a_sign_in_at_once(client, db, frozen_time):
+    firm = make_firm(db)
+    user = make_user(db, firm)
+    assert login(client, user)["mfa_required"] is False
+    db.expire_all()
+    assert db.get(User, user.id).last_login_at == frozen_time.now
+    events = db.scalars(select(AuditEvent).where(AuditEvent.action.like("auth.login.%"))).all()
+    assert [(event.action, event.details) for event in events] == [
+        ("auth.login.success", {"mfa_pending": False})
+    ]
+
+
 def test_totp_code_cannot_be_replayed(make_client, db, settings, frozen_time):
     firm = make_firm(db)
     user = make_user(db, firm)
@@ -243,6 +295,33 @@ def test_mfa_attempt_budget_is_per_user_across_new_logins(make_client, db, setti
             break
     assert blocked is not None
     assert attempts == 20
+
+
+def test_signed_in_mfa_limits_do_not_claim_a_locked_account(make_client, db, settings):
+    """Setup, enable and disable count requests and lock nothing: ``rate_limited``, whose text says just that,
+    not the sign-in path's ``too_many_attempts`` ("the account has been temporarily locked")."""
+    firm = make_firm(db)
+    enrolling = make_client()
+    login(enrolling, make_user(db, firm))
+    for _ in range(10):
+        assert enrolling.post("/api/auth/mfa/setup").status_code == 200
+    setup = enrolling.post("/api/auth/mfa/setup")
+    assert (setup.status_code, setup.json()["error"]["code"]) == (429, "rate_limited")
+    for _ in range(20):
+        assert enrolling.post("/api/auth/mfa/enable", json={"code": "000000"}).status_code == 400
+    enable = enrolling.post("/api/auth/mfa/enable", json={"code": "000000"})
+    assert (enable.status_code, enable.json()["error"]["code"]) == (429, "rate_limited")
+    assert enrolling.get("/api/auth/me").status_code == 200
+
+    user = make_user(db, firm)
+    enrollment = enable_mfa(db, user, settings)
+    disabling = make_client()
+    login_with_mfa(disabling, user, enrollment.secret)  # uses one unit of the per-user MFA budget (20)
+    wrong = {"password": DEFAULT_PASSWORD, "code": "000000"}
+    for _ in range(19):
+        assert disabling.post("/api/auth/mfa/disable", json=wrong).status_code == 400
+    disable = disabling.post("/api/auth/mfa/disable", json=wrong)
+    assert (disable.status_code, disable.json()["error"]["code"]) == (429, "rate_limited")
 
 
 # --------------------------------------------------------------------------- firm enforcement

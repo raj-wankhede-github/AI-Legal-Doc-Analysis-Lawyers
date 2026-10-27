@@ -201,8 +201,34 @@ def test_list_visibility_filters_and_pagination(db, make_client):
     assert [i["title"] for i in outsider.get("/api/cases").json()["items"]] == ["Idegen iroda ügye"]
 
 
+def test_list_mine_limits_admins_to_their_own_cases(db, make_client):
+    world = make_world(db)
+    own = make_case(db, world.firm, world.admin, title="Az iroda vezetőjének ügye")
+    make_case(db, world.firm, world.admin, title="Lezárt saját ügy", status="closed")
+
+    admin = _client_for(make_client, world.admin)
+    assert admin.get("/api/cases", params={"status": "open"}).json()["total"] == 2  # the whole firm
+    body = admin.get("/api/cases", params={"status": "open", "mine": "true"}).json()
+    # The dashboard counts the admin's own open cases from `total`, not from a page of every firm case.
+    assert body["total"] == 1
+    assert [(i["id"], i["my_role"]) for i in body["items"]] == [(str(own.id), "owner")]
+    assert admin.get("/api/cases", params={"mine": "false"}).json()["total"] == 3
+
+    # Everybody else sees only their own cases anyway.
+    owner = _client_for(make_client, world.owner)
+    assert owner.get("/api/cases", params={"mine": "true"}).json() == owner.get("/api/cases").json()
+
+
 @pytest.mark.parametrize(
-    "params", [{"limit": 0}, {"limit": 201}, {"offset": -1}, {"status": "deleted"}, {"q": "x" * 201}]
+    "params",
+    [
+        {"limit": 0},
+        {"limit": 201},
+        {"offset": -1},
+        {"status": "deleted"},
+        {"q": "x" * 201},
+        {"mine": "maybe"},
+    ],
 )
 def test_list_parameter_validation(db, client, params):
     world = make_world(db)

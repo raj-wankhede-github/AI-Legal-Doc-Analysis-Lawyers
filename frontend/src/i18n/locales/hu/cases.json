@@ -26,6 +26,7 @@
     "updated_at": "Utoljára módosítva"
   },
   "empty": "Még nincs ügy. Hozzon létre egy új ügyet a kezdéshez.",
+  "empty_no_create": "Még nincs ügy. Kérje meg egy kollégáját, hogy vegye fel egy ügy tagjai közé.",
   "list": {
     "search_label": "Keresés az ügyek között",
     "search_placeholder": "Megnevezés, ügyszám vagy ügyfél",
@@ -175,6 +176,7 @@
     "all_cases": "Összes ügy",
     "no_open_cases": "Jelenleg nincs nyitott ügye.",
     "no_open_cases_hint": "Hozzon létre egy új ügyet, vagy kérje meg egy kollégáját, hogy vegye fel egy meglévő ügy tagjai közé.",
+    "no_open_cases_hint_no_create": "Kérje meg egy kollégáját, hogy vegye fel egy meglévő ügy tagjai közé.",
     "stats": {
       "open_cases": "Nyitott ügyeim",
       "documents": "Dokumentumok a nyitott ügyeimben"

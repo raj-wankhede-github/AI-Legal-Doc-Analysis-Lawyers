@@ -1,10 +1,11 @@
 import { Button, Stack } from '@mantine/core';
-import { IconArrowLeft } from '@tabler/icons-react';
+import { IconAlertCircle, IconArrowLeft } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { useCase } from '../api/cases';
+import { isApiError } from '../api/client';
 import { useDraft } from '../api/drafts';
-import { ErrorAlert, LoadingState, PageHeader } from '../components';
+import { EmptyState, ErrorAlert, LoadingState, PageHeader } from '../components';
 import { DraftEditor } from '../features/drafts/DraftEditor';
 import { caseDraftsPath, draftEditorPath, parseVersionParam } from '../features/drafts/draftUtils';
 
@@ -18,28 +19,37 @@ export default function DraftEditorPage() {
   const draft = draftQuery.data;
 
   if (!draft) {
+    // A deleted draft or one the user cannot access: a not-found page with only a way back (a retry
+    // could never succeed), like a case that is not found.
+    const notFound = draftQuery.isError && isApiError(draftQuery.error) && draftQuery.error.status === 404;
+    // When the case in the link is not accessible either (another firm's draft), its drafts page would
+    // only be a second not-found page: the way back leads to the case list instead.
+    const caseGone = !caseId || (caseQuery.isError && isApiError(caseQuery.error) && caseQuery.error.status === 404);
+    const back = (
+      <Button
+        component={Link}
+        to={caseGone ? '/cases' : caseDraftsPath(caseId)}
+        variant={notFound ? 'light' : 'default'}
+        leftSection={<IconArrowLeft size={16} />}
+      >
+        {caseGone ? t('cases:detail.back_to_list') : t('back_to_drafts')}
+      </Button>
+    );
     return (
       <>
         <PageHeader
-          title={t('editor_title')}
+          title={notFound ? t('not_found_title') : t('editor_title')}
           breadcrumbs={[
             { label: t('common:nav.cases'), to: '/cases' },
-            ...(caseId ? [{ label: t('title'), to: caseDraftsPath(caseId) }] : []),
+            ...(caseGone ? [] : [{ label: t('title'), to: caseDraftsPath(caseId) }]),
           ]}
         />
-        {draftQuery.isError ? (
+        {notFound ? (
+          <EmptyState icon={<IconAlertCircle size={28} stroke={1.5} />} title={t('not_found_text')} action={back} />
+        ) : draftQuery.isError ? (
           <Stack gap="md" align="flex-start">
             <ErrorAlert error={draftQuery.error} onRetry={() => void draftQuery.refetch()} />
-            {caseId && (
-              <Button
-                component={Link}
-                to={caseDraftsPath(caseId)}
-                variant="default"
-                leftSection={<IconArrowLeft size={16} />}
-              >
-                {t('back_to_drafts')}
-              </Button>
-            )}
+            {back}
           </Stack>
         ) : (
           <LoadingState />

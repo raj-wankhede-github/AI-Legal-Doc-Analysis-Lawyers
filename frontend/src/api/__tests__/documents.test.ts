@@ -157,6 +157,19 @@ describe('document language change', () => {
     expect(keys).toContainEqual(documentKeys.detail(DOCUMENT));
     expect(keys).toContainEqual(documentKeys.list(CASE));
     expect(keys).toContainEqual(['cases', CASE, 'search']);
+    // Only the detail, not its cached pages: the worker has not replaced them yet (old text would be
+    // fetched and kept); the new run's `processed_at` selects new page entries instead.
+    expect(invalidate.mock.calls.map(([filters]) => filters)).toContainEqual({
+      queryKey: documentKeys.detail(DOCUMENT),
+      exact: true,
+    });
+  });
+
+  it('caches page text per processing run of the document', () => {
+    expect(documentKeys.page(DOCUMENT, 1, '2026-10-27T08:00:00Z')).not.toEqual(
+      documentKeys.page(DOCUMENT, 1, '2026-10-27T08:05:00Z'),
+    );
+    expect(documentKeys.page(DOCUMENT, 1, null).slice(0, 2)).toEqual(documentKeys.detail(DOCUMENT));
   });
 
   it('refreshes the document on 409 (being processed) and keeps cached passages', async () => {

@@ -82,8 +82,49 @@ describe('DocumentsTab – list', () => {
     const failed = rows[2]!;
     expect(within(failed).getByText('Hiba')).toBeInTheDocument();
     expect(within(failed).getByTestId('document-error')).toHaveTextContent('A PDF jelszóval védett vagy titkosított.');
-    // Failed documents cannot be opened in the viewer.
-    expect(within(failed).queryByRole('link')).not.toBeInTheDocument();
+    // A failed document opens in the viewer too: it shows the error and offers "Change language…"
+    // (workflows 2.4: failed → uploaded when an editor changes the language).
+    expect(within(failed).getByRole('link', { name: 'titkositott.pdf megnyitása' })).toHaveAttribute(
+      'href',
+      `/cases/${DOC_CASE_ID}/documents/d3`,
+    );
+  });
+
+  it('links every document, also those still being uploaded or processed', async () => {
+    setup([
+      makeDocument({ id: 'd1', filename: 'kesz.pdf' }),
+      makeDocument({ id: 'd2', filename: 'sorban.pdf', status: 'uploaded', page_count: null }),
+      makeDocument({ id: 'd3', filename: 'hibas.docx', status: 'failed', error_code: 'docx_unreadable', page_count: null }),
+    ]);
+    render();
+    const rows = await screen.findAllByTestId('document-row');
+    expect(within(rows[0]!).getAllByRole('link')).toHaveLength(1);
+    // The viewer shows "being processed" and refreshes itself when the document is ready.
+    expect(within(rows[1]!).getByRole('link', { name: 'sorban.pdf megnyitása' })).toHaveAttribute(
+      'href',
+      `/cases/${DOC_CASE_ID}/documents/d2`,
+    );
+    expect(within(rows[2]!).getByRole('link', { name: 'hibas.docx megnyitása' })).toHaveAttribute(
+      'href',
+      `/cases/${DOC_CASE_ID}/documents/d3`,
+    );
+  });
+
+  it('counts a Word file in paragraph blocks, not pages', async () => {
+    setup([
+      makeDocument({ id: 'd1', filename: 'szerzodes.pdf', page_count: 4 }),
+      makeDocument({
+        id: 'd2',
+        filename: '04_levelezes.docx',
+        mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        page_count: 5,
+      }),
+    ]);
+    render();
+    const rows = await screen.findAllByTestId('document-row');
+    expect(within(rows[0]!).queryByTestId('block-count')).not.toBeInTheDocument();
+    expect(within(rows[0]!).getByText('4')).toBeInTheDocument();
+    expect(within(rows[1]!).getByTestId('block-count')).toHaveTextContent('Blokkok: 5');
   });
 
   it('hides upload for viewers and delete for non-owners; owners can delete after confirming', async () => {
@@ -182,13 +223,45 @@ describe('DocumentsTab – upload', () => {
     await user.upload(fileInput(), [
       new File(['MZ'], 'program.exe', { type: 'application/x-msdownload' }),
       pdf('nagy.pdf', 30 * MB),
+      pdf('ures.pdf', 0),
     ]);
     const items = await screen.findAllByTestId('upload-item');
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
     expect(within(items[0]!).getByRole('alert')).toHaveTextContent('Nem támogatott fájltípus.');
     expect(within(items[1]!).getByRole('alert')).toHaveTextContent('A fájl túl nagy.');
     expect(within(items[1]!).getByText('A megengedett legnagyobb fájlméret 25 MB.')).toBeInTheDocument();
+    // An empty .pdf is not an unsupported file type: it is empty.
+    expect(within(items[2]!).getByRole('alert')).toHaveTextContent('A fájl üres.');
+    expect(within(items[2]!).getByRole('alert')).not.toHaveTextContent('Nem támogatott');
     expect(Xhr.instances).toHaveLength(0);
+  });
+
+  it('calls a file the server found empty empty, not unsupported', async () => {
+    setup([]);
+    const Xhr = installFakeXhr();
+    Xhr.onSend = (xhr) =>
+      setTimeout(
+        () =>
+          xhr.respond(
+            415,
+            {
+              error: {
+                code: 'unsupported_file_type',
+                message: 'x',
+                details: { reason: 'empty_file' },
+              },
+              request_id: 'req-7',
+            },
+            { 'X-Request-ID': 'req-7' },
+          ),
+        0,
+      );
+    const { user } = render();
+    await screen.findByText('Ehhez az ügyhöz még nem töltöttek fel dokumentumot.');
+    await user.upload(fileInput(), pdf('ures_a_szerveren.pdf'));
+    const item = await screen.findByTestId('upload-item');
+    await waitFor(() => expect(item).toHaveAttribute('data-status', 'error'));
+    expect(within(item).getByRole('alert')).toHaveTextContent('A fájl üres.');
   });
 
   it('lets the user cancel an upload in progress', async () => {
@@ -355,7 +428,7 @@ describe('DocumentsTab – search', () => {
     await user.paste('ötbér');
     await user.click(screen.getByRole('button', { name: 'Keresés' }));
     const result = await screen.findByTestId('search-result');
-    expect(api.callsTo('GET', `/api/cases/${DOC_CASE_ID}/search`)[0]?.url.search).toBe('?q=k%C3%B6tb%C3%A9r&limit=20');
+    expect(api.callsTo('GET', `/api/cases/${DOC_CASE_ID}/search`)[0]?.url.search).toBe('?q=k%C3%B6tb%C3%A9r&limit=21');
 
     const snippetElement = within(result).getByTestId('search-snippet');
     expect(snippetElement.textContent).toBe(snippet);
@@ -367,7 +440,10 @@ describe('DocumentsTab – search', () => {
     expect(marks[1]).toHaveTextContent('késedelmi kötbér');
     expect(
       within(result).getByRole('link', { name: 'Megnyitás a dokumentumban: 01_vallalkozasi_szerzodes.pdf, 3. oldal' }),
-    ).toHaveAttribute('href', `/cases/${DOC_CASE_ID}/documents/d0c00000-0000-4000-8000-000000000001?page=3&chunk=ch-77`);
+    ).toHaveAttribute(
+      'href',
+      `/cases/${DOC_CASE_ID}/documents/d0c00000-0000-4000-8000-000000000001?page=3&chunk=ch-77&from=search`,
+    );
     // A hit without a language (older server) gets no `lang` attribute.
     expect(snippetElement).not.toHaveAttribute('lang');
   });
@@ -447,5 +523,138 @@ describe('DocumentsTab – search', () => {
     await user.paste('másik');
     await user.click(screen.getByRole('button', { name: 'Keresés' }));
     expect(await screen.findByText(/Túl sok kérés rövid időn belül/)).toBeInTheDocument();
+  });
+});
+
+function hit(index: number) {
+  return {
+    chunk_id: `ch-${index}`,
+    document_id: 'd0c00000-0000-4000-8000-000000000001',
+    filename: '01_vallalkozasi_szerzodes.pdf',
+    page_no: 1,
+    label: '1. oldal',
+    snippet: `${index}. kötbér`,
+    highlights: [[String(index).length + 2, String(index).length + 8]],
+    score: 1 - index / 100,
+    language: 'hu',
+  };
+}
+
+async function searchFor(user: ReturnType<typeof render>['user'], text: string): Promise<HTMLElement> {
+  const input = await screen.findByRole('textbox', { name: 'Keresett kifejezés' });
+  await user.clear(input);
+  await user.click(input);
+  await user.paste(text);
+  await user.click(screen.getByRole('button', { name: 'Keresés' }));
+  return input;
+}
+
+describe('DocumentsTab – search results and state', () => {
+  it('says that only the first 20 results are shown when more passages match', async () => {
+    const api = setup([makeDocument()]);
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () =>
+      jsonResponse({
+        items: Array.from({ length: 21 }, (_, index) => hit(index + 1)),
+        ignored_words: [],
+      }),
+    );
+    const { user } = render();
+    await searchFor(user, 'vállalkozó');
+    expect(await screen.findByText('Az első 20 találat. További szavakkal szűkítheti a keresést.')).toBeInTheDocument();
+    expect(screen.getAllByTestId('search-result')).toHaveLength(20);
+    expect(screen.queryByText('Találatok: 20')).not.toBeInTheDocument();
+  });
+
+  it('gives the plain count when every match is shown', async () => {
+    const api = setup([makeDocument()]);
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () =>
+      jsonResponse({
+        items: Array.from({ length: 20 }, (_, index) => hit(index + 1)),
+        ignored_words: [],
+      }),
+    );
+    const { user } = render();
+    await searchFor(user, 'vállalkozó');
+    expect(await screen.findByText('Találatok: 20')).toBeInTheDocument();
+    expect(screen.getAllByTestId('search-result')).toHaveLength(20);
+  });
+
+  it('explains that a too common word is not searched instead of only saying there are no results', async () => {
+    const api = setup([makeDocument()]);
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () => jsonResponse({ items: [], ignored_words: ['mint'] }));
+    const { user } = render();
+    await searchFor(user, 'mint');
+    expect(await screen.findByText('Nincs találat erre: „mint”.')).toBeInTheDocument();
+    expect(screen.getByTestId('search-common-words')).toHaveTextContent(
+      'Önmagában nem kereshető, mert túl gyakori: mint. Adjon meg egy konkrétabb szót.',
+    );
+  });
+
+  it('shows a quoted phrase in the no-result message without doubled quotes', async () => {
+    const api = setup([makeDocument()]);
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () => jsonResponse({ items: [], ignored_words: [] }));
+    const { user } = render();
+    await searchFor(user, '"műszaki átadás"');
+    expect(await screen.findByText('Nincs találat erre: „műszaki átadás”.')).toBeInTheDocument();
+    expect(new URLSearchParams(api.callsTo('GET', `/api/cases/${DOC_CASE_ID}/search`)[0]?.url.search).get('q')).toBe(
+      '"műszaki átadás"',
+    );
+    expect(screen.queryByTestId('search-common-words')).not.toBeInTheDocument();
+  });
+
+  it('clears the previous results when a too short query is rejected', async () => {
+    const api = setup([makeDocument()]);
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () => jsonResponse({ items: [hit(1)], ignored_words: [] }));
+    const { user } = render();
+    await searchFor(user, 'kötbér');
+    expect(await screen.findByText('Találatok: 1')).toBeInTheDocument();
+    await searchFor(user, 'a');
+    expect(screen.getByText('Legalább 2 karaktert adjon meg.')).toBeInTheDocument();
+    expect(screen.queryByTestId('search-result')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('search-summary')).not.toBeInTheDocument();
+    expect(api.callsTo('GET', `/api/cases/${DOC_CASE_ID}/search`)).toHaveLength(1);
+  });
+
+  it('keeps the query and its results after opening a hit and coming back', async () => {
+    const api = setup([makeDocument()]);
+    api.on('GET', `/api/cases/${DOC_CASE_ID}/search`, () => jsonResponse({ items: [hit(1)], ignored_words: [] }));
+    const { user, router } = renderWithProviders(<DocumentsTab caseId={DOC_CASE_ID} myRole="editor" />, {
+      me: makeMe(),
+      path: '/cases/:caseId/documents',
+      route: `/cases/${DOC_CASE_ID}/documents`,
+      routes: [
+        { path: '/cases/:caseId/documents/:documentId', element: <div>VIEWER</div> },
+      ],
+    });
+    await searchFor(user, 'kötbér');
+    await user.click(await screen.findByRole('link', { name: /^Megnyitás a dokumentumban/ }));
+    expect(await screen.findByText('VIEWER')).toBeInTheDocument();
+    await act(async () => {
+      await router.navigate(-1); // browser Back; "Back to documents" and the case tabs remount the tab alike
+    });
+    expect(await screen.findByRole('textbox', { name: 'Keresett kifejezés' })).toHaveValue('kötbér');
+    expect(await screen.findByTestId('search-result')).toBeInTheDocument();
+    expect(screen.getByText('Találatok: 1')).toBeInTheDocument();
+    expect(api.callsTo('GET', `/api/cases/${DOC_CASE_ID}/search`)).toHaveLength(1); // from the cache
+
+    // Clearing forgets it.
+    await user.click(screen.getAllByRole('button', { name: 'Keresés törlése' })[0]!);
+    await act(async () => {
+      await router.navigate(`/cases/${DOC_CASE_ID}/documents/x`);
+    });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(await screen.findByRole('textbox', { name: 'Keresett kifejezés' })).toHaveValue('');
+    expect(screen.queryByTestId('search-result')).not.toBeInTheDocument();
+  });
+
+  it('suggests how to search, not English terms, in a Hungarian firm with the English interface', async () => {
+    setup([makeDocument()]);
+    renderWithProviders(<DocumentsTab caseId={DOC_CASE_ID} myRole="editor" />, {
+      me: makeMe({ locale: 'en' }),
+    });
+    const input = await screen.findByRole('textbox', { name: 'Search term' });
+    expect(input).toHaveAttribute('placeholder', 'Words as written in the documents, a name or a number');
   });
 });

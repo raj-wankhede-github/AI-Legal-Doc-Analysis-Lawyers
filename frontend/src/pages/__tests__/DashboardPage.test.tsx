@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Me } from '../../api/types';
+import { setLanguage } from '../../i18n';
 import { makeCaseSummary } from '../../features/cases/__tests__/caseFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
@@ -84,6 +85,56 @@ describe('DashboardPage', () => {
       .on('GET', '/api/cases', { items: [], total: 0 });
     render(makeMe({ role: 'assistant' }));
     expect(await screen.findByText('Jelenleg nincs nyitott ügye.')).toBeInTheDocument();
+    // Assistants cannot create cases: the hint names only what they can do.
+    expect(
+      screen.getByText('Kérje meg egy kollégáját, hogy vegye fel egy meglévő ügy tagjai közé.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Hozzon létre/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Új ügy' })).not.toBeInTheDocument();
+  });
+
+  it('counts every open case of the user and their documents, past the first page of cases', async () => {
+    // 202 open cases of the admin (pages of 200 and 2), each with two documents.
+    const cases = Array.from({ length: 202 }, (_, index) =>
+      makeCaseSummary({ id: `c-${index}`, title: `Ügy ${index}`, document_count: 2 }),
+    );
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/taxonomy', makeTaxonomy())
+      .on('GET', '/api/admin/usage', USAGE)
+      .on('GET', '/api/cases', (request) => {
+        const offset = Number(request.url.searchParams.get('offset'));
+        const limit = Number(request.url.searchParams.get('limit'));
+        return jsonResponse({ items: cases.slice(offset, offset + limit), total: cases.length });
+      });
+    render(makeAdmin());
+    expect(await screen.findByText('202')).toBeInTheDocument(); // my open cases
+    expect(screen.getByText('404')).toBeInTheDocument(); // documents in them
+    const calls = api.callsTo('GET', '/api/cases');
+    expect(calls.map((call) => call.url.searchParams.get('offset'))).toEqual(['0', '200']);
+    for (const call of calls) {
+      // Only the admin's own cases (not a first page of every firm case), open, at the largest page size.
+      expect(call.url.searchParams.get('mine')).toBe('true');
+      expect(call.url.searchParams.get('status')).toBe('open');
+      expect(call.url.searchParams.get('limit')).toBe('200');
+    }
+    expect(screen.getAllByTestId('case-card')).toHaveLength(9);
+  });
+
+  it('tells assistants in English to ask a colleague, and lawyers that they can create a case', async () => {
+    await setLanguage('en');
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/cases', { items: [], total: 0 });
+    const { unmount } = render(makeMe({ role: 'assistant', locale: 'en' }));
+    expect(await screen.findByText('Ask a colleague to add you to an existing case.')).toBeInTheDocument();
+    expect(screen.queryByText(/Create a new case/)).not.toBeInTheDocument();
+    unmount();
+
+    render(makeMe({ role: 'lawyer', locale: 'en' }));
+    expect(
+      await screen.findByText('Create a new case, or ask a colleague to add you to an existing case.'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New case' })).toHaveLength(2);
   });
 });

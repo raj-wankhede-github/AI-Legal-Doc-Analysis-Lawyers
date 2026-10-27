@@ -163,7 +163,8 @@ export function TemplateForm({ template }: TemplateFormProps) {
 
   /**
    * "Mark as reviewed": replaces the stored template unchanged except for the starter flag (a new
-   * version). Disabled while the form has unsaved changes, which the replacement would not contain.
+   * version); the server then also drops the "must be reviewed" starter notice the description
+   * starts with. Disabled while the form has unsaved changes, which the replacement would not contain.
    */
   const markReviewed = async (): Promise<void> => {
     if (!template || reviewMutation.isPending) return;
@@ -336,9 +337,11 @@ export function TemplateForm({ template }: TemplateFormProps) {
                 </Button>
               </Group>
               {template?.is_active && (
+                // Red, but not `danger`: deactivation is a soft delete that can be undone, so the dialog
+                // must not add "This action cannot be undone".
                 <ConfirmButton
                   variant="light"
-                  danger
+                  color="red"
                   disabled={dirty}
                   confirmTitle={t('editor.deactivate_confirm_title')}
                   confirmMessage={t('editor.deactivate_confirm_text')}

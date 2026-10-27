@@ -43,13 +43,28 @@ export function fileExtension(name: string): string {
   return dot >= 0 ? name.slice(dot).toLowerCase() : '';
 }
 
-export type UploadCheckCode = 'unsupported_file_type' | 'file_too_large';
+export type UploadCheckCode = 'unsupported_file_type' | 'empty_file' | 'file_too_large';
 
-/** Returns an error code when the file obviously cannot be accepted, else `null`. */
+/**
+ * Returns an error code when the file obviously cannot be accepted, else `null`. An empty file of an
+ * allowed type gets its own code (`empty_file`, "The file is empty."): calling a 0-byte `.pdf` an
+ * unsupported file type would mislead (the server rejects it as `unsupported_file_type` with
+ * `details.reason = "empty_file"`, see {@link uploadErrorCode}).
+ */
 export function checkUploadFile(file: Pick<File, 'name' | 'size'>, maxBytes: number): UploadCheckCode | null {
-  if (!ALLOWED_EXTENSIONS.includes(fileExtension(file.name)) || file.size <= 0) return 'unsupported_file_type';
+  if (!ALLOWED_EXTENSIONS.includes(fileExtension(file.name))) return 'unsupported_file_type';
+  if (file.size <= 0) return 'empty_file';
   if (file.size > maxBytes) return 'file_too_large';
   return null;
+}
+
+/**
+ * The error code shown for a failed upload: the API code, except `empty_file` for the server's
+ * `unsupported_file_type` with `details.reason = "empty_file"` (the same text as the client check).
+ */
+export function uploadErrorCode(error: { code: string; details: Record<string, unknown> | null }): string {
+  if (error.code === 'unsupported_file_type' && error.details?.['reason'] === 'empty_file') return 'empty_file';
+  return error.code;
 }
 
 /** Error codes that may be used as i18n keys (`snake_case`, no key-path characters). */
@@ -59,16 +74,38 @@ export function isSafeCode(code: unknown): code is string {
   return typeof code === 'string' && SAFE_CODE.test(code);
 }
 
+/**
+ * Every `documents.warnings` code of the backend (`WARNING_*` in `services/ingestion/__init__.py`;
+ * a test keeps the two lists equal), each with `warnings.*` and `warning_hints.*` texts.
+ */
 export const KNOWN_WARNINGS: ReadonlySet<string> = new Set([
+  // At upload: a byte-identical file in the case, JavaScript or embedded files in a PDF.
+  'duplicate_document',
+  'pdf_active_content',
+  // Text extraction: OCR not available, uncertain or failed on a page; no text on any page.
   'ocr_unavailable',
   'ocr_low_confidence',
-  'duplicate_document',
+  'ocr_failed',
+  'no_text',
   // Content languages: no OCR model for the language, text in another script or language than the
   // chosen one, a broken (fragmented or legacy-font) Devanagari text layer.
   'ocr_language_unavailable',
   'language_mismatch',
   'text_layer_suspect',
 ]);
+
+/** A document whose processing has ended (`ready` or `failed`): it can be opened and processed again. */
+export function isSettled(status: string): boolean {
+  return status === 'ready' || status === 'failed';
+}
+
+/**
+ * A Word file. Its `page_count` is the number of paragraph blocks (about 12 paragraphs each, see
+ * `extract_docx`), not printed pages, so the interface calls them blocks.
+ */
+export function isWordDocument(document: Pick<CaseDocument, 'mime_type'>): boolean {
+  return document.mime_type === DOCX_MIME;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Document language
@@ -132,18 +169,30 @@ export function rerunLanguage(
 // Viewer links / params
 // ---------------------------------------------------------------------------------------------
 
-/** In-app link to the document viewer, optionally at a page and with a highlighted chunk. */
+/** Why a passage is highlighted in the viewer: a search hit (`?from=search`) or, by default, a cited source. */
+export type HighlightKind = 'cited' | 'search';
+
+/**
+ * In-app link to the document viewer, optionally at a page and with a highlighted chunk. `from: 'search'`
+ * marks the chunk as a search hit (screen readers then hear "Search hit", not "Cited passage").
+ */
 export function documentViewerPath(
   caseId: string,
   documentId: string,
-  target: { page?: number | null; chunk?: string | null } = {},
+  target: { page?: number | null; chunk?: string | null; from?: HighlightKind } = {},
 ): string {
   const base = `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}`;
   const params = new URLSearchParams();
   if (target.page && Number.isInteger(target.page) && target.page > 0) params.set('page', String(target.page));
   if (target.chunk) params.set('chunk', target.chunk);
+  if (target.chunk && target.from === 'search') params.set('from', 'search');
   const query = params.toString();
   return query ? `${base}?${query}` : base;
+}
+
+/** `?from=` of a viewer link: `search` for a search hit, anything else a cited passage. */
+export function parseHighlightKind(raw: string | null): HighlightKind {
+  return raw === 'search' ? 'search' : 'cited';
 }
 
 /** Parses `?page=` (positive integer, at most 6 digits); anything else yields `null`. */
@@ -218,7 +267,27 @@ export function confidencePercent(value: number | null | undefined): number | nu
   return Math.round(Math.min(100, Math.max(0, value)));
 }
 
-export const LOW_CONFIDENCE_THRESHOLD = 60;
+/**
+ * Mean OCR confidence below which a page counts as uncertain, per content language. Mirrors
+ * `LOW_CONFIDENCE_THRESHOLDS` in `backend/verdictum/languages.py` (a test keeps them equal), which
+ * decides the document's `ocr_low_confidence` warning: 60, and 83 for Hindi and Marathi.
+ */
+export const LOW_CONFIDENCE_THRESHOLDS: Readonly<Record<ContentLanguage, number>> = { hu: 60, en: 60, hi: 83, mr: 83 };
+const DEFAULT_LOW_CONFIDENCE_THRESHOLD = 60;
+
+/** The low-confidence threshold of a content language (60 for an unknown or missing language). */
+export function lowConfidenceThreshold(language: string | null | undefined): number {
+  return isContentLanguage(language) ? LOW_CONFIDENCE_THRESHOLDS[language] : DEFAULT_LOW_CONFIDENCE_THRESHOLD;
+}
+
+/**
+ * Whether a page's OCR confidence counts as uncertain for the document's language. Compared on the
+ * unrounded value, as the backend does: 82.6 is uncertain for Marathi although it shows as 83%.
+ */
+export function isLowConfidence(confidence: number | null | undefined, language: string | null | undefined): boolean {
+  if (confidence === null || confidence === undefined || !Number.isFinite(confidence)) return false;
+  return confidence < lowConfidenceThreshold(language);
+}
 
 // ---------------------------------------------------------------------------------------------
 // Search highlights

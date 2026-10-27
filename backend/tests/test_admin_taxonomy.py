@@ -52,9 +52,11 @@ def test_list_includes_inactive_items_and_is_ordered(world):
         ("procedural_stage", "elsofoku"),
     ]
     assert next(i for i in items if i["key"] == "munkajog")["is_active"] is False
-    # the public taxonomy only shows active items
+    # the public taxonomy offers only active items; deactivated ones come apart, for labels only
     public = world.admin_client.get("/api/taxonomy").json()
     assert [t["key"] for t in public["case_types"]] == ["polgari"]
+    assert [t["key"] for t in public["inactive"]["case_types"]] == ["munkajog"]
+    assert public["inactive"]["procedural_stages"] == public["inactive"]["objectives"] == []
 
     only_stages = world.admin_client.get("/api/admin/taxonomy?kind=procedural_stage").json()
     assert {i["kind"] for i in only_stages} == {"procedural_stage"} and len(only_stages) == 2
@@ -167,6 +169,17 @@ def test_update_item(world):
     # an unchanged value writes no audit event
     world.admin_client.patch(f"/api/admin/taxonomy/{item.id}", json={"is_active": False})
     assert len(audit_events(world.db, "taxonomy.updated")) == 1
+    # deactivated: no longer offered, but its (edited) label stays available for existing cases
+    public = world.admin_client.get("/api/taxonomy").json()
+    assert "polgari" not in [t["key"] for t in public["case_types"]]
+    assert [(t["key"], t["label_en"]) for t in public["inactive"]["case_types"]] == [
+        ("polgari", "Civil law (general)")
+    ]
+    # reactivated: offered again and no longer listed as inactive
+    world.admin_client.patch(f"/api/admin/taxonomy/{item.id}", json={"is_active": True})
+    public = world.admin_client.get("/api/taxonomy").json()
+    assert "polgari" in [t["key"] for t in public["case_types"]]
+    assert public["inactive"]["case_types"] == []
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,8 @@
   "counter": "{{count}} / {{max}} characters",
   "version_short": "v{{version}}",
   "back_to_drafts": "Back to drafts",
+  "not_found_title": "Draft not found",
+  "not_found_text": "The draft does not exist or you do not have access to it.",
   "list": {
     "caption": "Drafts of the case",
     "title": "Title",
@@ -47,6 +49,7 @@
     "any": "Any",
     "templates_label": "Template",
     "template_required": "Choose a template.",
+    "template_inactive": "The selected template was deactivated in the meantime, so no draft can be created from it. Choose another template.",
     "no_templates": "No active template matches the filters.",
     "clear_filters": "Clear filters",
     "sections_count": "Sections: {{count}} (AI-written: {{ai}})",
@@ -116,6 +119,7 @@
     "text_label": "{{section}} – paragraph {{index}}",
     "reviewed": "I checked this, the flag can be cleared",
     "reviewed_marker_hint": "A paragraph containing a missing-data marker ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts) stays flagged.",
+    "flag": "Flag this paragraph for review",
     "remove_hint": "If left empty, the paragraph is deleted when you save.",
     "too_long": "At most {{max}} characters."
   },

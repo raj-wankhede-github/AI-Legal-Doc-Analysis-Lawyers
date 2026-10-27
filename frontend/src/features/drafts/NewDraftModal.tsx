@@ -11,12 +11,14 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { IconFilterOff, IconInfoCircle, IconSparkles } from '@tabler/icons-react';
+import { IconAlertTriangle, IconFilterOff, IconInfoCircle, IconSparkles } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProfileContext } from '../../api/auth';
+import { hasErrorCode } from '../../api/client';
 import { MAX_DRAFT_INSTRUCTIONS, MAX_DRAFT_TITLE, useCreateDraft, type DraftSummary } from '../../api/drafts';
-import { useTemplates } from '../../api/templates';
+import { templateKeys, useTemplates } from '../../api/templates';
 import type { TaxonomyKind } from '../../api/types';
 import { EmptyState, LoadingState, notifySuccess } from '../../components';
 import { TaxonomySelect } from '../templates/TaxonomySelect';
@@ -66,8 +68,11 @@ function NewDraftForm({
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const queryClient = useQueryClient();
   const templatesQuery = useTemplates(filters);
   const createDraft = useCreateDraft(caseId);
+  // The chosen template was deactivated after the list was loaded: a business condition, not a failure.
+  const templateInactive = hasErrorCode(createDraft.error, 'template_inactive');
 
   const templates = templatesQuery.data ?? [];
   // A template hidden by a filter change is no longer a valid choice.
@@ -96,8 +101,20 @@ function NewDraftForm({
           onCreated?.(draft);
           onClose();
         },
+        onError: (error) => {
+          if (!hasErrorCode(error, 'template_inactive')) return;
+          // Drop the stale choice and reload the templates, so the deactivated one is no longer offered.
+          setSelected(null);
+          setSubmitted(false);
+          void queryClient.invalidateQueries({ queryKey: templateKeys.all });
+        },
       },
     );
+  };
+
+  const selectTemplate = (id: string): void => {
+    setSelected(id);
+    if (templateInactive) createDraft.reset(); // the notice is answered by the new choice
   };
 
   return (
@@ -165,7 +182,7 @@ function NewDraftForm({
           <TemplatePicker
             templates={templates}
             value={selectedTemplate?.id ?? null}
-            onChange={setSelected}
+            onChange={selectTemplate}
             error={submitted && !selectedTemplate ? t('new.template_required') : undefined}
           />
         )}
@@ -201,7 +218,19 @@ function NewDraftForm({
         <Alert role="note" color="gold" variant="light" icon={<IconInfoCircle size={18} />}>
           {t('new.ai_notice')}
         </Alert>
-        <DraftErrorAlert error={createDraft.error} />
+        {templateInactive ? (
+          <Alert
+            role="alert"
+            color="yellow"
+            variant="light"
+            icon={<IconAlertTriangle size={18} />}
+            data-testid="template-inactive-notice"
+          >
+            {t('new.template_inactive')}
+          </Alert>
+        ) : (
+          <DraftErrorAlert error={createDraft.error} />
+        )}
         <Group justify="flex-end" gap="sm">
           <Button variant="default" onClick={onClose} disabled={createDraft.isPending}>
             {t('common:actions.cancel')}

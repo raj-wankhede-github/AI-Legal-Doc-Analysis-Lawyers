@@ -4,7 +4,7 @@ import { IconArrowRight, IconBriefcase, IconFiles, IconPlus } from '@tabler/icon
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { useCases } from '../api/cases';
+import { useMyOpenCases } from '../api/cases';
 import { hasFirmRole, useAuth } from '../auth/context';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorAlert } from '../components/ErrorAlert';
@@ -16,7 +16,6 @@ import { greetingKey, sortByUpdatedDesc } from '../features/cases/caseUtils';
 import { CreateCaseModal } from '../features/cases/CreateCaseModal';
 import { useFormatters } from '../i18n/format';
 
-const DASHBOARD_CASE_LIMIT = 100;
 const VISIBLE_CASES = 9;
 
 function StatTile({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
@@ -46,13 +45,18 @@ export default function DashboardPage() {
   const { me } = useAuth();
   const canCreate = hasFirmRole(me, ['admin', 'lawyer']);
   const [createOpened, createModal] = useDisclosure(false);
-  const casesQuery = useCases({ status: 'open', limit: DASHBOARD_CASE_LIMIT, offset: 0 });
+  // All of the user's open cases (`?mine=true`: an admin's own, not every firm case), every page of them, so
+  // the tiles count all of them, not only the first page.
+  const casesQuery = useMyOpenCases();
 
-  // Admins see every firm case in the list; the dashboard shows only cases the user works on.
   const myCases = useMemo(
     () => sortByUpdatedDesc((casesQuery.data?.items ?? []).filter((item) => item.my_role !== null)),
     [casesQuery.data],
   );
+  // The server's count (exact past the page cap), unless the answer held cases of others (a server that
+  // ignored `mine`): then only the user's own are counted.
+  const listing = casesQuery.data;
+  const openCaseTotal = listing && listing.items.length === myCases.length ? listing.total : myCases.length;
   const documentTotal = myCases.reduce((sum, item) => sum + (item.document_count || 0), 0);
 
   return (
@@ -73,7 +77,7 @@ export default function DashboardPage() {
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
           <StatTile
             label={t('dashboard.stats.open_cases')}
-            value={casesQuery.isSuccess ? format.number(myCases.length) : '–'}
+            value={casesQuery.isSuccess ? format.number(openCaseTotal) : '–'}
             icon={<IconBriefcase size={18} aria-hidden="true" />}
           />
           <StatTile
@@ -103,7 +107,7 @@ export default function DashboardPage() {
             <EmptyState
               icon={<IconBriefcase size={28} stroke={1.5} />}
               title={t('dashboard.no_open_cases')}
-              description={t('dashboard.no_open_cases_hint')}
+              description={t(canCreate ? 'dashboard.no_open_cases_hint' : 'dashboard.no_open_cases_hint_no_create')}
               action={
                 canCreate ? (
                   <Button leftSection={<IconPlus size={16} />} onClick={createModal.open}>

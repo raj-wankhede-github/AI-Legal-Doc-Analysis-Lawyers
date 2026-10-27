@@ -234,4 +234,36 @@ describe('DraftsTab – new draft dialog', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Az ügyben még nincs feldolgozott dokumentum');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
+
+  it('drops a template deactivated in the meantime from the choice (409 template_inactive)', async () => {
+    let active = [DEMAND, CLAIM, GENERAL];
+    const api = setup([]);
+    api.on('GET', '/api/templates', (request) => jsonResponse(filterTemplates(active, request.url.searchParams)));
+    api.on('POST', LIST_PATH, () => errorResponse(409, 'template_inactive', { requestId: 'req-inactive' }));
+    const { user } = render();
+    await user.click(await screen.findByRole('button', { name: 'Új tervezet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Új tervezet készítése' });
+    await user.click(await within(dialog).findByRole('radio', { name: 'Fizetési felszólítás (ügyvédi)' }));
+    const listCalls = api.callsTo('GET', '/api/templates').length;
+    active = [CLAIM, GENERAL]; // an admin deactivates the demand letter in another tab
+
+    await user.click(within(dialog).getByRole('button', { name: 'Tervezet generálása' }));
+    const notice = await within(dialog).findByTestId('template-inactive-notice');
+    expect(notice).toHaveTextContent('A kiválasztott sablont időközben inaktiválták');
+    // A business condition, not a failure: no "error occurred" title and no reference id to report.
+    expect(notice).not.toHaveTextContent('Hiba történt');
+    expect(notice).not.toHaveTextContent('req-inactive');
+    // The templates are reloaded: the deactivated one is no longer offered, and nothing stays selected.
+    await waitFor(() => expect(api.callsTo('GET', '/api/templates').length).toBeGreaterThan(listCalls));
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('radio', { name: 'Fizetési felszólítás (ügyvédi)' })).not.toBeInTheDocument(),
+    );
+    expect(within(dialog).getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    expect(within(dialog).queryByText('Válasszon sablont.')).not.toBeInTheDocument();
+
+    // Choosing another template answers the notice.
+    await user.click(within(dialog).getByRole('radio', { name: 'Általános jogi vélemény' }));
+    expect(within(dialog).queryByTestId('template-inactive-notice')).not.toBeInTheDocument();
+    expect(api.callsTo('POST', LIST_PATH)).toHaveLength(1);
+  });
 });

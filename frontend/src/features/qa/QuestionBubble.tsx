@@ -16,7 +16,7 @@ export function QuestionBubble({ question, meta }: QuestionBubbleProps) {
             {question}
           </Text>
           {meta && (
-            <Text size="xs" c="dimmed" ta="right">
+            <Text size="xs" c="var(--vd-question-meta)" ta="right">
               {meta}
             </Text>
           )}

@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from verdictum import __version__
 from verdictum.api.deps import AuthContext, get_auth, get_db, get_settings
 from verdictum.languages import ocr_content_languages
-from verdictum.models import User
-from verdictum.schemas.common import DirectoryUser, MetaResponse, TaxItem, TaxonomyResponse
+from verdictum.models import TaxonomyItem, User
+from verdictum.schemas.common import DirectoryUser, MetaResponse, TaxItem, TaxonomyGroups, TaxonomyResponse
 from verdictum.services import taxonomy
 from verdictum.services.ingestion.ocr import ocr_languages
 
@@ -31,11 +31,20 @@ def directory(auth: AuthContext = Depends(get_auth), db: Session = Depends(get_d
 
 @router.get("/taxonomy", response_model=TaxonomyResponse)
 def get_taxonomy(auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)) -> TaxonomyResponse:
-    groups = taxonomy.grouped(db, auth.firm_id)
+    def items(groups: dict[str, list[TaxonomyItem]], name: str) -> list[TaxItem]:
+        return [TaxItem.model_validate(i) for i in groups[name]]
+
+    active = taxonomy.grouped(db, auth.firm_id)
+    inactive = taxonomy.grouped(db, auth.firm_id, inactive=True)
     return TaxonomyResponse(
-        case_types=[TaxItem.model_validate(i) for i in groups["case_types"]],
-        procedural_stages=[TaxItem.model_validate(i) for i in groups["procedural_stages"]],
-        objectives=[TaxItem.model_validate(i) for i in groups["objectives"]],
+        case_types=items(active, "case_types"),
+        procedural_stages=items(active, "procedural_stages"),
+        objectives=items(active, "objectives"),
+        inactive=TaxonomyGroups(
+            case_types=items(inactive, "case_types"),
+            procedural_stages=items(inactive, "procedural_stages"),
+            objectives=items(inactive, "objectives"),
+        ),
     )
 
 

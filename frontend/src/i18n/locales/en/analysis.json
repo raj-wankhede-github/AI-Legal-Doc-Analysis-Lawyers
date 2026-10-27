@@ -82,7 +82,8 @@
     "truncated_title": "Partial analysis",
     "truncated": "The analysis took {{included}}/{{total}} passages into account.",
     "truncated_hint": "The documents exceeded the amount that can be processed in one analysis, so facts contained only in the omitted passages may be missing from the result.",
-    "complete": "The analysis took all {{total}} document passages of the case into account."
+    "complete": "The analysis took all {{total}} document passages of the case into account.",
+    "deleted_sources": "Statements that cite a document deleted from the case since this run: {{statements}}. Their sources show only the stored quote; the cited passages no longer exist."
   },
   "footer": {
     "model": "Model: {{model}}",

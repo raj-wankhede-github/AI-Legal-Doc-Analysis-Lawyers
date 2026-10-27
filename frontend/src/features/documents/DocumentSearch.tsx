@@ -1,10 +1,11 @@
 import { ActionIcon, Anchor, Badge, Button, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
 import { IconSearch, IconX } from '@tabler/icons-react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useProfileContext } from '../../api/auth';
-import { SEARCH_MAX_LENGTH, SEARCH_MIN_LENGTH, useCaseSearch, type SearchHit } from '../../api/documents';
+import { SEARCH_LIMIT, SEARCH_MAX_LENGTH, SEARCH_MIN_LENGTH, useCaseSearch, type SearchHit } from '../../api/documents';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { buildHighlightSegments } from '../../components/highlight';
 import { LoadingState } from '../../components/LoadingState';
@@ -56,7 +57,7 @@ function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   const page = pageLabel(hit.label);
-  const to = documentViewerPath(caseId, hit.document_id, { page: hit.page_no, chunk: hit.chunk_id });
+  const to = documentViewerPath(caseId, hit.document_id, { page: hit.page_no, chunk: hit.chunk_id, from: 'search' });
   return (
     <Paper component="li" withBorder p="sm" radius="md" style={{ listStyle: 'none' }} data-testid="search-result">
       <Stack gap={6}>
@@ -81,28 +82,61 @@ function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
   );
 }
 
+/**
+ * Query-cache key of the last search of a case. Kept in the query cache (never fetched; a sign-out clears
+ * it with the other user data) so the query and its results are still there when the user opens a hit and
+ * comes back: browser Back, "Back to documents" or another tab of the case.
+ */
+const lastSearchKey = (caseId: string) => ['document-search', caseId] as const;
+
+function rememberedSearch(queryClient: QueryClient, caseId: string): string {
+  return queryClient.getQueryData<string>(lastSearchKey(caseId)) ?? '';
+}
+
+function rememberSearch(queryClient: QueryClient, caseId: string, query: string): void {
+  const key = lastSearchKey(caseId);
+  if (!query) {
+    queryClient.removeQueries({ queryKey: key, exact: true });
+    return;
+  }
+  // Unobserved cache entries are garbage-collected after gcTime; this one lasts for the session.
+  queryClient.setQueryDefaults(key, { gcTime: Infinity });
+  queryClient.setQueryData(key, query);
+}
+
+/** A query typed in quotes (`"exact phrase"`), shown without them inside the message's own quotes. */
+function displayQuery(query: string): string {
+  const quoted = /^["„“”](.+)["”“]$/u.exec(query);
+  return quoted?.[1] ?? query;
+}
+
 /** Full-text search across the case documents, linking each hit to the viewer. */
 export function DocumentSearch({ caseId }: { caseId: string }) {
   const { t } = useTranslation('documents');
   const profile = useProfileContext();
-  const [input, setInput] = useState('');
-  const [submitted, setSubmitted] = useState('');
+  const queryClient = useQueryClient();
+  const [input, setInput] = useState(() => rememberedSearch(queryClient, caseId));
+  const [submitted, setSubmittedQuery] = useState(() => rememberedSearch(queryClient, caseId));
   const [inputError, setInputError] = useState<string | null>(null);
   const search = useCaseSearch(caseId, submitted);
+
+  const setSubmitted = (query: string): void => {
+    setSubmittedQuery(query);
+    rememberSearch(queryClient, caseId, query);
+  };
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     const query = input.trim();
-    if (query.length < SEARCH_MIN_LENGTH) {
-      setInputError(t('search.min_length', { min: SEARCH_MIN_LENGTH }));
-      return;
-    }
-    if (query.length > SEARCH_MAX_LENGTH) {
-      setInputError(t('search.max_length', { max: SEARCH_MAX_LENGTH }));
-      return;
-    }
-    setInputError(null);
-    setSubmitted(query);
+    const error =
+      query.length < SEARCH_MIN_LENGTH
+        ? t('search.min_length', { min: SEARCH_MIN_LENGTH })
+        : query.length > SEARCH_MAX_LENGTH
+          ? t('search.max_length', { max: SEARCH_MAX_LENGTH })
+          : null;
+    setInputError(error);
+    // A rejected query also clears the previous results: they would read as the results of the new text.
+    setSubmitted(error === null ? query : '');
   };
 
   const clear = (): void => {
@@ -111,7 +145,11 @@ export function DocumentSearch({ caseId }: { caseId: string }) {
     setInputError(null);
   };
 
-  const items = search.data?.items ?? [];
+  // One more hit than shown is requested: it only tells that the list is cut (the API sends no total).
+  const fetched = search.data?.items ?? [];
+  const items = fetched.slice(0, SEARCH_LIMIT);
+  const more = fetched.length > SEARCH_LIMIT;
+  const ignoredWords = search.data?.ignored_words ?? [];
 
   return (
     <Stack gap="sm">
@@ -145,9 +183,20 @@ export function DocumentSearch({ caseId }: { caseId: string }) {
       {submitted && search.data && (
         <Stack gap="xs">
           <Group justify="space-between">
-            <Text size="sm" c="dimmed" aria-live="polite">
-              {items.length > 0 ? t('search.results', { count: items.length }) : t('search.no_results', { query: submitted })}
-            </Text>
+            <Stack gap={2} aria-live="polite">
+              <Text size="sm" c="dimmed" data-testid="search-summary">
+                {items.length === 0
+                  ? t('search.no_results', { query: displayQuery(submitted) })
+                  : more
+                    ? t('search.results_more', { limit: SEARCH_LIMIT })
+                    : t('search.results', { count: items.length })}
+              </Text>
+              {items.length === 0 && ignoredWords.length > 0 && (
+                <Text size="sm" c="dimmed" data-testid="search-common-words">
+                  {t('search.common_words', { words: ignoredWords.join(', ') })}
+                </Text>
+              )}
+            </Stack>
             <Button variant="subtle" size="compact-sm" onClick={clear}>
               {t('search.clear')}
             </Button>

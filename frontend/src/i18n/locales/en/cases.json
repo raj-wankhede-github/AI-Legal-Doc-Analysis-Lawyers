@@ -26,6 +26,7 @@
     "updated_at": "Last updated"
   },
   "empty": "No cases yet. Create a new case to get started.",
+  "empty_no_create": "No cases yet. Ask a colleague to add you to a case.",
   "list": {
     "search_label": "Search cases",
     "search_placeholder": "Title, case number or client",
@@ -175,6 +176,7 @@
     "all_cases": "All cases",
     "no_open_cases": "You have no open cases at the moment.",
     "no_open_cases_hint": "Create a new case, or ask a colleague to add you to an existing case.",
+    "no_open_cases_hint_no_create": "Ask a colleague to add you to an existing case.",
     "stats": {
       "open_cases": "My open cases",
       "documents": "Documents in my open cases"

@@ -1,5 +1,5 @@
 import { Alert, Group, Paper, Progress, Stack, Text, ThemeIcon } from '@mantine/core';
-import { IconAlertTriangle, IconShieldCheck, IconShieldExclamation } from '@tabler/icons-react';
+import { IconAlertTriangle, IconFileOff, IconShieldCheck, IconShieldExclamation } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { AnalysisContextInfo } from '../../api/analysis';
 import type { ReviewSummary } from '../../api/types';
@@ -8,6 +8,8 @@ import { SUPPORT_COLORS } from '../../components';
 export interface ReviewBannerProps {
   review: ReviewSummary;
   contextInfo: AnalysisContextInfo | null;
+  /** Statements citing a document that was deleted from the case since the run (counted by the client). */
+  deletedSources?: number;
 }
 
 function percent(part: number, total: number): number {
@@ -16,9 +18,10 @@ function percent(part: number, total: number): number {
 
 /**
  * Summary of the server-side source verification ("12 állításból 9 forrással alátámasztva, …")
- * plus a warning when the analysis could only consider part of the case documents.
+ * plus a warning when the analysis could only consider part of the case documents. The counts are those of the
+ * run; a note says how many statements cite a document deleted since then.
  */
-export function ReviewBanner({ review, contextInfo }: ReviewBannerProps) {
+export function ReviewBanner({ review, contextInfo, deletedSources = 0 }: ReviewBannerProps) {
   const { t } = useTranslation('analysis');
   const total = review.items_total;
   const flagged = review.unverified + review.no_source;
@@ -57,6 +60,12 @@ export function ReviewBanner({ review, contextInfo }: ReviewBannerProps) {
           <Text size="xs" c="dimmed">
             {t('review.hint')}
           </Text>
+          {deletedSources > 0 && (
+            <Group gap={6} wrap="nowrap" align="flex-start" data-testid="deleted-sources">
+              <IconFileOff size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+              <Text size="xs">{t('review.deleted_sources', { statements: deletedSources })}</Text>
+            </Group>
+          )}
           {contextInfo && !contextInfo.truncated && contextInfo.total_passages > 0 && (
             <Text size="xs" c="dimmed">
               {t('review.complete', { total: contextInfo.total_passages })}

@@ -2,7 +2,7 @@
   "alert": {
     "title": "Hiba történt",
     "request_id": "Hivatkozási azonosító: {{id}}",
-    "retry_after": "Próbálja újra {{seconds}} másodperc múlva.",
+    "retry_after": "Próbálja újra {{duration}} múlva.",
     "fields": "Ellenőrizze a következő mezőket: {{fields}}"
   },
   "password_reasons": {
@@ -17,7 +17,7 @@
   "session_expired": "A munkamenete lejárt. Kérjük, jelentkezzen be újra.",
   "invalid_credentials": "Hibás e-mail-cím vagy jelszó.",
   "too_many_attempts": "Túl sok sikertelen próbálkozás. A fiókot biztonsági okból ideiglenesen zároltuk, próbálja újra később.",
-  "rate_limited": "Túl sok kérés rövid időn belül. Kérjük, várjon egy kicsit, majd próbálja újra.",
+  "rate_limited": "Túl sok kérés rövid időn belül. Kérjük, várjon, majd próbálja újra.",
   "csrf_failed": "A biztonsági token érvénytelen. Töltse újra az oldalt, majd próbálja újra.",
   "origin_rejected": "A kérés nem engedélyezett forrásból érkezett.",
   "forbidden": "Nincs jogosultsága ehhez a művelethez.",
@@ -40,6 +40,7 @@
   "ai_request_failed": "Az MI-kérés sikertelen volt. Próbálja újra, vagy értesítse a rendszergazdát.",
   "ai_error": "Hiba történt az MI-feldolgozás során.",
   "file_too_large": "A fájl túl nagy.",
+  "empty_file": "A fájl üres. Töltsön fel tartalommal rendelkező PDF- vagy DOCX-fájlt.",
   "payload_too_large": "A kérés mérete meghaladja a megengedett határt.",
   "unsupported_file_type": "Nem támogatott fájltípus. Csak PDF és DOCX fájl tölthető fel.",
   "unsupported_media_type": "Nem támogatott adatformátum.",

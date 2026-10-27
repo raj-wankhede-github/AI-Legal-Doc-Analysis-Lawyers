@@ -1,4 +1,3 @@
-import { MantineProvider } from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';
 import { Notifications } from '@mantine/notifications';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -7,9 +6,9 @@ import { I18nextProvider, useTranslation } from 'react-i18next';
 import { RouterProvider } from 'react-router/dom';
 import { createQueryClient } from './api/queryClient';
 import { AuthProvider } from './auth/AuthProvider';
+import { AppMantineProvider } from './components/AppMantineProvider';
 import i18n from './i18n';
 import { createAppRouter } from './router';
-import { theme } from './theme';
 
 function TranslatedModalsProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -26,7 +25,7 @@ export default function App() {
   const [router] = useState(createAppRouter);
   return (
     <I18nextProvider i18n={i18n}>
-      <MantineProvider theme={theme} defaultColorScheme="light">
+      <AppMantineProvider defaultColorScheme="light">
         <QueryClientProvider client={queryClient}>
           <TranslatedModalsProvider>
             <Notifications position="top-right" limit={4} />
@@ -35,7 +34,7 @@ export default function App() {
             </AuthProvider>
           </TranslatedModalsProvider>
         </QueryClientProvider>
-      </MantineProvider>
+      </AppMantineProvider>
     </I18nextProvider>
   );
 }

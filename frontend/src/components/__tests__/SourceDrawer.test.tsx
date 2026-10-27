@@ -1,7 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Citation, VerifiedSource } from '../../api/types';
+import type { Citation, Locale, VerifiedSource } from '../../api/types';
 import { makeDocumentDetail } from '../../features/documents/__tests__/documentFixtures';
+import { ensureLanguageLoaded } from '../../i18n';
 import { errorResponse, installFetchMock } from '../../test/fetchMock';
 import { IN_SAMPLE_TEXT, makeChunk, makeIndiaFirm, makeMe } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
@@ -120,8 +121,10 @@ describe('SourceDrawer', () => {
     expect(api.callsTo('GET', '/api/documents/doc-04')).toHaveLength(1);
   });
 
-  it('keeps the not-found error, without the replaced note or a link, when the document was deleted', async () => {
-    // Deleting a document deletes its passages; analyses, answers and drafts keep their sources.
+  it('says the document was deleted and shows the stored file name and quote, without a retry', async () => {
+    // Deleting a document deletes its passages; analyses, answers and drafts keep their sources. Until
+    // 2026-10-27 the drawer showed the generic not-found error ("…or you do not have permission…") with a
+    // Retry button that could never succeed.
     const api = installFetchMock()
       .on('GET', CHUNK_PATH, () => errorResponse(404, 'not_found'))
       .on('GET', `/api/documents/${chunk.document_id}`, () => errorResponse(404, 'not_found'));
@@ -140,13 +143,55 @@ describe('SourceDrawer', () => {
       />,
       { me: makeMe() },
     );
-    expect(
-      await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.'),
-    ).toBeInTheDocument();
+    const deleted = await screen.findByTestId('document-deleted');
+    expect(deleted).toHaveTextContent('A hivatkozott dokumentumot törölték az ügyből. A tárolt idézet látható.');
+    expect(within(deleted).getByText(chunk.filename)).toBeInTheDocument();
+    expect(within(deleted).getByText('3. oldal')).toBeInTheDocument();
+    expect(within(deleted).getByTestId('stored-quote')).toHaveTextContent('köteles a vállalkozói díjat');
+    // The source was verified when it was written, but a deleted document can no longer back the quote:
+    // the drawer shows a neutral "Dokumentum törölve" badge, never a green "Ellenőrzött idézet" (t4-analysis-2).
+    expect(within(deleted).getByTestId('deleted-badge')).toHaveTextContent('Dokumentum törölve');
+    expect(screen.queryByText('Ellenőrzött idézet')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nem ellenőrzött idézet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/nincs jogosultsága/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Újrapróbálás' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('passage-replaced')).not.toBeInTheDocument();
-    expect(screen.queryByText(/újrafeldolgozásakor/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Megnyitás a dokumentumban/ })).not.toBeInTheDocument();
     expect(api.callsTo('GET', `/api/documents/${chunk.document_id}`)).toHaveLength(1);
+  });
+
+  it('loads nothing when the caller already knows that the document was deleted', async () => {
+    const api = installFetchMock();
+    renderWithProviders(
+      <SourceDrawer
+        opened
+        onClose={() => {}}
+        chunkId={chunk.id}
+        quote="köteles a vállalkozói díjat"
+        verified
+        documentId={chunk.document_id}
+        filename={chunk.filename}
+        pageLabel="3. oldal"
+        documentDeleted
+      />,
+      { me: makeMe() },
+    );
+    expect(await screen.findByTestId('document-deleted')).toBeInTheDocument();
+    expect(screen.getByTestId('deleted-badge')).toHaveTextContent('Dokumentum törölve');
+    expect(screen.queryByText('Ellenőrzött idézet')).not.toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('does not repeat or highlight a quote that is the whole passage', async () => {
+    installFetchMock().on('GET', CHUNK_PATH, chunk);
+    renderWithProviders(<SourceDrawer opened onClose={() => {}} chunkId={chunk.id} quote={` ${chunk.text}\n`} verified />, {
+      me: makeMe(),
+    });
+    expect(await screen.findByTestId('whole-passage')).toHaveTextContent('A hivatkozás a teljes szakaszra vonatkozik.');
+    expect(passage().textContent).toBe(chunk.text);
+    expect(passage().querySelectorAll('mark')).toHaveLength(0);
+    expect(screen.queryByText('Hivatkozott idézet')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('quote-not-found')).not.toBeInTheDocument();
   });
 
   it('shows the document lookup error when it fails for another reason', async () => {
@@ -237,6 +282,27 @@ describe('SourceChip', () => {
     await user.click(chip);
     expect(screen.queryByTestId('passage-text')).not.toBeInTheDocument();
     expect(api.calls).toHaveLength(0);
+  });
+
+  it.each<[Locale, string]>([
+    ['hu', '„köteles a vállalkozói díjat”'],
+    ['en', '“köteles a vállalkozói díjat”'],
+    ['hi', '“köteles a vállalkozói díjat”'],
+    ['mr', '“köteles a vállalkozói díjat”'],
+  ])('[%s] quotes the passage in the tooltip with the quotation marks of the interface language', async (locale, shown) => {
+    installFetchMock();
+    await ensureLanguageLoaded(locale);
+    const { user } = renderWithProviders(<SourceChip source={verified} documentLabel="D1" />, { me: makeMe({ locale }) });
+    await user.hover(await screen.findByRole('button', { name: /D1/ }));
+    expect(await screen.findByTestId('source-chip-quote')).toHaveTextContent(shown);
+  });
+
+  it('names the drawer close button in the interface language', async () => {
+    installFetchMock().on('GET', CHUNK_PATH, chunk);
+    const { user } = renderWithProviders(<SourceChip source={verified} documentLabel="D1" />, { me: makeMe() });
+    await user.click(await screen.findByRole('button', { name: /D1 · 3\. oldal/ }));
+    await screen.findByTestId('passage-text');
+    expect(screen.getByRole('button', { name: 'Bezárás' })).toHaveClass('mantine-Drawer-close');
   });
 
   it('accepts Q&A citations', async () => {

@@ -1,6 +1,6 @@
 import { ActionIcon, Anchor, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { IconDownload, IconFileTypeDocx, IconFileTypePdf, IconTrash } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { downloadAndSave } from '../../api/client';
@@ -9,7 +9,7 @@ import { ConfirmButton } from '../../components/ConfirmButton';
 import { notifySuccess, useNotifyError } from '../../components/notify';
 import { useFormatters } from '../../i18n/format';
 import { DocumentStatusBadge, DocumentWarnings, LanguageBadge, OcrBadge } from './DocumentBadges';
-import { documentViewerPath, fileExtension, isSafeCode } from './documentUtils';
+import { documentViewerPath, fileExtension, isSafeCode, isWordDocument } from './documentUtils';
 
 export interface DocumentsTableProps {
   caseId: string;
@@ -67,28 +67,36 @@ export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableP
   const rows = documents.map((document) => {
     const ready = document.status === 'ready';
     const Icon = fileExtension(document.filename) === '.docx' ? IconFileTypeDocx : IconFileTypePdf;
+    let pageCount: ReactNode = '–';
+    if (ready && document.page_count !== null) {
+      pageCount = isWordDocument(document) ? (
+        <Tooltip label={t('list.blocks_hint')}>
+          <Text span size="sm" data-testid="block-count">
+            {t('list.blocks', { count: document.page_count })}
+          </Text>
+        </Tooltip>
+      ) : (
+        document.page_count
+      );
+    }
     return (
       <Table.Tr key={document.id} data-testid="document-row" data-document-id={document.id}>
         <Table.Td style={{ minWidth: 240 }}>
           <Stack gap={4}>
             <Group gap={6} wrap="nowrap">
               <Icon size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
-              {ready ? (
-                <Anchor
-                  component={Link}
-                  to={documentViewerPath(caseId, document.id)}
-                  fw={600}
-                  size="sm"
-                  style={{ overflowWrap: 'anywhere' }}
-                  aria-label={t('list.open', { name: document.filename })}
-                >
-                  {document.filename}
-                </Anchor>
-              ) : (
-                <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
-                  {document.filename}
-                </Text>
-              )}
+              {/* Every document opens: a failed one shows the error and offers "Change language…", one still
+                  uploaded or processing shows a notice and refreshes itself when it is ready. */}
+              <Anchor
+                component={Link}
+                to={documentViewerPath(caseId, document.id)}
+                fw={600}
+                size="sm"
+                style={{ overflowWrap: 'anywhere' }}
+                aria-label={t('list.open', { name: document.filename })}
+              >
+                {document.filename}
+              </Anchor>
             </Group>
             <DocumentWarnings warnings={document.warnings} />
           </Stack>
@@ -103,7 +111,7 @@ export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableP
           <LanguageBadge language={document.content_language} />
         </Table.Td>
         <Table.Td>{document.ocr_used ? <OcrBadge /> : <Text c="dimmed">–</Text>}</Table.Td>
-        <Table.Td>{ready && document.page_count !== null ? document.page_count : '–'}</Table.Td>
+        <Table.Td>{pageCount}</Table.Td>
         <Table.Td style={{ whiteSpace: 'nowrap' }}>{format.bytes(document.size_bytes)}</Table.Td>
         <Table.Td>
           <Text size="sm">{document.uploaded_by?.full_name ?? '–'}</Text>

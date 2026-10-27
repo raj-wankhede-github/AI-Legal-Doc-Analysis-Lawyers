@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from tests.factories import login, make_firm, make_template, make_user
 from tests.test_drafts_helpers import EXTRA_TAXONOMY, setup_drafting
+from verdictum.legal_content import STARTER_DISCLAIMERS
 from verdictum.models import AuditEvent, TaxonomyItem, Template
 from verdictum.services import taxonomy
 
@@ -448,6 +449,26 @@ def test_is_starter_on_create_and_put(india, db):
     ]
     created_event = db.scalar(select(AuditEvent).where(AuditEvent.action == "template.created"))
     assert created_event is not None and created_event.details["is_starter"] is True
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_marking_a_starter_template_reviewed_drops_its_starter_notice(india, db, language):
+    """*Mark as reviewed* resends the stored template with ``is_starter: false``: the "must be reviewed by an
+    advocate" notice the description starts with goes with the flag, the rest of the description stays."""
+    _, client = india
+    description = f"{STARTER_DISCLAIMERS[language]}\n\nधनादेश अनादर – कलम 138 अंतर्गत नोटीस"
+    starter = _india_body(language=language, is_starter=True, description=description)
+    created = client.post("/api/templates", json=starter).json()
+    assert created["description"] == description
+    edited = client.put(f"/api/templates/{created['id']}", json={**starter, "is_starter": None})
+    assert edited.json()["description"] == description  # an ordinary save keeps the notice
+    reviewed = client.put(f"/api/templates/{created['id']}", json={**starter, "is_starter": False})
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["is_starter"] is False
+    assert reviewed.json()["description"] == "धनादेश अनादर – कलम 138 अंतर्गत नोटीस"
+    # Only clearing the flag drops the notice: a template that is no starter keeps what the admin writes.
+    again = client.put(f"/api/templates/{created['id']}", json={**starter, "is_starter": False})
+    assert again.json()["description"] == description
 
 
 def test_language_filter(india, db):

@@ -1,4 +1,4 @@
-import { Button, Group, NativeSelect, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, NativeSelect, Stack, Text } from '@mantine/core';
 import { IconCalendar } from '@tabler/icons-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import {
   type DateRangeError,
   type PeriodPreset,
 } from './adminUtils';
+import { DayInput } from './DayInput';
 
 export interface PeriodSelection {
   preset: PeriodPreset;
@@ -64,26 +65,8 @@ export function UsagePeriodPicker({ value, onChange }: UsagePeriodPickerProps) {
         {mode === 'custom' && (
           <form onSubmit={apply} noValidate aria-label={t('usage.period.custom')}>
             <Group gap="sm" align="flex-end" wrap="wrap">
-              <TextInput
-                type="date"
-                label={t('usage.period.from')}
-                value={from}
-                onChange={(event) => setFrom(event.currentTarget.value)}
-                min="2000-01-01"
-                max="2999-12-31"
-                w={170}
-                error={error !== null}
-              />
-              <TextInput
-                type="date"
-                label={t('usage.period.to')}
-                value={to}
-                onChange={(event) => setTo(event.currentTarget.value)}
-                min="2000-01-01"
-                max="2999-12-31"
-                w={170}
-                error={error !== null}
-              />
+              <DayInput label={t('usage.period.from')} value={from} onChange={setFrom} w={190} error={error !== null} />
+              <DayInput label={t('usage.period.to')} value={to} onChange={setTo} w={190} error={error !== null} />
               <Button type="submit" variant="light">
                 {t('usage.period.apply')}
               </Button>

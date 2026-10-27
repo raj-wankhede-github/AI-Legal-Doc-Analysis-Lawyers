@@ -43,7 +43,7 @@ from verdictum.ai.provider import DemoContext, Passage
 from verdictum.ai.schemas.common import SourceRef
 from verdictum.ai.schemas.drafting import DraftParagraph, DraftSectionOutput, missing_markers
 from verdictum.ai.verification import match_score
-from verdictum.languages import UNCERTAIN_MARKERS, missing_marker
+from verdictum.languages import UNCERTAIN_MARKERS, missing_marker, page_label, parse_page_label
 
 MAX_QUOTE = 300
 NBSP = "\u00a0"
@@ -2870,9 +2870,18 @@ def _in_text_language(language: str) -> str:
     return language if language in ("en", "hi", "mr") else "en"
 
 
+def in_page_label(label: str, language: str) -> str:
+    """A stored page label as a draft in ``language`` writes it: the page label is stored in the document's
+    language, so an English document's ``Page 1`` is ``पृष्ठ 1`` in a Hindi draft, as in the sources list of the
+    Word export. DOCX block labels (``¶ 1–30``) stay as stored."""
+    page_no = parse_page_label(label)
+    return page_label(language, page_no) if page_no is not None else label
+
+
 def in_source_name(s: InSection, passage: Passage) -> str:
-    """How a paragraph names its source: the document's kind and date and the page label, never a file name
-    when the kind is known (``the reply of the accused dated 22.09.2026 (¶ 1–12)``)."""
+    """How a paragraph names its source: the document's kind and date and the page label in the draft
+    language, never a file name when the kind is known (``the reply of the accused dated 22.09.2026
+    (¶ 1–12)``)."""
     language = _in_text_language(s.language)
     document = next(
         (d for d in s.facts.documents if d.hit.unit.passage.document_ref == passage.document_ref), None
@@ -2880,15 +2889,32 @@ def in_source_name(s: InSection, passage: Passage) -> str:
     label = in_document_label(document, language) if document is not None else passage.filename
     if language == "en" and document is not None and document.kind != "other":
         label = f"the {label}"
-    return f"{label} ({passage.page_label})"
+    return f"{label} ({in_page_label(passage.page_label, language)})"
+
+
+def _earlier_text(ctx: DemoContext) -> str:
+    """The paragraphs of the sections written before this one (``extras["previous_sections"]``), collapsed and
+    case-folded, for spotting a quote an earlier section already gave."""
+    texts: list[str] = []
+    for section in ctx.extras.get("previous_sections") or []:
+        if isinstance(section, Mapping):
+            texts.extend(collapse(str(text)).casefold() for text in section.get("paragraphs") or [])
+    return "\n".join(texts)
 
 
 def generic_in(s: InSection, w: Writer) -> None:
     """Any India-profile section without a dedicated composer: the most relevant passages, quoted verbatim
-    with a lead-in in the draft language, or a marker when the documents have nothing for the section."""
+    with a lead-in in the draft language, or a marker when the documents have nothing for the section.
+
+    A passage an earlier section of the draft already quotes is left out, so the sections do not repeat the
+    same quotes; only when every relevant passage was quoted before does the section quote the best one again.
+    """
     language = _in_text_language(s.language)
     terms = in_terms(s.title) | in_terms(s.instructions)
-    for hit in relevant_in(s.corpus, terms, set(), limit=3):
+    hits = relevant_in(s.corpus, terms, set(), limit=12)
+    earlier = _earlier_text(s.ctx)
+    fresh = [hit for hit in hits if collapse(hit.quote()).casefold() not in earlier] if earlier else hits
+    for hit in fresh[:3] if fresh else hits[:1]:
         w.add(
             _IN_QUOTE_LEAD[language].format(source=in_source_name(s, hit.unit.passage), quote=hit.quote()),
             hit,

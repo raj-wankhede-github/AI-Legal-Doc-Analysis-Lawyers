@@ -5,32 +5,40 @@ import { useTranslation } from 'react-i18next';
 import type { DocumentPageInfo, DocumentPageText, PageMethod } from '../../api/documents';
 import { EmptyState } from '../../components/EmptyState';
 import { usePageLabel } from '../../i18n/pageLabel';
-import {
-  buildPageSegments,
-  confidencePercent,
-  LOW_CONFIDENCE_THRESHOLD,
-} from './documentUtils';
+import { buildPageSegments, confidencePercent, isLowConfidence, type HighlightKind } from './documentUtils';
 import classes from './DocumentViewer.module.css';
 
 const KNOWN_METHODS: ReadonlySet<string> = new Set<PageMethod>(['text', 'ocr', 'vision', 'docx']);
 
+export interface PageMetaProps {
+  method: string;
+  confidence: number | null;
+  /**
+   * The document's content language: it sets the low-confidence threshold (60, and 83 for Hindi
+   * and Marathi, as the backend's `ocr_low_confidence` warning uses).
+   */
+  language: string | null | undefined;
+}
+
 /** Extraction method + OCR confidence of a page. */
-export function PageMeta({ method, confidence }: { method: string; confidence: number | null }) {
+export function PageMeta({ method, confidence, language }: PageMetaProps) {
   const { t } = useTranslation('documents');
   const percent = confidencePercent(confidence);
   const recognised = method === 'ocr' || method === 'vision';
+  const low = isLowConfidence(confidence, language);
   return (
     <Group gap={4} wrap="wrap">
       <Text span size="xs" c="dimmed">
         {KNOWN_METHODS.has(method) ? t(`viewer.method.${method}`) : method}
       </Text>
       {recognised && percent !== null && (
-        <Tooltip label={percent < LOW_CONFIDENCE_THRESHOLD ? t('viewer.low_confidence') : t('viewer.confidence_hint')}>
+        <Tooltip label={low ? t('viewer.low_confidence') : t('viewer.confidence_hint')}>
           <Badge
             size="xs"
             variant="light"
-            color={percent < LOW_CONFIDENCE_THRESHOLD ? 'orange' : 'teal'}
+            color={low ? 'orange' : 'teal'}
             data-testid="ocr-confidence"
+            data-low-confidence={low ? 'true' : undefined}
           >
             {t('viewer.confidence', { percent })}
           </Badge>
@@ -44,10 +52,12 @@ export interface PageListProps {
   pages: DocumentPageInfo[];
   selected: number | null;
   onSelect: (pageNo: number) => void;
+  /** The document's content language (low-confidence threshold of the OCR badges). */
+  language: string | null | undefined;
 }
 
 /** Vertical page navigation (labels, extraction method, OCR confidence). */
-export function PageList({ pages, selected, onSelect }: PageListProps) {
+export function PageList({ pages, selected, onSelect, language }: PageListProps) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   return (
@@ -63,7 +73,7 @@ export function PageList({ pages, selected, onSelect }: PageListProps) {
                 active={active}
                 aria-current={active ? 'page' : undefined}
                 label={pageLabel(page.label)}
-                description={<PageMeta method={page.method} confidence={page.ocr_confidence} />}
+                description={<PageMeta method={page.method} confidence={page.ocr_confidence} language={language} />}
                 rightSection={
                   page.char_count === 0 ? (
                     <Tooltip label={t('viewer.empty_page')}>
@@ -124,6 +134,8 @@ export interface PageTextViewProps {
   page: DocumentPageText;
   /** Chunk to highlight and scroll to (`?chunk=`). */
   highlightChunkId: string | null;
+  /** Why the chunk is highlighted (`?from=search`: a search hit; default: a cited passage), for screen readers. */
+  highlightKind?: HighlightKind;
   /** Document-level `ocr_unavailable` warning, used to explain empty scanned pages. */
   ocrUnavailable: boolean;
   /** The document's content language (`lang` of the page text, so Devanagari gets its line height). */
@@ -134,7 +146,13 @@ export interface PageTextViewProps {
  * Page text in a serif reading layout with chunk boundaries marked. Untrusted document text is
  * rendered as plain text nodes only.
  */
-export function PageTextView({ page, highlightChunkId, ocrUnavailable, language }: PageTextViewProps) {
+export function PageTextView({
+  page,
+  highlightChunkId,
+  highlightKind = 'cited',
+  ocrUnavailable,
+  language,
+}: PageTextViewProps) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   const segments = useMemo(() => buildPageSegments(page.text, page.chunks), [page.text, page.chunks]);
@@ -190,7 +208,11 @@ export function PageTextView({ page, highlightChunkId, ocrUnavailable, language 
               data-highlighted={highlighted ? 'true' : undefined}
               tabIndex={highlighted ? -1 : undefined}
             >
-              {highlighted && <VisuallyHidden>{t('viewer.highlighted')}: </VisuallyHidden>}
+              {highlighted && (
+                <VisuallyHidden>
+                  {highlightKind === 'search' ? t('viewer.highlighted_search') : t('viewer.highlighted')}:{' '}
+                </VisuallyHidden>
+              )}
               <span className={classes.chunkLabel} aria-hidden="true">
                 {t('viewer.chunk_label', { index: segment.chunk.chunk_index + 1 })}
               </span>

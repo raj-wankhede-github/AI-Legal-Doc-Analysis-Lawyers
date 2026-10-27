@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import i18n from '../../i18n';
+import i18n, { setLanguage } from '../../i18n';
 import { renderWithProviders } from '../../test/utils';
 import { ConfirmButton } from '../ConfirmButton';
 import { ErrorAlert } from '../ErrorAlert';
@@ -38,6 +38,23 @@ describe('ErrorAlert', () => {
     expect(screen.getByText('Ez a jelszó túl gyakori, könnyen kitalálható.')).toBeInTheDocument();
     expect(screen.getByText(/nem tartalmazhatja az e-mail-címét/)).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('gives the Retry-After wait in minutes or hours, not raw seconds', async () => {
+    renderWithProviders(
+      <>
+        <ErrorAlert error={new ApiError({ status: 429, code: 'too_many_attempts', retryAfterSeconds: 896 })} />
+        <ErrorAlert error={new ApiError({ status: 429, code: 'rate_limited', retryAfterSeconds: 14400 })} />
+      </>,
+    );
+    expect(await screen.findByText('Próbálja újra 15 perc múlva.')).toBeInTheDocument();
+    expect(screen.getByText('Próbálja újra 4 óra múlva.')).toBeInTheDocument();
+    expect(screen.queryByText(/másodperc/)).not.toBeInTheDocument();
+    await act(() => i18n.changeLanguage('en'));
+    expect(await screen.findByText('Please try again in 15 minutes.')).toBeInTheDocument();
+    expect(screen.getByText('Please try again in 4 hours.')).toBeInTheDocument();
+    await act(() => setLanguage('hi'));
+    expect(await screen.findByText('कृपया 15 मिनट बाद पुनः प्रयास करें।')).toBeInTheDocument();
   });
 
   it('names invalid fields for validation errors', async () => {

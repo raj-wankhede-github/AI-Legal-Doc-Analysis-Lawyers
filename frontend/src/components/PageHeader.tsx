@@ -2,6 +2,7 @@ import { Anchor, Box, Breadcrumbs, Group, Stack, Text, Title } from '@mantine/co
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { useDocumentTitle } from './useDocumentTitle';
 
 export interface BreadcrumbItem {
   label: string;
@@ -17,11 +18,17 @@ export interface PageHeaderProps {
   breadcrumbs?: BreadcrumbItem[];
   /** Element next to the title (e.g. a StatusBadge). */
   badge?: ReactNode;
+  /**
+   * Page name in the browser tab (`<name> – Verdictum`). Defaults to `title` when that is text;
+   * pages titled with a case title or file name pass their generic page name instead.
+   */
+  documentTitle?: string;
 }
 
 /** Standard page title block with optional breadcrumbs, description and actions. */
-export function PageHeader({ title, description, actions, breadcrumbs, badge }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, breadcrumbs, badge, documentTitle }: PageHeaderProps) {
   const { t } = useTranslation();
+  useDocumentTitle(documentTitle ?? (typeof title === 'string' ? title : null));
   return (
     <Box component="header" mb="lg">
       {breadcrumbs && breadcrumbs.length > 0 && (
@@ -48,7 +55,8 @@ export function PageHeader({ title, description, actions, breadcrumbs, badge }: 
             {badge && <Box style={{ flexShrink: 0 }}>{badge}</Box>}
           </Group>
           {description && (
-            <Text c="dimmed" size="sm">
+            // A long unbroken value (a case number, a compound name) wraps instead of widening the page.
+            <Text c="dimmed" size="sm" style={{ overflowWrap: 'anywhere' }} data-testid="page-header-description">
               {description}
             </Text>
           )}

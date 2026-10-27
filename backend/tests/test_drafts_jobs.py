@@ -660,8 +660,9 @@ def test_india_service_texts_follow_the_draft_language(db, app, provider):
     heading = section(content, "heading")["paragraphs"][0]
     assert heading["text"].startswith("संदर्भ: [[MISSING: संदर्भ संख्या]]\nदिनांक: ")
     assert any(month in heading["text"] for month in MONTH_NAMES["hi"])
+    # Each reason is a Hindi sentence; the empty case field is named as in its marker, not by its placeholder.
     assert heading["review_note"] == (
-        f"{texts.unknown_placeholder}{{{{case.unknown}}}}; {texts.missing_case_data}case.reference_no"
+        f"{texts.unknown_placeholder}{{{{case.unknown}}}}। {texts.missing_case_data}संदर्भ संख्या।"
     )
     facts = section(content, "facts")["paragraphs"][0]
     assert facts["text"] == "[[MISSING: तथ्य – यह खंड AI नहीं लिख सका; इसे हाथ से तैयार करना होगा]]"

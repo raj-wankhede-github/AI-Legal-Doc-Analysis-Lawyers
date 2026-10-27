@@ -1,6 +1,7 @@
-/** Numbering of Q&A citations ([1], [2], …) across one answer. */
+/** Numbering of Q&A citations ([1], [2], …) across one answer, and the quote each one supports. */
 import type { QAAnswerBlock } from '../../api/qa';
 import type { Citation } from '../../api/types';
+import { findQuoteRanges, MIN_FRAGMENT_LENGTH, normalizeForMatch } from '../../components/highlight';
 
 export interface NumberedCitation {
   number: number;
@@ -63,4 +64,25 @@ export function isUncitedBlock(block: NumberedBlock): boolean {
 export function splitTrailingWhitespace(text: string): { body: string; trailing: string } {
   const body = text.trimEnd();
   return { body, trailing: text.slice(body.length) };
+}
+
+/** A quotation in answer text: „…” (Hungarian), “…”, "…" or «…». */
+const QUOTATION = /[„“"«]([^„“”"«»]+)[”“"»]/gu;
+
+/**
+ * The words of the passage that the answer block quotes, for the source drawer. Q&A citations are
+ * block-level (`cited_text` is the whole passage, as with the Claude API's `content_block_location`
+ * citations), so the drawer would highlight all of it; the answer usually quotes one sentence of it.
+ * Returns the longest quotation of `blockText` that is found in `citedText` (the same matching as the
+ * drawer's highlight), or `null` when the block quotes nothing from the passage.
+ */
+export function answerQuote(blockText: string, citedText: string): string | null {
+  let best: string | null = null;
+  for (const match of blockText.matchAll(QUOTATION)) {
+    const quotation = match[1]?.trim() ?? '';
+    if (normalizeForMatch(quotation).length < MIN_FRAGMENT_LENGTH) continue;
+    if (findQuoteRanges(citedText, quotation).length === 0) continue;
+    if (best === null || quotation.length > best.length) best = quotation;
+  }
+  return best;
 }

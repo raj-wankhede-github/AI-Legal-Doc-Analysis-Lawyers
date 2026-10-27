@@ -285,6 +285,7 @@
     "pagination": "Audit log pages",
     "actions": {
       "auth_login_success": "Successful sign-in",
+      "auth_login_mfa_pending": "Password accepted – two-step verification pending",
       "auth_login_failure": "Failed sign-in",
       "auth_login_locked": "Account locked (failed sign-ins)",
       "auth_logout": "Sign-out",
@@ -333,6 +334,21 @@
       "taxonomy_updated": "Category updated",
       "audit_exported": "Audit log exported",
       "seed_completed": "Demo data loaded"
+    },
+    "targets": {
+      "analysis_run": "Analysis run",
+      "audit_log": "Audit log",
+      "case": "Case",
+      "document": "Document",
+      "draft": "Draft",
+      "firm": "Firm",
+      "invitation": "Invitation",
+      "job": "Background job",
+      "qa_exchange": "Question and answer",
+      "session": "Session",
+      "taxonomy_item": "Category",
+      "template": "Template",
+      "user": "User"
     }
   },
   "jobs": {
@@ -399,10 +415,12 @@
     "profile_confirm_title": "Switch legal profile?",
     "profile_confirm_text": "The profile's missing default categories and starter templates will be added. Existing cases, categories and templates are not changed.",
     "profile_confirm_vision_off": "AI vision for low-confidence scans will be switched off for this firm. You can switch it on again in these settings.",
+    "profile_confirm_vision_off_deployment_off": "The firm's own setting for AI vision for low-confidence scans will be switched off. AI vision is switched off for this deployment at the moment; once the deployment switch is on, you can switch the firm setting on again in these settings.",
     "default_language": "Default document language",
     "vision_fallback": "AI vision for low-confidence scans",
     "vision_fallback_hint": "Pages that OCR reads with low confidence are sent as images to the AI provider and re-read. Charged per page; the monthly AI budget applies.",
     "vision_fallback_deployment_off": "Switched off for this deployment.",
+    "vision_fallback_deployment_off_firm_on": "Switched off for this deployment. The firm's own setting is on and takes effect once the deployment switch is on.",
     "install_defaults": "Install missing defaults",
     "installed": "Installed {{taxonomy}} categories and {{templates}} templates.",
     "security": {

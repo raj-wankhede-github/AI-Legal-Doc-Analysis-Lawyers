@@ -15,7 +15,7 @@ import { isApiError } from '../../api/client';
 import { documentKeys, uploadDocument, type CaseDocument } from '../../api/documents';
 import type { ContentLanguage } from '../../api/types';
 import { useNotifyError } from '../../components/notify';
-import { checkUploadFile } from './documentUtils';
+import { checkUploadFile, uploadErrorCode } from './documentUtils';
 
 export type UploadStatus = 'pending' | 'uploading' | 'done' | 'error' | 'cancelled';
 
@@ -115,7 +115,7 @@ export function useUploadQueue(caseId: string, maxMb: number): UploadQueue {
           } else {
             patch(id, {
               status: 'error',
-              errorCode: isApiError(error) ? error.code : 'unknown',
+              errorCode: isApiError(error) ? uploadErrorCode(error) : 'unknown',
               requestId: isApiError(error) ? error.requestId : null,
             });
             if (!mountedRef.current) notifyError(error, t('uploads.failed_title', { name: file.name }));

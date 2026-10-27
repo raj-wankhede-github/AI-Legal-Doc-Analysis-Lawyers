@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { DocumentDetail } from '../../api/documents';
+import { documentKeys, type DocumentDetail } from '../../api/documents';
 import { makeCaseDetail } from '../../features/cases/__tests__/caseFixtures';
 import {
   DOC_CASE_ID,
@@ -113,6 +113,16 @@ describe('DocumentPage', () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
+  });
+
+  it('announces a search hit as a search hit, not as a cited passage (?from=search)', async () => {
+    setup();
+    render('?page=2&chunk=ch-2b&from=search');
+    await waitFor(() => expect(screen.getByTestId('page-text')).toHaveTextContent('Késedelmes fizetés'));
+    const highlighted = pageText().querySelector('[data-highlighted="true"]');
+    expect(highlighted).toHaveAttribute('data-chunk-id', 'ch-2b');
+    expect(highlighted).toHaveTextContent('Keresési találat:');
+    expect(highlighted).not.toHaveTextContent('Hivatkozott szakasz');
   });
 
   it('finds the page of a ?chunk= link without a page via the chunk endpoint', async () => {
@@ -269,6 +279,182 @@ describe('DocumentPage', () => {
     expect(await screen.findByText('Language may be wrong')).toBeInTheDocument();
     expect(screen.queryByTestId('rerun-as')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change language…' })).toBeInTheDocument();
+  });
+
+  describe('after the document was processed again', () => {
+    // The scanned memo: the earlier run read the wrong digits, the new run reads what is stored now.
+    const OLD_TEXT = 'Date: 14.08.2026 Cheque No.: 004512';
+    const NEW_TEXT = 'Date: 4.08.2026 Cheque No.: 00452';
+    type ServerState = 'ready' | 'queued' | 'reprocessed';
+
+    /** A memo first processed as English; `state()` is what the server has at the moment of each request. */
+    function setupReprocessing(state: () => ServerState): FetchMock {
+      const before = marathiAsEnglish({
+        filename: '03_cheque_return_memo_scanned.pdf',
+        warnings: [],
+        detected_language: null,
+        processed_at: '2026-10-27T08:00:00Z',
+        pages: [{ page_no: 1, label: 'Page 1', method: 'ocr', ocr_confidence: 91.9, char_count: 40 }],
+      });
+      const page = (text: string, chunkId: string) =>
+        makePage(1, {
+          label: 'Page 1',
+          method: 'ocr',
+          ocr_confidence: 91.9,
+          text,
+          chunks: [{ id: chunkId, chunk_index: 0, char_start: 0, char_end: text.length }],
+        });
+      return installFetchMock()
+        .on('GET', '/api/meta', makeMeta())
+        .on('GET', `/api/cases/${DOC_CASE_ID}`, makeCaseDetail({ my_role: 'editor', content_language: 'en' }))
+        .on('GET', DOC_PATH, () => {
+          const now = state();
+          if (now === 'ready') return jsonResponse(before);
+          if (now === 'queued') return jsonResponse({ ...before, status: 'uploaded', content_language: 'mr', pages: [] });
+          return jsonResponse({ ...before, content_language: 'mr', processed_at: '2026-10-27T08:05:00Z' });
+        })
+        .on('GET', `${DOC_PATH}/pages/1`, () =>
+          jsonResponse(state() === 'reprocessed' ? page(NEW_TEXT, 'new-chunk') : page(OLD_TEXT, 'old-chunk')),
+        );
+    }
+
+    it('shows the new page text after "Process again" in this tab, not the cached text of the earlier run', async () => {
+      let state: ServerState = 'ready';
+      const api = setupReprocessing(() => state);
+      api.on('PATCH', DOC_PATH, () => {
+        state = 'queued';
+        return jsonResponse({ ...marathiAsEnglish(), status: 'uploaded', content_language: 'mr' });
+      });
+      const { user, queryClient } = renderIndia();
+      await waitFor(() => expect(pageText()).toHaveTextContent(OLD_TEXT));
+      await user.click(screen.getByRole('button', { name: 'Change language…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Change document language' });
+      await user.selectOptions(within(dialog).getByRole('combobox', { name: 'New language' }), 'mr');
+      await user.click(within(dialog).getByRole('button', { name: 'Process again' }));
+      expect(await screen.findByTestId('document-processing')).toBeInTheDocument();
+
+      // The worker stores the new pages; the next poll of the document finds it ready again.
+      state = 'reprocessed';
+      await act(() => queryClient.invalidateQueries({ queryKey: documentKeys.detail(DOCUMENT_ID), exact: true }));
+      await waitFor(() => expect(pageText()).toHaveTextContent(NEW_TEXT));
+      expect(pageText()).not.toHaveTextContent(OLD_TEXT);
+      expect(pageText().querySelector('[data-chunk-id="new-chunk"]')).not.toBeNull();
+      expect(pageText().querySelector('[data-chunk-id="old-chunk"]')).toBeNull();
+      expect(within(screen.getByTestId('document-language-bar')).getByTestId('language-badge')).toHaveTextContent(
+        'Marathi',
+      );
+    });
+
+    it('shows the new page text when another tab or user had the document processed again', async () => {
+      let state: ServerState = 'ready';
+      setupReprocessing(() => state);
+      const { queryClient } = renderIndia();
+      await waitFor(() => expect(pageText()).toHaveTextContent(OLD_TEXT));
+      // Processed again elsewhere; this tab refetches the document (as on focus) and finds it ready.
+      state = 'reprocessed';
+      await act(() => queryClient.invalidateQueries({ queryKey: documentKeys.detail(DOCUMENT_ID), exact: true }));
+      await waitFor(() => expect(pageText()).toHaveTextContent(NEW_TEXT));
+      expect(pageText().querySelector('[data-chunk-id="old-chunk"]')).toBeNull();
+    });
+  });
+
+  it('keeps the dialog open with the busy message when a 409 shows the document is already being processed', async () => {
+    // Another tab started processing the document in Hindi before this tab clicked "Process again".
+    let processing = false;
+    const ready = marathiAsEnglish({ warnings: [], detected_language: null });
+    const api = setupIndia(ready);
+    api.on('GET', DOC_PATH, () =>
+      jsonResponse(processing ? { ...ready, status: 'uploaded', content_language: 'hi', pages: [] } : ready),
+    );
+    api.on('PATCH', DOC_PATH, () => {
+      processing = true;
+      return errorResponse(409, 'conflict');
+    });
+    const { user } = renderIndia();
+    await user.click(await screen.findByRole('button', { name: 'Change language…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change document language' });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'New language' }), 'mr');
+    await user.click(within(dialog).getByRole('button', { name: 'Process again' }));
+
+    // The 409 refreshed the document (now being processed, in Hindi) …
+    expect(await screen.findByTestId('document-processing')).toBeInTheDocument();
+    expect(within(screen.getByTestId('document-language-bar')).getByTestId('language-badge')).toHaveTextContent('Hindi');
+    // … and the dialog stays to say why the choice was not applied, instead of vanishing with its button.
+    expect(await screen.findByTestId('change-language-busy')).toHaveTextContent(
+      'The document is being processed. Try again when it is ready.',
+    );
+    const open = screen.getByRole('dialog', { name: 'Change document language' });
+    expect(screen.queryByRole('button', { name: 'Change language…' })).not.toBeInTheDocument();
+    await user.click(within(open).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('names the no_text and pdf_active_content warnings instead of a bare "Warning"', async () => {
+    setupIndia(marathiAsEnglish({ content_language: 'mr', detected_language: null, warnings: ['no_text', 'pdf_active_content'] }));
+    const { user } = renderIndia();
+    const bar = await screen.findByTestId('document-language-bar');
+    expect(await within(bar).findByText('No text found')).toBeInTheDocument();
+    expect(within(bar).getByText('Active content in the PDF')).toBeInTheDocument();
+    expect(within(bar).queryByText('Warning')).not.toBeInTheDocument();
+    await user.hover(bar.querySelector('[data-warning="no_text"]')!);
+    expect(
+      await screen.findByText(
+        'No text could be extracted from this document, so search and the AI features cannot use or cite it. Check the original file and the document language.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['mr', true, 'Uncertain recognition – check against the original document.'],
+    ['hi', true, 'Uncertain recognition – check against the original document.'],
+    ['en', false, 'Estimated accuracy of text recognition'],
+  ] as const)(
+    'rates a %s OCR page at 62 %% by the language threshold (uncertain: %s)',
+    async (language, uncertain, tooltip) => {
+      const info = { page_no: 1, label: 'Page 1', method: 'ocr' as const, ocr_confidence: 62.1, char_count: 90 };
+      const api = setupIndia(
+        marathiAsEnglish({
+          content_language: language,
+          detected_language: language,
+          ocr_used: true,
+          warnings: uncertain ? ['ocr_low_confidence'] : [],
+          pages: [info],
+        }),
+      );
+      api.on('GET', `${DOC_PATH}/pages/1`, makePage(1, { ...info, text: IN_SAMPLE_TEXT.en, chunks: [] }));
+      const { user } = renderIndia();
+      await waitFor(() => expect(pageText()).toHaveTextContent(IN_SAMPLE_TEXT.en));
+      const badges = screen.getAllByTestId('ocr-confidence');
+      expect(badges.length).toBeGreaterThan(0);
+      for (const badge of badges) {
+        expect(badge).toHaveTextContent('OCR 62%');
+        expect(badge.getAttribute('data-low-confidence')).toBe(uncertain ? 'true' : null);
+      }
+      await user.hover(badges[badges.length - 1]!);
+      expect(await screen.findByText(tooltip)).toBeInTheDocument();
+    },
+  );
+
+  it('counts a Word file in paragraph blocks in the header, not pages', async () => {
+    setupIndia(
+      marathiAsEnglish({
+        mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        page_count: 3,
+        warnings: [],
+      }),
+    );
+    renderIndia();
+    expect(await screen.findByText(/Paragraph blocks: 3/)).toBeInTheDocument();
+    expect(screen.queryByText(/Pages: 3/)).not.toBeInTheDocument();
+  });
+
+  it('does not show "Detected language" when it is the document language (a stale mismatch warning)', async () => {
+    setupIndia(
+      marathiAsEnglish({ status: 'uploaded', content_language: 'mr', detected_language: 'mr', pages: [] }),
+    );
+    renderIndia();
+    expect(await screen.findByTestId('document-processing')).toBeInTheDocument();
+    expect(screen.queryByTestId('detected-language')).not.toBeInTheDocument();
   });
 
   it('redirects links that name the wrong case to the document\'s real case', async () => {

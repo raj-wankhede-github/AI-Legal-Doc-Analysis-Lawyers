@@ -57,6 +57,8 @@
     "version_info": "Jelenlegi verzió: v{{version}}. Mentéskor a verziószám eggyel nő; a korábban készült tervezetek a saját sablonverziójukat őrzik.",
     "validation_failed": "Javítsa a megjelölt mezőket.",
     "back": "Vissza a sablonokhoz",
+    "not_found_title": "A sablon nem található",
+    "not_found_text": "A sablon nem létezik, vagy nincs hozzáférése a megtekintéséhez.",
     "read_only": "Csak olvasható nézet – a sablont az iroda adminisztrátora módosíthatja.",
     "description_hint": "Rövid leírás, amely a tervezet készítésekor segít a választásban.",
     "taxonomy_hint": "Üresen hagyva a sablon bármely ügyhöz választható.",

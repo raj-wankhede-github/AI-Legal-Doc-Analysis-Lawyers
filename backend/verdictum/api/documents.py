@@ -377,8 +377,9 @@ def search_case(
     db: Session = Depends(get_db),
 ) -> SearchResponse:
     case, _ = get_case_for_user(db, auth, case_id, "viewer")
-    hits = search_service.search(db, auth.firm_id, case.id, q, limit)
+    result = search_service.run_search(db, auth.firm_id, case.id, q, limit)
     return SearchResponse(
+        ignored_words=result.ignored_words,
         items=[
             SearchHitOut(
                 chunk_id=hit.chunk_id,
@@ -391,6 +392,6 @@ def search_case(
                 score=hit.score,
                 language=hit.language,
             )
-            for hit in hits
-        ]
+            for hit in result.hits
+        ],
     )

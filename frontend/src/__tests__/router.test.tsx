@@ -26,7 +26,8 @@ describe('application routes', () => {
     ['/cases/abc/documents/doc1', 'Dokumentum'],
     ['/cases/abc/drafts/draft1', 'Tervezet szerkesztése'],
     ['/templates', 'Sablonok'],
-    ['/templates/t1', 'Sablon szerkesztése'],
+    // `t1` is not a template id: the editor route shows its calm not-found page (no API call).
+    ['/templates/t1', 'A sablon nem található'],
     ['/admin/users', 'Felhasználók'],
     ['/admin/usage', 'Használat és költségek'],
     ['/admin/audit', 'Naplózás'],

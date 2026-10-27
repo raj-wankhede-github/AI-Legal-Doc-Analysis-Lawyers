@@ -753,6 +753,55 @@ def test_india_guidance_and_notes_are_english() -> None:
     assert demo_analysis.guidance_keywords("कृपया धनादेश तपासा", language="en") == {"cheque": "धनादेश"}
 
 
+DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+
+
+@pytest.mark.parametrize("language", ["hi", "mr"])
+def test_india_demo_analyses_are_english_in_a_hindi_or_marathi_case(language: str) -> None:
+    """Design D15: the demo's analysis prose is English whatever the case language.
+
+    Only the quotes keep the language and script of their document.
+    """
+    ctx = DemoContext(
+        passages=IN_GENERIC, case=IN_CTX.case, extras={"legal_profile": "in", "output_language": language}
+    )
+    facts = demo_analysis.generate_facts(ctx, "")
+    issues = demo_analysis.generate_issues(ctx, "")
+    evidence = demo_analysis.generate_evidence(ctx, "")
+    assert facts.case_summary.startswith("Demo mode")
+    assert issues.overall_assessment.startswith("Demo mode")
+    assert "Dishonour of a cheque" in [issue.title for issue in issues.issues]
+    prose = [facts.case_summary, issues.overall_assessment]
+    prose += [text for issue in issues.issues for text in (issue.title, issue.description)]
+    prose += [item.claim for item in evidence.items]
+    assert not [text for text in prose if DEVANAGARI.search(text)]
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_the_client_docs_name_the_english_demo_analyses_of_an_india_case() -> None:
+    """The docs promise analyses in the case language; they must name the demo exception above.
+
+    UI audit 2026-10-27: a Hindi and a Marathi case got English analyses in the default demo mode, while the
+    README and the workflows said that analyses are written in the case language.
+    """
+    root = Path(__file__).resolve().parents[2]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    languages_row = next(line for line in readme.splitlines() if line.startswith("| **Languages** |"))
+    assert "Exception in the offline demo mode: an India-profile firm's analyses are written in English" in (
+        languages_row
+    )
+    demo_section = _flat(readme.split("\n## Demo (offline) mode\n", 1)[1].split("\n## ", 1)[0])
+    expected = "In an India-profile firm the demo writes every analysis in English, whatever the case"
+    assert expected in demo_section
+    workflows = (root / "docs" / "workflows.md").read_text(encoding="utf-8")
+    analysis_section = workflows.split("\n### 2.6 ", 1)[1].split("\n### 2.7 ", 1)[0]
+    language_row = next(line for line in analysis_section.splitlines() if line.startswith("| **Language** |"))
+    assert "writes an India-profile firm's analyses in English whatever the case language" in language_row
+
+
 def test_the_hungarian_profile_never_gets_the_india_heuristics() -> None:
     ctx = DemoContext(
         passages=IN_GENERIC, case=IN_CTX.case, extras={"legal_profile": "hu", "output_language": "hu"}

@@ -116,15 +116,18 @@ def _manageable_case(db: Session, auth: AuthContext, case_id: uuid.UUID) -> Case
 def list_cases(
     status: CaseStatus | None = Query(None),
     q: str | None = Query(None, max_length=200),
+    mine: bool = Query(False),
     page: Pagination = Depends(pagination),
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> CaseList:
+    # ``mine``: only the caller's own cases, for a firm admin too (the dashboard counts them). Everybody else
+    # sees only their own cases anyway.
     listing = case_service.list_cases(
         db,
         firm_id=auth.firm_id,
         user_id=auth.user_id,
-        include_all=auth.is_admin,
+        include_all=auth.is_admin and not mine,
         status=status,
         q=q,
         limit=page.limit,

@@ -10,6 +10,12 @@ import { PurposeLabel } from './UsageCharts';
 
 const TOP_ROWS = 10;
 const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+/**
+ * Width below which the recent calls table scrolls sideways instead of wrapping further. Above it the
+ * table takes the card's width, so all ten columns fit a 1366 px desktop in every interface language
+ * (narrow cell padding). It must stay below the card's content width there (about 1016 px).
+ */
+const RECENT_CALLS_MIN_WIDTH = 880;
 
 interface BreakdownRow {
   key: string;
@@ -188,8 +194,14 @@ export function RecentCallsTable({ calls }: { calls: UsageCall[] }) {
             {t('usage.recent.empty')}
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={1180}>
-            <Table verticalSpacing={6} fz="sm" aria-label={t('usage.recent.table_label')}>
+          // On narrower screens the sideways scrollbar stays visible (not only on hover), so the cut-off
+          // columns are discoverable.
+          <Table.ScrollContainer
+            minWidth={RECENT_CALLS_MIN_WIDTH}
+            scrollAreaProps={{ type: 'auto' }}
+            data-testid="usage-recent-scroll"
+          >
+            <Table verticalSpacing={6} horizontalSpacing={8} fz="sm" aria-label={t('usage.recent.table_label')}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('usage.recent.columns.time')}</Table.Th>

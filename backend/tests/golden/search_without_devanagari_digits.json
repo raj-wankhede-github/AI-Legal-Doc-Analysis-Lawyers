@@ -1,11 +1,21 @@
 {
  "statements": {
   "sql": [
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(websearch_to_tsquery_1)s::VARCHAR)) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND chunks.language = 'en' AND (to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'hu') THEN greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ELSE greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'hu' AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) OR chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR)))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'hu') THEN greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ELSE greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'hu' AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR))) OR chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR)))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'hu') THEN ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) ELSE ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'hu' AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) OR chunks.language = 'en' AND (to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'en') THEN greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ELSE ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) OR chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'en') THEN greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ELSE ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR))) OR chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'en') THEN ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) ELSE ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'en' AND (to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'hu') THEN greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) WHEN (chunks.language = 'en') THEN greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ELSE ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'hu' AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) OR chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) OR chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
+   "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'hu') THEN greatest(ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) WHEN (chunks.language = 'en') THEN greatest(ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)), ts_rank(to_tsvector('simple'::regconfig, chunks.text), to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) ELSE ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'hu' AND ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR))) OR chunks.language = 'en' AND ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(pq)s::VARCHAR))) AND NOT ((to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(sx)s::VARCHAR)) OR (to_tsvector('simple'::regconfig, chunks.text) @@ to_tsquery('simple'::regconfig, %(px)s::VARCHAR))) OR chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER",
    "SELECT chunks.id, chunks.document_id, chunks.page_no, chunks.chunk_index, chunks.text, chunks.language, documents.filename, documents.created_at, document_pages.label, CASE WHEN (chunks.language = 'hu') THEN ts_rank(to_tsvector('hungarian'::regconfig, chunks.text), websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) WHEN (chunks.language = 'en') THEN ts_rank(to_tsvector('english'::regconfig, chunks.text), websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) ELSE ts_rank(to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')), to_tsquery('simple'::regconfig, %(dq)s::VARCHAR)) END AS rank \nFROM chunks JOIN documents ON documents.id = chunks.document_id JOIN document_pages ON document_pages.id = chunks.page_id \nWHERE chunks.firm_id = %(firm_id_1)s::UUID AND chunks.case_id = %(case_id_1)s::UUID AND documents.firm_id = %(firm_id_2)s::UUID AND documents.case_id = %(case_id_2)s::UUID AND documents.status = %(status_1)s::VARCHAR AND (chunks.language = 'hu' AND (to_tsvector('hungarian'::regconfig, chunks.text) @@ websearch_to_tsquery('hungarian'::regconfig, %(q)s::VARCHAR)) OR chunks.language = 'en' AND (to_tsvector('english'::regconfig, chunks.text) @@ websearch_to_tsquery('english'::regconfig, %(q)s::VARCHAR)) OR chunks.language IN ('hi', 'mr') AND (to_tsvector('simple'::regconfig, translate(chunks.text, U&'\\0966\\0967\\0968\\0969\\096A\\096B\\096C\\096D\\096E\\096F\\0964\\0965\\0901\\0929\\0931\\0934\\093C', U&'0123456789  \\0902\\0928\\0930\\0933')) @@ to_tsquery('simple'::regconfig, %(dq)s::VARCHAR))) ORDER BY rank DESC, documents.created_at, documents.id, chunks.chunk_index \n LIMIT %(param_1)s::INTEGER"
   ],
   "statements": {
@@ -17,6 +27,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "kötbér"
     }
@@ -29,6 +40,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződés':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "szerződésben"
     }
@@ -41,6 +53,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződ':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "SZERZŐDÉS"
     }
@@ -53,6 +66,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'em-2026/0147' )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "EM-2026/0147"
     }
@@ -65,19 +79,23 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'napi':* <-> ( '242' | '-242' ) <-> ( '500' | '-500' ) ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "\"napi 242 500\""
     }
    ],
    "hu|kötbér -napi": [
-    0,
+    1,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
+     "px": "( 'napi':* )",
      "status_1": "ready",
+     "sx": "\"napi\"",
      "websearch_to_tsquery_1": "kötbér -napi"
     }
    ],
@@ -89,12 +107,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'felmond':* | 'kötbé':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "felmondás or kötbér"
     }
    ],
    "hu|-kamat": [
-    0,
+    2,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -106,7 +125,7 @@
     }
    ],
    "hu|a az és": [
-    0,
+    2,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -125,6 +144,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '004512' | '-004512' ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "004512"
     }
@@ -137,6 +157,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '14.09.2026' )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "14.09.2026"
     }
@@ -149,6 +170,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '4,50,000' )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "4,50,000"
     }
@@ -161,6 +183,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'rs' & '4,50,000' )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "Rs. 4,50,000"
     }
@@ -173,31 +196,38 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'chequ':* & ( '004512' | '-004512' ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "cheque 004512"
     }
    ],
    "hu|cheques -memo": [
-    0,
+    1,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'cheque':* )",
+     "px": "( 'memo':* )",
      "status_1": "ready",
+     "sx": "\"memo\"",
      "websearch_to_tsquery_1": "cheques -memo"
     }
    ],
    "hu|dishonour or notice -memo": [
-    0,
+    1,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'dishono':* | 'notic':* )",
+     "px": "( 'memo':* )",
      "status_1": "ready",
+     "sx": "\"memo\"",
      "websearch_to_tsquery_1": "dishonour or notice -memo"
     }
    ],
@@ -209,6 +239,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "धनादेश"
     }
@@ -221,6 +252,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'न्यायालया':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "न्यायालयाने"
     }
@@ -233,6 +265,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'शिकायत':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "शिकायतों"
     }
@@ -245,6 +278,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & 'क्रमां':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "धनादेश क्रमांक"
     }
@@ -257,19 +291,23 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'धनादे':* <-> 'क्रमां':* ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "\"धनादेश क्रमांक\""
     }
    ],
    "hu|धनादेश -अपुऱ्या": [
-    0,
+    1,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
+     "px": "( 'अपुऱ्य':* )",
      "status_1": "ready",
+     "sx": "\"अपुऱ्या\"",
      "websearch_to_tsquery_1": "धनादेश -अपुऱ्या"
     }
    ],
@@ -281,6 +319,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & ( '004512' | '-004512' ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "धनादेश 004512"
     }
@@ -293,12 +332,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'आहे':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "आहे"
     }
    ],
    "hu|-मेमो": [
-    0,
+    2,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -317,6 +357,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'क़ानून':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "क़ानूनी"
     }
@@ -329,6 +370,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'रु.4,50,000' )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "रु.4,50,000/-"
     }
@@ -341,6 +383,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'चेक':* | 'chequ':* | 'csekke':* )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "चेक or cheque or csekket"
     }
@@ -353,6 +396,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '০০৪৫১২' | '-০০৪৫১২' ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "০০৪৫১২"
     }
@@ -365,6 +409,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '٠٠٤٥١٢' | '-٠٠٤٥١٢' ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "٠٠٤٥١٢"
     }
@@ -377,97 +422,107 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '００４５１２' | '-００４５１２' ) )",
      "status_1": "ready",
      "websearch_to_tsquery_1": "００４５１２"
     }
    ],
    "en|kötbér": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
      "q": "kötbér",
      "status_1": "ready"
     }
    ],
    "en|szerződésben": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződés':* )",
      "q": "szerződésben",
      "status_1": "ready"
     }
    ],
    "en|SZERZŐDÉS": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződ':* )",
      "q": "SZERZŐDÉS",
      "status_1": "ready"
     }
    ],
    "en|EM-2026/0147": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'em-2026/0147' )",
      "q": "EM-2026/0147",
      "status_1": "ready"
     }
    ],
    "en|\"napi 242 500\"": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'napi':* <-> ( '242' | '-242' ) <-> ( '500' | '-500' ) ) )",
      "q": "\"napi 242 500\"",
      "status_1": "ready"
     }
    ],
    "en|kötbér -napi": [
-    1,
+    4,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
+     "px": "( 'napi':* )",
      "q": "kötbér -napi",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"napi\""
     }
    ],
    "en|felmondás or kötbér": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'felmond':* | 'kötbé':* )",
      "q": "felmondás or kötbér",
      "status_1": "ready"
     }
    ],
    "en|-kamat": null,
    "en|a az és": [
-    1,
+    5,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -479,260 +534,287 @@
     }
    ],
    "en|004512": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '004512' | '-004512' ) )",
      "q": "004512",
      "status_1": "ready"
     }
    ],
    "en|14.09.2026": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '14.09.2026' )",
      "q": "14.09.2026",
      "status_1": "ready"
     }
    ],
    "en|4,50,000": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '4,50,000' )",
      "q": "4,50,000",
      "status_1": "ready"
     }
    ],
    "en|Rs. 4,50,000": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'rs' & '4,50,000' )",
      "q": "Rs. 4,50,000",
      "status_1": "ready"
     }
    ],
    "en|cheque 004512": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'chequ':* & ( '004512' | '-004512' ) )",
      "q": "cheque 004512",
      "status_1": "ready"
     }
    ],
    "en|cheques -memo": [
-    1,
+    4,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'cheque':* )",
+     "px": "( 'memo':* )",
      "q": "cheques -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en|dishonour or notice -memo": [
-    1,
+    4,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'dishono':* | 'notic':* )",
+     "px": "( 'memo':* )",
      "q": "dishonour or notice -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en|धनादेश": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
      "q": "धनादेश",
      "status_1": "ready"
     }
    ],
    "en|न्यायालयाने": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'न्यायालया':* )",
      "q": "न्यायालयाने",
      "status_1": "ready"
     }
    ],
    "en|शिकायतों": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'शिकायत':* )",
      "q": "शिकायतों",
      "status_1": "ready"
     }
    ],
    "en|धनादेश क्रमांक": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & 'क्रमां':* )",
      "q": "धनादेश क्रमांक",
      "status_1": "ready"
     }
    ],
    "en|\"धनादेश क्रमांक\"": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'धनादे':* <-> 'क्रमां':* ) )",
      "q": "\"धनादेश क्रमांक\"",
      "status_1": "ready"
     }
    ],
    "en|धनादेश -अपुऱ्या": [
-    1,
+    4,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
+     "px": "( 'अपुऱ्य':* )",
      "q": "धनादेश -अपुऱ्या",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"अपुऱ्या\""
     }
    ],
    "en|धनादेश 004512": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & ( '004512' | '-004512' ) )",
      "q": "धनादेश 004512",
      "status_1": "ready"
     }
    ],
    "en|आहे": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'आहे':* )",
      "q": "आहे",
      "status_1": "ready"
     }
    ],
    "en|-मेमो": null,
    "en|क़ानूनी": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'क़ानून':* )",
      "q": "क़ानूनी",
      "status_1": "ready"
     }
    ],
    "en|रु.4,50,000/-": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'रु.4,50,000' )",
      "q": "रु.4,50,000/-",
      "status_1": "ready"
     }
    ],
    "en|चेक or cheque or csekket": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'चेक':* | 'chequ':* | 'csekke':* )",
      "q": "चेक or cheque or csekket",
      "status_1": "ready"
     }
    ],
    "en|০০৪৫১২": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '০০৪৫১২' | '-০০৪৫১২' ) )",
      "q": "০০৪৫১২",
      "status_1": "ready"
     }
    ],
    "en|٠٠٤٥١٢": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '٠٠٤٥١٢' | '-٠٠٤٥١٢' ) )",
      "q": "٠٠٤٥١٢",
      "status_1": "ready"
     }
    ],
    "en|００４５１２": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '００４５１２' | '-００４５１２' ) )",
      "q": "００４５１２",
      "status_1": "ready"
     }
    ],
    "hi|kötbér": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -744,7 +826,7 @@
     }
    ],
    "hi|szerződésben": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -756,7 +838,7 @@
     }
    ],
    "hi|SZERZŐDÉS": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -768,7 +850,7 @@
     }
    ],
    "hi|EM-2026/0147": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -780,7 +862,7 @@
     }
    ],
    "hi|\"napi 242 500\"": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -792,7 +874,7 @@
     }
    ],
    "hi|kötbér -napi": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -804,7 +886,7 @@
     }
    ],
    "hi|felmondás or kötbér": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -817,7 +899,7 @@
    ],
    "hi|-kamat": null,
    "hi|a az és": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -829,7 +911,7 @@
     }
    ],
    "hi|004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -841,7 +923,7 @@
     }
    ],
    "hi|14.09.2026": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -853,7 +935,7 @@
     }
    ],
    "hi|4,50,000": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -865,7 +947,7 @@
     }
    ],
    "hi|Rs. 4,50,000": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -877,7 +959,7 @@
     }
    ],
    "hi|cheque 004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -889,7 +971,7 @@
     }
    ],
    "hi|cheques -memo": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -901,7 +983,7 @@
     }
    ],
    "hi|dishonour or notice -memo": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -913,7 +995,7 @@
     }
    ],
    "hi|धनादेश": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -925,7 +1007,7 @@
     }
    ],
    "hi|न्यायालयाने": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -937,7 +1019,7 @@
     }
    ],
    "hi|शिकायतों": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -949,7 +1031,7 @@
     }
    ],
    "hi|धनादेश क्रमांक": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -961,7 +1043,7 @@
     }
    ],
    "hi|\"धनादेश क्रमांक\"": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -973,7 +1055,7 @@
     }
    ],
    "hi|धनादेश -अपुऱ्या": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -985,7 +1067,7 @@
     }
    ],
    "hi|धनादेश 004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -999,7 +1081,7 @@
    "hi|आहे": null,
    "hi|-मेमो": null,
    "hi|क़ानूनी": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1011,7 +1093,7 @@
     }
    ],
    "hi|रु.4,50,000/-": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1023,7 +1105,7 @@
     }
    ],
    "hi|चेक or cheque or csekket": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1035,7 +1117,7 @@
     }
    ],
    "hi|০০৪৫১২": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1047,7 +1129,7 @@
     }
    ],
    "hi|٠٠٤٥١٢": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1059,7 +1141,7 @@
     }
    ],
    "hi|００４５１２": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1071,7 +1153,7 @@
     }
    ],
    "mr|kötbér": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1083,7 +1165,7 @@
     }
    ],
    "mr|szerződésben": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1095,7 +1177,7 @@
     }
    ],
    "mr|SZERZŐDÉS": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1107,7 +1189,7 @@
     }
    ],
    "mr|EM-2026/0147": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1119,7 +1201,7 @@
     }
    ],
    "mr|\"napi 242 500\"": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1131,7 +1213,7 @@
     }
    ],
    "mr|kötbér -napi": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1143,7 +1225,7 @@
     }
    ],
    "mr|felmondás or kötbér": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1156,7 +1238,7 @@
    ],
    "mr|-kamat": null,
    "mr|a az és": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1168,7 +1250,7 @@
     }
    ],
    "mr|004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1180,7 +1262,7 @@
     }
    ],
    "mr|14.09.2026": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1192,7 +1274,7 @@
     }
    ],
    "mr|4,50,000": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1204,7 +1286,7 @@
     }
    ],
    "mr|Rs. 4,50,000": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1216,7 +1298,7 @@
     }
    ],
    "mr|cheque 004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1228,7 +1310,7 @@
     }
    ],
    "mr|cheques -memo": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1240,7 +1322,7 @@
     }
    ],
    "mr|dishonour or notice -memo": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1252,7 +1334,7 @@
     }
    ],
    "mr|धनादेश": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1264,7 +1346,7 @@
     }
    ],
    "mr|न्यायालयाने": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1276,7 +1358,7 @@
     }
    ],
    "mr|शिकायतों": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1288,7 +1370,7 @@
     }
    ],
    "mr|धनादेश क्रमांक": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1300,7 +1382,7 @@
     }
    ],
    "mr|\"धनादेश क्रमांक\"": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1312,7 +1394,7 @@
     }
    ],
    "mr|धनादेश -अपुऱ्या": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1324,7 +1406,7 @@
     }
    ],
    "mr|धनादेश 004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1338,7 +1420,7 @@
    "mr|आहे": null,
    "mr|-मेमो": null,
    "mr|क़ानूनी": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1350,7 +1432,7 @@
     }
    ],
    "mr|रु.4,50,000/-": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1362,7 +1444,7 @@
     }
    ],
    "mr|चेक or cheque or csekket": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1374,7 +1456,7 @@
     }
    ],
    "mr|০০৪৫১২": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1386,7 +1468,7 @@
     }
    ],
    "mr|٠٠٤٥١٢": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1398,7 +1480,7 @@
     }
    ],
    "mr|００４５１２": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1410,92 +1492,101 @@
     }
    ],
    "en+hu|kötbér": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
      "q": "kötbér",
      "status_1": "ready"
     }
    ],
    "en+hu|szerződésben": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződés':* )",
      "q": "szerződésben",
      "status_1": "ready"
     }
    ],
    "en+hu|SZERZŐDÉS": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződ':* )",
      "q": "SZERZŐDÉS",
      "status_1": "ready"
     }
    ],
    "en+hu|EM-2026/0147": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'em-2026/0147' )",
      "q": "EM-2026/0147",
      "status_1": "ready"
     }
    ],
    "en+hu|\"napi 242 500\"": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'napi':* <-> ( '242' | '-242' ) <-> ( '500' | '-500' ) ) )",
      "q": "\"napi 242 500\"",
      "status_1": "ready"
     }
    ],
    "en+hu|kötbér -napi": [
-    3,
+    8,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
+     "px": "( 'napi':* )",
      "q": "kötbér -napi",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"napi\""
     }
    ],
    "en+hu|felmondás or kötbér": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'felmond':* | 'kötbé':* )",
      "q": "felmondás or kötbér",
      "status_1": "ready"
     }
    ],
    "en+hu|-kamat": null,
    "en+hu|a az és": [
-    3,
+    9,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1507,260 +1598,287 @@
     }
    ],
    "en+hu|004512": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '004512' | '-004512' ) )",
      "q": "004512",
      "status_1": "ready"
     }
    ],
    "en+hu|14.09.2026": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '14.09.2026' )",
      "q": "14.09.2026",
      "status_1": "ready"
     }
    ],
    "en+hu|4,50,000": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '4,50,000' )",
      "q": "4,50,000",
      "status_1": "ready"
     }
    ],
    "en+hu|Rs. 4,50,000": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'rs' & '4,50,000' )",
      "q": "Rs. 4,50,000",
      "status_1": "ready"
     }
    ],
    "en+hu|cheque 004512": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'chequ':* & ( '004512' | '-004512' ) )",
      "q": "cheque 004512",
      "status_1": "ready"
     }
    ],
    "en+hu|cheques -memo": [
-    3,
+    8,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'cheque':* )",
+     "px": "( 'memo':* )",
      "q": "cheques -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en+hu|dishonour or notice -memo": [
-    3,
+    8,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'dishono':* | 'notic':* )",
+     "px": "( 'memo':* )",
      "q": "dishonour or notice -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en+hu|धनादेश": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
      "q": "धनादेश",
      "status_1": "ready"
     }
    ],
    "en+hu|न्यायालयाने": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'न्यायालया':* )",
      "q": "न्यायालयाने",
      "status_1": "ready"
     }
    ],
    "en+hu|शिकायतों": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'शिकायत':* )",
      "q": "शिकायतों",
      "status_1": "ready"
     }
    ],
    "en+hu|धनादेश क्रमांक": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & 'क्रमां':* )",
      "q": "धनादेश क्रमांक",
      "status_1": "ready"
     }
    ],
    "en+hu|\"धनादेश क्रमांक\"": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'धनादे':* <-> 'क्रमां':* ) )",
      "q": "\"धनादेश क्रमांक\"",
      "status_1": "ready"
     }
    ],
    "en+hu|धनादेश -अपुऱ्या": [
-    3,
+    8,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
+     "px": "( 'अपुऱ्य':* )",
      "q": "धनादेश -अपुऱ्या",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"अपुऱ्या\""
     }
    ],
    "en+hu|धनादेश 004512": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & ( '004512' | '-004512' ) )",
      "q": "धनादेश 004512",
      "status_1": "ready"
     }
    ],
    "en+hu|आहे": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'आहे':* )",
      "q": "आहे",
      "status_1": "ready"
     }
    ],
    "en+hu|-मेमो": null,
    "en+hu|क़ानूनी": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'क़ानून':* )",
      "q": "क़ानूनी",
      "status_1": "ready"
     }
    ],
    "en+hu|रु.4,50,000/-": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'रु.4,50,000' )",
      "q": "रु.4,50,000/-",
      "status_1": "ready"
     }
    ],
    "en+hu|चेक or cheque or csekket": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'चेक':* | 'chequ':* | 'csekke':* )",
      "q": "चेक or cheque or csekket",
      "status_1": "ready"
     }
    ],
    "en+hu|০০৪৫১২": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '০০৪৫১২' | '-০০৪৫১২' ) )",
      "q": "০০৪৫১২",
      "status_1": "ready"
     }
    ],
    "en+hu|٠٠٤٥١٢": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '٠٠٤٥١٢' | '-٠٠٤٥١٢' ) )",
      "q": "٠٠٤٥١٢",
      "status_1": "ready"
     }
    ],
    "en+hu|００４５１２": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '００４５１２' | '-００４５１２' ) )",
      "q": "００４５１２",
      "status_1": "ready"
     }
    ],
    "en+mr|kötbér": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1768,12 +1886,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
      "q": "kötbér",
      "status_1": "ready"
     }
    ],
    "en+mr|szerződésben": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1781,12 +1900,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződés':* )",
      "q": "szerződésben",
      "status_1": "ready"
     }
    ],
    "en+mr|SZERZŐDÉS": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1794,12 +1914,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződ':* )",
      "q": "SZERZŐDÉS",
      "status_1": "ready"
     }
    ],
    "en+mr|EM-2026/0147": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1807,12 +1928,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'em-2026/0147' )",
      "q": "EM-2026/0147",
      "status_1": "ready"
     }
    ],
    "en+mr|\"napi 242 500\"": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1820,12 +1942,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'napi':* <-> ( '242' | '-242' ) <-> ( '500' | '-500' ) ) )",
      "q": "\"napi 242 500\"",
      "status_1": "ready"
     }
    ],
    "en+mr|kötbér -napi": [
-    4,
+    11,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1833,12 +1956,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
+     "px": "( 'napi':* )",
      "q": "kötbér -napi",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"napi\""
     }
    ],
    "en+mr|felmondás or kötbér": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1846,13 +1972,14 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'felmond':* | 'kötbé':* )",
      "q": "felmondás or kötbér",
      "status_1": "ready"
     }
    ],
    "en+mr|-kamat": null,
    "en+mr|a az és": [
-    4,
+    12,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1865,7 +1992,7 @@
     }
    ],
    "en+mr|004512": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1873,12 +2000,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '004512' | '-004512' ) )",
      "q": "004512",
      "status_1": "ready"
     }
    ],
    "en+mr|14.09.2026": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1886,12 +2014,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '14.09.2026' )",
      "q": "14.09.2026",
      "status_1": "ready"
     }
    ],
    "en+mr|4,50,000": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1899,12 +2028,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '4,50,000' )",
      "q": "4,50,000",
      "status_1": "ready"
     }
    ],
    "en+mr|Rs. 4,50,000": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1912,12 +2042,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'rs' & '4,50,000' )",
      "q": "Rs. 4,50,000",
      "status_1": "ready"
     }
    ],
    "en+mr|cheque 004512": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1925,12 +2056,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'chequ':* & ( '004512' | '-004512' ) )",
      "q": "cheque 004512",
      "status_1": "ready"
     }
    ],
    "en+mr|cheques -memo": [
-    4,
+    11,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1938,12 +2070,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'cheque':* )",
+     "px": "( 'memo':* )",
      "q": "cheques -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en+mr|dishonour or notice -memo": [
-    4,
+    11,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1951,12 +2086,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'dishono':* | 'notic':* )",
+     "px": "( 'memo':* )",
      "q": "dishonour or notice -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en+mr|धनादेश": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1964,12 +2102,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
      "q": "धनादेश",
      "status_1": "ready"
     }
    ],
    "en+mr|न्यायालयाने": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1977,12 +2116,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'न्यायालया':* )",
      "q": "न्यायालयाने",
      "status_1": "ready"
     }
    ],
    "en+mr|शिकायतों": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -1990,12 +2130,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'शिकायत':* )",
      "q": "शिकायतों",
      "status_1": "ready"
     }
    ],
    "en+mr|धनादेश क्रमांक": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2003,12 +2144,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & 'क्रमां':* )",
      "q": "धनादेश क्रमांक",
      "status_1": "ready"
     }
    ],
    "en+mr|\"धनादेश क्रमांक\"": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2016,12 +2158,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'धनादे':* <-> 'क्रमां':* ) )",
      "q": "\"धनादेश क्रमांक\"",
      "status_1": "ready"
     }
    ],
    "en+mr|धनादेश -अपुऱ्या": [
-    4,
+    11,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2029,12 +2172,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
+     "px": "( 'अपुऱ्य':* )",
      "q": "धनादेश -अपुऱ्या",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"अपुऱ्या\""
     }
    ],
    "en+mr|धनादेश 004512": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2042,25 +2188,27 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & ( '004512' | '-004512' ) )",
      "q": "धनादेश 004512",
      "status_1": "ready"
     }
    ],
    "en+mr|आहे": [
-    1,
+    3,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'आहे':* )",
      "q": "आहे",
      "status_1": "ready"
     }
    ],
    "en+mr|-मेमो": null,
    "en+mr|क़ानूनी": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2068,12 +2216,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'क़ानून':* )",
      "q": "क़ानूनी",
      "status_1": "ready"
     }
    ],
    "en+mr|रु.4,50,000/-": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2081,12 +2230,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'रु.4,50,000' )",
      "q": "रु.4,50,000/-",
      "status_1": "ready"
     }
    ],
    "en+mr|चेक or cheque or csekket": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2094,12 +2244,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'चेक':* | 'chequ':* | 'csekke':* )",
      "q": "चेक or cheque or csekket",
      "status_1": "ready"
     }
    ],
    "en+mr|০০৪৫১২": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2107,12 +2258,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '০০৪৫১২' | '-০০৪৫১২' ) )",
      "q": "০০৪৫১২",
      "status_1": "ready"
     }
    ],
    "en+mr|٠٠٤٥١٢": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2120,12 +2272,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '٠٠٤٥١٢' | '-٠٠٤٥١٢' ) )",
      "q": "٠٠٤٥١٢",
      "status_1": "ready"
     }
    ],
    "en+mr|００４５１２": [
-    4,
+    10,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2133,12 +2286,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '００４５１２' | '-００４５１２' ) )",
      "q": "００４５１２",
      "status_1": "ready"
     }
    ],
    "hi+mr|kötbér": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2150,7 +2304,7 @@
     }
    ],
    "hi+mr|szerződésben": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2162,7 +2316,7 @@
     }
    ],
    "hi+mr|SZERZŐDÉS": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2174,7 +2328,7 @@
     }
    ],
    "hi+mr|EM-2026/0147": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2186,7 +2340,7 @@
     }
    ],
    "hi+mr|\"napi 242 500\"": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2198,7 +2352,7 @@
     }
    ],
    "hi+mr|kötbér -napi": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2210,7 +2364,7 @@
     }
    ],
    "hi+mr|felmondás or kötbér": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2223,7 +2377,7 @@
    ],
    "hi+mr|-kamat": null,
    "hi+mr|a az és": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2235,7 +2389,7 @@
     }
    ],
    "hi+mr|004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2247,7 +2401,7 @@
     }
    ],
    "hi+mr|14.09.2026": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2259,7 +2413,7 @@
     }
    ],
    "hi+mr|4,50,000": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2271,7 +2425,7 @@
     }
    ],
    "hi+mr|Rs. 4,50,000": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2283,7 +2437,7 @@
     }
    ],
    "hi+mr|cheque 004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2295,7 +2449,7 @@
     }
    ],
    "hi+mr|cheques -memo": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2307,7 +2461,7 @@
     }
    ],
    "hi+mr|dishonour or notice -memo": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2319,7 +2473,7 @@
     }
    ],
    "hi+mr|धनादेश": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2331,7 +2485,7 @@
     }
    ],
    "hi+mr|न्यायालयाने": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2343,7 +2497,7 @@
     }
    ],
    "hi+mr|शिकायतों": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2355,7 +2509,7 @@
     }
    ],
    "hi+mr|धनादेश क्रमांक": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2367,7 +2521,7 @@
     }
    ],
    "hi+mr|\"धनादेश क्रमांक\"": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2379,7 +2533,7 @@
     }
    ],
    "hi+mr|धनादेश -अपुऱ्या": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2391,7 +2545,7 @@
     }
    ],
    "hi+mr|धनादेश 004512": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2405,7 +2559,7 @@
    "hi+mr|आहे": null,
    "hi+mr|-मेमो": null,
    "hi+mr|क़ानूनी": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2417,7 +2571,7 @@
     }
    ],
    "hi+mr|रु.4,50,000/-": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2429,7 +2583,7 @@
     }
    ],
    "hi+mr|चेक or cheque or csekket": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2441,7 +2595,7 @@
     }
    ],
    "hi+mr|০০৪৫১২": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2453,7 +2607,7 @@
     }
    ],
    "hi+mr|٠٠٤٥١٢": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2465,7 +2619,7 @@
     }
    ],
    "hi+mr|００４５１２": [
-    2,
+    6,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2477,7 +2631,7 @@
     }
    ],
    "en+hi+hu+mr|kötbér": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2485,12 +2639,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
      "q": "kötbér",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|szerződésben": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2498,12 +2653,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződés':* )",
      "q": "szerződésben",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|SZERZŐDÉS": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2511,12 +2667,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'szerződ':* )",
      "q": "SZERZŐDÉS",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|EM-2026/0147": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2524,12 +2681,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'em-2026/0147' )",
      "q": "EM-2026/0147",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|\"napi 242 500\"": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2537,12 +2695,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'napi':* <-> ( '242' | '-242' ) <-> ( '500' | '-500' ) ) )",
      "q": "\"napi 242 500\"",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|kötbér -napi": [
-    5,
+    14,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2550,12 +2709,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'kötbé':* )",
+     "px": "( 'napi':* )",
      "q": "kötbér -napi",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"napi\""
     }
    ],
    "en+hi+hu+mr|felmondás or kötbér": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2563,13 +2725,14 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'felmond':* | 'kötbé':* )",
      "q": "felmondás or kötbér",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|-kamat": null,
    "en+hi+hu+mr|a az és": [
-    5,
+    15,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2582,7 +2745,7 @@
     }
    ],
    "en+hi+hu+mr|004512": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2590,12 +2753,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '004512' | '-004512' ) )",
      "q": "004512",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|14.09.2026": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2603,12 +2767,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '14.09.2026' )",
      "q": "14.09.2026",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|4,50,000": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2616,12 +2781,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( '4,50,000' )",
      "q": "4,50,000",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|Rs. 4,50,000": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2629,12 +2795,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'rs' & '4,50,000' )",
      "q": "Rs. 4,50,000",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|cheque 004512": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2642,12 +2809,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'chequ':* & ( '004512' | '-004512' ) )",
      "q": "cheque 004512",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|cheques -memo": [
-    5,
+    14,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2655,12 +2823,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'cheque':* )",
+     "px": "( 'memo':* )",
      "q": "cheques -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en+hi+hu+mr|dishonour or notice -memo": [
-    5,
+    14,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2668,12 +2839,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'dishono':* | 'notic':* )",
+     "px": "( 'memo':* )",
      "q": "dishonour or notice -memo",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"memo\""
     }
    ],
    "en+hi+hu+mr|धनादेश": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2681,12 +2855,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
      "q": "धनादेश",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|न्यायालयाने": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2694,12 +2869,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'न्यायालया':* )",
      "q": "न्यायालयाने",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|शिकायतों": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2707,12 +2883,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'शिकायत':* )",
      "q": "शिकायतों",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|धनादेश क्रमांक": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2720,12 +2897,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & 'क्रमां':* )",
      "q": "धनादेश क्रमांक",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|\"धनादेश क्रमांक\"": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2733,12 +2911,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( 'धनादे':* <-> 'क्रमां':* ) )",
      "q": "\"धनादेश क्रमांक\"",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|धनादेश -अपुऱ्या": [
-    5,
+    14,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2746,12 +2925,15 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* )",
+     "px": "( 'अपुऱ्य':* )",
      "q": "धनादेश -अपुऱ्या",
-     "status_1": "ready"
+     "status_1": "ready",
+     "sx": "\"अपुऱ्या\""
     }
    ],
    "en+hi+hu+mr|धनादेश 004512": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2759,25 +2941,27 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'धनादे':* & ( '004512' | '-004512' ) )",
      "q": "धनादेश 004512",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|आहे": [
-    3,
+    7,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'आहे':* )",
      "q": "आहे",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|-मेमो": null,
    "en+hi+hu+mr|क़ानूनी": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2785,12 +2969,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'क़ानून':* )",
      "q": "क़ानूनी",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|रु.4,50,000/-": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2798,12 +2983,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'रु.4,50,000' )",
      "q": "रु.4,50,000/-",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|चेक or cheque or csekket": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2811,12 +2997,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( 'चेक':* | 'chequ':* | 'csekke':* )",
      "q": "चेक or cheque or csekket",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|০০৪৫১২": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2824,12 +3011,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '০০৪৫১২' | '-০০৪৫১২' ) )",
      "q": "০০৪৫১২",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|٠٠٤٥١٢": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2837,12 +3025,13 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '٠٠٤٥١٢' | '-٠٠٤٥١٢' ) )",
      "q": "٠٠٤٥١٢",
      "status_1": "ready"
     }
    ],
    "en+hi+hu+mr|００４５１２": [
-    5,
+    13,
     {
      "case_id_1": "00000000-0000-4000-8000-000000000002",
      "case_id_2": "00000000-0000-4000-8000-000000000002",
@@ -2850,6 +3039,7 @@
      "firm_id_1": "00000000-0000-4000-8000-000000000001",
      "firm_id_2": "00000000-0000-4000-8000-000000000001",
      "param_1": 20,
+     "pq": "( ( '００４５１２' | '-００４５１２' ) )",
      "q": "００４５１２",
      "status_1": "ready"
     }

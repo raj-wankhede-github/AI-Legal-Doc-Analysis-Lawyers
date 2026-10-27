@@ -60,10 +60,16 @@ def list_items(
     return list(db.scalars(stmt))
 
 
-def grouped(db: Session, firm_id: uuid.UUID) -> dict[str, list[TaxonomyItem]]:
-    """Active items grouped as ``{"case_types": [...], "procedural_stages": [...], "objectives": [...]}``."""
+def grouped(db: Session, firm_id: uuid.UUID, *, inactive: bool = False) -> dict[str, list[TaxonomyItem]]:
+    """Active items grouped as ``{"case_types": [...], "procedural_stages": [...], "objectives": [...]}``.
+
+    With ``inactive=True`` the deactivated items instead, grouped the same way: existing cases and
+    templates keep their key, and the client needs the label to show it.
+    """
     groups: dict[str, list[TaxonomyItem]] = {name: [] for name in GROUP_NAMES.values()}
-    for item in list_items(db, firm_id):
+    for item in list_items(db, firm_id, include_inactive=inactive):
+        if inactive and item.is_active:
+            continue
         groups[GROUP_NAMES[item.kind]].append(item)
     return groups
 

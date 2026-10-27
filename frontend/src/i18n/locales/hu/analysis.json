@@ -82,7 +82,8 @@
     "truncated_title": "Részleges elemzés",
     "truncated": "Az elemzés {{included}}/{{total}} szakaszt vett figyelembe.",
     "truncated_hint": "Az iratok terjedelme meghaladta az egy elemzésben feldolgozható mennyiséget, ezért a kimaradt szakaszokban szereplő tények hiányozhatnak az eredményből.",
-    "complete": "Az elemzés az ügy összes ({{total}}) iratszakaszát figyelembe vette."
+    "complete": "Az elemzés az ügy összes ({{total}}) iratszakaszát figyelembe vette.",
+    "deleted_sources": "A futtatás óta az ügyből törölt dokumentumra hivatkozó állítások: {{statements}}. Ezek forrásainál csak a tárolt idézet látható, a hivatkozott szakaszok már nem léteznek."
   },
   "footer": {
     "model": "Modell: {{model}}",

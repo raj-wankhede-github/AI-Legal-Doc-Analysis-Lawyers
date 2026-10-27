@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDate, formatDateTime, formatNumber, formatUsd, intlLocale, USD_DIGITS } from '../format';
+import {
+  formatBytes,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatUsd,
+  formatWaitDuration,
+  intlLocale,
+  USD_DIGITS,
+  usdInputFormat,
+  waitDuration,
+} from '../format';
 
 /** Normalises the no-break / narrow no-break spaces Intl uses in Hungarian. */
 const plain = (value: string): string => value.replace(/[\u00a0\u202f]/g, ' ');
@@ -29,6 +40,58 @@ describe('formatUsd', () => {
     expect(formatUsd(null, 'en')).toBe('');
     expect(formatUsd('', 'en')).toBe('');
     expect(formatUsd('abc', 'en')).toBe('');
+  });
+});
+
+describe('usdInputFormat', () => {
+  it('describes the separators, grouping and currency text of formatUsd per language', () => {
+    expect(usdInputFormat('en')).toEqual({
+      prefix: 'US$',
+      suffix: '',
+      decimalSeparator: '.',
+      thousandSeparator: ',',
+      thousandsGroupStyle: 'thousand',
+    });
+    const hu = usdInputFormat('hu');
+    expect({ ...hu, suffix: plain(hu.suffix), thousandSeparator: plain(hu.thousandSeparator) }).toEqual({
+      prefix: '',
+      suffix: ' USD',
+      decimalSeparator: ',',
+      thousandSeparator: ' ',
+      thousandsGroupStyle: 'thousand',
+    });
+    // Hindi groups the Indian way, like formatUsd ($12,34,567.50); Marathi with Latin digits does not.
+    expect(usdInputFormat('hi')).toMatchObject({ prefix: '$', thousandSeparator: ',', thousandsGroupStyle: 'lakh' });
+    expect(formatUsd(1_234_567.5, 'hi')).toBe('$12,34,567.50');
+    expect(usdInputFormat('mr')).toMatchObject({ prefix: '$', thousandSeparator: ',', thousandsGroupStyle: 'thousand' });
+    expect(formatUsd(1_234_567.5, 'mr')).toBe('$1,234,567.50');
+  });
+});
+
+describe('waitDuration / formatWaitDuration (Retry-After hints)', () => {
+  it('picks seconds, whole minutes or half hours, never rounding the wait down', () => {
+    expect(waitDuration(0.2)).toEqual({ value: 1, unit: 'second' });
+    expect(waitDuration(45)).toEqual({ value: 45, unit: 'second' });
+    expect(waitDuration(60)).toEqual({ value: 1, unit: 'minute' });
+    expect(waitDuration(607)).toEqual({ value: 11, unit: 'minute' });
+    expect(waitDuration(896)).toEqual({ value: 15, unit: 'minute' });
+    expect(waitDuration(89 * 60)).toEqual({ value: 89, unit: 'minute' });
+    expect(waitDuration(90 * 60)).toEqual({ value: 1.5, unit: 'hour' });
+    expect(waitDuration(2 * 3600 + 1)).toEqual({ value: 2.5, unit: 'hour' });
+    expect(waitDuration(4 * 3600)).toEqual({ value: 4, unit: 'hour' }); // the longest lockout
+  });
+
+  it('writes the wait in each UI language, with Latin digits', () => {
+    expect(formatWaitDuration(896, 'en')).toBe('15 minutes');
+    expect(formatWaitDuration(60, 'en')).toBe('1 minute');
+    expect(formatWaitDuration(14400, 'en')).toBe('4 hours');
+    expect(formatWaitDuration(5400, 'en')).toBe('1.5 hours');
+    expect(formatWaitDuration(30, 'en')).toBe('30 seconds');
+    expect(plain(formatWaitDuration(896, 'hu'))).toBe('15 perc');
+    expect(plain(formatWaitDuration(5400, 'hu'))).toBe('1,5 óra');
+    expect(formatWaitDuration(896, 'hi')).toBe('15 मिनट');
+    expect(formatWaitDuration(896, 'mr')).toBe('15 मिनिटे');
+    expect(formatWaitDuration(14400, 'mr')).not.toMatch(DEVANAGARI_DIGIT);
   });
 });
 

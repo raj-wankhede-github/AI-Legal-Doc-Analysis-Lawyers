@@ -84,21 +84,27 @@ function ChangeLanguageForm({ document, onDone }: { document: DocumentRef; onDon
   );
 }
 
-/** "Change language…" button with its dialog (pick a document language, then process again). */
-export function ChangeLanguageButton({ document, disabled = false }: { document: DocumentRef; disabled?: boolean }) {
+/**
+ * "Change language…" button with its dialog (pick a document language, then process again).
+ * `available={false}` (the document is being processed) hides the button but keeps an open dialog
+ * open: a 409 that reveals the processing (another tab or user started it) refreshes the document,
+ * and the dialog must stay to say so instead of disappearing with the button.
+ */
+export function ChangeLanguageButton({ document, available = true }: { document: DocumentRef; available?: boolean }) {
   const { t } = useTranslation('documents');
   const [opened, setOpened] = useState(false);
   return (
     <>
-      <Button
-        variant="default"
-        size="xs"
-        leftSection={<IconLanguage size={14} aria-hidden="true" />}
-        onClick={() => setOpened(true)}
-        disabled={disabled}
-      >
-        {t('change_language.action')}
-      </Button>
+      {available && (
+        <Button
+          variant="default"
+          size="xs"
+          leftSection={<IconLanguage size={14} aria-hidden="true" />}
+          onClick={() => setOpened(true)}
+        >
+          {t('change_language.action')}
+        </Button>
+      )}
       <Modal opened={opened} onClose={() => setOpened(false)} title={t('change_language.title')}>
         {/* Mounted only while open: every opening starts from the document's current language. */}
         {opened && <ChangeLanguageForm document={document} onDone={() => setOpened(false)} />}

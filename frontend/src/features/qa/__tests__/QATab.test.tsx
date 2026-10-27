@@ -5,6 +5,7 @@ import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse } from '../../../test/fetchMock';
 import { makeChunk, makeIndiaFirm, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
+import { makeDocument } from '../../documents/__tests__/documentFixtures';
 import { QATab } from '../QATab';
 import { CASE_ID, feeExchange, handoverCitation, handoverExchange, LAWYER } from './fixtures';
 
@@ -122,8 +123,17 @@ describe('QATab – history and citations', () => {
     expect(within(handover).getByTestId('qa-answer-text')).toHaveTextContent(
       'A műszaki átadás-átvétel 2026. július 14-én történt1; a jegyzőkönyv szerint a felek egyéb észrevételt nem tettek.2',
     );
-    expect(within(handover).getByRole('button', { name: 'Forrás megnyitása: 1' })).toBeInTheDocument();
-    expect(within(handover).getByRole('button', { name: 'Forrás megnyitása: 2' })).toBeInTheDocument();
+    // Each chip names its source, not only its number (screen readers and keyboard users).
+    expect(
+      within(handover).getByRole('button', {
+        name: '1. forrás megnyitása: 02_atadas_atveteli_jegyzokonyv.docx, ¶ 1–6',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(handover).getByRole('button', {
+        name: '2. forrás megnyitása: 02_atadas_atveteli_jegyzokonyv.docx, ¶ 7–12',
+      }),
+    ).toBeInTheDocument();
     expect(within(handover).getByTestId('qa-sources')).toHaveTextContent(
       '1. 02_atadas_atveteli_jegyzokonyv.docx · ¶ 1–6',
     );
@@ -133,8 +143,10 @@ describe('QATab – history and citations', () => {
 
     // The same source cited twice keeps number 1; there is only one entry in the source list.
     const fee = exchangeByQuestion(feeExchange.question);
-    expect(within(fee).getAllByRole('button', { name: 'Forrás megnyitása: 1' })).toHaveLength(2);
-    expect(within(fee).queryByRole('button', { name: 'Forrás megnyitása: 2' })).not.toBeInTheDocument();
+    expect(
+      within(fee).getAllByRole('button', { name: '1. forrás megnyitása: 01_vallalkozasi_szerzodes.pdf, 2. oldal' }),
+    ).toHaveLength(2);
+    expect(within(fee).queryByRole('button', { name: /^2\. forrás megnyitása/ })).not.toBeInTheDocument();
     expect(within(within(fee).getByTestId('qa-sources')).getAllByText(/^\d+\./)).toHaveLength(1);
   });
 
@@ -153,7 +165,7 @@ describe('QATab – history and citations', () => {
       }),
     );
     const { user } = renderTab();
-    await user.click(await screen.findByRole('button', { name: 'Forrás megnyitása: 1' }));
+    await user.click(await screen.findByRole('button', { name: /^1\. forrás megnyitása/ }));
     const passage = await screen.findByTestId('passage-text');
     expect(passage.querySelector('mark')).toHaveTextContent(handoverCitation.cited_text);
     expect(screen.getByText('Forrásszakasz')).toBeInTheDocument();
@@ -299,7 +311,7 @@ describe('QATab – asking questions', () => {
 
   it.each([
     [402, 'ai_budget_exceeded', 'Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'],
-    [429, 'rate_limited', 'Túl sok kérés rövid időn belül. Kérjük, várjon egy kicsit, majd próbálja újra.'],
+    [429, 'rate_limited', 'Túl sok kérés rövid időn belül. Kérjük, várjon, majd próbálja újra.'],
     [503, 'ai_unavailable', 'Az MI-szolgáltatás átmenetileg nem érhető el. Próbálja újra néhány perc múlva.'],
     [409, 'no_documents_ready', 'Az ügyben még nincs feldolgozott dokumentum.'],
   ])('translates %s %s and gives the question back', async (status, code, message) => {
@@ -311,5 +323,38 @@ describe('QATab – asking questions', () => {
     expect(await screen.findByText(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
     expect(screen.getByLabelText('Kérdés')).toHaveValue('Mikor járt le a fizetési határidő?');
     expect(screen.queryByTestId('qa-pending')).not.toBeInTheDocument();
+  });
+});
+
+describe('QATab – citations of a deleted document', () => {
+  it('greys the chip and shows the stored quote instead of a not-found error', async () => {
+    // Only the contract is left in the case; the handover minutes (handoverCitation) were deleted.
+    const api = installFetchMock()
+      .on('GET', QA_PATH, [handoverExchange])
+      .on('GET', `/api/cases/${CASE_ID}/documents`, [
+        makeDocument({ id: 'd0000001-0000-4000-8000-000000000001', filename: '01_vallalkozasi_szerzodes.pdf' }),
+      ]);
+    const { user } = renderTab();
+    const chip = await screen.findByRole('button', {
+      name: '1. forrás megnyitása (a dokumentumot törölték): 02_atadas_atveteli_jegyzokonyv.docx',
+    });
+    expect(chip).toHaveAttribute('data-deleted', 'true');
+    await user.click(chip);
+    const deleted = await screen.findByTestId('document-deleted');
+    expect(deleted).toHaveTextContent('A hivatkozott dokumentumot törölték az ügyből. A tárolt idézet látható.');
+    expect(within(deleted).getByText('02_atadas_atveteli_jegyzokonyv.docx')).toBeInTheDocument();
+    expect(within(deleted).getByTestId('stored-quote')).toHaveTextContent(handoverCitation.cited_text);
+    expect(screen.queryByRole('button', { name: 'Újrapróbálás' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/nincs jogosultsága/)).not.toBeInTheDocument(); // no not-found or permission error
+    expect(api.callsTo('GET', `/api/chunks/${handoverCitation.chunk_id}`)).toHaveLength(0);
+  });
+
+  it('keeps every chip normal while the document list is unknown', async () => {
+    installFetchMock()
+      .on('GET', QA_PATH, [handoverExchange])
+      .on('GET', `/api/cases/${CASE_ID}/documents`, () => errorResponse(500, 'internal_error'));
+    renderTab();
+    const chip = await screen.findByRole('button', { name: /^1\. forrás megnyitása: / });
+    expect(chip).not.toHaveAttribute('data-deleted');
   });
 });

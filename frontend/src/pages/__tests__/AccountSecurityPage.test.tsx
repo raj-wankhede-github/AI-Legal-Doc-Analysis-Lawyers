@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me, SessionInfo } from '../../api/types';
+import i18n, { setLanguage } from '../../i18n';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeFirm, makeIndiaFirm, makeMe } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
@@ -133,6 +134,7 @@ describe('AccountSecurityPage — enrolment required', () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     await user.click(within(panel).getByRole('button', { name: 'Letöltés (.txt)' }));
     expect(clickSpy).toHaveBeenCalled();
+    expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe('verdictum-helyreallitasi-kodok.txt');
     const blob = vi.mocked(URL.createObjectURL).mock.calls[0]?.[0] as Blob;
     const text = await blob.text();
     expect(text).toContain('Verdictum – helyreállítási kódok (lawyer@kovacs-tarsai.hu)');
@@ -154,6 +156,28 @@ describe('AccountSecurityPage — enrolment required', () => {
       expect(cached).not.toContain('a1b2-c3d4');
     });
   });
+
+  it.each(['en', 'hi', 'mr'] as const)(
+    'names the recovery-codes download without Hungarian in the %s interface',
+    async (language) => {
+      await setLanguage(language);
+      const api = setup();
+      api.on('GET', '/api/auth/me', makeMe({ locale: language, mfa_enabled: true, mfa_verified: true }));
+      api.on('POST', '/api/auth/mfa/setup', { secret: SECRET, otpauth_uri: OTPAUTH });
+      api.on('POST', '/api/auth/mfa/enable', () => jsonResponse({ recovery_codes: RECOVERY_CODES }));
+      const { user } = render(
+        makeMe({ locale: language, mfa_enrollment_required: true, firm: makeFirm({ mfa_required: true }) }),
+      );
+      const t = i18n.getFixedT(language, 'account');
+      await user.click(screen.getByRole('button', { name: t('mfa.start') }));
+      await user.type(await screen.findByLabelText(t('mfa.code_label')), '123456');
+      await user.click(screen.getByRole('button', { name: t('mfa.confirm') }));
+      const panel = await screen.findByTestId('mfa-recovery-codes');
+      const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      await user.click(within(panel).getByRole('button', { name: t('mfa.recovery_download') }));
+      expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe('verdictum-recovery-codes.txt');
+    },
+  );
 
   it('translates a wrong verification code', async () => {
     const api = setup();
@@ -307,14 +331,18 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(await within(card).findByText('Adja meg a nevét.')).toBeInTheDocument();
     await user.type(name, 'Dr. Szabó Péter Pál');
     const language = within(card).getByLabelText('A felület nyelve');
-    // English first; all four languages can be chosen.
+    // English first; all four languages can be chosen; the machine translations are marked MT, as
+    // in the header and sign-in dropdowns.
     expect(within(language).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'English',
       'Magyar',
-      'हिन्दी (Hindi)',
-      'मराठी (Marathi)',
+      'हिन्दी (Hindi) · MT',
+      'मराठी (Marathi) · MT',
     ]);
     for (const option of within(language).getAllByRole('option')) expect(option).toBeEnabled();
+    expect(within(card).queryByText('Gépi fordítás (MT) – anyanyelvi lektorálásra vár.')).not.toBeInTheDocument();
+    await user.selectOptions(language, 'mr');
+    expect(language).toHaveAccessibleDescription('Gépi fordítás (MT) – anyanyelvi lektorálásra vár.');
     await user.selectOptions(language, 'en');
     await user.click(within(card).getByRole('button', { name: 'Profil mentése' }));
     await waitFor(() =>

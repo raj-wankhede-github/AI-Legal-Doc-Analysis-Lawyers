@@ -11,7 +11,7 @@ export interface DraftSectionViewProps {
   sectionIndex: number;
   caseId: string;
   activeDomId: string | null;
-  /** Language of the draft text (`lang` attribute of the paragraphs); unset for Hungarian drafts. */
+  /** Language of the draft text (`lang` attribute of the paragraphs, `hu` for Hungarian drafts; `draftLanguage`). */
   lang?: ContentLanguage;
   /** Edit state of the paragraphs (edit mode only). */
   edits?: ReadonlyMap<string, ParagraphDraftState>;

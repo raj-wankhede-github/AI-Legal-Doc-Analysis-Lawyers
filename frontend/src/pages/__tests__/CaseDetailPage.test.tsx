@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CaseDetail } from '../../api/cases';
 import type { Me } from '../../api/types';
 import { CASE_ID, makeCaseDetail } from '../../features/cases/__tests__/caseFixtures';
@@ -48,6 +48,39 @@ describe('CaseDetailPage', () => {
     expect(screen.getByTestId('case-stage-badge')).toHaveTextContent('Peren kívüli szakasz');
     expect(within(screen.getByRole('group', { name: 'Az ügy tagjai' })).getByLabelText('Nagy Eszter')).toBeInTheDocument();
     expect(selectedTab()).toHaveTextContent('Áttekintés');
+  });
+
+  it.each([
+    ['a desktop', false, 'horizontal'],
+    ['a phone', true, 'vertical'],
+  ])('lets long unbroken values wrap on %s instead of running past the card or widening the page', async (_device, phone, orientation) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: phone && query.includes('max-width'),
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+    const reference = 'T7/2026/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-HOSSZU-UGYSZAM-TESZT';
+    const client = 'Megszentségteleníthetetlenségeskedéseitekért Építőipari Generálkivitelező Kft.';
+    setup(makeCaseDetail({ reference_no: reference, client_name: client }));
+    render(`/cases/${CASE_ID}`);
+    // The header line under the title (the 64-character case number widened a 390 px page to 418 px).
+    const description = await screen.findByTestId('page-header-description');
+    expect(description).toHaveTextContent(reference);
+    expect(description.style.overflowWrap).toBe('anywhere');
+    // Case details: the values wrap; on a phone the labels stand above them (no 170 px label column).
+    const details = await screen.findByTestId('case-details');
+    expect(details).toHaveAttribute('data-orientation', orientation);
+    const value = within(details).getByText(client);
+    expect(value.style.overflowWrap).toBe('anywhere');
+    expect(value.style.minWidth).toBe('0px');
   });
 
   it('binds tabs to the URL in both directions', async () => {
@@ -134,6 +167,36 @@ describe('CaseDetailPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Mentés' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.callsTo('PATCH', CASE_PATH)[0]?.body).toEqual({ reference_no: 'KT/2026/9999', status: 'closed' });
+  });
+
+  it('keeps the label of a deactivated case type on the case and in its edit form', async () => {
+    // A deactivated category stays on existing cases (docs/workflows.md §6.8). Until 2026-10-27 the
+    // badge showed the key ("MUNKAJOG_REGI") and the edit form "munkajog_regi (inaktív)", because
+    // GET /api/taxonomy left deactivated items out entirely.
+    const taxonomy = {
+      ...makeTaxonomy(),
+      inactive: {
+        case_types: [{ key: 'munkajog_regi', label_hu: 'Munkajog (régi)', label_en: 'Employment law (old)' }],
+        procedural_stages: [],
+        objectives: [],
+      },
+    };
+    setup(makeCaseDetail({ case_type: 'munkajog_regi' })).on('GET', '/api/taxonomy', taxonomy);
+    const { user } = render(`/cases/${CASE_ID}`);
+    await waitFor(() => expect(screen.getByTestId('case-type-badge')).toHaveTextContent('Munkajog (régi)'));
+    expect(screen.getByTestId('case-type-badge')).not.toHaveTextContent(/munkajog_regi/i);
+
+    await user.click(await screen.findByRole('button', { name: 'Adatok szerkesztése' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Az ügy adatainak szerkesztése' });
+    expect(within(dialog).getByRole('combobox', { name: 'Ügytípus' })).toHaveValue('Munkajog (régi) (inaktív)');
+    // Still not offered as a choice for anything else: only the active types and the stored one.
+    await user.click(within(dialog).getByRole('combobox', { name: 'Ügytípus' }));
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Polgári jog',
+      'Munkajog',
+      'Munkajog (régi) (inaktív)',
+    ]);
   });
 
   it('shows and edits the case language in an India-profile firm', async () => {

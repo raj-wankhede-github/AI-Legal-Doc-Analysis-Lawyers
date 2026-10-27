@@ -17,6 +17,7 @@
  * malformed shapes degrade to empty values instead of crashing the editor.
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import {
   normalizeDraftDetailOrThrow,
   normalizeDraftList,
@@ -158,7 +159,10 @@ export interface ParagraphEdit {
   id: string;
   /** Empty text removes the paragraph. */
   text: string;
-  /** `false` marks the paragraph as reviewed (ignored while it has a [[HIÁNYZÓ: …]] marker). */
+  /**
+   * `false` marks the paragraph as reviewed (ignored while it has a [[HIÁNYZÓ: …]] marker); `true`
+   * flags it for review (with the note "Flagged for review by the advocate", in the draft language).
+   */
   needs_review?: boolean;
 }
 
@@ -346,13 +350,26 @@ export function useUpdateDraft(draftId: Id) {
   });
 }
 
+/**
+ * Deletes a draft. Its cached detail is dropped when the component that deleted it unmounts (the
+ * editor leaves for the case's drafts list), so the old address then shows "not found". Dropping it
+ * while the editor was still mounted made the editor read the deleted draft once more (a 404 in
+ * the browser console, found in the UI check of 2026-10-27).
+ */
 export function useDeleteDraft(draftId: Id, caseId: Id) {
   const queryClient = useQueryClient();
+  const deleted = useRef(false);
+  useEffect(
+    () => () => {
+      if (deleted.current) queryClient.removeQueries({ queryKey: draftKeys.detail(draftId) });
+    },
+    [queryClient, draftId],
+  );
   return useMutation({
     mutationFn: () => draftsApi.remove(draftId),
     onSuccess: async () => {
+      deleted.current = true;
       await queryClient.cancelQueries({ queryKey: draftKeys.detail(draftId) });
-      queryClient.removeQueries({ queryKey: draftKeys.detail(draftId) });
       queryClient.setQueryData<DraftSummary[]>(draftKeys.list(caseId), (current) =>
         current?.filter((item) => item.id !== draftId),
       );

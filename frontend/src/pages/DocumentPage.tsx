@@ -21,6 +21,9 @@ import { DocumentStatusBadge, DocumentWarnings, LanguageBadge, OcrBadge } from '
 import {
   documentViewerPath,
   isSafeCode,
+  isSettled,
+  isWordDocument,
+  parseHighlightKind,
   parseIdParam,
   parsePageParam,
   rerunLanguage,
@@ -59,6 +62,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPage = parsePageParam(searchParams.get('page'));
   const chunkId = parseIdParam(searchParams.get('chunk'));
+  const highlightKind = parseHighlightKind(searchParams.get('from'));
 
   const pages = useMemo(() => [...document.pages].sort((a, b) => a.page_no - b.page_no), [document.pages]);
   const pageNumbers = useMemo(() => pages.map((page) => page.page_no), [pages]);
@@ -70,7 +74,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
     chunkQuery.data && chunkQuery.data.document_id === document.id ? chunkQuery.data.page_no : null;
   const waitingForChunk = needsChunkLookup && chunkQuery.isPending;
   const selected = waitingForChunk ? null : resolvePage(pageNumbers, requestedPage, chunkPage);
-  const pageQuery = useDocumentPage(document.id, selected);
+  const pageQuery = useDocumentPage(document, selected);
   const selectedInfo = pages.find((page) => page.page_no === selected);
 
   const selectPage = (pageNo: number): void => {
@@ -89,7 +93,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
             {t('viewer.pages')}
           </Text>
           <ScrollArea.Autosize mah="calc(100vh - 220px)" type="auto" offsetScrollbars>
-            <PageList pages={pages} selected={selected} onSelect={selectPage} />
+            <PageList pages={pages} selected={selected} onSelect={selectPage} language={document.content_language} />
           </ScrollArea.Autosize>
         </Paper>
       </Grid.Col>
@@ -101,7 +105,13 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
                 <Title order={3} size="h4">
                   {pageLabel(selectedInfo?.label)}
                 </Title>
-                {selectedInfo && <PageMeta method={selectedInfo.method} confidence={selectedInfo.ocr_confidence} />}
+                {selectedInfo && (
+                  <PageMeta
+                    method={selectedInfo.method}
+                    confidence={selectedInfo.ocr_confidence}
+                    language={document.content_language}
+                  />
+                )}
               </Stack>
               <Group gap="sm" wrap="nowrap">
                 <NativeSelect
@@ -126,6 +136,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
               <PageTextView
                 page={pageQuery.data}
                 highlightChunkId={chunkId}
+                highlightKind={highlightKind}
                 ocrUnavailable={
                   document.warnings.includes('ocr_unavailable') || document.warnings.includes('ocr_language_unavailable')
                 }
@@ -148,9 +159,12 @@ function DocumentLanguageBar({ document, canEdit }: { document: DocumentDetail; 
   const firm = useFirm();
   const rerun = rerunLanguage(document, firm);
   const detected = document.detected_language;
-  const mismatch = document.warnings.includes('language_mismatch') && isContentLanguage(detected);
+  const mismatch =
+    document.warnings.includes('language_mismatch') &&
+    isContentLanguage(detected) &&
+    detected !== document.content_language;
   // Only a processed (or failed) document can be processed again; the server answers 409 otherwise.
-  const settled = document.status === 'ready' || document.status === 'failed';
+  const settled = isSettled(document.status);
   return (
     <Group gap="xs" mt={-8} mb="md" wrap="wrap" data-testid="document-language-bar">
       <LanguageBadge language={document.content_language} />
@@ -162,7 +176,10 @@ function DocumentLanguageBar({ document, canEdit }: { document: DocumentDetail; 
         </Text>
       )}
       {canEdit && settled && rerun && <RerunAsButton document={document} language={rerun} />}
-      {canEdit && settled && (firm?.document_languages.length ?? 0) > 1 && <ChangeLanguageButton document={document} />}
+      {/* Mounted while the document is processed too (button hidden), so an open dialog keeps its 409 message. */}
+      {canEdit && (firm?.document_languages.length ?? 0) > 1 && (
+        <ChangeLanguageButton document={document} available={settled} />
+      )}
     </Group>
   );
 }
@@ -189,12 +206,15 @@ export default function DocumentPage() {
     <PageHeader
       breadcrumbs={breadcrumbs}
       title={document?.filename ?? t('document_title')}
+      documentTitle={t('document_title')}
       badge={document ? <DocumentStatusBadge status={document.status} /> : undefined}
       description={
         document
           ? [
               document.status === 'ready' && document.page_count !== null
-                ? t('viewer.page_count', { count: document.page_count })
+                ? t(isWordDocument(document) ? 'viewer.block_count' : 'viewer.page_count', {
+                    count: document.page_count,
+                  })
                 : null,
               document.uploaded_by
                 ? t('viewer.uploaded', {

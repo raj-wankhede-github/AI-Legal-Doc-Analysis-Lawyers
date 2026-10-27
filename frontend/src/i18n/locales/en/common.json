@@ -14,6 +14,7 @@
     "admin_settings": "Settings",
     "account_security": "Account security",
     "logout": "Sign out",
+    "account": "Account",
     "toggle_navigation": "Open or close navigation",
     "user_menu": "User menu",
     "language": "Language",
@@ -44,6 +45,7 @@
   "demo_mode_hint": "AI responses are produced by an offline demo provider; the Claude API is not enabled.",
   "ai_review_notice": "All AI-generated content is subject to review by a lawyer.",
   "language_save_failed": "Your language preference could not be saved to your account.",
+  "password_visibility": "Show password",
   "actions": {
     "save": "Save",
     "cancel": "Cancel",
@@ -126,12 +128,19 @@
     "verified": "Verified quote",
     "not_verified": "Unverified quote",
     "quote": "Cited quote",
+    "quoted": "“{{text}}”",
     "quote_not_found": "The cited quote could not be found exactly in this passage. Please check the text manually.",
     "passage_replaced": "This passage was replaced when the document was processed again. The stored quote is shown; open the page to find it.",
     "unknown_source": "Unknown source",
     "unknown_source_hint": "The model referred to a source that is not among the case documents.",
     "open_in_document": "Open in document",
-    "passage_text": "Passage text"
+    "passage_text": "Passage text",
+    "open_numbered": "Open source {{number}}: {{source}}",
+    "open_deleted": "Open source {{number}} (document deleted): {{source}}",
+    "open_deleted_unnumbered": "Open source (document deleted): {{source}}",
+    "document_deleted": "The cited document has been deleted from the case. The stored quote is shown.",
+    "deleted_badge": "Document deleted",
+    "whole_passage": "The whole passage is cited."
   },
   "confirm": {
     "title": "Are you sure?",
@@ -152,7 +161,20 @@
     "reload": "Reload page"
   },
   "pagination": {
-    "total": "Total: {{count}}"
+    "total": "Total: {{count}}",
+    "first": "First page",
+    "previous": "Previous page",
+    "next": "Next page",
+    "last": "Last page"
+  },
+  "date_picker": {
+    "previous_month": "Previous month",
+    "next_month": "Next month",
+    "previous_year": "Previous year",
+    "next_year": "Next year",
+    "previous_decade": "Previous decade",
+    "next_decade": "Next decade",
+    "clear": "Clear date"
   },
   "footer": "© {{year}} Verdictum"
 }

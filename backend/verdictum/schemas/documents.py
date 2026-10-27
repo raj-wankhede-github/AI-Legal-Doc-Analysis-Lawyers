@@ -99,6 +99,9 @@ class SearchHitOut(BaseModel):
 
 class SearchResponse(BaseModel):
     items: list[SearchHitOut]
+    # Query words that were not searched because they are too common (stopwords of a language of the case's
+    # documents, such as "mint" or "the"), as typed, in query order.
+    ignored_words: list[str] = []
 
 
 __all__ = [

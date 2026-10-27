@@ -285,6 +285,7 @@
     "pagination": "Lapozás a naplóban",
     "actions": {
       "auth_login_success": "Sikeres bejelentkezés",
+      "auth_login_mfa_pending": "Jelszó elfogadva – kétlépcsős azonosítás függőben",
       "auth_login_failure": "Sikertelen bejelentkezés",
       "auth_login_locked": "Fiók zárolva (sikertelen bejelentkezések)",
       "auth_logout": "Kijelentkezés",
@@ -333,6 +334,21 @@
       "taxonomy_updated": "Kategória módosítva",
       "audit_exported": "Napló exportálva",
       "seed_completed": "Demóadatok betöltve"
+    },
+    "targets": {
+      "analysis_run": "Elemzés",
+      "audit_log": "Napló",
+      "case": "Ügy",
+      "document": "Dokumentum",
+      "draft": "Tervezet",
+      "firm": "Iroda",
+      "invitation": "Meghívó",
+      "job": "Háttérfeladat",
+      "qa_exchange": "Kérdés-válasz",
+      "session": "Munkamenet",
+      "taxonomy_item": "Kategória",
+      "template": "Sablon",
+      "user": "Felhasználó"
     }
   },
   "jobs": {
@@ -399,10 +415,12 @@
     "profile_confirm_title": "Módosítja a jogi profilt?",
     "profile_confirm_text": "A profil hiányzó alapértelmezett kategóriái és kiinduló sablonjai hozzáadódnak. A meglévő ügyek, kategóriák és sablonok nem változnak.",
     "profile_confirm_vision_off": "A bizonytalanul felismert szkennelt oldalak MI-alapú képfelismerése kikapcsol az iroda számára. Ezekben a beállításokban újra bekapcsolhatja.",
+    "profile_confirm_vision_off_deployment_off": "Az iroda saját beállítása a bizonytalanul felismert szkennelt oldalak MI-alapú képfelismeréséhez kikapcsol. A funkció ebben a telepítésben jelenleg ki van kapcsolva; ha a telepítésben bekapcsolják, az iroda beállítását ezekben a beállításokban újra bekapcsolhatja.",
     "default_language": "Alapértelmezett dokumentumnyelv",
     "vision_fallback": "MI-képfelismerés bizonytalan szkenneknél",
     "vision_fallback_hint": "A szövegfelismerés által bizonytalanul olvasott oldalakat képként elküldjük az MI-szolgáltatónak újraolvasásra. Oldalanként díjköteles; a havi MI-keret érvényes rá.",
     "vision_fallback_deployment_off": "Ebben a telepítésben ki van kapcsolva.",
+    "vision_fallback_deployment_off_firm_on": "Ebben a telepítésben ki van kapcsolva. Az iroda saját beállítása be van kapcsolva, és akkor lép érvénybe, amikor a telepítésben is bekapcsolják.",
     "install_defaults": "Hiányzó alapértelmezések telepítése",
     "installed": "Telepítve: {{taxonomy}} kategória és {{templates}} sablon.",
     "security": {

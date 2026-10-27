@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuditEntry } from '../../api/admin';
+import type { Locale } from '../../api/types';
 import {
   ADMIN_ID,
   ASSISTANT_ID,
@@ -8,6 +9,9 @@ import {
   makeAuditEntry,
   makeUsers,
 } from '../../features/admin/__tests__/adminFixtures';
+import { AUDIT_TARGET_TYPES } from '../../features/admin/adminUtils';
+import i18n, { ensureLanguageLoaded } from '../../i18n';
+import { pickDay } from '../../test/dates';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
@@ -92,8 +96,8 @@ describe('AdminAuditPage', () => {
       expect(lastAuditQuery(api)).toBe(`?action=user.&actor_id=${ASSISTANT_ID}&limit=50&offset=0`),
     );
 
-    fireEvent.change(screen.getByLabelText('Ettől a naptól'), { target: { value: '2026-10-01' } });
-    fireEvent.change(screen.getByLabelText('Eddig a napig'), { target: { value: '2026-10-17' } });
+    await pickDay(user, screen.getByLabelText('Ettől a naptól'), '2026-10-01');
+    await pickDay(user, screen.getByLabelText('Eddig a napig'), '2026-10-17');
     await waitFor(() =>
       expect(lastAuditQuery(api)).toBe(
         `?action=user.&actor_id=${ASSISTANT_ID}&from=2026-10-01&to=2026-10-17&limit=50&offset=0`,
@@ -105,7 +109,7 @@ describe('AdminAuditPage', () => {
 
     // An inverted range is reported and never sent.
     const calls = api.callsTo('GET', '/api/admin/audit').length;
-    fireEvent.change(screen.getByLabelText('Ettől a naptól'), { target: { value: '2026-10-20' } });
+    await pickDay(user, screen.getByLabelText('Ettől a naptól'), '2026-10-20');
     expect(await screen.findByText('A kezdőnap nem lehet későbbi a záró napnál.')).toBeInTheDocument();
     expect(api.callsTo('GET', '/api/admin/audit')).toHaveLength(calls);
     expect(screen.getByTestId('audit-export-link')).not.toHaveAttribute('href');
@@ -113,6 +117,56 @@ describe('AdminAuditPage', () => {
     await user.click(screen.getByRole('button', { name: 'Szűrők törlése' }));
     await waitFor(() => expect(lastAuditQuery(api)).toBe('?limit=50&offset=0'));
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/admin\/audit$/);
+  });
+
+  it.each<[Locale, string, string]>([
+    ['hu', '2026. okt. 1.', '2026. okt. 17.'],
+    ['en', '1 Oct 2026', '17 Oct 2026'],
+    ['hi', '1 अक्टू॰ 2026', '17 अक्टू॰ 2026'],
+    ['mr', '1 ऑक्टो, 2026', '17 ऑक्टो, 2026'],
+  ])('[%s] writes the date filters in the interface language, not the browser format', async (locale, from, to) => {
+    setup();
+    await ensureLanguageLoaded(locale);
+    renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale }), route: '/admin/audit?from=2026-10-01&to=2026-10-17' });
+    await screen.findAllByTestId('audit-row');
+    const fields = screen.getByTestId('audit-filters').querySelectorAll('button.mantine-DatePickerInput-input');
+    expect(Array.from(fields, (field) => field.textContent)).toEqual([from, to]);
+    expect(screen.getByTestId('audit-filters').querySelector('input[type="date"]')).toBeNull();
+  });
+
+  it.each<[Locale, string]>([
+    ['hu', '2026. október'],
+    ['en', 'October 2026'],
+    ['hi', 'अक्टूबर 2026'],
+    ['mr', 'ऑक्टोबर 2026'],
+  ])('[%s] heads the calendar with the month in the order and case of the interface language (%s)', async (locale, month) => {
+    // Mantine's default header is dayjs "MMMM YYYY" under CSS text-transform: capitalize, which wrote
+    // "Október 2026" in Hungarian (retest of t7-i18n-ux-12).
+    setup();
+    await ensureLanguageLoaded(locale);
+    const { user } = renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale }), route: '/admin/audit?from=2026-10-01' });
+    await screen.findAllByTestId('audit-row');
+    await user.click(screen.getByLabelText(i18n.t('admin:audit.filters.from', { lng: locale })));
+    const calendar = await screen.findByRole('dialog');
+    const header = calendar.querySelector<HTMLElement>('.mantine-DatePickerInput-calendarHeaderLevel');
+    expect(header?.textContent).toBe(month);
+    expect(header).toHaveStyle({ textTransform: 'none' });
+  });
+
+  it('opens a calendar named after its field, with named controls, and clears a day', async () => {
+    const api = setup();
+    const { user } = render('/admin/audit?from=2026-10-01');
+    await screen.findAllByTestId('audit-row');
+    await user.click(screen.getByLabelText('Ettől a naptól'));
+    const calendar = await screen.findByRole('dialog', { name: 'Ettől a naptól' });
+    expect(within(calendar).getByRole('button', { name: 'Előző hónap' })).toBeInTheDocument();
+    expect(within(calendar).getByRole('button', { name: 'Következő hónap' })).toBeInTheDocument();
+    expect(within(calendar).getByRole('button', { name: '2026. okt. 1.' })).toHaveAttribute('data-selected', 'true');
+    // Only October's days: other months' days (half-transparent in Mantine) are not listed.
+    expect(within(calendar).queryByRole('button', { name: '2026. szept. 30.' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Dátum törlése' }));
+    await waitFor(() => expect(lastAuditQuery(api)).toBe('?limit=50&offset=0'));
   });
 
   it('reads filters from a deep link and ignores malformed parameters', async () => {
@@ -136,6 +190,10 @@ describe('AdminAuditPage', () => {
     await user.click(within(pagination).getByRole('button', { name: '2' }));
     await waitFor(() => expect(lastAuditQuery(api)).toBe('?limit=50&offset=50'));
     expect(screen.getByTestId('location')).toHaveTextContent('/admin/audit?page=2');
+    // The arrows have names (axe button-name), in the interface language.
+    await user.click(within(pagination).getByRole('button', { name: 'Következő oldal' }));
+    await waitFor(() => expect(lastAuditQuery(api)).toBe('?limit=50&offset=100'));
+    expect(within(pagination).getByRole('button', { name: 'Előző oldal' })).toBeEnabled();
   });
 
   it('offers a CSV export link with the current filters and downloads it', async () => {
@@ -189,6 +247,52 @@ describe('AdminAuditPage', () => {
     await user.click(screen.getByRole('link', { name: 'CSV exportálás' }));
     expect(await screen.findByText('A CSV-exportálás nem sikerült')).toBeInTheDocument();
     expect(screen.getByText(/Túl sok kérés rövid időn belül/)).toBeInTheDocument();
+  });
+
+  it.each<[Locale, Record<string, string>]>([
+    ['hu', { user: 'Felhasználó', audit_log: 'Napló', invitation: 'Meghívó', taxonomy_item: 'Kategória' }],
+    ['en', { user: 'User', audit_log: 'Audit log', invitation: 'Invitation', taxonomy_item: 'Category' }],
+    ['hi', { user: 'उपयोगकर्ता', audit_log: 'ऑडिट लॉग', invitation: 'आमंत्रण', taxonomy_item: 'श्रेणी' }],
+    ['mr', { user: 'वापरकर्ता', audit_log: 'लेखापरीक्षण नोंदवही', invitation: 'आमंत्रण', taxonomy_item: 'श्रेणी' }],
+  ])('[%s] translates the target types; an unknown type stays a code', async (locale, labels) => {
+    const types = [...Object.keys(labels), 'something_new'];
+    setup(
+      types.map((type, index) =>
+        makeAuditEntry({ id: `88888888-8888-4888-8888-8888888889${String(index).padStart(2, '0')}`, target_type: type }),
+      ),
+    );
+    renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale }) });
+    await waitFor(() => expect(screen.getAllByTestId('audit-target-type')[0]).toHaveTextContent(labels.user!));
+    const shown = screen.getAllByTestId('audit-target-type');
+    expect(shown.map((cell) => cell.textContent)).toEqual([...Object.values(labels), 'something_new']);
+    expect(shown.at(-1)!.tagName).toBe('CODE');
+    expect(screen.queryByText('audit_log')).not.toBeInTheDocument();
+  });
+
+  it('every target type the server writes has a label in every interface language', async () => {
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const type of AUDIT_TARGET_TYPES) {
+        expect(i18n.exists(`admin:audit.targets.${type}`, { lng: locale }), `${locale}: ${type}`).toBe(true);
+      }
+    }
+  });
+
+  it('tells a password step that waits for two-step verification apart from a completed sign-in', async () => {
+    setup([
+      makeAuditEntry({ id: '88888888-8888-4888-8888-888888888811', action: 'auth.login.mfa_pending', details: { mfa_pending: true } }),
+      // Written before the fix: the password step of an MFA user was recorded as a successful sign-in.
+      makeAuditEntry({ id: '88888888-8888-4888-8888-888888888812', action: 'auth.login.success', details: { mfa_pending: true } }),
+      makeAuditEntry({ id: '88888888-8888-4888-8888-888888888813', action: 'auth.login.success', details: { mfa_pending: false } }),
+    ]);
+    renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale: 'en' }) });
+    const rows = await screen.findAllByTestId('audit-row');
+    const pending = 'Password accepted – two-step verification pending';
+    expect(within(rows[0]!).getByText(pending)).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('auth.login.mfa_pending')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText(pending)).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText('Successful sign-in')).not.toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Successful sign-in')).toBeInTheDocument();
   });
 
   it('shows an empty state', async () => {

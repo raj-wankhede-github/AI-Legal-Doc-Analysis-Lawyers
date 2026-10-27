@@ -6,7 +6,8 @@
   works in its own temporary database (dropped afterwards), so it never touches the shared test database.
 
 Revision 0002 (languages and legal profile) is covered both ways: existing rows are backfilled to today's
-Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema.
+Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema. Revision 0003 adds one GIN index
+(``ix_chunks_fts_simple``, the prefix arm of the Hungarian and English search) and nothing else.
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -42,7 +43,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0002"
+HEAD = "0003"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -69,6 +70,8 @@ APP_TABLES = RLS_TABLES | RLS_EXEMPT_TABLES
 FTS_INDEX = "ix_chunks_fts"
 FTS_EN = "ix_chunks_fts_en"
 FTS_DEVA = "ix_chunks_fts_deva"
+FTS_SIMPLE = "ix_chunks_fts_simple"
+FTS_SIMPLE_DDL = f"CREATE INDEX {FTS_SIMPLE} ON chunks USING GIN (to_tsvector('simple', text))"
 # Expected DDL of revision 0002 (PostgreSQL). The translate() arguments are the application's fold constants.
 FTS_EN_DDL = f"CREATE INDEX {FTS_EN} ON chunks USING GIN (to_tsvector('english', text)) WHERE language = 'en'"
 FTS_DEVA_DDL = (
@@ -376,7 +379,8 @@ def test_offline_sql_contains_postgres_hardening() -> None:
     rw_grant = next(line for line in sql.splitlines() if "GRANT SELECT, INSERT, UPDATE, DELETE" in line)
     assert "audit_events" not in rw_grant and "alembic_version" not in rw_grant
     assert "Pw-9f3kQz-never-logged" not in sql  # the URL/password never ends up in generated SQL
-    # 0002 adds objects only: no new table, policy or grant
+    # 0002 and 0003 add objects only: no new table, policy or grant
+    assert f"{FTS_SIMPLE_DDL};" in sql
     assert sql.count("CREATE TABLE") == len(APP_TABLES) + 1  # + alembic_version
     assert sql.count("CREATE POLICY tenant_isolation") == len(RLS_TABLES)
 
@@ -412,6 +416,20 @@ def test_offline_sql_of_0002() -> None:
     assert FTS_INDEX + " " not in sql
     assert "POLICY" not in sql and "GRANT" not in sql and "CREATE TABLE" not in sql
     assert "UPDATE alembic_version SET version_num='0002'" in sql
+    assert FTS_SIMPLE not in sql
+
+
+def test_offline_sql_of_0003_adds_only_the_prefix_index() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x")
+    command.upgrade(cfg, "0002:0003", sql=True)
+    sql = offline_sql(cfg)
+    assert f"{FTS_SIMPLE_DDL};" in sql
+    assert sql.count("CREATE ") == 1  # the index; no table, policy, function or trigger
+    assert "ALTER TABLE" not in sql and "GRANT" not in sql and "POLICY" not in sql
+    assert "UPDATE alembic_version SET version_num='0003'" in sql
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x")
+    command.downgrade(cfg, "0003:0002", sql=True)
+    assert f"DROP INDEX IF EXISTS {FTS_SIMPLE};" in offline_sql(cfg)
 
 
 def test_offline_sql_downgrade_reverses_everything() -> None:
@@ -421,7 +439,7 @@ def test_offline_sql_downgrade_reverses_everything() -> None:
     assert "REVOKE ALL ON TABLE" in sql
     assert "DROP TRIGGER IF EXISTS audit_events_append_only ON audit_events" in sql
     assert "DROP FUNCTION IF EXISTS audit_events_reject_change()" in sql
-    for index in (FTS_INDEX, FTS_EN, FTS_DEVA):
+    for index in (FTS_INDEX, FTS_EN, FTS_DEVA, FTS_SIMPLE):
         assert f"DROP INDEX IF EXISTS {index}" in sql
     for table in RLS_TABLES:
         assert f"DROP POLICY IF EXISTS tenant_isolation ON {table}" in sql
@@ -595,6 +613,7 @@ def test_postgres_upgrade_head_matches_models_except_fts_index() -> None:
                 ("remove_index", FTS_INDEX),
                 ("remove_index", FTS_DEVA),
                 ("remove_index", FTS_EN),
+                ("remove_index", FTS_SIMPLE),
             ], diffs
             # ... which alembic/env.py hides from autogenerate, so `alembic check` is clean.
             command.check(cfg)
@@ -658,8 +677,9 @@ def test_postgres_hardening_objects_exist() -> None:
                         )
                     ).all()
                 )
-                assert set(indexdefs) == {FTS_INDEX, FTS_EN, FTS_DEVA}
+                assert set(indexdefs) == {FTS_INDEX, FTS_EN, FTS_DEVA, FTS_SIMPLE}
                 assert indexdefs[FTS_INDEX].endswith("USING gin (to_tsvector('hungarian'::regconfig, text))")
+                assert indexdefs[FTS_SIMPLE].endswith("USING gin (to_tsvector('simple'::regconfig, text))")
                 assert indexdefs[FTS_EN].endswith(
                     "USING gin (to_tsvector('english'::regconfig, text)) "
                     "WHERE ((language)::text = 'en'::text)"
@@ -805,6 +825,7 @@ def test_postgres_downgrade_0002_restores_the_exact_0001_schema() -> None:
                 } == {
                     FTS_EN,
                     FTS_DEVA,
+                    FTS_SIMPLE,
                 }
         finally:
             reference.dispose()

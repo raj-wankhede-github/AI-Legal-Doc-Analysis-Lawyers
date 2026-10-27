@@ -594,6 +594,40 @@ def test_a_hindi_complaint_without_a_dedicated_composer_gets_the_generic_one():
     assert all(" के अनुसार: “" in p.text for p in output.paragraphs if p.sources)
 
 
+@pytest.mark.parametrize(
+    ("template", "page", "foreign"),
+    [
+        (S138_NOTICE_HI, "(पृष्ठ ", "(Page "),
+        (S138_NOTICE_MR, "(पृष्ठ ", "(Page "),
+        (S138_NOTICE_EN, "(Page ", "(पृष्ठ "),
+    ],
+)
+def test_the_generic_composer_names_pages_in_the_draft_language_and_quotes_a_passage_once(
+    template, page, foreign
+):
+    """The sections are written one after another, each seeing the earlier ones (``previous_sections``, as
+    the drafting service passes them). A page label is written in the draft language (the English notice's
+    ``Page 1`` is ``पृष्ठ 1`` in a Hindi draft, as in the Word export's sources list), and no passage is
+    quoted by two sections."""
+    previous: list[dict[str, Any]] = []
+    quotes: list[str] = []
+    for spec in ai_specs(template):
+        output = in_generate(template, spec, previous_sections=list(previous))
+        assert_grounded(output, IN_PASSAGES)
+        previous.append({"title": spec["title"], "paragraphs": [p.text for p in output.paragraphs]})
+        for paragraph in output.paragraphs:
+            if paragraph.sources:
+                assert page in paragraph.text and foreign not in paragraph.text, paragraph.text
+            quotes.extend(source.quote for source in paragraph.sources)
+    assert quotes and len(quotes) == len(set(quotes)), quotes
+    # With nothing new left to quote, a section still quotes its best passage rather than reporting nothing.
+    spec = ai_specs(template)[0]
+    best = in_generate(template, spec).paragraphs[0]
+    everything = [{"title": "", "paragraphs": [passage.text for passage in IN_PASSAGES]}]
+    again = in_generate(template, spec, previous_sections=everything)
+    assert [p.text for p in again.paragraphs] == [best.text] and again.paragraphs[0].sources
+
+
 def test_india_revise_keeps_the_paragraphs_and_quotes_the_passage_the_feedback_names():
     spec = next(s for s in ai_specs(S138_COMPLAINT_EN) if s["key"] == "dishonour_and_notice")
     base = in_generate(S138_COMPLAINT_EN, spec)

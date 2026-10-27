@@ -25,6 +25,12 @@ The lead-in names a PDF page in the answer language (``Page 1`` in an English an
 document whose stored label is ``पृष्ठ 1``); DOCX block labels (``¶ a–b``) stay as stored. Hungarian answers
 are unchanged.
 
+Hungarian-profile firms whose users read the English interface ask English questions about Hungarian
+documents (the example questions of the English interface are English). The demo matches words, it does not
+translate, so the English words of a question go through a small glossary (:data:`HU_QUESTION_GLOSSARY`) to
+the Hungarian words of the sample case: ``handover`` asks for ``átadás`` and ``átvétel``. Only question words
+are mapped; a Hungarian question has none of these words, so its answer is unchanged.
+
 When nothing in the documents matches, the answer says so explicitly and carries no citations.
 """
 
@@ -70,6 +76,73 @@ _STOPWORDS = frozenset(
         "who", "how", "why", "does", "did", "of", "to", "in", "on",
     }
 )  # fmt: skip
+
+
+# English question words of a Hungarian-profile case -> the Hungarian words that answer them, one tuple of
+# alternatives per term (``("hiba", "hibák", "hiány")`` is one term that any of the words satisfies); an empty
+# tuple drops an English filler word. Covers the example questions of the English interface and the usual
+# words of a construction contract dispute; the demo matches words, it does not translate.
+HU_QUESTION_GLOSSARY: dict[str, tuple[tuple[str, ...], ...]] = {
+    "technical": (("műszaki",),),
+    "handover": (("átadás",), ("átvétel",)),
+    "acceptance": (("átvétel",),),
+    "take": (),
+    "place": (),
+    "happen": (),
+    "say": (),
+    "about": (),
+    "final": (),
+    "contractor": (("vállalkozó", "vállalkozói"),),
+    "client": (("megrendelő",),),
+    "employer": (("megrendelő",),),
+    "fee": (("díj",),),
+    "price": (("díj", "árazott"),),
+    "invoice": (("végszámla", "számla", "számlá"),),
+    "due": (("esedékes", "határidő", "fizetési"),),
+    "deadline": (("határidő",),),
+    "payment": (("fizetés", "fizetési"),),
+    "amount": (("összeg",),),
+    "defects": (("hiba", "hibák", "hibákat", "hiány", "hiányosság", "hiánypótlás"),),
+    "defect": (("hiba", "hibák", "hibákat", "hiány", "hiányosság", "hiánypótlás"),),
+    "recorded": (("rögzít",),),
+    "minutes": (("jegyzőkönyv",),),
+    "contract": (("szerződés",),),
+    "late": (("késedelmi", "késedelem", "késés"),),
+    "delay": (("késedelmi", "késedelem", "késés"),),
+    "completion": (("teljesítés", "befejezés"),),
+    "penalty": (("kötbér",),),
+    "additional": (("pótmunka",),),
+    "extra": (("pótmunka",),),
+    "work": (("munka", "munkát"),),
+    "plans": (("tervek",),),
+    "design": (("tervek",),),
+    "warranty": (("jótállás", "szavatosság"),),
+    "court": (("bíróság",),),
+}
+"""English question word -> Hungarian alternatives per term (Hungarian profile only, see the module docs)."""
+
+
+def _term_key(word: str) -> str:
+    """The Hungarian term key of one word: a number whole, any other word by its 6-character stem."""
+    return word if word.isdigit() else word[:STEM_LENGTH]
+
+
+def _glossary_terms(word: str) -> list[str] | None:
+    """The term keys of a glossary word (alternatives joined with ``|``), or ``None`` for any other word."""
+    groups = HU_QUESTION_GLOSSARY.get(word)
+    if groups is None:
+        return None
+    return [
+        "|".join(dict.fromkeys(_term_key(alternative.casefold()) for alternative in group))
+        for group in groups
+    ]
+
+
+def term_count(term: str, found: Counter[str]) -> int:
+    """How often ``term`` occurs in ``found``; a glossary term (``a|b``) counts each of its alternatives."""
+    if "|" not in term:
+        return found[term]
+    return sum(found[part] for part in term.split("|"))
 
 
 @dataclass(frozen=True)
@@ -138,6 +211,22 @@ def terms(text: str, *, profile: str = "hu") -> Counter[str]:
     return stems
 
 
+def question_terms(question: str, *, profile: str = "hu") -> Counter[str]:
+    """:func:`terms` of a question. For the Hungarian profile an English word of :data:`HU_QUESTION_GLOSSARY`
+    gives the Hungarian terms that answer it instead of its own stem (``handover`` -> ``átadás``,
+    ``átvéte``); every other word, so every word of a Hungarian question, counts as in :func:`terms`."""
+    if profile == INDIA_PROFILE:
+        return terms(question, profile=profile)
+    result: Counter[str] = Counter()
+    for word in _WORD_RE.findall(question.casefold()):
+        mapped = _glossary_terms(word)
+        if mapped is None:
+            result.update(terms(word))
+        else:
+            result.update(mapped)
+    return result
+
+
 def raw_question(ctx: DemoContext, prompt: str) -> str:
     """The lawyer's question: ``ctx.extras["question"]`` or, failing that, the ``<question>`` element of the
     rendered prompt (which is XML-escaped)."""
@@ -169,7 +258,7 @@ def rank_blocks(
     focused paragraph beats a long page), then document order."""
     india = profile == INDIA_PROFILE
     word_re = WORD_RE if india else _WORD_RE
-    wanted = terms(question, profile=profile)
+    wanted = question_terms(question, profile=profile)
     if not wanted:
         return []
     required = _required_overlap(wanted)
@@ -178,10 +267,10 @@ def rank_blocks(
         running = running_lines(document.passages) if india else frozenset()
         for block_index, text in enumerate(document.passages):
             found = terms(text, profile=profile)
-            matched = [stem for stem in wanted if stem in found]
+            matched = [stem for stem in wanted if term_count(stem, found)]
             if len(matched) >= required:
                 words = max(1, len(word_re.findall(text)))
-                density = sum(found[stem] for stem in matched) / words
+                density = sum(term_count(stem, found) for stem in matched) / words
                 cohesion = 0
                 if india:
                     cohesion = max(
@@ -237,7 +326,7 @@ def best_sentence(
     a heading, then the first one wins. Lines in ``running`` (see :func:`running_lines`) are ignored.
     ``profile="in"``: the danda ends a sentence too, and each question term counts ``1 / n`` when ``n``
     sentences of ``text`` contain it (a term found in every sentence says little about which one answers)."""
-    wanted = terms(question, profile=profile)
+    wanted = question_terms(question, profile=profile)
     india = profile == INDIA_PROFILE
     endings = _IN_SENTENCE_END if india else _SENTENCE_END
     sentences = _sentences(text, running, profile)
@@ -246,7 +335,7 @@ def best_sentence(
     best = ""
     best_key: tuple[Fraction, bool] = (Fraction(-1), False)
     for sentence, sentence_terms in zip(sentences, found, strict=True):
-        matched = [stem for stem in wanted if stem in sentence_terms]
+        matched = [stem for stem in wanted if term_count(stem, sentence_terms)]
         if india:
             score = sum((Fraction(1, spread[stem]) for stem in matched), Fraction(0))
         else:
@@ -315,6 +404,7 @@ def answer(ctx: DemoContext, documents: list[CitationDocument], question: str) -
 __all__ = [
     "ANSWER_TEXTS",
     "CLOSING_TEXT",
+    "HU_QUESTION_GLOSSARY",
     "INTRO_TEXT",
     "NO_ANSWER_TEXT",
     "PARAGRAPH_BREAK",
@@ -322,8 +412,10 @@ __all__ = [
     "answer",
     "answer_language",
     "best_sentence",
+    "question_terms",
     "rank_blocks",
     "raw_question",
     "running_lines",
+    "term_count",
     "terms",
 ]

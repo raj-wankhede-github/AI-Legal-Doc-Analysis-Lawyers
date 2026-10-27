@@ -60,6 +60,7 @@
     "recovery_done": "Elmentettem a kódokat",
     "recovery_file_header": "Verdictum – helyreállítási kódok ({{email}})",
     "recovery_file_note": "Minden kód egyszer használható. Tárolja biztonságos helyen, és senkinek ne adja ki.",
+    "recovery_file_name": "verdictum-helyreallitasi-kodok.txt",
     "disable": "Kétlépcsős azonosítás kikapcsolása",
     "disable_text": "A kikapcsoláshoz adja meg a jelszavát és egy hitelesítő vagy helyreállítási kódot.",
     "disable_password": "Jelszó",

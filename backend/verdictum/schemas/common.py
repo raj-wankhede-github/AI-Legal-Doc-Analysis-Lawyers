@@ -67,10 +67,17 @@ class TaxItem(APIModel):
     label_mr: str | None
 
 
-class TaxonomyResponse(BaseModel):
+class TaxonomyGroups(BaseModel):
     case_types: list[TaxItem]
     procedural_stages: list[TaxItem]
     objectives: list[TaxItem]
+
+
+class TaxonomyResponse(TaxonomyGroups):
+    """Active items for pickers. ``inactive`` holds the deactivated items, only so that existing
+    cases and templates that keep such a key can show its label; they are never offered."""
+
+    inactive: TaxonomyGroups
 
 
 class DirectoryUser(APIModel):

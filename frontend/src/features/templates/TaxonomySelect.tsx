@@ -1,10 +1,10 @@
 import { NativeSelect, type NativeSelectProps } from '@mantine/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { taxonomyLabel, useTaxonomy } from '../../api/auth';
-import type { Tax, Taxonomy, TaxonomyKind } from '../../api/types';
+import { findTaxonomyItem, taxonomyLabel, useTaxonomy } from '../../api/auth';
+import type { Tax, TaxonomyGroups, TaxonomyKind } from '../../api/types';
 
-const TAXONOMY_FIELD: Record<TaxonomyKind, keyof Taxonomy> = {
+const TAXONOMY_FIELD: Record<TaxonomyKind, keyof TaxonomyGroups> = {
   case_type: 'case_types',
   procedural_stage: 'procedural_stages',
   objective: 'objectives',
@@ -22,7 +22,8 @@ export interface TaxonomySelectProps
 
 /**
  * Native select over the firm taxonomy (active items, localised labels). A stored key that is no
- * longer active stays selectable and is labelled "(inaktív)" so editing never silently drops it.
+ * longer active stays selectable, under its label and marked "(inactive)", so editing never silently
+ * drops it.
  */
 export function TaxonomySelect({ kind, value, onChange, emptyLabel, ...props }: TaxonomySelectProps) {
   const { t, i18n } = useTranslation('templates');
@@ -36,7 +37,9 @@ export function TaxonomySelect({ kind, value, onChange, emptyLabel, ...props }: 
       ...items.map((item) => ({ value: item.key, label: taxonomyLabel(item, language) ?? item.key })),
     ];
     if (value && !items.some((item) => item.key === value)) {
-      data.push({ value, label: t('editor.inactive_option', { key: value }) });
+      // A deactivated item keeps its label ("Labour law (inactive)"); an unknown key shows as is.
+      const label = taxonomyLabel(findTaxonomyItem(taxonomy, kind, value), language) ?? value;
+      data.push({ value, label: t('editor.inactive_option', { key: label }) });
     }
     return data;
   }, [taxonomy, kind, emptyLabel, language, value, t]);

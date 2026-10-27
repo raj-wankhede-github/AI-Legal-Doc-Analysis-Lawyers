@@ -3,7 +3,16 @@
  * Inter typeface (Noto Sans Devanagari for Hindi and Marathi text), calm surfaces and generous
  * spacing. Light scheme is the default; dark is supported.
  */
-import { createTheme, type MantineColorsTuple } from '@mantine/core';
+import {
+  createTheme,
+  darken,
+  DEFAULT_THEME,
+  mergeThemeOverrides,
+  type CSSVariablesResolver,
+  type MantineColorsTuple,
+  type MantineThemeOverride,
+} from '@mantine/core';
+import type { TFunction } from 'i18next';
 
 /** Navy ramp; shade 7 is the brand navy #1B2A4A. */
 export const navy: MantineColorsTuple = [
@@ -33,22 +42,29 @@ export const gold: MantineColorsTuple = [
   '#6b5528',
 ];
 
+/** Dark-scheme primary shade (see `primaryShade` in the theme). */
+export const PRIMARY_SHADE_DARK = 5;
+
 export const BRAND_NAVY = '#1B2A4A';
 export const BRAND_GOLD = '#B8964E';
 
 /**
  * Inter has no Devanagari glyphs, so Hindi and Marathi characters fall through to the self-hosted
- * Noto Sans Devanagari (styles/global.css) before any system font.
+ * Noto Sans Devanagari (styles/global.css) before any system font. Every font stack of the app
+ * names it before its generic family (also the monospace one and the document viewer's serif one;
+ * checked by `src/__tests__/fontStacks.test.ts`).
  */
 const FONT_STACK =
   "Inter, 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 export const theme = createTheme({
   primaryColor: 'navy',
-  primaryShade: { light: 7, dark: 4 },
+  // Dark scheme: navy-5, not navy-4: white button text on navy-4 reached only 3.7:1 (axe), on
+  // navy-5 it reaches 4.75:1. Light scheme: the brand navy.
+  primaryShade: { light: 7, dark: PRIMARY_SHADE_DARK },
   colors: { navy, gold },
   fontFamily: FONT_STACK,
-  fontFamilyMonospace: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  fontFamilyMonospace: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Devanagari', monospace",
   headings: {
     fontFamily: FONT_STACK,
     fontWeight: '650',
@@ -82,6 +98,13 @@ export const theme = createTheme({
         breadcrumb: { whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0, lineHeight: 1.35 },
       },
     },
+    // Case details on a phone: a long unbroken value (reference number, compound word) wraps
+    // inside the card instead of running past its edge.
+    DataList: { styles: { itemValue: { minWidth: 0, overflowWrap: 'anywhere' } } },
+    // Mantine's initial-focus placeholder is a role="presentation" child of role="menu", which only
+    // menuitem, group and separator may be (axe aria-required-children). Without it, opening a
+    // menu focuses its first item, as the WAI-ARIA menu button pattern describes.
+    Menu: { defaultProps: { withInitialFocusPlaceholder: false } },
     Tooltip: { defaultProps: { withArrow: true, openDelay: 150, multiline: true, maw: 360 } },
     Modal: { defaultProps: { centered: true, radius: 'md', overlayProps: { backgroundOpacity: 0.45, blur: 2 } } },
     Drawer: { defaultProps: { overlayProps: { backgroundOpacity: 0.35 } } },
@@ -94,3 +117,114 @@ export const theme = createTheme({
     Loader: { defaultProps: { type: 'dots' } },
   },
 });
+
+/**
+ * Mantine's `dimmed` text colours (#868e96 light, #828282 dark) reach only 3.1-3.3:1 on the page
+ * and card backgrounds, below the WCAG AA 4.5:1 for small text. These reach at least 4.9:1 on
+ * every light background the app uses (white, #f6f7fa, gray-0 to gray-2) and about 5:1 or more on
+ * the dark ones (dark-5 to dark-8), and stay lighter than body text.
+ */
+export const DIMMED_TEXT = { light: '#5f6670', dark: '#adadad' } as const;
+
+/**
+ * Light-scheme text in a theme colour uses the primary shade 7 by default: gold #9f8041 (3.7:1 on
+ * white, the outlined stage badges) and red #f03e3e (3.9:1, sign-out, range errors); input errors
+ * use red-6 (3.3:1). Text and outlines take the darker shades instead: gold-8 (5.1:1) and red-9
+ * (5.5:1). Fills: see {@link FILLED_SHADES}.
+ */
+export const LIGHT_TEXT_SHADES = { gold: 8, red: 9 } as const;
+
+/**
+ * Light-scheme text of the `light` variant (badges such as Ready, Active, OK, Supported by source,
+ * Moderate position, Not set up; light alerts, avatars and theme icons; the draft diff colours).
+ * Mantine writes shade 9 on shade 1, which stays below 4.5:1 for these colours: teal 4.3:1,
+ * orange 3.6:1, green 3.8:1, lime 3.3:1, yellow 2.7:1. These are shade 9 darkened just enough
+ * (Mantine `darken`: teal 0.05, orange and green 0.15, lime 0.2, yellow 0.3) to reach at least
+ * 4.6:1 on shade 1 and 5.4:1 on white; the badge backgrounds stay as they are. All other colours
+ * of the theme already pass with shade 9.
+ */
+export const LIGHT_VARIANT_TEXT = {
+  teal: '#087956',
+  green: '#257535',
+  lime: '#4a760a',
+  yellow: '#a15300',
+  orange: '#b83d0d',
+} as const;
+
+/**
+ * Dark-scheme link colour (`Anchor`): Mantine uses the primary shade 4 (#6a86b7), 3.7:1 on the
+ * cards (dark-6) and 4.5:1 on the header (dark-8). This lighter navy reaches 5.2:1 on a hovered
+ * table row (dark-5) and more on every darker background.
+ */
+export const DARK_ANCHOR = '#9db1d4';
+
+/**
+ * Filled red and teal carry white text (the High priority badge, danger confirmations such as
+ * "Delete draft", the current-version badge). Mantine fills them with shade 7 in the light scheme
+ * (white on red-7 3.8:1, on teal-7 3.1:1) and with the dark primary shade 5 in the dark one (white
+ * on red-5 2.8:1). Shade 9 reaches 5.5:1 (red) and 5.0:1 (teal) in both schemes; hover goes a
+ * little darker still.
+ */
+export const FILLED_SHADES = { red: 9, teal: 9 } as const;
+
+/** Light-scheme meta line in a question bubble (navy-1): the dimmed grey reaches only 4.45:1 there. */
+export const QUESTION_META_TEXT = { light: DEFAULT_THEME.colors.gray[7], dark: DIMMED_TEXT.dark } as const;
+
+function filledVariables(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(FILLED_SHADES).flatMap(([color, shade]) => [
+      [`--mantine-color-${color}-filled`, `var(--mantine-color-${color}-${shade})`],
+      [`--mantine-color-${color}-filled-hover`, darken(DEFAULT_THEME.colors[color]![shade]!, 0.1)],
+    ]),
+  );
+}
+
+export const cssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    '--mantine-color-dimmed': DIMMED_TEXT.light,
+    '--mantine-color-gold-text': `var(--mantine-color-gold-${LIGHT_TEXT_SHADES.gold})`,
+    '--mantine-color-gold-outline': `var(--mantine-color-gold-${LIGHT_TEXT_SHADES.gold})`,
+    '--mantine-color-red-text': `var(--mantine-color-red-${LIGHT_TEXT_SHADES.red})`,
+    '--mantine-color-error': `var(--mantine-color-red-${LIGHT_TEXT_SHADES.red})`,
+    ...Object.fromEntries(
+      Object.entries(LIGHT_VARIANT_TEXT).map(([color, value]) => [`--mantine-color-${color}-light-color`, value]),
+    ),
+    ...filledVariables(),
+    '--vd-question-meta': QUESTION_META_TEXT.light,
+  },
+  dark: {
+    '--mantine-color-dimmed': DIMMED_TEXT.dark,
+    '--mantine-color-anchor': DARK_ANCHOR,
+    '--mantine-color-navy-text': DARK_ANCHOR,
+    ...filledVariables(),
+    '--vd-question-meta': QUESTION_META_TEXT.dark,
+  },
+});
+
+/**
+ * The theme in the current UI language: names that Mantine leaves empty or writes in English
+ * (the close button of every Modal and Drawer, the password visibility toggle, the
+ * previous/next/first/last pagination controls) come from the locale bundles. A component that
+ * sets the same prop itself replaces the default. Used by `AppMantineProvider`.
+ */
+export function localizedTheme(t: TFunction): MantineThemeOverride {
+  const close = { 'aria-label': t('common:actions.close') };
+  return mergeThemeOverrides(
+    theme,
+    createTheme({
+      components: {
+        Modal: { defaultProps: { closeButtonProps: close } },
+        Drawer: { defaultProps: { closeButtonProps: close } },
+        PasswordInput: { defaultProps: { visibilityToggleButtonProps: { 'aria-label': t('common:password_visibility') } } },
+        Pagination: {
+          defaultProps: {
+            getControlProps: (control: 'first' | 'previous' | 'last' | 'next') => ({
+              'aria-label': t(`common:pagination.${control}`),
+            }),
+          },
+        },
+      },
+    }),
+  );
+}

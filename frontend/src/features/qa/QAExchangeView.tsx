@@ -6,12 +6,17 @@ import type { QAExchange } from '../../api/qa';
 import { SourceChip } from '../../components';
 import { useFormatters } from '../../i18n/format';
 import { usePageLabel } from '../../i18n/pageLabel';
-import { isUncitedBlock, numberCitations, splitTrailingWhitespace } from './citations';
+import { answerQuote, isUncitedBlock, numberCitations, splitTrailingWhitespace } from './citations';
 import { QuestionBubble } from './QuestionBubble';
 
 export interface QAExchangeViewProps {
   exchange: QAExchange;
   caseId: string;
+  /**
+   * Ids of the case's documents, once loaded: a citation of a document that is not among them was
+   * deleted (grey chip; the drawer says so). Unknown (`undefined`): every citation looks available.
+   */
+  documentIds?: ReadonlySet<string>;
 }
 
 const ANSWER_TEXT_STYLE = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.75 } as const;
@@ -28,8 +33,10 @@ const CHIP_WRAPPER_STYLE = { display: 'inline-block', margin: '0 3px', verticalA
  * One question and its answer. Answer blocks are rendered as plain text followed by numbered
  * citation chips (shared {@link SourceChip}: hover shows the quote, click opens the passage in the
  * SourceDrawer). Parts without citations are flagged when the server reports uncited content.
+ * A citation is block-level (its `cited_text` is the whole passage); the drawer highlights the words
+ * of the passage that the answer block quotes ({@link answerQuote}).
  */
-export function QAExchangeView({ exchange, caseId }: QAExchangeViewProps) {
+export function QAExchangeView({ exchange, caseId, documentIds }: QAExchangeViewProps) {
   const { t } = useTranslation('qa');
   const pageLabel = usePageLabel();
   const format = useFormatters();
@@ -71,7 +78,13 @@ export function QAExchangeView({ exchange, caseId }: QAExchangeViewProps) {
                     )}
                     {block.citations.map(({ number, citation }) => (
                       <span key={number} style={CHIP_WRAPPER_STYLE} data-testid="citation-chip">
-                        <SourceChip source={citation} label={String(number)} caseId={caseId} />
+                        <SourceChip
+                          source={citation}
+                          label={String(number)}
+                          caseId={caseId}
+                          quote={answerQuote(block.text, citation.cited_text)}
+                          deleted={documentIds !== undefined && !documentIds.has(citation.document_id)}
+                        />
                       </span>
                     ))}
                     {trailing}

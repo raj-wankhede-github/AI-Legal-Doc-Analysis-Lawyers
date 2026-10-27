@@ -14,7 +14,7 @@ import {
   makeSummary,
   makeVersion,
 } from '../../features/drafts/__tests__/draftFixtures';
-import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeMe, makeMeta } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import DraftEditorPage from '../DraftEditorPage';
@@ -136,7 +136,7 @@ describe('DraftEditorPage – reading and review flags', () => {
     expect(paragraph).toHaveTextContent('<script>alert(2)</script>');
   });
 
-  it('marks the paragraph text with the draft language (D17) and leaves Hungarian drafts without one', async () => {
+  it('marks the paragraph text and the edit fields with the draft language, Hungarian drafts too (WCAG 3.1.2)', async () => {
     const marathi = makeContent([
       makeSection({
         paragraphs: [makeParagraph({ text: 'आरोपीने दिनांक १४.०९.२०२६ रोजी नोटीस मिळाल्याचे मान्य केले आहे.' })],
@@ -149,10 +149,14 @@ describe('DraftEditorPage – reading and review flags', () => {
     expect(within(paragraphs()[0]!).getByText(/नोटीस/).closest('[lang]')).toHaveAttribute('lang', 'mr');
     view.unmount();
 
+    // A Hungarian draft records no output language; its text is still Hungarian, whatever the UI
+    // language, so screen readers and the spell checker of the edit fields read it as Hungarian.
     setup(makeDetail());
-    renderPage();
+    const { user } = renderPage();
     await waitForEditor();
-    expect(paragraphs().every((item) => item.querySelector('[lang]') === null)).toBe(true);
+    expect(paragraphs().every((item) => item.querySelector('[lang]')?.getAttribute('lang') === 'hu')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
+    expect(screen.getAllByTestId('paragraph-editor').every((field) => field.getAttribute('lang') === 'hu')).toBe(true);
   });
 
   it('moves focus through the flagged paragraphs with "Következő megjelölt bekezdés"', async () => {
@@ -204,6 +208,37 @@ describe('DraftEditorPage – reading and review flags', () => {
     expect(screen.getByTestId('version-history')).toBeInTheDocument();
   });
 
+  it.each<CaseRole>(['editor', 'viewer'])('offers no "Tervezet törlése" to an %s', async (role) => {
+    setup(makeDetail(), role);
+    renderPage();
+    await waitForEditor();
+    expect(screen.queryByRole('button', { name: 'Tervezet törlése' })).not.toBeInTheDocument();
+  });
+
+  it('lets the owner delete the draft after confirmation, then lists the case drafts', async () => {
+    const api = setup(makeDetail(), 'owner')
+      .on('DELETE', DETAIL_PATH, () => emptyResponse())
+      .on('GET', `/api/cases/${CASE_ID}/drafts`, []);
+    const { user } = renderPage();
+    await waitForEditor();
+    await user.click(screen.getByRole('button', { name: 'Tervezet törlése' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Törli a tervezetet?' });
+    expect(dialog).toHaveTextContent('A tervezet összes verziója véglegesen törlődik.');
+    await user.click(within(dialog).getByRole('button', { name: 'Mégse' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo('DELETE', DETAIL_PATH)).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Tervezet törlése' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Törli a tervezetet?' });
+    const readsBefore = api.callsTo('GET', DETAIL_PATH).length;
+    await user.click(within(confirm).getByRole('button', { name: 'Tervezet törlése' }));
+    expect(await screen.findByText('A tervezet törölve.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/cases/${CASE_ID}/drafts`));
+    expect(api.callsTo('DELETE', DETAIL_PATH)).toHaveLength(1);
+    // The deleted draft is not fetched again (a 404 in the browser console in the 2026-10-27 UI check).
+    expect(api.callsTo('GET', DETAIL_PATH)).toHaveLength(readsBefore);
+  });
+
   it('redirects a link naming the wrong case to the draft’s own case', async () => {
     installFetchMock()
       .on('GET', '/api/meta', makeMeta())
@@ -214,15 +249,43 @@ describe('DraftEditorPage – reading and review flags', () => {
     expect(router.state.location.search).toBe('?v=1');
   });
 
-  it('shows a translated error when the draft is not accessible', async () => {
-    setup(() => errorResponse(404, 'not_found'));
+  it('shows a not-found page with only a way back when the draft is not accessible', async () => {
+    const api = setup(() => errorResponse(404, 'not_found', { requestId: 'req-404' }));
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('A keresett elem nem található');
-    expect(screen.getByRole('heading', { level: 2, name: 'Tervezet szerkesztése' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'A tervezet nem található' })).toBeInTheDocument();
+    expect(screen.getByText('A tervezet nem létezik, vagy nincs hozzáférése a megtekintéséhez.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Vissza a tervezetekhez' })).toHaveAttribute(
       'href',
       `/cases/${CASE_ID}/drafts`,
     );
+    // Not an error to retry or to report: no "Edit draft" title, no retry button, no reference id.
+    expect(screen.queryByRole('heading', { name: 'Tervezet szerkesztése' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Újrapróbálás' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hivatkozási azonosító/)).not.toBeInTheDocument();
+    expect(api.callsTo('GET', DETAIL_PATH)).toHaveLength(1);
+  });
+
+  it("leads back to the case list when the link's case is not accessible either (another firm's draft)", async () => {
+    const api = setup(() => errorResponse(404, 'not_found'));
+    api.on('GET', `/api/cases/${CASE_ID}`, () => errorResponse(404, 'not_found'));
+    renderPage();
+    expect(await screen.findByRole('heading', { level: 2, name: 'A tervezet nem található' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Vissza az ügyekhez' })).toHaveAttribute('href', '/cases');
+    // The case's drafts page would only be a second not-found page.
+    expect(screen.queryByRole('link', { name: 'Vissza a tervezetekhez' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tervezetek' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Újrapróbálás' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the retry for other errors when the draft cannot be loaded', async () => {
+    let calls = 0;
+    setup(() => (++calls === 1 ? errorResponse(500, 'internal_error') : jsonResponse(makeDetail())));
+    const { user } = renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Váratlan szerverhiba történt.');
+    expect(screen.getByRole('heading', { level: 2, name: 'Tervezet szerkesztése' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Újrapróbálás' }));
+    await waitForEditor();
   });
 });
 
@@ -333,6 +396,35 @@ describe('DraftEditorPage – manual edits', () => {
               text: 'A kijavítás határideje [[HIÁNYZÓ: a kijavítás határideje]] volt.',
               needs_review: false,
             },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('lets the lawyer flag any paragraph that is not flagged for review (needs_review=true)', async () => {
+    const api = setup(makeDetail());
+    api.on('POST', VERSIONS_PATH, () => jsonResponse(secondVersion(), { status: 201 }));
+    const { user } = renderPage();
+    await waitForEditor();
+    await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
+    const items = paragraphs();
+    // Every paragraph has one control: "reviewed" when it is flagged for review, "flag" otherwise.
+    for (const [index, item] of items.entries()) {
+      const reviewed = within(item).queryByRole('checkbox', { name: 'Ellenőriztem, a jelölés törölhető' });
+      const flag = within(item).queryByRole('checkbox', { name: 'Felülvizsgálatra jelölöm a bekezdést' });
+      expect([index, reviewed !== null, flag !== null]).toEqual([index, index === 4, index !== 4]);
+    }
+    await user.click(within(items[0]!).getByRole('checkbox', { name: 'Felülvizsgálatra jelölöm a bekezdést' }));
+    await user.click(screen.getByRole('button', { name: 'Mentés új verzióként' }));
+    await waitFor(() => expect(api.callsTo('POST', VERSIONS_PATH)).toHaveLength(1));
+    expect(api.callsTo('POST', VERSIONS_PATH)[0]!.body).toEqual({
+      base_version_no: 1,
+      sections: [
+        {
+          key: 'fejlec',
+          paragraphs: [
+            { id: 'p-0f0fc179', text: 'Kovács & Társai Ügyvédi Iroda\nÜgyszámunk: KT/2026/0412', needs_review: true },
           ],
         },
       ],

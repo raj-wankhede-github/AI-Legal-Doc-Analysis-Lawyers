@@ -10,6 +10,11 @@ import { isLocale } from '../../i18n';
 import { LANGUAGE_CHOICES } from '../../i18n/languages';
 import { FULL_NAME_MAX_LENGTH } from './accountUtils';
 
+/** Languages whose translation awaits native review (`review: 'machine'`, "MT"). */
+const MACHINE_TRANSLATED = new Set<Locale>(
+  LANGUAGE_CHOICES.flatMap(({ value, review }) => (review === 'machine' ? [value] : [])),
+);
+
 export interface ProfileCardProps {
   me: Me;
 }
@@ -111,12 +116,19 @@ export function ProfileCard({ me }: ProfileCardProps) {
               const value = event.currentTarget.value;
               if (isLocale(value)) setLocale(value);
             }}
-            // Same choices as the header dropdown.
-            data={LANGUAGE_CHOICES.map(({ value, available }) => ({
+            // Same choices as the header dropdown, machine translations marked "MT" there too. A
+            // native <option> holds plain text only, so the badge becomes a suffix and its meaning
+            // the field's description while such a language is selected.
+            data={LANGUAGE_CHOICES.map(({ value, available, review }) => ({
               value,
-              label: tc(`languages.${value}`),
+              label:
+                review === 'machine'
+                  ? `${tc(`languages.${value}`)} · ${tc('languages_review_badge')}`
+                  : tc(`languages.${value}`),
               disabled: !available,
             }))}
+            description={MACHINE_TRANSLATED.has(locale) ? tc('languages_review_hint') : undefined}
+            data-testid="profile-language"
           />
           <ErrorAlert error={updateMe.error} />
           <Group justify="flex-end">

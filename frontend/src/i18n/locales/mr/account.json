@@ -60,6 +60,7 @@
     "recovery_done": "मी कोड जतन केले आहेत",
     "recovery_file_header": "Verdictum – पुनर्प्राप्ती कोड ({{email}})",
     "recovery_file_note": "प्रत्येक कोड एकदाच वापरता येतो. ते सुरक्षित ठेवा आणि कोणालाही देऊ नका.",
+    "recovery_file_name": "verdictum-recovery-codes.txt",
     "disable": "द्वि-स्तरीय पडताळणी अक्षम करा",
     "disable_text": "ती अक्षम करण्यासाठी आपला पासवर्ड आणि ऑथेंटिकेटर कोड किंवा पुनर्प्राप्ती कोड प्रविष्ट करा.",
     "disable_password": "पासवर्ड",

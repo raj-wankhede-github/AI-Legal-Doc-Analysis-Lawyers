@@ -57,6 +57,8 @@
     "version_info": "Current version: v{{version}}. Saving increases the version by one; drafts created earlier keep their own template version.",
     "validation_failed": "Please correct the highlighted fields.",
     "back": "Back to templates",
+    "not_found_title": "Template not found",
+    "not_found_text": "The template does not exist or you do not have access to it.",
     "read_only": "Read-only view – the template can be changed by the firm administrator.",
     "description_hint": "A short description that helps users choose when creating a draft.",
     "taxonomy_hint": "Leave empty to offer the template for any case.",

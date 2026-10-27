@@ -29,6 +29,7 @@ import { mfaPath, safeNextPath } from '../auth/redirect';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
+import { useDocumentTitle } from '../components/useDocumentTitle';
 import { Wordmark } from '../components/Wordmark';
 import { BRAND_NAVY } from '../theme';
 
@@ -69,6 +70,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  useDocumentTitle(t('login.title'));
 
   if (status === 'loading') return <LoadingState fullScreen />;
   if (status === 'mfa_pending') return <Navigate to={mfaPath(next)} replace />;

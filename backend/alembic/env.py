@@ -39,7 +39,9 @@ DATABASE_URL_ENV = "VERDICTUM_DATABASE_URL"
 MIGRATION_LOCK_KEY = 7_265_100_418_001
 # Objects that exist only in the migration (PostgreSQL-specific) and are not mapped in the ORM. Autogenerate
 # must not propose dropping them.
-MIGRATION_ONLY_INDEXES = frozenset({"ix_chunks_fts", "ix_chunks_fts_en", "ix_chunks_fts_deva"})
+MIGRATION_ONLY_INDEXES = frozenset(
+    {"ix_chunks_fts", "ix_chunks_fts_en", "ix_chunks_fts_deva", "ix_chunks_fts_simple"}
+)
 
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     # disable_existing_loggers=False: running migrations programmatically must not silence app loggers.

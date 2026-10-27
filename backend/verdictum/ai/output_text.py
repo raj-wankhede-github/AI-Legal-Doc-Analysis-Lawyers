@@ -13,6 +13,7 @@ The Hindi and Marathi texts are machine-written and need review by a native spea
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -44,6 +45,7 @@ class DraftTexts:
     lawyer_flag_note: str  # review note when the lawyer flags a paragraph by hand
     unknown_placeholder: str  # prefix of the note listing unknown template placeholders
     missing_case_data: str  # prefix of the note listing empty case fields a fixed section needs
+    full_stop: str  # the sentence end the service adds to a note: the danda in Hindi, "." otherwise
     failed_section: str  # marker description of an optional AI section that failed ({title})
     failed_note: str  # its review note ({code})
     failed_missing: str  # its missing-information line ({title})
@@ -55,6 +57,7 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         lawyer_flag_note=LAWYER_FLAG_NOTE,
         unknown_placeholder="Ismeretlen helyőrző a sablonban: ",
         missing_case_data="Az ügy adataiból hiányzik: ",
+        full_stop=".",
         failed_section="{title} – a szakaszt az MI nem tudta elkészíteni, kézi kidolgozás szükséges",
         failed_note="Az MI-generálás sikertelen ({code}); a szakaszt kézzel kell elkészíteni.",
         failed_missing="{title}: a szakasz kidolgozása",
@@ -64,6 +67,7 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         lawyer_flag_note="Flagged for review by the advocate.",
         unknown_placeholder="Unknown placeholder in the template: ",
         missing_case_data="Missing from the case data: ",
+        full_stop=".",
         failed_section="{title} – the AI could not write this section; it must be drafted by hand",
         failed_note="AI generation failed ({code}); the section must be written by hand.",
         failed_missing="{title}: drafting of the section",
@@ -73,6 +77,7 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         lawyer_flag_note="अधिवक्ता ने समीक्षा के लिए चिह्नित किया।",
         unknown_placeholder="टेम्पलेट में अज्ञात प्लेसहोल्डर: ",
         missing_case_data="मामले के विवरण में अनुपलब्ध: ",
+        full_stop="।",
         failed_section="{title} – यह खंड AI नहीं लिख सका; इसे हाथ से तैयार करना होगा",
         failed_note="AI निर्माण विफल रहा ({code}); यह खंड हाथ से लिखना होगा।",
         failed_missing="{title}: खंड का प्रारूपण",
@@ -82,6 +87,7 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         lawyer_flag_note="वकिलांनी तपासणीसाठी चिन्हांकित केले.",
         unknown_placeholder="नमुन्यात अज्ञात प्लेसहोल्डर: ",
         missing_case_data="प्रकरणाच्या तपशिलात अनुपलब्ध: ",
+        full_stop=".",
         failed_section="{title} – हा विभाग AI लिहू शकले नाही; तो हाताने तयार करावा लागेल",
         failed_note="AI निर्मिती अयशस्वी ({code}); हा विभाग हाताने लिहावा लागेल.",
         failed_missing="{title}: विभागाचा मसुदा तयार करणे",
@@ -95,6 +101,21 @@ def draft_texts(language: str) -> DraftTexts:
     return DRAFT_TEXTS.get(language, DRAFT_TEXTS["hu"])
 
 
+# A sentence end: full stop, question or exclamation mark, ellipsis, danda or double danda, optionally
+# followed by closing quotes or brackets.
+_SENTENCE_END_RE = re.compile(r"[.!?\u2026\u0964\u0965][\"'\u201d\u2019\u00bb)\]]*$")
+
+
+def as_sentence(text: str, language: str) -> str:
+    """``text`` ending with a sentence end: the full stop of ``language`` (:attr:`DraftTexts.full_stop`) is
+    added when it has none, so notes joined one after another (a Word comment) do not run into each other.
+    Idempotent; an empty text stays empty."""
+    stripped = text.rstrip()
+    if not stripped or _SENTENCE_END_RE.search(stripped):
+        return stripped
+    return stripped + draft_texts(language).full_stop
+
+
 __all__ = [
     "DEFAULT_MARKER_NOTE",
     "DRAFT_TEXTS",
@@ -104,5 +125,6 @@ __all__ = [
     "NO_GUIDANCE",
     "DraftTexts",
     "MetadataLabels",
+    "as_sentence",
     "draft_texts",
 ]
