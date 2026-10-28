@@ -150,7 +150,7 @@
       "percent": "{{percent}}% of the budget used",
       "remaining": "Remaining budget: {{amount}}",
       "unlimited": "No monthly budget is set (unlimited).",
-      "disabled": "AI features are disabled (USD 0 budget).",
+      "disabled": "AI features are disabled (the budget is 0).",
       "spent_this_month": "Spent this month: {{amount}}",
       "exceeded": "The budget is used up – new AI work is refused.",
       "level": {
@@ -400,6 +400,9 @@
     "pagination": "Job list pages",
     "polling": "While jobs are queued or running, the list refreshes every 5 seconds."
   },
+  "money": {
+    "rate_hint": "Amounts in rupees at a fixed rate of US$1 = {{rate}}. AI costs are billed in US$."
+  },
   "settings": {
     "title": "Settings",
     "subtitle": "Firm settings and security policies",
@@ -432,12 +435,15 @@
     "budget": {
       "title": "AI budget",
       "label": "Monthly AI budget (USD)",
+      "label_inr": "Monthly AI budget (₹)",
       "help": "Leave empty for unlimited. 0 disables every AI feature. Once the budget is reached, new AI work is refused; the budget restarts at the beginning of every month (UTC).",
       "placeholder": "Unlimited",
       "errors": {
         "budget_invalid": "Enter a valid amount.",
         "budget_range": "The budget must be between 0 and 100,000 USD.",
-        "budget_decimals": "Use at most two decimal places."
+        "budget_decimals": "Use at most two decimal places.",
+        "budget_range_inr": "The budget must be between ₹0 and {{max}}.",
+        "budget_whole_rupees": "Enter whole rupees without decimals."
       }
     },
     "save": "Save settings",

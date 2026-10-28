@@ -6,7 +6,7 @@ import { CASE_ID, makeUsageReport, plain } from '../../features/admin/__tests__/
 import i18n from '../../i18n';
 import { pickDay } from '../../test/dates';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeAdmin } from '../../test/fixtures';
+import { makeAdmin, makeMeta } from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import AdminUsagePage from '../AdminUsagePage';
 
@@ -25,7 +25,9 @@ class SizedResizeObserver implements ResizeObserver {
 }
 
 function setup(report: UsageReport = makeUsageReport()): FetchMock {
-  return installFetchMock().on('GET', '/api/admin/usage', () => jsonResponse(report));
+  return installFetchMock()
+    .on('GET', '/api/meta', makeMeta())
+    .on('GET', '/api/admin/usage', () => jsonResponse(report));
 }
 
 function render() {
@@ -104,6 +106,38 @@ describe('AdminUsagePage', () => {
     expect(within(rows[1]!).getByTestId('usage-error-code')).toHaveTextContent('ai_refused');
     expect(plain(rows[1]!.textContent)).toContain('< 0,0001 USD');
     expect(within(rows[1]!).getByText('Rendszer')).toBeInTheDocument();
+    // Hungarian keeps US$, so there is no rupee rate hint.
+    expect(screen.queryByTestId('usage-rate-hint')).not.toBeInTheDocument();
+  });
+
+  it.each<Locale>(['en', 'hi', 'mr'])('[%s] shows every amount in rupees at the rate and names the rate', async (locale) => {
+    await i18n.changeLanguage(locale);
+    setup();
+    renderWithProviders(<AdminUsagePage />, { me: makeAdmin({ locale }) });
+    // US$12.3456 × 95.95.
+    expect((await screen.findByTestId('kpi-cost-value')).textContent).toBe('₹1,184.56');
+    expect(screen.getByTestId('budget-card')).toHaveTextContent('₹4,797.50 / ₹9,595.00');
+    expect(screen.getByTestId('budget-card')).toHaveTextContent('₹4,797.50');
+    const rows = screen.getAllByTestId('usage-call-row');
+    expect(rows[0]).toHaveTextContent('₹11.85');
+    expect(rows[1]).toHaveTextContent('< ₹0.01');
+    expect(screen.getByTestId('usage-by-purpose-legend')).toHaveTextContent('₹575.70');
+    expect(screen.getByTestId('usage-by-case')).toHaveTextContent('₹1,055.45');
+    expect(screen.getByTestId('usage-rate-hint')).toHaveTextContent('₹95.95');
+    // No US$ amount (the rate hint names US$1, the billing currency).
+    expect(document.body).not.toHaveTextContent(/\$\d+\.\d|USD/);
+  });
+
+  it('[en] waits for the rupee rate instead of showing US$ first', async () => {
+    await i18n.changeLanguage('en');
+    installFetchMock()
+      .on('GET', '/api/meta', () => new Promise<Response>(() => {}))
+      .on('GET', '/api/admin/usage', () => jsonResponse(makeUsageReport()));
+    renderWithProviders(<AdminUsagePage />, { me: makeAdmin({ locale: 'en' }) });
+    expect(await screen.findByTestId('usage-loading')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId('kpi-cost-value')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/US\$|USD/);
   });
 
   it('does not force the recent calls table wider than its card on a 1366 px desktop', async () => {

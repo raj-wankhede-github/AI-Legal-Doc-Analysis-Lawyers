@@ -124,8 +124,10 @@ saved on the account applies.
 #### Dashboard
 
 The dashboard of the firm administrator. It shows her open cases (3), the documents in them (5) and this
-month's AI cost against the firm's monthly budget: US$28.98 of US$50.00, 58%, 210 AI calls. In the English
-interface amounts use decimal points (`US$50.00`); in Hungarian they read `50,00 USD`. These cost figures are
+month's AI cost against the firm's monthly budget: US$28.98 of US$50.00, 58%, 210 AI calls. Since 2026-10-28 the
+English, Hindi and Marathi interface show amounts in rupees at the fixed rate `VERDICTUM_USD_INR_RATE`
+(`₹2,780.63` of `₹4,797.50` at the default 95.95); the English screenshots were taken before and still show US$.
+In Hungarian amounts read `50,00 USD`. These cost figures are
 **illustrative demo data** from the seed (see the notice above). Below are her open cases with case type,
 procedural stage, document count, her case role and the date of the last change. The *DEMO MODE* badge in the
 header marks the offline demo provider, and the language dropdown next to it shows *English*. The

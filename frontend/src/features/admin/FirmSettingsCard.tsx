@@ -44,8 +44,9 @@ import {
 import { useAuth } from '../../auth/context';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess, useNotifyError } from '../../components/notify';
-import { usdInputFormat } from '../../i18n/format';
-import { MAX_BUDGET_USD, parseBudgetInput } from './adminUtils';
+import { formatRate, formatRupees, moneyInputFormat, type MoneyDisplay } from '../../i18n/format';
+import { useMoney } from '../../i18n/useMoney';
+import { budgetInputValue, maxBudgetInput, parseBudgetInput } from './adminUtils';
 
 const FIRM_NAME_MAX_LENGTH = 200;
 
@@ -91,16 +92,18 @@ function InstallDefaultsButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
+function FirmSettingsForm({ initial, money }: { initial: FirmSettings; money: MoneyDisplay }) {
   const { t, i18n } = useTranslation('admin');
   const { t: tc } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const { me } = useAuth();
   const { data: meta } = useMeta();
   const update = useUpdateFirmSettings();
   const [name, setName] = useState(initial.name);
   const [mfaRequired, setMfaRequired] = useState(initial.mfa_required);
-  const [budget, setBudget] = useState<number | string>(initial.monthly_ai_budget_usd ?? '');
+  // The budget input shows the stored US$ budget in the display currency (whole rupees in English,
+  // Hindi and Marathi); saving converts it back to US$.
+  const initialBudget = budgetInputValue(initial.monthly_ai_budget_usd, money);
+  const [budget, setBudget] = useState<number | string>(initialBudget);
   const [legalProfile, setLegalProfile] = useState<LegalProfile>(initial.legal_profile);
   const [defaultLanguage, setDefaultLanguage] = useState<ContentLanguage>(initial.default_content_language);
   const [visionFallback, setVisionFallback] = useState(initial.ocr_vision_fallback);
@@ -114,19 +117,23 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
       : submitted && trimmedName.length === 0
         ? t('settings.firm.name_required')
         : undefined;
-  const budgetResult = parseBudgetInput(budget);
-  const budgetError = budgetResult.ok ? undefined : t(`settings.budget.errors.${budgetResult.error}`);
+  const budgetMax = maxBudgetInput(money);
+  const budgetResult = parseBudgetInput(budget, money);
+  const budgetError = budgetResult.ok
+    ? undefined
+    : t(`settings.budget.errors.${budgetResult.error}`, { max: formatRupees(budgetMax, 0) });
   // The default document language comes from the (possibly newly chosen) profile's output languages.
   const languageOptions = LEGAL_PROFILE_SPECS[legalProfile].output_languages;
   // The deployment switch is the master switch: when it is off, the firm switch has no effect, so it
   // is shown off and disabled; the note under it says whether the firm's own setting is on.
   const deploymentVisionOff = meta?.ocr_vision_fallback === false;
-  const usdFormat = usdInputFormat(language);
+  const moneyFormat = moneyInputFormat(money);
 
   const changes: UpdateFirmSettingsRequest = {};
   if (trimmedName !== initial.name) changes.name = trimmedName;
   if (mfaRequired !== initial.mfa_required) changes.mfa_required = mfaRequired;
-  if (budgetResult.ok && budgetResult.value !== initial.monthly_ai_budget_usd) {
+  // An untouched rupee budget is no change, even when its rupees convert back to another cent.
+  if (budgetResult.ok && budgetResult.value !== initial.monthly_ai_budget_usd && budget !== initialBudget) {
     changes.monthly_ai_budget_usd = budgetResult.value;
   }
   if (legalProfile !== initial.legal_profile) changes.legal_profile = legalProfile;
@@ -268,27 +275,33 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
             </Title>
           </Group>
           <NumberInput
-            label={t('settings.budget.label')}
+            label={money.currency === 'INR' ? t('settings.budget.label_inr') : t('settings.budget.label')}
             description={t('settings.budget.help')}
             placeholder={t('settings.budget.placeholder')}
             value={budget}
             onChange={setBudget}
             min={0}
-            max={MAX_BUDGET_USD}
+            max={budgetMax}
             clampBehavior="none"
             allowNegative={false}
-            decimalScale={2}
-            fixedDecimalScale
-            decimalSeparator={usdFormat.decimalSeparator}
+            allowDecimal={moneyFormat.decimalScale > 0}
+            decimalScale={moneyFormat.decimalScale}
+            fixedDecimalScale={moneyFormat.decimalScale > 0}
+            decimalSeparator={moneyFormat.decimalSeparator}
             allowedDecimalSeparators={['.', ',']}
-            thousandSeparator={usdFormat.thousandSeparator}
-            thousandsGroupStyle={usdFormat.thousandsGroupStyle}
-            prefix={usdFormat.prefix}
-            suffix={usdFormat.suffix}
+            thousandSeparator={moneyFormat.thousandSeparator}
+            thousandsGroupStyle={moneyFormat.thousandsGroupStyle}
+            prefix={moneyFormat.prefix}
+            suffix={moneyFormat.suffix}
             hideControls
             error={budgetError}
             maw={520}
           />
+          {money.currency === 'INR' && money.rate !== null && (
+            <Text size="xs" c="dimmed" maw={520} data-testid="budget-rate-hint">
+              {t('money.rate_hint', { rate: formatRate(money.rate) })}
+            </Text>
+          )}
         </Stack>
         <ErrorAlert error={update.error} />
         <Group justify="space-between" wrap="wrap">
@@ -342,9 +355,10 @@ function FirmSettingsForm({ initial }: { initial: FirmSettings }) {
 export function FirmSettingsCard() {
   const { t } = useTranslation('admin');
   const settings = useFirmSettings();
+  const money = useMoney();
   return (
     <Card data-testid="firm-settings">
-      {settings.isPending ? (
+      {settings.isPending || money.pending ? (
         <Stack gap="sm">
           <Skeleton height={36} />
           <Skeleton height={36} />
@@ -361,8 +375,11 @@ export function FirmSettingsCard() {
             settings.data.legal_profile,
             settings.data.default_content_language,
             String(settings.data.ocr_vision_fallback),
+            money.currency,
+            String(money.rate),
           ].join('\u0000')}
           initial={settings.data}
+          money={money}
         />
       )}
     </Card>

@@ -91,7 +91,8 @@ dropdown at the top right switches it to Magyar (Hungarian).
 ### Dashboard
 
 The lawyer's open cases, the documents in them, and this month's AI cost against the firm's monthly budget
-(illustrative demo figures, US$28.98 of US$50.00). The *DEMO MODE* badge marks the offline demo provider.
+(illustrative demo figures, US$28.98 of US$50.00 in this screenshot; the English interface now shows them in
+rupees, ₹2,780.63 of ₹4,797.50 at the default rate). The *DEMO MODE* badge marks the offline demo provider.
 
 ![Dashboard with open cases, document count and AI cost against the monthly budget](docs/images/screenshots-en/02-dashboard.png)
 
@@ -199,8 +200,11 @@ each user, and the pending invitations. An invitation link is valid for 72 hours
 ![Users table with four users, one with two-step verification on, and the invitations section with one pending invitation](docs/images/screenshots-en/18-admin-users.png)
 
 The administrator's usage report: the monthly budget, AI calls, tokens, the daily cost and a breakdown by
-purpose. In the English interface amounts use decimal points (US$28.98 / US$50.00); in Hungarian they read
-*50,00 USD*. Totals and budgets have two decimals, per-purpose and per-call costs four (US$6.7257). The cost
+purpose. The English, Hindi and Marathi interface show amounts in rupees at a fixed rate
+(`VERDICTUM_USD_INR_RATE`, default 95.95, verify) with Indian digit grouping and two decimals (₹2,780.63 /
+₹4,797.50); the Hungarian interface keeps US$ (*50,00 USD*) with two decimals for totals and budgets and four for
+per-purpose and per-call costs. Costs are stored, billed and exported in US$. The English screenshot below was
+taken before the rupee display and still shows US$. The cost
 figures are **illustrative demo data** written by the seed (Claude token counts priced with the app's price
 table, rows labelled *illustrative*); the demo provider's own calls cost nothing.
 

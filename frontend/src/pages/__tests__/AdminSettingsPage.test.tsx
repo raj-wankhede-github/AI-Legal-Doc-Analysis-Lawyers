@@ -110,12 +110,7 @@ describe('AdminSettingsPage — firm settings', () => {
     await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ mfa_required: true }));
   });
 
-  it.each<[Locale, string]>([
-    ['en', 'US$10.50'],
-    ['hu', '10,50 USD'],
-    ['hi', '$10.50'],
-    ['mr', '$10.50'],
-  ])('[%s] shows the budget with two decimals and the currency like the usage page (%s)', async (locale, shown) => {
+  it.each<[Locale, string]>([['hu', '10,50 USD']])('[%s] shows the budget with two decimals and the currency like the usage page (%s)', async (locale, shown) => {
     const api = setup(makeSettings({ monthly_ai_budget_usd: 10.5 }));
     const { user } = renderInLanguage(locale);
     // The Hindi and Marathi bundles load lazily: look the label up again until it is there.
@@ -135,12 +130,7 @@ describe('AdminSettingsPage — firm settings', () => {
     await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ monthly_ai_budget_usd: 25 }));
   });
 
-  it.each<[Locale, string, string]>([
-    ['en', 'US$1,234.50', 'US$12,345.00'],
-    ['hu', '1 234,50 USD', '12 345,00 USD'],
-    ['hi', '$1,234.50', '$12,345.00'],
-    ['mr', '$1,234.50', '$12,345.00'],
-  ])('[%s] groups the thousands of the budget like the usage page (%s)', async (locale, shown, typed) => {
+  it.each<[Locale, string, string]>([['hu', '1 234,50 USD', '12 345,00 USD']])('[%s] groups the thousands of the budget like the usage page (%s)', async (locale, shown, typed) => {
     // The input showed "US$1234.50" while formatUsd elsewhere writes "US$1,234.50" (retest of t6-tenancy-5).
     const api = setup(makeSettings({ monthly_ai_budget_usd: 1234.5 }));
     const { user } = renderInLanguage(locale);
@@ -157,6 +147,58 @@ describe('AdminSettingsPage — firm settings', () => {
     await user.click(screen.getByRole('button', { name: i18n.t('admin:settings.save', { lng: locale }) }));
     await waitFor(() =>
       expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ monthly_ai_budget_usd: 12345 }),
+    );
+  });
+
+  /** The budget input of the rupee interface (the Hindi and Marathi bundles load lazily). */
+  async function rupeeBudget(locale: Locale): Promise<HTMLInputElement> {
+    return waitFor(
+      () => screen.getByLabelText(i18n.t('admin:settings.budget.label_inr', { lng: locale })) as HTMLInputElement,
+    );
+  }
+
+  function answerPatch(api: FetchMock): void {
+    api.on('PATCH', '/api/admin/settings', (request) =>
+      jsonResponse({ ...makeSettings(), ...(request.body as Partial<FirmSettings>) }),
+    );
+  }
+
+  it.each<Locale>(['en', 'hi', 'mr'])('[%s] takes the budget in whole rupees and saves it in US$', async (locale) => {
+    const api = setup(makeSettings({ monthly_ai_budget_usd: 10.5 }));
+    const { user } = renderInLanguage(locale);
+    const budget = await rupeeBudget(locale);
+    // US$10.50 × 95.95 = ₹1,007.48, shown in whole rupees.
+    await waitFor(() => expect(budget.value).toBe('₹1,007'));
+    expect(screen.getByTestId('budget-rate-hint')).toHaveTextContent('₹95.95');
+    // The unchanged rupee amount is no change, although ₹1,007 converts back to US$10.49.
+    expect(screen.getByRole('button', { name: i18n.t('admin:settings.save', { lng: locale }) })).toBeDisabled();
+    await user.clear(budget);
+    await user.type(budget, '1234567');
+    expect(budget.value).toBe('₹12,34,567');
+    answerPatch(api);
+    await user.click(screen.getByRole('button', { name: i18n.t('admin:settings.save', { lng: locale }) }));
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ monthly_ai_budget_usd: 12866.77 }),
+    );
+    // The saved US$12,866.77 reads back as the typed rupees.
+    await waitFor(() => expect(budget.value).toBe('₹12,34,567'));
+  });
+
+  it('[en] bounds the rupee budget by US$100,000 and saves an empty budget as unlimited', async () => {
+    const api = setup(makeSettings({ monthly_ai_budget_usd: 10.5 }));
+    const { user } = renderInLanguage('en');
+    const budget = await rupeeBudget('en');
+    await user.clear(budget);
+    await user.type(budget, '9595001');
+    expect(await screen.findByText('The budget must be between ₹0 and ₹95,95,000.')).toBeInTheDocument();
+    await user.clear(budget);
+    await user.type(budget, '9595000');
+    expect(screen.queryByText('The budget must be between ₹0 and ₹95,95,000.')).not.toBeInTheDocument();
+    await user.clear(budget);
+    answerPatch(api);
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/admin/settings')[0]?.body).toEqual({ monthly_ai_budget_usd: null }),
     );
   });
 

@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 187 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 391 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
+| `admin` | 395 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,503** | | | |
+| **Total** | **1,507** | | | |
 
-The 1,503 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,507 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -82,7 +82,9 @@ administration and layout fixes (`common:nav.account` for the phone menu, `commo
 `admin:audit.targets.*` names, `admin:audit.actions.auth_login_mfa_pending`,
 `admin:settings.vision_fallback_deployment_off_firm_on` and `admin:settings.profile_confirm_vision_off_deployment_off`),
 plus `drafts:review.deleted_sources` (2026-10-28, open bug OB-3: the review panel's note on paragraphs that cite a
-deleted document).
+deleted document), plus 4 keys of the rupee display of 2026-10-28 (`admin:money.rate_hint`,
+`admin:settings.budget.label_inr`, `admin:settings.budget.errors.budget_range_inr`,
+`admin:settings.budget.errors.budget_whole_rupees`).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -90,7 +92,9 @@ machine-written that day, and so were the Hindi and Marathi texts of the 2026-10
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
 `errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
 `documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of
-naming translated terms that cannot match Hungarian documents).
+naming translated terms that cannot match Hungarian documents). The Hindi and Marathi texts of the 4 rupee keys
+of 2026-10-28 and of the reworded `admin:usage.budget.disabled` (no longer "USD 0 budget", since these interfaces
+show rupees) were machine-written on 2026-10-28, **native review pending**.
 
 ## 2. Where the texts live and how they load
 
@@ -319,6 +323,9 @@ merges. The reviewer picks the way that suits them:
   | `hi` | `hi-IN` | 12,34,567.5 | 20 अक्टू॰ 2026 |
   | `mr` | `mr-IN-u-nu-latn` | 12,34,567.5 | 20 ऑक्टो, 2026 |
 
+  Money amounts (AI costs, budgets) are shown in rupees in English, Hindi and Marathi (`₹12,34,627.03`, `en-IN`
+  for all three, since `mr-IN-u-nu-latn` groups in thousands) at the fixed rate `VERDICTUM_USD_INR_RATE`, and in
+  US$ in Hungarian (`22,29 USD`); `formatMoney` in `format.ts`.
   Plain `mr-IN` would print Devanagari digits (`$२२.२९`). Page numbers, `{{count}}` values, number inputs and stored
   page labels use Latin digits, so `-u-nu-latn` keeps one screen from mixing both. Hindi CLDR already uses Latin
   digits.

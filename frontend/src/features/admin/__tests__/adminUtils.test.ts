@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { auditExportUrl } from '../../../api/admin';
 import i18n from '../../../i18n';
+import { moneyDisplay } from '../../../i18n/format';
 import {
   AUDIT_ACTION_PREFIXES,
   auditSearchParams,
+  budgetInputValue,
   budgetLevel,
   buildAuditQuery,
   codeKey,
@@ -17,6 +19,8 @@ import {
   isIsoDate,
   isLocked,
   isPlausibleEmail,
+  maxBudgetInput,
+  MAX_BUDGET_USD,
   jobRetryReason,
   parseAuditSearchParams,
   parseBudgetInput,
@@ -28,6 +32,11 @@ import {
   validateDateRange,
 } from '../adminUtils';
 import { plain } from './adminFixtures';
+
+/** The server's default `usd_inr_rate`. */
+const RATE = 95.95;
+const HU = moneyDisplay('hu', RATE);
+const EN = moneyDisplay('en', RATE);
 
 const NOW = new Date('2026-10-17T10:00:00Z');
 
@@ -80,25 +89,33 @@ describe('dates and periods', () => {
 });
 
 describe('money and budget', () => {
-  it('formats costs with a fixed 4 decimals (rows and breakdowns line up)', () => {
-    expect(plain(formatCost(12.3456, 'hu'))).toBe('12,3456 USD');
-    expect(plain(formatCost(80.5, 'hu'))).toBe('80,5000 USD');
-    expect(plain(formatCost('0.0123', 'hu'))).toBe('0,0123 USD');
-    expect(plain(formatCost(0.000042, 'hu'))).toBe('< 0,0001 USD');
-    expect(plain(formatCost(0, 'hu'))).toBe('0,0000 USD');
-    expect(formatCost(12.3456, 'en')).toBe('US$12.3456');
-    expect(formatCost(4.994, 'en')).toBe('US$4.9940');
-    expect(formatCost(3.339, 'en')).toBe('US$3.3390');
-    expect(formatCost(null, 'hu')).toBe('–');
-    expect(formatCost('abc', 'hu')).toBe('–');
+  it('formats costs with a fixed 4 decimals in US$ (rows and breakdowns line up)', () => {
+    expect(plain(formatCost(12.3456, HU))).toBe('12,3456 USD');
+    expect(plain(formatCost(80.5, HU))).toBe('80,5000 USD');
+    expect(plain(formatCost('0.0123', HU))).toBe('0,0123 USD');
+    expect(plain(formatCost(0.000042, HU))).toBe('< 0,0001 USD');
+    expect(plain(formatCost(0, HU))).toBe('0,0000 USD');
+    expect(formatCost(null, HU)).toBe('–');
+    expect(formatCost('abc', HU)).toBe('–');
+  });
+
+  it('formats costs in rupees with 2 decimals in English, Hindi and Marathi', () => {
+    expect(formatCost(12.3456, EN)).toBe('₹1,184.56');
+    expect(formatCost(4.994, EN)).toBe('₹479.17');
+    expect(formatCost('3.339', EN)).toBe('₹320.38');
+    expect(formatCost(0.00001, EN)).toBe('< ₹0.01');
+    expect(formatCost(0, EN)).toBe('₹0.00');
+    expect(formatCost(null, EN)).toBe('–');
+    expect(formatCost(12.3456, moneyDisplay('hi', RATE))).toBe('₹1,184.56');
+    expect(formatCost(12_345.6, moneyDisplay('mr', RATE))).toBe('₹11,84,560.32');
   });
 
   it('formats totals and budgets with 2 decimals', () => {
-    expect(formatCost(22.2883, 'en', 2)).toBe('US$22.29');
-    expect(formatCost(50, 'en', 2)).toBe('US$50.00');
-    expect(plain(formatCost(80.5, 'hu', 2))).toBe('80,50 USD');
-    expect(formatCost(0.003, 'en', 2)).toBe('< US$0.01');
-    expect(formatCost(0, 'en', 2)).toBe('US$0.00');
+    expect(plain(formatCost(80.5, HU, 2))).toBe('80,50 USD');
+    expect(plain(formatCost(0.003, HU, 2))).toBe('< 0,01 USD');
+    expect(formatCost(22.2883, EN, 2)).toBe('₹2,138.56');
+    expect(formatCost(50, EN, 2)).toBe('₹4,797.50');
+    expect(formatCost(0, EN, 2)).toBe('₹0.00');
   });
 
   it('formats latency', () => {
@@ -132,18 +149,57 @@ describe('money and budget', () => {
     expect(over.kind === 'limited' && over.exceeded && over.remaining === 0 && over.level === 'critical').toBe(true);
   });
 
-  it('validates the monthly budget input (empty = unlimited)', () => {
-    expect(parseBudgetInput('')).toEqual({ ok: true, value: null });
-    expect(parseBudgetInput('  ')).toEqual({ ok: true, value: null });
-    expect(parseBudgetInput(0)).toEqual({ ok: true, value: 0 });
-    expect(parseBudgetInput(250.5)).toEqual({ ok: true, value: 250.5 });
-    expect(parseBudgetInput('12,5')).toEqual({ ok: true, value: 12.5 });
-    expect(parseBudgetInput(100_000)).toEqual({ ok: true, value: 100_000 });
-    expect(parseBudgetInput(100_000.01)).toEqual({ ok: false, error: 'budget_range' });
-    expect(parseBudgetInput(-1)).toEqual({ ok: false, error: 'budget_range' });
-    expect(parseBudgetInput(1.234)).toEqual({ ok: false, error: 'budget_decimals' });
-    expect(parseBudgetInput('1e3')).toEqual({ ok: false, error: 'budget_invalid' });
-    expect(parseBudgetInput(Number.NaN)).toEqual({ ok: false, error: 'budget_invalid' });
+  it('validates the monthly budget input in US$ (empty = unlimited)', () => {
+    expect(parseBudgetInput('', HU)).toEqual({ ok: true, value: null });
+    expect(parseBudgetInput('  ', HU)).toEqual({ ok: true, value: null });
+    expect(parseBudgetInput(0, HU)).toEqual({ ok: true, value: 0 });
+    expect(parseBudgetInput(250.5, HU)).toEqual({ ok: true, value: 250.5 });
+    expect(parseBudgetInput('12,5', HU)).toEqual({ ok: true, value: 12.5 });
+    expect(parseBudgetInput(100_000, HU)).toEqual({ ok: true, value: 100_000 });
+    expect(parseBudgetInput(100_000.01, HU)).toEqual({ ok: false, error: 'budget_range' });
+    expect(parseBudgetInput(-1, HU)).toEqual({ ok: false, error: 'budget_range' });
+    expect(parseBudgetInput(1.234, HU)).toEqual({ ok: false, error: 'budget_decimals' });
+    expect(parseBudgetInput('1e3', HU)).toEqual({ ok: false, error: 'budget_invalid' });
+    expect(parseBudgetInput(Number.NaN, HU)).toEqual({ ok: false, error: 'budget_invalid' });
+    expect(budgetInputValue(50, HU)).toBe(50);
+    expect(budgetInputValue(null, HU)).toBe('');
+    expect(maxBudgetInput(HU)).toBe(MAX_BUDGET_USD);
+  });
+
+  it('takes the budget in whole rupees, saves it in US$ and reads it back as typed', () => {
+    const max = Math.floor(MAX_BUDGET_USD * RATE);
+    expect(maxBudgetInput(EN)).toBe(max);
+    for (const [inr, usd] of [
+      [1, 0.01],
+      [99, 1.03],
+      [2500, 26.06],
+      [99_999, 1042.2],
+      [100_000, 1042.21],
+      [max, MAX_BUDGET_USD],
+    ] as const) {
+      expect(parseBudgetInput(inr, EN)).toEqual({ ok: true, value: usd });
+      expect(budgetInputValue(usd, EN)).toBe(inr);
+    }
+    expect(parseBudgetInput('2,500', EN)).toEqual({ ok: true, value: 26.06 });
+    expect(parseBudgetInput('', EN)).toEqual({ ok: true, value: null });
+    expect(budgetInputValue(null, EN)).toBe('');
+    expect(parseBudgetInput(0, EN)).toEqual({ ok: true, value: 0 });
+    expect(parseBudgetInput(max + 1, EN)).toEqual({ ok: false, error: 'budget_range_inr' });
+    expect(parseBudgetInput(-1, EN)).toEqual({ ok: false, error: 'budget_range_inr' });
+    expect(parseBudgetInput(2.5, EN)).toEqual({ ok: false, error: 'budget_whole_rupees' });
+    expect(parseBudgetInput('abc', EN)).toEqual({ ok: false, error: 'budget_invalid' });
+  });
+
+  it.each([88, RATE, 99.99, 83.1234])('reads every whole-rupee budget back exactly at rate %s', (rate) => {
+    const display = moneyDisplay('en', rate);
+    const wrong: number[] = [];
+    for (let inr = 1; inr <= 30_000; inr += 1) {
+      const result = parseBudgetInput(inr, display);
+      if (!result.ok || result.value === null || result.value <= 0 || budgetInputValue(result.value, display) !== inr) {
+        wrong.push(inr);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 
   it("recognises the demo seed's illustrative usage rows, in both stored label forms", () => {

@@ -400,6 +400,9 @@
     "pagination": "Lapozás a feladatok között",
     "polling": "Amíg van várakozó vagy futó feladat, a lista 5 másodpercenként frissül."
   },
+  "money": {
+    "rate_hint": "Az összegek rúpiában, rögzített árfolyamon: 1 US$ = {{rate}}. Az MI-költségek számlázása US$-ban történik."
+  },
   "settings": {
     "title": "Beállítások",
     "subtitle": "Irodai beállítások és biztonsági előírások",
@@ -432,12 +435,15 @@
     "budget": {
       "title": "MI-költségkeret",
       "label": "Havi MI-költségkeret (USD)",
+      "label_inr": "Havi MI-költségkeret (₹)",
       "help": "Üresen hagyva korlátlan. 0 esetén minden MI-funkció le van tiltva. A keret elérése után az új MI-feladatokat a rendszer elutasítja; a keret minden hónap elején (UTC) újraindul.",
       "placeholder": "Korlátlan",
       "errors": {
         "budget_invalid": "Érvényes összeget adjon meg.",
         "budget_range": "A keret 0 és 100 000 USD között lehet.",
-        "budget_decimals": "Legfeljebb két tizedesjegy adható meg."
+        "budget_decimals": "Legfeljebb két tizedesjegy adható meg.",
+        "budget_range_inr": "A keret ₹0 és {{max}} között lehet.",
+        "budget_whole_rupees": "Egész rúpiát adjon meg, tizedesjegyek nélkül."
       }
     },
     "save": "Beállítások mentése",

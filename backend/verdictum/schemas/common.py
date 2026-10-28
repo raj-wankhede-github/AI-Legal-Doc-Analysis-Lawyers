@@ -99,6 +99,9 @@ class MetaResponse(BaseModel):
     ocr_content_languages: list[ContentLanguage]
     # Deployment-level vision fallback (off with the demo provider); each firm has its own switch as well.
     ocr_vision_fallback: bool
+    # Fixed rupees per US$ (VERDICTUM_USD_INR_RATE): the English, Hindi and Marathi interface show the
+    # stored US$ amounts in rupees at this rate. API amounts and CSV exports stay in US$.
+    usd_inr_rate: float
 
 
 class HealthResponse(BaseModel):
