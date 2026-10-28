@@ -294,3 +294,8 @@ Screenshots of these screens are in [screenshots.md](screenshots.md). A screen-b
 | Re-process a document; regenerate a failed draft from the UI | (product backlog) | Today an administrator can retry a *failed* ingest or draft job in *Feladatok*; a document that processed successfully is re-processed only when its content language is changed (FR-33). |
 | Rendered page previews; `.doc`, image and e-mail inputs; DOCX tables and firm letterhead | (product backlog) | |
 | Project `LICENSE` file | NF-20 | To be agreed with the client. |
+
+Smaller follow-ups of finished work are not repeated here; they are in [follow-ups.md](follow-ups.md). FU-1 to
+FU-10 came from the AI model settings work of 2026-10-28 (budget notices, the output cap, the passage budget for
+Haiku 5.5, the quality check of the cheaper models, the job lock, refusal pricing, the Batch API and clean-ups);
+FU-11 is a slow frontend test.

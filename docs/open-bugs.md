@@ -12,6 +12,8 @@ What goes where:
 - **The roadmap** ([../README.md](../README.md#status-and-roadmap),
   [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list)):
   features and reviews that are not done yet.
+- **[follow-ups.md](follow-ups.md):** follow-ups of finished work (smaller features, improvements and clean-ups)
+  that give no wrong result today.
 - **[security.md](security.md#known-gaps-and-residual-risks):** security gaps and residual risks.
 
 ## How to add an entry

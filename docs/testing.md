@@ -546,7 +546,8 @@ Frontend coverage is not measured.
 ## 13. Gaps and next steps
 
 This table lists what is not tested or measured yet. Defects that were found but not fixed yet, such as the
-misread cheque number on the Hindi OCR proof page, are in [open-bugs.md](open-bugs.md).
+misread cheque number on the Hindi OCR proof page, are in [open-bugs.md](open-bugs.md); follow-up work, including
+test work, is in [follow-ups.md](follow-ups.md).
 
 | Gap | Why it matters | Next step |
 |---|---|---|
@@ -565,6 +566,8 @@ misread cheque number on the Hindi OCR proof page, are in [open-bugs.md](open-bu
 | No independent penetration test or dedicated security review | Automated security tests are not a substitute | Commission one before production use |
 | No load or performance tests | Throughput and limits of a single host are unknown | Load test uploads, ingestion and concurrent AI jobs |
 | Frontend coverage not measured | Unknown blind spots in the UI | Add a coverage provider to Vitest |
+| A slow frontend test under load | A test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local runs on a loaded machine: on 2026-10-28 the India template-language test, with the default number of workers; on 2026-10-27 one unnamed test of the file. Both passed when the file was run again | Make it faster or split it ([FU-11](follow-ups.md#fu-11-make-the-slow-template-language-test-reliable-under-load)) |
+| Stale-lock re-queue of long analysis and draft jobs not tested | Analysis, draft and revision jobs do not refresh their lock, so a job running longer than 15 minutes might be picked up twice and billed twice | A test that holds a job past `STALE_AFTER` ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)) |
 | Full suite on PostgreSQL runs as the URL's role | RLS is covered only by the dedicated tests | Optional conftest mode that migrates and connects as an application role |
 | Automatic TLS on a real domain and the backup restore of files not exercised in tests | Verified manually only (local TLS, database restore) | Restore drills in operations ([Deployment §11](deployment.md#11-backup-and-restore)) |
 
