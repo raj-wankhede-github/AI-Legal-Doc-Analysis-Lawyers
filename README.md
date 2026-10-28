@@ -688,8 +688,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 | Audience | Start with |
 |---|---|
 | **Client / product** | [Vision and product walkthrough](docs/vision.md) · [Requirements traceability](docs/requirements-traceability.md) · [Workflows](docs/workflows.md) · [Glossary](docs/glossary.md) |
-| **Developers** | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Building blocks](docs/building-blocks.md) · [Data model](docs/data-model.md) · [API](docs/api.md) · [AI pipeline](docs/ai-pipeline.md) · [Prompts](docs/prompts.md) · [Testing](docs/testing.md) · [Open bugs](docs/open-bugs.md) · [ADRs](docs/adr/README.md) |
-| **Operators** | [Deployment](docs/deployment.md) · [Operations runbook](docs/operations.md) · [Third-party components](docs/third-party.md) |
+| **Developers** | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Building blocks](docs/building-blocks.md) · [Data model](docs/data-model.md) · [API](docs/api.md) · [AI pipeline](docs/ai-pipeline.md) · [AI costs](docs/ai-costs.md) · [Prompts](docs/prompts.md) · [Testing](docs/testing.md) · [Open bugs](docs/open-bugs.md) · [ADRs](docs/adr/README.md) |
+| **Operators** | [Deployment](docs/deployment.md) · [Operations runbook](docs/operations.md) · [AI costs](docs/ai-costs.md) · [Third-party components](docs/third-party.md) |
 | **Security reviewers** | [Security](docs/security.md) · [SECURITY.md](SECURITY.md) · [Data model: RLS](docs/data-model.md#5-tenant-isolation-and-row-level-security) · [ADR 0004](docs/adr/0004-tenant-isolation-app-level-and-rls.md) · [ADR 0008](docs/adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md) |
 
 ## Status and roadmap
