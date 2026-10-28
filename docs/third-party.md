@@ -15,6 +15,9 @@ It also records the copyleft check for this release.
 > `frontend/package-lock.json` and the Debian copyright files. The entries for Hindi and Marathi (the Tesseract
 > language packs, the Devanagari fonts and the Shree-Lipi test encoder) were checked on 2026-10-26 and 2026-10-27,
 > and the frontend counts were taken again on 2026-10-27, after `@mantine/dates` was added.
+> On 2026-10-28 the npm versions were brought up to date after the Dependabot minor-version update
+> (PR #20, 13 packages). It added or removed no package and changed no licence, so the package counts in §6
+> and §12 still hold.
 > The licence notes are engineering information to support the client's own review. **They are not legal advice.**
 
 Related documents: [Security](security.md) (sub-processors, supply-chain controls) ·
@@ -226,19 +229,19 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 |---|---|---|---|---|
 | @fontsource/inter | `^5.3.0` | 5.3.0 | OFL-1.1 | Self-hosted Inter font (see [§8](#8-fonts)) |
 | @fontsource/noto-sans-devanagari | `^5.3.0` | 5.3.0 | OFL-1.1 | Self-hosted Noto Sans Devanagari font for Hindi and Marathi text (see [§8](#8-fonts)) |
-| @mantine/core | `^9.7.2` | 9.7.2 | MIT | UI component library |
-| @mantine/hooks | `^9.7.2` | 9.7.2 | MIT | UI hooks |
-| @mantine/charts | `^9.7.2` | 9.7.2 | MIT | Charts on the usage and costs page (built on recharts) |
-| @mantine/dates | `^9.7.2` | 9.7.2 | MIT | Calendar day fields of the audit log and usage filters, which write the day in the interface language (`frontend/src/features/admin/DayInput.tsx`) |
-| @mantine/dropzone | `^9.7.2` | 9.7.2 | MIT | Upload drop zone |
-| @mantine/modals | `^9.7.2` | 9.7.2 | MIT | Dialogs and confirmations |
-| @mantine/notifications | `^9.7.2` | 9.7.2 | MIT | Toast notifications |
+| @mantine/core | `^9.7.3` | 9.7.3 | MIT | UI component library |
+| @mantine/hooks | `^9.7.3` | 9.7.3 | MIT | UI hooks |
+| @mantine/charts | `^9.7.3` | 9.7.3 | MIT | Charts on the usage and costs page (built on recharts) |
+| @mantine/dates | `^9.7.3` | 9.7.3 | MIT | Calendar day fields of the audit log and usage filters, which write the day in the interface language (`frontend/src/features/admin/DayInput.tsx`) |
+| @mantine/dropzone | `^9.7.3` | 9.7.3 | MIT | Upload drop zone |
+| @mantine/modals | `^9.7.3` | 9.7.3 | MIT | Dialogs and confirmations |
+| @mantine/notifications | `^9.7.3` | 9.7.3 | MIT | Toast notifications |
 | @tabler/icons-react | `^3.49.0` | 3.49.0 | MIT | Icons |
-| @tanstack/react-query | `^5.104.3` | 5.104.3 | MIT | Server state, caching and polling of job-backed resources |
+| @tanstack/react-query | `^5.104.5` | 5.104.5 | MIT | Server state, caching and polling of job-backed resources |
 | dayjs | `^1.11.23` | 1.11.23 | MIT | Dates (required by @mantine/dates: month and weekday names of the calendar), with the Hungarian, Hindi and Marathi locales (`frontend/src/i18n/index.ts`; English is built in) |
 | diff | `^9.0.0` | 9.0.0 | BSD-3-Clause | Word diff between draft versions |
-| i18next | `^26.4.7` | 26.4.7 | MIT | Internationalisation (English, Hungarian, Hindi and Marathi) |
-| react-i18next | `^17.0.20` | 17.0.20 | MIT | React bindings for i18next |
+| i18next | `^26.5.10` | 26.5.10 | MIT | Internationalisation (English, Hungarian, Hindi and Marathi) |
+| react-i18next | `^17.1.8` | 17.1.8 | MIT | React bindings for i18next |
 | qrcode | `^1.5.4` | 1.5.4 | MIT | Renders the TOTP enrolment QR code in the browser (`frontend/src/features/account/qr.ts`); no external QR service is used |
 | react | `^19.3.1` | 19.3.1 | MIT | UI library |
 | react-dom | `^19.3.1` | 19.3.1 | MIT | DOM renderer |
@@ -270,7 +273,7 @@ none of them is shipped to the browser.
 
 | Package | Requirement | Installed | Licence | Used for |
 |---|---|---|---|---|
-| vite | `^8.3.4` | 8.3.4 | MIT | Dev server and production build |
+| vite | `^8.3.5` | 8.3.5 | MIT | Dev server and production build |
 | @vitejs/plugin-react | `^6.1.2` | 6.1.2 | MIT | React support for Vite |
 | typescript | `~6.0.3` | 6.0.3 | Apache-2.0 | Type checking (`tsc -b`) |
 | vitest | `^5.0.5` | 5.0.5 | MIT | Unit and component test runner |
@@ -282,11 +285,11 @@ none of them is shipped to the browser.
 | @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: so far the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. **Functional end-to-end specs are not written yet**, and Playwright does not run in CI. |
 | eslint | `^10.13.0` | 10.13.0 | MIT | Lint |
 | @eslint/js | `^10.0.1` | 10.0.1 | MIT | ESLint base rules |
-| typescript-eslint | `^8.71.2` | 8.71.2 | MIT | TypeScript lint rules |
+| typescript-eslint | `^8.72.0` | 8.72.0 | MIT | TypeScript lint rules |
 | eslint-plugin-react-hooks | `^7.1.1` | 7.1.1 | MIT | React hooks rules |
 | eslint-plugin-react-refresh | `^0.5.7` | 0.5.7 | MIT | Fast-refresh rules |
 | globals | `^17.13.0` | 17.13.0 | MIT | Global variable definitions for ESLint |
-| postcss | `^8.5.30` | 8.5.30 | MIT | CSS processing |
+| postcss | `^8.5.31` | 8.5.31 | MIT | CSS processing |
 | postcss-preset-mantine | `^1.18.0` | 1.18.0 | MIT | Mantine CSS helpers |
 | postcss-simple-vars | `^7.0.1` | 7.0.1 | MIT | CSS variables (breakpoints) |
 | @types/node | `^24.19.2` | 24.19.2 | MIT | Type definitions |
