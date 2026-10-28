@@ -1,8 +1,13 @@
 """Model price table and cost computation (USD).
 
-Prices are USD per million tokens (MTok). ``cache_write`` is the 5-minute ephemeral cache write price (the
-only TTL Verdictum uses). Update :data:`DEFAULT_PRICES` when Anthropic changes prices, or override at runtime
-with :func:`set_price` (e.g. negotiated rates, Bedrock regional pricing) — see ``docs/operations.md``.
+Prices are USD per million tokens (MTok). ``cache_write`` is the 5-minute cache write price (analysis,
+drafting, revision, and Q&A with ``VERDICTUM_AI_QA_CACHE_TTL=5m``), ``cache_write_1h`` the 1-hour one (Q&A by
+default). Update :data:`DEFAULT_PRICES` when Anthropic changes prices, or override at runtime with
+:func:`set_price` (e.g. negotiated rates, Bedrock regional pricing) — see ``docs/operations.md``.
+
+Cache writes are split by lifetime from ``usage.cache_creation`` (``ephemeral_5m_input_tokens`` /
+``ephemeral_1h_input_tokens``, carried on :class:`~verdictum.ai.provider.LLMUsage`); writes the split does not
+cover are priced at the lifetime the request asked for (``LLMUsage.cache_ttl``).
 
 A model priced by prompt length (Claude Haiku 5.5) carries a second :class:`ModelPrice` in ``long_prompt``;
 each request picks its tier from its own usage, see :meth:`ModelPrice.for_prompt`.
@@ -21,7 +26,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from verdictum.ai.provider import LLMUsage
+    from verdictum.ai.provider import CacheTTL, LLMUsage
 
 logger = logging.getLogger("verdictum.ai.pricing")
 
@@ -34,16 +39,25 @@ FREE_PROVIDERS = frozenset({"demo"})
 class ModelPrice:
     """USD per million tokens.
 
-    ``long_prompt`` holds the prices of a request whose prompt is longer than ``long_prompt_threshold`` tokens
-    (``None`` for a model with one flat rate).
+    ``cache_write`` is the 5-minute cache write, ``cache_write_1h`` the 1-hour one; ``None`` means 2x
+    ``input``, Anthropic's multiplier for every model ("1-hour cache write: 2x base input price"), so a
+    four-value :func:`set_price` override still prices 1-hour writes. ``long_prompt`` holds the prices of a
+    request whose prompt is longer than ``long_prompt_threshold`` tokens (``None`` for a model with one flat
+    rate).
     """
 
     input: Decimal
     output: Decimal
     cache_write: Decimal
     cache_read: Decimal
+    cache_write_1h: Decimal | None = None
     long_prompt: ModelPrice | None = None
     long_prompt_threshold: int | None = None
+
+    @property
+    def cache_write_1h_rate(self) -> Decimal:
+        """The 1-hour cache write price (``cache_write_1h``, else 2x ``input``)."""
+        return self.cache_write_1h if self.cache_write_1h is not None else self.input * 2
 
     def for_prompt(self, prompt_tokens: int) -> ModelPrice:
         """The prices that apply to one request with ``prompt_tokens`` prompt tokens.
@@ -62,28 +76,29 @@ class ModelPrice:
         return self
 
 
-def _price(inp: str, out: str, write: str, read: str) -> ModelPrice:
-    return ModelPrice(Decimal(inp), Decimal(out), Decimal(write), Decimal(read))
+def _price(inp: str, out: str, write: str, read: str, write_1h: str) -> ModelPrice:
+    return ModelPrice(Decimal(inp), Decimal(out), Decimal(write), Decimal(read), Decimal(write_1h))
 
 
 HAIKU_5_5_LONG_PROMPT_THRESHOLD = 100_000
 
 
 DEFAULT_PRICES: Mapping[str, ModelPrice] = {
-    # Anthropic list prices, https://platform.claude.com/docs/en/about-claude/pricing (read 2026-10-28). Cache
-    # write 1.25x input; cache read 0.05x input on Opus 5.5 and Sonnet 5.5, 0.1x on the other models.
-    "claude-opus-5-5": _price("4.00", "20.00", "5.00", "0.20"),
-    "claude-sonnet-5-5": _price("2.00", "10.00", "2.50", "0.10"),
+    # Anthropic list prices, https://platform.claude.com/docs/en/about-claude/pricing (read 2026-10-28), as
+    # input / output / 5-minute cache write / cache read / 1-hour cache write. Cache write 1.25x input (5
+    # minutes) and 2x input (1 hour); cache read 0.05x input on Opus 5.5 and Sonnet 5.5, 0.1x on the others.
+    "claude-opus-5-5": _price("4.00", "20.00", "5.00", "0.20", "8.00"),
+    "claude-sonnet-5-5": _price("2.00", "10.00", "2.50", "0.10", "4.00"),
     # Two tiers: prompts up to 100,000 tokens, and prompts over 100,000 tokens (5x every price).
     "claude-haiku-5-5": replace(
-        _price("0.10", "0.50", "0.125", "0.01"),
-        long_prompt=_price("0.50", "2.50", "0.625", "0.05"),
+        _price("0.10", "0.50", "0.125", "0.01", "0.20"),
+        long_prompt=_price("0.50", "2.50", "0.625", "0.05", "1.00"),
         long_prompt_threshold=HAIKU_5_5_LONG_PROMPT_THRESHOLD,
     ),
     # Refusal-fallback targets: Claude Opus 5 and Opus 4.8 for Opus 5.5, Claude Sonnet 5 for Sonnet 5.5.
-    "claude-opus-5": _price("5.00", "25.00", "6.25", "0.50"),
-    "claude-opus-4-8": _price("5.00", "25.00", "6.25", "0.50"),
-    "claude-sonnet-5": _price("2.00", "10.00", "2.50", "0.20"),
+    "claude-opus-5": _price("5.00", "25.00", "6.25", "0.50", "10.00"),
+    "claude-opus-4-8": _price("5.00", "25.00", "6.25", "0.50", "10.00"),
+    "claude-sonnet-5": _price("2.00", "10.00", "2.50", "0.20", "4.00"),
 }
 
 _prices: dict[str, ModelPrice] = dict(DEFAULT_PRICES)
@@ -143,17 +158,43 @@ def _fallback_price(model: str) -> ModelPrice:
     return replace(highest, long_prompt=None, long_prompt_threshold=None)
 
 
+def split_cache_writes(
+    total: int, split_5m: int | None, split_1h: int | None, ttl: CacheTTL
+) -> tuple[int, int]:
+    """``(5-minute, 1-hour)`` cache-write tokens of one request whose writes total ``total``.
+
+    The API's split (``ephemeral_5m_input_tokens`` / ``ephemeral_1h_input_tokens``) wins, capped at ``total``
+    (the column stored on the usage row); tokens it does not cover, all of them when it is missing, count at
+    the lifetime the request asked for (``ttl``).
+    """
+    total = max(total, 0)
+    one_hour = min(max(split_1h or 0, 0), total)
+    five_min = min(max(split_5m or 0, 0), total - one_hour)
+    rest = total - one_hour - five_min
+    if ttl == "1h":
+        return five_min, one_hour + rest
+    return five_min + rest, one_hour
+
+
 def _tokens_cost(
-    price: ModelPrice, *, input_tokens: int, output_tokens: int, cache_write: int, cache_read: int
+    price: ModelPrice,
+    *,
+    input_tokens: int,
+    output_tokens: int,
+    cache_write_5m: int,
+    cache_write_1h: int,
+    cache_read: int,
 ) -> Decimal:
     """Cost of one request; the price tier follows from the request's own prompt length."""
     input_tokens, output_tokens = max(input_tokens, 0), max(output_tokens, 0)
-    cache_write, cache_read = max(cache_write, 0), max(cache_read, 0)
-    price = price.for_prompt(input_tokens + cache_write + cache_read)
+    cache_write_5m, cache_write_1h = max(cache_write_5m, 0), max(cache_write_1h, 0)
+    cache_read = max(cache_read, 0)
+    price = price.for_prompt(input_tokens + cache_write_5m + cache_write_1h + cache_read)
     total = (
         Decimal(input_tokens) * price.input
         + Decimal(output_tokens) * price.output
-        + Decimal(cache_write) * price.cache_write
+        + Decimal(cache_write_5m) * price.cache_write
+        + Decimal(cache_write_1h) * price.cache_write_1h_rate
         + Decimal(cache_read) * price.cache_read
     )
     return total / MTOK
@@ -164,7 +205,7 @@ def cost(usage: LLMUsage | None) -> Decimal:
 
     When ``usage.iterations`` is present (server-side refusal fallback) each attempt is priced at the rates of
     the model that ran it. A model priced by prompt length picks its tier per attempt, as each attempt is one
-    request.
+    request. Cache writes are priced per lifetime (:func:`split_cache_writes`).
     """
     if usage is None or usage.provider in FREE_PROVIDERS:
         return Decimal("0").quantize(COST_QUANTUM)
@@ -173,20 +214,34 @@ def cost(usage: LLMUsage | None) -> Decimal:
         for item in usage.iterations:
             model = item.model or usage.model
             price = price_for(model) or _fallback_price(model)
+            write_5m, write_1h = split_cache_writes(
+                item.cache_creation_input_tokens,
+                item.cache_creation_5m_input_tokens,
+                item.cache_creation_1h_input_tokens,
+                usage.cache_ttl,
+            )
             total += _tokens_cost(
                 price,
                 input_tokens=item.input_tokens,
                 output_tokens=item.output_tokens,
-                cache_write=item.cache_creation_input_tokens,
+                cache_write_5m=write_5m,
+                cache_write_1h=write_1h,
                 cache_read=item.cache_read_input_tokens,
             )
     else:
         price = price_for(usage.model) or _fallback_price(usage.model)
+        write_5m, write_1h = split_cache_writes(
+            usage.cache_creation_input_tokens,
+            usage.cache_creation_5m_input_tokens,
+            usage.cache_creation_1h_input_tokens,
+            usage.cache_ttl,
+        )
         total = _tokens_cost(
             price,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
-            cache_write=usage.cache_creation_input_tokens,
+            cache_write_5m=write_5m,
+            cache_write_1h=write_1h,
             cache_read=usage.cache_read_input_tokens,
         )
     return total.quantize(COST_QUANTUM, rounding=ROUND_HALF_UP)

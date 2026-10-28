@@ -28,7 +28,7 @@ never contain document text.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -36,6 +36,9 @@ if TYPE_CHECKING:
     from verdictum.config import Settings
 
 T = TypeVar("T", bound=BaseModel)
+
+# Prompt-cache lifetime of a request's ``cache_control`` breakpoints ("5m" is the API default).
+CacheTTL = Literal["5m", "1h"]
 
 
 # --------------------------------------------------------------------------- usage
@@ -48,6 +51,8 @@ class UsageIteration:
     output_tokens: int
     cache_creation_input_tokens: int = 0
     cache_read_input_tokens: int = 0
+    cache_creation_5m_input_tokens: int | None = None
+    cache_creation_1h_input_tokens: int | None = None
 
 
 @dataclass
@@ -58,6 +63,12 @@ class LLMUsage:
     in ``cache_creation_input_tokens`` (written to the cache) and ``cache_read_input_tokens`` (read from it).
     When the call ran several attempts (refusal fallback) the counts are the totals over all attempts and
     ``iterations`` holds the per-attempt breakdown that :func:`verdictum.ai.pricing.cost` prices per model.
+
+    ``cache_creation_input_tokens`` counts cache writes of both lifetimes. The API splits them in
+    ``usage.cache_creation`` (``ephemeral_5m_input_tokens`` / ``ephemeral_1h_input_tokens``), carried here as
+    ``cache_creation_5m_input_tokens`` / ``cache_creation_1h_input_tokens`` (``None`` when the response had no
+    split). ``cache_ttl`` is the lifetime the request asked for (``"5m"`` or ``"1h"``); pricing falls back to
+    it for writes the split does not cover.
     """
 
     provider: str
@@ -70,6 +81,9 @@ class LLMUsage:
     request_id: str | None
     stop_reason: str | None
     iterations: list[UsageIteration] = field(default_factory=list)
+    cache_creation_5m_input_tokens: int | None = None
+    cache_creation_1h_input_tokens: int | None = None
+    cache_ttl: CacheTTL = "5m"
 
     @classmethod
     def empty(

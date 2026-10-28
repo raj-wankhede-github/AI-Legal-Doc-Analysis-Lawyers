@@ -197,6 +197,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_AI_EFFORT_REVISE` | `high` | `high` | Effort for "Revise with AI" (draft revision) | same |
 | `VERDICTUM_AI_EFFORT_QA` | `medium` | `medium` | Effort for Q&A | same |
 | `VERDICTUM_AI_EFFORT_OCR` | `low` | `low` | Effort for vision OCR of scanned pages | same; used only when vision OCR is on |
+| `VERDICTUM_AI_QA_CACHE_TTL` | `1h` | `1h` | Prompt-cache lifetime of Q&A requests | `1h` (a case's documents stay cached between questions up to an hour apart; a cache write costs 2 times input) or `5m` (the 5-minute cache, 1.25 times input). Analysis, drafting and revision always use 5 minutes ([AI costs §3](ai-costs.md#prompt-caching)) |
 | `VERDICTUM_AI_FALLBACKS` | `true` | `true` | Server-side refusal fallback | Claude API only; ignored on Bedrock; never sent for Claude Haiku 5.5, which has none |
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` | `150000` | Maximum estimated tokens of document passages per AI call | ≥ 1000 |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |

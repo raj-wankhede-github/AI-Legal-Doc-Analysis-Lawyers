@@ -570,7 +570,7 @@ def test_citation_request_shape(fallback_settings: Settings) -> None:
     )
 
     (kwargs,) = beta.calls
-    assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert kwargs["system"][0]["cache_control"] == ONE_HOUR  # VERDICTUM_AI_QA_CACHE_TTL defaults to "1h"
     assert kwargs["output_config"] == {"effort": "medium"}  # no output format: incompatible with citations
     assert kwargs["max_tokens"] == fallback_settings.ai_max_output_tokens
     assert kwargs["fallbacks"] == "default"
@@ -584,7 +584,7 @@ def test_citation_request_shape(fallback_settings: Settings) -> None:
     assert len(first["title"]) == 200
     assert first["context"] == "Az ügy D1 jelű dokumentuma."
     assert "cache_control" not in first
-    assert second["cache_control"] == {"type": "ephemeral"}  # only the last document block
+    assert second["cache_control"] == ONE_HOUR  # only the last document block
     assert "context" not in second  # empty context omitted
     assert question == {"type": "text", "text": "Mennyi a díj?"}
     for forbidden in ("temperature", "thinking", "tools"):
@@ -642,6 +642,185 @@ def test_citations_reject_empty_passages(no_fallback_settings: Settings) -> None
             question="?",
             effort="medium",
         )
+
+
+ONE_HOUR = {"type": "ephemeral", "ttl": "1h"}
+FIVE_MINUTES = {"type": "ephemeral"}
+_TTL_RANK = {"1h": 2, "5m": 1}
+
+
+def cache_ttls(request: dict[str, Any]) -> list[str]:
+    """The TTL of every ``cache_control`` in render order (system, then messages); a bare one is ``5m``."""
+    blocks = list(request.get("system") or [])
+    for message in request["messages"]:
+        blocks.extend(message["content"])
+    return [block["cache_control"].get("ttl", "5m") for block in blocks if "cache_control" in block]
+
+
+def assert_valid_ttl_order(request: dict[str, Any]) -> None:
+    # "Cache entries with longer TTL must appear before shorter TTLs" (Anthropic, prompt caching).
+    ranks = [_TTL_RANK[ttl] for ttl in cache_ttls(request)]
+    assert ranks == sorted(ranks, reverse=True)
+
+
+def ask(provider: AnthropicProvider) -> Any:
+    return provider.answer_with_citations(
+        purpose="qa", system=SYSTEM, documents=DOCUMENTS, question="Mennyi a díj?", effort="medium"
+    )
+
+
+def test_qa_uses_the_one_hour_cache_on_both_breakpoints(no_fallback_settings: Settings) -> None:
+    assert no_fallback_settings.ai_qa_cache_ttl == "1h"
+    client = FakeClient([make_message(text="Válasz.")])
+    answer = ask(AnthropicProvider(no_fallback_settings, client=client))
+
+    (kwargs,) = client.messages.calls
+    assert cache_ttls(kwargs) == ["1h", "1h"]  # system block, last document block
+    assert kwargs["system"][0]["cache_control"] == ONE_HOUR
+    assert kwargs["messages"][0]["content"][-2]["cache_control"] == ONE_HOUR
+    assert "cache_control" not in kwargs["messages"][0]["content"][-1]  # the question is not cached
+    assert_valid_ttl_order(kwargs)
+    assert answer.usage.cache_ttl == "1h"
+
+
+def test_qa_cache_ttl_5m_restores_the_previous_request_shape(make_settings: Callable[..., Settings]) -> None:
+    settings = make_settings(
+        llm_provider="anthropic", ai_fallbacks=False, anthropic_api_key=API_KEY, ai_qa_cache_ttl="5m"
+    )
+    client = FakeClient([make_message(text="Válasz.")])
+    answer = ask(AnthropicProvider(settings, client=client))
+
+    (kwargs,) = client.messages.calls
+    assert kwargs["system"][0]["cache_control"] == FIVE_MINUTES  # no "ttl" key at all
+    assert kwargs["messages"][0]["content"][-2]["cache_control"] == FIVE_MINUTES
+    assert cache_ttls(kwargs) == ["5m", "5m"]
+    assert answer.usage.cache_ttl == "5m"
+
+
+def test_qa_cache_ttl_setting_is_validated(make_settings: Callable[..., Settings]) -> None:
+    with pytest.raises(ValueError, match="ai_qa_cache_ttl"):
+        make_settings(ai_qa_cache_ttl="24h")
+
+
+@pytest.mark.parametrize("purpose", ["analysis.facts", "draft.generate", "draft.revise"])
+def test_analysis_and_drafting_keep_the_five_minute_cache(
+    no_fallback_settings: Settings, purpose: str
+) -> None:
+    assert no_fallback_settings.ai_qa_cache_ttl == "1h"  # the Q&A setting does not reach these calls
+    client = FakeClient([make_message(text=json.dumps(FACTS_JSON))])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    result = provider.generate_structured(
+        purpose=purpose,
+        system=SYSTEM,
+        bundle=BUNDLE,
+        instruction=INSTRUCTION,
+        output_model=FactsOutput,
+        effort="high",
+        max_tokens=16000,
+    )
+
+    (kwargs,) = client.messages.calls
+    assert kwargs["system"][0]["cache_control"] == FIVE_MINUTES
+    assert kwargs["messages"][0]["content"][0]["cache_control"] == FIVE_MINUTES
+    assert result.usage.cache_ttl == "5m"
+
+
+def test_qa_usage_carries_the_cache_write_split_and_is_priced_per_ttl(no_fallback_settings: Settings) -> None:
+    usage = {
+        "input_tokens": 500,
+        "output_tokens": 1000,
+        "cache_creation_input_tokens": 12_000,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {"ephemeral_5m_input_tokens": 2_000, "ephemeral_1h_input_tokens": 10_000},
+    }
+    client = FakeClient([make_message(text="Válasz.", usage=usage)])
+    answer = ask(AnthropicProvider(no_fallback_settings, client=client))
+
+    assert answer.usage.cache_creation_input_tokens == 12_000
+    assert answer.usage.cache_creation_5m_input_tokens == 2_000
+    assert answer.usage.cache_creation_1h_input_tokens == 10_000
+    # Opus 5.5: 500*4 + 1000*20 + 2000*5 + 10000*8 = 2000 + 20000 + 10000 + 80000
+    assert pricing.cost(answer.usage) == Decimal("0.112000")
+
+
+def test_qa_usage_without_split_is_priced_at_the_requested_ttl(no_fallback_settings: Settings) -> None:
+    usage = {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 1_000_000,
+        "cache_read_input_tokens": 0,
+    }
+    client = FakeClient([make_message(text="Válasz.", usage=usage)])
+    answer = ask(AnthropicProvider(no_fallback_settings, client=client))
+
+    assert answer.usage.cache_creation_5m_input_tokens is None
+    assert answer.usage.cache_creation_1h_input_tokens is None
+    assert pricing.cost(answer.usage) == Decimal("8.000000")  # the 1-hour write price of Opus 5.5
+
+
+def test_wire_format_of_the_one_hour_qa_cache(fallback_settings: Settings) -> None:
+    body = wire_body(
+        [{"type": "text", "text": "Válasz."}],
+        {
+            "input_tokens": 600,
+            "output_tokens": 300,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "iterations": [
+                {
+                    "type": "message",
+                    "model": "claude-opus-5-5",
+                    "input_tokens": 300,
+                    "output_tokens": 0,
+                    "cache_creation_input_tokens": 20_000,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 20_000},
+                },
+                {
+                    "type": "fallback_message",
+                    "model": "claude-opus-4-8",
+                    "input_tokens": 300,
+                    "output_tokens": 300,
+                    "cache_creation_input_tokens": 20_000,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 20_000},
+                },
+            ],
+        },
+        model="claude-opus-4-8",
+    )
+    wire = Wire(body)
+    answer = ask(AnthropicProvider(fallback_settings, client=wire.client()))
+
+    sent = wire.last_json()
+    assert sent["system"][0]["cache_control"] == ONE_HOUR
+    assert sent["messages"][0]["content"][-2]["cache_control"] == ONE_HOUR
+    assert_valid_ttl_order(sent)
+    # The 1-hour TTL needs no beta of its own: only the fallback beta is sent.
+    assert wire.requests[0].headers["anthropic-beta"] == FALLBACK_BETA
+    usage = answer.usage
+    assert usage.cache_creation_input_tokens == 40_000  # both attempts
+    assert usage.cache_creation_1h_input_tokens == 40_000
+    assert [i.cache_creation_1h_input_tokens for i in usage.iterations] == [20_000, 20_000]
+    # Opus 5.5: 300*4 + 20000*8 = 161200; Opus 4.8: 300*5 + 300*25 + 20000*10 = 209000
+    assert pricing.cost(usage) == Decimal("0.370200")
+
+
+def test_wire_format_of_qa_without_fallback_sends_no_beta_header(no_fallback_settings: Settings) -> None:
+    wire = Wire(
+        wire_body(
+            [{"type": "text", "text": "Válasz."}],
+            {
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+            },
+        )
+    )
+    ask(AnthropicProvider(no_fallback_settings, client=wire.client()))
+    assert "anthropic-beta" not in wire.requests[0].headers
+    assert cache_ttls(wire.last_json()) == ["1h", "1h"]
 
 
 def test_citation_refusal(no_fallback_settings: Settings) -> None:

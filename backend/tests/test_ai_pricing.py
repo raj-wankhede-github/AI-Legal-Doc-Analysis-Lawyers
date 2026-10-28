@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from verdictum.ai import pricing
-from verdictum.ai.provider import LLMUsage, UsageIteration
+from verdictum.ai.provider import CacheTTL, LLMUsage, UsageIteration
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +26,9 @@ def usage(
     cache_write: int = 0,
     cache_read: int = 0,
     iterations: list[UsageIteration] | None = None,
+    cache_ttl: CacheTTL = "5m",
+    split_5m: int | None = None,
+    split_1h: int | None = None,
 ) -> LLMUsage:
     return LLMUsage(
         provider=provider,
@@ -38,6 +41,9 @@ def usage(
         request_id=None,
         stop_reason="end_turn",
         iterations=iterations or [],
+        cache_creation_5m_input_tokens=split_5m,
+        cache_creation_1h_input_tokens=split_1h,
+        cache_ttl=cache_ttl,
     )
 
 
@@ -61,16 +67,16 @@ def test_combined_cost_including_cache_tokens_is_quantized() -> None:
     assert value.as_tuple().exponent == -6
 
 
-# Anthropic list prices in US$ per MTok (input, output, 5-minute cache write, cache read), read on 2026-10-28
-# from https://platform.claude.com/docs/en/about-claude/pricing. Haiku 5.5: the tier for prompts up to 100,000
-# tokens.
+# Anthropic list prices in US$ per MTok (input, output, 5-minute cache write, cache read, 1-hour cache write),
+# read on 2026-10-28 from https://platform.claude.com/docs/en/about-claude/pricing. Haiku 5.5: the tier for
+# prompts up to 100,000 tokens.
 LIST_PRICES = {
-    "claude-opus-5-5": ("4", "20", "5", "0.20"),
-    "claude-sonnet-5-5": ("2", "10", "2.50", "0.10"),
-    "claude-haiku-5-5": ("0.10", "0.50", "0.125", "0.01"),
-    "claude-opus-5": ("5", "25", "6.25", "0.50"),
-    "claude-opus-4-8": ("5", "25", "6.25", "0.50"),
-    "claude-sonnet-5": ("2", "10", "2.50", "0.20"),
+    "claude-opus-5-5": ("4", "20", "5", "0.20", "8"),
+    "claude-sonnet-5-5": ("2", "10", "2.50", "0.10", "4"),
+    "claude-haiku-5-5": ("0.10", "0.50", "0.125", "0.01", "0.20"),
+    "claude-opus-5": ("5", "25", "6.25", "0.50", "10"),
+    "claude-opus-4-8": ("5", "25", "6.25", "0.50", "10"),
+    "claude-sonnet-5": ("2", "10", "2.50", "0.20", "4"),
 }
 FIELDS = ("input_tokens", "output_tokens", "cache_write", "cache_read")
 
@@ -84,7 +90,7 @@ def test_the_table_lists_exactly_the_known_models() -> None:
     [
         (model, field, price)
         for model, prices in LIST_PRICES.items()
-        for field, price in zip(FIELDS, prices, strict=True)
+        for field, price in zip(FIELDS, prices[:4], strict=True)
     ],
 )
 def test_every_row_matches_the_list_price(model: str, field: str, per_mtok: str) -> None:
@@ -92,6 +98,16 @@ def test_every_row_matches_the_list_price(model: str, field: str, per_mtok: str)
     assert pricing.cost(usage(model, **{field: 10_000})) == (Decimal(per_mtok) / 100).quantize(
         pricing.COST_QUANTUM
     )
+
+
+@pytest.mark.parametrize(("model", "per_mtok"), [(model, prices[4]) for model, prices in LIST_PRICES.items()])
+def test_every_row_matches_the_one_hour_cache_write_list_price(model: str, per_mtok: str) -> None:
+    expected = (Decimal(per_mtok) / 100).quantize(pricing.COST_QUANTUM)
+    # With the API's split, and without it on a request that asked for the 1-hour TTL.
+    assert pricing.cost(usage(model, cache_write=10_000, split_5m=0, split_1h=10_000)) == expected
+    assert pricing.cost(usage(model, cache_write=10_000, cache_ttl="1h")) == expected
+    # Anthropic: "1-hour cache write: 2x base input price".
+    assert Decimal(per_mtok) == 2 * Decimal(LIST_PRICES[model][0])
 
 
 def test_sonnet_5_5_cache_reads_cost_a_twentieth_of_input() -> None:
@@ -117,7 +133,7 @@ def haiku(
 
 def test_haiku_long_prompt_tier_prices() -> None:
     long_prompt = pricing.DEFAULT_PRICES["claude-haiku-5-5"].long_prompt
-    over_100k = (Decimal("0.50"), Decimal("2.50"), Decimal("0.625"), Decimal("0.05"))
+    over_100k = (Decimal("0.50"), Decimal("2.50"), Decimal("0.625"), Decimal("0.05"), Decimal("1"))
     assert long_prompt == pricing.ModelPrice(*over_100k)
     assert pricing.DEFAULT_PRICES["claude-haiku-5-5"].long_prompt_threshold == 100_000
 
@@ -266,3 +282,85 @@ def test_negative_counts_are_ignored() -> None:
 def test_normalize_model_id() -> None:
     assert pricing.normalize_model_id("us.anthropic.claude-haiku-5-5-v2:1") == "claude-haiku-5-5"
     assert pricing.normalize_model_id("claude-sonnet-5-5") == "claude-sonnet-5-5"
+
+
+# ------------------------------------------------------------------------- 5-minute and 1-hour cache writes
+def test_mixed_five_minute_and_one_hour_writes_use_the_split() -> None:
+    # Opus 5.5: 148 tokens at $5 (5 minutes) and 100 at $8 (1 hour), the API's documented example split.
+    value = pricing.cost(usage(cache_write=248, split_5m=148, split_1h=100, cache_ttl="1h"))
+    assert value == Decimal("0.001540")  # (148*5 + 100*8) / 1e6 = (740 + 800) / 1e6
+    one_million_each = usage(cache_write=2_000_000, split_5m=1_000_000, split_1h=1_000_000)
+    assert pricing.cost(one_million_each) == Decimal("13")  # 5 + 8
+
+
+def test_the_split_wins_over_the_requested_ttl() -> None:
+    assert pricing.cost(
+        usage(cache_write=1_000_000, split_5m=1_000_000, split_1h=0, cache_ttl="1h")
+    ) == Decimal("5")
+    assert pricing.cost(
+        usage(cache_write=1_000_000, split_5m=0, split_1h=1_000_000, cache_ttl="5m")
+    ) == Decimal("8")
+
+
+def test_missing_split_falls_back_to_the_requested_ttl() -> None:
+    assert pricing.cost(usage(cache_write=1_000_000, cache_ttl="5m")) == Decimal("5")
+    assert pricing.cost(usage(cache_write=1_000_000, cache_ttl="1h")) == Decimal("8")
+    assert pricing.cost(usage(cache_write=1_000_000)) == Decimal("5")  # LLMUsage defaults to "5m"
+
+
+def test_split_cache_writes() -> None:
+    split = pricing.split_cache_writes
+    assert split(248, 148, 100, "5m") == (148, 100)
+    assert split(248, None, None, "1h") == (0, 248)
+    assert split(248, None, None, "5m") == (248, 0)
+    # Tokens the split does not cover count at the requested TTL; the split never exceeds the stored total.
+    assert split(300, 100, 100, "1h") == (100, 200)
+    assert split(300, 100, 100, "5m") == (200, 100)
+    assert split(100, 500, 500, "5m") == (0, 100)
+    assert split(-5, None, None, "1h") == (0, 0)
+
+
+def test_one_hour_writes_count_towards_the_haiku_threshold() -> None:
+    # 50,000 + 50,001 one-hour writes = 100,001 prompt tokens: every token pays the higher tier ($0.50 / $1).
+    value = pricing.cost(usage("claude-haiku-5-5", input_tokens=50_000, cache_write=50_001, cache_ttl="1h"))
+    assert value == Decimal("0.075001")  # 50000*0.50 + 50001*1 = 25000 + 50001
+    lower = pricing.cost(usage("claude-haiku-5-5", input_tokens=50_000, cache_write=50_000, cache_ttl="1h"))
+    assert lower == Decimal("0.015000")  # 50000*0.10 + 50000*0.20
+
+
+def test_fallback_attempts_price_one_hour_writes_at_their_own_model() -> None:
+    value = pricing.cost(
+        usage(
+            "claude-sonnet-5",
+            cache_write=2_000_000,
+            cache_ttl="1h",
+            iterations=[
+                # The split of the declined attempt is missing: the request's TTL applies.
+                UsageIteration("claude-sonnet-5-5", 0, 0, cache_creation_input_tokens=1_000_000),
+                UsageIteration(
+                    "claude-sonnet-5",
+                    0,
+                    0,
+                    cache_creation_input_tokens=1_000_000,
+                    cache_creation_5m_input_tokens=1_000_000,
+                    cache_creation_1h_input_tokens=0,
+                ),
+            ],
+        )
+    )
+    assert value == Decimal("6.500000")  # Sonnet 5.5 1-hour $4 + Sonnet 5 5-minute $2.50
+
+
+def test_a_four_value_price_override_derives_the_one_hour_write() -> None:
+    pricing.set_price("claude-opus-5-5", pricing.ModelPrice(Decimal(1), Decimal(2), Decimal(3), Decimal(4)))
+    assert pricing.cost(usage(cache_write=1_000_000, cache_ttl="1h")) == Decimal("2")  # 2x input
+    pricing.set_price(
+        "claude-opus-5-5",
+        pricing.ModelPrice(Decimal(1), Decimal(2), Decimal(3), Decimal(4), cache_write_1h=Decimal(7)),
+    )
+    assert pricing.cost(usage(cache_write=1_000_000, cache_ttl="1h")) == Decimal("7")
+
+
+def test_demo_provider_stays_free_with_one_hour_writes() -> None:
+    demo = usage("demo-offline", provider="demo", cache_write=10**9, split_1h=10**9, cache_ttl="1h")
+    assert pricing.cost(demo) == Decimal("0")
