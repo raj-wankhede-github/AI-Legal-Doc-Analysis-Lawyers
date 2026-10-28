@@ -453,10 +453,13 @@ def test_truncated_context_uses_focused_selection(world, db, app, provider, sett
     assert all("Only " in call["instruction"] for call in fake.calls)
 
 
-def test_revision_prompt_and_section_targeting(world, db, app, provider):
+def test_revision_prompt_and_section_targeting(world, db, app, provider, settings):
+    settings.ai_effort_draft = "medium"
+    settings.ai_effort_revise = "xhigh"
     fake = provider()
     draft = new_draft(world, db)
     run_jobs(app)
+    assert {c["effort"] for c in fake.calls} == {"medium"}  # generation: VERDICTUM_AI_EFFORT_DRAFT
     v1 = db.scalar(select(DraftVersion)).content
     fake.calls.clear()
     drafting.request_revision(
@@ -465,6 +468,7 @@ def test_revision_prompt_and_section_targeting(world, db, app, provider):
     db.commit()
     run_jobs(app)
     assert [c["purpose"] for c in fake.calls] == ["draft.revise"] * len(ai_keys(world))
+    assert {c["effort"] for c in fake.calls} == {"xhigh"}  # revision: VERDICTUM_AI_EFFORT_REVISE, not draft
     instruction = fake.calls[3]["instruction"]  # tenyallas
     assert "Section to revise: Tényállás" in instruction
     assert "Rövidítsd &lt;le&gt;!" in instruction

@@ -55,6 +55,46 @@ def test_default_ocr_allow_list_keeps_hungarian_ocr_unchanged(monkeypatch):
     assert resolve_ocr_languages(s, "mr") == "mar+eng"
 
 
+_EFFORT_ENV = {
+    "ai_effort_analysis": "VERDICTUM_AI_EFFORT_ANALYSIS",
+    "ai_effort_draft": "VERDICTUM_AI_EFFORT_DRAFT",
+    "ai_effort_revise": "VERDICTUM_AI_EFFORT_REVISE",
+    "ai_effort_qa": "VERDICTUM_AI_EFFORT_QA",
+    "ai_effort_ocr": "VERDICTUM_AI_EFFORT_OCR",
+}
+
+
+def test_effort_defaults_keep_todays_behaviour(monkeypatch):
+    """Revision keeps the draft default (high) and vision OCR the former fixed value (low)."""
+    for name in _EFFORT_ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    s = Settings(_env_file=None)
+    assert {field: getattr(s, field) for field in _EFFORT_ENV} == {
+        "ai_effort_analysis": "high",
+        "ai_effort_draft": "high",
+        "ai_effort_revise": "high",
+        "ai_effort_qa": "medium",
+        "ai_effort_ocr": "low",
+    }
+
+
+@pytest.mark.parametrize("field", sorted(_EFFORT_ENV))
+def test_each_effort_is_set_by_its_own_variable(monkeypatch, field):
+    for name in _EFFORT_ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(_EFFORT_ENV[field], "xhigh")
+    s = Settings(_env_file=None)
+    assert getattr(s, field) == "xhigh"
+    assert [other for other in _EFFORT_ENV if getattr(s, other) == "xhigh"] == [field]
+
+
+@pytest.mark.parametrize("name", ["VERDICTUM_AI_EFFORT_REVISE", "VERDICTUM_AI_EFFORT_OCR"])
+def test_invalid_effort_is_rejected(monkeypatch, name):
+    monkeypatch.setenv(name, "extreme")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_env_parsing_of_origins_and_flags(monkeypatch):
     monkeypatch.setenv("VERDICTUM_ALLOWED_ORIGINS", "https://A.example.hu/, https://b.example.hu:8443 ,")
     monkeypatch.setenv("VERDICTUM_COOKIE_SECURE", "true")

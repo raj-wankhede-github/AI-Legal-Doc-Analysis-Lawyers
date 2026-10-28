@@ -59,8 +59,8 @@ Related documents: [Prompts](prompts.md) · [Architecture](architecture.md) · [
 | Guided analysis, step 3: evidence review | `generate_structured` | `system_legal_analyst` + `analysis_evidence` | `EvidenceOutput` | `analysis.evidence` | `VERDICTUM_AI_EFFORT_ANALYSIS` (`high`) | job `analysis.run` |
 | Q&A with citations | `answer_with_citations` | `system_legal_analyst` + `qa_answer` | text blocks with API-native citations | `qa` | `VERDICTUM_AI_EFFORT_QA` (`medium`) | synchronous HTTP request |
 | Draft generation (one call per AI section) | `generate_structured` | `system_legal_analyst` + `draft_section` | `DraftSectionOutput` | `draft.generate` | `VERDICTUM_AI_EFFORT_DRAFT` (`high`) | job `draft.generate` |
-| Draft revision (one call per targeted section) | `generate_structured` | `system_legal_analyst` + `draft_revise` | `DraftSectionOutput` | `draft.revise` | `VERDICTUM_AI_EFFORT_DRAFT` (`high`) | job `draft.revise` |
-| Vision OCR fallback (off by default) | `transcribe_page_image` | `ocr_transcribe` (Hungarian documents) or `ocr_transcribe_generic` (English, Hindi, Marathi) | plain text | `ocr.vision` | fixed `low` (`OCR_EFFORT`) | job `document.ingest` |
+| Draft revision (one call per targeted section) | `generate_structured` | `system_legal_analyst` + `draft_revise` | `DraftSectionOutput` | `draft.revise` | `VERDICTUM_AI_EFFORT_REVISE` (`high`) | job `draft.revise` |
+| Vision OCR fallback (off by default) | `transcribe_page_image` | `ocr_transcribe` (Hungarian documents) or `ocr_transcribe_generic` (English, Hindi, Marathi) | plain text | `ocr.vision` | `VERDICTUM_AI_EFFORT_OCR` (`low`) | job `document.ingest` |
 
 India-profile firms use the `_in` variant of every analysis, Q&A and drafting prompt in this table
 (`system_legal_analyst_in` + `analysis_facts_in`, and so on), with the same output schemas, purposes and effort
@@ -223,8 +223,10 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_ANTHROPIC_API_KEY` (alias `ANTHROPIC_API_KEY`) | unset | Claude API key (a `SecretStr`, never logged) |
 | `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | Model id. Bedrock adds the `anthropic.` prefix |
 | `VERDICTUM_AI_EFFORT_ANALYSIS` | `high` | `output_config.effort` for the three analysis steps |
-| `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `output_config.effort` for draft generation and revision |
+| `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `output_config.effort` for draft generation |
+| `VERDICTUM_AI_EFFORT_REVISE` | `high` | `output_config.effort` for draft revision ("Revise with AI") |
 | `VERDICTUM_AI_EFFORT_QA` | `medium` | `output_config.effort` for Q&A |
+| `VERDICTUM_AI_EFFORT_OCR` | `low` | `output_config.effort` for vision OCR (`transcribe_page_image`) |
 | `VERDICTUM_AI_FALLBACKS` | `true` | Server-side refusal fallback on the Claude API (ignored on Bedrock) |
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` (min 1000) | Estimated-token cap for the passages of one request |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call |
@@ -244,7 +246,6 @@ Constants in code (not configurable):
 |---|---|---|
 | `CLIENT_MAX_RETRIES` | 3 SDK-level retries per request | `ai/anthropic_provider.py` |
 | `CLIENT_TIMEOUT_SECONDS` | 600 s | `ai/anthropic_provider.py` |
-| `OCR_EFFORT` | `low` | `ai/anthropic_provider.py` |
 | `OCR_MAX_IMAGE_BYTES` | 5 MiB (the ingestion side keeps a 64 KiB margin: `MAX_VISION_PNG_BYTES`) | `ai/anthropic_provider.py`, `services/ingestion/ocr.py` |
 | `MAX_TITLE_CHARS` | 200 characters per citation document title | `ai/anthropic_provider.py`, `services/qa.py` |
 
@@ -355,7 +356,8 @@ attempt are reported in `usage.iterations` and priced per model.
 ### 4.3 Vision OCR calls
 
 `transcribe_page_image` sends one user message: a base64 PNG `image` block followed by the rendered
-OCR prompt. There is no system block and no caching, and effort is `low`. The prompt depends on the document's
+OCR prompt. There is no system block and no caching, and effort is `VERDICTUM_AI_EFFORT_OCR` (default `low`),
+passed in by the ingestion pipeline. The prompt depends on the document's
 content language (`ocr_prompt` in `ai/anthropic_provider.py`):
 
 - Hungarian documents get `ocr_transcribe`, exactly as before. Its hint is the Tesseract string, for example
@@ -516,7 +518,8 @@ The cache is a prefix match, so the design aims to keep the cached prefix byte-i
   - **Q&A** follow-up questions on a case that fits the budget can reuse the cached documents.
 - **Effort.** Anthropic's caching documentation says a change of `effort` invalidates the message-level cache.
   Analysis and drafting share the bundle prefix only while `VERDICTUM_AI_EFFORT_ANALYSIS` and
-  `VERDICTUM_AI_EFFORT_DRAFT` are equal (both default to `high`).
+  `VERDICTUM_AI_EFFORT_DRAFT` are equal (both default to `high`); a revision shares it only while
+  `VERDICTUM_AI_EFFORT_REVISE` is equal to them too (default `high`).
 - **Minimum size.** Prefixes below a model-dependent minimum are silently not cached. Anthropic's caching
   guidance currently lists 512 tokens for Claude Opus 5.5. The system prompt alone is about 1,000 estimated
   tokens (3,112 characters ÷ 3), so it should be above that minimum. The India system prompt
@@ -1326,7 +1329,6 @@ deliberately simple.
 | Q&A latency | Q&A is synchronous. One request may take as long as the model needs: 600 s per attempt, and up to 3 SDK retries | Move Q&A to a job with polling if answers get long |
 | Job lock for long AI jobs | Only document ingestion refreshes its job lock (`make_heartbeat`). An analysis or drafting job that runs longer than the 15-minute stale-lock window can be re-queued by **another** worker loop while it is still running. Examples: a draft with many AI sections, or a call stuck in SDK retries. This can cause duplicate AI calls and extra cost. The draft version compare-and-swap prevents duplicate versions. The problem does not arise with exactly one worker loop: one worker process, and no embedded worker (`VERDICTUM_WORKER_EMBEDDED`) next to it | Add a heartbeat to the AI jobs (e.g. after each draft section), or a longer stale window for AI job kinds |
 | Duplication | `ai/context.py::build_citation_documents` duplicates `services/qa.py::group_citation_documents`, and only tests use the first | Remove one helper |
-| Effort for OCR | Fixed at `low` | Add a setting if scans need more |
 
 ---
 
@@ -1338,7 +1340,7 @@ are described in [Testing](testing.md).
 
 | Test file | Tests | Covers |
 |---|---|---|
-| `backend/tests/test_ai_anthropic_provider.py` | 74 | Request shapes (structured, citations, vision); effort; fallback beta and `extra_body` path; Bedrock model prefix; stop reasons; usage and iterations; SDK error mapping; no key or provider bodies in logs; the unchanged Hungarian schema and the India descriptions; the vision prompt per document language |
+| `backend/tests/test_ai_anthropic_provider.py` | 75 | Request shapes (structured, citations, vision); effort (also of vision OCR); fallback beta and `extra_body` path; Bedrock model prefix; stop reasons; usage and iterations; SDK error mapping; no key or provider bodies in logs; the unchanged Hungarian schema and the India descriptions; the vision prompt per document language |
 | `backend/tests/test_ai_context.py` | 34 | Selection order, tenant and ready filters, budget truncation, deterministic refs, bundle escaping against forged structure, citation index; the Devanagari token estimate and focus terms; English metadata labels for the India profile |
 | `backend/tests/test_ai_verification.py` | 81 | Normalisation (also Devanagari folding and direction marks), exact and fuzzy matching, number guard (also grouping commas), negation guard (also Hindi and Marathi), negating-prefix guard, appended fabrication, short and overlong quotes, `annotate`, `prompt_view` |
 | `backend/tests/test_ai_prompts.py` | 59 | Every prompt loads with id and version; the Hungarian files are pinned by SHA-256; every Hungarian prompt has an India counterpart; core rules present in both system prompts; strict placeholders; escaping; malformed front matter |

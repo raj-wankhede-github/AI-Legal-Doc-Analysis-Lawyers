@@ -192,8 +192,10 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` | unset | `ANTHROPIC_API_KEY` passed through | Claude API key for `anthropic` | Either name is accepted (`VERDICTUM_ANTHROPIC_API_KEY` wins if both are set); compose passes only `ANTHROPIC_API_KEY` |
 | `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | `claude-opus-5-5` | Model id | On Bedrock the `anthropic.` prefix is added ([AI pipeline §3](ai-pipeline.md#3-models-effort-and-other-settings)) |
 | `VERDICTUM_AI_EFFORT_ANALYSIS` | `high` | `high` | Effort for guided analysis | `low`, `medium`, `high`, `xhigh`, `max` |
-| `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `high` | Effort for drafting and revision | same |
+| `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `high` | Effort for draft generation | same |
+| `VERDICTUM_AI_EFFORT_REVISE` | `high` | `high` | Effort for "Revise with AI" (draft revision) | same |
 | `VERDICTUM_AI_EFFORT_QA` | `medium` | `medium` | Effort for Q&A | same |
+| `VERDICTUM_AI_EFFORT_OCR` | `low` | `low` | Effort for vision OCR of scanned pages | same; used only when vision OCR is on |
 | `VERDICTUM_AI_FALLBACKS` | `true` | `true` | Server-side refusal fallback | Claude API only; ignored on Bedrock |
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` | `150000` | Maximum estimated tokens of document passages per AI call | ≥ 1000 |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |

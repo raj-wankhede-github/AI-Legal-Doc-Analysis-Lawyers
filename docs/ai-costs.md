@@ -61,13 +61,17 @@ One model is used for every feature: `VERDICTUM_ANTHROPIC_MODEL`, default **`cla
 On Bedrock the request goes to `anthropic.claude-opus-5-5`. No feature has a model of its own, and there is no
 cheaper model for any step. Sonnet 5.5 and Haiku 5.5 appear only in the price table; nothing calls them.
 
-Effort per feature (`backend/verdictum/config.py`, unchanged by this document):
+Effort per feature: five deployment settings (`backend/verdictum/config.py`), one per feature, each `low`,
+`medium`, `high`, `xhigh` or `max`. They apply to every firm of the deployment and are changed in `.env`
+([Operations §5](operations.md#5-ai-usage-costs-and-budgets)):
 
 - **Analysis** (facts, issues, evidence): `high`, setting `VERDICTUM_AI_EFFORT_ANALYSIS`.
-- **Draft generation and AI revision**: `high`, setting `VERDICTUM_AI_EFFORT_DRAFT` (one setting for both).
+- **Draft generation**: `high`, setting `VERDICTUM_AI_EFFORT_DRAFT`.
+- **AI revision** ("Revise with AI"): `high`, setting `VERDICTUM_AI_EFFORT_REVISE`. Before this setting existed,
+  revision used the draft effort; the default keeps that behaviour.
 - **Q&A**: `medium`, setting `VERDICTUM_AI_EFFORT_QA`.
-- **Vision OCR**: `low`, fixed in code (`OCR_EFFORT` in `backend/verdictum/ai/anthropic_provider.py`); there is no
-  setting for it.
+- **Vision OCR** (scanned pages): `low`, setting `VERDICTUM_AI_EFFORT_OCR`. Before this setting existed, the effort
+  was fixed at `low` in code; the default keeps that behaviour.
 
 Other settings that affect cost:
 
@@ -153,7 +157,8 @@ and only when the prefix is byte-identical, which means:
   run again within 5 minutes. For a one-off analysis step, caching therefore costs about 25% more on the cached part
   than no caching. This has not been measured against the live API yet (see section 6).
 - A change of effort also invalidates the cache, so Q&A (medium) never shares a cache entry with analysis or
-  drafting (high).
+  drafting (high). A revision shares the drafting bundle prefix only while `VERDICTUM_AI_EFFORT_REVISE` equals
+  `VERDICTUM_AI_EFFORT_DRAFT` (both `high` by default).
 
 ### Budget and rate limit
 

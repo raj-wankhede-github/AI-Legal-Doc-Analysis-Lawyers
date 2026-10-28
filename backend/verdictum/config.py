@@ -97,7 +97,9 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-opus-5-5"
     ai_effort_analysis: Effort = "high"
     ai_effort_draft: Effort = "high"
+    ai_effort_revise: Effort = "high"
     ai_effort_qa: Effort = "medium"
+    ai_effort_ocr: Effort = "low"
     ai_fallbacks: bool = True
     ai_context_token_budget: int = Field(default=150_000, ge=1_000)
     ai_max_output_tokens: int = Field(default=16_000, ge=256)

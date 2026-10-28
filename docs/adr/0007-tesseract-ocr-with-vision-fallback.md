@@ -28,7 +28,8 @@ Text extraction in the `document.ingest` job (`backend/verdictum/services/ingest
 3. **Optional vision fallback** (`VERDICTUM_OCR_VISION_FALLBACK`, default `false`; never in demo mode): when
    Tesseract is unavailable, switched off (`VERDICTUM_OCR_ENGINE=none`) or fails on a page, or a page's
    confidence is below 60, the page is rendered as a PNG at decreasing resolutions until it fits under the
-   provider's 5 MiB image limit and is transcribed by Claude with the `ocr_transcribe` prompt at effort `low`.
+   provider's 5 MiB image limit and is transcribed by Claude with the `ocr_transcribe` prompt at effort `low` (since 2026-10-28 the setting
+   `VERDICTUM_AI_EFFORT_OCR`, default `low`).
    The firm's AI budget is checked per page and each call is recorded in `ai_usage` with purpose `ocr.vision`;
    if the budget is used up, vision is skipped and the page keeps what Tesseract or the text layer produced.
 4. Each page records its `method` (`text`, `ocr`, `vision`, `docx`) and OCR confidence; documents carry warnings

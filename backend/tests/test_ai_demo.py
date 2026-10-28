@@ -162,7 +162,9 @@ def test_qa_without_registration_is_a_configuration_error() -> None:
 
 def test_vision_ocr_is_unavailable_in_demo_mode(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="verdictum.ai.demo"):
-        text, usage = DemoProvider().transcribe_page_image(png_bytes=b"\x89PNG", language_hint="hun")
+        text, usage = DemoProvider().transcribe_page_image(
+            png_bytes=b"\x89PNG", language_hint="hun", effort="low"
+        )
     assert text == ""
     assert usage.provider == "demo" and usage.output_tokens == 0
     assert any(r.getMessage() == "ai.demo.vision_ocr_unavailable" for r in caplog.records)
@@ -195,7 +197,7 @@ def test_structured_generation_accepts_the_legal_profile(legal_profile: str) -> 
 @pytest.mark.parametrize("content_language", ["hu", "en", "hi", "mr"])
 def test_vision_ocr_is_unavailable_in_demo_mode_for_every_language(content_language: str) -> None:
     text, usage = DemoProvider().transcribe_page_image(
-        png_bytes=b"\x89PNG", language_hint="mar+eng", content_language=content_language
+        png_bytes=b"\x89PNG", language_hint="mar+eng", effort="low", content_language=content_language
     )
     assert (text, usage.output_tokens) == ("", 0)
 

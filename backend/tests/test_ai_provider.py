@@ -196,6 +196,7 @@ def test_anthropic_transcription_accepts_the_content_language(
     text, usage = provider.transcribe_page_image(
         png_bytes=b"\x89PNG\r\n\x1a\n" + b"\x00" * 32,
         language_hint="hun+eng",
+        effort="low",
         content_language=content_language,
     )
     assert text == "पृष्ठ 1 – धनादेश क्रमांक ००४५१२"  # Devanagari digits are kept as written

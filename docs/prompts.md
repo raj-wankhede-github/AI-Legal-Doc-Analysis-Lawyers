@@ -466,7 +466,7 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | File | `backend/verdictum/ai/prompts/draft_revise.md` |
 | Version | `2026-10-17.2` |
 | Purpose | Iterative drafting — revise one section of an existing draft according to the reviewing lawyer's feedback, keeping untouched paragraphs and re-grounding every source. |
-| Used by | `services/drafting.py` (`run_revision`), one call per targeted AI section, purpose `draft.revise`, effort `VERDICTUM_AI_EFFORT_DRAFT` |
+| Used by | `services/drafting.py` (`run_revision`), one call per targeted AI section, purpose `draft.revise`, effort `VERDICTUM_AI_EFFORT_REVISE` |
 | Output schema | `DraftSectionOutput` |
 
 | Placeholder | Filled with |
@@ -502,7 +502,7 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | File | `backend/verdictum/ai/prompts/ocr_transcribe.md` |
 | Version | `2026-10-17.1` |
 | Purpose | Vision OCR fallback — transcribe one scanned page image to plain text when Tesseract is unavailable or its confidence is low. |
-| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's own vision switch (`firms.ocr_vision_fallback`) is on and the provider is not `demo`. Purpose `ocr.vision`, effort fixed at `low`, no system prompt |
+| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's own vision switch (`firms.ocr_vision_fallback`) is on and the provider is not `demo`. Purpose `ocr.vision`, effort `VERDICTUM_AI_EFFORT_OCR` (default `low`), no system prompt |
 | Output | plain text. The exact answer `[üres oldal]` ("empty page") is mapped to `""` (as is `[blank page]` from `ocr_transcribe_generic`) |
 
 | Placeholder | Filled with |
@@ -760,7 +760,8 @@ effort, and look at the distribution of results rather than single examples. Pre
 grounding rate without lowering completeness. Keep a small regression set of cases where earlier versions
 failed (an invented amount, a missed negation, a section that repeated another section).
 
-**Tune effort per route** before changing prompts. Analysis and drafting default to `high`, Q&A to `medium`.
+**Tune effort per route** before changing prompts. Analysis, drafting and revision default to `high`, Q&A to
+`medium`, vision OCR to `low`.
 A lower effort may hold quality for Q&A; raising effort costs more and is worth it only where the evaluation
 shows a gain.
 
