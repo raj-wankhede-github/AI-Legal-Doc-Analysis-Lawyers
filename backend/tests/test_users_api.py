@@ -108,7 +108,12 @@ def test_meta_in_demo_mode(client, db):
         "max_upload_mb": 25,
         "ocr_content_languages": [],
         "ocr_vision_fallback": False,
+        "usd_inr_rate": 95.95,
     }
+
+
+def test_meta_reports_the_configured_rupee_rate(make_settings):
+    assert _meta(make_settings, usd_inr_rate="83.5")["usd_inr_rate"] == 83.5
 
 
 def _meta(make_settings, **overrides):

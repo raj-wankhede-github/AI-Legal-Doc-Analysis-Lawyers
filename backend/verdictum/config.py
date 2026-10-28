@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -107,6 +108,12 @@ class Settings(BaseSettings):
     # language (services.ingestion.ocr.resolve_ocr_languages), and a bare PageOcr uses the Hungarian models.
     ocr_languages: str = "hun+eng+hin+mar"
     ocr_vision_fallback: bool = False
+
+    # Fixed rupees per US$ for the English, Hindi and Marathi interface, which show money amounts in rupees
+    # (the Hungarian one keeps US$). Display only: AI costs and budgets stay stored, billed and exported in
+    # US$. Default: 95.95, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify). Below 100
+    # a budget typed in whole rupees reads back exactly as typed (one cent < ₹1).
+    usd_inr_rate: Decimal = Field(default=Decimal("95.95"), gt=0, le=1000, max_digits=8, decimal_places=4)
 
     worker_embedded: bool = False
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=300)

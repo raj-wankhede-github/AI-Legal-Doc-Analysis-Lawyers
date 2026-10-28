@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UsageByPurpose, UsageDay } from '../../api/admin';
 import { USD_DIGITS } from '../../i18n/format';
+import { useMoney } from '../../i18n/useMoney';
 import { codeKey, formatCost, formatCount, formatIsoDay, toAmount } from './adminUtils';
 
 const PURPOSE_COLORS = ['navy.6', 'gold.6', 'teal.6', 'grape.5', 'orange.5', 'blue.5', 'red.5', 'cyan.6', 'lime.7', 'gray.5'];
@@ -21,6 +22,7 @@ export function PurposeLabel({ purpose }: { purpose: string }) {
 export function CostByDayChart({ days }: { days: UsageDay[] }) {
   const { t, i18n } = useTranslation('admin');
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const money = useMoney();
   const [metric, setMetric] = useState<DayMetric>('cost');
   const hasUsage = days.some((day) => day.runs > 0 || (toAmount(day.cost_usd) ?? 0) > 0);
   const data = days.map((day) => ({
@@ -60,12 +62,12 @@ export function CostByDayChart({ days }: { days: UsageDay[] }) {
                 },
               ]}
               valueFormatter={(value) =>
-                metric === 'cost' ? formatCost(value, language, USD_DIGITS.total) : formatCount(value, language)
+                metric === 'cost' ? formatCost(value, money, USD_DIGITS.total) : formatCount(value, language)
               }
               tickLine="y"
               gridAxis="y"
               maxBarWidth={28}
-              yAxisProps={{ width: 72 }}
+              yAxisProps={{ width: money.currency === 'INR' ? 96 : 72 }}
             />
           </Box>
         ) : (
@@ -85,6 +87,7 @@ export function CostByDayChart({ days }: { days: UsageDay[] }) {
 export function PurposeBreakdown({ items }: { items: UsageByPurpose[] }) {
   const { t, i18n } = useTranslation('admin');
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const money = useMoney();
   const totalCost = items.reduce((sum, item) => sum + (toAmount(item.cost_usd) ?? 0), 0);
   const totalRuns = items.reduce((sum, item) => sum + item.runs, 0);
   const byRuns = totalCost <= 0;
@@ -129,7 +132,7 @@ export function PurposeBreakdown({ items }: { items: UsageByPurpose[] }) {
                   thickness={26}
                   paddingAngle={1}
                   data={rows.filter((row) => row.value > 0).map((row) => ({ name: row.label, value: row.value, color: row.color }))}
-                  valueFormatter={(value) => (byRuns ? formatCount(value, language) : formatCost(value, language))}
+                  valueFormatter={(value) => (byRuns ? formatCount(value, language) : formatCost(value, money))}
                   tooltipDataSource="segment"
                 />
               </Box>
@@ -153,7 +156,7 @@ export function PurposeBreakdown({ items }: { items: UsageByPurpose[] }) {
                       </Group>
                     </Table.Td>
                     <Table.Td ta="right">{formatCount(row.item.runs, language)}</Table.Td>
-                    <Table.Td ta="right">{formatCost(row.item.cost_usd, language)}</Table.Td>
+                    <Table.Td ta="right">{formatCost(row.item.cost_usd, money)}</Table.Td>
                     <Table.Td ta="right">{row.share}%</Table.Td>
                   </Table.Tr>
                 ))}

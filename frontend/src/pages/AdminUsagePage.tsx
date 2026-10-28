@@ -9,6 +9,8 @@ import { CostByDayChart, PurposeBreakdown } from '../features/admin/UsageCharts'
 import { UsagePeriodPicker, type PeriodSelection } from '../features/admin/UsagePeriodPicker';
 import { BudgetCard, UsageKpis } from '../features/admin/UsageSummary';
 import { RecentCallsTable, UsageByCaseTable, UsageByUserTable } from '../features/admin/UsageTables';
+import { formatRate } from '../i18n/format';
+import { useMoney } from '../i18n/useMoney';
 
 /** `/admin/usage`: AI usage and costs for a period (default: this month, UTC). */
 export default function AdminUsagePage() {
@@ -19,7 +21,9 @@ export default function AdminUsagePage() {
     period: presetPeriod('this_month'),
   }));
   const usage = useUsageReport(selection.period);
-  const report = usage.data;
+  const money = useMoney();
+  // The report waits for the rupee rate too, so its amounts never show in US$ first.
+  const report = money.pending ? undefined : usage.data;
   const shownPeriod = report?.period ?? selection.period;
 
   return (
@@ -39,10 +43,15 @@ export default function AdminUsagePage() {
           </Text>
           {usage.isFetching && report && <Loader size="xs" aria-hidden="true" />}
         </Group>
+        {money.currency === 'INR' && money.rate !== null && (
+          <Text size="xs" c="dimmed" data-testid="usage-rate-hint">
+            {t('money.rate_hint', { rate: formatRate(money.rate) })}
+          </Text>
+        )}
         {usage.isError && (
           <ErrorAlert error={usage.error} title={t('usage.load_error')} onRetry={() => void usage.refetch()} />
         )}
-        {!report && usage.isPending && (
+        {!report && (usage.isPending || money.pending) && (
           <Stack gap="md" data-testid="usage-loading">
             <Skeleton height={110} />
             <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }}>

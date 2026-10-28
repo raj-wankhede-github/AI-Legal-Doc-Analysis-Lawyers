@@ -69,6 +69,18 @@ describe('DashboardPage', () => {
     expect(within(tile).getByRole('link', { name: 'Részletek' })).toHaveAttribute('href', '/admin/usage');
   });
 
+  it('shows the monthly AI cost in rupees to English admins', async () => {
+    await setLanguage('en');
+    const api = setup();
+    api.on('GET', '/api/admin/usage', USAGE);
+    render(makeAdmin({ locale: 'en' }));
+    const tile = await screen.findByTestId('ai-cost-tile');
+    // US$80.50 spent of US$100 at the default rate of 95.95.
+    await waitFor(() => expect(tile).toHaveTextContent('₹7,723.98'));
+    expect(tile).toHaveTextContent('Monthly budget: ₹9,595.00');
+    expect(tile).not.toHaveTextContent(/US\$|USD/);
+  });
+
   it('hides the AI cost tile when the usage endpoint is forbidden', async () => {
     const api = setup();
     api.on('GET', '/api/admin/usage', () => errorResponse(403, 'forbidden'));

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
@@ -65,6 +66,20 @@ def test_env_parsing_of_origins_and_flags(monkeypatch):
     assert s.log_level == "DEBUG"
     assert s.anthropic_api_key is not None
     assert "sk-test" not in repr(s)  # secrets never appear in reprs
+
+
+def test_rupee_rate_default_and_env(monkeypatch):
+    monkeypatch.delenv("VERDICTUM_USD_INR_RATE", raising=False)
+    assert Settings(_env_file=None).usd_inr_rate == Decimal("95.95")
+    monkeypatch.setenv("VERDICTUM_USD_INR_RATE", "88.1234")
+    assert Settings(_env_file=None).usd_inr_rate == Decimal("88.1234")
+
+
+@pytest.mark.parametrize("rate", ["0", "-1", "abc", "1000.01", "88.12345"])
+def test_invalid_rupee_rate_is_rejected(monkeypatch, rate):
+    monkeypatch.setenv("VERDICTUM_USD_INR_RATE", rate)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
 
 
 @pytest.mark.parametrize("origin", ["ftp://x.hu", "https://x.hu/path", "x.hu", "https://x.hu?q=1"])

@@ -126,6 +126,130 @@ export function usdInputFormat(language?: string): UsdInputFormat {
   };
 }
 
+/**
+ * Currency of money amounts on screen: US$ in the Hungarian interface, Indian rupees in the English,
+ * Hindi and Marathi interface (product owner, 2026-10-28). Costs and budgets stay stored, billed and
+ * exported in US$; rupee amounts are US$ amounts times the deployment's fixed rate
+ * (`usd_inr_rate` of `/api/meta`, `VERDICTUM_USD_INR_RATE`).
+ */
+export type MoneyCurrency = 'USD' | 'INR';
+
+/** Decimals of rupee amounts, for totals and single calls alike (`₹1,23,456.78`). */
+export const INR_DIGITS = 2;
+
+/**
+ * `Intl` locale of rupee amounts in every interface language that shows them: Latin digits, Indian
+ * (lakh) grouping and `₹` before the amount (`₹12,34,567.50`). `hi-IN` writes the same; the Marathi
+ * locale with Latin digits (`mr-IN-u-nu-latn`) would group in thousands.
+ */
+const INR_INTL_LOCALE = 'en-IN';
+
+/** How money amounts are shown: the UI language, its currency and the rate (`null` while unknown). */
+export interface MoneyDisplay {
+  language?: string;
+  currency: MoneyCurrency;
+  /** Rupees per US$; `null` until `/api/meta` has answered. */
+  rate: number | null;
+}
+
+/** Shown instead of a rupee amount while the rate is still loading, never a US$ amount. */
+export const MONEY_PENDING = '…';
+
+/** The currency an interface language shows money amounts in. */
+export function moneyCurrency(language: string | undefined): MoneyCurrency {
+  return (language ?? DEFAULT_LANGUAGE).slice(0, 2) === 'hu' ? 'USD' : 'INR';
+}
+
+/** A usable rate (positive, finite) from the API (number or decimal string); `null` otherwise. */
+export function parseRate(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const rate = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/**
+ * The {@link MoneyDisplay} of `language`. `rateUnavailable` (the rate cannot be loaded) falls back to
+ * US$, the billing currency, so amounts stay correct instead of waiting forever.
+ */
+export function moneyDisplay(
+  language: string | undefined,
+  rate: number | string | null | undefined,
+  rateUnavailable = false,
+): MoneyDisplay {
+  const parsed = parseRate(rate);
+  const currency = moneyCurrency(language);
+  if (currency === 'INR' && parsed === null && rateUnavailable) return { language, currency: 'USD', rate: null };
+  return { language, currency, rate: parsed };
+}
+
+/** `true` while a rupee display still waits for the rate (show a placeholder, not US$). */
+export function moneyPending(display: MoneyDisplay): boolean {
+  return display.currency === 'INR' && display.rate === null;
+}
+
+/** A rupee amount (not a US$ amount) in the rupee format: `₹12,34,567.50`, `₹12,34,567` with 0 digits. */
+export function formatRupees(amount: number, fractionDigits: number = INR_DIGITS): string {
+  return new Intl.NumberFormat(INR_INTL_LOCALE, {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(amount);
+}
+
+/**
+ * A US$ amount (AI cost, budget) in the currency of `display`: {@link formatUsd} with `usdDigits`
+ * decimals in Hungarian (`22,29 USD`), else the rupee amount with {@link INR_DIGITS} decimals
+ * (`₹2,138.56`). `markTiny` writes positive amounts below the smallest shown value as `< ₹0.01`
+ * (`< US$0.0001`) instead of a misleading zero. `''` for a missing or invalid amount,
+ * {@link MONEY_PENDING} while the rate is loading.
+ */
+export function formatMoney(
+  value: number | string | null | undefined,
+  display: MoneyDisplay,
+  usdDigits: number = USD_DIGITS.total,
+  markTiny = false,
+): string {
+  if (value === null || value === undefined || value === '') return '';
+  const usd = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(usd)) return '';
+  if (display.currency === 'USD') {
+    const smallest = 10 ** -usdDigits;
+    if (markTiny && usd > 0 && usd < smallest) return `< ${formatUsd(smallest, display.language, usdDigits)}`;
+    return formatUsd(usd, display.language, usdDigits);
+  }
+  if (display.rate === null) return MONEY_PENDING;
+  const inr = usd * display.rate;
+  const smallest = 10 ** -INR_DIGITS;
+  if (markTiny && inr > 0 && inr < smallest) return `< ${formatRupees(smallest)}`;
+  return formatRupees(inr);
+}
+
+/** The rate as shown in hints (`₹95.95`), in the rupee format. */
+export function formatRate(rate: number): string {
+  return new Intl.NumberFormat(INR_INTL_LOCALE, {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(rate);
+}
+
+/** Number format of a money input (Mantine `NumberInput` props) in the currency of `display`. */
+export interface MoneyInputFormat extends UsdInputFormat {
+  /** Decimals the input accepts: 2 for US$ (cents), 0 for rupees (whole rupees). */
+  decimalScale: number;
+}
+
+/**
+ * {@link usdInputFormat} with two decimals for US$ (Hungarian: `1 234,50 USD`); whole rupees with `₹`
+ * before them and Indian grouping (`₹12,34,567`) for the rupee display.
+ */
+export function moneyInputFormat(display: MoneyDisplay): MoneyInputFormat {
+  if (display.currency === 'USD') return { ...usdInputFormat(display.language), decimalScale: USD_DIGITS.total };
+  return { prefix: '₹', suffix: '', decimalSeparator: '.', thousandSeparator: ',', thousandsGroupStyle: 'lakh', decimalScale: 0 };
+}
+
 export type WaitUnit = 'second' | 'minute' | 'hour';
 
 /**
@@ -172,8 +296,6 @@ export function useFormatters() {
     date: (value: DateInput) => formatDate(value, language),
     dateTime: (value: DateInput) => formatDateTime(value, language),
     number: (value: number | null | undefined, digits = 0) => formatNumber(value, language, digits),
-    usd: (value: number | string | null | undefined, digits: number = USD_DIGITS.total) =>
-      formatUsd(value, language, digits),
     bytes: (value: number | null | undefined) => formatBytes(value, language),
   };
 }
