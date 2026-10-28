@@ -259,9 +259,11 @@ export function useDraft(draftId: Id | undefined) {
     queryKey: draftKeys.detail(draftId ?? ''),
     queryFn: async ({ signal }) => {
       const detail = await draftsApi.get(draftId ?? '', signal);
-      // Versions are immutable: seed the per-version cache with the current one.
+      // Versions are immutable: seed the per-version cache with the current one, once. Its update time then stays
+      // the moment the version reached this client (`useDraftVersionReceivedAt`), not the last poll.
       if (detail.current) {
-        queryClient.setQueryData(draftKeys.version(detail.id, detail.current.version_no), detail.current);
+        const versionKey = draftKeys.version(detail.id, detail.current.version_no);
+        if (queryClient.getQueryData(versionKey) === undefined) queryClient.setQueryData(versionKey, detail.current);
       }
       return detail;
     },
@@ -278,6 +280,19 @@ export function useDraftVersion(draftId: Id, versionNo: number | null) {
     enabled: versionNo !== null && versionNo > 0,
     staleTime: Infinity,
   });
+}
+
+/**
+ * When a version reached this client (the update time of its cache entry; 0 when it is not cached). It never fetches:
+ * the draft detail seeds the current version and `useDraftVersion` loads older ones.
+ */
+export function useDraftVersionReceivedAt(draftId: Id, versionNo: number | null): number {
+  return useQuery({
+    queryKey: draftKeys.version(draftId, versionNo ?? 0),
+    queryFn: ({ signal }) => draftsApi.version(draftId, versionNo ?? 0, signal),
+    enabled: false,
+    staleTime: Infinity,
+  }).dataUpdatedAt;
 }
 
 export function useCreateDraft(caseId: Id) {

@@ -57,13 +57,13 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `documents` | 132 | upload, document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
-| `drafts` | 186 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
+| `drafts` | 187 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 391 | users, invitations, usage, audit log, jobs, settings, categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,502** | | | |
+| **Total** | **1,503** | | | |
 
-The 1,502 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,503 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -80,11 +80,14 @@ keys from the search and source-drawer fixes of the same audit (`documents:searc
 administration and layout fixes (`common:nav.account` for the phone menu, `common:password_visibility`,
 `common:source.quoted`, the four `common:pagination.*` and seven `common:date_picker.*` control labels, the 13
 `admin:audit.targets.*` names, `admin:audit.actions.auth_login_mfa_pending`,
-`admin:settings.vision_fallback_deployment_off_firm_on` and `admin:settings.profile_confirm_vision_off_deployment_off`).
+`admin:settings.vision_fallback_deployment_off_firm_on` and `admin:settings.profile_confirm_vision_off_deployment_off`),
+plus `drafts:review.deleted_sources` (2026-10-28, open bug OB-3: the review panel's note on paragraphs that cite a
+deleted document).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
-machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys
-and of the reworded `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
+machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+`drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
+`errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
 `errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
 `documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of
 naming translated terms that cannot match Hungarian documents).

@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { useProfileContext } from '../../api/auth';
 import { SEARCH_LIMIT, SEARCH_MAX_LENGTH, SEARCH_MIN_LENGTH, useCaseSearch, type SearchHit } from '../../api/documents';
 import { ErrorAlert } from '../../components/ErrorAlert';
+import { FileName } from '../../components/FileName';
 import { buildHighlightSegments } from '../../components/highlight';
 import { LoadingState } from '../../components/LoadingState';
 import { usePageLabel } from '../../i18n/pageLabel';
@@ -70,7 +71,7 @@ function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
             style={{ overflowWrap: 'anywhere' }}
             aria-label={t('search.open', { filename: hit.filename, page })}
           >
-            {hit.filename}
+            <FileName name={hit.filename} />
           </Anchor>
           <Badge variant="light" color="navy" size="sm">
             {page}

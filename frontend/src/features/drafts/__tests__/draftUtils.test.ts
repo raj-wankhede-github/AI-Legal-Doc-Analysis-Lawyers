@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEditPlan,
   cleanMultiline,
+  countDeletedSourceParagraphs,
   countDiffWords,
   diffTexts,
   diffVersions,
@@ -19,7 +20,7 @@ import {
   type ParagraphDraftState,
 } from '../draftUtils';
 import { normalizeDraftDetail, normalizeDraftList, parseDraftContent } from '../normalize';
-import { makeContent, makeParagraph, makeSection } from './draftFixtures';
+import { makeContent, makeParagraph, makeSection, makeSource } from './draftFixtures';
 
 function oldText(parts: DiffPart[]): string {
   return parts.filter((part) => part.kind !== 'added').map((part) => part.value).join('');
@@ -115,6 +116,35 @@ describe('splitMissingMarkers', () => {
     // A keyword is at most 40 characters long.
     expect(hasMissingMarker(`[[${'क'.repeat(41)}: x]]`)).toBe(false);
     expect(hasMissingMarker(`[[${'क'.repeat(40)}: x]]`)).toBe(true);
+  });
+});
+
+describe('countDeletedSourceParagraphs (OB-3)', () => {
+  const kept = makeSource({ document_id: 'doc-kept', chunk_id: 'chunk-kept' });
+  const gone = makeSource({ document_id: 'doc-gone', chunk_id: 'chunk-gone' });
+  const sections = [
+    makeSection({
+      paragraphs: [
+        makeParagraph({ id: 'p1', sources: [kept] }),
+        makeParagraph({ id: 'p2', sources: [gone] }),
+        makeParagraph({ id: 'p3', sources: [kept, gone, gone] }),
+        makeParagraph({ id: 'p4', sources: [] }),
+      ],
+    }),
+    makeSection({ key: 'b', paragraphs: [makeParagraph({ id: 'p5', sources: [{ ...gone, chunk_id: null }] })] }),
+  ];
+
+  it('counts each paragraph with a source of a document that is no longer in the case once', () => {
+    expect(countDeletedSourceParagraphs(sections, new Set(['doc-kept']))).toBe(2);
+    expect(countDeletedSourceParagraphs(sections, new Set(['doc-kept', 'doc-gone']))).toBe(0);
+    // Every document deleted: each paragraph with a passage source counts.
+    expect(countDeletedSourceParagraphs(sections, new Set())).toBe(3);
+  });
+
+  it('counts nothing while the documents are unknown, and never a source without a passage', () => {
+    expect(countDeletedSourceParagraphs(sections, undefined)).toBe(0);
+    // p5 cites no passage (the red unknown-source chip): it is not counted as deleted.
+    expect(countDeletedSourceParagraphs(sections.slice(1), new Set())).toBe(0);
   });
 });
 

@@ -847,6 +847,9 @@ The badge component is `frontend/src/components/SupportBadge.tsx`. Analysis resu
 built from the `review` counts (`frontend/src/features/analysis/ReviewBanner.tsx`), plus a line with the number of
 statements that cite a document deleted from the case since the run. Their source chips are grey with "Document
 deleted" instead of "Verified quote" (`features/analysis/deletedSources.ts`); the stored `support` does not change.
+The draft editor does the same: a source chip of a deleted document is grey, and the review panel
+(`features/drafts/ReviewPanel.tsx`) adds a line with the number of paragraphs that cite one, next to the version's
+own counts.
 
 > **Do not confuse `support` with `EvidenceItem.status`.** `status` (`supported`, `partially_supported`,
 > `unsupported`, `contradicted`) is the **model's legal assessment** of how well the documents prove an

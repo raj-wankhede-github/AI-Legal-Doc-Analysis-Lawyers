@@ -103,44 +103,76 @@ Fields of an entry:
 - **Revisit:** when the product owner schedules it, and whenever the OCR proof pages or the Tesseract models
   change.
 
+## Closed
+
 ### OB-2: Long file names in the documents list break in the middle of a word
 
-- **Status:** Open. Found too late in the UI test campaign to fix in its pull request.
+- **Status:** Fixed (2026-10-28, branch `fix/ob2-ob3-documents-drafts`). The two screenshots named below, one of
+  them shown in the README, still show the old wrapping; they are retaken in a later commit of this series. The
+  Hungarian set stays locked.
 - **Found:** 2026-10-27, when the English and Indian screenshot sets were captured again after the UI test
   campaign.
 - **Area:** frontend, documents list (`frontend/src/features/documents/DocumentsTable.tsx`).
 - **Severity:** Low (cosmetic; no wrong result).
-- **Description:** at a 1440 px wide window the file name column wraps long names at any character, for example
+- **Description:** at a 1440 px wide window the file name column wrapped long names at any character, for example
   `02_atadas_atveteli_jegyzokonyv.doc|x` in `docs/images/screenshots-en/05-documents.png` (shown in the README)
   and `03_cheque_return_memo_scanned.pd|f` in `docs/images/screenshots-in/en/03-documents.png`. The new Language
-  column and the "Blocks: N" cell take width, and the file name uses `overflowWrap: 'anywhere'`.
-- **Impact:** the extension or the last letters of a name land on their own line, which reads badly.
+  column and the "Blocks: N" cell take width, and the file name used `overflowWrap: 'anywhere'`.
+- **Impact:** the extension or the last letters of a name landed on their own line, which reads badly.
 - **How to reproduce:** open a case's Documents tab at 1440 x 900 with the demo data.
-- **Workaround:** none needed; the full name is still shown and the link works.
+- **Workaround:** none was needed; the full name was shown and the link worked.
 - **Where it is referenced:** this file only.
-- **Proposed fix:** break file names only after `_`, `-` or `.` (for example by inserting `<wbr>` after those
-  characters) and drop `overflowWrap: 'anywhere'`; then retake the two screenshots. The Hungarian set stays locked.
-- **Revisit:** with the next change to the documents list.
+- **Fix:** the shared component `frontend/src/components/FileName.tsx` renders a file name with a `<wbr>` after
+  every `_`, `-` and `.`, except the dot before the extension, so the extension stays with the last word
+  (`02_atadas_atveteli_` / `jegyzokonyv.docx`). The text is exactly the file name, so the link text and the
+  accessible names (the `aria-label` of the list link) do not change. The documents list uses it with
+  `overflow-wrap: break-word` instead of `anywhere`: a name without these characters is not broken inside; the
+  column becomes as wide as the name, and the table scrolls sideways when it no longer fits. The same component
+  shows the file name in the document viewer's title, the search hits, the source drawer heading and the source
+  chip tooltip. Not changed: the upload panel (it cuts a long name with an ellipsis and shows it in full on hover),
+  the breadcrumbs and the source lines under a Q&A answer (plain text labels).
+- **How it was checked:** `src/components/__tests__/FileName.test.tsx` (the rendered text equals the file name;
+  break opportunities only after `_`, `-` and `.`, none before the extension and none in a name without these
+  characters; the accessible name of a link and of a heading around it is unchanged) and a new test in
+  `src/features/documents/__tests__/DocumentsTab.test.tsx` (the list link: text, break positions, `aria-label`,
+  `break-word`); the full frontend suite, `tsc` and ESLint. In headless Chromium (Playwright), a 242 px wide first
+  column of a 960 px table with the old styling wrapped `02_atadas_atveteli_jegyzokonyv.do` / `cx`; with the fix it
+  wrapped `02_atadas_atveteli_` / `jegyzokonyv.docx` and `03_cheque_return_memo_` / `scanned.pdf`, and a
+  54-character name without separators widened the column to 392 px instead of breaking. The running app at
+  1440 x 900 is checked when the screenshots are retaken.
+- **Revisit:** none.
 
 ### OB-3: Draft source chips are not marked when the cited document was deleted
 
-- **Status:** Open. Outside the scope of the confirmed bug it was found next to.
+- **Status:** Fixed (2026-10-28, branch `fix/ob2-ob3-documents-drafts`).
 - **Found:** 2026-10-27, in the UI test campaign, while fixing the deleted-document sources of analyses and
   answers.
 - **Area:** frontend, draft editor (`frontend/src/features/drafts/ParagraphCard.tsx`).
-- **Severity:** Low (the drawer already shows the deleted-document view when the chip is opened).
+- **Severity:** Low (the drawer already showed the deleted-document view when the chip was opened).
 - **Description:** in analyses and answers, a source of a deleted document is greyed and counted in the review
-  banner (`frontend/src/features/analysis/deletedSources.ts`). The draft editor's source chips do not use it, so a
-  chip of a deleted document looks like any other until it is opened.
-- **Impact:** a lawyer reviewing a draft sees the deleted source only after opening it.
-- **How to reproduce:** delete a document that a draft cites, then open the draft: its chips look unchanged; opening
-  one shows "Document deleted".
-- **Workaround:** open the chip; the drawer says the document was deleted.
-- **Where it is referenced:** this file only.
-- **Proposed fix:** apply the same `documentIds` check of `deletedSources.ts` to the draft paragraph chips, with a
-  test.
-- **Revisit:** with the next change to the draft editor.
-
-## Closed
-
-None yet.
+  banner (`frontend/src/features/analysis/deletedSources.ts`). The draft editor's source chips did not use it, so a
+  chip of a deleted document looked like any other until it was opened.
+- **Impact:** a lawyer reviewing a draft saw the deleted source only after opening it.
+- **How to reproduce:** delete a document that a draft cites, then open the draft: its chips looked unchanged;
+  opening one showed "Document deleted".
+- **Workaround:** none is needed any more.
+- **Where it is referenced:** this file; [ai-pipeline.md](ai-pipeline.md) (review banner and draft review panel) and
+  [api.md](api.md) (`PATCH /api/documents/{id}`, the deleted-document view) describe the fixed behaviour.
+- **Fix:** the draft editor (`DraftEditor.tsx`) loads the case's document list with the same query as the
+  Documents, Analysis and Q&A tabs (`useCaseDocuments`, shared cache) and passes the ids through
+  `CaseDocumentIdsContext`. `ParagraphCard` marks a chip with `isDeletedSource` of `deletedSources.ts`, so it looks
+  as in analyses and answers: grey, the "document deleted" icon, "Document deleted" in the tooltip and the
+  accessible name, and the drawer shows the stored quote without a request. The review panel adds a line with the
+  number of paragraphs that cite a deleted document (`countDeletedSourceParagraphs` in `draftUtils.ts`, new key
+  `drafts:review.deleted_sources`); the version's own counters and the flagged-paragraph navigation do not change,
+  as in the analysis review banner. As in analyses, a cited document missing from a list that was loaded before
+  the shown version reached the browser is checked against a reloaded list before it is marked; this extra request
+  is made only when a cited document is missing. For this, the draft detail now seeds the version cache only once
+  per version (`useDraft`), so the time a version arrived is not moved by every poll.
+- **How it was checked:** `src/pages/__tests__/DraftEditorPage.test.tsx` (four new tests: grey chips, the review
+  panel line and unchanged counters, the drawer's stored quote without a chunk request and one list request; no
+  mark and no second request when every cited document is in the case; a list older than the shown version is
+  loaded again before a document is called deleted; nothing is marked while the list cannot be loaded) and
+  `src/features/drafts/__tests__/draftUtils.test.ts` (the paragraph count); the full frontend suite, `tsc` and
+  ESLint.
+- **Revisit:** none.

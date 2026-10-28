@@ -15,6 +15,7 @@ import { useDocument } from '../api/documents';
 import { useChunk } from '../api/sources';
 import { usePageLabel } from '../i18n/pageLabel';
 import { ErrorAlert } from './ErrorAlert';
+import { FileName } from './FileName';
 import { highlightQuote, normalizeForMatch } from './highlight';
 import { LoadingState } from './LoadingState';
 import { documentPagePath } from './sourceView';
@@ -74,7 +75,7 @@ function SourceHeading({
         {t('source.document')}
       </Text>
       <Text fw={600} style={{ overflowWrap: 'anywhere' }}>
-        {filename}
+        <FileName name={filename} />
       </Text>
       <Group gap="xs">
         {label && (

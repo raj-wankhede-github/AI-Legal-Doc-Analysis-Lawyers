@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { downloadAndSave } from '../../api/client';
 import { documentsApi, useDeleteDocument, type CaseDocument } from '../../api/documents';
 import { ConfirmButton } from '../../components/ConfirmButton';
+import { FileName } from '../../components/FileName';
 import { notifySuccess, useNotifyError } from '../../components/notify';
 import { useFormatters } from '../../i18n/format';
 import { DocumentStatusBadge, DocumentWarnings, LanguageBadge, OcrBadge } from './DocumentBadges';
@@ -86,16 +87,18 @@ export function DocumentsTable({ caseId, documents, canDelete }: DocumentsTableP
             <Group gap={6} wrap="nowrap">
               <Icon size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
               {/* Every document opens: a failed one shows the error and offers "Change language…", one still
-                  uploaded or processing shows a notice and refreshes itself when it is ready. */}
+                  uploaded or processing shows a notice and refreshes itself when it is ready. A long name wraps
+                  only after "_", "-" or "."; `break-word`, unlike `anywhere`, keeps the column at least as wide as
+                  the longest part, so the table cannot squeeze the name and break it inside a word. */}
               <Anchor
                 component={Link}
                 to={documentViewerPath(caseId, document.id)}
                 fw={600}
                 size="sm"
-                style={{ overflowWrap: 'anywhere' }}
+                style={{ overflowWrap: 'break-word' }}
                 aria-label={t('list.open', { name: document.filename })}
               >
-                {document.filename}
+                <FileName name={document.filename} />
               </Anchor>
             </Group>
             <DocumentWarnings warnings={document.warnings} />

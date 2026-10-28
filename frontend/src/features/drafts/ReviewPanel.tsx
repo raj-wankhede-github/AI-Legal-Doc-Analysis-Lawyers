@@ -1,5 +1,5 @@
 import { Badge, Box, Button, Divider, Group, List, Paper, Stack, Text, Title } from '@mantine/core';
-import { IconArrowDown, IconCircleCheck, IconClipboardList } from '@tabler/icons-react';
+import { IconArrowDown, IconCircleCheck, IconClipboardList, IconFileOff } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { DraftReview } from '../../api/drafts';
 
@@ -11,6 +11,8 @@ export interface ReviewPanelProps {
   /** 0-based index of the paragraph last navigated to, or -1. */
   position: number;
   onNext: () => void;
+  /** Paragraphs citing a document that was deleted from the case since the version (counted by the client). */
+  deletedSources?: number;
 }
 
 const COUNTERS: { key: keyof DraftReview; color: string }[] = [
@@ -42,8 +44,18 @@ function Legend({ color, label }: { color: string; label: string }) {
   );
 }
 
-/** Review summary: grounding counters, flagged-paragraph navigation and missing information. */
-export function ReviewPanel({ review, missingInformation, flaggedCount, position, onNext }: ReviewPanelProps) {
+/**
+ * Review summary: grounding counters, flagged-paragraph navigation and missing information. The counters are those
+ * of the version; a note says how many paragraphs cite a document deleted since then (as the analysis review banner).
+ */
+export function ReviewPanel({
+  review,
+  missingInformation,
+  flaggedCount,
+  position,
+  onNext,
+  deletedSources = 0,
+}: ReviewPanelProps) {
   const { t } = useTranslation('drafts');
   return (
     <Paper withBorder p="md" data-testid="review-panel">
@@ -98,6 +110,12 @@ export function ReviewPanel({ review, missingInformation, flaggedCount, position
           <Legend color="var(--mantine-color-yellow-6)" label={t('review.legend_review')} />
           <Legend color="var(--mantine-color-red-6)" label={t('review.legend_no_source')} />
         </Stack>
+        {deletedSources > 0 && (
+          <Group gap={6} wrap="nowrap" align="flex-start" data-testid="deleted-sources">
+            <IconFileOff size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+            <Text size="xs">{t('review.deleted_sources', { paragraphs: deletedSources })}</Text>
+          </Group>
+        )}
         <Divider />
         <Text size="sm" fw={600}>
           {t('review.missing_title')}

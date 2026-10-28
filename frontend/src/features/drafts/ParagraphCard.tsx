@@ -1,11 +1,12 @@
 import { Badge, Checkbox, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { IconMessageExclamation, IconPencil } from '@tabler/icons-react';
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_PARAGRAPH_TEXT, type DraftParagraph } from '../../api/drafts';
 import type { SectionKind } from '../../api/templates';
 import type { ContentLanguage } from '../../api/types';
 import { SourceChip, SupportBadge } from '../../components';
+import { CaseDocumentIdsContext, isDeletedSource } from '../analysis/deletedSources';
 import { cleanMultiline, hasMissingMarker, paragraphFlag, type ParagraphDraftState, type ParagraphFlag } from './draftUtils';
 import { MarkedText } from './MarkedText';
 
@@ -49,8 +50,9 @@ export interface ParagraphCardProps {
 
 /**
  * One draft paragraph: text with `[[HIÁNYZÓ: …]]` highlighting, grounding badge, source chips
- * and review note. Flagged paragraphs get an amber (needs checking) or red (AI text without a
- * source) left border. In edit mode the text becomes a textarea.
+ * (grey for a document deleted from the case, `CaseDocumentIdsContext`) and review note. Flagged
+ * paragraphs get an amber (needs checking) or red (AI text without a source) left border. In edit
+ * mode the text becomes a textarea.
  */
 export const ParagraphCard = memo(function ParagraphCard({
   domId,
@@ -66,6 +68,7 @@ export const ParagraphCard = memo(function ParagraphCard({
   onEditChange,
 }: ParagraphCardProps) {
   const { t } = useTranslation('drafts');
+  const documentIds = useContext(CaseDocumentIdsContext);
   const flag = paragraphFlag(sectionKind, paragraph);
   const editing = editState !== undefined && editKey !== undefined && onEditChange !== undefined;
   const cleanedLength = editing ? cleanMultiline(editState.text).length : 0;
@@ -170,7 +173,12 @@ export const ParagraphCard = memo(function ParagraphCard({
         {paragraph.sources.length > 0 && (
           <Group gap={6} wrap="wrap" aria-label={t('paragraph.sources')}>
             {paragraph.sources.map((source, index) => (
-              <SourceChip key={`${source.chunk_id ?? source.ref}-${index}`} source={source} caseId={caseId} />
+              <SourceChip
+                key={`${source.chunk_id ?? source.ref}-${index}`}
+                source={source}
+                caseId={caseId}
+                deleted={isDeletedSource(source, documentIds)}
+              />
             ))}
           </Group>
         )}

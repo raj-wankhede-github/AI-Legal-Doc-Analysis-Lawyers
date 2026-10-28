@@ -5,6 +5,7 @@ export { CopyTextButton, type CopyTextButtonProps } from './CopyTextButton';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorAlert, type ErrorAlertProps } from './ErrorAlert';
 export { describeError, useErrorMessage, type ErrorDescription } from './errorMessages';
+export { FileName, type FileNameProps } from './FileName';
 export {
   buildHighlightSegments,
   decodeBasicEntities,

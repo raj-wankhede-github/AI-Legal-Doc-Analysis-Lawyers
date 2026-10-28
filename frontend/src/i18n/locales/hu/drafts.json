@@ -164,6 +164,7 @@
     "position": "{{current}} / {{total}}",
     "legend_review": "Sárga: ellenőrizendő (hiányzó adat, megjegyzés vagy nem ellenőrzött idézet)",
     "legend_no_source": "Piros: MI által írt bekezdés forrás nélkül",
+    "deleted_sources": "A verzió elkészülte óta az ügyből törölt dokumentumra hivatkozó bekezdések: {{paragraphs}}. Ezek forrásainál csak a tárolt idézet látható, a hivatkozott szakaszok már nem léteznek.",
     "missing_title": "Hiányzó információk",
     "missing_empty": "Nincs jelzett hiányzó információ."
   },

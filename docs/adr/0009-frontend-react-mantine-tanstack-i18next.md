@@ -144,7 +144,7 @@ This section records changes made after a UI test campaign; the amendments above
 - **Tab titles.** Every page sets the browser tab title `<page> – Verdictum` in the UI language
   (`frontend/src/components/useDocumentTitle.ts`); pages about one case, document or draft use a generic name, so
   client names do not end up in the browser history.
-- **Bundles.** The four locales have 1,502 keys each in the same 11 namespaces (the 1,442 above are the count of
+- **Bundles.** The four locales have 1,503 keys each in the same 11 namespaces (the 1,442 above are the count of
   2026-10-20). Vitest runs about 920 tests in 58 files (493 in the decision table are the count of 2026-10-17);
   Playwright has two screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`), and
   still no functional spec.
