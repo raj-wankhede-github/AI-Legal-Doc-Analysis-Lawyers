@@ -151,9 +151,10 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   Magyar, Hindi and Marathi. It is captured at 2× in its own browser context
   (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
-  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-27
+  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-28
   (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19.
-- `19` checks the amount format of the UI language (English `US$50.00`, Hungarian `50,00 USD`).
+- `19` checks the amount format of the UI language (English in rupees, `₹4,797.50` for the demo budget of
+  US$50.00 at the default rate; Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
   locales; the Hindi and Marathi runs of the Indian spec use `hi-IN` and `mr-IN`). `locale` sets
   only `navigator.language`; native browser controls would follow the browser's UI language instead.
@@ -199,7 +200,7 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   needed for it. That includes the document viewer's serif page text (`04`, `05`), whose font stack
   lists Noto Sans Devanagari before the generic `serif` since 2026-10-27 (`fontStacks.test.ts`
   checks every stack); the committed shots were captured after that change.
-- The committed set was captured on 2026-10-27 (Playwright 1.64.1, its Chromium on Windows) from
+- The committed set was captured on 2026-10-28 (Playwright 1.64.1, its Chromium on Windows) from
   the Docker stack with the demo seed; see [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
   (`03`), four Q&A exchanges (`09`), starter templates with their language (`10`), the legal

@@ -4,9 +4,9 @@ This page has three screenshot galleries of Verdictum v0.1.0: two of the Hungari
 its interface languages, and one of the Indian demo firm:
 
 - **[English interface (default)](#english-interface-default)**: 23 screenshots in `docs/images/screenshots-en/`,
-  captured on 2026-10-27. English is the default language of the sign-in page and of new user accounts.
+  captured on 2026-10-28. English is the default language of the sign-in page and of new user accounts.
 - **[Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)**: 19 screenshots in
-  `docs/images/screenshots-in/`, captured on 2026-10-27: the full set of 13 with the English interface, and
+  `docs/images/screenshots-in/`, captured on 2026-10-28: the full set of 13 with the English interface, and
   three each with the Hindi and the Marathi interface. The case has English, Hindi and Marathi documents.
 - **[Hungarian interface (Magyar)](#hungarian-interface-magyar)**: 22 screenshots in `docs/images/screenshots/`.
   Every screen is fully translated into Hungarian. A user switches with the language dropdown, and the choice
@@ -24,7 +24,7 @@ documents, run the guided analysis, ask questions, draft, then the templates, ad
 The Indian gallery follows the same order with fewer screens. The [project README](../README.md#screenshots)
 shows the most important English ones.
 
-**How they were made.** The English set was captured on 2026-10-27, the Hungarian set on 2026-10-19, both from
+**How they were made.** The English set was captured on 2026-10-28, the Hungarian set on 2026-10-19, both from
 the local Docker Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on
 `http://localhost:8080`, the local evaluation profile of `.env.example`). Playwright signed in through the real
 login form in Chromium at 1440 px wide and captured each screen with `frontend/e2e/screenshots.spec.ts`; some
@@ -124,14 +124,16 @@ saved on the account applies.
 #### Dashboard
 
 The dashboard of the firm administrator. It shows her open cases (3), the documents in them (5) and this
-month's AI cost against the firm's monthly budget: US$28.98 of US$50.00, 58%, 210 AI calls. In the English
-interface amounts use decimal points (`US$50.00`); in Hungarian they read `50,00 USD`. These cost figures are
+month's AI cost against the firm's monthly budget: ₹2,780.35 of ₹4,797.50, 58%, 210 AI calls. Since 2026-10-28 the
+English, Hindi and Marathi interface show amounts in rupees at the fixed rate `VERDICTUM_USD_INR_RATE` (the default
+95.95 here, so the budget of US$50.00 reads ₹4,797.50); costs are still stored and billed in US$. In Hungarian
+amounts read `50,00 USD` ([screenshot 22](#the-interface-in-magyar)). These cost figures are
 **illustrative demo data** from the seed (see the notice above). Below are her open cases with case type,
 procedural stage, document count, her case role and the date of the last change. The *DEMO MODE* badge in the
 header marks the offline demo provider, and the language dropdown next to it shows *English*. The
 *Administration* menu is shown to firm administrators only. The greeting depends on the time of day.
 
-![Dashboard with three tiles (open cases, documents, AI cost against the monthly budget in US dollars) and three case cards](images/screenshots-en/02-dashboard.png)
+![Dashboard with three tiles (open cases, documents, AI cost against the monthly budget in rupees) and three case cards](images/screenshots-en/02-dashboard.png)
 
 #### Case list
 
@@ -319,11 +321,13 @@ not send e-mail, so the administrator copies the link.
 
 #### Usage and costs
 
-The AI usage report for the current month (*1 Oct 2026 – 27 Oct 2026 (UTC)*). The monthly budget card reads
-US$28.98 / US$50.00 (58%, *OK*, remaining US$21.02). Tiles show the total cost, AI calls (210), input, output
-and cache-read tokens and failed calls; below are the daily cost chart and the breakdown by purpose. Amounts use
-decimal points, and large numbers are grouped with commas (3,449,337 input tokens). Totals and budgets are shown
-with two decimals; the costs per purpose have four (US$6.7257, US$6.6660, …), so the column lines up. **These
+The AI usage report for the current month (*1 Oct 2026 – 28 Oct 2026 (UTC)*). A line above the budget card names
+the rate (*Amounts in rupees at a fixed rate of US$1 = ₹95.95. AI costs are billed in US$.*). The monthly budget
+card reads ₹2,780.35 / ₹4,797.50 (58%, *OK*, remaining ₹2,017.15). Tiles show the total cost, AI calls (210),
+input, output and cache-read tokens and failed calls; below are the daily cost chart and the breakdown by purpose.
+Rupee amounts use Indian digit grouping and two decimals, also for the costs per purpose (₹645.33, ₹639.60, …);
+token counts are grouped with commas (3,449,337 input tokens). The Hungarian interface shows US$ with four
+decimals per purpose. **These
 are illustrative demo figures**: the seed wrote usage rows with plausible Claude token counts for the work on the
 sample case over the past weeks (working days only), priced with
 the app's price table and labelled *claude-opus-5-5 (illustrative)* in the list of recent calls further down the
@@ -331,7 +335,7 @@ page (the label is interface text in the UI language, *illusztratív* in Hungari
 2026-10-21, which store the Hungarian label). No API call was made; the demo provider's own calls are recorded at
 zero cost.
 
-![Usage and costs page with the budget card in US dollars, six tiles, a daily cost chart and a breakdown by purpose](images/screenshots-en/19-admin-usage.png)
+![Usage and costs page with the rate note, the budget card in rupees, six tiles, a daily cost chart and a breakdown by purpose](images/screenshots-en/19-admin-usage.png)
 
 #### Audit log
 
@@ -375,7 +379,7 @@ cut through the dashboard behind the list.
 
 The dashboard after choosing *Magyar* in the dropdown: the whole interface is in Hungarian (*Irányítópult*,
 *Nyitott ügyeim*, *DEMÓ MÓD*), with Hungarian number formats (*28,98 USD*, *Havi keret: 50,00 USD*) and
-dates (*2026. okt. 23.*). The Hungarian gallery [below](#hungarian-interface-magyar) shows every screen in
+dates (*2026. okt. 26.*). The Hungarian gallery [below](#hungarian-interface-magyar) shows every screen in
 Hungarian.
 
 ![The dashboard with the Hungarian interface, the language dropdown showing Magyar](images/screenshots-en/22-hungarian-ui.png)
@@ -409,7 +413,7 @@ same file names:
 - `12-firm-settings-profile.png`: English
 - `13-language-menu.png`: English, Hindi
 
-**How they were made.** The set was captured on 2026-10-27 with `frontend/e2e/screenshots-in.spec.ts`
+**How they were made.** The set was captured on 2026-10-28 with `frontend/e2e/screenshots-in.spec.ts`
 (`E2E_FIRM=in`; Playwright 1.64.1 with its Chromium on Windows, 1440 px wide, browser time zone Asia/Kolkata)
 from the local Docker Compose stack of the same kind as above, loaded with the demo seed: PostgreSQL 17, the API
 and worker with Tesseract and its Hindi and Marathi models, the offline demo provider, and AI vision OCR
@@ -622,7 +626,8 @@ the profile's categories and starter templates that the firm does not have yet; 
 existing ones. The **default document language** is English. *AI vision for low-confidence scans* is off: new
 India-profile firms start with it off, because it sends page images to the AI provider and is charged per page,
 and this deployment has switched vision off altogether (*Switched off for this deployment.*), so the firm's
-switch is greyed out. The monthly AI budget is US$30.
+switch is greyed out. The monthly AI budget of US$30 is entered and shown in whole rupees (*₹2,879* at the
+default rate), with the rate named below the field.
 
 ![Firm settings with the legal profile India, the install-missing-defaults button, the default document language English and the AI vision switch off for this deployment](images/screenshots-in/en/12-firm-settings-profile.png)
 

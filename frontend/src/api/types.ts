@@ -250,6 +250,11 @@ export interface Meta {
   ocr_content_languages?: ContentLanguage[];
   /** Deployment switch of the AI vision fallback (always off with the demo provider). */
   ocr_vision_fallback?: boolean;
+  /**
+   * Fixed rupees per US$ (`VERDICTUM_USD_INR_RATE`): the English, Hindi and Marathi interface show
+   * the stored US$ amounts in rupees at this rate.
+   */
+  usd_inr_rate?: number;
 }
 
 // ---------------------------------------------------------------------------------------------

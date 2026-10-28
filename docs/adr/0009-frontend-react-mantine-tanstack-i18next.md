@@ -149,6 +149,29 @@ This section records changes made after a UI test campaign; the amendments above
   Playwright has two screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`), and
   still no functional spec.
 
+## Amendment (2026-10-28): amounts in rupees in the English, Hindi and Marathi interface
+
+The product owner asked for rupees instead of US$ in the English, Hindi and Marathi interface and chose a fixed
+rate set per deployment ([USER_DECISIONS](../design/indic/USER_DECISIONS.md#answers-on-rupee-amounts-2026-10-28)).
+
+- **One money formatter.** `formatMoney` and the `useMoney` hook (`frontend/src/i18n/format.ts`,
+  `frontend/src/i18n/useMoney.ts`) format every AI cost and budget: in Hungarian exactly as `formatUsd` did
+  (`22,29 USD`); in English, Hindi and Marathi as the US$ amount times the rate in rupees with Indian (lakh)
+  grouping, Latin digits and two decimals (`₹2,138.56`, `₹12,34,627.03`). The rupee format uses the `en-IN`
+  locale in all three languages, because `mr-IN-u-nu-latn` groups in thousands.
+- **Rate.** `VERDICTUM_USD_INR_RATE` (default 95.95, verify), passed to the SPA as `usd_inr_rate` in
+  `GET /api/meta`. Costs, budgets, API amounts and CSV exports stay in US$; no data changes. While `/api/meta`
+  loads, rupee screens wait (skeleton, or no cost in the run footer) instead of showing US$ first; if it fails,
+  they fall back to US$, the billing currency.
+- **Budget input.** Hungarian keeps the US$ input with cents. English, Hindi and Marathi take whole rupees
+  (`₹12,34,567`), save `round(rupees / rate, 2)` US$ (at least US$0.01 for a positive amount) and show the
+  stored budget rounded to whole rupees, so it reads back as typed while the rate is below 100; the maximum is
+  `floor(100,000 × rate)` rupees. The usage page and the budget setting name the rate and that AI costs are billed
+  in US$ (`admin:money.rate_hint`).
+- **Bundles.** Four `admin` keys were added (`money.rate_hint`, `settings.budget.label_inr`,
+  `settings.budget.errors.budget_range_inr`, `settings.budget.errors.budget_whole_rupees`), so the locales have
+  1,507 keys each (with `drafts:review.deleted_sources` of open bug OB-3, added the same day).
+
 ## References
 
 - `frontend/src/router.tsx`, `frontend/src/api/client.ts`, `frontend/src/api/queryClient.ts`,

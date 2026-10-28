@@ -1231,13 +1231,13 @@ Verdictum deliberately does **not**:
 **Verified**
 
 - 73 API operations in the OpenAPI schema.
-- About 2,270 backend tests (2,272 collected): on SQLite 2,210 passed and 62 skipped on 2026-10-27, after the
-  fixes of the UI test campaign. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
+- About 2,280 backend tests (2,279 collected): on SQLite 2,217 passed and 62 skipped on 2026-10-28, after the
+  open-bug fixes and the rupee amounts. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
   full-text search, concurrency; 55 tests) or a local Tesseract binary (7 tests; six of them need the Marathi
   model, four of those also the Hindi one).
   They run when a PostgreSQL database or Tesseract is available, as in CI: on PostgreSQL 17, 2,264 passed and
-  8 skipped on the same day.
-- 919 frontend tests in 58 files, and 94 sample-document tests.
+  8 skipped of the 2,272 tests of 2026-10-27.
+- 952 frontend tests in 60 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,

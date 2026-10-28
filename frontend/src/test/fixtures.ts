@@ -82,6 +82,8 @@ export function makeMeta(overrides: Partial<Meta> = {}): Meta {
     ocr_content_languages: ['hu', 'en', 'hi', 'mr'],
     // Off with the demo provider, as on the server.
     ocr_vision_fallback: false,
+    // VERDICTUM_USD_INR_RATE default of the server.
+    usd_inr_rate: 95.95,
     ...overrides,
   };
 }

@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import type { UsageByCase, UsageByUser, UsageCall } from '../../api/admin';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useFormatters } from '../../i18n/format';
+import { useMoney } from '../../i18n/useMoney';
 import { formatCost, formatCount, formatLatency, illustrativeModel, toAmount } from './adminUtils';
 import { PurposeLabel } from './UsageCharts';
 
@@ -40,6 +41,7 @@ function BreakdownTable({
 }) {
   const { t, i18n } = useTranslation('admin');
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const money = useMoney();
   const [showAll, setShowAll] = useState(false);
   const total = rows.reduce((sum, row) => sum + row.cost, 0);
   const visible = showAll ? rows : rows.slice(0, TOP_ROWS);
@@ -80,7 +82,7 @@ function BreakdownTable({
                         </Stack>
                       </Table.Td>
                       <Table.Td ta="right">{formatCount(row.runs, language)}</Table.Td>
-                      <Table.Td ta="right">{formatCost(row.cost, language)}</Table.Td>
+                      <Table.Td ta="right">{formatCost(row.cost, money)}</Table.Td>
                       <Table.Td ta="right">{total > 0 ? `${Math.round((row.cost / total) * 100)}%` : '–'}</Table.Td>
                     </Table.Tr>
                   ))}
@@ -176,6 +178,7 @@ function ModelName({ model }: { model: string }) {
 export function RecentCallsTable({ calls }: { calls: UsageCall[] }) {
   const { t, i18n } = useTranslation('admin');
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const money = useMoney();
   const format = useFormatters();
 
   return (
@@ -248,7 +251,7 @@ export function RecentCallsTable({ calls }: { calls: UsageCall[] }) {
                       {formatCount(call.input_tokens, language)} / {formatCount(call.output_tokens, language)}
                     </Table.Td>
                     <Table.Td ta="right">{formatCount(call.cache_read_input_tokens ?? 0, language)}</Table.Td>
-                    <Table.Td ta="right">{formatCost(call.cost_usd, language)}</Table.Td>
+                    <Table.Td ta="right">{formatCost(call.cost_usd, money)}</Table.Td>
                     <Table.Td ta="right">{formatLatency(call.latency_ms, language)}</Table.Td>
                   </Table.Tr>
                 ))}

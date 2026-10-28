@@ -132,7 +132,7 @@ Fields of an entry:
 ### OB-2: Long file names in the documents list break in the middle of a word
 
 - **Status:** Fixed (2026-10-28, branch `fix/ob2-ob3-documents-drafts`). The two screenshots named below, one of
-  them shown in the README, still show the old wrapping; they are retaken in a later commit of this series. The
+  them shown in the README, were retaken on 2026-10-28 and now break the names after the underscores. The
   Hungarian set stays locked.
 - **Found:** 2026-10-27, when the English and Indian screenshot sets were captured again after the UI test
   campaign.

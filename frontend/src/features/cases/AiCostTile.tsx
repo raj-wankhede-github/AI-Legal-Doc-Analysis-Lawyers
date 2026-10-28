@@ -3,7 +3,7 @@ import { IconCoin } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAuth } from '../../auth/context';
-import { useFormatters } from '../../i18n/format';
+import { useMoney } from '../../i18n/useMoney';
 import { toAmount, useMonthlyAiUsage } from './caseQueries';
 
 /**
@@ -12,13 +12,14 @@ import { toAmount, useMonthlyAiUsage } from './caseQueries';
  */
 export function AiCostTile() {
   const { t } = useTranslation('cases');
-  const format = useFormatters();
+  const money = useMoney();
   const { isAdmin } = useAuth();
   const usage = useMonthlyAiUsage(isAdmin);
 
   if (!isAdmin || usage.isError) return null;
 
-  if (usage.isPending) {
+  // Waits for the rupee rate as well, so the tile never shows US$ first in English, Hindi or Marathi.
+  if (usage.isPending || money.pending) {
     return (
       <Card data-testid="ai-cost-tile">
         <Stack gap="xs">
@@ -48,13 +49,13 @@ export function AiCostTile() {
           </ThemeIcon>
         </Group>
         <Text fz={28} fw={700} lh={1.1}>
-          {format.usd(spent)}
+          {money.format(spent)}
         </Text>
         {percent !== null && budget !== null ? (
           <>
             <Progress value={percent} color={color} size="sm" aria-label={t('dashboard.ai_cost.used', { percent })} />
             <Text size="xs" c="dimmed">
-              {t('dashboard.ai_cost.budget', { amount: format.usd(budget) })} · {t('dashboard.ai_cost.used', { percent })}
+              {t('dashboard.ai_cost.budget', { amount: money.format(budget) })} · {t('dashboard.ai_cost.used', { percent })}
             </Text>
           </>
         ) : (

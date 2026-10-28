@@ -3,10 +3,18 @@ import {
   formatBytes,
   formatDate,
   formatDateTime,
+  formatMoney,
   formatNumber,
+  formatRate,
+  formatRupees,
   formatUsd,
   formatWaitDuration,
   intlLocale,
+  MONEY_PENDING,
+  moneyCurrency,
+  moneyDisplay,
+  moneyInputFormat,
+  moneyPending,
   USD_DIGITS,
   usdInputFormat,
   waitDuration,
@@ -135,5 +143,71 @@ describe('Hindi and Marathi numbers and dates', () => {
       expect(text).not.toMatch(DEVANAGARI_DIGIT);
     }
     expect(formatDateTime(date, 'mr')).toMatch(/12:05/);
+  });
+});
+
+describe('formatMoney', () => {
+  const RATE = 95.95;
+
+  it('keeps exactly the US$ output of formatUsd in the Hungarian interface', () => {
+    const hu = moneyDisplay('hu', RATE);
+    expect(moneyCurrency('hu')).toBe('USD');
+    expect(formatMoney(22.2883, hu)).toBe(formatUsd(22.2883, 'hu'));
+    expect(plain(formatMoney(22.2883, hu))).toBe('22,29 USD');
+    expect(plain(formatMoney('4.994', hu, USD_DIGITS.item))).toBe('4,9940 USD');
+    // Hungarian never waits for the rate.
+    expect(moneyPending(moneyDisplay('hu', undefined))).toBe(false);
+    expect(plain(formatMoney(50, moneyDisplay('hu', undefined)))).toBe('50,00 USD');
+  });
+
+  it.each(['en', 'hi', 'mr'])('shows rupees at the rate with Indian grouping and 2 decimals in %s', (language) => {
+    const display = moneyDisplay(language, RATE);
+    expect(moneyCurrency(language)).toBe('INR');
+    expect(formatMoney(22.2883, display)).toBe('₹2,138.56');
+    // Single calls are shown with 2 rupee decimals too.
+    expect(formatMoney('4.994', display, USD_DIGITS.item)).toBe('₹479.17');
+    expect(formatMoney(12_867.4, display)).toBe('₹12,34,627.03');
+    expect(formatMoney(0, display)).toBe('₹0.00');
+    expect(formatMoney(0.00001, display, USD_DIGITS.item, true)).toBe('< ₹0.01');
+    expect(formatMoney(12_867.4, display)).not.toMatch(DEVANAGARI_DIGIT);
+    expect(formatMoney(null, display)).toBe('');
+    expect(formatMoney('abc', display)).toBe('');
+  });
+
+  it('accepts the rate as a decimal string and rejects unusable rates', () => {
+    expect(moneyDisplay('en', '88.5').rate).toBe(88.5);
+    expect(moneyDisplay('en', 0).rate).toBeNull();
+    expect(moneyDisplay('en', -3).rate).toBeNull();
+    expect(moneyDisplay('en', 'x').rate).toBeNull();
+  });
+
+  it('shows a placeholder, never US$, while the rate loads, and US$ once it cannot be loaded', () => {
+    const loading = moneyDisplay('en', undefined);
+    expect(moneyPending(loading)).toBe(true);
+    expect(formatMoney(22.2883, loading)).toBe(MONEY_PENDING);
+    const failed = moneyDisplay('en', undefined, true);
+    expect(moneyPending(failed)).toBe(false);
+    expect(formatMoney(22.2883, failed)).toBe('US$22.29');
+  });
+
+  it('formats rupee amounts and the rate', () => {
+    expect(formatRupees(9_595_000, 0)).toBe('₹95,95,000');
+    expect(formatRupees(1234.5)).toBe('₹1,234.50');
+    expect(formatRate(RATE)).toBe('₹95.95');
+    expect(formatRate(83.1234)).toBe('₹83.1234');
+  });
+
+  it('describes the money input: US$ cents in Hungarian, whole rupees with lakh grouping elsewhere', () => {
+    expect(moneyInputFormat(moneyDisplay('hu', RATE))).toEqual({ ...usdInputFormat('hu'), decimalScale: 2 });
+    for (const language of ['en', 'hi', 'mr']) {
+      expect(moneyInputFormat(moneyDisplay(language, RATE))).toEqual({
+        prefix: '₹',
+        suffix: '',
+        decimalSeparator: '.',
+        thousandSeparator: ',',
+        thousandsGroupStyle: 'lakh',
+        decimalScale: 0,
+      });
+    }
   });
 });

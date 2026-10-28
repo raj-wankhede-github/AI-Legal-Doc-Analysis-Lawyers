@@ -6,7 +6,7 @@
 import type { AdminUser, AuditFilters, AuditQuery, JobStatus, UsageBudget, UsagePeriodParams } from '../../api/admin';
 import { JOB_STATUSES } from '../../api/admin';
 import type { FirmRole, TaxonomyKind } from '../../api/types';
-import { formatUsd, intlLocale, USD_DIGITS } from '../../i18n/format';
+import { formatMoney, intlLocale, USD_DIGITS, type MoneyDisplay } from '../../i18n/format';
 
 // ---------------------------------------------------------------------------------------------
 // Generic validation
@@ -174,21 +174,20 @@ export function toAmount(value: number | string | null | undefined): number | nu
 }
 
 /**
- * USD cost with a fixed number of decimals: 4 by default (rows, breakdowns, single calls:
- * `US$0.0123`), {@link USD_DIGITS.total} for totals and budgets (`US$12.35`). Positive amounts
- * below the smallest shown value are shown as `< US$0.0001` (`< US$0.01`) instead of a misleading
- * zero.
+ * AI cost in the display currency (see {@link formatMoney}): in US$ (Hungarian) with a fixed number
+ * of decimals, 4 by default (rows, breakdowns, single calls: `0,0123 USD`), {@link USD_DIGITS.total}
+ * for totals and budgets (`12,35 USD`); in rupees always with two decimals (`₹1.18`). Positive
+ * amounts below the smallest shown value are shown as `< ₹0.01` (`< 0,0001 USD`) instead of a
+ * misleading zero; `–` for a missing amount.
  */
 export function formatCost(
   value: number | string | null | undefined,
-  language?: string,
+  display: MoneyDisplay,
   fractionDigits: number = USD_DIGITS.item,
 ): string {
   const amount = toAmount(value);
   if (amount === null) return '–';
-  const smallest = 10 ** -fractionDigits;
-  if (amount > 0 && amount < smallest) return `< ${formatUsd(smallest, language, fractionDigits)}`;
-  return formatUsd(amount, language, fractionDigits);
+  return formatMoney(amount, display, fractionDigits, true);
 }
 
 /** Compact integer formatting for token counts (`1 234 567`). */
@@ -272,20 +271,58 @@ export function describeBudget(budget: UsageBudget | null | undefined): BudgetSt
 /** Upper bound of the monthly AI budget accepted by the server. */
 export const MAX_BUDGET_USD = 100_000;
 
+/**
+ * Upper bound of the budget input in the display currency: {@link MAX_BUDGET_USD}, or its whole
+ * rupees rounded down (`floor(100,000 × rate)`), which still saves as at most US$100,000.
+ */
+export function maxBudgetInput(display: MoneyDisplay): number {
+  if (display.currency === 'USD' || display.rate === null) return MAX_BUDGET_USD;
+  return Math.floor(MAX_BUDGET_USD * display.rate + 1e-6);
+}
+
 export type BudgetInputResult =
   | { ok: true; value: number | null }
-  | { ok: false; error: 'budget_invalid' | 'budget_range' | 'budget_decimals' };
+  | {
+      ok: false;
+      /** `budget_range_inr` and `budget_whole_rupees` for the rupee input. */
+      error: 'budget_invalid' | 'budget_range' | 'budget_decimals' | 'budget_range_inr' | 'budget_whole_rupees';
+    };
 
-/** Validates the NumberInput value of the monthly budget (empty = unlimited). */
-export function parseBudgetInput(raw: number | string): BudgetInputResult {
+/**
+ * The stored US$ budget as the input shows it: unchanged in US$, whole rupees in the rupee display
+ * (`round(usd × rate)`), `''` for unlimited. Whole rupees saved by {@link parseBudgetInput} read back
+ * exactly as typed while one cent is less than ₹1 (rate below 100).
+ */
+export function budgetInputValue(usd: number | string | null | undefined, display: MoneyDisplay): number | '' {
+  const amount = toAmount(usd);
+  if (amount === null) return '';
+  if (display.currency === 'USD' || display.rate === null) return amount;
+  return Math.round(amount * display.rate);
+}
+
+/**
+ * Validates the NumberInput value of the monthly budget (empty = unlimited) and returns it in US$:
+ * cents as typed in US$ (Hungarian), whole rupees divided by the rate and rounded to the cent in the
+ * rupee display (`round(inr / rate, 2)`; at least one cent for a positive amount, so it never turns
+ * into the 0 that disables AI).
+ */
+export function parseBudgetInput(raw: number | string, display: MoneyDisplay): BudgetInputResult {
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
     if (trimmed === '') return { ok: true, value: null };
-    const normalised = trimmed.replace(',', '.');
+    // Rupee amounts are written with group commas only (`2,500`); a US$ comma may be the decimal one.
+    const normalised =
+      display.currency === 'INR' && display.rate !== null ? trimmed.replace(/,/g, '') : trimmed.replace(',', '.');
     if (!/^\d+(\.\d*)?$/.test(normalised)) return { ok: false, error: 'budget_invalid' };
-    return parseBudgetInput(Number(normalised));
+    return parseBudgetInput(Number(normalised), display);
   }
   if (!Number.isFinite(raw)) return { ok: false, error: 'budget_invalid' };
+  if (display.currency === 'INR' && display.rate !== null) {
+    if (raw < 0 || raw > maxBudgetInput(display)) return { ok: false, error: 'budget_range_inr' };
+    if (!Number.isInteger(raw)) return { ok: false, error: 'budget_whole_rupees' };
+    if (raw === 0) return { ok: true, value: 0 };
+    return { ok: true, value: Math.min(MAX_BUDGET_USD, Math.max(0.01, Math.round((raw / display.rate) * 100) / 100)) };
+  }
   if (raw < 0 || raw > MAX_BUDGET_USD) return { ok: false, error: 'budget_range' };
   if (Math.abs(Math.round(raw * 100) - raw * 100) > 1e-6) return { ok: false, error: 'budget_decimals' };
   return { ok: true, value: Math.round(raw * 100) / 100 };
