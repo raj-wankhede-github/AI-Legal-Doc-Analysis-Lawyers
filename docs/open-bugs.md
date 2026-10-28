@@ -45,7 +45,9 @@ Fields of an entry:
 
 - **Status:** Open, deferred by the product owner on 2026-10-27: "thats ok for now, but note it down somewhere in
   any of the file for open bug. … We will revisit this later to fix it."
-  ([USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27), Q5).
+  ([USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27), Q5). Still open
+  after the fix attempt of 2026-10-28 (branch `fix/ob1-hindi-ocr-proof`): no body size and no Latin font tried
+  made the page read `004512`; see "Fix attempt" below.
 - **Found:** 2026-10-27, in the phase 4 OCR calibration (WP11, PR #16) of the Hindi and Marathi work.
 - **Area:** the Devanagari OCR proof fixtures (`samples/ocr-smoke/`) and the OCR self-test
   (`python -m verdictum.ocr_selftest`); Hindi OCR with the Debian "fast" `hin` model.
@@ -81,7 +83,29 @@ Fields of an entry:
   [project README](../README.md#status-and-roadmap). The flag is pinned by
   `backend/tests/test_ocr_selftest.py::test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds` and
   `samples/source/tests/test_samples_in.py::test_ocr_smoke_manifest_has_the_phase_2_thresholds`.
-- **Proposed fix:** one attempt, then decide:
+- **Fix attempt (2026-10-28, branch `fix/ob1-hindi-ocr-proof`; did not fix it):** step 1 of the proposed fix.
+  The three pages were regenerated in a scratch folder with `build_ocr_smoke` of `build_in.py` (Chrome
+  156.0.8078.48, the pinned Noto Serif Devanagari v2.006) and read in the api image (Tesseract 5.3.0, Debian
+  "fast" models) with `python -m verdictum.ocr_selftest --report-only` in a read-only container without network.
+  The unchanged generator first rebuilt the committed `hi_clean.pdf`, `mr_clean.pdf` and `mr_degraded.pdf` byte
+  for byte, and the committed pages read as recorded above (`004542`, gate CER 0.0058, confidence 91.8). Every
+  variant rendered each source line as one line. One run per variant (the reading of a page is deterministic;
+  seven identical runs on 2026-10-27); the Hindi page's reading of line 3 and its gate CER:
+  * body 13 pt: `004522`, gate CER 0.0232; 14 pt: `00452`, 0.0189; 16 pt: `004522`, 0.0247; 17 pt: `00452`,
+    0.0232; 18 pt: `00452`, 0.0247; 20 pt: `00452`, 0.0145 (confidence 91.1 to 91.7);
+  * body 15 pt with the Latin text and digits set in Times New Roman (`font-family: "Times New Roman", "Noto
+    Serif Devanagari", serif`): `00452`, gate CER 0.0174; the same with Arial: `00452`, 0.0189.
+
+  In every variant the Latin digit `1` is lost or misread (`2`, `4`, dropped), and `138` on line 14 reads as `38`
+  or `738`; the Marathi pages kept all their tokens in every variant. The cause is the Hindi model's reading of the
+  Latin `1`, not the size or the typeface of the page, and every variant reads the page worse overall than the
+  committed one (gate CER 0.0145 to 0.0247 against 0.0058). So nothing was committed except this record: the
+  pages, `manifest.json` (`enforce_must_contain` stays `false` for `hi_clean.pdf`) and the numbers in the other
+  documents are unchanged. Left to decide: whether the fix is a model change measured on this number (the
+  `tessdata_best` `hin` model or the `script/Devanagari` model; whether they read `004512` was never recorded),
+  or whether the defect stays accepted as deferred.
+- **Proposed fix:** one attempt, then decide (step 1 was tried on 2026-10-28 and did not fix it, see "Fix
+  attempt" above):
   1. Regenerate the Hindi page with clearer digits, for example a larger or different body size. The text of the
      pages is in `samples/source/in/ocr_smoke_sources.py`; the body size (15 pt, recorded there as
      `BODY_FONT_PT`) is set in the shared template `samples/source/in/templates/ocr_smoke.html`, so changing it
