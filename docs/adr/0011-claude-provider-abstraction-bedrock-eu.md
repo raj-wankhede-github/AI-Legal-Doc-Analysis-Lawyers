@@ -101,6 +101,11 @@ deployment change:
 Not changed: the allow-list is code, not configuration; Bedrock still has no fallback; prices stay in
 `ai/pricing.py`, and every usage row is priced by the model that answered.
 
+The same day, Q&A moved to the 1-hour prompt cache (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the default; its two
+breakpoints send `{"type": "ephemeral", "ttl": "1h"}`), because lawyers often ask follow-up questions more than
+5 minutes apart. Analysis, drafting and revision keep the 5-minute cache. Costs:
+[AI costs §3](../ai-costs.md#prompt-caching).
+
 ## Alternatives considered
 
 - **LangChain, LlamaIndex or LiteLLM.** Faster to start, but hide prompts, lag behind API features and add a large

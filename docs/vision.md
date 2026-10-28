@@ -1067,6 +1067,11 @@ server.
   - "Kétlépcsős azonosítás kötelező minden felhasználónak" (two-step verification is mandatory for
     every user). Users without MFA must enrol before they can do anything else;
   - the monthly AI budget in USD. Empty means unlimited, and `0` turns AI off;
+  - **MI-modell és alaposság funkciónként** (AI model and effort per feature, `AiModelSettingsCard.tsx`): for
+    each AI feature (analysis, draft generation, revision, Q&A, AI reading of scans) Claude Opus 5.5, Sonnet 5.5
+    or Haiku 5.5 and an effort, or the deployment default. A change applies to new AI work of the whole firm,
+    is confirmed before saving and audited with the previous and new values; lawyers and assistants never see
+    it ([AI costs §2](ai-costs.md#2-model-and-effort-per-feature));
   - the **Jogi profil** (legal profile, Hungarian or India) with *Hiányzó alapértelmezések telepítése*
     (install missing defaults), the default document language, and the switch for AI vision re-reading of
     uncertain scans (charged per page; off for new India-profile firms, and only available when the deployment
@@ -1230,14 +1235,15 @@ Verdictum deliberately does **not**:
 
 **Verified**
 
-- 73 API operations in the OpenAPI schema.
-- About 2,280 backend tests (2,279 collected): on SQLite 2,217 passed and 62 skipped on 2026-10-28, after the
-  open-bug fixes and the rupee amounts. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
-  full-text search, concurrency; 55 tests) or a local Tesseract binary (7 tests; six of them need the Marathi
+- 75 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`).
+- About 2,400 backend tests (2,406 collected): on SQLite 2,343 passed and 63 skipped on 2026-10-28, after the
+  AI model settings. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
+  full-text search, concurrency; 56 tests) or a local Tesseract binary (7 tests; six of them need the Marathi
   model, four of those also the Hindi one).
   They run when a PostgreSQL database or Tesseract is available, as in CI: on PostgreSQL 17, 2,264 passed and
-  8 skipped of the 2,272 tests of 2026-10-27.
-- 952 frontend tests in 60 files, and 94 sample-document tests.
+  8 skipped of the 2,272 tests of 2026-10-27. On 2026-10-28 the 56 PostgreSQL-only tests and 459 tests of
+  the migration, RLS, administration, Q&A, draft and analysis modules passed on PostgreSQL 17.
+- 968 frontend tests in 61 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,
