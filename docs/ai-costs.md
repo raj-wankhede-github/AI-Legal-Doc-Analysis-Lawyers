@@ -120,10 +120,10 @@ it follows the provider's response:
 
 - The Anthropic SDK retries transient errors up to 3 times inside one call (600-second timeout). Those failed
   attempts got no answer and cost nothing.
-- Background jobs (analysis, draft, revision) are retried up to 3 attempts after a transient AI error, with a
-  backoff of 60 s and then 120 s (`backend/verdictum/jobs.py`). A retry makes a new paid call only because the
-  earlier attempt got no answer, so nothing is charged twice. A draft or revision resumes after its last finished
-  section.
+- Background jobs (analysis, draft, revision) get up to 3 attempts in total after a transient AI error, so at most
+  2 retries, with a backoff of 60 s and then 120 s (`backend/verdictum/jobs.py`). A retry makes a new paid call
+  only because the earlier attempt got no answer, so nothing is charged twice. A draft or revision resumes after
+  its last finished section.
 - The frontend never retries an AI request on its own.
 - An admin retry of a failed job repeats its calls and does not check the budget.
 - **Possible double billing, not tested:** analysis and draft jobs do not refresh their job lock, and the worker
@@ -232,9 +232,10 @@ the API adds; averages of the Hungarian and Indian sample cases, measured from t
 **Output per call** (visible answer + thinking, low / typical / high). These are assumptions: the visible part is
 based on the demo outputs, the thinking part is a guess for the effort level. They are the main uncertainty.
 
-- facts (high): 3,000 + 2,000 / 5,500 + 5,000 / 9,000 + 10,000 = **5,000 / 10,500 / 16,000** (the high case hits the
-  16,000 cap; such a call ends as truncated, is charged and fails the step)
-- issues (high): 2,500 + 2,000 / 4,700 + 5,000 / 8,000 + 10,000 = **4,500 / 9,700 / 16,000** (high case capped)
+- facts (high): 3,000 + 2,000 / 5,500 + 5,000 / 9,000 + 10,000 = **5,000 / 10,500 / 16,000** (the high case would be
+  19,000 and is cut at the 16,000 cap; such a call ends as truncated, is charged and fails the step)
+- issues (high): 2,500 + 2,000 / 4,700 + 5,000 / 8,000 + 10,000 = **4,500 / 9,700 / 16,000** (the high case would be
+  18,000 and is cut at the cap)
 - evidence (high): 2,000 + 2,000 / 3,200 + 4,000 / 6,000 + 8,000 = **4,000 / 7,200 / 14,000**
 - draft section (high): 400 + 1,000 / 800 + 3,000 / 1,800 + 6,000 = **1,400 / 3,800 / 7,800**
 - revised section (high): 400 + 800 / 800 + 2,500 / 1,800 + 5,000 = **1,200 / 3,300 / 6,800**
