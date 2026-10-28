@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { hasErrorCode } from '../../api/client';
+import { useCaseDocuments } from '../../api/documents';
 import {
   draftKeys,
   draftsApi,
@@ -36,6 +37,7 @@ import {
   useCreateDraftVersion,
   useDeleteDraft,
   useDraftVersion,
+  useDraftVersionReceivedAt,
   type DraftDetail,
   type DraftVersion,
 } from '../../api/drafts';
@@ -50,6 +52,7 @@ import {
   useNotifyError,
 } from '../../components';
 import { useFormatters } from '../../i18n/format';
+import { CaseDocumentIdsContext } from '../analysis/deletedSources';
 import { DraftErrorAlert } from './DraftErrorAlert';
 import { DraftSectionView } from './DraftSectionView';
 import { DraftStatusControl } from './DraftStatusControl';
@@ -58,6 +61,7 @@ import {
   aiSections,
   buildEditPlan,
   caseDraftsPath,
+  countDeletedSourceParagraphs,
   draftLanguage,
   flaggedParagraphDomIds,
   initialParagraphState,
@@ -240,6 +244,30 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
     element?.focus({ preventScroll: true });
   };
 
+  // ---- sources of deleted documents -----------------------------------------------------
+  // As in analyses (RunResult): the case's documents tell which sources cite a document deleted since the version was
+  // written (grey chips, a note in the review panel). A cited document that the list lacks counts as deleted only if
+  // the list was loaded after the version reached this client: an older list may lack a document uploaded meanwhile,
+  // so it is loaded again first (only then: no extra request while every cited document is in the list).
+  const documents = useCaseDocuments(caseId);
+  const shownReceivedAt = useDraftVersionReceivedAt(draft.id, shownNo);
+  const listedIds = useMemo(
+    () => (documents.data ? new Set(documents.data.map((item) => item.id)) : undefined),
+    [documents.data],
+  );
+  const citesUnlisted = useMemo(() => countDeletedSourceParagraphs(sections, listedIds) > 0, [sections, listedIds]);
+  const documentsCurrent = documents.isSuccess && documents.dataUpdatedAt >= shownReceivedAt;
+  const documentIds = documentsCurrent ? listedIds : undefined;
+  const reloadDocuments = citesUnlisted && documents.isSuccess && !documentsCurrent && !documents.isFetching;
+  const { refetch: refetchDocuments } = documents;
+  useEffect(() => {
+    if (reloadDocuments) void refetchDocuments();
+  }, [reloadDocuments, refetchDocuments]);
+  const deletedSourceParagraphs = useMemo(
+    () => countDeletedSourceParagraphs(sections, documentIds),
+    [sections, documentIds],
+  );
+
   // ---- export / delete / diff ------------------------------------------------------------
   const [exporting, setExporting] = useState(false);
   const exportDocx = async (): Promise<void> => {
@@ -412,18 +440,20 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
               )}
 
               {shown ? (
-                sections.map((section, index) => (
-                  <DraftSectionView
-                    key={`${section.key}-${index}`}
-                    section={section}
-                    sectionIndex={index}
-                    caseId={caseId}
-                    activeDomId={activeDomId}
-                    lang={draftLanguage(shown.content)}
-                    edits={editing ? edits : undefined}
-                    onEditChange={editing ? onEditChange : undefined}
-                  />
-                ))
+                <CaseDocumentIdsContext.Provider value={documentIds}>
+                  {sections.map((section, index) => (
+                    <DraftSectionView
+                      key={`${section.key}-${index}`}
+                      section={section}
+                      sectionIndex={index}
+                      caseId={caseId}
+                      activeDomId={activeDomId}
+                      lang={draftLanguage(shown.content)}
+                      edits={editing ? edits : undefined}
+                      onEditChange={editing ? onEditChange : undefined}
+                    />
+                  ))}
+                </CaseDocumentIdsContext.Provider>
               ) : needsFetch && versionQuery.isError ? (
                 <DraftErrorAlert error={versionQuery.error} onRetry={() => void versionQuery.refetch()} />
               ) : needsFetch ? (
@@ -524,6 +554,7 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
                   flaggedCount={flaggedIds.length}
                   position={navIndex}
                   onNext={goToNextFlag}
+                  deletedSources={deletedSourceParagraphs}
                 />
               )}
               {canEdit && (

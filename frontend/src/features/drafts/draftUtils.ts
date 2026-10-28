@@ -15,6 +15,7 @@ import type {
 import { MAX_PARAGRAPH_TEXT } from '../../api/drafts';
 import type { SectionKind } from '../../api/templates';
 import type { ContentLanguage } from '../../api/types';
+import { isDeletedSource } from '../analysis/deletedSources';
 
 // ---------------------------------------------------------------------------------------------
 // Paths
@@ -70,6 +71,20 @@ export function flaggedParagraphDomIds(sections: readonly DraftSection[]): strin
     });
   });
   return ids;
+}
+
+/**
+ * Number of paragraphs with at least one source of a document that is no longer in the case (the review panel's
+ * note; 0 while the documents are unknown). Their chips are grey, as in analyses (`isDeletedSource`).
+ */
+export function countDeletedSourceParagraphs(
+  sections: readonly DraftSection[],
+  documentIds: ReadonlySet<string> | undefined,
+): number {
+  if (documentIds === undefined) return 0;
+  return sections
+    .flatMap((section) => section.paragraphs)
+    .filter((paragraph) => paragraph.sources.some((source) => isDeletedSource(source, documentIds))).length;
 }
 
 /**

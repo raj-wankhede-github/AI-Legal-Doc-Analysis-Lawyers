@@ -3,6 +3,7 @@ import { IconAlertTriangle, IconFileOff, IconFileText, IconQuestionMark } from '
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageLabel } from '../i18n/pageLabel';
+import { FileName } from './FileName';
 import { SourceDrawer } from './SourceDrawer';
 import { shortenFilename, toSourceView, truncateText, type SourceLike } from './sourceView';
 
@@ -86,7 +87,7 @@ export function SourceChip({ source, documentLabel, label, caseId, quote, delete
         label={
           <Stack gap={2}>
             <Text size="xs" fw={600}>
-              {view.filename}
+              {view.filename && <FileName name={view.filename} />}
               {page ? ` · ${page}` : ''}
             </Text>
             {shownQuote && (

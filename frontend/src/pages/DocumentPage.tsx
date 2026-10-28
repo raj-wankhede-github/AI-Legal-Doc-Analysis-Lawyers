@@ -12,6 +12,7 @@ import { isContentLanguage } from '../api/types';
 import { caseRoleAtLeast } from '../auth/context';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorAlert } from '../components/ErrorAlert';
+import { FileName } from '../components/FileName';
 import { LoadingState } from '../components/LoadingState';
 import { useNotifyError } from '../components/notify';
 import { PageHeader } from '../components/PageHeader';
@@ -205,7 +206,7 @@ export default function DocumentPage() {
   const header = (
     <PageHeader
       breadcrumbs={breadcrumbs}
-      title={document?.filename ?? t('document_title')}
+      title={document ? <FileName name={document.filename} /> : t('document_title')}
       documentTitle={t('document_title')}
       badge={document ? <DocumentStatusBadge status={document.status} /> : undefined}
       description={

@@ -110,6 +110,23 @@ describe('DocumentsTab – list', () => {
     );
   });
 
+  it('lets a long file name wrap only after "_", "-" or "." (OB-2)', async () => {
+    const name = '02_atadas_atveteli_jegyzokonyv.docx';
+    setup([makeDocument({ id: 'd1', filename: name }), makeDocument({ id: 'd2', filename: 'Vertragsunterlagen' })]);
+    render();
+    const rows = await screen.findAllByTestId('document-row');
+    const link = within(rows[0]!).getByRole('link', { name: `${name} megnyitása` });
+    expect(link.textContent).toBe(name);
+    const before = [...link.querySelectorAll('wbr')].map((wbr) => wbr.previousSibling?.textContent);
+    // The extension stays with the last word: "jegyzokonyv.docx", never "docx" or "x" on a line of its own.
+    expect(before).toEqual(['02_', 'atadas_', 'atveteli_']);
+    expect(link.style.overflowWrap).toBe('break-word');
+    // A name without separators gets no break of its own; `break-word` keeps it inside its cell.
+    const plain = within(rows[1]!).getByRole('link', { name: 'Vertragsunterlagen megnyitása' });
+    expect(plain.querySelectorAll('wbr')).toHaveLength(0);
+    expect(plain.style.overflowWrap).toBe('break-word');
+  });
+
   it('counts a Word file in paragraph blocks, not pages', async () => {
     setup([
       makeDocument({ id: 'd1', filename: 'szerzodes.pdf', page_count: 4 }),

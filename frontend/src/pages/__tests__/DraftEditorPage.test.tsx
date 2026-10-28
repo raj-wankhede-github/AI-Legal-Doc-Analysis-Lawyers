@@ -11,9 +11,11 @@ import {
   makeDetail,
   makeParagraph,
   makeSection,
+  makeSource,
   makeSummary,
   makeVersion,
 } from '../../features/drafts/__tests__/draftFixtures';
+import { makeDocument } from '../../features/documents/__tests__/documentFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeMe, makeMeta } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
@@ -21,12 +23,16 @@ import DraftEditorPage from '../DraftEditorPage';
 
 const DETAIL_PATH = `/api/drafts/${DRAFT_ID}`;
 const VERSIONS_PATH = `/api/drafts/${DRAFT_ID}/versions`;
+const DOCUMENTS_PATH = `/api/cases/${CASE_ID}/documents`;
+/** The document every fixture source cites (`makeSource`). */
+const CONTRACT = makeDocument({ id: makeSource().document_id!, case_id: CASE_ID });
 const TITLE = 'Fizetési felszólítás – Lakóház Beruházó Zrt.';
 
 function setup(detail: DraftDetail | (() => Response), role: CaseRole | null = 'editor'): FetchMock {
   return installFetchMock()
     .on('GET', '/api/meta', makeMeta())
     .on('GET', `/api/cases/${CASE_ID}`, makeCase(role))
+    .on('GET', DOCUMENTS_PATH, () => jsonResponse([CONTRACT]))
     .on('GET', DETAIL_PATH, typeof detail === 'function' ? detail : () => jsonResponse(detail));
 }
 
@@ -637,5 +643,116 @@ describe('DraftEditorPage – versions, diff, status and export', () => {
     await waitFor(() => expect(api.callsTo('PATCH', DETAIL_PATH)).toHaveLength(1));
     expect(api.callsTo('PATCH', DETAIL_PATH)[0]!.body).toEqual({ title: 'Új cím' });
     expect(await screen.findByRole('heading', { level: 2, name: 'Új cím' })).toBeInTheDocument();
+  });
+});
+
+describe('DraftEditorPage – sources of a deleted document (OB-3)', () => {
+  // The handover minutes were deleted from the case after the draft was written; two paragraphs cite them.
+  const HANDOVER = makeDocument({ id: 'd0c00000-0000-4000-8000-0000000000a2', case_id: CASE_ID });
+  const handover = makeSource({
+    ref: 'S2',
+    chunk_id: 'c4a00000-0000-4000-8000-0000000000a2',
+    document_id: HANDOVER.id,
+    filename: '02_atadas_atveteli_jegyzokonyv.docx',
+    quote: 'a hibákat a vállalkozó 2026. május 31-ig kijavítja',
+    label: '2. blokk',
+  });
+  const deletedChip = /^Forrás megnyitása \(a dokumentumot törölték\): 02_atadas/;
+
+  function citingHandover(versionNo = 1): DraftVersion {
+    const sections = [
+      makeSection({
+        key: 'tenyallas',
+        title: 'Tényállás',
+        paragraphs: [
+          makeParagraph({ id: 'p-00000011' }),
+          makeParagraph({ id: 'p-00000012', text: 'A hibák kijavításának határideje lejárt.', sources: [handover] }),
+          makeParagraph({ id: 'p-00000013', text: 'A díjat nem fizették meg.', sources: [makeSource(), handover] }),
+        ],
+      }),
+    ];
+    return makeVersion(versionNo, { content: makeContent(sections) });
+  }
+
+  it('greys their chips, notes them in the review panel and shows the stored quote in the drawer', async () => {
+    const api = setup(makeDetail([citingHandover()]));
+    const { user } = renderPage();
+    await waitForEditor();
+
+    const deletedChips = await screen.findAllByRole('button', { name: deletedChip });
+    expect(deletedChips).toHaveLength(2);
+    for (const chip of deletedChips) expect(chip).toHaveAttribute('data-deleted', 'true');
+    // The chips of the documents still in the case are unchanged.
+    const keptChips = screen.getAllByRole('button', { name: /^Forrás megnyitása: 01_vallalkozasi/ });
+    expect(keptChips).toHaveLength(2);
+    for (const chip of keptChips) expect(chip).not.toHaveAttribute('data-deleted');
+    expect(screen.getByTestId('deleted-sources')).toHaveTextContent(
+      'A verzió elkészülte óta az ügyből törölt dokumentumra hivatkozó bekezdések: 2. Ezek forrásainál csak a tárolt ' +
+        'idézet látható, a hivatkozott szakaszok már nem léteznek.',
+    );
+    // The version's own counters stay as they were.
+    expect(screen.getByTestId('review-supported')).toHaveTextContent('3');
+    expect(screen.getByTestId('review-flagged')).toHaveTextContent('0');
+    // One document list, no extra request.
+    expect(api.callsTo('GET', DOCUMENTS_PATH)).toHaveLength(1);
+
+    await user.click(deletedChips[0]!);
+    const deleted = await screen.findByTestId('document-deleted');
+    expect(within(deleted).getByTestId('stored-quote')).toHaveTextContent(handover.quote);
+    expect(within(deleted).getByTestId('deleted-badge')).toHaveTextContent('Dokumentum törölve');
+    expect(api.callsTo('GET', /^\/api\/chunks\//)).toHaveLength(0);
+  });
+
+  it('marks nothing and asks for no second list when every cited document is in the case', async () => {
+    const api = setup(makeDetail([citingHandover()]));
+    api.on('GET', DOCUMENTS_PATH, () => jsonResponse([CONTRACT, HANDOVER]));
+    renderPage();
+    await waitForEditor();
+    await waitFor(() => expect(api.callsTo('GET', DOCUMENTS_PATH)).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Forrás megnyitása: / })).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: deletedChip })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deleted-sources')).not.toBeInTheDocument();
+    expect(api.callsTo('GET', DOCUMENTS_PATH)).toHaveLength(1);
+  });
+
+  it('loads a document list older than the shown version again before it calls a document deleted', async () => {
+    // The list was loaded before the older version arrived; the handover minutes are missing from it only because
+    // they were uploaded after it was loaded.
+    const v1 = citingHandover(1);
+    const api = setup(makeDetail([v1, secondVersion()]));
+    let listCalls = 0;
+    let firstListServed: () => void = () => undefined;
+    const firstList = new Promise<void>((resolve) => {
+      firstListServed = resolve;
+    });
+    api.on('GET', DOCUMENTS_PATH, () => {
+      listCalls += 1;
+      if (listCalls === 1) firstListServed();
+      return jsonResponse(listCalls === 1 ? [CONTRACT] : [CONTRACT, HANDOVER]);
+    });
+    // The version arrives only after the first list (however slow the test machine is).
+    api.on('GET', `${VERSIONS_PATH}/1`, async () => {
+      await firstList;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return jsonResponse(v1);
+    });
+    renderPage('?v=1');
+    await screen.findByTestId('older-version-notice');
+    await waitFor(() => expect(paragraphs()).toHaveLength(3));
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Forrás megnyitása: / })).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: deletedChip })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deleted-sources')).not.toBeInTheDocument();
+  });
+
+  it('keeps every chip as it was while the document list is unavailable', async () => {
+    const api = setup(makeDetail([citingHandover()]));
+    api.on('GET', DOCUMENTS_PATH, () => errorResponse(500, 'internal_error'));
+    renderPage();
+    await waitForEditor();
+    await waitFor(() => expect(api.callsTo('GET', DOCUMENTS_PATH)).toHaveLength(1));
+    expect(screen.getAllByRole('button', { name: /^Forrás megnyitása: / })).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: deletedChip })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deleted-sources')).not.toBeInTheDocument();
   });
 });

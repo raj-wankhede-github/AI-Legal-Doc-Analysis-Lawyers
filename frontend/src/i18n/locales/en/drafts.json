@@ -164,6 +164,7 @@
     "position": "{{current}} / {{total}}",
     "legend_review": "Amber: needs checking (missing fact, review note or unverified quote)",
     "legend_no_source": "Red: AI-written paragraph without a source",
+    "deleted_sources": "Paragraphs that cite a document deleted from the case since this version was written: {{paragraphs}}. Their sources show only the stored quote; the cited passages no longer exist.",
     "missing_title": "Missing information",
     "missing_empty": "No missing information was reported."
   },
