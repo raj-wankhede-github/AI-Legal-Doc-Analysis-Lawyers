@@ -510,7 +510,9 @@ The cache is a prefix match, so the design aims to keep the cached prefix byte-i
     section on. This holds only while each section call starts within 5 minutes of the previous call's
     start. A section that takes longer to generate lets the entry expire.
   - **Analysis** steps are started by the lawyer one at a time. A later step reads the cache only if it starts
-    within the TTL of the previous call.
+    within the TTL of the previous call. Anthropic's structured-outputs documentation also says that changing
+    `output_config.format` invalidates the prompt cache, and the facts, issues and evidence steps send different
+    schemas, so each step most likely writes its own entry; not yet measured ([AI costs](ai-costs.md)).
   - **Q&A** follow-up questions on a case that fits the budget can reuse the cached documents.
 - **Effort.** Anthropic's caching documentation says a change of `effort` invalidates the message-level cache.
   Analysis and drafting share the bundle prefix only while `VERDICTUM_AI_EFFORT_ANALYSIS` and
@@ -1117,7 +1119,9 @@ divided by 1,000,000.
 | Issues step, within the cache TTL | reads 61,000 cached tokens, 6,000 uncached tokens (instruction plus facts result), 4,000 output tokens | 61,000 × 0.20 + 6,000 × 4 + 4,000 × 20 = **about $0.116** |
 
 Without the cache, the second call would cost about $0.35 (67,000 × 4 + 4,000 × 20). Real numbers depend on output length and must be
-measured.
+measured. Because the issues step sends a different output schema, it most likely writes its own cache entry
+instead of reading (about $0.41: 61,000 × 5 + 6,000 × 4 + 4,000 × 20); see [§5](#5-prompt-caching). The cost
+estimate for a sample workload, and what each action costs, is in [AI costs](ai-costs.md).
 
 ### Reporting
 

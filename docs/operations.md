@@ -209,7 +209,8 @@ provider's request id (useful in a support ticket with the provider). Details: [
 Prices are maintained in code (`backend/verdictum/ai/pricing.py`); check them against the provider's current
 price list before relying on the cost figures for billing. Bedrock calls are estimated with the Anthropic list
 prices of the same model, and an unknown model is priced at the most expensive known rate (with a warning in the
-log), so budgets err on the safe side. In demo mode every call costs 0.
+log), so budgets err on the safe side. In demo mode every call costs 0. What each action costs, the model and
+effort per feature and a cost estimate in US$ and rupees: [AI costs](ai-costs.md).
 
 ## 6. Background jobs
 
