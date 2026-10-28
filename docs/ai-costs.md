@@ -109,6 +109,7 @@ Other settings that affect cost:
   tokens are billed as output tokens.
 - **Maximum output.** `VERDICTUM_AI_MAX_OUTPUT_TOKENS`, default 16,000 tokens per call for every feature, thinking
   and visible answer together. At $20 per million output tokens that caps the output part of one call at $0.32.
+  A higher or per-feature cap is follow-up [FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap).
 - **Context budget.** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens of case passages per call. A larger
   case is cut down to the passages that rank highest for the step, section or question.
 - **Q&A cache lifetime.** `VERDICTUM_AI_QA_CACHE_TTL`, default `1h`: Q&A keeps the case's documents in the prompt
@@ -119,7 +120,8 @@ Other settings that affect cost:
   in `backend/verdictum/ai/pricing.py`). Anthropic bills the refused attempt as well only when it arrived
   mid-stream or its category is one of the billed ones (`bio`, `frontier_llm`, `reasoning_extraction`, as of
   September 2026; *How refusals are billed* on the same page). Verdictum does not stream and records every refused
-  attempt at its token cost, so for the other categories its usage report counts a little more than the invoice.
+  attempt at its token cost, so for the other categories its usage report counts a little more than the invoice
+  (follow-up [FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)).
   Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku 5.5 has neither server-side fallback
   nor fallback credit", Anthropic, *Refusals and fallback*), so its requests are sent without it and a refusal
   stays a refusal. Bedrock has no fallback. On every model, a refusal of the category `general_harms` (a
@@ -155,7 +157,8 @@ it follows the provider's response:
 - **Refusals:** Verdictum records a refusal at its token cost. Anthropic bills a refusal that arrives before any
   output (Verdictum does not stream) only in the categories `bio`, `frontier_llm` and `reasoning_extraction` (as of
   September 2026, *Refusals and fallback*, "How refusals are billed"); for any other category the usage report
-  counts a cost that is not invoiced.
+  counts a cost that is not invoiced
+  (follow-up [FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)).
 - **Not charged ($0):** network errors, timeouts, rate limits (429), server errors (5xx) and authentication errors,
   because no answer came back.
 - **Drafting** commits the usage after each section, so a draft that fails later keeps the cost of the sections it
@@ -176,7 +179,9 @@ it follows the provider's response:
 - An admin retry of a failed job repeats its calls and does not check the budget.
 - **Possible double billing, not tested:** analysis and draft jobs do not refresh their job lock, and the worker
   re-queues a running job whose lock is older than 15 minutes (`STALE_AFTER` in `backend/verdictum/jobs.py`). A very
-  long draft could therefore be picked up a second time and some sections billed twice.
+  long draft could therefore be picked up a second time and some sections billed twice. Checking this and keeping
+  the lock fresh is follow-up
+  [FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs).
 
 ### Prompt caching
 
@@ -290,7 +295,9 @@ and below it a small *Reference ID* line (the request id, for support):
 - **New draft dialog:** inside the dialog, which stays open.
 - **Draft editor, *Revise with AI*:** inside the revision box, just above the *Start revision* button.
 
-The lawyer has no budget display of their own; the usage page is for administrators only.
+The lawyer has no budget display of their own; the usage page is for administrators only. A notice before the
+click is follow-up
+[FU-1](follow-ups.md#fu-1-tell-lawyers-before-they-click-that-the-ai-budget-is-used-up).
 
 **Still works for the lawyer**, because none of it calls Claude:
 
@@ -315,7 +322,8 @@ month*) shows the spend against the budget as a progress bar, which turns red at
 up, the red line "The budget is used up – new AI work is refused." With a budget of 0 it says "AI features are
 disabled (the budget is 0)." (`GET /api/admin/usage`, field `budget.exceeded`). The administrator's dashboard
 also has the tile *AI cost this month* with the share of the budget used; lawyers do not get it. Verdictum sends
-no e-mail or other alert, so in practice the administrator learns of it from a lawyer or these pages. To let the
+no e-mail or other alert, so in practice the administrator learns of it from a lawyer or these pages
+([FU-2](follow-ups.md#fu-2-alert-the-firms-administrators-when-the-ai-budget-is-nearly-or-fully-used)). To let the
 firm continue, an administrator raises or empties the budget under *Admin > Settings > AI budget*; the next request
 is checked against the new value, with no restart. Switching features to cheaper models (section 2) lowers future
 spend but does not unblock the current month by itself.
@@ -338,7 +346,8 @@ read on **2026-10-28**, in US$ per million tokens (MTok):
   not the thinking content visible in the response" (Anthropic, *Thinking: steering and cost*).
 - **Long context:** no surcharge; Opus 5.5 is billed at the same rate up to its 1M-token context window.
 - **Not used by Verdictum:** the Batch API (half price, but Verdictum has no batch code), fast mode and US-only data
-  residency (1.1 times).
+  residency (1.1 times). Using the Batch API is follow-up
+  [FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price).
 - **Bedrock** is priced on the AWS price page; regional endpoints cost 10% more than global ones. Verdictum
   estimates Bedrock calls with the Anthropic list prices.
 
@@ -591,18 +600,23 @@ Haiku 5.5 (`medium`, `medium`, `low`):
 - **Haiku 5.5 and large cases:** a call whose prompt is above 100,000 tokens (cache reads and writes included)
   pays five times every price (section 4). With the default 150,000-token context budget a large case always
   crosses that line. A passage budget of about 80,000 tokens would keep Haiku below it, but
-  `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` applies to all features of the deployment, not per feature.
+  `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` applies to all features of the deployment, not per feature
+  ([FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)).
 - **Refusals:** Haiku 5.5 has no server-side fallback, so its refusals fail with `ai_refused`; on every model a
   `general_harms` refusal has no fallback (section 2). Test the criminal-law and bail templates before moving
   drafting.
 - **Output cap:** at the high estimate, the facts and issues steps (19,000 and 18,000 output tokens) are above the
-  16,000-token cap on any model; such a call is cut off, fails and is still charged.
+  16,000-token cap on any model; such a call is cut off, fails and is still charged
+  ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)).
 
 Before switching a firm, run the templates on the Hungarian and Indian sample cases with Opus 5.5 and the candidate
 model, and compare facts and issues recall, dropped citations, schema-valid, truncated and refused calls, a
 lawyer's blind rating per section, the OCR character error rate, and the real tokens and cost per call (section 6).
+This comparison is follow-up
+[FU-3](follow-ups.md#fu-3-check-sonnet-55-and-haiku-55-per-feature-before-a-firm-moves-off-opus-55).
 Not available in Verdictum: the Batch API (half price for analysis and drafting; it would need a submit-and-collect
-job and cannot use the server-side fallback).
+job and cannot use the server-side fallback; follow-up
+[FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price)).
 
 ## 6. Cost drivers and how to get real numbers
 

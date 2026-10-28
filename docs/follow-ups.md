@@ -1,0 +1,308 @@
+# Follow-ups
+
+This file lists follow-up work that came out of finished work: features and improvements that were proposed, or
+found in a review or a test, but not built yet, and small clean-ups that were left for later. Each entry has a
+stable id, so it can be referred to from other documents, pull requests and cards.
+
+What goes where:
+
+- **Here:** a follow-up of work that is already merged: something the product should do better, a missing
+  safeguard, a cost saving that needs code, or a clean-up. Nothing in it gives users a wrong result today.
+- **[open-bugs.md](open-bugs.md):** a concrete wrong result (something reads, shows or computes the wrong thing)
+  whose fix was deferred.
+- **[testing.md §13](testing.md#13-gaps-and-next-steps):** what is not tested or not measured yet. A test problem
+  that also needs work is listed here as well.
+- **The roadmap** ([../README.md](../README.md#status-and-roadmap),
+  [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list)):
+  larger planned features of the product scope (e-mail, password reset, SSO, streaming, ...).
+- **[security.md](security.md#known-gaps-and-residual-risks):** security gaps and residual risks.
+
+## How to add an entry
+
+1. Take the next free id: `FU-` and the next number. Ids are never reused or renumbered.
+2. Add a section `### FU-n: <short title>` under "Open" with the fields below, each checked against the code.
+3. Link the entry from the places that describe the gap, and list those places under "Where it is referenced".
+4. When it is done, set the status to *Done (date, pull request)*, say how it was checked, and move the section to
+   "Done". Keep the section, so that links and ids stay valid. A follow-up that is dropped gets *Dropped (date, who
+   decided, why)* and moves to "Done" too.
+
+Fields of an entry:
+
+- **Status:** *Open*, *Done* or *Dropped*.
+- **Raised:** the date, and in which work it came up.
+- **Area:** the part of the product.
+- **Priority:** *High* (needed before the related feature is used in earnest), *Medium* (users or administrators
+  notice it; worth doing soon) or *Low* (cost, code or test hygiene; nobody is blocked).
+- **Today:** what happens now, checked against the code.
+- **Why it matters.**
+- **Proposal:** what to build, and the files it touches.
+- **Size:** *Small* (about a day), *Medium* (a few days) or *Large* (a week or more), a rough guess.
+- **How to check it once done.**
+- **Where it is referenced:** the files and documents that link to the entry.
+
+## Open
+
+All entries except FU-11 came up on 2026-10-28 in the work on the AI model and effort per feature, the separate revision
+and OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31): in the code review, the
+browser test in Docker, the completeness check, and the cost analysis before it.
+
+### FU-1: Tell lawyers before they click that the AI budget is used up
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, browser test of the budget stop (pull request #31).
+- **Area:** case screens (Q&A, analysis, drafting, revision); `/api/auth/me`.
+- **Priority:** Medium.
+- **Today:** once the firm's monthly AI budget is used up, the *Send question*, *Run analysis* / *Run again*,
+  *Generate draft* and *Start revision* buttons stay enabled, and no screen a lawyer sees mentions the budget. The
+  lawyer learns of it only after clicking, from the `402 ai_budget_exceeded` error box ("The firm's monthly AI
+  budget has been used up. Please contact your administrator."). The budget state is only in the administrators'
+  `GET /api/admin/usage` (`budget.exceeded`); `/api/auth/me` (`Me` in `backend/verdictum/schemas/auth.py`) and
+  `/api/meta` carry nothing about it.
+- **Why it matters:** a lawyer may type a long question or fill in a draft dialog and only then hear that it
+  cannot run. It also looks like a fault rather than a firm setting.
+- **Proposal:**
+  - Add one flag without amounts, for example `ai_available: bool`, to the firm part of `/api/auth/me`, computed
+    with the same rule as `check_budget` (`backend/verdictum/services/usage.py`). Lawyers keep not seeing amounts.
+  - In the case screens, show a notice ("AI features are paused until an administrator raises the firm's AI
+    budget.") and disable the four AI buttons with the same text as their tooltip. Refetch the flag after any
+    `402 ai_budget_exceeded`, so the screen follows without a reload.
+  - Keep the server check as it is; the flag is only a hint.
+  - New texts in the four `common.json` or `errors.json` files (Hindi and Marathi machine-written, recorded in
+    [translations.md](translations.md)).
+- **Size:** Small to Medium.
+- **How to check it once done:** with the budget at 0, a lawyer sees the notice and disabled buttons on every case
+  tab; after an administrator raises the budget the buttons work again after the next refetch; a direct API call
+  still gets `402`.
+- **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
+  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up).
+
+### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, completeness check of pull requests #27 to #31.
+- **Area:** administration, usage and costs.
+- **Priority:** Medium.
+- **Today:** an administrator sees the budget only by opening *Admin > Usage and costs* (the progress bar turns red
+  at 90%, and "The budget is used up – new AI work is refused." appears at 100%) or the dashboard tile *AI cost
+  this month*. Nothing tells the administrator when it happens. Verdictum has no e-mail delivery at all (the
+  invitation link is copied by hand, FR-32), so in practice the administrator hears of it from a lawyer.
+- **Why it matters:** for the firm, all AI work stops until someone notices.
+- **Proposal:**
+  - An in-app notice for administrators on every page (not only the usage page) from 90% and at 100% of the
+    budget, using the existing `budget` part of `GET /api/admin/usage`.
+  - Once e-mail delivery exists (roadmap: "E-mail delivery of invitations, and a password-reset flow"), one e-mail
+    per month and threshold to the firm's administrators.
+  - Optional: an audit entry when the budget is first reached in a month, so the moment is on record.
+- **Size:** Small (in-app notice); the e-mail part depends on the roadmap item.
+- **How to check it once done:** with the spend at 90% and at 100% of the budget, an administrator sees the notice
+  on the dashboard and on the case screens; a lawyer does not.
+- **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
+  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up).
+
+### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
+- **Area:** AI quality; the firm administrator's model setting.
+- **Priority:** High before any firm is advised to use the cheaper models; nothing changes while every firm stays
+  on the deployment default (Opus 5.5).
+- **Today:** an administrator can choose Sonnet 5.5 or Haiku 5.5 for each AI feature, and
+  [ai-costs.md §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost) estimates the saving (recommended mix
+  about 44% below all Opus, budget mix about 68% below). All AI behaviour so far was exercised with the offline demo
+  provider and fake SDK clients; no feature has been compared on the real models.
+- **Why it matters:** the saving is only worth it if the answers stay good enough. Weak spots named in the analysis:
+  legal writing on Haiku 5.5, citation accuracy of revision and Q&A, Devanagari and Hungarian accents in vision OCR,
+  and refusals on criminal-law and bail templates (Haiku 5.5 has no server-side fallback).
+- **Proposal:** run all templates on the Hungarian and Indian sample cases with Opus 5.5 and with the candidate model
+  of each feature, and compare: facts and issues recall, dropped citations and whether the cited text supports the
+  statement, schema-valid rate, truncated and refused calls, a lawyer's blind 1–5 rating per draft section, the OCR
+  character error rate on the proof pages, and the real tokens, cost and time per call. Record the result and the
+  recommended model per feature in ai-costs.md. This is the AI part of the roadmap's "Evaluate with the real Claude
+  API".
+- **Size:** Medium, plus the cost of the real API calls and a lawyer's time.
+- **How to check it once done:** a dated results table per feature and model in ai-costs.md, and the advice given to
+  firms follows it.
+- **Where it is referenced:** [ai-costs.md §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost).
+
+### FU-4: Raise or split the 16,000-token output cap
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, cost analysis and code review of the model setting.
+- **Area:** AI calls (`VERDICTUM_AI_MAX_OUTPUT_TOKENS`).
+- **Priority:** Medium.
+- **Today:** `ai_max_output_tokens` (`backend/verdictum/config.py`, default 16,000) is the `max_tokens` of every AI
+  call, for every feature and model, and adaptive thinking counts towards it. A call that reaches it stops with
+  `max_tokens`, fails with `ai_output_truncated` (`AITruncatedError`) and is still charged. In the cost estimate's
+  high case the facts and issues steps need about 19,000 and 18,000 output tokens, above the cap on any model. The
+  admin's model setting now also offers the efforts `xhigh` and `max`, which think longer and so reach the cap
+  sooner. The calls are not streamed, and the SDK accepts non-streaming requests only up to about 21,000
+  `max_tokens` (requirements-traceability.md
+  [§10](requirements-traceability.md#10-not-yet-implemented-consolidated-list), "Streaming responses").
+- **Why it matters:** a large case can fail its facts or issues step and still cost money; an administrator who
+  picks `max` effort to get better output can get no output instead.
+- **Proposal:**
+  - A maximum output per feature (for example `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`), so analysis can get more
+    than revision or Q&A.
+  - Above about 21,000 tokens, stream the request and collect the final message, which is the streaming item of the
+    roadmap.
+  - In the admin card, a hint next to `xhigh` and `max` that answers can be cut off at the current cap.
+  - Watch the share of `truncated` calls per feature in the usage report.
+- **Size:** Small (per-feature cap and hint); Medium with streaming.
+- **How to check it once done:** a facts step on a large sample case at high effort finishes without
+  `ai_output_truncated`; the usage report shows the truncated share per feature.
+- **Where it is referenced:** [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature) ("Maximum output") and
+  [§5.5](ai-costs.md#55-model-options-per-feature-and-their-cost) ("Output cap").
+
+### FU-5: A smaller passage budget when Haiku 5.5 is chosen
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
+- **Area:** passage selection for analysis, drafting, revision and Q&A.
+- **Priority:** Medium once a firm uses Haiku 5.5 for a feature; Low before.
+- **Today:** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (default 150,000 tokens of case passages) applies to every
+  passage-based feature (analysis, drafting, revision, Q&A) and every model of the deployment
+  (`settings.ai_context_token_budget` in `services/analysis.py`, `services/drafting.py`
+  and `services/qa.py`). A Haiku 5.5 request whose prompt is above 100,000 tokens (cache reads and writes included)
+  pays five times every price, so on a large case a feature set to Haiku 5.5 always pays the higher rate. The admin
+  card warns about this, but the administrator cannot change the budget.
+- **Why it matters:** on large cases most of the saving of Haiku 5.5 is lost, without anyone seeing why.
+- **Proposal:** take the passage budget from the effective model of the feature (`ai/model_choice.py`): about
+  80,000 tokens for Haiku 5.5, which leaves room for the system prompt, the instructions and the answer below
+  100,000, and the deployment budget for the other models. Record the budget used in the usage row or the log.
+- **Size:** Small.
+- **How to check it once done:** a test that a Haiku 5.5 call on a large case stays at or below 100,000 prompt
+  tokens and is priced at the lower tier; the other models still get 150,000.
+- **Where it is referenced:** [ai-costs.md §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost)
+  ("Haiku 5.5 and large cases").
+
+### FU-6: Keep the job lock fresh during long analysis and draft jobs
+
+- **Status:** Open (the risk is not confirmed by a test).
+- **Raised:** 2026-10-28, cost notes in ai-costs.md; the review of pull request #29 touched the same path.
+- **Area:** job queue (`backend/verdictum/jobs.py`), analysis and draft jobs.
+- **Priority:** Medium.
+- **Today:** the worker re-queues a running job whose `locked_at` is older than 15 minutes (`STALE_AFTER`,
+  `requeue_stale` in `jobs.py`). The ingestion job refreshes its lock during long OCR runs
+  (`services/ingestion/pipeline.py`); analysis, draft and revision jobs do not. A draft job that runs longer than
+  15 minutes could therefore be picked up a second time while the first run is still going, and some sections
+  could be generated, and billed, twice. Since pull request #29 a re-queued draft or revision job at least keeps
+  the model and effort it started with.
+- **Why it matters:** double cost and two runs writing to the same draft.
+- **Proposal:** first a test that holds a draft job past `STALE_AFTER` and shows whether it is re-queued; then
+  refresh `locked_at` between draft sections and around the analysis call, as the ingestion job does. If it is
+  confirmed as a wrong result, also add it to [open-bugs.md](open-bugs.md).
+- **Size:** Small.
+- **How to check it once done:** the test above shows that a job running for longer than `STALE_AFTER` is not
+  re-queued while it still makes progress, and that a really dead job still is.
+- **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries) ("Possible double billing, not
+  tested"); [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-7: Count refused attempts only when Anthropic bills them
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, code review of pull requests #27 to #31.
+- **Area:** usage and cost recording (`backend/verdictum/ai/pricing.py`, `services/usage.py`).
+- **Priority:** Low. The error is on the safe side: the report shows more than the invoice, never less.
+- **Today:** `pricing.cost()` prices every attempt of a call, including an attempt the model refused, at its token
+  cost. Anthropic bills a refusal that comes before any output only in the categories `bio`, `frontier_llm` and
+  `reasoning_extraction` (as of September 2026; Verdictum does not stream). Refusals in other categories
+  (`cyber`, `general_harms`, or none) are not billed, but Verdictum still counts them, in the usage report and
+  against the firm's budget. The category of a call that ends in a refusal is already read
+  (`stop_details.category` in `ai/anthropic_provider.py`, `AIRefusalError.category`); the category of a refused
+  attempt that was followed by a fallback attempt is not read, and neither is used for pricing.
+- **Why it matters:** a firm with many refusals reaches its budget a little early, and the usage report does not
+  match the invoice.
+- **Proposal:** add the refusal category to `LLMUsage` (it already has `stop_reason`), and the stop reason and
+  refusal category of each attempt to `UsageIteration`; then price a refused attempt with no output at 0 unless its
+  category is in a billed set kept in `pricing.py` with its source and date. Tests for each category, with and
+  without the server-side fallback.
+- **Size:** Small.
+- **How to check it once done:** a refused `general_harms` attempt costs 0, a refused `bio` attempt costs its tokens,
+  and the fallback attempt after it is still charged at its own model's price.
+- **Where it is referenced:** [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature) ("Server-side refusal
+  fallback") and [§3, "Failures and what is charged"](ai-costs.md#failures-and-what-is-charged).
+
+### FU-8: Use the Batch API for analysis and drafting at half price
+
+- **Status:** Open (optional; it was the optional fifth step of the plan of 2026-10-28 and not chosen then).
+- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
+- **Area:** AI calls of analysis and drafting; job queue.
+- **Priority:** Low.
+- **Today:** every call goes to the Messages API at the normal price. Verdictum has no batch code.
+- **Why it matters:** Anthropic's Message Batches cost half the normal price, so for work that can wait, the
+  analysis and drafting part of the bill would halve.
+- **Proposal:** an opt-in "overnight" mode per firm or per job: the job submits its calls as a batch and the worker
+  collects the results. Limits to design around (Anthropic's documentation, read on 2026-10-28): most batches finish
+  within an hour but may take up to 24 hours; a batch cannot use the server-side refusal fallback; the Batch API is
+  not covered by zero data retention. The calls of a draft and of a full analysis run one after another, so one
+  draft needs one batch round per AI section and a full analysis one per step. Add batch prices to `pricing.py`.
+- **Size:** Large.
+- **How to check it once done:** a draft and an analysis run through the batch mode give the same results as the
+  normal mode and are recorded at half price.
+- **Where it is referenced:** [ai-costs.md §4](ai-costs.md#4-prices) ("Not used by Verdictum") and
+  [§5.5](ai-costs.md#55-model-options-per-feature-and-their-cost).
+
+### FU-9: Native-speaker review of the new Hindi and Marathi texts
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, pull request #29.
+- **Area:** the Hindi and Marathi interface.
+- **Priority:** Medium (part of the review already planned for the whole Hindi and Marathi interface).
+- **Today:** the new texts of the AI model setting card, its audit-log entries, its warnings and confirmation
+  dialog (`frontend/src/i18n/locales/{hi,mr}/admin.json`), like the rest of the Hindi and Marathi interface, are
+  machine-written and marked *native review pending* in [translations.md](translations.md).
+- **Proposal:** include these keys in the planned native-speaker review, and record the result in translations.md.
+- **Size:** Small, within the larger review.
+- **How to check it once done:** translations.md lists the reviewed keys with the date and the reviewer's role.
+- **Where it is referenced:** this file only. Related: the review status in [translations.md](translations.md) and
+  the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
+  profile").
+
+### FU-10: Small clean-ups in the AI model settings code
+
+- **Status:** Open.
+- **Raised:** 2026-10-28, code review and completeness check of pull requests #29 and #31.
+- **Area:** `backend/verdictum/ai/model_choice.py`, `services/admin.py`, `schemas/admin.py`, admin translations.
+- **Priority:** Low. None of these changes what users see or pay.
+- **Today and proposal:**
+  - **Haiku fallback sentence:** the module docstring of `ai/model_choice.py` and a docstring in
+    `tests/test_ai_anthropic_provider.py` quote Anthropic as "Claude Haiku 5.5 has no server-side fallback", and an
+    inline comment in `tests/test_admin_ai_settings.py` repeats it. Anthropic's wording is "Claude Haiku 5.5 has
+    neither server-side fallback nor fallback credit", as ai-costs.md quotes it. The meaning is right; use the exact
+    sentence where it is quoted.
+  - **`server_fallback` in `GET /api/admin/ai-settings`:** `features[].server_fallback` takes the deployment into
+    account (Claude API only, `VERDICTUM_AI_FALLBACKS` on), but `models[].server_fallback` (`AIModelOption`) only
+    says whether the model has a fallback at all, also on Bedrock or with fallbacks switched off. The admin card
+    uses neither. Apply the same deployment check to both, or rename the model field to `has_server_fallback` and
+    describe it.
+  - **Unused translation key:** `ai_models.in_use` ("In use: {{choice}}") exists in all four `admin.json` files
+    but no component uses it. Use it or remove it in all four.
+- **Size:** Small.
+- **How to check it once done:** in `backend/`, no quotation of "Claude Haiku 5.5 has no server-side fallback" is
+  left (paraphrases without quotation marks are fine); a search for `ai_models.in_use`, and for the `in_use` key in
+  the four `admin.json` files, finds nothing; the API test of the settings covers the agreed meaning of
+  `models[].server_fallback`.
+- **Where it is referenced:** this file only.
+
+### FU-11: Make the slow template-language test reliable under load
+
+- **Status:** Open.
+- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
+- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
+- **Priority:** Low.
+- **Today:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
+  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
+  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
+  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
+  and passed when the file was run again.
+- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
+- **Proposal:** find what makes the test slow under load, and split it or render less; raise its own timeout only
+  as the last step.
+- **Size:** Small.
+- **How to check it once done:** three full local runs with the default number of workers pass without a timeout.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); the two runs are recorded in the
+  frontend row of the test table in [testing.md](testing.md).
+
+## Done
+
+None yet.

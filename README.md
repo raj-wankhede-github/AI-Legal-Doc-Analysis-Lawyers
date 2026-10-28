@@ -739,7 +739,7 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 | Audience | Start with |
 |---|---|
 | **Client / product** | [Vision and product walkthrough](docs/vision.md) · [Requirements traceability](docs/requirements-traceability.md) · [Workflows](docs/workflows.md) · [Glossary](docs/glossary.md) |
-| **Developers** | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Building blocks](docs/building-blocks.md) · [Data model](docs/data-model.md) · [API](docs/api.md) · [AI pipeline](docs/ai-pipeline.md) · [AI costs](docs/ai-costs.md) · [Prompts](docs/prompts.md) · [Testing](docs/testing.md) · [Open bugs](docs/open-bugs.md) · [ADRs](docs/adr/README.md) |
+| **Developers** | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Building blocks](docs/building-blocks.md) · [Data model](docs/data-model.md) · [API](docs/api.md) · [AI pipeline](docs/ai-pipeline.md) · [AI costs](docs/ai-costs.md) · [Prompts](docs/prompts.md) · [Testing](docs/testing.md) · [Open bugs](docs/open-bugs.md) · [Follow-ups](docs/follow-ups.md) · [ADRs](docs/adr/README.md) |
 | **Operators** | [Deployment](docs/deployment.md) · [Operations runbook](docs/operations.md) · [AI costs](docs/ai-costs.md) · [Third-party components](docs/third-party.md) |
 | **Security reviewers** | [Security](docs/security.md) · [SECURITY.md](SECURITY.md) · [Data model: RLS](docs/data-model.md#5-tenant-isolation-and-row-level-security) · [ADR 0004](docs/adr/0004-tenant-isolation-app-level-and-rls.md) · [ADR 0008](docs/adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md) |
 
@@ -863,6 +863,16 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
    lawyer, the India content by an Indian advocate.
 7. **Operational hardening.** A hashed Python lock file for reproducible images, egress filtering, monitoring and
    alerting, configurable retention.
+
+**Follow-ups of finished work** are in [docs/follow-ups.md](docs/follow-ups.md), each with an id (FU-n), what
+happens today, a proposal and how to check it. They include:
+
+- a budget notice for lawyers and an alert for administrators;
+- comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
+- a higher output cap;
+- a smaller passage budget for Haiku 5.5;
+- a fresh job lock for long drafts;
+- the Batch API.
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and
