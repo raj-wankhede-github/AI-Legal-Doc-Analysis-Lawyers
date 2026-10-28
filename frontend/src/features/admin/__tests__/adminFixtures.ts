@@ -4,6 +4,8 @@ import type {
   AdminJob,
   AdminTaxonomyItem,
   AdminUser,
+  AiFeatureSettings,
+  AiModelSettings,
   AuditEntry,
   FirmSettings,
   UsageReport,
@@ -80,6 +82,30 @@ export function makeSettings(overrides: Partial<FirmSettings> = {}): FirmSetting
 }
 
 export const CASE_ID = '66666666-6666-4666-8666-666666666601';
+
+const ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const DEFAULT_EFFORTS = { analysis: 'high', draft: 'high', revise: 'high', qa: 'medium', ocr: 'low' } as const;
+
+/** `GET /api/admin/ai-settings` of a demo deployment without firm overrides; `features` replaces single rows. */
+export function makeAiSettings(
+  overrides: Partial<Omit<AiModelSettings, 'features'>> & { features?: Partial<AiFeatureSettings>[] } = {},
+): AiModelSettings {
+  const { features = [], ...rest } = overrides;
+  return {
+    llm_provider: 'demo',
+    features: (Object.keys(DEFAULT_EFFORTS) as (keyof typeof DEFAULT_EFFORTS)[]).map((feature) => {
+      const fallback = { model: 'claude-opus-5-5', effort: DEFAULT_EFFORTS[feature] };
+      const row = features.find((item) => item.feature === feature) ?? {};
+      return { feature, override: null, default: fallback, effective: fallback, server_fallback: false, ...row };
+    }),
+    models: [
+      { model: 'claude-opus-5-5', efforts: ALL_EFFORTS, server_fallback: true },
+      { model: 'claude-sonnet-5-5', efforts: ALL_EFFORTS, server_fallback: true },
+      { model: 'claude-haiku-5-5', efforts: ALL_EFFORTS, server_fallback: false },
+    ],
+    ...rest,
+  };
+}
 
 export function makeUsageReport(overrides: Partial<UsageReport> = {}): UsageReport {
   return {

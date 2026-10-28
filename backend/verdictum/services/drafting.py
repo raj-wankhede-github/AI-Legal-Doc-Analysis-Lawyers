@@ -47,6 +47,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from verdictum import jobs
+from verdictum.ai import model_choice
 from verdictum.ai.context import (
     PassageSelection,
     case_metadata,
@@ -940,6 +941,9 @@ class _Run:
     db: Session
     settings: Settings
     provider: LLMProvider
+    # Effort of every call of the job: the ``draft`` or ``revise`` feature's, resolved once at the start like
+    # the provider's model (verdictum.ai.model_choice), so all sections of a draft use one model and effort.
+    effort: str
     draft: Draft
     case: Case
     firm: Firm
@@ -1019,9 +1023,6 @@ class _Run:
     ) -> DraftSectionOutput:
         """One provider call; usage is recorded and committed whatever the outcome."""
         system = load_prompt(self.prompt_id("system_legal_analyst")).text
-        effort = (
-            self.settings.ai_effort_revise if self.purpose == REVISE_KIND else self.settings.ai_effort_draft
-        )
         try:
             result = self.provider.generate_structured(
                 purpose=self.purpose,
@@ -1029,7 +1030,7 @@ class _Run:
                 bundle=render_bundle(selection),
                 instruction=instruction,
                 output_model=DraftSectionOutput,
-                effort=effort,
+                effort=self.effort,
                 max_tokens=self.settings.ai_max_output_tokens,
                 demo_hint=demo_context(selection, case=self.meta, extras=extras),
                 legal_profile=self.legal_profile,
@@ -1094,7 +1095,10 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
     except ValueError:
         user_id = draft.created_by_id
     settings = get_settings()
-    provider = get_provider(settings)
+    choice = model_choice.resolve(
+        settings, firm.ai_model_settings, "revise" if purpose == REVISE_KIND else "draft"
+    )
+    provider = get_provider(settings, model=choice.model)
     profile = profile_spec(firm.legal_profile).code
     template_language = template.language if template is not None else None
     output_language = output_language_for(
@@ -1111,6 +1115,7 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
         db=db,
         settings=settings,
         provider=provider,
+        effort=choice.effort,
         draft=draft,
         case=case,
         firm=firm,

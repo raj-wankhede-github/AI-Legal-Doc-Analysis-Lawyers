@@ -109,6 +109,49 @@ export interface InstalledDefaults {
   template_names: string[];
 }
 
+/** The AI features whose Claude model and effort a firm administrator can choose (`/api/admin/ai-settings`). */
+export const AI_FEATURES = ['analysis', 'draft', 'revise', 'qa', 'ocr'] as const;
+export type AiFeature = (typeof AI_FEATURES)[number];
+
+/** A Claude model id (Claude API form; on Amazon Bedrock the server adds `anthropic.`) and an effort level. */
+export interface AiChoice {
+  model: string;
+  effort: string;
+}
+
+export interface AiFeatureSettings {
+  feature: AiFeature;
+  /** The firm's choice; `null` = the deployment default applies. */
+  override: AiChoice | null;
+  /** `VERDICTUM_AI_MODEL_*` (else `VERDICTUM_ANTHROPIC_MODEL`) and `VERDICTUM_AI_EFFORT_*`. */
+  default: AiChoice;
+  /** What new AI work of this feature runs with. */
+  effective: AiChoice;
+  /** Whether a refusal is retried server-side on another model (Claude API; never Claude Haiku 5.5). */
+  server_fallback: boolean;
+}
+
+export interface AiModelOption {
+  model: string;
+  /** Effort levels the model accepts. */
+  efforts: string[];
+  server_fallback: boolean;
+}
+
+/** `GET /api/admin/ai-settings` (firm administrators only; nothing of it reaches other roles). */
+export interface AiModelSettings {
+  /** `demo`, `anthropic` or `bedrock`; the demo provider never calls Claude. */
+  llm_provider: string;
+  features: AiFeatureSettings[];
+  /** The models a firm may choose. */
+  models: AiModelOption[];
+}
+
+/** Partial update: `{model, effort}` sets a feature, `null` returns it to the deployment default. */
+export interface UpdateAiModelSettingsRequest {
+  features: Partial<Record<AiFeature, AiChoice | null>>;
+}
+
 export type AiUsageStatus = 'ok' | 'error' | 'refusal' | 'truncated';
 
 export interface UsagePeriodParams {
@@ -299,6 +342,7 @@ export const adminKeys = {
   users: ['admin', 'users'] as const,
   invitations: ['admin', 'invitations'] as const,
   settings: ['admin', 'settings'] as const,
+  aiSettings: ['admin', 'ai-settings'] as const,
   usageAll: ['admin', 'usage'] as const,
   usage: (period: UsagePeriodParams) => ['admin', 'usage', { from: period.from, to: period.to }] as const,
   auditAll: ['admin', 'audit'] as const,
@@ -338,6 +382,9 @@ export const adminApi = {
   getSettings: (signal?: AbortSignal) => api.get<FirmSettings>('/api/admin/settings', { signal }),
   updateSettings: (body: UpdateFirmSettingsRequest) => api.patch<FirmSettings>('/api/admin/settings', body),
   installDefaults: () => api.post<InstalledDefaults>('/api/admin/settings/install-defaults'),
+  getAiSettings: (signal?: AbortSignal) => api.get<AiModelSettings>('/api/admin/ai-settings', { signal }),
+  updateAiSettings: (body: UpdateAiModelSettingsRequest) =>
+    api.patch<AiModelSettings>('/api/admin/ai-settings', body),
 
   usage: (period: UsagePeriodParams, signal?: AbortSignal) =>
     api.get<UsageReport>('/api/admin/usage', { signal, query: { from: period.from, to: period.to } }),
@@ -523,6 +570,26 @@ export function useInstallDefaults() {
   return useMutation({
     mutationFn: () => adminApi.installDefaults(),
     onSuccess: () => invalidateProfileDefaults(queryClient),
+  });
+}
+
+/** Model and effort per AI feature; `enabled` is false for anyone but a firm administrator. */
+export function useAiModelSettings(enabled = true) {
+  return useQuery({
+    queryKey: adminKeys.aiSettings,
+    queryFn: ({ signal }) => adminApi.getAiSettings(signal),
+    enabled,
+  });
+}
+
+export function useUpdateAiModelSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateAiModelSettingsRequest) => adminApi.updateAiSettings(body),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(adminKeys.aiSettings, settings);
+      void queryClient.invalidateQueries({ queryKey: adminKeys.auditAll });
+    },
   });
 }
 

@@ -295,6 +295,51 @@ describe('AdminAuditPage', () => {
     expect(within(rows[2]!).getByText('Successful sign-in')).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      'en',
+      'AI model or effort changed',
+      'Questions and answers: Claude Opus 5.5, effort Medium (deployment default) → Claude Haiku 5.5, effort Low',
+    ],
+    [
+      'hu',
+      'MI-modell vagy alaposság módosítva',
+      'Kérdések és válaszok: Claude Opus 5.5, alaposság: Közepes (telepítési alapértelmezés) → Claude Haiku 5.5, alaposság: Alacsony',
+    ],
+    ['hi', 'AI मॉडल या प्रयास स्तर बदला गया', 'प्रश्न और उत्तर: Claude Opus 5.5, प्रयास स्तर मध्यम (डिप्लॉयमेंट डिफ़ॉल्ट) → Claude Haiku 5.5, प्रयास स्तर निम्न'],
+    ['mr', 'AI मॉडेल किंवा प्रयत्न पातळी बदलली', 'प्रश्नोत्तरे: Claude Opus 5.5, प्रयत्न पातळी मध्यम (डिप्लॉयमेंट डीफॉल्ट) → Claude Haiku 5.5, प्रयत्न पातळी कमी'],
+  ] as const)('[%s] renders an AI model change readably', async (locale, label, summary) => {
+    setup([
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888821',
+        action: 'firm.ai_model_settings_changed',
+        target_type: 'firm',
+        details: {
+          feature: 'qa',
+          previous_model: 'claude-opus-5-5',
+          previous_effort: 'medium',
+          previous_is_default: true,
+          new_model: 'claude-haiku-5-5',
+          new_effort: 'low',
+          new_is_default: false,
+        },
+      }),
+      // a malformed entry keeps only its label and the raw details
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888822',
+        action: 'firm.ai_model_settings_changed',
+        details: { feature: 'chat', new_model: 'x' },
+      }),
+    ]);
+    await ensureLanguageLoaded(locale);
+    renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale }) });
+    const rows = await screen.findAllByTestId('audit-row');
+    expect(within(rows[0]!).getByText(label)).toBeInTheDocument();
+    expect(within(rows[0]!).getByTestId('audit-ai-change')).toHaveTextContent(summary);
+    expect(within(rows[1]!).getByText(label)).toBeInTheDocument();
+    expect(within(rows[1]!).queryByTestId('audit-ai-change')).not.toBeInTheDocument();
+  });
+
   it('shows an empty state', async () => {
     setup([]);
     render();

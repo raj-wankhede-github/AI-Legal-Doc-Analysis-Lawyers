@@ -182,6 +182,52 @@ class InstalledDefaultsOut(BaseModel):
     template_names: list[str] = Field(description="Names of the added default (starter) templates.")
 
 
+# =========================================================================== AI model settings
+class AIChoiceOut(BaseModel):
+    model: str = Field(description="Claude API model id (on Amazon Bedrock the provider adds 'anthropic.').")
+    effort: str
+
+
+class AIFeatureSettings(BaseModel):
+    feature: str = Field(description="analysis, draft, revise, qa or ocr.")
+    override: AIChoiceOut | None = Field(
+        description="The firm's choice; null = the deployment default applies."
+    )
+    default: AIChoiceOut = Field(description="The deployment default (VERDICTUM_AI_MODEL_* / _EFFORT_*).")
+    effective: AIChoiceOut = Field(description="What new AI work of this feature runs with.")
+    server_fallback: bool = Field(
+        description="Whether a refusal is retried server-side on another model (Claude API; not Haiku 5.5)."
+    )
+
+
+class AIModelOption(BaseModel):
+    model: str
+    efforts: list[str] = Field(description="Effort levels the model accepts.")
+    server_fallback: bool
+
+
+class AIModelSettings(BaseModel):
+    """``GET/PATCH /api/admin/ai-settings``: model and effort per AI feature (firm administrators only)."""
+
+    llm_provider: str = Field(description="demo, anthropic or bedrock; the demo provider never calls Claude.")
+    features: list[AIFeatureSettings]
+    models: list[AIModelOption] = Field(description="The models a firm may choose, with their effort levels.")
+
+
+class AIChoiceIn(StrictRequest):
+    model: str = Field(max_length=100)
+    effort: str = Field(max_length=20)
+
+
+class AIModelSettingsUpdate(StrictRequest):
+    """Partial update: each listed feature gets ``{model, effort}`` or ``null`` (back to the deployment
+    default); features not listed keep their setting."""
+
+    features: dict[Annotated[str, StringConstraints(max_length=40)], AIChoiceIn | None] = Field(
+        min_length=1, max_length=20
+    )
+
+
 # =========================================================================== usage
 class UsagePeriod(BaseModel):
     from_: date = Field(serialization_alias="from")

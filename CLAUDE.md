@@ -19,7 +19,7 @@ demo provider that needs no API key.
 | Path | What it is |
 |---|---|
 | `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (provider, `demo/`, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
-| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, ...): schema, PostgreSQL RLS, grants, triggers, search indexes |
+| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`, ...): schema, PostgreSQL RLS, grants, triggers, search indexes |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
 | `frontend/e2e/` | Playwright screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`; not a functional suite; not run in CI) |

@@ -261,7 +261,7 @@ present. Do not remove them without updating the test deliberately.
 | File | `backend/verdictum/ai/prompts/analysis_facts.md` |
 | Version | `2026-10-17.1` |
 | Purpose | Guided analysis step 1 — extract and organise the facts of the case (tényállás) from the case documents. |
-| Used by | `services/analysis.py`, `STEP_SPECS["facts"]`, purpose `analysis.facts`, effort `VERDICTUM_AI_EFFORT_ANALYSIS` |
+| Used by | `services/analysis.py`, `STEP_SPECS["facts"]`, purpose `analysis.facts`, effort `VERDICTUM_AI_EFFORT_ANALYSIS` by default (a firm administrator can choose another model and effort for the feature) |
 | Output schema | `FactsOutput` (`backend/verdictum/ai/schemas/analysis.py`) |
 
 | Placeholder | Filled with |
@@ -375,7 +375,7 @@ The result is serialised as compact JSON (`compact_json`). If it exceeds 120,000
 | File | `backend/verdictum/ai/prompts/qa_answer.md` |
 | Version | `2026-10-17.1` |
 | Purpose | Question answering over the case documents with API-native citations (sent after the cited document blocks). |
-| Used by | `services/qa.py` (`ask_question`), purpose `qa`, effort `VERDICTUM_AI_EFFORT_QA` |
+| Used by | `services/qa.py` (`ask_question`), purpose `qa`, effort `VERDICTUM_AI_EFFORT_QA` by default (a firm administrator can choose another model and effort for the feature) |
 | Output | free text. Claude's native `content_block_location` citations are mapped to chunks on the server. No JSON schema, because citations and structured outputs cannot be combined |
 
 | Placeholder | Filled with |
@@ -408,7 +408,7 @@ after the document blocks.
 | File | `backend/verdictum/ai/prompts/draft_section.md` |
 | Version | `2026-10-17.2` |
 | Purpose | Template-based drafting — write one AI section of a legal document from the case documents, the firm's template section, the lawyer's guidance and earlier verified analysis. |
-| Used by | `services/drafting.py` (`run_generation`), one call per AI section, purpose `draft.generate`, effort `VERDICTUM_AI_EFFORT_DRAFT` |
+| Used by | `services/drafting.py` (`run_generation`), one call per AI section, purpose `draft.generate`, effort `VERDICTUM_AI_EFFORT_DRAFT` by default (a firm administrator can choose another model and effort for the feature) |
 | Output schema | `DraftSectionOutput` (`backend/verdictum/ai/schemas/drafting.py`) |
 
 | Placeholder | Filled with |
@@ -466,7 +466,7 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | File | `backend/verdictum/ai/prompts/draft_revise.md` |
 | Version | `2026-10-17.2` |
 | Purpose | Iterative drafting — revise one section of an existing draft according to the reviewing lawyer's feedback, keeping untouched paragraphs and re-grounding every source. |
-| Used by | `services/drafting.py` (`run_revision`), one call per targeted AI section, purpose `draft.revise`, effort `VERDICTUM_AI_EFFORT_REVISE` |
+| Used by | `services/drafting.py` (`run_revision`), one call per targeted AI section, purpose `draft.revise`, effort `VERDICTUM_AI_EFFORT_REVISE` by default (a firm administrator can choose another model and effort for the feature) |
 | Output schema | `DraftSectionOutput` |
 
 | Placeholder | Filled with |
@@ -502,7 +502,7 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | File | `backend/verdictum/ai/prompts/ocr_transcribe.md` |
 | Version | `2026-10-17.1` |
 | Purpose | Vision OCR fallback — transcribe one scanned page image to plain text when Tesseract is unavailable or its confidence is low. |
-| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's own vision switch (`firms.ocr_vision_fallback`) is on and the provider is not `demo`. Purpose `ocr.vision`, effort `VERDICTUM_AI_EFFORT_OCR` (default `low`), no system prompt |
+| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's own vision switch (`firms.ocr_vision_fallback`) is on and the provider is not `demo`. Purpose `ocr.vision`, effort `VERDICTUM_AI_EFFORT_OCR` (default `low`) unless a firm administrator chose another model and effort for the feature, no system prompt |
 | Output | plain text. The exact answer `[üres oldal]` ("empty page") is mapped to `""` (as is `[blank page]` from `ocr_transcribe_generic`) |
 
 | Placeholder | Filled with |

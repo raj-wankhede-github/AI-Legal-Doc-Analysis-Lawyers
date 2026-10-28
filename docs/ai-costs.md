@@ -57,13 +57,33 @@ The only code that calls the provider is in `backend/verdictum/services/analysis
 
 ## 2. Model and effort per feature
 
-One model is used for every feature: `VERDICTUM_ANTHROPIC_MODEL`, default **`claude-opus-5-5`** (Claude Opus 5.5).
-On Bedrock the request goes to `anthropic.claude-opus-5-5`. No feature has a model of its own, and there is no
-cheaper model for any step. Sonnet 5.5 and Haiku 5.5 appear only in the price table; nothing calls them.
+Out of the box every feature uses one model: `VERDICTUM_ANTHROPIC_MODEL`, default **`claude-opus-5-5`** (Claude
+Opus 5.5). On Bedrock the request goes to `anthropic.claude-opus-5-5`. Since 2026-10-28 the model and the effort can
+differ per feature, at two levels (`backend/verdictum/ai/model_choice.py`):
+
+- **Deployment default per feature.** `VERDICTUM_AI_MODEL_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA` and `_OCR` set the
+  model of one feature; empty (the default) means `VERDICTUM_ANTHROPIC_MODEL`. The effort comes from the five
+  `VERDICTUM_AI_EFFORT_*` settings below. Both apply to every firm of the deployment and are changed in `.env`
+  ([Operations §5](operations.md#5-ai-usage-costs-and-budgets)).
+- **Firm choice, set by a firm administrator.** Under *Settings > AI model and effort per feature* an administrator
+  picks, per feature, Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 and an effort (all three accept `low` to `max`), or
+  keeps the deployment default. The choice applies to every lawyer and assistant of that firm for new AI work; a job
+  that has started keeps the model and effort it began with, so all sections of one draft use one model. Lawyers
+  and assistants neither see nor change it, and every change is in the audit log (`firm.ai_model_settings_changed`,
+  with the previous and new model and effort). API: `GET`/`PATCH /api/admin/ai-settings`
+  ([API §2.11](api.md#211-administration-apiadmin)).
+
+Each usage row records the model that answered and is priced with that model's row in
+`backend/verdictum/ai/pricing.py`, so the usage page shows the cost of the mix a firm chose. A cheaper model lowers
+the cost per call roughly in proportion to its price (section 4); whether its answers are good enough is a question
+of quality, not of cost, and should be tested on real cases first (section 6). Two points for Claude Haiku 5.5:
+
+- Its list price is five times higher for every token of a call whose prompt is above 100,000 tokens (cache reads
+  and writes included). With the default 150,000-token context budget a large case crosses that line.
+- It has no server-side refusal fallback, so Verdictum sends no fallback request for it (see below).
 
 Effort per feature: five deployment settings (`backend/verdictum/config.py`), one per feature, each `low`,
-`medium`, `high`, `xhigh` or `max`. They apply to every firm of the deployment and are changed in `.env`
-([Operations §5](operations.md#5-ai-usage-costs-and-budgets)):
+`medium`, `high`, `xhigh` or `max`. A firm's choice above replaces them for that firm:
 
 - **Analysis** (facts, issues, evidence): `high`, setting `VERDICTUM_AI_EFFORT_ANALYSIS`.
 - **Draft generation**: `high`, setting `VERDICTUM_AI_EFFORT_DRAFT`.
@@ -76,7 +96,8 @@ Effort per feature: five deployment settings (`backend/verdictum/config.py`), on
 Other settings that affect cost:
 
 - **Thinking.** No thinking parameter and no temperature are sent. On Opus 5.5 adaptive thinking is always on, and
-  the effort decides how much Claude thinks. Thinking tokens are billed as output tokens.
+  the effort decides how much Claude thinks (Sonnet 5.5 and Haiku 5.5 also think adaptively by default). Thinking
+  tokens are billed as output tokens.
 - **Maximum output.** `VERDICTUM_AI_MAX_OUTPUT_TOKENS`, default 16,000 tokens per call for every feature, thinking
   and visible answer together. At $20 per million output tokens that caps the output part of one call at $0.32.
 - **Context budget.** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens of case passages per call. A larger
@@ -84,7 +105,9 @@ Other settings that affect cost:
 - **Server-side refusal fallback** (Claude API only, `VERDICTUM_AI_FALLBACKS`, default on). If Opus 5.5 refuses,
   Anthropic retries the request within the same call on its recommended fallback model. Both attempts are charged,
   each at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens in
-  `backend/verdictum/ai/pricing.py`). Bedrock has no fallback.
+  `backend/verdictum/ai/pricing.py`). Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku
+  5.5 has no server-side fallback", Anthropic, *Refusals and fallback*), so its requests are sent without it and a
+  refusal stays a refusal. Bedrock has no fallback.
 - **Vision OCR switches.** All three must hold: `VERDICTUM_OCR_VISION_FALLBACK=true` (default `false`), the firm's
   switch *AI vision for low-confidence scans* is on (on for new Hungarian-profile firms, off for India-profile
   firms), and the provider is not `demo`. It then runs only for a page with fewer than 25 text-layer characters
@@ -157,8 +180,9 @@ and only when the prefix is byte-identical, which means:
   run again within 5 minutes. For a one-off analysis step, caching therefore costs about 25% more on the cached part
   than no caching. This has not been measured against the live API yet (see section 6).
 - A change of effort also invalidates the cache, so Q&A (medium) never shares a cache entry with analysis or
-  drafting (high). A revision shares the drafting bundle prefix only while `VERDICTUM_AI_EFFORT_REVISE` equals
-  `VERDICTUM_AI_EFFORT_DRAFT` (both `high` by default).
+  drafting (high). A revision shares the drafting bundle prefix only while it runs with the same model and effort
+  as draft generation (both Opus 5.5 at `high` by default); the cache is kept per model, so a firm that puts two
+  features on different models gets no shared entry between them.
 
 ### Budget and rate limit
 
@@ -203,8 +227,9 @@ That figure is an estimate computed from list prices, not Anthropic's invoice; A
 ### Other models in the price table
 
 Verdictum calls only Opus 5.5 by default (section 2). The other rows of `pricing.py` price the refusal-fallback
-models and a deployment that sets `VERDICTUM_ANTHROPIC_MODEL` to another model. List prices from the same page, read
-on 2026-10-28, in US$ per MTok as input / 5-minute cache write / cache read / output:
+models, the Sonnet 5.5 and Haiku 5.5 calls of a firm whose administrator chose them for a feature, and a deployment
+that sets `VERDICTUM_ANTHROPIC_MODEL` or a `VERDICTUM_AI_MODEL_*` setting to another model. List prices from the same
+page, read on 2026-10-28, in US$ per MTok as input / 5-minute cache write / cache read / output:
 
 - **Claude Sonnet 5.5** (`claude-sonnet-5-5`): $2 / $2.50 / $0.10 / $10. The cache read is 0.05 times input, as on
   Opus 5.5 (the page's footnote: "Cache hits and refreshes on Claude Opus 5.5 and Claude Sonnet 5.5 are priced at
@@ -231,7 +256,8 @@ expensive known rate, $5 / $25). None of this changes the Opus 5.5 figures of se
 The workload, as asked by the product owner: **200 analysis-step runs, 250 drafts generated, 300 AI revisions and
 1,000 questions answered**, on Claude Opus 5.5 with the usual efforts (analysis high, drafting and revision high,
 Q&A medium). Because the first request asked for effort `high` everywhere, one extra line shows the 1,000 questions
-at `high`. The defaults in the code are not changed.
+at `high`. The defaults in the code are not changed. A firm whose administrator puts features on Sonnet 5.5 or
+Haiku 5.5 (section 2) pays according to those models instead.
 
 Every figure below is given as **low / typical / high**, first in US$, then in rupees.
 

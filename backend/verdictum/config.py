@@ -95,6 +95,13 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("VERDICTUM_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")
     )
     anthropic_model: str = "claude-opus-5-5"
+    # Deployment default model per AI feature (verdictum.ai.model_choice); unset or empty = anthropic_model.
+    # A firm administrator can override model and effort per feature (firms.ai_model_settings).
+    ai_model_analysis: str | None = None
+    ai_model_draft: str | None = None
+    ai_model_revise: str | None = None
+    ai_model_qa: str | None = None
+    ai_model_ocr: str | None = None
     ai_effort_analysis: Effort = "high"
     ai_effort_draft: Effort = "high"
     ai_effort_revise: Effort = "high"
@@ -136,6 +143,16 @@ class Settings(BaseSettings):
             value = [item for item in value.split(",") if item.strip()]
         if isinstance(value, list | tuple):
             return [_normalize_origin(str(item)) for item in value]
+        return value
+
+    @field_validator(
+        "ai_model_analysis", "ai_model_draft", "ai_model_revise", "ai_model_qa", "ai_model_ocr", mode="before"
+    )
+    @classmethod
+    def _empty_model_is_unset(cls, value: object) -> object:
+        # docker-compose passes an unset variable as "" (``${VERDICTUM_AI_MODEL_QA:-}``).
+        if isinstance(value, str):
+            return value.strip() or None
         return value
 
     @field_validator("log_level", mode="before")

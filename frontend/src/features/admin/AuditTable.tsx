@@ -5,9 +5,32 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { AuditEntry } from '../../api/admin';
 import { useFormatters } from '../../i18n/format';
-import { auditActionKey, codeKey, formatDetails } from './adminUtils';
+import { aiModelChange, aiModelLabel, auditActionKey, codeKey, formatDetails, type AiAuditSide } from './adminUtils';
 
 const COLUMN_COUNT = 6;
+
+/** "Questions and answers: Claude Opus 5.5, effort Medium (deployment default) → Claude Sonnet 5.5, effort High". */
+function AiModelChangeSummary({ action, details }: { action: string; details: AuditEntry['details'] }) {
+  const { t, i18n } = useTranslation('admin');
+  const change = aiModelChange(action, details);
+  if (!change) return null;
+  const side = (value: AiAuditSide): string => {
+    const effort = i18n.exists(`admin:ai_models.efforts.${value.effort}`)
+      ? t(`ai_models.efforts.${value.effort}`)
+      : value.effort;
+    const choice = t('ai_models.choice', { model: aiModelLabel(value.model), effort });
+    return value.isDefault ? t('ai_models.default_suffix', { choice }) : choice;
+  };
+  return (
+    <Text size="xs" data-testid="audit-ai-change">
+      {t('ai_models.change', {
+        feature: t(`ai_models.features.${change.feature}.title`),
+        from: side(change.previous),
+        to: side(change.next),
+      })}
+    </Text>
+  );
+}
 
 function ActionCell({ action, details }: { action: string; details: AuditEntry['details'] }) {
   const { t, i18n } = useTranslation('admin');
@@ -20,6 +43,7 @@ function ActionCell({ action, details }: { action: string; details: AuditEntry['
           {label}
         </Text>
       )}
+      <AiModelChangeSummary action={action} details={details} />
       <Code fz="xs" style={{ alignSelf: 'flex-start' }}>
         {action}
       </Code>

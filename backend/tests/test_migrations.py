@@ -7,7 +7,9 @@
 
 Revision 0002 (languages and legal profile) is covered both ways: existing rows are backfilled to today's
 Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema. Revision 0003 adds one GIN index
-(``ix_chunks_fts_simple``, the prefix arm of the Hungarian and English search) and nothing else.
+(``ix_chunks_fts_simple``, the prefix arm of the Hungarian and English search) and nothing else. Revision 0004
+adds the nullable JSON column ``firms.ai_model_settings`` (model and effort per AI feature) and nothing else;
+``firms`` stays RLS-exempt.
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -43,7 +45,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0003"
+HEAD = "0004"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -379,7 +381,7 @@ def test_offline_sql_contains_postgres_hardening() -> None:
     rw_grant = next(line for line in sql.splitlines() if "GRANT SELECT, INSERT, UPDATE, DELETE" in line)
     assert "audit_events" not in rw_grant and "alembic_version" not in rw_grant
     assert "Pw-9f3kQz-never-logged" not in sql  # the URL/password never ends up in generated SQL
-    # 0002 and 0003 add objects only: no new table, policy or grant
+    # 0002, 0003 and 0004 add objects only: no new table, policy or grant
     assert f"{FTS_SIMPLE_DDL};" in sql
     assert sql.count("CREATE TABLE") == len(APP_TABLES) + 1  # + alembic_version
     assert sql.count("CREATE POLICY tenant_isolation") == len(RLS_TABLES)
@@ -430,6 +432,23 @@ def test_offline_sql_of_0003_adds_only_the_prefix_index() -> None:
     cfg = alembic_config("postgresql+psycopg://x:y@localhost/x")
     command.downgrade(cfg, "0003:0002", sql=True)
     assert f"DROP INDEX IF EXISTS {FTS_SIMPLE};" in offline_sql(cfg)
+
+
+def test_offline_sql_of_0004_adds_only_the_ai_model_settings_column() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0003:0004", sql=True)
+    sql = offline_sql(cfg)
+    assert "ALTER TABLE firms ADD COLUMN ai_model_settings JSONB;" in sql
+    assert sql.count("ALTER TABLE") == 1
+    for word in ("CREATE ", "GRANT", "POLICY", "ROW LEVEL SECURITY", "UPDATE firms"):
+        assert word not in sql
+    assert "UPDATE alembic_version SET version_num='0004'" in sql
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x")
+    command.downgrade(cfg, "0004:0003", sql=True)
+    sql = offline_sql(cfg)
+    assert "ALTER TABLE firms DROP COLUMN ai_model_settings;" in sql
+    assert sql.count("ALTER TABLE") == 1
+    assert "UPDATE alembic_version SET version_num='0003'" in sql
 
 
 def test_offline_sql_downgrade_reverses_everything() -> None:
@@ -569,6 +588,38 @@ def test_sqlite_existing_rows_are_backfilled_and_survive_the_round_trip(tmp_path
                 assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
             assert conn.execute(text("SELECT count(*) FROM templates")).scalar_one() == 1
     finally:
+        engine.dispose()
+
+
+def test_sqlite_0004_round_trip_keeps_firms_and_restores_the_0003_schema(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0003.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0004.db")
+    try:
+        command.upgrade(reference_cfg, "0003")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "head")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected)  # no new table
+            assert conn.execute(text("SELECT ai_model_settings FROM firms")).scalar_one() is None  # default
+            conn.execute(
+                text("UPDATE firms SET ai_model_settings = :value"),
+                {"value": '{"qa": {"model": "claude-haiku-5-5", "effort": "low"}}'},
+            )
+        command.downgrade(cfg, "0003")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            for table in ("firms", "users", "cases", "documents", "chunks"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert conn.execute(text("SELECT ai_model_settings FROM firms")).scalar_one() is None  # lost
+    finally:
+        reference.dispose()
         engine.dispose()
 
 
@@ -827,6 +878,38 @@ def test_postgres_downgrade_0002_restores_the_exact_0001_schema() -> None:
                     FTS_DEVA,
                     FTS_SIMPLE,
                 }
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0004_restores_the_exact_0003_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0003")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "head")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                columns = {col["name"]: col for col in inspect(conn).get_columns("firms")}
+                assert columns["ai_model_settings"]["nullable"] is True
+                assert type(columns["ai_model_settings"]["type"]).__name__ == "JSONB"
+            command.downgrade(cfg, "0003")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+            command.upgrade(cfg, "head")  # the cycle works again; grants and policies are unchanged
+            with engine.connect() as conn:
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert catalog["policies"] == expected[1]["policies"]
+                assert catalog["grants"] == expected[1]["grants"]
         finally:
             reference.dispose()
             engine.dispose()

@@ -40,7 +40,7 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import IO, Final
+from typing import IO, Final, Protocol
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError, OperationalError
@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from verdictum import jobs
+from verdictum.ai import model_choice
 from verdictum.ai.provider import AIError, LLMProvider, get_provider
 from verdictum.config import Settings, get_settings
 from verdictum.errors import AppError, conflict, validation_failed
@@ -106,7 +107,12 @@ HEARTBEAT_INTERVAL_S = 60.0
 # A document's language can be changed (and the document processed again) only in these states.
 REPROCESSABLE_STATUSES: Final[tuple[str, ...]] = ("ready", "failed")
 
-ProviderFactory = Callable[[Settings], LLMProvider]
+
+class ProviderFactory(Protocol):
+    """Builds the vision OCR provider (:func:`verdictum.ai.provider.get_provider` outside tests)."""
+
+    def __call__(self, settings: Settings, *, model: str | None = None) -> LLMProvider: ...
+
 
 # Language detection (D10): the first pages, each cut to a prefix, are enough and keep it cheap.
 DETECTION_MAX_PAGES = 20
@@ -563,7 +569,9 @@ def _vision_transcriber(
     It is on only when the deployment switch (``VERDICTUM_OCR_VISION_FALLBACK``) **and** the firm's switch
     (``firms.ocr_vision_fallback``) are on and the provider is not the demo provider. The language hint is
     the Tesseract string for Hungarian documents (``hun+eng``, today's prompt) and a readable language name
-    for the other languages; the provider also gets the content language (it picks the prompt).
+    for the other languages; the provider also gets the content language (it picks the prompt). Model and
+    effort are the firm's ``ocr`` feature choice (:mod:`verdictum.ai.model_choice`), resolved once per
+    document.
     """
     if not settings.ocr_vision_fallback or settings.llm_provider == "demo":
         return None
@@ -576,6 +584,7 @@ def _vision_transcriber(
         or resolve_ocr_languages(settings, content_language)
         or DEFAULT_LANGUAGES
     )
+    choice = model_choice.resolve(settings, firm.ai_model_settings, "ocr")
     cached: list[LLMProvider] = []
 
     def transcribe(png: bytes) -> str | None:
@@ -585,7 +594,7 @@ def _vision_transcriber(
             logger.warning("AI budget exhausted; vision OCR skipped", extra={"document_id": str(document.id)})
             return None
         try:
-            provider = cached[0] if cached else provider_factory(settings)
+            provider = cached[0] if cached else provider_factory(settings, model=choice.model)
         except AIError as exc:
             logger.warning("vision OCR provider unavailable", extra={"error_code": exc.code})
             return None
@@ -597,7 +606,7 @@ def _vision_transcriber(
             text, usage = provider.transcribe_page_image(
                 png_bytes=png,
                 language_hint=hint,
-                effort=settings.ai_effort_ocr,
+                effort=choice.effort,
                 content_language=content_language,
             )
         except AIError as exc:

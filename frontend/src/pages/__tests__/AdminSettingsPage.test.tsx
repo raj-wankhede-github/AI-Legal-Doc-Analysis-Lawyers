@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdminTaxonomyItem, FirmSettings } from '../../api/admin';
 import type { Locale } from '../../api/types';
 import {
+  makeAiSettings,
   makeIndiaTaxonomyItems,
   makeSettings,
   makeTaxonomyItems,
@@ -18,6 +19,7 @@ function setup(settings: FirmSettings = makeSettings(), taxonomy: AdminTaxonomyI
   return installFetchMock()
     .on('GET', '/api/meta', makeMeta({ ocr_vision_fallback: true }))
     .on('GET', '/api/admin/settings', settings)
+    .on('GET', '/api/admin/ai-settings', makeAiSettings())
     .on('GET', '/api/admin/taxonomy', taxonomy)
     .on('GET', '/api/auth/me', makeAdmin())
     .on('GET', '/api/taxonomy', { case_types: [], procedural_stages: [], objectives: [] });

@@ -38,8 +38,9 @@ from verdictum.ai.provider import (
 )
 from verdictum.ai.schemas.analysis import FactsOutput, Party
 from verdictum.ai.schemas.common import SourceRef
+from verdictum.config import Settings
 from verdictum.languages import OUTPUT_LANGUAGE_NAMES
-from verdictum.models import AIUsage, AnalysisRun, Case, Chunk, Document, Job, TaxonomyItem, User
+from verdictum.models import AIUsage, AnalysisRun, Case, Chunk, Document, Firm, Job, TaxonomyItem, User
 from verdictum.services import analysis as analysis_service
 from verdictum.timeutils import utcnow
 
@@ -163,7 +164,7 @@ class FailingProvider:
 
 
 def use_provider(monkeypatch: pytest.MonkeyPatch, provider: object) -> None:
-    monkeypatch.setattr(analysis_service, "get_provider", lambda settings=None: provider)
+    monkeypatch.setattr(analysis_service, "get_provider", lambda settings=None, **_: provider)
 
 
 # --------------------------------------------------------------------------- happy path
@@ -354,10 +355,38 @@ def test_non_retryable_ai_errors_fail_the_run(
         assert body["usage"]["cost_usd"] > 0
 
 
+def test_analysis_uses_the_firms_analysis_model_and_effort(
+    app: FastAPI, db: Session, world: World, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spy = SpyProvider()
+    models: list[str | None] = []
+
+    def get_provider(settings: object = None, *, model: str | None = None) -> SpyProvider:
+        models.append(model)
+        return spy
+
+    monkeypatch.setattr(analysis_service, "get_provider", get_provider)
+    settings.ai_model_analysis = "claude-sonnet-5-5"  # VERDICTUM_AI_MODEL_ANALYSIS
+    request_step(world, "facts")
+    run_jobs(app)
+    firm = db.get(Firm, world.case.firm_id)
+    assert firm is not None
+    firm.ai_model_settings = {"analysis": {"model": "claude-haiku-5-5", "effort": "medium"}}
+    db.commit()
+    request_step(world, "issues")
+    run_jobs(app)
+    firm.ai_model_settings = None  # cleared: back to the deployment default
+    db.commit()
+    request_step(world, "evidence")
+    run_jobs(app)
+    assert models == ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"]
+    assert [call["effort"] for call in spy.calls] == ["high", "medium", "high"]
+
+
 def test_provider_construction_failure_is_recorded(
     app: FastAPI, db: Session, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(settings: object = None) -> object:
+    def broken(settings: object = None, **_: object) -> object:
         raise AIConfigurationError("boto3 missing")
 
     monkeypatch.setattr(analysis_service, "get_provider", broken)
@@ -404,7 +433,7 @@ def test_succeeded_runs_are_never_rerun_but_failed_ones_can_be_retried(
     assert detail(world, run_id)["status"] == "failed"
 
     # an administrator re-queues the failed job (spec: POST /api/admin/jobs/{id}/retry)
-    monkeypatch.setattr(analysis_service, "get_provider", lambda settings=None: DemoProvider())
+    monkeypatch.setattr(analysis_service, "get_provider", lambda settings=None, **_: DemoProvider())
     db.expire_all()
     job = db.scalar(select(Job).where(Job.kind == "analysis.run"))
     assert job is not None

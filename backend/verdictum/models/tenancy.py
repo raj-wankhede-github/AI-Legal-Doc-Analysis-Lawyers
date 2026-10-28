@@ -77,6 +77,10 @@ class Firm(Base):
     ocr_vision_fallback: Mapped[bool] = mapped_column(
         Boolean, default=_vision_fallback_default, server_default=sa.true()
     )
+    # Claude model and effort per AI feature chosen by a firm administrator (verdictum.ai.model_choice):
+    # {"qa": {"model": "claude-sonnet-5-5", "effort": "medium"}, ...}. A missing feature (or NULL) runs on the
+    # deployment default. Validated by services/admin.update_ai_settings; replaced, never mutated in place.
+    ai_model_settings: Mapped[dict[str, Any] | None] = mapped_column(JSONType, default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     def __repr__(self) -> str:

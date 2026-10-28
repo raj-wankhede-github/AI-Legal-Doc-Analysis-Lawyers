@@ -3,7 +3,7 @@
 This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
 
 - **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
-- **Size:** 73 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-27. The Hindi, Marathi and India legal-profile work added two of them, `PATCH /api/documents/{document_id}` and `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones ([1.11](#111-languages-and-legal-profiles)).
+- **Size:** 75 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-28. The Hindi, Marathi and India legal-profile work added two of them, `PATCH /api/documents/{document_id}` and `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones ([1.11](#111-languages-and-legal-profiles)); the firm's AI model settings added `GET` and `PATCH /api/admin/ai-settings` on 2026-10-28 ([2.11](#211-administration-apiadmin)).
 - **Interactive docs:** Swagger UI at `/api/docs` and the schema at `/api/openapi.json`. Both exist only when `VERDICTUM_ENV` is not `production` (`backend/verdictum/main.py`).
 - **Clients:** the React SPA is the only client. Its typed wrappers live in `frontend/src/api/*.ts`, and its request helper (cookies, CSRF header, error parsing) is `frontend/src/api/client.ts`.
 - **Same origin only:** the API sends no CORS headers. In development the Vite dev server proxies `/api` to the backend (`frontend/vite.config.ts`); in the Docker deployment Caddy serves the SPA and forwards `/api/*` to the API container (`deploy/Caddyfile`).
@@ -851,6 +851,8 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 | GET | `/api/admin/settings` | — | — | 200 |
 | PATCH | `/api/admin/settings` | yes | — | 200 |
 | POST | `/api/admin/settings/install-defaults` | yes | — | 200 |
+| GET | `/api/admin/ai-settings` | — | — | 200 |
+| PATCH | `/api/admin/ai-settings` | yes | — | 200 |
 | GET | `/api/admin/usage` | — | — | 200 |
 | GET | `/api/admin/audit` | — | — | 200 |
 | GET | `/api/admin/audit/export.csv` | — | `audit-export:user` | 200 |
@@ -912,6 +914,19 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
   - **Effects:** installs the firm's legal-profile taxonomy items and default (starter) templates that are missing; nothing existing is changed. A category the firm deactivated stays inactive and does not block the template that refers to it. New categories are sorted after the firm's existing ones.
   - **Returns:** `{taxonomy_keys: ["kind:key", …], template_names: [...]}` (what was added; empty lists when everything was already there, so the call is idempotent). Hungarian profile: 14 taxonomy items and the four default Hungarian templates. India profile: 24 taxonomy items and nine starter templates (`is_starter: true`), whose statutory references are marked "verify" and whose Hindi and Marathi text is machine-written; an advocate must review them before use.
   - **Audit:** `firm.defaults_installed` (`{legal_profile, taxonomy_keys, template_names}`) when something was added. `python -m verdictum.cli create-admin --install-defaults` writes the same event with `via: "cli"`, and the demo seed writes it for the India demo firm with `via: "seed"`.
+
+**AI model and effort per feature**
+
+The Claude model and effort of each AI feature for the whole firm (`backend/verdictum/ai/model_choice.py`). Features: `analysis` (the three analysis steps), `draft` (draft generation), `revise` (*Revise with AI*), `qa` and `ocr` (vision OCR of low-confidence scans). Without a firm choice a feature runs on the deployment default: model `VERDICTUM_AI_MODEL_<FEATURE>`, else `VERDICTUM_ANTHROPIC_MODEL`; effort `VERDICTUM_AI_EFFORT_<FEATURE>`. Nothing of this reaches other roles: `/api/auth/me` and `/api/meta` carry no firm choice (`/api/meta.model` stays the deployment's `VERDICTUM_ANTHROPIC_MODEL`), and the model that answered stays visible on analysis runs, Q&A answers and drafts as before.
+
+- **`GET /admin/ai-settings`**
+  - **Returns:** `{llm_provider, features: [{feature, override, default, effective, server_fallback}], models: [{model, efforts, server_fallback}]}`, the features in the order above. `override` is the firm's `{model, effort}` or `null`, `default` the deployment default, `effective` what new AI work runs with. `server_fallback` says whether a refusal is retried server-side on another model (Claude API with `VERDICTUM_AI_FALLBACKS` only; never for Claude Haiku 5.5). `models` lists what a firm may choose: `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`, each with the efforts `low`, `medium`, `high`, `xhigh`, `max` (Anthropic's effort documentation, read 2026-10-28). Model ids are Claude API ids; on Bedrock the provider adds `anthropic.`.
+- **`PATCH /admin/ai-settings`**
+  - **Body:** `{features: {<feature>: {model, effort} | null, …}}` with at least one feature. `null` returns the feature to the deployment default; features not listed keep their setting.
+  - **Errors:** `422 validation_error` with `fields`: `features.<feature>` = `["unknown_feature"]`, `features.<feature>.model` = `["unknown_model"]` (not one of the three models), `features.<feature>.effort` = `["unsupported_effort"]` (not an effort that model accepts). Nothing is stored when any feature is invalid. A malformed body (missing `effort`, unknown keys, an empty `features`) is a plain `422 validation_error`.
+  - **Effects:** stored in `firms.ai_model_settings` (the firm row is locked). New AI work of every user of the firm uses it: analysis steps, Q&A, draft generation, revision and vision OCR resolve the model and effort once when they start, so a job that is already running keeps its model and all sections of one draft use one model.
+  - **Returns:** the new state, as `GET`.
+  - **Audit:** one `firm.ai_model_settings_changed` per feature whose stored choice changed, with `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` (`*_is_default`: that side is the deployment default). Saving the same values again writes nothing.
 
 **Usage and costs**
 
@@ -1124,15 +1139,16 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
 | Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
 
-The language and legal-profile actions and their `details`:
+The language, legal-profile and AI-model actions and their `details`:
 
 | Action | Written by | `details` |
 |---|---|---|
 | `document.language_changed` | `PATCH /api/documents/{id}` with a new language | `{filename, from, to}` |
 | `firm.legal_profile_changed` | `PATCH /api/admin/settings` with a new `legal_profile` | `{from, to, taxonomy_keys, template_names}`, plus `default_content_language {from, to}` and `ocr_vision_fallback {from: true, to: false}` when the switch changed them |
 | `firm.defaults_installed` | `POST /api/admin/settings/install-defaults`, `create-admin --install-defaults` and the demo seed (India demo firm), only when something was added | `{legal_profile, taxonomy_keys, template_names}`, plus `via` (`"cli"` from the CLI, `"seed"` from the demo seed) |
+| `firm.ai_model_settings_changed` | `PATCH /api/admin/ai-settings`, once per feature whose stored model or effort changed | `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` |
 
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
@@ -1155,7 +1171,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py` |
 | Q&A | `test_qa_api.py`, `test_qa_citations.py` |
 | Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
-| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
+| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
 | Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |
 | Job queue (claim, retry with backoff, stale locks) | `test_jobs.py` |
 | Audit log records and redaction | `test_audit.py` |

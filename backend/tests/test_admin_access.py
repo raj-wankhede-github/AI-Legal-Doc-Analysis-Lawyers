@@ -47,6 +47,8 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/admin/settings", None),
     ("PATCH", "/api/admin/settings", {"name": "Átvett Iroda"}),
     ("POST", "/api/admin/settings/install-defaults", None),
+    ("GET", "/api/admin/ai-settings", None),
+    ("PATCH", "/api/admin/ai-settings", {"features": {"qa": {"model": "claude-haiku-5-5", "effort": "low"}}}),
     ("GET", "/api/admin/usage", None),
     ("GET", "/api/admin/audit", None),
     ("GET", "/api/admin/audit/export.csv", None),
@@ -72,7 +74,13 @@ def _snapshot(world: World) -> dict[str, Any]:
     assert lawyer is not None and firm is not None
     return {
         "lawyer": (lawyer.role, lawyer.is_active, lawyer.mfa_enabled, lawyer.failed_login_count),
-        "firm": (firm.name, firm.mfa_required, firm.monthly_ai_budget_usd, firm.legal_profile),
+        "firm": (
+            firm.name,
+            firm.mfa_required,
+            firm.monthly_ai_budget_usd,
+            firm.legal_profile,
+            firm.ai_model_settings,
+        ),
         "invitations": sorted((str(i.id), i.revoked_at) for i in db.query(Invitation).all()),
         "jobs": sorted((str(j.id), j.status, j.attempts) for j in db.query(Job).all()),
         "taxonomy": sorted((t.key, t.label_en, t.is_active) for t in db.query(TaxonomyItem).all()),

@@ -411,7 +411,7 @@ def _process(app, world, document_id, settings, provider) -> None:
             firm_id=world.firm.id,
             document_id=document_id,
             settings=settings,
-            provider_factory=lambda s: provider,
+            provider_factory=lambda s, **_: provider,
         )
         session.commit()
 
@@ -446,6 +446,31 @@ def test_vision_ocr_uses_the_ocr_effort_setting(app, db, client, settings, monke
     assert _pages(db, document_id)[0].method == "vision"
 
 
+def test_vision_ocr_uses_the_firms_ocr_model_and_effort(app, db, client, settings, monkeypatch):
+    world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
+    settings.ai_model_ocr = "claude-sonnet-5-5"  # deployment default of the ocr feature
+    provider = FakeVisionProvider()
+    models: list[str | None] = []
+
+    def factory(s: object, *, model: str | None = None) -> FakeVisionProvider:
+        models.append(model)
+        return provider
+
+    world.firm.ai_model_settings = {"ocr": {"model": "claude-haiku-5-5", "effort": "high"}}
+    db.commit()
+    with app.state.session_factory() as session:
+        pipeline.process_document(
+            session,
+            firm_id=world.firm.id,
+            document_id=document_id,
+            settings=settings,
+            provider_factory=factory,
+        )
+        session.commit()
+    assert (models, provider.efforts) == (["claude-haiku-5-5"], ["high"])  # the firm override wins
+    assert _pages(db, document_id)[0].method == "vision"
+
+
 def test_vision_errors_are_recorded_and_degrade_to_warning(app, db, client, settings, monkeypatch):
     world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
     provider = FakeVisionProvider(error=AIRetryableError("overloaded"))
@@ -455,7 +480,7 @@ def test_vision_errors_are_recorded_and_degrade_to_warning(app, db, client, sett
             firm_id=world.firm.id,
             document_id=document_id,
             settings=settings,
-            provider_factory=lambda s: provider,
+            provider_factory=lambda s, **_: provider,
         )
         session.commit()
     document = _document(db, document_id)
@@ -474,7 +499,7 @@ def test_vision_is_never_used_in_demo_mode(app, db, client, settings, monkeypatc
             firm_id=world.firm.id,
             document_id=document_id,
             settings=settings,
-            provider_factory=lambda s: provider,
+            provider_factory=lambda s, **_: provider,
         )
         session.commit()
     assert provider.calls == 0
@@ -494,7 +519,7 @@ def test_vision_skipped_when_budget_is_exhausted(app, db, client, settings, monk
             firm_id=world.firm.id,
             document_id=document_id,
             settings=settings,
-            provider_factory=lambda s: provider,
+            provider_factory=lambda s, **_: provider,
         )
         session.commit()
     assert provider.calls == 0

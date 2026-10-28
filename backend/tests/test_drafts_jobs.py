@@ -106,7 +106,7 @@ def world(db) -> DraftingWorld:
 def provider(monkeypatch) -> Callable[..., ScriptedProvider]:
     def install(script: list[Action] | None = None, default: Action = None) -> ScriptedProvider:
         fake = ScriptedProvider(script, default)
-        monkeypatch.setattr(drafting, "get_provider", lambda settings=None: fake)
+        monkeypatch.setattr(drafting, "get_provider", lambda settings=None, **_: fake)
         return fake
 
     return install
@@ -451,6 +451,42 @@ def test_truncated_context_uses_focused_selection(world, db, app, provider, sett
     assert content["context"]["truncated"] is True
     assert content["context"]["included_passages"] < content["context"]["total_passages"]
     assert all("Only " in call["instruction"] for call in fake.calls)
+
+
+def test_firm_model_settings_choose_model_and_effort_of_generation_and_revision(
+    world, db, app, monkeypatch, settings
+):
+    """The ``draft`` and ``revise`` features resolve once per job; every section call uses that choice."""
+    settings.ai_effort_draft = "medium"
+    world.firm.ai_model_settings = {"revise": {"model": "claude-haiku-5-5", "effort": "max"}}
+    db.commit()
+    fake = ScriptedProvider()
+    models: list[str | None] = []
+
+    def get_provider(settings: object = None, *, model: str | None = None) -> ScriptedProvider:
+        models.append(model)
+        return fake
+
+    monkeypatch.setattr(drafting, "get_provider", get_provider)
+    draft = new_draft(world, db)
+    run_jobs(app)
+    # generation: no firm override -> deployment default (VERDICTUM_ANTHROPIC_MODEL, ..._EFFORT_DRAFT)
+    assert models == ["claude-opus-5-5"]
+    assert {c["effort"] for c in fake.calls} == {"medium"}
+    models.clear()
+    fake.calls.clear()
+    world.firm.ai_model_settings = {
+        "draft": {"model": "claude-sonnet-5-5", "effort": "low"},
+        "revise": {"model": "claude-haiku-5-5", "effort": "max"},
+    }
+    db.commit()
+    drafting.request_revision(
+        db, draft=reload(db, draft), user_id=world.owner.id, feedback="Rövidebben.", section_keys=None
+    )
+    db.commit()
+    run_jobs(app)
+    assert models == ["claude-haiku-5-5"]  # one provider for the whole revision job
+    assert [c["effort"] for c in fake.calls] == ["max"] * len(ai_keys(world))
 
 
 def test_revision_prompt_and_section_targeting(world, db, app, provider, settings):

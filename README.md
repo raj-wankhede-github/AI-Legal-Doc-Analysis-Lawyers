@@ -25,7 +25,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 
 | | |
 |---|---|
-| **API** | 73 HTTP operations under `/api` ([reference](docs/api.md)) |
+| **API** | 75 HTTP operations under `/api` ([reference](docs/api.md)) |
 | **Backend tests** | 2,279 pytest tests in 72 modules: on SQLite 2,217 passed and 62 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
 | **Frontend tests** | 952 Vitest tests in 60 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
@@ -627,7 +627,7 @@ Details: [docs/ai-pipeline.md §15](docs/ai-pipeline.md#15-demo-mode) and
 
 | Provider | Settings | Notes |
 |---|---|---|
-| Claude API | `VERDICTUM_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=…` (or `VERDICTUM_ANTHROPIC_API_KEY`), `VERDICTUM_ANTHROPIC_MODEL` (default `claude-opus-5-5`) | Effort per task: `VERDICTUM_AI_EFFORT_ANALYSIS` / `_DRAFT` / `_REVISE` (`high`), `_QA` (`medium`) and `_OCR` (vision OCR, `low`). Prompt caching and the server-side refusal fallback (`VERDICTUM_AI_FALLBACKS`) are used. |
+| Claude API | `VERDICTUM_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=…` (or `VERDICTUM_ANTHROPIC_API_KEY`), `VERDICTUM_ANTHROPIC_MODEL` (default `claude-opus-5-5`) | Effort per task: `VERDICTUM_AI_EFFORT_ANALYSIS` / `_DRAFT` / `_REVISE` (`high`), `_QA` (`medium`) and `_OCR` (vision OCR, `low`); optional model per task `VERDICTUM_AI_MODEL_*` (default: `VERDICTUM_ANTHROPIC_MODEL`); a firm administrator can override both per feature ([AI costs §2](docs/ai-costs.md#2-model-and-effort-per-feature)). Prompt caching and the server-side refusal fallback (`VERDICTUM_AI_FALLBACKS`) are used. |
 | Amazon Bedrock | `VERDICTUM_LLM_PROVIDER=bedrock`, `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`), standard AWS credentials | An EU region option. Whether requests stay in the EU depends on the Bedrock endpoint type, so verify with AWS before relying on EU residency (see [docs/deployment.md §8](docs/deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)). `boto3`/`botocore` (the `anthropic[bedrock]` extra) are **not** in the default install or the image, so requests signed with AWS credentials fail until they are added (see [docs/third-party.md §4](docs/third-party.md#4-optional-backend-dependencies)). There is no refusal fallback on Bedrock. This path is tested only with a fake client and **has not been run against AWS**. |
 | Vision OCR fallback | `VERDICTUM_OCR_VISION_FALLBACK=true` (off by default) | Sends rendered page images of scanned pages that Tesseract cannot read, or reads with low confidence (below 60; below 83 for Hindi and Marathi), to the configured provider. Each firm also has its own switch: on for new Hungarian firms, off for new India-profile firms. Never used with `demo`. |
 
@@ -703,8 +703,9 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search.
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.
-- **Administration.** Users, invitations, firm settings and taxonomy, usage and costs, the audit log with CSV
-  export, the job monitor with retry.
+- **Administration.** Users, invitations, firm settings (including the Claude model and effort per AI feature,
+  visible to administrators only) and taxonomy, usage and costs, the audit log with CSV export, the job monitor
+  with retry.
 - **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
   translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migrations (`0001_initial` with PostgreSQL RLS, `0002` for legal profiles and

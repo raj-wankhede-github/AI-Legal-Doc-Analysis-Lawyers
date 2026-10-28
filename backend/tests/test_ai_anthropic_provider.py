@@ -262,6 +262,48 @@ def test_fallbacks_fall_back_to_extra_body_when_sdk_lacks_the_kwarg(fallback_set
     assert calls == [{"betas": [FALLBACK_BETA], "extra_body": {"fallbacks": "default"}}]
 
 
+@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-sonnet-5-5"])
+def test_opus_and_sonnet_keep_the_server_side_fallback(fallback_settings: Settings, model: str) -> None:
+    beta = FakeMessages([make_message(text=json.dumps(FACTS_JSON), model=model)])
+    client = FakeClient(beta_messages=beta)
+    provider = AnthropicProvider(fallback_settings, client=client, model=model)
+    assert provider.model == model and provider.fallbacks_enabled is True
+
+    structured(provider, effort="medium")
+
+    assert client.messages.calls == []
+    (kwargs,) = beta.calls
+    assert kwargs["model"] == model
+    assert kwargs["betas"] == [FALLBACK_BETA] and kwargs["fallbacks"] == "default"
+    assert kwargs["output_config"]["effort"] == "medium"
+
+
+def test_haiku_requests_never_carry_fallbacks_or_the_beta(fallback_settings: Settings) -> None:
+    """Claude Haiku 5.5 has no server-side fallback (refusals-and-fallback doc): plain Messages API."""
+    client = FakeClient([make_message(text=json.dumps(FACTS_JSON), model="claude-haiku-5-5")] * 2)
+    provider = AnthropicProvider(fallback_settings, client=client, model="claude-haiku-5-5")
+    assert provider.fallbacks_enabled is False
+
+    result = structured(provider, effort="max")
+    provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", effort="low")
+
+    assert client.beta.messages.calls == []
+    for kwargs in client.messages.calls:
+        assert kwargs["model"] == "claude-haiku-5-5"
+        assert "fallbacks" not in kwargs and "betas" not in kwargs and "extra_body" not in kwargs
+    assert [kwargs["output_config"]["effort"] for kwargs in client.messages.calls] == ["max", "low"]
+    assert result.usage.model == "claude-haiku-5-5"
+
+
+def test_bedrock_prefixes_a_per_feature_model(make_settings: Callable[..., Settings]) -> None:
+    settings = make_settings(llm_provider="bedrock", ai_fallbacks=True)
+    client = FakeClient([make_message(text=json.dumps(FACTS_JSON), model="anthropic.claude-sonnet-5-5")])
+    provider = AnthropicProvider(settings, platform="bedrock", client=client, model="claude-sonnet-5-5")
+    structured(provider)
+    assert provider.model == client.messages.calls[0]["model"] == "anthropic.claude-sonnet-5-5"
+    assert provider.fallbacks_enabled is False
+
+
 def test_bedrock_uses_prefixed_model_and_never_fallbacks(make_settings: Callable[..., Settings]) -> None:
     settings = make_settings(llm_provider="bedrock", ai_fallbacks=True)
     client = FakeClient([make_message(text=json.dumps(FACTS_JSON), model="anthropic.claude-opus-5-5")])

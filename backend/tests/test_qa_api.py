@@ -122,7 +122,7 @@ class ScriptedProvider:
 
 
 def use_provider(monkeypatch: pytest.MonkeyPatch, provider: object) -> None:
-    monkeypatch.setattr(qa_service, "get_provider", lambda settings=None: provider)
+    monkeypatch.setattr(qa_service, "get_provider", lambda settings=None, **_: provider)
 
 
 def test_demo_answer_with_resolved_citations(
@@ -342,6 +342,45 @@ def test_injected_document_text_is_only_cited(
     for citation in cited:
         chunk = db.get(Chunk, uuid.UUID(citation["chunk_id"]))
         assert chunk is not None and chunk.case_id == world.case.id
+
+
+def test_questions_use_the_firms_qa_model_and_effort(
+    settings: Settings,
+    world: World,
+    as_user: Callable[[User], ApiClient],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = ScriptedProvider(blocks=[CitedTextBlock(text="Nincs adat.")])
+    models: list[str | None] = []
+
+    def get_provider(settings: object = None, *, model: str | None = None) -> ScriptedProvider:
+        models.append(model)
+        return provider
+
+    monkeypatch.setattr(qa_service, "get_provider", get_provider)
+    settings.ai_effort_qa = "low"
+    assert ask(as_user(world.editor), world.case.id).status_code == 200
+    world.firm.ai_model_settings = {"qa": {"model": "claude-sonnet-5-5", "effort": "xhigh"}}
+    db.commit()
+    assert ask(as_user(world.editor), world.case.id).status_code == 200
+    assert models == ["claude-opus-5-5", "claude-sonnet-5-5"]  # deployment default, then the firm's choice
+    assert [call["effort"] for call in provider.calls] == ["low", "xhigh"]
+
+
+def test_a_failed_call_is_costed_under_the_resolved_model(
+    world: World, as_user: Callable[[User], ApiClient], db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(settings: object = None, *, model: str | None = None) -> object:
+        raise AIConfigurationError("no client")
+
+    monkeypatch.setattr(qa_service, "get_provider", broken)
+    world.firm.ai_model_settings = {"qa": {"model": "claude-haiku-5-5", "effort": "low"}}
+    db.commit()
+    assert ask(as_user(world.editor), world.case.id).status_code >= 400
+    db.expire_all()
+    usage = db.scalar(select(AIUsage))
+    assert usage is not None and usage.model == "claude-haiku-5-5"
 
 
 def test_demo_provider_is_used_by_default(

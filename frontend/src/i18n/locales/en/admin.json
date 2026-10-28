@@ -329,6 +329,7 @@
       "settings_updated": "Firm settings changed",
       "firm_legal_profile_changed": "Legal profile changed",
       "firm_defaults_installed": "Default categories and templates installed",
+      "firm_ai_model_settings_changed": "AI model or effort changed",
       "job_retried": "Background job retried",
       "taxonomy_created": "Category created",
       "taxonomy_updated": "Category updated",
@@ -449,6 +450,56 @@
     "save": "Save settings",
     "saved": "The settings were saved.",
     "unsaved": "There are unsaved changes."
+  },
+  "ai_models": {
+    "title": "AI model and effort per feature",
+    "intro": "Choose the Claude model and the effort for each AI feature. A change applies to every lawyer and assistant of the firm for new AI work; work that is already running finishes with its model. Only administrators see these settings.",
+    "demo_note": "This installation uses the offline demo provider, which does not call Claude. The settings are saved but take effect only once Claude is connected.",
+    "use_default": "Use the deployment default: {{choice}}",
+    "model": "Model",
+    "effort": "Effort",
+    "model_label": "Model: {{feature}}",
+    "effort_label": "Effort: {{feature}}",
+    "effort_hint": "Higher effort usually gives more thorough results but takes longer and costs more.",
+    "in_use": "In use: {{choice}}",
+    "choice": "{{model}}, effort {{effort}}",
+    "haiku_warning": "Claude Haiku 5.5 is much cheaper but weaker at legal reasoning. A refused request is not retried on another model, and prompts above 100,000 tokens (large cases) cost five times as much per token.",
+    "features": {
+      "analysis": {
+        "title": "Guided analysis",
+        "hint": "Facts, issues and evidence. Drafts build on it; keep a strong model here."
+      },
+      "draft": {
+        "title": "Draft generation",
+        "hint": "Writes the AI sections of a new draft from a template."
+      },
+      "revise": {
+        "title": "Revise with AI",
+        "hint": "Rewrites draft sections from the lawyer's instructions."
+      },
+      "qa": {
+        "title": "Questions and answers",
+        "hint": "Answers questions about the case documents with cited sources."
+      },
+      "ocr": {
+        "title": "AI reading of scanned pages",
+        "hint": "Re-reads scanned pages that OCR read with low confidence (only when AI vision for low-confidence scans is on)."
+      }
+    },
+    "efforts": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Maximum"
+    },
+    "save": "Save AI settings",
+    "saved": "The AI settings were saved.",
+    "confirm_title": "Change the AI settings?",
+    "confirm_text": "New AI work of every lawyer and assistant in the firm will use these settings. Each change is recorded in the audit log.",
+    "change": "{{feature}}: {{from}} → {{to}}",
+    "default_suffix": "{{choice}} (deployment default)",
+    "load_error": "The AI settings could not be loaded."
   },
   "taxonomy": {
     "title": "Categories",

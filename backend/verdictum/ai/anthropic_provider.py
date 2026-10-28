@@ -17,9 +17,14 @@ Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
   Hungarian schema is sent unchanged;
 * vision OCR uses the ``ocr_transcribe`` prompt for Hungarian documents (unchanged) and
   ``ocr_transcribe_generic`` for every other content language; both "blank page" answers become ``""``;
+* the model is fixed per provider instance (``model``, normally the feature's model from
+  :mod:`verdictum.ai.model_choice`; default ``VERDICTUM_ANTHROPIC_MODEL``); on Bedrock it gets the
+  ``anthropic.`` prefix;
 * on the Claude API with ``VERDICTUM_AI_FALLBACKS`` the request goes through ``client.beta.messages`` with
   the ``server-side-fallback-2026-07-01`` beta and ``fallbacks="default"`` (refusals are retried server-side
-  on the recommended fallback model). Not available on Bedrock.
+  on the recommended fallback model), but only for a model that has the server-side fallback
+  (:func:`~verdictum.ai.model_choice.supports_server_fallback`; Claude Haiku 5.5 has none, so its requests go
+  through ``client.messages`` without beta or ``fallbacks``). Not available on Bedrock.
 
 SDK exceptions are mapped to the :class:`~verdictum.ai.provider.AIError` hierarchy; messages never contain
 document text and the API key is never logged.
@@ -37,6 +42,8 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 import anthropic
 from pydantic import BaseModel, ValidationError
 
+from verdictum.ai.model_choice import EFFORT_LEVELS as _EFFORT_LEVELS
+from verdictum.ai.model_choice import bedrock_model_id, supports_server_fallback
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
@@ -73,7 +80,7 @@ OCR_EMPTY_PAGE_MARKER = "[üres oldal]"
 # accepted whichever prompt was sent; nothing else interprets the other transcription markers.
 OCR_EMPTY_PAGE_MARKERS = frozenset({OCR_EMPTY_PAGE_MARKER, "[blank page]"})
 MAX_TITLE_CHARS = 200
-EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
+EFFORT_LEVELS = frozenset(_EFFORT_LEVELS)
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _NORMAL_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
 _TRUNCATION_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
@@ -194,7 +201,8 @@ def ocr_prompt(content_language: str, language_hint: str) -> str:
 class AnthropicProvider:
     """Claude via the Claude API (``platform="anthropic"``) or Amazon Bedrock (``platform="bedrock"``).
 
-    ``client`` may be injected (tests); otherwise it is created from ``settings``.
+    ``model`` (Claude API id) defaults to ``settings.anthropic_model``. ``client`` may be injected (tests);
+    otherwise it is created from ``settings``.
     """
 
     def __init__(
@@ -203,15 +211,17 @@ class AnthropicProvider:
         *,
         platform: Literal["anthropic", "bedrock"] = "anthropic",
         client: Any | None = None,
+        model: str | None = None,
     ) -> None:
         if platform not in ("anthropic", "bedrock"):
             raise AIConfigurationError(f"Unsupported platform {platform!r}")
         self.settings = settings
         self.name: str = platform
-        self.model: str = (
-            settings.anthropic_model if platform == "anthropic" else f"anthropic.{settings.anthropic_model}"
+        base_model = model or settings.anthropic_model
+        self.model: str = base_model if platform == "anthropic" else bedrock_model_id(base_model)
+        self.fallbacks_enabled = (
+            platform == "anthropic" and settings.ai_fallbacks and supports_server_fallback(base_model)
         )
-        self.fallbacks_enabled = platform == "anthropic" and settings.ai_fallbacks
         if client is None:
             client = (
                 make_anthropic_client(settings) if platform == "anthropic" else make_bedrock_client(settings)
