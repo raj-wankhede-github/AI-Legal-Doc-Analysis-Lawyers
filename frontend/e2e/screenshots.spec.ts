@@ -85,9 +85,9 @@ const pageTitle = (page: Page, name: string | RegExp) => page.getByRole('heading
 /** Viewport height of the analysis and Q&A shots: case header, tabs and the first results fit. */
 const TALL = 1600;
 
-/** A money amount as the app formats it per UI language (en-GB "US$50.00", hu-HU "50,00 USD"). */
+/** A money amount as the app formats it per UI language (English in rupees "₹4,797.50", hu-HU "50,00 USD"). */
 const AMOUNT: Readonly<Record<SetLanguage, RegExp>> = {
-  en: /US\$\d[\d,]*\.\d{2}/,
+  en: /₹\d[\d,]*\.\d{2}/,
   hu: /\d[\d\s\u00a0\u202f]*,\d{2,4}[\s\u00a0\u202f]USD/,
 };
 
@@ -398,7 +398,7 @@ test.describe('signed in as the demo firm admin', () => {
     await expect(pageTitle(app, tr('admin:usage.title'))).toBeVisible();
     await expect(app.getByTestId('budget-card')).toBeVisible({ timeout: CONTENT_TIMEOUT });
     await expect(app.getByTestId('usage-kpis')).toBeVisible();
-    // Amounts in the UI language's number format (English: decimal point, "US$50.00").
+    // Amounts in the UI language's format (English: rupees with Indian grouping, "₹4,797.50").
     await expect.soft(app.getByTestId('budget-card')).toContainText(AMOUNT[inSet(RUN_LANGUAGE)]);
     const byDay = app.getByTestId('usage-by-day');
     await expect(byDay).toBeVisible();

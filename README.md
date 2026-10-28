@@ -55,7 +55,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 
 ## Screenshots
 
-These screenshots show the **English interface**, the default. They were captured on 2026-10-27 from the
+These screenshots show the **English interface**, the default. They were captured on 2026-10-28 from the
 **local Docker stack** (`docker compose`, the local evaluation profile of `.env.example`, Caddy on
 `http://localhost:8080`), freshly loaded with the demo seed. A browser signed in through the real login form as the
 administrator of a demo firm: Dr. Kovács Anna of the Hungarian firm, and Adv. Meera Deshpande of the Indian firm
@@ -91,8 +91,8 @@ dropdown at the top right switches it to Magyar (Hungarian).
 ### Dashboard
 
 The lawyer's open cases, the documents in them, and this month's AI cost against the firm's monthly budget
-(illustrative demo figures, US$28.98 of US$50.00 in this screenshot; the English interface now shows them in
-rupees, ₹2,780.63 of ₹4,797.50 at the default rate). The *DEMO MODE* badge marks the offline demo provider.
+(illustrative demo figures, ₹2,780.35 of ₹4,797.50 in this screenshot: US$28.98 of US$50.00 at the default rate
+of ₹95.95 per US$). The *DEMO MODE* badge marks the offline demo provider.
 
 ![Dashboard with open cases, document count and AI cost against the monthly budget](docs/images/screenshots-en/02-dashboard.png)
 
@@ -201,10 +201,10 @@ each user, and the pending invitations. An invitation link is valid for 72 hours
 
 The administrator's usage report: the monthly budget, AI calls, tokens, the daily cost and a breakdown by
 purpose. The English, Hindi and Marathi interface show amounts in rupees at a fixed rate
-(`VERDICTUM_USD_INR_RATE`, default 95.95, verify) with Indian digit grouping and two decimals (₹2,780.63 /
-₹4,797.50); the Hungarian interface keeps US$ (*50,00 USD*) with two decimals for totals and budgets and four for
-per-purpose and per-call costs. Costs are stored, billed and exported in US$. The English screenshot below was
-taken before the rupee display and still shows US$. The cost
+(`VERDICTUM_USD_INR_RATE`, default 95.95, verify) with Indian digit grouping and two decimals (₹2,780.35 /
+₹4,797.50 in the screenshot below, with the rate named above the budget card); the Hungarian interface keeps US$
+(*50,00 USD*) with two decimals for totals and budgets and four for per-purpose and per-call costs. Costs are
+stored, billed and exported in US$. The cost
 figures are **illustrative demo data** written by the seed (Claude token counts priced with the app's price
 table, rows labelled *illustrative*); the demo provider's own calls cost nothing.
 
@@ -239,7 +239,7 @@ evidence gaps and contradictions.
 The fictional Indian demo firm *Deshpande & Associates, Advocates* uses the India legal profile. Its sample
 case, *Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)* (DA/2026/0138), is a
 cheque-dishonour matter with five documents in English, Hindi and Marathi, one of them a scanned cheque return
-memo ([`samples/in/`](samples/in/README.md)). These shots were captured on 2026-10-27 from the local Docker stack
+memo ([`samples/in/`](samples/in/README.md)). These shots were captured on 2026-10-28 from the local Docker stack
 in offline demo mode, signed in as the firm's administrator, Adv. Meera Deshpande, with the English interface.
 The case content (documents, AI output, drafts) keeps its own language whatever the interface language.
 
@@ -717,7 +717,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   plus an illustrative history outside production. The Playwright spec `frontend/e2e/screenshots.spec.ts` captured the
   [screenshots](docs/screenshots.md) from the Docker stack: 23 of the English interface and 22 of the Hungarian
   interface. The English set was captured again on 2026-10-27, with the Indian set, after the fixes of the UI
-  test campaign.
+  test campaign, and both again on 2026-10-28 with amounts in rupees and the new file-name wrapping (open bug
+  OB-2).
 - **Hindi, Marathi and the India legal profile, phases 1 and 2** (2026-10-20; design and status in
   [docs/design/indic/](docs/design/indic/README.md)). Built on the backend and API, tested with real English, Hindi
   and Marathi documents in the Docker stack:
