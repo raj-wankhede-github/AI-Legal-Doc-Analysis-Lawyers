@@ -26,8 +26,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 | | |
 |---|---|
 | **API** | 75 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 2,279 pytest tests in 72 modules: on SQLite 2,217 passed and 62 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
-| **Frontend tests** | 952 Vitest tests in 60 files, all passing |
+| **Backend tests** | 2,406 pytest tests in 73 modules: on SQLite 2,343 passed and 63 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
+| **Frontend tests** | 968 Vitest tests in 61 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface: English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Content: Hungarian, English, Hindi and Marathi, chosen per document at upload and changeable later; the firm's legal profile sets which ones it can use (Hungarian profile: Hungarian and English; India profile: English, Hindi and Marathi). OCR, search and page labels follow the document's language; analyses, answers, drafts and the Word export are written in the case's or the template's language (always Hungarian for a Hungarian firm). Exception in the offline demo mode: an India-profile firm's analyses are written in English whatever the case language ([Demo (offline) mode](#demo-offline-mode)) |
 | **Legal profiles** | Hungary (`hu`) and India (`in`), one per firm, set in the firm settings. A profile brings its categories, default templates and prompts, the allowed document and output languages, and the timezone of the dates in drafts |
@@ -46,6 +46,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 - [Quickstart](#quickstart)
 - [Demo (offline) mode](#demo-offline-mode)
 - [Using the real Claude API or Amazon Bedrock](#using-the-real-claude-api-or-amazon-bedrock)
+- [AI model and effort per feature (firm admins only)](#ai-model-and-effort-per-feature-firm-admins-only)
 - [Repository structure](#repository-structure)
 - [Documentation](#documentation)
 - [Status and roadmap](#status-and-roadmap)
@@ -308,7 +309,8 @@ flowchart LR
 | **Iterative lawyer review and revision** | Flagged paragraphs are highlighted and navigable, and the lawyer can flag any other paragraph by hand. Manual edits are saved as immutable versions with conflict detection. The AI can revise selected sections based on the lawyer's feedback. Versions can be compared with a word diff. Drafts move through the statuses draft → in review → final. |
 | **Editable Word export** | A4 DOCX with an AI-review notice, citation markers and a sources list, Word comments on flagged paragraphs, and missing-data markers in bold red. |
 | **Hungarian user interface** | Every screen is fully translated into Hungarian. Each user picks Magyar or English in the language dropdown, and the choice is saved on their account and on the device. English is the default and fallback language. Translation keys in all four interface languages are kept identical by a test. Hindi and Marathi are selectable too, as machine translations awaiting native review. |
-| **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget (`402 ai_budget_exceeded` once it is reached). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
+| **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget: once it is reached, lawyers can no longer ask questions, run analyses, generate drafts or revise with AI (`402 ai_budget_exceeded`, "The firm's monthly AI budget has been used up. Please contact your administrator."), while everything that does not call Claude keeps working ([details](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up)). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
+| **Model and effort per AI feature** | A firm administrator chooses the Claude model (Opus 5.5, Sonnet 5.5 or Haiku 5.5) and the effort for each AI feature, for the whole firm. Lawyers and assistants do not see the setting, and every change is audited with the previous and new model and effort ([below](#ai-model-and-effort-per-feature-firm-admins-only)). |
 | **Evaluation without an API key** | The offline demo provider runs the whole product deterministically and labels it clearly ([below](#demo-offline-mode)). |
 
 ## Requirement coverage
@@ -425,9 +427,9 @@ independent penetration test. Before production use, work through the
 
 | Suite | Scope | Result (2026-10-17, updated 2026-10-27) |
 |---|---|---|
-| Backend, `backend/tests/` (72 test modules, 2,279 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,217 passed, 62 skipped, 0 failed** on SQLite (2026-10-28, gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 55 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
+| Backend, `backend/tests/` (73 test modules, 2,406 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,343 passed, 63 skipped, 0 failed** on SQLite (2026-10-28, gate of the AI model settings (model and effort per feature, separate efforts for revision and vision OCR, the 1-hour Q&A cache, corrected prices); earlier that day 2,217 passed and 62 skipped in the gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 56 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
 | Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,264 passed, 8 skipped** (2026-10-27, local `deploy/scripts/test-pg.sh`, after the fixes of the UI test campaign; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 55 `postgres`-marked tests (RLS, roles, migrations including `0002` with its UTF-8 guard and `0003`, per-language search plans, concurrent profile and language changes) all pass. At the phase 4 close-out the same day (2,228 tests, 54 of them `postgres`-marked), 2,220 passed and 8 skipped. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **952 tests in 60 files**, all passing (2026-10-28, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **968 tests in 61 files**, all passing (2026-10-28, gate of the AI model settings; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 94 tests (39 + 55), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). |
@@ -634,6 +636,54 @@ Details: [docs/ai-pipeline.md §15](docs/ai-pipeline.md#15-demo-mode) and
 What each provider receives, and how costs are priced and budgeted:
 [docs/ai-pipeline.md](docs/ai-pipeline.md), [docs/security.md](docs/security.md#what-leaves-the-host) and
 [docs/third-party.md](docs/third-party.md#11-external-services).
+
+## AI model and effort per feature (firm admins only)
+
+If one Claude model does not give the expected output for a feature, or a firm wants to spend less on simpler work,
+the **firm administrator** changes the model and the effort of that feature. From then on the choice applies to
+every lawyer and assistant of the firm. No deployment change or restart is needed.
+
+- **Where:** *Admin > Settings*, card *AI model and effort per feature* (`/admin/settings`). API: `GET` and
+  `PATCH /api/admin/ai-settings` ([docs/api.md §2.11](docs/api.md#211-administration-apiadmin)).
+- **Who:** firm administrators only. Lawyers and assistants do not see the *Administration* menu, the card or the
+  values; the API answers them `403`, and the choice is not part of `/api/meta`, `/api/auth/me` or any other
+  response they get.
+- **The five features:** guided analysis (facts, issues, evidence), draft generation, *Revise with AI*, questions
+  and answers, and the AI reading of scanned pages (vision OCR, used only when it is switched on).
+- **The choice per feature:** Claude Opus 5.5, Claude Sonnet 5.5 or Claude Haiku 5.5, each with the effort `low`,
+  `medium`, `high`, `xhigh` (*Extra high*) or `max`, or *Use the deployment default*. Before saving, a confirmation
+  lists every change as previous → new.
+- **Deployment default and firm override:** without a firm choice a feature runs on the deployment default, which
+  the operator sets in `.env` for all firms: the model `VERDICTUM_AI_MODEL_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA` or
+  `_OCR` (empty by default, which means `VERDICTUM_ANTHROPIC_MODEL`, default `claude-opus-5-5`) and the effort
+  `VERDICTUM_AI_EFFORT_ANALYSIS` (`high`), `_DRAFT` (`high`), `_REVISE` (`high`), `_QA` (`medium`) or `_OCR`
+  (`low`). The firm override replaces both, for that firm only. With the Claude API or Bedrock and nothing
+  changed, every feature runs on Opus 5.5 with these usual efforts.
+- **When it applies:** to new AI work of everyone in the firm. Work that has already started finishes with the
+  model and effort it began with, so all sections of one draft come from one model.
+- **Audit log:** each changed feature writes one entry *AI model or effort changed*
+  (`firm.ai_model_settings_changed`) with the feature, the previous model and effort, the new model and effort,
+  and whether a side is the deployment default. Saving the same values again writes nothing.
+- **Claude Haiku 5.5:** much cheaper, but weaker at legal reasoning (the card shows a warning). It has no
+  server-side refusal fallback, so Verdictum sends none for it, and a refused request fails (`ai_refused`) instead
+  of being retried on another model; Opus 5.5 and Sonnet 5.5 keep the fallback on the Claude API
+  (`VERDICTUM_AI_FALLBACKS`, on by default). A Haiku call
+  whose prompt is above 100,000 tokens (cache reads and writes included) costs five times as much for every
+  token, output included; large cases reach that with the default 150,000-token context budget.
+- **Separate efforts for revision and vision OCR:** *Revise with AI* and the AI reading of scanned pages have their
+  own deployment effort (`VERDICTUM_AI_EFFORT_REVISE`, `VERDICTUM_AI_EFFORT_OCR`) instead of sharing the draft
+  effort or a fixed `low`; the defaults keep the earlier behaviour.
+- **1-hour Q&A cache:** Q&A keeps a case's documents in Claude's prompt cache for an hour instead of 5 minutes
+  (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the default; `5m` goes back). A follow-up question asked 5 to 60 minutes after
+  the previous one then reads the cache instead of paying a new cache write. Analysis, drafting and revision keep
+  the 5-minute cache.
+- **Cost:** each call is priced at the rates of the model that answered, so *Admin > Usage and costs* shows the
+  cost of the mix the firm chose. The prices, the estimated cost of each option (for example drafting, revision
+  and Q&A on Sonnet 5.5 and vision OCR on Haiku 5.5: about 44% below all Opus 5.5 for a sample workload) and the
+  quality points to test first are in [docs/ai-costs.md](docs/ai-costs.md#2-model-and-effort-per-feature) (§2
+  and §5.5). What lawyers can and cannot do once the firm's monthly budget is used up is in
+  [docs/ai-costs.md](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up).
+- **Demo mode:** with the offline demo provider the setting is saved, but nothing calls Claude.
 
 ## Repository structure
 

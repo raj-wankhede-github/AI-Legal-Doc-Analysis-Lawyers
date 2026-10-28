@@ -961,7 +961,7 @@ How the suite is organised and how to run it is in [Testing](testing.md). In sho
   validation, AI verification and context, template rendering, admin access and migrations. PostgreSQL-only
   tests (marked `postgres`: RLS, roles, grants, append-only audit, migrations) are skipped without
   `VERDICTUM_TEST_DATABASE_URL`.
-- **Frontend (Vitest, 952 tests in 60 files on 2026-10-28; the counts and the latest results are in
+- **Frontend (Vitest, 968 tests in 61 files on 2026-10-28; the counts and the latest results are in
   [Testing](testing.md#1-summary)):** XSS-inertness, CSRF header handling, `apiPath`, open-redirect protection,
   secret hygiene in the query cache, role-gated routes, and a sign-out that is confirmed only after the server
   ended the session.

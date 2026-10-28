@@ -37,7 +37,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | Document | What it covers |
 |---|---|
 | [ai-pipeline.md](ai-pipeline.md) | The provider abstraction (Claude API, Amazon Bedrock, offline demo), models and effort, structured outputs, native citations, prompt caching, context selection and the token budget, prompt-injection defences, the quote-verification algorithm, review flags, cost tracking and budgets, error handling, and how demo mode behaves. |
-| [ai-costs.md](ai-costs.md) | Which actions call Claude and cost money and which are free, the model and effort per feature, failures, retries, caching and budgets, the official Opus 5.5 prices, and a cost estimate in US$ and rupees for a sample workload, with how to replace it with real numbers. |
+| [ai-costs.md](ai-costs.md) | Which actions call Claude and cost money and which are free, the model and effort per feature (deployment defaults and the firm administrator's choice), failures, retries, caching and budgets (including what a lawyer can still do once the firm's budget is used up), the official prices of Opus 5.5, Sonnet 5.5 and Haiku 5.5, and a cost estimate in US$ and rupees for a sample workload, with the estimated cost of cheaper model mixes and how to replace the estimate with real numbers. |
 | [prompts.md](prompts.md) | Every prompt file: its id, version, purpose, placeholders, where it is used and its output schema. Also prompt design rules, how to change and version a prompt, and evaluation guidance. |
 
 ### Building, running and operating

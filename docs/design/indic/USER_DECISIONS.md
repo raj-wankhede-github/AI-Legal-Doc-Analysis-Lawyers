@@ -77,3 +77,28 @@ The product owner answered the questions raised while the UI audit fixed the con
 The product owner's request: "the default amount should be in rupees not in USD in English page (same for Marathi and Hindi as well)."
 - **Which interface languages show rupees:** "English, Hindi and Marathi always see ₹ in the interface. Hungarian language selected see US$."
 - **How amounts are converted:** "Fixed rate setting (Recommended)". One configurable rate per deployment, `VERDICTUM_USD_INR_RATE` (default 95.95, the last USD/INR quote found on 2026-10-28, dated 2026-09-16; verify). Costs stay stored, billed and exported in US$; screens in English, Hindi and Marathi show ₹; the budget is typed in whole rupees and saved in US$; no database change; the usage page and the budget setting show the rate. Details: [ADR 0009, amendment of 2026-10-28](../../adr/0009-frontend-react-mantine-tanstack-i18next.md#amendment-2026-10-28-amounts-in-rupees-in-the-english-hindi-and-marathi-interface).
+
+## Answers on AI models, effort and costs (2026-10-28)
+The product owner first asked for a cost estimate of a sample workload and then, when the estimate was redone, said:
+
+> "use these effort as usual please. do not change all to HIGH."
+
+After the cost research (which named three errors in `ai/pricing.py` and proposed a model per feature, separate efforts for revision and scanned-page reading, and a 1-hour Q&A cache), he asked, verbatim:
+
+> "Start the code changes as small stacked PRs. I'd do them in this order:
+> 1. Fix the three pricing.py errors, so cost reports stay right. - please do it.
+> 2. A model setting per feature, with Haiku's fallback turned off - keep a setting for admin ONLY to change the model and effort for each feature. So if one model is not giving expected output, the firm (organization) ADMIN can change the model and effort so that it gets applied to all lawyers thereafter. Audit logs should say that model/effort was changed stating previous model/effort and new model/effort for respective feature.
+> 3. Separate effort settings for revision and scanned-page reading. - YES
+> 4. The 1-hour Q&A cache. - YES
+> After all this update README.md about new admin settings (not visible to any lawyer login) to change the model/effort per feature. Also tell me if firm cost is reached, will the lawyer be able to send question/answer, or do analysis etc? What error does lawyer gets in this case?
+> work on all of this in parallel if possible.
+> Update ai-costs.md accordingly and other md files wherever applicable."
+
+What was done, one stacked PR each:
+- **Efforts:** the usual efforts stay the defaults: analysis, draft generation and revision `high`, Q&A `medium`, vision OCR `low`. Nothing was changed to `high` everywhere; the `high` Q&A figures in `docs/ai-costs.md` are a comparison only.
+- **1. Prices** (`ai/pricing.py`): the Sonnet 5.5 cache read is $0.10 (not $0.20), Haiku 5.5 calls with a prompt above 100,000 tokens (cache reads and writes included) are priced at five times the rates, and Claude Sonnet 5 (Sonnet 5.5's server-side fallback model) has its own row ($2 / $10). Prices checked against Anthropic's live pricing page on 2026-10-28; where the bundled API reference said $0.20 for the Sonnet 5.5 cache read, the live page ($0.10) was followed.
+- **3. Separate efforts:** `VERDICTUM_AI_EFFORT_REVISE` (default `high`, as revision used the draft effort before) and `VERDICTUM_AI_EFFORT_OCR` (default `low`, as fixed in code before).
+- **2. Model and effort per feature:** deployment defaults `VERDICTUM_AI_MODEL_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA`, `_OCR` (empty: `VERDICTUM_ANTHROPIC_MODEL`), and a firm override under *Admin > Settings > AI model and effort per feature*: Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 with an effort from `low` to `max`. Only firm administrators see and change it (lawyers and assistants get `403` on the API and do not see the card); it applies to new AI work of every user of the firm, while a running job keeps its model; each changed feature is audited as `firm.ai_model_settings_changed` with the previous and new model and effort. Haiku 5.5 requests are sent without the server-side fallback, which it does not have. Migration `0004`.
+- **4. 1-hour Q&A cache:** `VERDICTUM_AI_QA_CACHE_TTL=1h` (default; `5m` restores the 5-minute cache). Analysis, drafting and revision keep the 5-minute cache.
+- **Budget question:** answered in [docs/ai-costs.md, "When the firm's AI budget is used up"](../../ai-costs.md#when-the-firms-ai-budget-is-used-up). In short: once the month's spend reaches the budget, a lawyer can no longer ask questions, run analysis steps, generate drafts or revise with AI (`402 ai_budget_exceeded`, shown as "The firm's monthly AI budget has been used up. Please contact your administrator." in English); everything that does not call Claude keeps working, vision OCR is skipped silently, and running jobs finish.
+- **Not done (not asked):** the Batch API and any change of the default model. The recommended and budget model mixes of the research are documented as estimates in `docs/ai-costs.md` §5.5; a firm administrator applies one only after testing it on real cases.

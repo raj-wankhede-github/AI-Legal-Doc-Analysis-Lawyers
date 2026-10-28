@@ -6,17 +6,21 @@ prices, and a cost estimate for a sample workload. The technical details behind 
 [ai-pipeline.md](ai-pipeline.md) (sections 3, 5, 13 and 14) and the day-to-day budget tasks in
 [operations.md §5](operations.md#5-ai-usage-costs-and-budgets).
 
-Checked against the code on `main` and the Anthropic price list on **2026-10-28**. The estimate in section 5 is
-arithmetic from measured prompt sizes and assumed output sizes, not a measurement against the live API; section 6
-says how to replace it with real numbers.
+Checked against the code and the Anthropic price list on **2026-10-28**, after the changes of that day: the
+corrected price table, the model and effort per feature (with the firm administrator's override), the separate
+efforts for revision and vision OCR, and the 1-hour Q&A cache. The estimates in section 5 are arithmetic from
+measured prompt sizes and assumed output sizes, not a measurement against the live API; section 6 says how to
+replace them with real numbers.
 
 ## Contents
 
 1. [Summary: what costs money and what is free](#1-summary-what-costs-money-and-what-is-free)
 2. [Model and effort per feature](#2-model-and-effort-per-feature)
-3. [Calls, failures, retries, caching and budgets](#3-calls-failures-retries-caching-and-budgets)
+3. [Calls, failures, retries, caching and budgets](#3-calls-failures-retries-caching-and-budgets), including
+   [When the firm's AI budget is used up](#when-the-firms-ai-budget-is-used-up)
 4. [Prices](#4-prices)
-5. [Cost estimate for a sample workload](#5-cost-estimate-for-a-sample-workload)
+5. [Cost estimate for a sample workload](#5-cost-estimate-for-a-sample-workload), including
+   [Model options per feature and their cost](#55-model-options-per-feature-and-their-cost)
 6. [Cost drivers and how to get real numbers](#6-cost-drivers-and-how-to-get-real-numbers)
 
 ## 1. Summary: what costs money and what is free
@@ -65,14 +69,18 @@ differ per feature, at two levels (`backend/verdictum/ai/model_choice.py`):
   model of one feature; empty (the default) means `VERDICTUM_ANTHROPIC_MODEL`. The effort comes from the five
   `VERDICTUM_AI_EFFORT_*` settings below. Both apply to every firm of the deployment and are changed in `.env`
   ([Operations §5](operations.md#5-ai-usage-costs-and-budgets)).
-- **Firm choice, set by a firm administrator.** Under *Settings > AI model and effort per feature* an administrator
-  picks, per feature, Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 and an effort (all three accept `low` to `max`), or
-  keeps the deployment default. The choice applies to every lawyer and assistant of that firm for new AI work; a job
-  that has started keeps the model and effort it began with, also through its automatic retries, so all sections of
-  one draft use one model (only an administrator's retry of a failed job takes the current choice). Lawyers
-  and assistants neither see nor change it, and every change is in the audit log (`firm.ai_model_settings_changed`,
-  with the previous and new model and effort). API: `GET`/`PATCH /api/admin/ai-settings`
-  ([API §2.11](api.md#211-administration-apiadmin)).
+- **Firm choice, set by a firm administrator.** Under *Admin > Settings > AI model and effort per feature* an
+  administrator picks, per feature, Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 and an effort (all three accept `low`
+  to `max`), or keeps the deployment default. The choice applies to every lawyer and assistant of that firm for new
+  AI work; a job that has started keeps the model and effort it began with, also through its automatic retries, so
+  all sections of one draft use one model (only an administrator's retry of a failed job takes the current choice).
+  Lawyers and assistants neither see nor change it, and every change is in the audit log
+  (`firm.ai_model_settings_changed`, with the previous and new model and effort).
+  API: `GET`/`PATCH /api/admin/ai-settings` ([API §2.11](api.md#211-administration-apiadmin)).
+
+Until an operator or a firm administrator changes them, every feature runs on Opus 5.5 with the usual efforts below
+(the product owner, 2026-10-28: "use these effort as usual please. do not change all to HIGH."). What a cheaper
+model per feature would save is estimated in [section 5.5](#55-model-options-per-feature-and-their-cost).
 
 Each usage row records the model that answered and is priced with that model's row in
 `backend/verdictum/ai/pricing.py`, so the usage page shows the cost of the mix a firm chose. A cheaper model lowers
@@ -110,7 +118,9 @@ Other settings that affect cost:
   each at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens in
   `backend/verdictum/ai/pricing.py`). Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku
   5.5 has no server-side fallback", Anthropic, *Refusals and fallback*), so its requests are sent without it and a
-  refusal stays a refusal. Bedrock has no fallback.
+  refusal stays a refusal. Bedrock has no fallback. On every model, a refusal of the category `general_harms` (a
+  usage-policy area outside the named ones) has no recommended fallback model, so it stands even with the fallback
+  on (same page, read 2026-10-28).
 - **Vision OCR switches.** All three must hold: `VERDICTUM_OCR_VISION_FALLBACK=true` (default `false`), the firm's
   switch *AI vision for low-confidence scans* is on (on for new Hungarian-profile firms, off for India-profile
   firms), and the provider is not `demo`. It then runs only for a page with fewer than 25 text-layer characters
@@ -228,6 +238,82 @@ page puts it the same way from the other side: caching "pays off after one cache
 - **Demo seed rows.** The demo seed (`backend/verdictum/seed.py`) writes illustrative usage rows labelled
   `claude-opus-5-5 (illustrative)` and priced at Opus 5.5 rates. No API was called for them, but rows in the current
   month count towards the demo firms' budgets ($50 for the Hungarian firm, $30 for the Indian one).
+
+### When the firm's AI budget is used up
+
+The product owner asked on 2026-10-28: "if firm cost is reached, will the lawyer be able to send question/answer, or
+do analysis etc? What error does lawyer gets in this case?" The answer, checked in the code:
+
+**When it applies.** `check_budget` (`backend/verdictum/services/usage.py`) refuses new AI work once the firm's spend
+in the current calendar month (UTC; the sum of `cost_usd` of all its usage rows, failed calls included) is **equal
+to or above** the monthly budget. Without a budget (empty) it never refuses. A budget of `0` refuses every AI
+request from the first one, so it switches AI off for the firm. The month restarts at 00:00 UTC on the 1st (05:30
+in India, 01:00 or 02:00 in Hungary), and the requests work again without anyone doing anything.
+
+**Blocked for the lawyer** (and in the same way for an assistant, or an administrator who is a member of the case):
+
+- asking a question in the Q&A tab (`POST /api/cases/{case_id}/qa`);
+- running or re-running a guided analysis step: facts, issues or evidence (`POST /api/cases/{case_id}/analyses`);
+- generating a new draft from a template (`POST /api/cases/{case_id}/drafts`);
+- *Revise with AI* on a draft (`POST /api/drafts/{draft_id}/revise`).
+
+Each of these answers **HTTP `402 Payment Required` with the error code `ai_budget_exceeded`** before anything is
+queued or sent to Claude, so the refused request costs nothing. The check comes after sign-in, CSRF, the AI rate
+limit and the case access check (a lawyer who may not edit the case gets that error instead), and before the
+other checks of the request. The refused request still counts towards the 30 AI requests per hour, because the
+rate limit is counted first. The response carries the English developer text "The firm's monthly AI budget has
+been reached. A firm administrator can raise it."; the web app never shows it and shows the translation of the
+code instead (`frontend/src/i18n/locales/*/errors.json`, key `ai_budget_exceeded`).
+
+**What the lawyer sees.** A red box titled *An error occurred* with this text in the lawyer's interface language,
+and below it a small *Reference ID* line (the request id, for support):
+
+- English: "The firm's monthly AI budget has been used up. Please contact your administrator."
+- Hungarian: *Hiba történt* / "Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz."
+- Hindi: *एक त्रुटि हुई* / "फ़र्म का मासिक AI बजट समाप्त हो गया है। कृपया अपने प्रशासक से संपर्क करें।"
+- Marathi: *त्रुटी आली* / "फर्मचे मासिक AI अंदाजपत्रक संपले आहे. कृपया आपल्या प्रशासकांशी संपर्क साधा."
+
+(The Hindi and Marathi texts are machine translations awaiting native review, see
+[translations.md](translations.md).) The box appears where the action was started:
+
+- **Q&A tab:** under the question field; the question is put back into the field, so it can be sent again later.
+- **Analysis tab:** under the *Run analysis* / *Run again* button of the step.
+- **New draft dialog:** inside the dialog, which stays open.
+- **Draft editor, *Revise with AI*:** under the revision box.
+
+The lawyer has no budget display of their own; the usage page is for administrators only.
+
+**Still works for the lawyer**, because none of it calls Claude:
+
+- signing in, the dashboard, cases and case teams;
+- uploading documents and their processing: the PDF text layer, DOCX extraction and Tesseract OCR of scanned pages;
+- full-text search, the source drawer, and reading earlier analysis results, Q&A history, drafts and versions;
+- manual draft edits (*Save as new version*), flags, status changes, version compare and the Word (DOCX) export;
+- templates.
+
+**Vision OCR** (Claude reading a scanned page, if it is switched on) checks the budget before every page. Once the
+budget is used up it is **skipped silently**: the page keeps its Tesseract or text-layer result, the document is
+processed as usual, and only the server log notes "AI budget exhausted; vision OCR skipped". The lawyer gets no
+error.
+
+**Work that is already running finishes.** The budget is a soft limit: it is checked when work is requested, not
+during it. Queued and running analysis, draft and revision jobs, their automatic retries, all sections of a draft
+that has started, and an administrator's retry of a failed job are not checked again, are charged, and can take the
+month's spend above the budget.
+
+**What the administrator sees.** Under *Admin > Usage and costs* the budget card (*Monthly AI budget – current
+month*) shows the spend against the budget as a progress bar, which turns red at 90%, and, once the budget is used
+up, the red line "The budget is used up – new AI work is refused." With a budget of 0 it says "AI features are
+disabled (the budget is 0)." (`GET /api/admin/usage`, field `budget.exceeded`). Verdictum sends no e-mail or other
+alert, so in practice the administrator learns of it from a lawyer or this page. To let the firm continue, an
+administrator raises or empties the budget under *Admin > Settings > AI budget*; the next request is checked
+against the new value, with no restart. Switching features to cheaper models (section 2) lowers future spend but
+does not unblock the current month by itself.
+
+Tests: `test_ai_usage.py` (`test_budget_blocks_once_reached`, `test_zero_budget_disables_ai`,
+`test_budget_error_uses_the_api_envelope`), `test_qa_api.py::test_budget_exceeded`,
+`test_analysis_api.py::test_budget_exhausted_returns_402`, `test_drafts_api.py::test_create_checks_the_ai_budget`,
+`test_ingestion_pipeline.py::test_vision_skipped_when_budget_is_exhausted`, `test_admin_usage.py::test_budget_block`.
 
 ## 4. Prices
 
@@ -430,6 +516,83 @@ Per unit of work:
 Rounded: the workload as asked costs about **$390 (about ₹37,000)**, with a plausible range of $250 to $610 for
 sample-sized cases. The 30-requests-per-hour limit means 1,750 requests need at least 59 user-hours, so this is a
 workload spread over many users or days.
+
+### 5.5 Model options per feature and their cost
+
+Since 2026-10-28 a firm administrator can put each feature on another model (section 2). These figures come from
+the separate AI cost research of 2026-10-28 (not in this repository). They are **estimates**, built the same way
+as sections 5.1 to 5.4, for the same workload (200 facts steps, 250 drafts of 7 AI sections, 300 one-section
+revisions, 1,000 questions in sessions of 5), with these differences and assumptions:
+
+- **Rupees at ₹95.11 per US$**, the market rate of 2026-10-28 (Google Finance), not the app's 95.95. Figures
+  without GST.
+- **Q&A on the 5-minute cache** with the questions of a session less than 5 minutes apart. With the default 1-hour
+  cache the Q&A part is a little higher (lines "on the 1-hour cache" below).
+- Sonnet 5.5 and Haiku 5.5 are assumed to think as much as Opus 5.5 at the same effort. If they think 50% more, the
+  recommended mix costs $243.38 instead of $212.63 (typical).
+- Haiku 5.5 token counts are raised by 30% as a stress case. Anthropic gives that increase against Haiku 4.5;
+  Haiku 5.5 uses the same tokenizer as Opus 5.5, so the real counts are likely lower.
+- Vision OCR is not in the totals; it is listed separately per 1,000 pages.
+
+Every figure is **low / typical / high**.
+
+**A. All Opus 5.5, today's default** (analysis high, drafting high, revision high, Q&A medium, OCR low):
+
+- Total: **$242.37 / $378.97 / $603.97** (₹23,052 / ₹36,044 / ₹57,444).
+- On the 1-hour Q&A cache at the app's ₹95.95: $249.09 / $385.69 / $610.69 (₹23,900 / ₹37,007 / ₹58,596), the
+  total of section 5.4.
+
+**B. Recommended mix:** analysis on Opus 5.5 `high`, drafting on Sonnet 5.5 `high`, revision on Sonnet 5.5
+`medium`, Q&A on Sonnet 5.5 `medium`, vision OCR on Haiku 5.5 `low`:
+
+- Total: **$136.03 / $212.63 / $333.13** (₹12,937 / ₹20,223 / ₹31,684), **44% below all Opus**, ₹15,821 a month
+  less (typical).
+- By feature (typical): analysis $55.28, drafting $123.13, revision $15.72, Q&A $18.50.
+- On the 1-hour Q&A cache at the app's ₹95.95: $139.39 / $215.99 / $336.49 (₹13,374 / ₹20,724 / ₹32,286).
+
+**C. Budget mix:** analysis on Sonnet 5.5 `high`, drafting on Sonnet 5.5 `medium`, revision, Q&A and vision OCR on
+Haiku 5.5 (`medium`, `medium`, `low`):
+
+- Total: **$86.98 / $121.55 / $183.40** (₹8,273 / ₹11,561 / ₹17,444), **68% below all Opus**, ₹8,663 a month
+  less than the recommended mix (typical), with more quality risk.
+- By feature (typical): analysis $27.64, drafting $91.63, revision $1.02, Q&A $1.26.
+- On the 1-hour Q&A cache at the app's ₹95.95: $87.20 / $121.77 / $183.62 (₹8,367 / ₹11,684 / ₹17,619).
+
+**Per feature, what a cheaper model changes** (typical, for this workload):
+
+- **Analysis**, 200 facts steps: Opus 5.5 high $55.28, Sonnet 5.5 high $27.64.
+- **Drafting**, 250 drafts: Opus 5.5 high $246.26, Sonnet 5.5 high $123.13, Sonnet 5.5 medium $91.63. Drafting
+  effort high to medium alone saves $63.00 on Opus 5.5 (₹5,992) and $31.50 on Sonnet 5.5 (₹2,996).
+- **Revision**, 300 one-section revisions: Opus 5.5 high $40.44, Sonnet 5.5 medium $15.72, Haiku 5.5 medium $1.02.
+- **Q&A**, 1,000 questions: Opus 5.5 medium $36.99, Sonnet 5.5 medium $18.50, Haiku 5.5 medium $1.26 (5-minute
+  cache, sessions less than 5 minutes apart). When questions are 5 to 60 minutes apart, the 1-hour cache saves
+  $36.29 on Opus 5.5 (₹3,452 at ₹95.11) and $18.14 on Sonnet 5.5 (₹1,725).
+- **Vision OCR**, 1,000 scanned pages at `low`: Opus 5.5 $19.60 / $38.00 / $68.40, Sonnet 5.5 $9.80 / $19.00 /
+  $34.20, Haiku 5.5 $0.64 / $1.23 / $2.22. Haiku saves about ₹3,500 per 1,000 pages (₹3.61 per page on Opus 5.5,
+  about ₹0.12 on Haiku 5.5, typical).
+
+**Quality and what to watch** (from the same research; none of it measured on real cases yet, see AI-06 in
+[requirements-traceability.md](requirements-traceability.md)):
+
+- **Keep analysis on Opus 5.5.** Issues, evidence and every draft build on the facts step.
+- **Drafting on Sonnet 5.5** is reasonable. Haiku 5.5 is risky there because its legal writing is weaker.
+- **Revision and Q&A on Sonnet 5.5:** check that the citations still support the statements.
+- **Vision OCR on Haiku 5.5:** check Devanagari and Hungarian accents (character error rate on the OCR proof pages).
+- **Haiku 5.5 and large cases:** a call whose prompt is above 100,000 tokens (cache reads and writes included)
+  pays five times every price (section 4). With the default 150,000-token context budget a large case always
+  crosses that line. A passage budget of about 80,000 tokens would keep Haiku below it, but
+  `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` applies to all features of the deployment, not per feature.
+- **Refusals:** Haiku 5.5 has no server-side fallback, so its refusals fail with `ai_refused`; on every model a
+  `general_harms` refusal has no fallback (section 2). Test the criminal-law and bail templates before moving
+  drafting.
+- **Output cap:** at the high estimate, the facts and issues steps (19,000 and 18,000 output tokens) are above the
+  16,000-token cap on any model; such a call is cut off, fails and is still charged.
+
+Before switching a firm, run the templates on the Hungarian and Indian sample cases with Opus 5.5 and the candidate
+model, and compare facts and issues recall, dropped citations, schema-valid, truncated and refused calls, a
+lawyer's blind rating per section, the OCR character error rate, and the real tokens and cost per call (section 6).
+Not available in Verdictum: the Batch API (half price for analysis and drafting; it would need a submit-and-collect
+job and cannot use the server-side fallback).
 
 ## 6. Cost drivers and how to get real numbers
 

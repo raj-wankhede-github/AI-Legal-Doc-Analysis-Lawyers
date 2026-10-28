@@ -761,7 +761,9 @@ grounding rate without lowering completeness. Keep a small regression set of cas
 failed (an invented amount, a missed negation, a section that repeated another section).
 
 **Tune effort per route** before changing prompts. Analysis, drafting and revision default to `high`, Q&A to
-`medium`, vision OCR to `low`.
+`medium`, vision OCR to `low` (`VERDICTUM_AI_EFFORT_*`, one per feature). A firm administrator can also change the
+model and effort of each feature for the firm (*Admin > Settings*); compare prompt versions on the model and effort
+the firm actually uses.
 A lower effort may hold quality for Q&A; raising effort costs more and is worth it only where the evaluation
 shows a gain.
 
