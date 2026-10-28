@@ -114,11 +114,15 @@ Other settings that affect cost:
 - **Q&A cache lifetime.** `VERDICTUM_AI_QA_CACHE_TTL`, default `1h`: Q&A keeps the case's documents in the prompt
   cache for an hour instead of 5 minutes (section 3). `5m` goes back to the 5-minute cache.
 - **Server-side refusal fallback** (Claude API only, `VERDICTUM_AI_FALLBACKS`, default on). If Opus 5.5 refuses,
-  Anthropic retries the request within the same call on its recommended fallback model. Both attempts are charged,
-  each at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens in
-  `backend/verdictum/ai/pricing.py`). Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku
-  5.5 has no server-side fallback", Anthropic, *Refusals and fallback*), so its requests are sent without it and a
-  refusal stays a refusal. Bedrock has no fallback. On every model, a refusal of the category `general_harms` (a
+  Anthropic retries the request within the same call on its recommended fallback model. The fallback attempt is
+  charged at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens
+  in `backend/verdictum/ai/pricing.py`). Anthropic bills the refused attempt as well only when it arrived
+  mid-stream or its category is one of the billed ones (`bio`, `frontier_llm`, `reasoning_extraction`, as of
+  September 2026; *How refusals are billed* on the same page). Verdictum does not stream and records every refused
+  attempt at its token cost, so for the other categories its usage report counts a little more than the invoice.
+  Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku 5.5 has neither server-side fallback
+  nor fallback credit", Anthropic, *Refusals and fallback*), so its requests are sent without it and a refusal
+  stays a refusal. Bedrock has no fallback. On every model, a refusal of the category `general_harms` (a
   usage-policy area outside the named ones) has no recommended fallback model, so it stands even with the fallback
   on (same page, read 2026-10-28).
 - **Vision OCR switches.** All three must hold: `VERDICTUM_OCR_VISION_FALLBACK=true` (default `false`), the firm's
@@ -145,9 +149,13 @@ Other settings that affect cost:
 Every provider call writes one usage row, successful or not (`backend/verdictum/services/usage.py`), and the cost on
 it follows the provider's response:
 
-- **Charged:** a refusal, a truncated answer (the 16,000-token limit was reached), invalid JSON, and an answer whose
-  local post-processing failed (quote verification or citation mapping raised; recorded as `error`). The tokens
-  were used, so they are paid even though no result is stored.
+- **Charged:** a truncated answer (the 16,000-token limit was reached), invalid JSON, and an answer whose local
+  post-processing failed (quote verification or citation mapping raised; recorded as `error`). The tokens were
+  used, so they are paid even though no result is stored.
+- **Refusals:** Verdictum records a refusal at its token cost. Anthropic bills a refusal that arrives before any
+  output (Verdictum does not stream) only in the categories `bio`, `frontier_llm` and `reasoning_extraction` (as of
+  September 2026, *Refusals and fallback*, "How refusals are billed"); for any other category the usage report
+  counts a cost that is not invoiced.
 - **Not charged ($0):** network errors, timeouts, rate limits (429), server errors (5xx) and authentication errors,
   because no answer came back.
 - **Drafting** commits the usage after each section, so a draft that fails later keeps the cost of the sections it
@@ -276,10 +284,11 @@ and below it a small *Reference ID* line (the request id, for support):
 (The Hindi and Marathi texts are machine translations awaiting native review, see
 [translations.md](translations.md).) The box appears where the action was started:
 
-- **Q&A tab:** under the question field; the question is put back into the field, so it can be sent again later.
+- **Q&A tab:** under the conversation, just above the question field; the question is put back into the field, so
+  it can be sent again later.
 - **Analysis tab:** under the *Run analysis* / *Run again* button of the step.
 - **New draft dialog:** inside the dialog, which stays open.
-- **Draft editor, *Revise with AI*:** under the revision box.
+- **Draft editor, *Revise with AI*:** inside the revision box, just above the *Start revision* button.
 
 The lawyer has no budget display of their own; the usage page is for administrators only.
 
@@ -304,11 +313,12 @@ month's spend above the budget.
 **What the administrator sees.** Under *Admin > Usage and costs* the budget card (*Monthly AI budget – current
 month*) shows the spend against the budget as a progress bar, which turns red at 90%, and, once the budget is used
 up, the red line "The budget is used up – new AI work is refused." With a budget of 0 it says "AI features are
-disabled (the budget is 0)." (`GET /api/admin/usage`, field `budget.exceeded`). Verdictum sends no e-mail or other
-alert, so in practice the administrator learns of it from a lawyer or this page. To let the firm continue, an
-administrator raises or empties the budget under *Admin > Settings > AI budget*; the next request is checked
-against the new value, with no restart. Switching features to cheaper models (section 2) lowers future spend but
-does not unblock the current month by itself.
+disabled (the budget is 0)." (`GET /api/admin/usage`, field `budget.exceeded`). The administrator's dashboard
+also has the tile *AI cost this month* with the share of the budget used; lawyers do not get it. Verdictum sends
+no e-mail or other alert, so in practice the administrator learns of it from a lawyer or these pages. To let the
+firm continue, an administrator raises or empties the budget under *Admin > Settings > AI budget*; the next request
+is checked against the new value, with no restart. Switching features to cheaper models (section 2) lowers future
+spend but does not unblock the current month by itself.
 
 Tests: `test_ai_usage.py` (`test_budget_blocks_once_reached`, `test_zero_budget_disables_ai`,
 `test_budget_error_uses_the_api_envelope`), `test_qa_api.py::test_budget_exceeded`,
