@@ -103,6 +103,8 @@ Other settings that affect cost:
   and visible answer together. At $20 per million output tokens that caps the output part of one call at $0.32.
 - **Context budget.** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens of case passages per call. A larger
   case is cut down to the passages that rank highest for the step, section or question.
+- **Q&A cache lifetime.** `VERDICTUM_AI_QA_CACHE_TTL`, default `1h`: Q&A keeps the case's documents in the prompt
+  cache for an hour instead of 5 minutes (section 3). `5m` goes back to the 5-minute cache.
 - **Server-side refusal fallback** (Claude API only, `VERDICTUM_AI_FALLBACKS`, default on). If Opus 5.5 refuses,
   Anthropic retries the request within the same call on its recommended fallback model. Both attempts are charged,
   each at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens in
@@ -160,21 +162,27 @@ it follows the provider's response:
 
 ### Prompt caching
 
-Verdictum marks two 5-minute cache breakpoints per call (details in
+Verdictum marks two cache breakpoints per call (details in
 [ai-pipeline.md §5](ai-pipeline.md#5-prompt-caching)):
 
-- Analysis, drafting and revision cache the system prompt and the passage bundle; the instruction is not cached.
-- Q&A caches the system prompt and the document blocks; the question is not cached.
+- Analysis, drafting and revision cache the system prompt and the passage bundle for **5 minutes**; the
+  instruction is not cached.
+- Q&A caches the system prompt and the document blocks for **1 hour** (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the
+  default; `5m` switches Q&A back to 5 minutes); the question is not cached.
 - Vision OCR has no caching.
 
-A cache write costs 1.25 times the normal input price, a cache read 0.05 times. Reads only happen within 5 minutes
-and only when the prefix is byte-identical, which means:
+A 5-minute cache write costs 1.25 times the normal input price, a 1-hour cache write 2 times, and a cache read
+0.05 times (on Opus 5.5). Every read restarts the entry's lifetime at no extra cost. Reads only happen within the
+lifetime, counted from the start of the previous call that wrote or read the entry, and only when the prefix is
+byte-identical, which means:
 
 - **Drafting**: the first AI section writes the cache, the following sections read it, as long as the case fits the
   150,000-token budget. Above the budget each section picks its own passages and every call writes.
 - **Revision**: the first revised section writes, the others read.
-- **Q&A**: a follow-up question on the same case within 5 minutes reads the cache, if the case fits the budget. A
-  question asked on its own pays the write.
+- **Q&A**: a follow-up question on the same case within an hour of the previous one reads the cache, if the case
+  fits the budget. A question asked on its own pays the write. Why 1 hour: a lawyer reads an answer and checks its
+  sources before the next question, so questions are often more than 5 minutes apart, and with the 5-minute cache
+  each of them would pay a new write.
 - **Analysis**: each step most likely writes its own cache entry and gets no read. Anthropic's structured-outputs
   documentation says "Changing the `output_config.format` parameter will invalidate any prompt cache", and the
   facts, issues and evidence steps send different JSON schemas. A read is then only expected when the same step is
@@ -184,6 +192,27 @@ and only when the prefix is byte-identical, which means:
   drafting (high). A revision shares the drafting bundle prefix only while it runs with the same model and effort
   as draft generation (both Opus 5.5 at `high` by default); the cache is kept per model, so a firm that puts two
   features on different models gets no shared entry between them.
+
+**When the 1-hour Q&A cache pays off.** On the sample-sized case of section 5 (a cached prefix of 11,200 tokens on
+Opus 5.5) a 5-minute write costs $0.056, a 1-hour write $0.0896 and a read $0.00224, per question:
+
+- **Questions more than 5 minutes but less than an hour apart** (the case it is made for): with the 5-minute
+  cache every question pays a new write; with the 1-hour cache only the first one does. For 1,000 questions in
+  sessions of 5 this saves **$36.29 (₹3,482)**: $80.00 instead of $43.71 typical (low $62.00 instead of $25.71,
+  high $122.00 instead of $85.71). The separate AI cost research of 2026-10-28 (not in this repository) found the
+  same saving and gave it as ₹3,452, at the market rate of ₹95.11 per US$ instead of the app's 95.95.
+- **Questions less than 5 minutes apart**: both caches give 1 write and 4 reads per session of 5, but the 1-hour
+  write is $0.0336 dearer, so 1,000 questions cost **$6.72 (₹645) more**.
+- **A question with no follow-up within the hour**: it pays the dearer write and gets no read, $0.0336 more per
+  question ($33.60 per 1,000 such questions).
+- **A case above the 150,000-token budget**: each question selects its own passages, so a follow-up question
+  rarely reads the documents from the cache on either lifetime, and the 1-hour write makes such a question about
+  $0.45 dearer (section 6).
+
+So the 1-hour cache pays off only when follow-up questions usually come 5 to 60 minutes apart. Anthropic's pricing
+page puts it the same way from the other side: caching "pays off after one cache read for the 5-minute duration
+(1.25x write), or after two cache reads for the 1-hour duration (2x write)". To go back, set
+`VERDICTUM_AI_QA_CACHE_TTL=5m`; the usage report shows whether follow-up questions read the cache (section 6).
 
 ### Budget and rate limit
 
@@ -206,22 +235,29 @@ Official Anthropic list prices for **Claude Opus 5.5**, from https://platform.cl
 read on **2026-10-28**, in US$ per million tokens (MTok):
 
 - **Input:** $4.00
-- **5-minute cache write:** $5.00 (1.25 times input; the only cache duration Verdictum uses)
-- **Cache read (hit):** $0.20 (0.05 times input on Opus 5.5)
+- **5-minute cache write:** $5.00 (1.25 times input; analysis, drafting and revision)
+- **1-hour cache write:** $8.00 (2 times input; Q&A with the default `VERDICTUM_AI_QA_CACHE_TTL=1h`)
+- **Cache read (hit):** $0.20 (0.05 times input on Opus 5.5), whichever cache wrote the entry
 - **Output:** $20.00. Thinking tokens are billed as output tokens: "You are billed for the full thinking process,
   not the thinking content visible in the response" (Anthropic, *Thinking: steering and cost*).
 - **Long context:** no surcharge; Opus 5.5 is billed at the same rate up to its 1M-token context window.
-- **Not used by Verdictum:** the 1-hour cache ($8), the Batch API (half price, but Verdictum has no batch code), fast
-  mode and US-only data residency (1.1 times).
+- **Not used by Verdictum:** the Batch API (half price, but Verdictum has no batch code), fast mode and US-only data
+  residency (1.1 times).
 - **Bedrock** is priced on the AWS price page; regional endpoints cost 10% more than global ones. Verdictum
   estimates Bedrock calls with the Anthropic list prices.
 
-`backend/verdictum/ai/pricing.py` uses exactly these numbers for `claude-opus-5-5` (4.00 / 20.00 / 5.00 / 0.20), so
-the costs shown under Admin > Usage and costs follow the same formula as this document:
+`backend/verdictum/ai/pricing.py` uses exactly these numbers for `claude-opus-5-5` (4.00 / 20.00 / 5.00 / 0.20, and
+8.00 for the 1-hour write), so the costs shown under Admin > Usage and costs follow the same formula as this
+document:
 
 ```
-cost in US$ = (input × 4 + cache write × 5 + cache read × 0.20 + output × 20) / 1,000,000
+cost in US$ = (input × 4 + 5-minute cache write × 5 + 1-hour cache write × 8 + cache read × 0.20
+               + output × 20) / 1,000,000
 ```
+
+The API reports a call's cache writes split by lifetime (`usage.cache_creation`), and `pricing.py` prices each
+part at its own rate; if a response has no split, all writes are priced at the lifetime the call asked for. The
+usage row stores the total of both in its cache-write column; its cost already contains the right rates.
 
 That figure is an estimate computed from list prices, not Anthropic's invoice; Anthropic bills in US$.
 
@@ -230,22 +266,28 @@ That figure is an estimate computed from list prices, not Anthropic's invoice; A
 Verdictum calls only Opus 5.5 by default (section 2). The other rows of `pricing.py` price the refusal-fallback
 models, the Sonnet 5.5 and Haiku 5.5 calls of a firm whose administrator chose them for a feature, and a deployment
 that sets `VERDICTUM_ANTHROPIC_MODEL` or a `VERDICTUM_AI_MODEL_*` setting to another model. List prices from the same
-page, read on 2026-10-28, in US$ per MTok as input / 5-minute cache write / cache read / output:
+page, read on 2026-10-28, in US$ per MTok as input / 5-minute cache write / 1-hour cache write / cache read / output:
 
-- **Claude Sonnet 5.5** (`claude-sonnet-5-5`): $2 / $2.50 / $0.10 / $10. The cache read is 0.05 times input, as on
-  Opus 5.5 (the page's footnote: "Cache hits and refreshes on Claude Opus 5.5 and Claude Sonnet 5.5 are priced at
-  0.05x the base input price").
+- **Claude Sonnet 5.5** (`claude-sonnet-5-5`): $2 / $2.50 / $4 / $0.10 / $10. The cache read is 0.05 times input,
+  as on Opus 5.5 (the page's footnote: "Cache hits and refreshes on Claude Opus 5.5 and Claude Sonnet 5.5 are
+  priced at 0.05x the base input price").
 - **Claude Sonnet 5** (`claude-sonnet-5`), the model Sonnet 5.5's server-side fallback retries on: $2 / $2.50 /
-  $0.20 / $10.
-- **Claude Haiku 5.5** (`claude-haiku-5-5`), prompts up to 100,000 tokens: $0.10 / $0.125 / $0.01 / $0.50.
-- **Claude Haiku 5.5, prompts over 100,000 tokens:** $0.50 / $0.625 / $0.05 / $2.50, five times every price. The
+  $4 / $0.20 / $10.
+- **Claude Haiku 5.5** (`claude-haiku-5-5`), prompts up to 100,000 tokens: $0.10 / $0.125 / $0.20 / $0.01 / $0.50.
+- **Claude Haiku 5.5, prompts over 100,000 tokens:** $0.50 / $0.625 / $1 / $0.05 / $2.50, five times every price. The
   page says: "A request's prompt length counts all of its input tokens, including cache reads and cache writes.
   Each request is priced on its own". `pricing.py` therefore picks the tier for each call (each attempt of a
-  fallback) from that call's own usage: when input + cache write + cache read is above 100,000 tokens, every token
+  fallback) from that call's own usage: when input + cache writes + cache read is above 100,000 tokens, every token
   of the call, output included, is priced at the higher tier. Exactly 100,000 tokens still pays the lower prices;
   output tokens do not count towards the threshold.
 - **Claude Opus 5 and Claude Opus 4.8** (`claude-opus-5`, `claude-opus-4-8`), the fallback models of Opus 5.5:
-  $5 / $6.25 / $0.50 / $25.
+  $5 / $6.25 / $10 / $0.50 / $25.
+
+On every model the 1-hour cache write is 2 times input ("1-hour cache write: 2x base input price" on the pricing
+page). A fallback attempt of a Q&A call is priced at the fallback model's rates; its cache writes follow the split
+the API reports for that attempt, or the 1-hour rate when the attempt reports none. A firm whose administrator puts
+Q&A on Sonnet 5.5 or Haiku 5.5 (section 2) keeps the 1-hour cache and pays that model's 1-hour write price: $4 on
+Sonnet 5.5, $0.20 on Haiku 5.5 (or $1 for a call above 100,000 prompt tokens).
 
 Corrected on 2026-10-28. Before that, `pricing.py` priced Sonnet 5.5 cache reads at $0.20 (twice the list price),
 priced every Haiku 5.5 call at the lower tier (so a call over 100,000 prompt tokens was recorded at a fifth of its
@@ -272,7 +314,8 @@ bills in US$.
 of the bundled sample cases: 5 short documents (1 to 4 pages each), about 10,000 tokens of passages. Together with
 the system prompt (about 1,200 tokens) that is a **cached prefix of 11,200 tokens**:
 
-- written to the cache: 11,200 × $5 / 1M = **$0.056**
+- written to the 5-minute cache (analysis, drafting, revision): 11,200 × $5 / 1M = **$0.056**
+- written to the 1-hour cache (Q&A): 11,200 × $8 / 1M = **$0.0896**
 - read from the cache: 11,200 × $0.20 / 1M = **$0.00224**
 - sent without caching it would be: 11,200 × $4 / 1M = $0.0448
 
@@ -302,7 +345,9 @@ based on the demo outputs, the thinking part is a guess for the effort level. Th
 
 **Caching per scenario** (see section 3): each analysis step writes the cache; a draft writes on its first AI
 section and reads on the other six; a revision of one section writes; questions come in sessions of 5 on the same
-case within 5 minutes (1 write, 4 reads).
+case, each within an hour of the previous one, on the default 1-hour Q&A cache (1 write, 4 reads). With the
+5-minute cache (`VERDICTUM_AI_QA_CACHE_TTL=5m`) the same holds only if the questions are less than 5 minutes
+apart; the figures for that setting are given for comparison.
 
 **Not included:** vision OCR (off by default), refusal-fallback attempts, the possible stale-lock double run, and
 re-runs of analysis steps.
@@ -319,9 +364,11 @@ Worked example, typical facts step: (11,200 × 5 + 2,600 × 4 + 10,500 × 20) / 
 - Draft section, cache read: $0.0850 / $0.1330 / $0.2130
 - Revised section, cache write: $0.0928 / $0.1348 / $0.2048
 - Revised section, cache read: $0.0390 / $0.0810 / $0.1510
-- Question at medium, cache write: $0.0620 / $0.0800 / $0.1220
+- Question at medium, 1-hour cache write (default): $0.0956 / $0.1136 / $0.1556
+- Question at medium, 5-minute cache write (`VERDICTUM_AI_QA_CACHE_TTL=5m`): $0.0620 / $0.0800 / $0.1220
 - Question at medium, cache read: $0.0082 / $0.0262 / $0.0682
-- Question at high, cache write: $0.0720 / $0.0980 / $0.1620
+- Question at high, 1-hour cache write: $0.1056 / $0.1316 / $0.1956
+- Question at high, 5-minute cache write: $0.0720 / $0.0980 / $0.1620
 - Question at high, cache read: $0.0182 / $0.0442 / $0.1082
 
 Per unit of work:
@@ -353,25 +400,34 @@ Per unit of work:
 - if each revision has no section selected, so all 7 AI sections are revised (2,100 calls): 300 × $0.3270 /
   $0.6210 / $1.1110 = **$98.11 / $186.31 / $333.31** (₹9,414 / ₹17,877 / ₹31,981)
 
-**Q&A: 1,000 questions answered** at the usual effort, medium, in sessions of 5 (200 writes + 800 reads):
+**Q&A: 1,000 questions answered** at the usual effort, medium, in sessions of 5 on the default 1-hour cache (200
+1-hour writes + 800 reads):
 
-- 200 × write + 800 × read = **$18.99 / $36.99 / $78.99** (₹1,822 / ₹3,549 / ₹7,579)
-- if every question is asked on its own (1,000 writes): $62.00 / $80.00 / $122.00 (₹5,949 / ₹7,676 / ₹11,706)
-- **comparison at effort high**, sessions of 5: $28.99 / $54.99 / $118.99 (₹2,782 / ₹5,276 / ₹11,417); every question
-  on its own: $72.00 / $98.00 / $162.00
+- 200 × write + 800 × read = **$25.71 / $43.71 / $85.71** (₹2,467 / ₹4,194 / ₹8,224), whether the questions of a
+  session are 2 or 50 minutes apart
+- if every question is asked on its own, with no follow-up within the hour (1,000 1-hour writes): $95.60 / $113.60 /
+  $155.60 (₹9,173 / ₹10,900 / ₹14,930)
+- **with the 5-minute cache** (`VERDICTUM_AI_QA_CACHE_TTL=5m`): sessions of 5 with questions less than 5 minutes
+  apart $18.99 / $36.99 / $78.99 (₹1,822 / ₹3,549 / ₹7,579); questions more than 5 minutes apart, or on their own,
+  are 1,000 writes: $62.00 / $80.00 / $122.00 (₹5,949 / ₹7,676 / ₹11,706)
+- **comparison at effort high**, sessions of 5: $35.71 / $61.71 / $125.71 (₹3,427 / ₹5,921 / ₹12,062); every
+  question on its own: $105.60 / $131.60 / $195.60. With the 5-minute cache: $28.99 / $54.99 / $118.99 and $72.00 /
+  $98.00 / $162.00
 
 ### 5.4 Grand total
 
 - **Total as asked** (200 facts steps + 250 drafts + 300 one-section revisions + 1,000 questions at medium):
-  $33.28 + $162.26 + $27.84 + $18.99 = **$242.37** low, $55.28 + $246.26 + $40.44 + $36.99 = **$378.97** typical,
-  $77.28 + $386.26 + $61.44 + $78.99 = **$603.97** high, which is **₹23,256 / ₹36,362 / ₹57,951**.
+  $33.28 + $162.26 + $27.84 + $25.71 = **$249.09** low, $55.28 + $246.26 + $40.44 + $43.71 = **$385.69** typical,
+  $77.28 + $386.26 + $61.44 + $85.71 = **$610.69** high, which is **₹23,900 / ₹37,007 / ₹58,596**.
 - **Broader reading** (200 full 3-step analyses, all 7 sections revised each time, same drafts and questions):
-  **$384.64 / $630.44 / $1,033.84** (₹36,907 / ₹60,491 / ₹99,197).
-- With the 1,000 questions at effort high instead of medium, the total as asked becomes $252.37 / $396.97 / $643.97
-  (₹24,215 / ₹38,089 / ₹61,789).
-- If every question is asked on its own instead of in sessions, add $43.01 (₹4,127) to any total.
+  **$391.36 / $637.16 / $1,040.56** (₹37,551 / ₹61,136 / ₹99,842).
+- With the 1,000 questions at effort high instead of medium, the total as asked becomes $259.09 / $403.69 / $650.69
+  (₹24,860 / ₹38,734 / ₹62,434).
+- If every question is asked on its own instead of in sessions, add $69.89 (₹6,706) to any total.
+- With `VERDICTUM_AI_QA_CACHE_TTL=5m`, each total is $6.72 (₹645) lower if the questions of a session are less than
+  5 minutes apart, and $36.29 (₹3,482) higher if they are more than 5 minutes apart (every question then writes).
 
-Rounded: the workload as asked costs about **$380 (about ₹36,000)**, with a plausible range of $240 to $600 for
+Rounded: the workload as asked costs about **$390 (about ₹37,000)**, with a plausible range of $250 to $610 for
 sample-sized cases. The 30-requests-per-hour limit means 1,750 requests need at least 59 user-hours, so this is a
 workload spread over many users or days.
 
@@ -385,12 +441,15 @@ workload spread over many users or days.
     write and about $0.008 to every cache read.
   - A case at the 150,000-token cap makes the cached part alone $0.756 per call. Above the cap each step, section
     and question selects its own passages, so every call writes and there are no reads: a typical facts step costs
-    about $0.98, a question about $0.78, and a 7-section draft about $6.21 (7 writes of $0.887).
+    about $0.98, a question about $1.23 on the 1-hour cache ($0.78 with `VERDICTUM_AI_QA_CACHE_TTL=5m`), and a
+    7-section draft about $6.21 (7 writes of $0.887). On such cases a follow-up question rarely sends the same
+    passages, so the 1-hour cache mostly adds the dearer write; a deployment whose cases are mostly above the cap
+    is cheaper with `VERDICTUM_AI_QA_CACHE_TTL=5m`.
 - **Thinking.** Output costs five times as much as input, and at effort `high` thinking is usually most of the
   output. It is the largest uncertainty in this estimate: the typical analysis step assumes 4,000 to 5,000
   thinking tokens ($0.08 to $0.10 per call).
-- **Caching.** Reads cost 5% of input, writes 125%. Drafting and Q&A sessions gain the most; one-off analysis steps
-  and isolated questions pay the write premium.
+- **Caching.** Reads cost 5% of input, 5-minute writes 125% and 1-hour writes (Q&A) 200%. Drafting and Q&A
+  sessions gain the most; one-off analysis steps and isolated questions pay the write premium.
 - **Number of AI sections** in a template (4 to 10 in the starter templates) and whether a revision covers one
   section or all of them.
 - **Analysis results in drafts.** Without an analysis run, a draft section's instruction is about 8,700 tokens
@@ -405,6 +464,8 @@ workload spread over many users or days.
    number of calls; cost divided by calls is the real cost per call. The same data is in `GET /api/admin/usage`.
 3. Check the cache columns: `cache_read_input_tokens` above 0 on the second and later draft sections confirms the
    drafting cache, and on issues or evidence steps it would show that the analysis steps do share a cache after all.
+   On `qa` calls it shows how often a follow-up question reads the 1-hour cache; if most `qa` calls only write,
+   questions are rarely followed up within the hour and `VERDICTUM_AI_QA_CACHE_TTL=5m` is cheaper.
 4. Compare the totals with the **Anthropic Console** (usage and cost pages), which shows what Anthropic actually
    bills. On Bedrock, compare with the AWS bill.
 5. Replace the per-call figures of section 5.2 with the measured ones and repeat the arithmetic of section 5.3:

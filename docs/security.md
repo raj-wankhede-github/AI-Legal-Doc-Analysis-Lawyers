@@ -737,8 +737,10 @@ Vision OCR is the only path on which images of client documents go to the AI pro
 5. **Back.** The returned text becomes the page text; the call is recorded in `ai_usage` (purpose `ocr.vision`,
    tokens, cost, status). A failed call leaves the page as Tesseract or the text layer left it, with a warning.
 
-Prompt caching uses ephemeral `cache_control` blocks on the provider side. No Claude API key was used during
-development: all AI behaviour was exercised through the offline demo provider and fake clients.
+Prompt caching uses ephemeral `cache_control` blocks on the provider side; the cached prefix (system prompt and
+case passages) lives there for 5 minutes after its last use, for Q&A for 1 hour (`VERDICTUM_AI_QA_CACHE_TTL`,
+`5m` shortens it). No Claude API key was used during development: all AI behaviour was exercised through the
+offline demo provider and fake clients.
 
 ## Privacy and GDPR considerations
 

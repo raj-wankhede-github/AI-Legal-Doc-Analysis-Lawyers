@@ -5,6 +5,11 @@ Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
 * ``system`` is one text block with ``cache_control: ephemeral``; the passage bundle is the first user content
   block, also cached, followed by the step instruction — so the prefix (system + bundle) is reused across the
   analysis steps and drafting sections of a case;
+* Q&A (``answer_with_citations``) puts its two breakpoints (system block, last document block) on the
+  lifetime ``VERDICTUM_AI_QA_CACHE_TTL``: ``"1h"`` (default) sends ``{"type": "ephemeral", "ttl": "1h"}`` on
+  both, so the rule "longer TTL entries before shorter ones" holds; ``"5m"`` sends the bare
+  ``{"type": "ephemeral"}`` as before. Analysis and drafting always send the bare 5-minute form. ``ttl`` needs
+  no beta header;
 * effort goes in ``output_config.effort``; no ``temperature``/``top_p``/``top_k``, no ``thinking`` (adaptive
   thinking is implicit on Claude Opus 5.5), no assistant prefill, no tools;
 * structured output uses ``output_config.format`` with the JSON schema produced by the SDK's own
@@ -52,6 +57,7 @@ from verdictum.ai.provider import (
     AIRequestError,
     AIRetryableError,
     AITruncatedError,
+    CacheTTL,
     CitationDocument,
     CitedAnswer,
     CitedTextBlock,
@@ -85,6 +91,13 @@ _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _NORMAL_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
 _TRUNCATION_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
 _EPHEMERAL: dict[str, str] = {"type": "ephemeral"}
+
+
+def cache_control(ttl: CacheTTL) -> dict[str, str]:
+    """A ``cache_control`` value: the bare API default for ``"5m"``, an explicit ``ttl`` for ``"1h"``."""
+    if ttl == "1h":
+        return {**_EPHEMERAL, "ttl": "1h"}
+    return dict(_EPHEMERAL)
 
 
 # --------------------------------------------------------------------------- client construction
@@ -170,6 +183,17 @@ def _get(obj: Any, name: str) -> Any:
     if isinstance(obj, dict):
         return obj.get(name)
     return getattr(obj, name, None)
+
+
+def _cache_split(usage: Any) -> dict[str, int | None]:
+    """``usage.cache_creation`` (cache writes per lifetime) as ``LLMUsage`` fields; ``None`` when absent."""
+    split = _get(usage, "cache_creation")
+    if split is None:
+        return {"cache_creation_5m_input_tokens": None, "cache_creation_1h_input_tokens": None}
+    return {
+        "cache_creation_5m_input_tokens": _int(_get(split, "ephemeral_5m_input_tokens")),
+        "cache_creation_1h_input_tokens": _int(_get(split, "ephemeral_1h_input_tokens")),
+    }
 
 
 def _supports_kwarg(func: Callable[..., Any], name: str) -> bool:
@@ -307,17 +331,19 @@ class AnthropicProvider:
             if document.context.strip():
                 block["context"] = document.context
             content.append(block)
+        # Both breakpoints share one lifetime, so a 1-hour entry never follows a 5-minute one.
+        ttl: CacheTTL = self.settings.ai_qa_cache_ttl
         if content:
-            content[-1]["cache_control"] = dict(_EPHEMERAL)
+            content[-1]["cache_control"] = cache_control(ttl)
         content.append({"type": "text", "text": question})
         params: dict[str, Any] = {
             "model": self.model,
             "max_tokens": self.settings.ai_max_output_tokens,
-            "system": self._system_blocks(system),
+            "system": self._system_blocks(system, ttl),
             "messages": [{"role": "user", "content": content}],
             "output_config": {"effort": self._effort(effort)},
         }
-        response, usage = self._send(purpose, params)
+        response, usage = self._send(purpose, params, cache_ttl=ttl)
         self._check_stop(purpose, response, usage)
         blocks_out = self._cited_blocks(purpose, _get(response, "content"), documents)
         return CitedAnswer(blocks=blocks_out, usage=usage)
@@ -360,10 +386,10 @@ class AnthropicProvider:
 
     # ------------------------------------------------------------------ internals
     @staticmethod
-    def _system_blocks(system: str) -> list[dict[str, Any]]:
+    def _system_blocks(system: str, ttl: CacheTTL = "5m") -> list[dict[str, Any]]:
         if not system.strip():
             raise ValueError("system prompt is empty")
-        return [{"type": "text", "text": system, "cache_control": dict(_EPHEMERAL)}]
+        return [{"type": "text", "text": system, "cache_control": cache_control(ttl)}]
 
     @staticmethod
     def _effort(effort: str) -> str:
@@ -371,7 +397,9 @@ class AnthropicProvider:
             raise ValueError(f"invalid effort {effort!r}")
         return effort
 
-    def _send(self, purpose: str, params: dict[str, Any]) -> tuple[Any, LLMUsage]:
+    def _send(
+        self, purpose: str, params: dict[str, Any], *, cache_ttl: CacheTTL = "5m"
+    ) -> tuple[Any, LLMUsage]:
         started = time.perf_counter()
         try:
             if self.fallbacks_enabled:
@@ -399,7 +427,7 @@ class AnthropicProvider:
             )
             raise error from exc
         latency_ms = int((time.perf_counter() - started) * 1000)
-        usage = self._usage(response, latency_ms)
+        usage = self._usage(response, latency_ms, cache_ttl)
         logger.info(
             "ai.request.completed",
             extra={
@@ -412,13 +440,15 @@ class AnthropicProvider:
                 "input_tokens": usage.input_tokens,
                 "output_tokens": usage.output_tokens,
                 "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+                "cache_creation_1h_input_tokens": usage.cache_creation_1h_input_tokens,
                 "cache_read_input_tokens": usage.cache_read_input_tokens,
+                "cache_ttl": usage.cache_ttl,
                 "iterations": len(usage.iterations),
             },
         )
         return response, usage
 
-    def _usage(self, response: Any, latency_ms: int) -> LLMUsage:
+    def _usage(self, response: Any, latency_ms: int, cache_ttl: CacheTTL = "5m") -> LLMUsage:
         raw = _get(response, "usage")
         served_model = _get(response, "model")
         model = served_model if isinstance(served_model, str) and served_model else self.model
@@ -427,6 +457,7 @@ class AnthropicProvider:
         iterations: list[UsageIteration] = []
         for item in _get(raw, "iterations") or []:
             item_model = _get(item, "model")
+            item_split = _cache_split(item)
             iterations.append(
                 UsageIteration(
                     model=item_model if isinstance(item_model, str) and item_model else self.model,
@@ -434,8 +465,11 @@ class AnthropicProvider:
                     output_tokens=_int(_get(item, "output_tokens")),
                     cache_creation_input_tokens=_int(_get(item, "cache_creation_input_tokens")),
                     cache_read_input_tokens=_int(_get(item, "cache_read_input_tokens")),
+                    cache_creation_5m_input_tokens=item_split["cache_creation_5m_input_tokens"],
+                    cache_creation_1h_input_tokens=item_split["cache_creation_1h_input_tokens"],
                 )
             )
+        split = _cache_split(raw)
         if iterations:
             totals = (
                 sum(i.input_tokens for i in iterations),
@@ -443,6 +477,15 @@ class AnthropicProvider:
                 sum(i.cache_creation_input_tokens for i in iterations),
                 sum(i.cache_read_input_tokens for i in iterations),
             )
+            if all(i.cache_creation_1h_input_tokens is not None for i in iterations):
+                split = {
+                    "cache_creation_5m_input_tokens": sum(
+                        i.cache_creation_5m_input_tokens or 0 for i in iterations
+                    ),
+                    "cache_creation_1h_input_tokens": sum(
+                        i.cache_creation_1h_input_tokens or 0 for i in iterations
+                    ),
+                }
         else:
             totals = (
                 _int(_get(raw, "input_tokens")),
@@ -461,6 +504,9 @@ class AnthropicProvider:
             request_id=request_id if isinstance(request_id, str) else None,
             stop_reason=stop_reason if isinstance(stop_reason, str) else None,
             iterations=iterations,
+            cache_creation_5m_input_tokens=split["cache_creation_5m_input_tokens"],
+            cache_creation_1h_input_tokens=split["cache_creation_1h_input_tokens"],
+            cache_ttl=cache_ttl,
         )
 
     def _check_stop(self, purpose: str, response: Any, usage: LLMUsage) -> None:

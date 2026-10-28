@@ -8,9 +8,9 @@ Flow of :func:`ask_question`:
    profile: ``"Document D2, 7 passages"``) — and keep the grouping as a
    :class:`~verdictum.ai.context.CitationIndex`;
 3. ``provider.answer_with_citations`` (model and effort of the ``qa`` feature from
-   :mod:`verdictum.ai.model_choice`) with the rendered ``qa_answer`` prompt (India profile: ``qa_answer_in``
-   and ``system_legal_analyst_in``; the answer is written in the case language, whatever language the
-   question is in — design D3);
+   :mod:`verdictum.ai.model_choice`; prompt-cache lifetime ``settings.ai_qa_cache_ttl``, 1 hour by default)
+   with the rendered ``qa_answer`` prompt (India profile: ``qa_answer_in`` and ``system_legal_analyst_in``;
+   the answer is written in the case language, whatever language the question is in — design D3);
 4. map every raw citation (``document_index``, ``start_block_index`` … ``end_block_index - 1``) back to chunk
    ids through that grouping; citations outside the request are dropped and logged (ids/indexes only);
 5. ``has_uncited_content``: some non-blank answer block without citations contains a factual-looking sentence

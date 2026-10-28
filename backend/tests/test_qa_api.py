@@ -383,6 +383,61 @@ def test_a_failed_call_is_costed_under_the_resolved_model(
     assert usage is not None and usage.model == "claude-haiku-5-5"
 
 
+@pytest.mark.parametrize(
+    ("model", "cache_write_1h", "fallback", "expected_cost"),
+    [
+        # Sonnet 5.5: 500*2 + 1000*10 + 20000*4 (its 1-hour write price) = 91000
+        ("claude-sonnet-5-5", 20_000, True, Decimal("0.091000")),
+        # Haiku 5.5 up to 100K prompt tokens: 500*0.10 + 1000*0.50 + 20000*0.20 = 4550
+        ("claude-haiku-5-5", 20_000, False, Decimal("0.004550")),
+        # Haiku 5.5 over 100K (500 + 120000): 500*0.50 + 1000*2.50 + 120000*1 = 122750
+        ("claude-haiku-5-5", 120_000, False, Decimal("0.122750")),
+    ],
+)
+def test_one_hour_qa_cache_on_the_firms_qa_model_is_priced_at_that_models_rate(
+    settings: Settings,
+    world: World,
+    as_user: Callable[[User], ApiClient],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    cache_write_1h: int,
+    fallback: bool,
+    expected_cost: Decimal,
+) -> None:
+    from tests.test_ai_anthropic_provider import FakeClient, make_message
+    from verdictum.ai.anthropic_provider import AnthropicProvider
+
+    usage = {
+        "input_tokens": 500,
+        "output_tokens": 1000,
+        "cache_creation_input_tokens": cache_write_1h,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": cache_write_1h},
+    }
+    client = FakeClient([make_message(text="Nincs adat.", model=model, usage=usage)])
+
+    def get_provider(settings: Settings, *, model: str | None = None) -> AnthropicProvider:
+        return AnthropicProvider(settings, client=client, model=model)
+
+    monkeypatch.setattr(qa_service, "get_provider", get_provider)
+    assert settings.ai_qa_cache_ttl == "1h" and settings.ai_fallbacks
+    world.firm.ai_model_settings = {"qa": {"model": model, "effort": "low"}}
+    db.commit()
+    assert ask(as_user(world.editor), world.case.id).status_code == 200
+
+    sent = client.beta.messages.calls if fallback else client.messages.calls
+    assert not (client.messages.calls if fallback else client.beta.messages.calls)  # Haiku: plain endpoint
+    (kwargs,) = sent
+    assert kwargs["model"] == model and kwargs["output_config"] == {"effort": "low"}
+    assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert kwargs["messages"][0]["content"][-2]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    db.expire_all()
+    row = db.scalar(select(AIUsage))
+    assert row is not None and row.model == model and row.cache_creation_input_tokens == cache_write_1h
+    assert row.cost_usd == expected_cost
+
+
 def test_demo_provider_is_used_by_default(
     settings: Settings, world: World, as_user: Callable[[User], ApiClient]
 ) -> None:

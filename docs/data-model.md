@@ -687,7 +687,7 @@ PostgreSQL claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`. SQLite uses a c
 | `provider` | varchar(30) | `anthropic` · `bedrock` · `demo` |
 | `model` | varchar(100) | The demo provider reports `demo-offline` |
 | `input_tokens`, `output_tokens` | integer | `input_tokens` excludes cached tokens (Claude API semantics) |
-| `cache_creation_input_tokens`, `cache_read_input_tokens` | integer | Prompt-cache accounting |
+| `cache_creation_input_tokens`, `cache_read_input_tokens` | integer | Prompt-cache accounting. Cache writes are the total of 5-minute and 1-hour writes; `cost_usd` prices each lifetime at its own rate |
 | `cost_usd` | numeric(12,6) | Computed by `ai/pricing.cost`. Unknown models are priced at the most expensive known rate |
 | `latency_ms` | integer | |
 | `status` | varchar(20) | `ok` · `error` · `refusal` · `truncated` |

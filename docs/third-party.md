@@ -420,7 +420,8 @@ no CDN and no external font. No e-mail is sent: invitation links are copied by t
 the choice of region are decisions for the firm. See [security.md, Privacy and GDPR
 considerations](security.md#privacy-and-gdpr-considerations) and
 [security.md, What leaves the host](security.md#what-leaves-the-host). Prompt caching uses ephemeral
-(5-minute) cache entries on the provider side.
+cache entries on the provider side: 5 minutes for analysis and drafting, 1 hour for Q&A
+(`VERDICTUM_AI_QA_CACHE_TTL`).
 
 **Network egress.** In `docker-compose.yml` the database network is `internal: true`, so it has no route out. The
 `api` container (on the `edge` network) and the `worker` container (on the `egress` network) can reach the

@@ -171,7 +171,10 @@ Supporting types, all in `ai/provider.py`:
   `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `latency_ms`, `request_id`,
   `stop_reason` and `iterations`. Token semantics follow the Claude API: `input_tokens` excludes cached
   tokens. `iterations` has one entry per sampling attempt when the server-side refusal fallback ran more than
-  one model.
+  one model. `cache_creation_input_tokens` counts cache writes of both lifetimes; the API's split
+  (`usage.cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`) is kept in
+  `cache_creation_5m_input_tokens` / `cache_creation_1h_input_tokens` (`None` when the response has none, also
+  per attempt), and `cache_ttl` (`5m` or `1h`) is the lifetime the request asked for.
 - **`CitationDocument(title, context, passages)`**: one case document for a citations request. Each passage
   becomes one citable content block.
 - **`RawCitation(document_index, start_block_index, end_block_index, cited_text)`**: indexes are 0-based and
@@ -233,6 +236,7 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_AI_EFFORT_REVISE` | `high` | `output_config.effort` for draft revision ("Revise with AI") |
 | `VERDICTUM_AI_EFFORT_QA` | `medium` | `output_config.effort` for Q&A |
 | `VERDICTUM_AI_EFFORT_OCR` | `low` | `output_config.effort` for vision OCR (`transcribe_page_image`) |
+| `VERDICTUM_AI_QA_CACHE_TTL` | `1h` | Prompt-cache lifetime of the two Q&A breakpoints: `1h` sends `"ttl": "1h"`, `5m` the bare 5-minute form. Analysis, drafting and revision always use 5 minutes (see [§5](#5-prompt-caching)) |
 | `VERDICTUM_AI_FALLBACKS` | `true` | Server-side refusal fallback on the Claude API (ignored on Bedrock; never sent for Claude Haiku 5.5) |
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` (min 1000) | Estimated-token cap for the passages of one request |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call |
@@ -365,7 +369,7 @@ attempt are reported in `usage.iterations` and priced per model.
 {
   "model": "claude-opus-5-5",
   "max_tokens": 16000,
-  "system": [{"type": "text", "text": "<system_legal_analyst>", "cache_control": {"type": "ephemeral"}}],
+  "system": [{"type": "text", "text": "<system_legal_analyst>", "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
   "messages": [{
     "role": "user",
     "content": [
@@ -374,7 +378,7 @@ attempt are reported in `usage.iterations` and priced per model.
        "citations": {"enabled": true},
        "title": "szerzodes.pdf",
        "context": "Dokumentum D1, 2 szakasz"},
-      {"type": "document", "...": "…", "cache_control": {"type": "ephemeral"}},
+      {"type": "document", "...": "…", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
       {"type": "text", "text": "<rendered qa_answer prompt with the question>"}
     ]
   }],
@@ -385,6 +389,10 @@ attempt are reported in `usage.iterations` and priced per model.
 - Each passage is one content block, so a citation's block indexes point at exactly one passage
   ([§11](#11-qa-mapping-native-citations-back-to-chunks)).
 - `cache_control` sits on the **last** document block, so system and documents are cached as one prefix.
+- Both breakpoints use the Q&A cache lifetime `VERDICTUM_AI_QA_CACHE_TTL`: `1h` (default) sends
+  `{"type": "ephemeral", "ttl": "1h"}` as shown, `5m` sends the bare `{"type": "ephemeral"}` that Q&A sent
+  before. Both breakpoints always share one lifetime, so the API's rule that 1-hour entries come before
+  5-minute ones always holds. See [§5](#5-prompt-caching).
 - **No `output_config.format`.** Citations and structured outputs cannot be combined (the API returns a 400).
   The answer is therefore free text with native citations, not JSON.
 - Empty passages and an empty question are rejected before sending (`ValueError`). `title` is cut to 200
@@ -526,11 +534,11 @@ Hindi Tesseract text also gets each `|` that stands for a danda turned back into
 
 Verdictum uses two ephemeral cache breakpoints per request (the API allows four):
 
-| Call | Breakpoint 1 | Breakpoint 2 | Not cached |
-|---|---|---|---|
-| Structured (analysis, drafting) | system block | passage bundle (first user block) | step instruction |
-| Citations (Q&A) | system block | last document block | question prompt |
-| Vision OCR | none | none | everything |
+| Call | Breakpoint 1 | Breakpoint 2 | Lifetime (TTL) | Not cached |
+|---|---|---|---|---|
+| Structured (analysis, drafting, revision) | system block | passage bundle (first user block) | 5 minutes (`{"type": "ephemeral"}`) | step instruction |
+| Citations (Q&A) | system block | last document block | `VERDICTUM_AI_QA_CACHE_TTL`: 1 hour by default (`"ttl": "1h"`), or 5 minutes | question prompt |
+| Vision OCR | none | none | none | everything |
 
 The cache is a prefix match, so the design aims to keep the cached prefix byte-identical:
 
@@ -543,8 +551,10 @@ The cache is a prefix match, so the design aims to keep the cached prefix byte-i
   own focus terms (step terms, section title and instructions, revision feedback, or the Q&A question). The
   selected passages and the bundle then differ, and the shared cache prefix ends after the system block. See
   `Run.selection_for` in `services/drafting.py` and `STEP_SPECS` in `services/analysis.py`.
-- **TTL.** Verdictum uses the default 5-minute ephemeral cache. The lifetime counts from the *start* of the
-  request that wrote or last read the entry, so generation time uses up part of it:
+- **TTL.** Analysis, drafting and revision use the default 5-minute cache; Q&A uses the 1-hour cache
+  (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the default; `5m` goes back to the 5-minute cache). The lifetime counts
+  from the *start* of the request that wrote or last read the entry, so generation time uses up part of it,
+  and every read restarts it at no extra cost:
   - **Drafting** runs all sections back to back in one job, so cache reads are expected from the second AI
     section on. This holds only while each section call starts within 5 minutes of the previous call's
     start. A section that takes longer to generate lets the entry expire.
@@ -552,7 +562,17 @@ The cache is a prefix match, so the design aims to keep the cached prefix byte-i
     within the TTL of the previous call. Anthropic's structured-outputs documentation also says that changing
     `output_config.format` invalidates the prompt cache, and the facts, issues and evidence steps send different
     schemas, so each step most likely writes its own entry; not yet measured ([AI costs](ai-costs.md)).
-  - **Q&A** follow-up questions on a case that fits the budget can reuse the cached documents.
+  - **Q&A** follow-up questions on a case that fits the budget reuse the cached documents when they start
+    within an hour of the previous question (5 minutes with `VERDICTUM_AI_QA_CACHE_TTL=5m`). Lawyers read an
+    answer and check its sources before asking the next question, so gaps of more than 5 minutes are normal.
+    A 1-hour cache write costs 2 times the input price instead of 1.25 times; it pays off when a follow-up
+    question comes more than 5 minutes but less than an hour after the previous one, and costs more when
+    questions come within 5 minutes anyway or no follow-up comes within the hour (figures in
+    [AI costs §3](ai-costs.md#prompt-caching)).
+  - **Ordering.** The API requires 1-hour entries to come before 5-minute entries in a request. Each request
+    uses one lifetime on both of its breakpoints, so the rule always holds. The `ttl` field needs no beta
+    header (Anthropic's prompt-caching page, read on 2026-10-28), and the same page lists the 1-hour cache on
+    the Claude API and on Amazon Bedrock.
 - **Effort.** Anthropic's caching documentation says a change of `effort` invalidates the message-level cache.
   Analysis and drafting share the bundle prefix only while they run with the same model and effort (by default
   Opus 5.5 at `high` for both); a revision shares it only while its model and effort equal them too. The cache
@@ -564,8 +584,10 @@ The cache is a prefix match, so the design aims to keep the cached prefix byte-i
 
 **How to check it works.** Every call records `cache_creation_input_tokens` and `cache_read_input_tokens`.
 Both appear in the `ai.request.completed` log event, on each `AIUsage` row, and in the totals of the admin
-usage report (`GET /api/admin/usage`). The report's recent calls show `cache_read_input_tokens`. Cache hit
-rates have **not** been measured against the live API yet.
+usage report (`GET /api/admin/usage`). The report's recent calls show `cache_read_input_tokens`. The log event
+also has `cache_creation_1h_input_tokens` (the 1-hour share of the writes, empty when the response had no split)
+and `cache_ttl`; the `AIUsage` row keeps only the total of both lifetimes, while its `cost_usd` already prices
+each lifetime at its own rate. Cache hit rates have **not** been measured against the live API yet.
 
 ---
 
@@ -1117,27 +1139,33 @@ because no request reached the provider.
 
 ### Price table (`backend/verdictum/ai/pricing.py`)
 
-USD per million tokens. `cache_write` is the price for the 5-minute ephemeral cache, the only TTL Verdictum
-uses.
+USD per million tokens. `cache_write` is the price of a 5-minute cache write (analysis, drafting, revision),
+`cache_write_1h` the price of a 1-hour cache write (Q&A by default).
 
-| Model | Input | Output | Cache write | Cache read |
-|---|---|---|---|---|
-| `claude-opus-5-5` (default) | 4.00 | 20.00 | 5.00 | 0.20 |
-| `claude-sonnet-5-5` | 2.00 | 10.00 | 2.50 | 0.10 |
-| `claude-haiku-5-5`, prompt up to 100,000 tokens | 0.10 | 0.50 | 0.125 | 0.01 |
-| `claude-haiku-5-5`, prompt over 100,000 tokens | 0.50 | 2.50 | 0.625 | 0.05 |
-| `claude-opus-5` (refusal-fallback target of Opus 5.5) | 5.00 | 25.00 | 6.25 | 0.50 |
-| `claude-opus-4-8` (refusal-fallback target of Opus 5.5) | 5.00 | 25.00 | 6.25 | 0.50 |
-| `claude-sonnet-5` (refusal-fallback target of Sonnet 5.5) | 2.00 | 10.00 | 2.50 | 0.20 |
+| Model | Input | Output | Cache write, 5 min | Cache write, 1 h | Cache read |
+|---|---|---|---|---|---|
+| `claude-opus-5-5` (default) | 4.00 | 20.00 | 5.00 | 8.00 | 0.20 |
+| `claude-sonnet-5-5` | 2.00 | 10.00 | 2.50 | 4.00 | 0.10 |
+| `claude-haiku-5-5`, prompt up to 100,000 tokens | 0.10 | 0.50 | 0.125 | 0.20 | 0.01 |
+| `claude-haiku-5-5`, prompt over 100,000 tokens | 0.50 | 2.50 | 0.625 | 1.00 | 0.05 |
+| `claude-opus-5` (refusal-fallback target of Opus 5.5) | 5.00 | 25.00 | 6.25 | 10.00 | 0.50 |
+| `claude-opus-4-8` (refusal-fallback target of Opus 5.5) | 5.00 | 25.00 | 6.25 | 10.00 | 0.50 |
+| `claude-sonnet-5` (refusal-fallback target of Sonnet 5.5) | 2.00 | 10.00 | 2.50 | 4.00 | 0.20 |
 
-Anthropic list prices, read on 2026-10-28 from https://platform.claude.com/docs/en/about-claude/pricing. The
-cache read is 0.05 times input on Opus 5.5 and Sonnet 5.5 and 0.1 times on the other models.
+Anthropic list prices, read on 2026-10-28 from https://platform.claude.com/docs/en/about-claude/pricing. A
+5-minute cache write is 1.25 times input and a 1-hour one 2 times input on every model. The cache read is 0.05
+times input on Opus 5.5 and Sonnet 5.5 and 0.1 times on the other models.
 
 The formula is:
 
 ```
-cost = (input × in + output × out + cache_creation × write + cache_read × read) / 1,000,000
+cost = (input × in + output × out + cache_write_5m × write + cache_write_1h × write_1h
+        + cache_read × read) / 1,000,000
 ```
+
+`cache_write_5m` and `cache_write_1h` come from the API's split of the cache writes
+(`usage.cache_creation`); writes the split does not cover, or all of them when a response has no split, are
+priced at the lifetime the request asked for (`LLMUsage.cache_ttl`, see `pricing.split_cache_writes`).
 
 The result is rounded half-up to 6 decimals (`COST_QUANTUM`).
 
@@ -1145,18 +1173,18 @@ The result is rounded half-up to 6 decimals (`COST_QUANTUM`).
   (`-v1:0`, `[1m]`) are stripped. Dated snapshots such as `claude-opus-5-5-20261001` match their base id.
 - **Fallback attempts** (`usage.iterations`) are each priced at the rate of the model that ran them.
 - **Haiku 5.5's long-prompt tier** is chosen per call, and per attempt when there are iterations
-  (`ModelPrice.for_prompt`). The prompt length is input + cache write + cache read, as Anthropic counts it; above
-  100,000 tokens every token of the call, output included, is priced at the higher row. Output tokens do not count
-  towards the threshold.
+  (`ModelPrice.for_prompt`). The prompt length is input + cache writes (both lifetimes) + cache read, as Anthropic
+  counts it; above 100,000 tokens every token of the call, output included, is priced at the higher row. Output
+  tokens do not count towards the threshold.
 - **The demo provider** and a missing usage cost `0`.
 - **Unknown models** are priced at the **most expensive** known rate, and a warning is logged once
   (`ai.pricing.unknown_model`). For budgets, over-counting is the safe way to fail.
 - **Overrides.** `pricing.set_price(model, ModelPrice(...))` overrides a rate at runtime, for example for
   negotiated or Bedrock regional prices. This is currently possible **in code only**; there is no environment
-  variable yet.
-- **Known gaps in the table.** Bedrock's partner pricing may differ, and the 1-hour cache write, the Batch API
-  and US-only inference (`inference_geo`, 1.1 times) are not priced because Verdictum does not use them. Check
-  the table against your contract before relying on budgets.
+  variable yet. An override without `cache_write_1h` prices 1-hour writes at 2 times its input price.
+- **Known gaps in the table.** Bedrock's partner pricing may differ, and the Batch API and US-only inference
+  (`inference_geo`, 1.1 times) are not priced because Verdictum does not use them. Check the table against your
+  contract before relying on budgets.
 
 **Illustrative arithmetic, not a measurement.** Take a case whose passages make a 60,000-token bundle, with a
 1,000-token system prompt, on `claude-opus-5-5`. Each product below is tokens × USD per MTok, and the sum is

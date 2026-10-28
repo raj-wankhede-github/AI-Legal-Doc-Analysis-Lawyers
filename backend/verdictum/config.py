@@ -107,6 +107,10 @@ class Settings(BaseSettings):
     ai_effort_revise: Effort = "high"
     ai_effort_qa: Effort = "medium"
     ai_effort_ocr: Effort = "low"
+    # Prompt-cache lifetime of Q&A requests. "1h" keeps a case's documents cached between questions asked more
+    # than 5 minutes apart (a 1-hour cache write costs 2x input instead of 1.25x); "5m" restores the API
+    # default. Analysis, drafting and revision always use the 5-minute cache.
+    ai_qa_cache_ttl: Literal["5m", "1h"] = "1h"
     ai_fallbacks: bool = True
     ai_context_token_budget: int = Field(default=150_000, ge=1_000)
     ai_max_output_tokens: int = Field(default=16_000, ge=256)
