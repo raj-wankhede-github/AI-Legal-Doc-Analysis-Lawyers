@@ -1083,10 +1083,15 @@ uses.
 | Model | Input | Output | Cache write | Cache read |
 |---|---|---|---|---|
 | `claude-opus-5-5` (default) | 4.00 | 20.00 | 5.00 | 0.20 |
-| `claude-sonnet-5-5` | 2.00 | 10.00 | 2.50 | 0.20 |
-| `claude-haiku-5-5` | 0.10 | 0.50 | 0.125 | 0.01 |
-| `claude-opus-5` (refusal-fallback target) | 5.00 | 25.00 | 6.25 | 0.50 |
-| `claude-opus-4-8` (refusal-fallback target) | 5.00 | 25.00 | 6.25 | 0.50 |
+| `claude-sonnet-5-5` | 2.00 | 10.00 | 2.50 | 0.10 |
+| `claude-haiku-5-5`, prompt up to 100,000 tokens | 0.10 | 0.50 | 0.125 | 0.01 |
+| `claude-haiku-5-5`, prompt over 100,000 tokens | 0.50 | 2.50 | 0.625 | 0.05 |
+| `claude-opus-5` (refusal-fallback target of Opus 5.5) | 5.00 | 25.00 | 6.25 | 0.50 |
+| `claude-opus-4-8` (refusal-fallback target of Opus 5.5) | 5.00 | 25.00 | 6.25 | 0.50 |
+| `claude-sonnet-5` (refusal-fallback target of Sonnet 5.5) | 2.00 | 10.00 | 2.50 | 0.20 |
+
+Anthropic list prices, read on 2026-10-28 from https://platform.claude.com/docs/en/about-claude/pricing. The
+cache read is 0.05 times input on Opus 5.5 and Sonnet 5.5 and 0.1 times on the other models.
 
 The formula is:
 
@@ -1099,15 +1104,19 @@ The result is rounded half-up to 6 decimals (`COST_QUANTUM`).
 - **Model ids are normalised.** Platform prefixes (`anthropic.`, `eu.anthropic.`) and version suffixes
   (`-v1:0`, `[1m]`) are stripped. Dated snapshots such as `claude-opus-5-5-20261001` match their base id.
 - **Fallback attempts** (`usage.iterations`) are each priced at the rate of the model that ran them.
+- **Haiku 5.5's long-prompt tier** is chosen per call, and per attempt when there are iterations
+  (`ModelPrice.for_prompt`). The prompt length is input + cache write + cache read, as Anthropic counts it; above
+  100,000 tokens every token of the call, output included, is priced at the higher row. Output tokens do not count
+  towards the threshold.
 - **The demo provider** and a missing usage cost `0`.
 - **Unknown models** are priced at the **most expensive** known rate, and a warning is logged once
   (`ai.pricing.unknown_model`). For budgets, over-counting is the safe way to fail.
 - **Overrides.** `pricing.set_price(model, ModelPrice(...))` overrides a rate at runtime, for example for
   negotiated or Bedrock regional prices. This is currently possible **in code only**; there is no environment
   variable yet.
-- **Known gaps in the table.** Bedrock's partner pricing may differ. Anthropic lists a higher Haiku 5.5 rate
-  for prompts above 100K tokens, and the table uses one flat rate. Check the table against your contract
-  before relying on budgets.
+- **Known gaps in the table.** Bedrock's partner pricing may differ, and the 1-hour cache write, the Batch API
+  and US-only inference (`inference_geo`, 1.1 times) are not priced because Verdictum does not use them. Check
+  the table against your contract before relying on budgets.
 
 **Illustrative arithmetic, not a measurement.** Take a case whose passages make a 60,000-token bundle, with a
 1,000-token system prompt, on `claude-opus-5-5`. Each product below is tokens × USD per MTok, and the sum is
@@ -1309,7 +1318,7 @@ deliberately simple.
 | Streaming | All calls are non-streaming with a 600 s timeout per attempt. Long generations risk timeouts, and a larger `max_tokens` makes that more likely (see [§3](#3-models-effort-and-other-settings)) | Switch to `messages.stream(...).get_final_message()` if longer outputs are needed |
 | Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
 | Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |
-| Pricing | Overrides only in code (`set_price`). Bedrock and long-prompt price tiers are not modelled | Add a `VERDICTUM_AI_PRICE_OVERRIDES` setting applied at start-up |
+| Pricing | Overrides only in code (`set_price`). Bedrock price tiers are not modelled | Add a `VERDICTUM_AI_PRICE_OVERRIDES` setting applied at start-up |
 | Budget | Soft limit; concurrent requests can overshoot | Reserve estimated cost before the call if hard caps are required |
 | Large cases | Lexical ranking only; no embeddings. Bundles differ per step for cases above the budget, which reduces cache reuse | Measure on real case sizes; consider embeddings or a cached per-case selection when needed |
 | Prior results | If an analysis result exceeds 120,000 characters, the compact JSON is cut at that length | Summarise or page prior results instead of cutting them |

@@ -195,6 +195,32 @@ cost in US$ = (input × 4 + cache write × 5 + cache read × 0.20 + output × 20
 
 That figure is an estimate computed from list prices, not Anthropic's invoice; Anthropic bills in US$.
 
+### Other models in the price table
+
+Verdictum calls only Opus 5.5 by default (section 2). The other rows of `pricing.py` price the refusal-fallback
+models and a deployment that sets `VERDICTUM_ANTHROPIC_MODEL` to another model. List prices from the same page, read
+on 2026-10-28, in US$ per MTok as input / 5-minute cache write / cache read / output:
+
+- **Claude Sonnet 5.5** (`claude-sonnet-5-5`): $2 / $2.50 / $0.10 / $10. The cache read is 0.05 times input, as on
+  Opus 5.5 (the page's footnote: "Cache hits and refreshes on Claude Opus 5.5 and Claude Sonnet 5.5 are priced at
+  0.05x the base input price").
+- **Claude Sonnet 5** (`claude-sonnet-5`), the model Sonnet 5.5's server-side fallback retries on: $2 / $2.50 /
+  $0.20 / $10.
+- **Claude Haiku 5.5** (`claude-haiku-5-5`), prompts up to 100,000 tokens: $0.10 / $0.125 / $0.01 / $0.50.
+- **Claude Haiku 5.5, prompts over 100,000 tokens:** $0.50 / $0.625 / $0.05 / $2.50, five times every price. The
+  page says: "A request's prompt length counts all of its input tokens, including cache reads and cache writes.
+  Each request is priced on its own". `pricing.py` therefore picks the tier for each call (each attempt of a
+  fallback) from that call's own usage: when input + cache write + cache read is above 100,000 tokens, every token
+  of the call, output included, is priced at the higher tier. Exactly 100,000 tokens still pays the lower prices;
+  output tokens do not count towards the threshold.
+- **Claude Opus 5 and Claude Opus 4.8** (`claude-opus-5`, `claude-opus-4-8`), the fallback models of Opus 5.5:
+  $5 / $6.25 / $0.50 / $25.
+
+Corrected on 2026-10-28. Before that, `pricing.py` priced Sonnet 5.5 cache reads at $0.20 (twice the list price),
+priced every Haiku 5.5 call at the lower tier (so a call over 100,000 prompt tokens was recorded at a fifth of its
+cost), and had no row for Claude Sonnet 5 (a Sonnet 5 fallback attempt was priced as an unknown model, at the most
+expensive known rate, $5 / $25). None of this changes the Opus 5.5 figures of section 5.
+
 ## 5. Cost estimate for a sample workload
 
 The workload, as asked by the product owner: **200 analysis-step runs, 250 drafts generated, 300 AI revisions and

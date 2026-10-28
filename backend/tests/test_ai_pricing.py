@@ -61,13 +61,114 @@ def test_combined_cost_including_cache_tokens_is_quantized() -> None:
     assert value.as_tuple().exponent == -6
 
 
-def test_other_models() -> None:
-    assert pricing.cost(
-        usage("claude-sonnet-5-5", input_tokens=1_000_000, output_tokens=1_000_000)
-    ) == Decimal("12")
-    assert pricing.cost(usage("claude-haiku-5-5", cache_write=1_000_000, cache_read=1_000_000)) == Decimal(
-        "0.135"
+# Anthropic list prices in US$ per MTok (input, output, 5-minute cache write, cache read), read on 2026-10-28
+# from https://platform.claude.com/docs/en/about-claude/pricing. Haiku 5.5: the tier for prompts up to 100,000
+# tokens.
+LIST_PRICES = {
+    "claude-opus-5-5": ("4", "20", "5", "0.20"),
+    "claude-sonnet-5-5": ("2", "10", "2.50", "0.10"),
+    "claude-haiku-5-5": ("0.10", "0.50", "0.125", "0.01"),
+    "claude-opus-5": ("5", "25", "6.25", "0.50"),
+    "claude-opus-4-8": ("5", "25", "6.25", "0.50"),
+    "claude-sonnet-5": ("2", "10", "2.50", "0.20"),
+}
+FIELDS = ("input_tokens", "output_tokens", "cache_write", "cache_read")
+
+
+def test_the_table_lists_exactly_the_known_models() -> None:
+    assert set(pricing.DEFAULT_PRICES) == set(LIST_PRICES)
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "per_mtok"),
+    [
+        (model, field, price)
+        for model, prices in LIST_PRICES.items()
+        for field, price in zip(FIELDS, prices, strict=True)
+    ],
+)
+def test_every_row_matches_the_list_price(model: str, field: str, per_mtok: str) -> None:
+    # 10,000 tokens keep Haiku 5.5 in its lower tier; 10,000 tokens cost per_mtok / 100.
+    assert pricing.cost(usage(model, **{field: 10_000})) == (Decimal(per_mtok) / 100).quantize(
+        pricing.COST_QUANTUM
     )
+
+
+def test_sonnet_5_5_cache_reads_cost_a_twentieth_of_input() -> None:
+    assert pricing.cost(usage("claude-sonnet-5-5", cache_read=1_000_000)) == Decimal("0.10")
+    one_million_each = usage("claude-sonnet-5-5", input_tokens=1_000_000, output_tokens=1_000_000)
+    assert pricing.cost(one_million_each) == Decimal("12")
+
+
+# ----------------------------------------------------------------------------- Haiku 5.5 long-prompt tier
+def haiku(
+    *, input_tokens: int = 0, output_tokens: int = 0, cache_write: int = 0, cache_read: int = 0
+) -> Decimal:
+    return pricing.cost(
+        usage(
+            "claude-haiku-5-5",
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_write=cache_write,
+            cache_read=cache_read,
+        )
+    )
+
+
+def test_haiku_long_prompt_tier_prices() -> None:
+    long_prompt = pricing.DEFAULT_PRICES["claude-haiku-5-5"].long_prompt
+    over_100k = (Decimal("0.50"), Decimal("2.50"), Decimal("0.625"), Decimal("0.05"))
+    assert long_prompt == pricing.ModelPrice(*over_100k)
+    assert pricing.DEFAULT_PRICES["claude-haiku-5-5"].long_prompt_threshold == 100_000
+
+
+def test_haiku_tier_boundary_on_uncached_input() -> None:
+    # Up to 100,000 prompt tokens: $0.10 / $0.50. One token more: $0.50 / $2.50 for the whole request.
+    assert haiku(input_tokens=100_000, output_tokens=1_000) == Decimal("0.010500")  # 10000 + 500
+    assert haiku(input_tokens=100_001, output_tokens=1_000) == Decimal("0.052501")  # 50000.5 + 2500
+
+
+def test_haiku_tier_boundary_counts_cache_writes_and_reads() -> None:
+    # 40,000 + 30,000 + 30,000 = 100,000 prompt tokens: lower tier.
+    # (40000*0.10 + 30000*0.125 + 30000*0.01 + 1000*0.50) = 4000 + 3750 + 300 + 500 = 8550
+    assert haiku(input_tokens=40_000, cache_write=30_000, cache_read=30_000, output_tokens=1_000) == Decimal(
+        "0.008550"
+    )
+    # One more cache-read token makes 100,001: every token pays the higher tier, the cache hit too.
+    # (40000*0.50 + 30000*0.625 + 30001*0.05 + 1000*2.50) = 20000 + 18750 + 1500.05 + 2500 = 42750.05
+    assert haiku(input_tokens=40_000, cache_write=30_000, cache_read=30_001, output_tokens=1_000) == Decimal(
+        "0.042750"
+    )
+
+
+def test_haiku_prompt_made_only_of_cache_reads_still_pays_the_higher_tier() -> None:
+    assert haiku(input_tokens=1, cache_read=100_000) == Decimal("0.005001")  # 0.5 + 5000
+    assert haiku(cache_read=100_000) == Decimal("0.001000")
+
+
+def test_haiku_output_tokens_do_not_count_towards_the_threshold() -> None:
+    assert haiku(input_tokens=60_000, output_tokens=60_000) == Decimal("0.036000")  # 6000 + 30000
+
+
+def test_haiku_tier_is_chosen_per_attempt() -> None:
+    # Two attempts of 60,000 prompt tokens each: 120,000 in total, but each request stays in the lower tier.
+    value = pricing.cost(
+        usage(
+            "claude-haiku-5-5",
+            input_tokens=120_000,
+            iterations=[
+                UsageIteration("claude-haiku-5-5", input_tokens=60_000, output_tokens=0),
+                UsageIteration("claude-haiku-5-5", input_tokens=60_000, output_tokens=0),
+            ],
+        )
+    )
+    assert value == Decimal("0.012000")
+
+
+def test_for_prompt_on_a_flat_rate_model_returns_itself() -> None:
+    opus = pricing.DEFAULT_PRICES["claude-opus-5-5"]
+    assert opus.long_prompt is None
+    assert opus.for_prompt(900_000) is opus
 
 
 def test_demo_and_missing_usage_are_free() -> None:
@@ -126,6 +227,36 @@ def test_iterations_are_priced_per_model() -> None:
         )
     )
     assert value == Decimal("34")  # 4 (declined attempt) + 5 + 25 (fallback)
+
+
+def test_sonnet_5_fallback_iteration_is_priced_as_sonnet_5(caplog: pytest.LogCaptureFixture) -> None:
+    # Sonnet 5.5 declines, the server-side fallback answers on Claude Sonnet 5 within the same call.
+    with caplog.at_level(logging.WARNING, logger="verdictum.ai.pricing"):
+        value = pricing.cost(
+            usage(
+                "claude-sonnet-5",
+                input_tokens=20_000,
+                output_tokens=5_000,
+                cache_read=200_000,
+                iterations=[
+                    UsageIteration("claude-sonnet-5-5", 10_000, 0, cache_read_input_tokens=100_000),
+                    UsageIteration("claude-sonnet-5", 10_000, 5_000, cache_read_input_tokens=100_000),
+                ],
+            )
+        )
+    # Sonnet 5.5: 10000*2 + 100000*0.10 = 30000; Sonnet 5: 10000*2 + 100000*0.20 + 5000*10 = 90000
+    assert value == Decimal("0.120000")
+    assert not [r for r in caplog.records if r.getMessage() == "ai.pricing.unknown_model"]
+
+
+def test_unknown_models_use_the_most_expensive_tier_as_a_flat_rate() -> None:
+    expensive_tier = pricing.ModelPrice(Decimal(90), Decimal(99), Decimal(1), Decimal(1))
+    one = Decimal(1)
+    tiered = pricing.ModelPrice(one, one, one, one, long_prompt=expensive_tier, long_prompt_threshold=10)
+    pricing.set_price("claude-tiered-test", tiered)
+    # A short prompt of an unknown model still pays the highest known rate: 1*90 + 1000000*99.
+    value = pricing.cost(usage("claude-future-9", input_tokens=1, output_tokens=1_000_000))
+    assert value == Decimal("99.000090")
 
 
 def test_negative_counts_are_ignored() -> None:
