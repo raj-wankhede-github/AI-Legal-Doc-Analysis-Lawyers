@@ -656,8 +656,9 @@ What each provider receives, and how costs are priced and budgeted:
 │   │   └── main.py, worker.py, jobs.py, cli.py, seed.py (demo data), config.py, db.py, errors.py, logging.py
 │   ├── alembic/                  migrations: 0001_initial (schema, RLS policies, audit triggers, grants),
 │   │                             0002 (legal profile, content languages, hi/mr locales, per-language FTS),
-│   │                             0003 (search index for the stem-prefix match)
-│   ├── tests/                    pytest suite (72 test modules plus shared helpers and fixtures)
+│   │                             0003 (search index for the stem-prefix match),
+│   │                             0004 (the firm's AI model and effort per feature)
+│   ├── tests/                    pytest suite (73 test modules plus shared helpers and fixtures)
 │   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun, eng, hin, mar)
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
@@ -709,7 +710,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
   translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migrations (`0001_initial` with PostgreSQL RLS, `0002` for legal profiles and
-  content languages, `0003` for the search index of the stem-prefix match); Dockerfiles, Docker Compose and
+  content languages, `0003` for the search index of the stem-prefix match, `0004` for the firm's AI model and
+  effort per feature); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,

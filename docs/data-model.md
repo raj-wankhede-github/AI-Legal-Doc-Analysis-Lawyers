@@ -991,7 +991,8 @@ feedback out of the 4 KB job payload.
 {
   "done": 3,
   "total": 10,
-  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid"},
+  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid",
+              "ai_choice": {"model": "claude-opus-5-5", "effort": "high"}},
   "partial": {
     "fingerprint": {"template_version": 2},
     "sections": {"fejlec": {"key": "fejlec", "title": "…", "kind": "fixed", "paragraphs": [], "missing_information": []}},
@@ -1003,6 +1004,10 @@ feedback out of the 4 KB job payload.
 
 * A **revision** request is `{"id", "kind": "revise", "user_id", "base_version_no", "section_keys": [...],
   "feedback": "…"}`, and its fingerprint is `{"base_version_no": n}`.
+* `request.ai_choice` is the model and effort the job resolved when it first ran (`ai/model_choice.py`). An
+  automatic retry or a stale-lock re-queue takes it up again while it is still allowed, so all sections of one
+  draft come from one model; an administrator's retry of a failed job resolves the firm's current choice and
+  overwrites it.
 * A job whose `request_id` no longer matches `request.id` is obsolete (superseded) and does nothing.
 * **On success** the column is reset to `{"done": total, "total": total}`.
 * **On failure** the request and partial results are kept so an administrator can retry the job

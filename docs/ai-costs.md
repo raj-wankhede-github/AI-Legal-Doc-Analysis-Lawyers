@@ -68,7 +68,8 @@ differ per feature, at two levels (`backend/verdictum/ai/model_choice.py`):
 - **Firm choice, set by a firm administrator.** Under *Settings > AI model and effort per feature* an administrator
   picks, per feature, Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 and an effort (all three accept `low` to `max`), or
   keeps the deployment default. The choice applies to every lawyer and assistant of that firm for new AI work; a job
-  that has started keeps the model and effort it began with, so all sections of one draft use one model. Lawyers
+  that has started keeps the model and effort it began with, also through its automatic retries, so all sections of
+  one draft use one model (only an administrator's retry of a failed job takes the current choice). Lawyers
   and assistants neither see nor change it, and every change is in the audit log (`firm.ai_model_settings_changed`,
   with the previous and new model and effort). API: `GET`/`PATCH /api/admin/ai-settings`
   ([API §2.11](api.md#211-administration-apiadmin)).

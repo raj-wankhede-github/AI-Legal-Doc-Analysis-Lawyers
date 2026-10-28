@@ -21,6 +21,7 @@ from tests.test_drafts_helpers import (
     setup_drafting,
     setup_drafting_in,
 )
+from verdictum.ai import model_choice
 from verdictum.ai.demo import DemoProvider
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
@@ -487,6 +488,108 @@ def test_firm_model_settings_choose_model_and_effort_of_generation_and_revision(
     run_jobs(app)
     assert models == ["claude-haiku-5-5"]  # one provider for the whole revision job
     assert [c["effort"] for c in fake.calls] == ["max"] * len(ai_keys(world))
+
+
+def _record_models(monkeypatch, fake: ScriptedProvider) -> list[str | None]:
+    models: list[str | None] = []
+
+    def get_provider(settings: object = None, *, model: str | None = None) -> ScriptedProvider:
+        models.append(model)
+        return fake
+
+    monkeypatch.setattr(drafting, "get_provider", get_provider)
+    return models
+
+
+@pytest.mark.parametrize("kind", ["generate", "revise"])
+def test_an_automatic_retry_keeps_the_model_and_effort_the_job_started_with(
+    world, db, app, monkeypatch, frozen_time, kind
+):
+    """A firm choice changed while a job waits for its retry applies to new work only: the retry resumes on
+    the job's first model and effort, so all sections of one draft come from one model."""
+    feature = "draft" if kind == "generate" else "revise"
+    fake = ScriptedProvider()
+    models = _record_models(monkeypatch, fake)
+    draft = new_draft(world, db)
+    if kind == "revise":
+        run_jobs(app)
+        drafting.request_revision(
+            db, draft=reload(db, draft), user_id=world.owner.id, feedback="Rövidebben.", section_keys=None
+        )
+        db.commit()
+        models.clear()
+        fake.calls.clear()
+    world.firm.ai_model_settings = {feature: {"model": "claude-sonnet-5-5", "effort": "low"}}
+    db.commit()
+    fake.script = [None, AIRetryableError("overloaded")]
+    assert run_jobs(app) == 1
+    job = job_of(db, f"draft.{kind}")
+    assert job.status == "queued" and job.attempts == 1
+    stored = reload(db, draft)
+    pinned = stored.generation_progress["request"]["ai_choice"]
+    assert pinned == {"model": "claude-sonnet-5-5", "effort": "low"}
+
+    world.firm.ai_model_settings = {feature: {"model": "claude-haiku-5-5", "effort": "max"}}
+    db.commit()
+    frozen_time.advance(seconds=61)
+    assert run_jobs(app) == 1
+    assert job_of(db, f"draft.{kind}").status == "succeeded"
+    assert models == ["claude-sonnet-5-5", "claude-sonnet-5-5"]
+    assert {c["effort"] for c in fake.calls} == {"low"}
+    assert len(fake.calls) == len(ai_keys(world)) + 1  # the failed section ran twice, all on the first choice
+
+    # new work uses the new choice
+    models.clear()
+    fake.calls.clear()
+    drafting.request_revision(
+        db, draft=reload(db, draft), user_id=world.owner.id, feedback="Még rövidebben.", section_keys=None
+    )
+    db.commit()
+    world.firm.ai_model_settings = {"revise": {"model": "claude-haiku-5-5", "effort": "max"}}
+    db.commit()
+    run_jobs(app)
+    assert models == ["claude-haiku-5-5"] and {c["effort"] for c in fake.calls} == {"max"}
+
+
+def test_an_administrators_retry_of_a_failed_job_uses_the_current_choice(world, db, app, monkeypatch):
+    fake = ScriptedProvider([None, AIRefusalError("declined", category="general_harms")])
+    models = _record_models(monkeypatch, fake)
+    world.firm.ai_model_settings = {"draft": {"model": "claude-haiku-5-5", "effort": "low"}}
+    db.commit()
+    draft = new_draft(world, db)
+    run_jobs(app)
+    assert reload(db, draft).generation_state == "failed"
+
+    # the administrator switches drafting to a model with a refusal fallback, then retries the failed job
+    world.firm.ai_model_settings = {"draft": {"model": "claude-opus-5-5", "effort": "high"}}
+    db.commit()
+    job = job_of(db)
+    job.status, job.attempts, job.finished_at = "queued", 0, None
+    db.commit()
+    run_jobs(app)
+    stored = reload(db, draft)
+    assert stored.generation_state == "idle" and stored.current_version_no == 1
+    assert models == ["claude-haiku-5-5", "claude-opus-5-5"]
+    remaining = len(ai_keys(world)) - 1  # the first AI section was finished before the refusal
+    assert [c["effort"] for c in fake.calls] == ["low", "low"] + ["high"] * remaining
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ({"model": "claude-sonnet-5-5", "effort": "low"}, ("claude-sonnet-5-5", "low")),
+        ({"model": "claude-opus-4-8", "effort": "medium"}, ("claude-opus-4-8", "medium")),  # the default
+        ({"model": "claude-opus-4-1", "effort": "high"}, None),  # neither allowed nor the default
+        ({"model": "claude-haiku-5-5", "effort": "adaptive"}, None),
+        ({"model": "claude-haiku-5-5"}, None),
+        ("claude-haiku-5-5", None),
+        (None, None),
+    ],
+)
+def test_a_stored_job_choice_is_only_taken_up_while_it_is_allowed(settings, record, expected):
+    settings.ai_model_draft = "claude-opus-4-8"  # VERDICTUM_AI_MODEL_DRAFT, outside the firm allow-list
+    choice = model_choice.pinned(settings, record, "draft")
+    assert (None if choice is None else (choice.model, choice.effort)) == expected
 
 
 def test_revision_prompt_and_section_targeting(world, db, app, provider, settings):

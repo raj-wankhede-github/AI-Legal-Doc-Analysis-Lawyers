@@ -14,7 +14,9 @@ scanned pages).
   default.
 
 :func:`resolve` is the one place that decides; every AI call site (analysis, Q&A, draft generation, revision,
-vision OCR) resolves once per job or request and keeps that model and effort for all of its calls.
+vision OCR) resolves once per job or request and keeps that model and effort for all of its calls. A draft
+generation or revision job also stores its choice (:func:`as_record`) and takes it up again on an automatic
+retry (:func:`pinned`), so all sections of one draft come from one model.
 
 Sources, read 2026-10-28: https://platform.claude.com/docs/en/build-with-claude/effort (Claude Opus 5.5,
 Sonnet 5.5 and Haiku 5.5 each accept ``low``, ``medium``, ``high``, ``xhigh`` and ``max``) and
@@ -121,3 +123,27 @@ def firm_override(stored: Mapping[str, Any] | None, feature: AIFeature) -> AICho
 def resolve(settings: Settings, stored: Mapping[str, Any] | None, feature: AIFeature) -> AIChoice:
     """The model and effort of ``feature`` for a firm whose ``ai_model_settings`` are ``stored``."""
     return firm_override(stored, feature) or deployment_default(settings, feature)
+
+
+def as_record(choice: AIChoice) -> dict[str, str]:
+    """``choice`` as the JSON a job stores to keep it across its retries (see :func:`pinned`)."""
+    return {"model": choice.model, "effort": choice.effort}
+
+
+def pinned(settings: Settings, record: object, feature: AIFeature) -> AIChoice | None:
+    """The choice a job stored when it started (:func:`as_record`), if the job may still run with it.
+
+    Allowed are a firm model with an effort it accepts, and the deployment default model of ``feature`` with
+    any effort level. Anything else (missing, malformed, or a model no longer allowed) is ``None``, and the
+    caller resolves the choice anew.
+    """
+    if not isinstance(record, Mapping):
+        return None
+    model, effort = record.get("model"), record.get("effort")
+    if not isinstance(model, str) or not isinstance(effort, str):
+        return None
+    if not choice_errors(model, effort):
+        return AIChoice(model=model, effort=effort)
+    if model == deployment_default(settings, feature).model and effort in EFFORT_LEVELS:
+        return AIChoice(model=model, effort=effort)
+    return None

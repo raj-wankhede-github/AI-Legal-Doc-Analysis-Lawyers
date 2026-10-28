@@ -260,7 +260,11 @@ features are `analysis` (the three steps), `draft` (generation), `revise`, `qa` 
 
 Each caller resolves once and keeps the result: an analysis job and a Q&A request for their one call, a draft
 generation or revision job for all of its sections (one provider for the job), document ingestion for all vision
-pages of the document. A job that is already running therefore finishes on the model it started with. The run,
+pages of the document. A job that is already running therefore finishes on the model it started with. A draft
+generation or revision job also stores its choice in its pending request (`"ai_choice"` in
+`drafts.generation_progress`) and resumes on it after an automatic retry or a stale-lock re-queue, so a draft whose
+job waited for a retry while an administrator changed the setting still comes from one model; an administrator's
+retry of a failed job is new work and takes the current choice for the sections still to be written. The run,
 Q&A exchange and draft version store the model that answered, and every usage row is priced with that model's
 row of `pricing.py` (§13). Lawyers and assistants cannot see or change the choice; each change is audited as
 `firm.ai_model_settings_changed`.
