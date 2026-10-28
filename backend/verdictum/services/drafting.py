@@ -1019,7 +1019,9 @@ class _Run:
     ) -> DraftSectionOutput:
         """One provider call; usage is recorded and committed whatever the outcome."""
         system = load_prompt(self.prompt_id("system_legal_analyst")).text
-        effort = self.settings.ai_effort_draft
+        effort = (
+            self.settings.ai_effort_revise if self.purpose == REVISE_KIND else self.settings.ai_effort_draft
+        )
         try:
             result = self.provider.generate_structured(
                 purpose=self.purpose,

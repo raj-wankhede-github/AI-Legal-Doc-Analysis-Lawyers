@@ -397,8 +397,9 @@ verified; only its usage is recorded.
 
 **Callers:** `services/analysis.py` (`analysis.run` job, effort `VERDICTUM_AI_EFFORT_ANALYSIS`),
 `services/qa.py` (synchronous in the API request, native citations, effort `VERDICTUM_AI_EFFORT_QA`),
-`services/drafting.py` (one call per AI section, effort `VERDICTUM_AI_EFFORT_DRAFT`), and
-`services/ingestion/pipeline.py` (vision OCR fallback, with the language hint of the document's content language).
+`services/drafting.py` (one call per AI section, effort `VERDICTUM_AI_EFFORT_DRAFT` for generation and
+`VERDICTUM_AI_EFFORT_REVISE` for revision), and `services/ingestion/pipeline.py` (vision OCR fallback, effort
+`VERDICTUM_AI_EFFORT_OCR`, with the language hint of the document's content language).
 The language the AI writes in comes from `languages.output_language_for`: always Hungarian for Hungarian-profile
 firms; for India-profile firms the case language in analysis and Q&A, and in drafting the template language when
 the profile allows it, else the case language. (The demo provider writes the analyses of India-profile firms in

@@ -149,7 +149,7 @@ class DemoProvider:
         return CitedAnswer(blocks=list(blocks), usage=demo_usage(latency_ms=_elapsed_ms(started)))
 
     def transcribe_page_image(
-        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+        self, *, png_bytes: bytes, language_hint: str, effort: str, content_language: str = "hu"
     ) -> tuple[str, LLMUsage]:
         logger.warning("ai.demo.vision_ocr_unavailable", extra={"bytes": len(png_bytes)})
         return "", demo_usage()

@@ -67,7 +67,6 @@ logger = logging.getLogger("verdictum.ai.anthropic")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 CLIENT_MAX_RETRIES = 3
 CLIENT_TIMEOUT_SECONDS = 600.0
-OCR_EFFORT = "low"
 OCR_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 OCR_EMPTY_PAGE_MARKER = "[üres oldal]"
 # The exact "no text on this page" answers of ocr_transcribe (Hungarian) and ocr_transcribe_generic. Both are
@@ -314,7 +313,7 @@ class AnthropicProvider:
         return CitedAnswer(blocks=blocks_out, usage=usage)
 
     def transcribe_page_image(
-        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+        self, *, png_bytes: bytes, language_hint: str, effort: str, content_language: str = "hu"
     ) -> tuple[str, LLMUsage]:
         if not png_bytes.startswith(_PNG_MAGIC):
             raise AIRequestError("Vision OCR expects a PNG image")
@@ -340,7 +339,7 @@ class AnthropicProvider:
                     ],
                 }
             ],
-            "output_config": {"effort": OCR_EFFORT},
+            "output_config": {"effort": self._effort(effort)},
         }
         response, usage = self._send("ocr.vision", params)
         self._check_stop("ocr.vision", response, usage)

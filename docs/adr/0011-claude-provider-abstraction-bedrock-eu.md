@@ -37,7 +37,9 @@ synchronous operations:
 
 - Model `VERDICTUM_ANTHROPIC_MODEL`, default `claude-opus-5-5`.
 - Effort set explicitly per use: analysis `VERDICTUM_AI_EFFORT_ANALYSIS` (`high`), drafting
-  `VERDICTUM_AI_EFFORT_DRAFT` (`high`), Q&A `VERDICTUM_AI_EFFORT_QA` (`medium`), vision OCR `low`.
+  `VERDICTUM_AI_EFFORT_DRAFT` (`high`), Q&A `VERDICTUM_AI_EFFORT_QA` (`medium`), vision OCR `low`. Since
+  2026-10-28 revision has its own `VERDICTUM_AI_EFFORT_REVISE` (`high`) and vision OCR `VERDICTUM_AI_EFFORT_OCR`
+  (`low`).
 - No sampling parameters, no `thinking` parameter, no assistant prefill and **no tools**.
 - The system prompt and the passage bundle carry `cache_control: ephemeral` and come before the volatile
   instruction, so repeated calls on the same case hit the prompt cache.

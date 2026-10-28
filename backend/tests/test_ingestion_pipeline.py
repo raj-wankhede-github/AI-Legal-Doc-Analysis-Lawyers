@@ -359,12 +359,14 @@ class FakeVisionProvider:
         self.error = error
         self.calls = 0
         self.requests: list[tuple[str, str]] = []  # (language_hint, content_language)
+        self.efforts: list[str] = []
 
     def transcribe_page_image(
-        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+        self, *, png_bytes: bytes, language_hint: str, effort: str, content_language: str = "hu"
     ) -> tuple[str, LLMUsage]:
         self.calls += 1
         self.requests.append((language_hint, content_language))
+        self.efforts.append(effort)
         assert png_bytes.startswith(b"\x89PNG")
         if self.error is not None:
             raise self.error
@@ -419,6 +421,7 @@ def test_vision_fallback_records_ai_usage(app, db, client, settings, monkeypatch
     provider = FakeVisionProvider()
     _process(app, world, document_id, settings, provider)
     assert provider.requests == [("hun+eng", "hu")]  # the Hungarian prompt input is unchanged
+    assert provider.efforts == ["low"]  # VERDICTUM_AI_EFFORT_OCR default: the former fixed effort
     document = _document(db, document_id)
     assert (document.status, document.ocr_used, document.warnings) == ("ready", True, [])
     page = _pages(db, document_id)[0]
@@ -432,6 +435,15 @@ def test_vision_fallback_records_ai_usage(app, db, client, settings, monkeypatch
         world.editor.id,
     )
     assert usage.cost_usd > 0
+
+
+def test_vision_ocr_uses_the_ocr_effort_setting(app, db, client, settings, monkeypatch):
+    world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
+    settings.ai_effort_ocr = "medium"
+    provider = FakeVisionProvider()
+    _process(app, world, document_id, settings, provider)
+    assert provider.efforts == ["medium"]
+    assert _pages(db, document_id)[0].method == "vision"
 
 
 def test_vision_errors_are_recorded_and_degrade_to_warning(app, db, client, settings, monkeypatch):

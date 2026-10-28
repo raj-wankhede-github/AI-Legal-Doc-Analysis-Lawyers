@@ -269,11 +269,12 @@ class LLMProvider(Protocol):
         ...
 
     def transcribe_page_image(
-        self, *, png_bytes: bytes, language_hint: str, content_language: str = "hu"
+        self, *, png_bytes: bytes, language_hint: str, effort: str, content_language: str = "hu"
     ) -> tuple[str, LLMUsage]:
         """Transcribe a rendered page image (vision OCR fallback).
 
-        ``content_language`` is the document's content language (``hu`` keeps today's Hungarian prompt).
+        ``effort`` is the deployment's ``ai_effort_ocr``; ``content_language`` is the document's content
+        language (``hu`` keeps today's Hungarian prompt).
         """
         ...
 

@@ -595,7 +595,10 @@ def _vision_transcriber(
             return None
         try:
             text, usage = provider.transcribe_page_image(
-                png_bytes=png, language_hint=hint, content_language=content_language
+                png_bytes=png,
+                language_hint=hint,
+                effort=settings.ai_effort_ocr,
+                content_language=content_language,
             )
         except AIError as exc:
             record_failure(

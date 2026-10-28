@@ -618,7 +618,7 @@ def test_transcribe_page_image(no_fallback_settings: Settings) -> None:
     client = FakeClient([make_message(text="  1. oldal szövege  ")])
     provider = AnthropicProvider(no_fallback_settings, client=client)
 
-    text, usage = provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng")
+    text, usage = provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", effort="low")
 
     assert text == "1. oldal szövege"
     assert usage.output_tokens == 800
@@ -637,15 +637,17 @@ def test_transcribe_empty_page_marker(no_fallback_settings: Settings) -> None:
     provider = AnthropicProvider(
         no_fallback_settings, client=FakeClient([make_message(text=OCR_EMPTY_PAGE_MARKER)])
     )
-    assert provider.transcribe_page_image(png_bytes=PNG, language_hint="hun")[0] == ""
+    assert provider.transcribe_page_image(png_bytes=PNG, language_hint="hun", effort="low")[0] == ""
 
 
 def test_transcribe_rejects_non_png_and_oversized_images(no_fallback_settings: Settings) -> None:
     provider = AnthropicProvider(no_fallback_settings, client=FakeClient([]))
     with pytest.raises(AIRequestError):
-        provider.transcribe_page_image(png_bytes=b"%PDF-1.7", language_hint="hun")
+        provider.transcribe_page_image(png_bytes=b"%PDF-1.7", language_hint="hun", effort="low")
     with pytest.raises(AIRequestError):
-        provider.transcribe_page_image(png_bytes=PNG + b"\x00" * (6 * 1024 * 1024), language_hint="hun")
+        provider.transcribe_page_image(
+            png_bytes=PNG + b"\x00" * (6 * 1024 * 1024), language_hint="hun", effort="low"
+        )
 
 
 def test_transcribe_truncation(no_fallback_settings: Settings) -> None:
@@ -653,7 +655,16 @@ def test_transcribe_truncation(no_fallback_settings: Settings) -> None:
         no_fallback_settings, client=FakeClient([make_message(text="félbe", stop_reason="max_tokens")])
     )
     with pytest.raises(AITruncatedError):
-        provider.transcribe_page_image(png_bytes=PNG, language_hint="hun")
+        provider.transcribe_page_image(png_bytes=PNG, language_hint="hun", effort="low")
+
+
+def test_transcribe_effort_is_passed_through_and_validated(no_fallback_settings: Settings) -> None:
+    client = FakeClient([make_message(text="1. oldal")])
+    provider = AnthropicProvider(no_fallback_settings, client=client)
+    provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", effort="medium")
+    assert client.messages.calls[0]["output_config"] == {"effort": "medium"}
+    with pytest.raises(ValueError, match="effort"):
+        provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", effort="extreme")
 
 
 # --------------------------------------------------------------------------- real SDK on a mock transport
@@ -962,7 +973,7 @@ def test_transcribe_uses_the_generic_prompt_for_other_languages(
     client = FakeClient([make_message(text=f"  {page}  ")])
     provider = AnthropicProvider(no_fallback_settings, client=client)
     text, _ = provider.transcribe_page_image(
-        png_bytes=PNG, language_hint=hint, content_language=content_language
+        png_bytes=PNG, language_hint=hint, effort="low", content_language=content_language
     )
     assert text == page  # Devanagari digits and the danda come back exactly as the model wrote them
     prompt = client.messages.calls[0]["messages"][0]["content"][1]["text"]
@@ -974,7 +985,7 @@ def test_transcribe_uses_the_generic_prompt_for_other_languages(
 def test_transcribe_generic_prompt_falls_back_to_the_language_table(no_fallback_settings: Settings) -> None:
     client = FakeClient([make_message(text="x")])
     provider = AnthropicProvider(no_fallback_settings, client=client)
-    provider.transcribe_page_image(png_bytes=PNG, language_hint="", content_language="mr")
+    provider.transcribe_page_image(png_bytes=PNG, language_hint="", effort="low", content_language="mr")
     prompt = client.messages.calls[0]["messages"][0]["content"][1]["text"]
     assert "Marathi (Devanagari script), possibly with Hindi and English" in prompt
 
@@ -983,7 +994,9 @@ def test_transcribe_generic_prompt_falls_back_to_the_language_table(no_fallback_
 def test_hungarian_transcription_is_unchanged(no_fallback_settings: Settings, content_language: str) -> None:
     client = FakeClient([make_message(text="1. oldal")])
     provider = AnthropicProvider(no_fallback_settings, client=client)
-    provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", content_language=content_language)
+    provider.transcribe_page_image(
+        png_bytes=PNG, language_hint="hun+eng", effort="low", content_language=content_language
+    )
     prompt = client.messages.calls[0]["messages"][0]["content"][1]["text"]
     assert prompt == load_prompt("ocr_transcribe").render(language_hint="hun+eng")
 
@@ -996,7 +1009,7 @@ def test_both_blank_page_markers_become_empty_text(
     assert {OCR_EMPTY_PAGE_MARKER, "[blank page]"} == OCR_EMPTY_PAGE_MARKERS
     provider = AnthropicProvider(no_fallback_settings, client=FakeClient([make_message(text=f" {marker} ")]))
     text, _ = provider.transcribe_page_image(
-        png_bytes=PNG, language_hint="hun+eng", content_language=content_language
+        png_bytes=PNG, language_hint="hun+eng", effort="low", content_language=content_language
     )
     assert text == ""
 
@@ -1005,7 +1018,9 @@ def test_only_the_exact_blank_page_answer_is_dropped(no_fallback_settings: Setti
     provider = AnthropicProvider(
         no_fallback_settings, client=FakeClient([make_message(text="पृष्ठ 2 [blank page] [illegible]")])
     )
-    text, _ = provider.transcribe_page_image(png_bytes=PNG, language_hint="Hindi", content_language="hi")
+    text, _ = provider.transcribe_page_image(
+        png_bytes=PNG, language_hint="Hindi", effort="low", content_language="hi"
+    )
     assert text == "पृष्ठ 2 [blank page] [illegible]"
 
 
