@@ -190,13 +190,14 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_MAX_JSON_BODY_BYTES` | `1048576` | `1048576` | Maximum non-multipart request body | ≥ 1024. Caddy additionally caps non-upload `/api` bodies at 2 MB |
 | `VERDICTUM_LLM_PROVIDER` | `demo` | `demo` | AI provider | `demo` (offline), `anthropic` (Claude API), `bedrock` (Amazon Bedrock) |
 | `VERDICTUM_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` | unset | `ANTHROPIC_API_KEY` passed through | Claude API key for `anthropic` | Either name is accepted (`VERDICTUM_ANTHROPIC_API_KEY` wins if both are set); compose passes only `ANTHROPIC_API_KEY` |
-| `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | `claude-opus-5-5` | Model id | On Bedrock the `anthropic.` prefix is added ([AI pipeline §3](ai-pipeline.md#3-models-effort-and-other-settings)) |
+| `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | `claude-opus-5-5` | Model id of every feature without a model of its own | On Bedrock the `anthropic.` prefix is added ([AI pipeline §3](ai-pipeline.md#3-models-effort-and-other-settings)) |
+| `VERDICTUM_AI_MODEL_ANALYSIS`, `VERDICTUM_AI_MODEL_DRAFT`, `VERDICTUM_AI_MODEL_REVISE`, `VERDICTUM_AI_MODEL_QA`, `VERDICTUM_AI_MODEL_OCR` | unset | empty | Deployment default model of one feature (analysis, draft generation, "Revise with AI", Q&A, vision OCR) | Empty means `VERDICTUM_ANTHROPIC_MODEL`. Not validated against a list: an unknown id fails the call with `ai_misconfigured`. A firm administrator can override model and effort per feature for the firm (Admin → Settings) |
 | `VERDICTUM_AI_EFFORT_ANALYSIS` | `high` | `high` | Effort for guided analysis | `low`, `medium`, `high`, `xhigh`, `max` |
 | `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `high` | Effort for draft generation | same |
 | `VERDICTUM_AI_EFFORT_REVISE` | `high` | `high` | Effort for "Revise with AI" (draft revision) | same |
 | `VERDICTUM_AI_EFFORT_QA` | `medium` | `medium` | Effort for Q&A | same |
 | `VERDICTUM_AI_EFFORT_OCR` | `low` | `low` | Effort for vision OCR of scanned pages | same; used only when vision OCR is on |
-| `VERDICTUM_AI_FALLBACKS` | `true` | `true` | Server-side refusal fallback | Claude API only; ignored on Bedrock |
+| `VERDICTUM_AI_FALLBACKS` | `true` | `true` | Server-side refusal fallback | Claude API only; ignored on Bedrock; never sent for Claude Haiku 5.5, which has none |
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` | `150000` | Maximum estimated tokens of document passages per AI call | ≥ 1000 |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per structured call | ≥ 256 |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
@@ -478,7 +479,7 @@ To move such a database to UTF-8 (take a backup first, and stop `api` and `worke
 | What it is | Offline, deterministic generator; clearly labelled "demo" in the UI | Claude through Anthropic's API (`anthropic.Anthropic`) | The same Claude models through AWS (`anthropic.AnthropicBedrockMantle`) |
 | Credentials | none | `ANTHROPIC_API_KEY` | AWS credentials in the environment or an instance/task role; `VERDICTUM_BEDROCK_REGION` |
 | Where document content goes | Nowhere | Anthropic's API | The chosen AWS region (default `eu-central-1`, Frankfurt); whether requests stay in its geography depends on the endpoint type (see *Residency* below; verify) |
-| Refusal fallback | – | Yes (`VERDICTUM_AI_FALLBACKS`) | No |
+| Refusal fallback | – | Yes (`VERDICTUM_AI_FALLBACKS`), for Opus 5.5 and Sonnet 5.5, not for Haiku 5.5 | No |
 | Cost | 0 (usage rows still recorded) | Per token, see [AI pipeline §13](ai-pipeline.md#13-cost-tracking-and-budgets) | Billed by AWS. Verdictum estimates it with the Anthropic list prices of the same model in `backend/verdictum/ai/pricing.py`; Bedrock regional prices are not modelled |
 | Verification status | Used for all development and tests | Unit-tested with fake SDK clients; **no real API call was made during development** | Unit-tested; **not run against AWS** |
 

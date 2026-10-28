@@ -536,8 +536,8 @@ added.
 │   │   ├── security/            passwords, sessions, CSRF, MFA, crypto, rate limiting, HTTP middleware
 │   │   ├── models/              SQLAlchemy models (tenancy, auth, cases, documents, analysis, drafting, ops)
 │   │   └── schemas/             Pydantic request/response models
-│   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit; 0002: languages and legal profile; 0003: prefix search index)
-│   ├── tests/                   pytest suite (72 test modules) + factories + fixtures/ + golden/
+│   ├── alembic/                 migrations (0001_initial: tables, RLS, grants, append-only audit; 0002: languages and legal profile; 0003: prefix search index; 0004: firm AI model settings)
+│   ├── tests/                   pytest suite (73 test modules) + factories + fixtures/ + golden/
 │   ├── Dockerfile               api / worker / migrate image
 │   └── pyproject.toml           dependencies, ruff, mypy, pytest, coverage, bandit config
 ├── frontend/                    React 19 + TypeScript + Vite SPA

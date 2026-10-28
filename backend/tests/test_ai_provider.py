@@ -88,6 +88,17 @@ def test_get_provider_anthropic(make_settings: Callable[..., Settings]) -> None:
     assert provider.fallbacks_enabled is True
 
 
+def test_get_provider_takes_the_feature_model(make_settings: Callable[..., Settings]) -> None:
+    settings = make_settings(llm_provider="anthropic", anthropic_api_key="sk-test", ai_fallbacks=True)
+    haiku = get_provider(settings, model="claude-haiku-5-5")
+    assert isinstance(haiku, AnthropicProvider)
+    assert (haiku.model, haiku.fallbacks_enabled) == ("claude-haiku-5-5", False)  # no server-side fallback
+    sonnet = get_provider(settings, model="claude-sonnet-5-5")
+    assert isinstance(sonnet, AnthropicProvider)
+    assert (sonnet.model, sonnet.fallbacks_enabled) == ("claude-sonnet-5-5", True)
+    assert get_provider(make_settings(), model="claude-haiku-5-5").model == "demo-offline"  # demo ignores it
+
+
 def test_get_provider_bedrock_builds_mantle_client(
     make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
 ) -> None:

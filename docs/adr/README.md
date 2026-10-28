@@ -14,7 +14,9 @@ campaign on 2026-10-27, ADRs 0002 (prefix match in the Hungarian and English sea
 (localised theme, date fields, tab titles) and 0012 (demo fixes) got another dated amendment, and ADRs 0003, 0007,
 0008 and 0015 were updated in place (a reload now repairs a `vd_csrf` cookie that no longer matches; the viewer's
 page badge uses the per-language OCR threshold; the product owner confirmed the Hindi and Marathi threshold of 83;
-the Hungarian search statement gained the prefix match).
+the Hungarian search statement gained the prefix match). On 2026-10-28 ADR 0011 got a dated amendment: the
+model and effort per AI feature, chosen per firm by its administrator (migration `0004`), and no server-side
+fallback for Claude Haiku 5.5.
 
 ## Index
 

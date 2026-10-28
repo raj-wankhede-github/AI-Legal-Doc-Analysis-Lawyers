@@ -29,6 +29,8 @@ from verdictum.schemas.admin import (
     AdminTaxonomyItem,
     AdminUser,
     AdminUserUpdate,
+    AIModelSettings,
+    AIModelSettingsUpdate,
     AuditEntry,
     FirmSettings,
     FirmSettingsUpdate,
@@ -194,6 +196,29 @@ def install_defaults(
     return InstalledDefaultsOut(
         taxonomy_keys=installed.taxonomy_keys, template_names=installed.template_names
     )
+
+
+# =========================================================================== AI model settings
+@router.get("/admin/ai-settings", response_model=AIModelSettings)
+def get_ai_settings(request: Request, auth: AuthContext = Depends(require_admin)) -> AIModelSettings:
+    """Claude model and effort per AI feature: the firm's override, the deployment default and the effective
+    value, plus the models (and their effort levels) a firm may choose."""
+    return service.ai_model_settings(auth.firm, get_settings(request))
+
+
+@router.patch("/admin/ai-settings", response_model=AIModelSettings)
+def update_ai_settings(
+    body: AIModelSettingsUpdate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AIModelSettings:
+    """Set (``{model, effort}``) or clear (``null``) the model and effort of the listed features for every
+    user of the firm. 422 ``validation_error`` (``unknown_feature``, ``unknown_model``,
+    ``unsupported_effort``); each changed feature is audited as ``firm.ai_model_settings_changed``."""
+    settings = get_settings(request)
+    firm = service.update_ai_settings(db, auth, body, settings, request=request)
+    return service.ai_model_settings(firm, settings)
 
 
 # =========================================================================== usage

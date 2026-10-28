@@ -4,6 +4,8 @@ import i18n from '../../../i18n';
 import { moneyDisplay } from '../../../i18n/format';
 import {
   AUDIT_ACTION_PREFIXES,
+  aiModelChange,
+  aiModelLabel,
   auditSearchParams,
   budgetInputValue,
   budgetLevel,
@@ -27,6 +29,7 @@ import {
   parseJobError,
   periodDays,
   presetPeriod,
+  sameAiChoice,
   suggestTaxonomyKey,
   TAXONOMY_KEY_PATTERN,
   validateDateRange,
@@ -263,6 +266,49 @@ describe('audit action prefixes', () => {
       expect(key && i18n.exists(`admin:audit.actions.${key}`, { lng: 'en' })).toBe(true);
     }
     expect(i18n.exists('admin:audit.prefixes.firm', { lng: 'en' })).toBe(true);
+  });
+});
+
+describe('AI model settings helpers', () => {
+  it('names the models a firm can choose and keeps any other id', () => {
+    expect(aiModelLabel('claude-opus-5-5')).toBe('Claude Opus 5.5');
+    expect(aiModelLabel('claude-haiku-5-5')).toBe('Claude Haiku 5.5');
+    expect(aiModelLabel('claude-opus-5')).toBe('claude-opus-5');
+  });
+
+  it('compares choices, null meaning the deployment default', () => {
+    expect(sameAiChoice(null, null)).toBe(true);
+    expect(sameAiChoice(null, { model: 'm', effort: 'low' })).toBe(false);
+    expect(sameAiChoice({ model: 'm', effort: 'low' }, { model: 'm', effort: 'low' })).toBe(true);
+    expect(sameAiChoice({ model: 'm', effort: 'low' }, { model: 'm', effort: 'high' })).toBe(false);
+  });
+
+  it('reads a firm.ai_model_settings_changed entry and rejects anything else', () => {
+    const details = {
+      feature: 'revise',
+      previous_model: 'claude-opus-5-5',
+      previous_effort: 'high',
+      previous_is_default: true,
+      new_model: 'claude-sonnet-5-5',
+      new_effort: 'xhigh',
+      new_is_default: false,
+    };
+    expect(aiModelChange('firm.ai_model_settings_changed', details)).toEqual({
+      feature: 'revise',
+      previous: { model: 'claude-opus-5-5', effort: 'high', isDefault: true },
+      next: { model: 'claude-sonnet-5-5', effort: 'xhigh', isDefault: false },
+    });
+    expect(aiModelChange('settings.updated', details)).toBeNull();
+    expect(aiModelChange('firm.ai_model_settings_changed', null)).toBeNull();
+    expect(aiModelChange('firm.ai_model_settings_changed', { ...details, feature: 'chat' })).toBeNull();
+    expect(aiModelChange('firm.ai_model_settings_changed', { ...details, new_effort: 'x:y' })).toBeNull();
+    expect(aiModelChange('firm.ai_model_settings_changed', { ...details, previous_model: 3 })).toBeNull();
+  });
+
+  it('labels the audit action in every interface language', () => {
+    for (const lng of ['en', 'hu', 'hi', 'mr']) {
+      expect(i18n.exists('admin:audit.actions.firm_ai_model_settings_changed', { lng })).toBe(true);
+    }
   });
 });
 

@@ -7,9 +7,10 @@ Flow of :func:`ask_question`:
    citable content block each; ``title`` = file name, ``context`` = ``"Dokumentum D2, 7 szakasz"`` (India
    profile: ``"Document D2, 7 passages"``) — and keep the grouping as a
    :class:`~verdictum.ai.context.CitationIndex`;
-3. ``provider.answer_with_citations`` (effort ``settings.ai_effort_qa``) with the rendered ``qa_answer``
-   prompt (India profile: ``qa_answer_in`` and ``system_legal_analyst_in``; the answer is written in the case
-   language, whatever language the question is in — design D3);
+3. ``provider.answer_with_citations`` (model and effort of the ``qa`` feature from
+   :mod:`verdictum.ai.model_choice`) with the rendered ``qa_answer`` prompt (India profile: ``qa_answer_in``
+   and ``system_legal_analyst_in``; the answer is written in the case language, whatever language the
+   question is in — design D3);
 4. map every raw citation (``document_index``, ``start_block_index`` … ``end_block_index - 1``) back to chunk
    ids through that grouping; citations outside the request are dropped and logged (ids/indexes only);
 5. ``has_uncited_content``: some non-blank answer block without citations contains a factual-looking sentence
@@ -32,6 +33,7 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from verdictum.ai import model_choice
 from verdictum.ai.context import (
     CitationIndex,
     PassageSelection,
@@ -55,7 +57,7 @@ from verdictum.ai.provider import (
 )
 from verdictum.config import Settings
 from verdictum.errors import AppError
-from verdictum.models import Case, QAExchange, User
+from verdictum.models import Case, Firm, QAExchange, User
 from verdictum.services.analysis import case_prompt_metadata, language_context
 from verdictum.services.usage import record_failure, record_usage
 from verdictum.text.scripts import fold_match
@@ -283,6 +285,8 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
         values["output_language"] = languages.output_language_name
     rendered = prompt.render(values)
     system = load_prompt(languages.prompt_id("system_legal_analyst")).text
+    firm = db.get(Firm, case.firm_id)
+    choice = model_choice.resolve(settings, firm.ai_model_settings if firm else None, "qa")
     # Nothing is pending: end the read transaction so no connection idles in a transaction during the call.
     db.commit()
 
@@ -293,16 +297,16 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
         "purpose": PURPOSE,
     }
     provider_name: str = settings.llm_provider
-    model_name: str = settings.anthropic_model
+    model_name: str = choice.model
     try:
-        provider = get_provider(settings)
+        provider = get_provider(settings, model=choice.model)
         provider_name, model_name = provider.name, provider.model
         answer = provider.answer_with_citations(
             purpose=PURPOSE,
             system=system,
             documents=documents,
             question=rendered,
-            effort=settings.ai_effort_qa,
+            effort=choice.effort,
             demo_hint=demo_context(
                 selection, case=metadata, extras={"question": question, **languages.demo_extras()}
             ),

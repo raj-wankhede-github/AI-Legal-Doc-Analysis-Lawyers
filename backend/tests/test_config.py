@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
+from verdictum.ai import model_choice
 from verdictum.config import DEV_MASTER_KEY, Settings, get_settings, override_settings
 from verdictum.languages import tesseract_languages_for
 from verdictum.main import StartupConfigurationError, create_app
@@ -93,6 +94,33 @@ def test_invalid_effort_is_rejected(monkeypatch, name):
     monkeypatch.setenv(name, "extreme")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+_MODEL_ENV = {
+    "analysis": "VERDICTUM_AI_MODEL_ANALYSIS",
+    "draft": "VERDICTUM_AI_MODEL_DRAFT",
+    "revise": "VERDICTUM_AI_MODEL_REVISE",
+    "qa": "VERDICTUM_AI_MODEL_QA",
+    "ocr": "VERDICTUM_AI_MODEL_OCR",
+}
+
+
+def test_model_per_feature_defaults_to_the_anthropic_model(monkeypatch):
+    for name in [*_MODEL_ENV.values(), *_EFFORT_ENV.values(), "VERDICTUM_ANTHROPIC_MODEL"]:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VERDICTUM_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    monkeypatch.setenv("VERDICTUM_AI_MODEL_QA", "")  # docker-compose passes an unset variable as ""
+    monkeypatch.setenv("VERDICTUM_AI_MODEL_OCR", "claude-haiku-5-5")
+    s = Settings(_env_file=None)
+    assert {feature: model_choice.deployment_default(s, feature).model for feature in _MODEL_ENV} == {
+        "analysis": "claude-sonnet-5-5",
+        "draft": "claude-sonnet-5-5",
+        "revise": "claude-sonnet-5-5",
+        "qa": "claude-sonnet-5-5",
+        "ocr": "claude-haiku-5-5",
+    }
+    assert model_choice.deployment_default(s, "ocr").effort == "low"
+    assert model_choice.deployment_default(s, "qa").effort == "medium"
 
 
 def test_env_parsing_of_origins_and_flags(monkeypatch):

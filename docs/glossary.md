@@ -263,7 +263,7 @@ defects.
 | Support status | `supported`, `unverified` or `no_source`. Shown as the badges in section 4. |
 | Native citations | Claude's citations feature, used for Q&A. Each citation points at specific document blocks. |
 | Structured outputs | JSON-schema-constrained model output, used for analysis and drafting |
-| Effort | Claude's reasoning-effort setting per task (`VERDICTUM_AI_EFFORT_ANALYSIS`, `…_DRAFT`, `…_REVISE`, `…_QA`, `…_OCR`) |
+| Effort | Claude's reasoning-effort setting per task (`VERDICTUM_AI_EFFORT_ANALYSIS`, `…_DRAFT`, `…_REVISE`, `…_QA`, `…_OCR`); a firm administrator can choose another effort, and another model, per feature (*AI model and effort per feature*) |
 | Prompt caching | Reuse of the unchanged system prompt and passage bundle across calls, to cut cost and latency |
 | Provider | The AI backend: `anthropic` (Claude API), `bedrock` (AWS, EU region by default) or `demo` (offline, deterministic) |
 | Demo mode | The `demo` provider. Offline and deterministic, with verbatim (verifiable) quotes and zero cost: hand-written analysis results for the two fictional sample cases (Hungarian and Indian), keyword-based Q&A, pattern-based drafting, and generic heuristics for other documents. |

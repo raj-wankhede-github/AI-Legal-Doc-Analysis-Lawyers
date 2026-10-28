@@ -11,8 +11,9 @@ Background jobs (registered on import; :func:`verdictum.jobs.load_handlers` impo
   with the lawyer's feedback; every other section is copied verbatim. A stale ``base_version_no`` fails the
   job with ``version_conflict``.
 
-The pending request (kind, user, base version, section keys, feedback) lives in ``Draft.generation_progress``
-under ``"request"``, next to ``done``/``total`` and the partial results (``"partial"``). The job payload only
+The pending request (kind, user, base version, section keys, feedback, and from the job's first run the model
+and effort it runs with, ``"ai_choice"``) lives in ``Draft.generation_progress`` under ``"request"``, next to
+``done``/``total`` and the partial results (``"partial"``). The job payload only
 carries ids: lawyer feedback (up to 4000 characters) would exceed the 4 KB payload limit and does not belong
 in the queue. The API exposes nothing but ``done``/``total`` from that column.
 
@@ -47,6 +48,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from verdictum import jobs
+from verdictum.ai import model_choice
 from verdictum.ai.context import (
     PassageSelection,
     case_metadata,
@@ -119,6 +121,8 @@ logger = logging.getLogger("verdictum.drafting")
 
 GENERATE_KIND = "draft.generate"
 REVISE_KIND = "draft.revise"
+# Key of the pending request that keeps the model and effort a generation/revision job started with.
+AI_CHOICE_KEY = "ai_choice"
 MAX_PARAGRAPHS_PER_SECTION = 60
 MAX_PARAGRAPH_CHARS = 20_000
 MAX_REVIEW_NOTE = 1000
@@ -940,6 +944,9 @@ class _Run:
     db: Session
     settings: Settings
     provider: LLMProvider
+    # Effort of every call of the job: the ``draft`` or ``revise`` feature's, resolved once at the start like
+    # the provider's model (verdictum.ai.model_choice), so all sections of a draft use one model and effort.
+    effort: str
     draft: Draft
     case: Case
     firm: Firm
@@ -1019,9 +1026,6 @@ class _Run:
     ) -> DraftSectionOutput:
         """One provider call; usage is recorded and committed whatever the outcome."""
         system = load_prompt(self.prompt_id("system_legal_analyst")).text
-        effort = (
-            self.settings.ai_effort_revise if self.purpose == REVISE_KIND else self.settings.ai_effort_draft
-        )
         try:
             result = self.provider.generate_structured(
                 purpose=self.purpose,
@@ -1029,7 +1033,7 @@ class _Run:
                 bundle=render_bundle(selection),
                 instruction=instruction,
                 output_model=DraftSectionOutput,
-                effort=effort,
+                effort=self.effort,
                 max_tokens=self.settings.ai_max_output_tokens,
                 demo_hint=demo_context(selection, case=self.meta, extras=extras),
                 legal_profile=self.legal_profile,
@@ -1094,7 +1098,15 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
     except ValueError:
         user_id = draft.created_by_id
     settings = get_settings()
-    provider = get_provider(settings)
+    feature: model_choice.AIFeature = "revise" if purpose == REVISE_KIND else "draft"
+    retried_by_admin = draft.generation_state != "running" or draft.generation_error_code is not None
+    # An automatic retry (or a stale-lock re-queue) resumes with the model and effort the job started with, so
+    # all sections of a draft come from one model even if an administrator changed the firm's choice in the
+    # meantime. An administrator's retry of a failed job is new work: it uses the firm's current choice.
+    choice = None if retried_by_admin else model_choice.pinned(settings, request.get(AI_CHOICE_KEY), feature)
+    choice = choice or model_choice.resolve(settings, firm.ai_model_settings, feature)
+    request[AI_CHOICE_KEY] = model_choice.as_record(choice)  # stored with the progress before the first call
+    provider = get_provider(settings, model=choice.model)
     profile = profile_spec(firm.legal_profile).code
     template_language = template.language if template is not None else None
     output_language = output_language_for(
@@ -1111,6 +1123,7 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
         db=db,
         settings=settings,
         provider=provider,
+        effort=choice.effort,
         draft=draft,
         case=case,
         firm=firm,

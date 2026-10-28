@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns) and `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL) and `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 19 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`) |
+| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28 |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -109,6 +109,7 @@ erDiagram
         string legal_profile "hu or in"
         string default_content_language "hu, en, hi or mr"
         bool ocr_vision_fallback
+        json ai_model_settings "null means deployment defaults"
     }
     users {
         uuid id PK
@@ -332,6 +333,7 @@ before a tenant is known)
 | `legal_profile` | varchar(8) | `hu` (default) · `in` (`ck_firms_legal_profile`). The jurisdiction pack; its behaviour is defined in code (`verdictum/languages.py`, `PROFILES`), the row stores only the code. Read and changed in the admin settings (`GET`/`PATCH /api/admin/settings`) and returned in `Me.firm` |
 | `default_content_language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_firms_default_content_language`). Default language of new cases. Existing firms were backfilled `hu` by migration `0002`; a new row without a value gets its profile's default (`hu` for `hu`, `en` for `in`). The default of new cases and uploads; set in the admin settings |
 | `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Ingestion uses vision only when both switches are on (never in demo mode) |
+| `ai_model_settings` | json (JSONB on PostgreSQL), null | The Claude model and effort per AI feature chosen by a firm administrator (migration `0004`): `{"qa": {"model": "claude-sonnet-5-5", "effort": "medium"}, …}` with the features `analysis`, `draft`, `revise`, `qa`, `ocr`. A missing feature, or `NULL` (every existing firm), runs on the deployment default. Validated by the application against an allow-list (`ai/model_choice.py`), not by the database; an entry that fails the check is ignored. Written only by `PATCH /api/admin/ai-settings` (§7.10 for its audit event) |
 | `created_at` | timestamptz | |
 
 #### `users`: firm members
@@ -719,7 +721,8 @@ actions came with the India legal profile, `auth.login.mfa_pending` with the UI 
 `case.created`, `case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`,
 `document.deleted`, `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`,
 `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
-`firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`, `invitation.revoked`,
+`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
+`invitation.revoked`,
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
 `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,
 `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`, `user.unlocked`, `user.updated`.
@@ -988,7 +991,8 @@ feedback out of the 4 KB job payload.
 {
   "done": 3,
   "total": 10,
-  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid"},
+  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid",
+              "ai_choice": {"model": "claude-opus-5-5", "effort": "high"}},
   "partial": {
     "fingerprint": {"template_version": 2},
     "sections": {"fejlec": {"key": "fejlec", "title": "…", "kind": "fixed", "paragraphs": [], "missing_information": []}},
@@ -1000,6 +1004,10 @@ feedback out of the 4 KB job payload.
 
 * A **revision** request is `{"id", "kind": "revise", "user_id", "base_version_no", "section_keys": [...],
   "feedback": "…"}`, and its fingerprint is `{"base_version_no": n}`.
+* `request.ai_choice` is the model and effort the job resolved when it first ran (`ai/model_choice.py`). An
+  automatic retry or a stale-lock re-queue takes it up again while it is still allowed, so all sections of one
+  draft come from one model; an administrator's retry of a failed job resolves the firm's current choice and
+  overwrites it.
 * A job whose `request_id` no longer matches `request.id` is obsolete (superseded) and does nothing.
 * **On success** the column is reset to `{"done": total, "total": total}`.
 * **On failure** the request and partial results are kept so an administrator can retry the job
@@ -1095,7 +1103,10 @@ Examples of what is stored: `{"role": "admin", "via": "cli"}` (`user.created`), 
 "hu", "to": "en"}, "ocr_vision_fallback": {"from": true, "to": false}, "taxonomy_keys": ["case_type:…"],
 "template_names": ["…"]}` (`firm.legal_profile_changed`; `default_content_language` and `ocr_vision_fallback`
 appear only when the switch changed them) and `{"legal_profile": "in", "taxonomy_keys": […], "template_names":
-[…], "via": "cli"}` (`firm.defaults_installed` from the CLI; the demo seed writes `"via": "seed"`).
+[…], "via": "cli"}` (`firm.defaults_installed` from the CLI; the demo seed writes `"via": "seed"`) and
+`{"feature": "qa", "previous_model": "claude-opus-5-5", "previous_effort": "medium", "previous_is_default": true,
+"new_model": "claude-sonnet-5-5", "new_effort": "medium", "new_is_default": false}`
+(`firm.ai_model_settings_changed`, one per changed feature).
 
 ### 7.11 `users.mfa_recovery_hashes`
 
@@ -1195,7 +1206,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Three migrations | The schema is revision `0001` plus `0002` (languages and legal profile) and `0003` (a full-text index on PostgreSQL), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Four migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL) and `0004` (the firm's AI model settings), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
@@ -1211,6 +1222,7 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 | `0001_initial.py` (`0001`) | 2026-10-17 | The 19 tables, and on PostgreSQL the RLS policies, the append-only audit triggers, the grants and `ix_chunks_fts` (§5, §6) |
 | `0002_languages_and_legal_profile.py` (`0002`, revises `0001`) | 2026-10-20 | Hindi and Marathi, per-document content languages and the legal profile (below). No new tables |
 | `0003_prefix_search_index.py` (`0003`, revises `0002`) | 2026-10-27 | PostgreSQL only: the GIN index `ix_chunks_fts_simple` for the prefix match of Hungarian and English search (§6). Nothing else; its downgrade drops the index |
+| `0004_firm_ai_model_settings.py` (`0004`, revises `0003`) | 2026-10-28 | The nullable column `firms.ai_model_settings` (JSON, JSONB on PostgreSQL); existing firms get `NULL`, so every feature keeps the deployment default. No table, policy or grant change (`firms` is RLS-exempt). Its downgrade drops the column, and with it every firm's choice |
 
 ### 12.1 What migration `0002` changes
 

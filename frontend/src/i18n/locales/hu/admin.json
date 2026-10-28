@@ -329,6 +329,7 @@
       "settings_updated": "Irodai beállítások módosítva",
       "firm_legal_profile_changed": "Jogi profil módosítva",
       "firm_defaults_installed": "Alapértelmezett kategóriák és sablonok telepítve",
+      "firm_ai_model_settings_changed": "MI-modell vagy alaposság módosítva",
       "job_retried": "Háttérfeladat újraindítva",
       "taxonomy_created": "Kategória létrehozva",
       "taxonomy_updated": "Kategória módosítva",
@@ -449,6 +450,56 @@
     "save": "Beállítások mentése",
     "saved": "A beállítások elmentve.",
     "unsaved": "Mentetlen módosítások vannak."
+  },
+  "ai_models": {
+    "title": "MI-modell és alaposság funkciónként",
+    "intro": "Válassza ki, melyik Claude-modellel és milyen alapossággal (effort) dolgozzanak az egyes MI-funkciók. A módosítás az iroda minden ügyvédjére és asszisztensére vonatkozik az új MI-munkáknál; a már futó munkák a saját modelljükkel fejeződnek be. Ezeket a beállításokat csak adminisztrátorok látják.",
+    "demo_note": "Ez a telepítés az offline demó szolgáltatót használja, amely nem hívja a Claude-ot. A beállítások elmentődnek, de csak a Claude csatlakoztatása után lépnek érvénybe.",
+    "use_default": "A telepítés alapértelmezése: {{choice}}",
+    "model": "Modell",
+    "effort": "Alaposság",
+    "model_label": "Modell: {{feature}}",
+    "effort_label": "Alaposság: {{feature}}",
+    "effort_hint": "Nagyobb alaposság általában részletesebb eredményt ad, de tovább tart és többe kerül.",
+    "in_use": "Jelenleg: {{choice}}",
+    "choice": "{{model}}, alaposság: {{effort}}",
+    "haiku_warning": "A Claude Haiku 5.5 jóval olcsóbb, de gyengébb a jogi érvelésben. Az elutasított kérést nem próbálja újra másik modellel, és a 100 000 tokennél hosszabb kérések (nagy ügyek) tokenenként ötször annyiba kerülnek.",
+    "features": {
+      "analysis": {
+        "title": "Irányított elemzés",
+        "hint": "Tények, jogi kérdések és bizonyítékok. A tervezetek erre épülnek; ide erős modellt válasszon."
+      },
+      "draft": {
+        "title": "Tervezet készítése",
+        "hint": "Sablonból megírja az új tervezet MI-szakaszait."
+      },
+      "revise": {
+        "title": "Átdolgozás MI-vel",
+        "hint": "Az ügyvéd utasításai alapján átírja a tervezet szakaszait."
+      },
+      "qa": {
+        "title": "Kérdések és válaszok",
+        "hint": "Forrásmegjelöléssel válaszol az ügy dokumentumaival kapcsolatos kérdésekre."
+      },
+      "ocr": {
+        "title": "Szkennelt oldalak MI-olvasása",
+        "hint": "Újraolvassa a szövegfelismerés által bizonytalanul olvasott szkennelt oldalakat (csak ha az MI-képfelismerés be van kapcsolva)."
+      }
+    },
+    "efforts": {
+      "low": "Alacsony",
+      "medium": "Közepes",
+      "high": "Magas",
+      "xhigh": "Nagyon magas",
+      "max": "Maximális"
+    },
+    "save": "MI-beállítások mentése",
+    "saved": "Az MI-beállítások elmentve.",
+    "confirm_title": "Módosítja az MI-beállításokat?",
+    "confirm_text": "Az iroda minden ügyvédjének és asszisztensének új MI-munkái ezeket a beállításokat használják. Minden módosítás bekerül a naplóba.",
+    "change": "{{feature}}: {{from}} → {{to}}",
+    "default_suffix": "{{choice}} (telepítési alapértelmezés)",
+    "load_error": "Az MI-beállítások nem tölthetők be."
   },
   "taxonomy": {
     "title": "Kategóriák",

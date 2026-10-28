@@ -62,6 +62,9 @@ Related documents: [Prompts](prompts.md) · [Architecture](architecture.md) · [
 | Draft revision (one call per targeted section) | `generate_structured` | `system_legal_analyst` + `draft_revise` | `DraftSectionOutput` | `draft.revise` | `VERDICTUM_AI_EFFORT_REVISE` (`high`) | job `draft.revise` |
 | Vision OCR fallback (off by default) | `transcribe_page_image` | `ocr_transcribe` (Hungarian documents) or `ocr_transcribe_generic` (English, Hindi, Marathi) | plain text | `ocr.vision` | `VERDICTUM_AI_EFFORT_OCR` (`low`) | job `document.ingest` |
 
+The effort column is the deployment default. A firm administrator can choose another model and effort per
+feature for the firm (feature names `analysis`, `qa`, `draft`, `revise`, `ocr`; see [§3](#3-models-effort-and-other-settings)).
+
 India-profile firms use the `_in` variant of every analysis, Q&A and drafting prompt in this table
 (`system_legal_analyst_in` + `analysis_facts_in`, and so on), with the same output schemas, purposes and effort
 settings. See [§4.4](#44-legal-profiles-and-languages).
@@ -131,13 +134,15 @@ The feature service drives every step: it builds the context and prompts, calls 
 
 Feature code never imports the Anthropic SDK. It talks to the `LLMProvider` protocol in
 `backend/verdictum/ai/provider.py` and handles the `AIError` hierarchy. `get_provider(settings)` returns the
-implementation selected by `VERDICTUM_LLM_PROVIDER`.
+implementation selected by `VERDICTUM_LLM_PROVIDER`. `get_provider(settings, model=…)` fixes the model of that
+provider instance: every caller passes the model its feature resolved to (§3), and without `model` it is
+`VERDICTUM_ANTHROPIC_MODEL`.
 
 | `VERDICTUM_LLM_PROVIDER` | Class | `provider.name` | `provider.model` | Client |
 |---|---|---|---|---|
-| `demo` (default) | `verdictum.ai.demo.DemoProvider` | `demo` | `demo-offline` | none: offline, deterministic |
-| `anthropic` | `verdictum.ai.anthropic_provider.AnthropicProvider` | `anthropic` | `VERDICTUM_ANTHROPIC_MODEL` (default `claude-opus-5-5`) | `anthropic.Anthropic(api_key=…, max_retries=3, timeout=600)` |
-| `bedrock` | the same class with `platform="bedrock"` | `bedrock` | `anthropic.` + `VERDICTUM_ANTHROPIC_MODEL` (e.g. `anthropic.claude-opus-5-5`) | `anthropic.AnthropicBedrockMantle(aws_region=VERDICTUM_BEDROCK_REGION, max_retries=3, timeout=600)` |
+| `demo` (default) | `verdictum.ai.demo.DemoProvider` | `demo` | `demo-offline` (ignores `model`) | none: offline, deterministic |
+| `anthropic` | `verdictum.ai.anthropic_provider.AnthropicProvider` | `anthropic` | the feature's model (default `claude-opus-5-5`) | `anthropic.Anthropic(api_key=…, max_retries=3, timeout=600)` |
+| `bedrock` | the same class with `platform="bedrock"` | `bedrock` | `anthropic.` + the feature's model (e.g. `anthropic.claude-opus-5-5`) | `anthropic.AnthropicBedrockMantle(aws_region=VERDICTUM_BEDROCK_REGION, max_retries=3, timeout=600)` |
 
 ### The protocol
 
@@ -147,7 +152,7 @@ Each method is synchronous, because callers are background jobs or the synchrono
 |---|---|---|
 | `generate_structured(purpose, system, bundle, instruction, output_model, effort, max_tokens, demo_hint, legal_profile)` | analysis, drafting | `StructuredResult(output: <pydantic model>, usage: LLMUsage)` |
 | `answer_with_citations(purpose, system, documents, question, effort, demo_hint)` | Q&A | `CitedAnswer(blocks: list[CitedTextBlock], usage)`. Each block has `text` and `citations: list[RawCitation]` |
-| `transcribe_page_image(png_bytes, language_hint, content_language)` | vision OCR | `(text, LLMUsage)` |
+| `transcribe_page_image(png_bytes, language_hint, effort, content_language)` | vision OCR | `(text, LLMUsage)` |
 
 The services choose the prompts themselves: an India-profile firm's requests carry the rendered `*_in` prompts,
 which name the output language. The two language parameters only change what the provider adds to the request:
@@ -179,7 +184,7 @@ Supporting types, all in `ai/provider.py`:
 - **Claude API** (`anthropic`). Set `VERDICTUM_ANTHROPIC_API_KEY`; the plain `ANTHROPIC_API_KEY` also works
   as an alias (`docker-compose.yml` and `.env.example` pass `ANTHROPIC_API_KEY`). If neither is set, the SDK
   uses its own credential resolution. This is the only platform with the server-side refusal fallback
-  (`VERDICTUM_AI_FALLBACKS`).
+  (`VERDICTUM_AI_FALLBACKS`), and only for models that have it: Claude Opus 5.5 and Sonnet 5.5, not Haiku 5.5.
 - **Amazon Bedrock** (`bedrock`). Verdictum passes only the region (`VERDICTUM_BEDROCK_REGION`, default
   `eu-central-1`, Frankfurt) to `AnthropicBedrockMantle`. The model id gets the `anthropic.` prefix. No
   refusal fallback is used on Bedrock (see [§14](#14-error-handling)). Bedrock is partner-operated and has its
@@ -221,13 +226,14 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 |---|---|---|
 | `VERDICTUM_LLM_PROVIDER` | `demo` | `demo`, `anthropic` or `bedrock` (see [§2](#2-provider-abstraction)) |
 | `VERDICTUM_ANTHROPIC_API_KEY` (alias `ANTHROPIC_API_KEY`) | unset | Claude API key (a `SecretStr`, never logged) |
-| `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | Model id. Bedrock adds the `anthropic.` prefix |
+| `VERDICTUM_ANTHROPIC_MODEL` | `claude-opus-5-5` | Model id of every feature that has no model of its own. Bedrock adds the `anthropic.` prefix |
+| `VERDICTUM_AI_MODEL_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA`, `_OCR` | empty | Deployment default model of one feature; empty means `VERDICTUM_ANTHROPIC_MODEL` |
 | `VERDICTUM_AI_EFFORT_ANALYSIS` | `high` | `output_config.effort` for the three analysis steps |
 | `VERDICTUM_AI_EFFORT_DRAFT` | `high` | `output_config.effort` for draft generation |
 | `VERDICTUM_AI_EFFORT_REVISE` | `high` | `output_config.effort` for draft revision ("Revise with AI") |
 | `VERDICTUM_AI_EFFORT_QA` | `medium` | `output_config.effort` for Q&A |
 | `VERDICTUM_AI_EFFORT_OCR` | `low` | `output_config.effort` for vision OCR (`transcribe_page_image`) |
-| `VERDICTUM_AI_FALLBACKS` | `true` | Server-side refusal fallback on the Claude API (ignored on Bedrock) |
+| `VERDICTUM_AI_FALLBACKS` | `true` | Server-side refusal fallback on the Claude API (ignored on Bedrock; never sent for Claude Haiku 5.5) |
 | `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` (min 1000) | Estimated-token cap for the passages of one request |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
@@ -239,6 +245,36 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 Effort levels are `low`, `medium`, `high`, `xhigh` and `max`. Settings validate them, and the provider checks
 them again (`EFFORT_LEVELS`). Effort is always sent explicitly. This matters because Claude Opus 5.5's own
 default is `medium`, one level lower than the analysis and drafting defaults here.
+
+**Model and effort per feature, per firm** (`backend/verdictum/ai/model_choice.py`, since 2026-10-28). The
+features are `analysis` (the three steps), `draft` (generation), `revise`, `qa` and `ocr` (vision OCR).
+`resolve(settings, firm.ai_model_settings, feature)` is the one place that decides:
+
+1. The firm's choice, if its administrator set one (`firms.ai_model_settings`, migration `0004`, through
+   `PATCH /api/admin/ai-settings` or the *AI model and effort per feature* card): a model from the allow-list
+   `FIRM_MODELS` (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`) and an effort that model accepts
+   (`MODEL_EFFORTS`; Anthropic's effort documentation, read 2026-10-28, lists all five levels for all three). A
+   stored entry that fails this check is ignored with a warning in the log.
+2. Otherwise the deployment default: `VERDICTUM_AI_MODEL_<FEATURE>` or `VERDICTUM_ANTHROPIC_MODEL`, and
+   `VERDICTUM_AI_EFFORT_<FEATURE>`.
+
+Each caller resolves once and keeps the result: an analysis job and a Q&A request for their one call, a draft
+generation or revision job for all of its sections (one provider for the job), document ingestion for all vision
+pages of the document. A job that is already running therefore finishes on the model it started with. A draft
+generation or revision job also stores its choice in its pending request (`"ai_choice"` in
+`drafts.generation_progress`) and resumes on it after an automatic retry or a stale-lock re-queue, so a draft whose
+job waited for a retry while an administrator changed the setting still comes from one model; an administrator's
+retry of a failed job is new work and takes the current choice for the sections still to be written. The run,
+Q&A exchange and draft version store the model that answered, and every usage row is priced with that model's
+row of `pricing.py` (§13). Lawyers and assistants cannot see or change the choice; each change is audited as
+`firm.ai_model_settings_changed`.
+
+**Server-side fallback per model.** `AnthropicProvider` enables it only when `VERDICTUM_AI_FALLBACKS` is on, the
+platform is the Claude API and `supports_server_fallback(model)` is true (Opus 5.5 and Sonnet 5.5, plus the
+Fable and Opus 5 models). Anthropic's *Refusals and fallback* page (read 2026-10-28) says "Claude Haiku 5.5 has
+no server-side fallback": with `fallbacks: "default"` its refusal stays a refusal. A Haiku request is therefore
+sent through `client.messages.create` without the beta header and without `fallbacks`, and a refusal fails the
+call with `ai_refused`, as on Bedrock.
 
 Constants in code (not configurable):
 
@@ -314,7 +350,8 @@ calls would be neither detected nor billed. Verdictum therefore does three thing
 3. It validates the text with `OutputModel.model_validate_json`. On a mismatch it raises `AIRequestError`
    and keeps the `usage`, so the cost is still recorded.
 
-**Refusal fallback.** On the Claude API, with `VERDICTUM_AI_FALLBACKS=true`, the request goes through
+**Refusal fallback.** On the Claude API, with `VERDICTUM_AI_FALLBACKS=true` and a model that has a server-side
+fallback (not Claude Haiku 5.5, §3), the request goes through
 `client.beta.messages.create(..., betas=["server-side-fallback-2026-07-01"], fallbacks="default")`. If the
 installed SDK lacks the typed `fallbacks` keyword, the code uses `extra_body={"fallbacks": "default"}`
 instead. A refused request is then retried server-side on the recommended fallback model. Tokens of every
@@ -356,8 +393,8 @@ attempt are reported in `usage.iterations` and priced per model.
 ### 4.3 Vision OCR calls
 
 `transcribe_page_image` sends one user message: a base64 PNG `image` block followed by the rendered
-OCR prompt. There is no system block and no caching, and effort is `VERDICTUM_AI_EFFORT_OCR` (default `low`),
-passed in by the ingestion pipeline. The prompt depends on the document's
+OCR prompt. There is no system block and no caching. Model and effort are those of the `ocr` feature (§3; by
+default `VERDICTUM_ANTHROPIC_MODEL` and `VERDICTUM_AI_EFFORT_OCR`, `low`), passed in by the ingestion pipeline. The prompt depends on the document's
 content language (`ocr_prompt` in `ai/anthropic_provider.py`):
 
 - Hungarian documents get `ocr_transcribe`, exactly as before. Its hint is the Tesseract string, for example
@@ -517,9 +554,9 @@ The cache is a prefix match, so the design aims to keep the cached prefix byte-i
     schemas, so each step most likely writes its own entry; not yet measured ([AI costs](ai-costs.md)).
   - **Q&A** follow-up questions on a case that fits the budget can reuse the cached documents.
 - **Effort.** Anthropic's caching documentation says a change of `effort` invalidates the message-level cache.
-  Analysis and drafting share the bundle prefix only while `VERDICTUM_AI_EFFORT_ANALYSIS` and
-  `VERDICTUM_AI_EFFORT_DRAFT` are equal (both default to `high`); a revision shares it only while
-  `VERDICTUM_AI_EFFORT_REVISE` is equal to them too (default `high`).
+  Analysis and drafting share the bundle prefix only while they run with the same model and effort (by default
+  Opus 5.5 at `high` for both); a revision shares it only while its model and effort equal them too. The cache
+  is kept per model, so features a firm puts on different models never share an entry.
 - **Minimum size.** Prefixes below a model-dependent minimum are silently not cached. Anthropic's caching
   guidance currently lists 512 tokens for Claude Opus 5.5. The system prompt alone is about 1,000 estimated
   tokens (3,112 characters ÷ 3), so it should be above that minimum. The India system prompt

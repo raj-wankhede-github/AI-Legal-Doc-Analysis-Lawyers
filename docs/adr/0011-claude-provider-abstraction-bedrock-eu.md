@@ -79,6 +79,28 @@ under-count.
 - Calls are non-streaming; output above roughly 21k tokens would require switching to streaming first.
 - Q&A runs synchronously in the API process, so the API container needs outbound HTTPS as well as the worker.
 
+## Amendment (2026-10-28): model and effort per feature, chosen per firm
+
+The decision above fixed one model for the whole deployment (`VERDICTUM_ANTHROPIC_MODEL`). Since 2026-10-28 the
+model and the effort are chosen per AI feature (`analysis`, `draft`, `revise`, `qa`, `ocr`), so that a firm whose
+results are not good enough on one model, or which wants to spend less on simpler work, can change it without a
+deployment change:
+
+- **Deployment default:** `VERDICTUM_AI_MODEL_<FEATURE>` (empty: `VERDICTUM_ANTHROPIC_MODEL`) and
+  `VERDICTUM_AI_EFFORT_<FEATURE>`.
+- **Firm choice:** a firm administrator picks, per feature, Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 and an effort
+  that model accepts, or keeps the default (`firms.ai_model_settings`, migration `0004`,
+  `PATCH /api/admin/ai-settings`). It applies to every lawyer and assistant of the firm, they cannot see or change
+  it, and each change is audited (`firm.ai_model_settings_changed`).
+- **One resolver:** `backend/verdictum/ai/model_choice.py::resolve`. Each job or request resolves once; the
+  provider is built for that model (`get_provider(settings, model=…)`), so a draft's sections share one model.
+- **Fallback per model:** the server-side refusal fallback is sent only for models that have it on the Claude API
+  (Opus 5.5 and Sonnet 5.5). Claude Haiku 5.5 has none (Anthropic, *Refusals and fallback*, read 2026-10-28), so
+  its requests go out without the beta and its refusals fail with `ai_refused`.
+
+Not changed: the allow-list is code, not configuration; Bedrock still has no fallback; prices stay in
+`ai/pricing.py`, and every usage row is priced by the model that answered.
+
 ## Alternatives considered
 
 - **LangChain, LlamaIndex or LiteLLM.** Faster to start, but hide prompts, lag behind API features and add a large
@@ -95,7 +117,7 @@ under-count.
 
 ## References
 
-- `backend/verdictum/ai/provider.py`, `ai/anthropic_provider.py`, `ai/pricing.py`, `ai/prompts/`,
+- `backend/verdictum/ai/provider.py`, `ai/anthropic_provider.py`, `ai/model_choice.py`, `ai/pricing.py`, `ai/prompts/`,
   `backend/verdictum/services/usage.py`, `backend/verdictum/config.py`
 - Tests: `backend/tests/test_ai_provider.py`, `test_ai_anthropic_provider.py`, `test_ai_pricing.py`,
   `test_ai_usage.py`

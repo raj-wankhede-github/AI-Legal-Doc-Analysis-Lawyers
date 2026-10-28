@@ -41,7 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from verdictum import jobs
-from verdictum.ai import output_text
+from verdictum.ai import model_choice, output_text
 from verdictum.ai.context import (
     PassageSelection,
     case_metadata,
@@ -524,10 +524,12 @@ def run_analysis_job(db: Session, job: Job) -> None:
         "purpose": spec.purpose,
     }
     log_extra = {"analysis_id": str(run.id), "case_id": str(case.id), "step": run.step}
+    firm = db.get(Firm, case.firm_id)
+    choice = model_choice.resolve(settings, firm.ai_model_settings if firm else None, "analysis")
     provider_name: str = settings.llm_provider
-    model_name: str = settings.anthropic_model
+    model_name: str = choice.model
     try:
-        provider = get_provider(settings)
+        provider = get_provider(settings, model=choice.model)
         provider_name, model_name = provider.name, provider.model
         result = provider.generate_structured(
             purpose=spec.purpose,
@@ -535,7 +537,7 @@ def run_analysis_job(db: Session, job: Job) -> None:
             bundle=render_bundle(prepared.selection),
             instruction=prepared.instruction,
             output_model=spec.output_model,
-            effort=settings.ai_effort_analysis,
+            effort=choice.effort,
             max_tokens=settings.ai_max_output_tokens,
             demo_hint=demo_context(
                 prepared.selection,

@@ -273,14 +273,18 @@ class LLMProvider(Protocol):
     ) -> tuple[str, LLMUsage]:
         """Transcribe a rendered page image (vision OCR fallback).
 
-        ``effort`` is the deployment's ``ai_effort_ocr``; ``content_language`` is the document's content
-        language (``hu`` keeps today's Hungarian prompt).
+        ``effort`` is the resolved effort of the ``ocr`` feature; ``content_language`` is the document's
+        content language (``hu`` keeps today's Hungarian prompt).
         """
         ...
 
 
-def get_provider(settings: Settings | None = None) -> LLMProvider:
+def get_provider(settings: Settings | None = None, *, model: str | None = None) -> LLMProvider:
     """The provider selected by ``settings.llm_provider`` (``demo`` | ``anthropic`` | ``bedrock``).
+
+    ``model`` is the Claude model this provider sends every request to (Claude API id; the Bedrock prefix is
+    added by the provider), normally the one :func:`verdictum.ai.model_choice.resolve` chose for the feature;
+    ``None`` uses ``settings.anthropic_model``. The demo provider ignores it.
 
     Raises :class:`AIConfigurationError` when the provider cannot be constructed (e.g. missing AWS SDK).
     """
@@ -296,5 +300,5 @@ def get_provider(settings: Settings | None = None) -> LLMProvider:
     if provider in ("anthropic", "bedrock"):
         from verdictum.ai.anthropic_provider import AnthropicProvider
 
-        return AnthropicProvider(settings, platform=provider)
+        return AnthropicProvider(settings, platform=provider, model=model)
     raise AIConfigurationError(f"Unknown LLM provider {provider!r}")

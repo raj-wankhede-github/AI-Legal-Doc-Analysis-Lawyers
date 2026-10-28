@@ -3,8 +3,17 @@
  * formatting, audit filter (de)serialisation and client-side validation. Every value that comes
  * from the URL or the API is validated before it is used as a query parameter or i18n key.
  */
-import type { AdminUser, AuditFilters, AuditQuery, JobStatus, UsageBudget, UsagePeriodParams } from '../../api/admin';
-import { JOB_STATUSES } from '../../api/admin';
+import type {
+  AdminUser,
+  AiChoice,
+  AiFeature,
+  AuditFilters,
+  AuditQuery,
+  JobStatus,
+  UsageBudget,
+  UsagePeriodParams,
+} from '../../api/admin';
+import { AI_FEATURES, JOB_STATUSES } from '../../api/admin';
 import type { FirmRole, TaxonomyKind } from '../../api/types';
 import { formatMoney, intlLocale, USD_DIGITS, type MoneyDisplay } from '../../i18n/format';
 
@@ -215,6 +224,59 @@ const ILLUSTRATIVE_SUFFIX = / \((?:illustrative|illusztratív)\)$/;
 export function illustrativeModel(model: string): string | null {
   const match = ILLUSTRATIVE_SUFFIX.exec(model);
   return match ? model.slice(0, match.index) || null : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// AI model settings
+// ---------------------------------------------------------------------------------------------
+
+/** Claude Haiku 5.5: cheapest, weaker legal reasoning, no server-side fallback, 5x price above 100K tokens. */
+export const HAIKU_MODEL = 'claude-haiku-5-5';
+
+/** Product names of the models a firm can choose (not translated); any other id is shown as it is. */
+const AI_MODEL_LABELS: Record<string, string> = {
+  'claude-opus-5-5': 'Claude Opus 5.5',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+  'claude-haiku-5-5': 'Claude Haiku 5.5',
+};
+
+export function aiModelLabel(model: string): string {
+  return AI_MODEL_LABELS[model] ?? model;
+}
+
+export function sameAiChoice(a: AiChoice | null, b: AiChoice | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.model === b.model && a.effort === b.effort;
+}
+
+/** One side of a `firm.ai_model_settings_changed` audit entry. */
+export interface AiAuditSide {
+  model: string;
+  effort: string;
+  isDefault: boolean;
+}
+
+export interface AiModelChange {
+  feature: AiFeature;
+  previous: AiAuditSide;
+  next: AiAuditSide;
+}
+
+function auditSide(details: Record<string, unknown>, prefix: 'previous' | 'new'): AiAuditSide | null {
+  const model = details[`${prefix}_model`];
+  const effort = details[`${prefix}_effort`];
+  if (typeof model !== 'string' || typeof effort !== 'string' || !CODE_PATTERN.test(effort)) return null;
+  return { model, effort, isDefault: details[`${prefix}_is_default`] === true };
+}
+
+/** The readable content of a `firm.ai_model_settings_changed` entry; `null` for any other or malformed entry. */
+export function aiModelChange(action: string, details: Record<string, unknown> | null): AiModelChange | null {
+  if (action !== 'firm.ai_model_settings_changed' || !details) return null;
+  const feature = details.feature;
+  if (typeof feature !== 'string' || !(AI_FEATURES as readonly string[]).includes(feature)) return null;
+  const previous = auditSide(details, 'previous');
+  const next = auditSide(details, 'new');
+  return previous && next ? { feature: feature as AiFeature, previous, next } : null;
 }
 
 /** Percentage thresholds for the budget bar (spec: 75 % warning, 90 % critical). */

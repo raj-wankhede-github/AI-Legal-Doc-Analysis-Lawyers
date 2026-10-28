@@ -97,7 +97,7 @@ def test_full_lifecycle(world, owner_client, make_client, app, db, monkeypatch):
             assert kwargs["effort"] == "high"
             return super().generate_structured(**kwargs)
 
-    monkeypatch.setattr(drafting, "get_provider", lambda settings=None: RecordingProvider())
+    monkeypatch.setattr(drafting, "get_provider", lambda settings=None, **_: RecordingProvider())
     assert run_jobs(app) == 1
     # progress is committed after every section (fixed ones included), so another session sees it advance:
     # when the AI section at position i is written, the i sections before it are done.
@@ -190,7 +190,7 @@ def test_full_lifecycle(world, owner_client, make_client, app, db, monkeypatch):
     revise_job = db.scalar(select(Job).where(Job.kind == "draft.revise"))
     assert set(revise_job.payload) == {"draft_id", "request_id"}
 
-    monkeypatch.setattr(drafting, "get_provider", lambda settings=None: DemoProvider())
+    monkeypatch.setattr(drafting, "get_provider", lambda settings=None, **_: DemoProvider())
     assert run_jobs(app) == 1
     detail = owner_client.get(f"/api/drafts/{draft_id}").json()
     assert detail["generation_state"] == "idle" and detail["current_version_no"] == 3
