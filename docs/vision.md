@@ -1241,7 +1241,8 @@ Verdictum deliberately does **not**:
   full-text search, concurrency; 56 tests) or a local Tesseract binary (7 tests; six of them need the Marathi
   model, four of those also the Hindi one).
   They run when a PostgreSQL database or Tesseract is available, as in CI: on PostgreSQL 17, 2,264 passed and
-  8 skipped of the 2,272 tests of 2026-10-27.
+  8 skipped of the 2,272 tests of 2026-10-27. On 2026-10-28 the 56 PostgreSQL-only tests and 459 tests of
+  the migration, RLS, administration, Q&A, draft and analysis modules passed on PostgreSQL 17.
 - 968 frontend tests in 61 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
