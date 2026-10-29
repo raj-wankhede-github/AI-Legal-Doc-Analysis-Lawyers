@@ -398,7 +398,8 @@ Two things to know:
   Dependabot PR. The frontend uses the exact `package-lock.json`.
 - Security fixes in the base images (`python:3.12-slim-bookworm`, `node:24-alpine`, `caddy:2-alpine`,
   `postgres:17-alpine`) arrive only when the images are rebuilt or pulled: `docker compose build --pull` then
-  `docker compose up -d`.
+  `docker compose up -d`. The web image also runs `apk upgrade` at build time, so a rebuild picks up Alpine fixes
+  before a new `caddy:2-alpine` tag carries them.
 
 Locally, `make security` runs bandit, pip-audit and `npm audit --audit-level=high --omit=dev`.
 
