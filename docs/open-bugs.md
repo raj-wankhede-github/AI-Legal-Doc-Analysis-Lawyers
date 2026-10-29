@@ -129,6 +129,33 @@ Fields of an entry:
 - **Revisit:** when the product owner schedules it, and whenever the OCR proof pages or the Tesseract models
   change.
 
+### OB-4: VERDICTUM_USD_INR_RATE in .env does not reach the Docker stack
+
+- **Status:** Open.
+- **Found:** 2026-10-29, in the documentation check before the handover to a new session.
+- **Area:** the compose stack (`docker-compose.yml`), the rupee display of the English, Hindi and Marathi interface.
+- **Severity:** Medium. Amounts are stored and billed correctly in US$, but a deployment that sets its own rate
+  shows rupee amounts at the wrong rate.
+- **Description:** `VERDICTUM_USD_INR_RATE` (`usd_inr_rate` in `backend/verdictum/config.py`, added on
+  2026-10-28) is in `.env.example` and
+  [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_), but not in the `x-verdictum-env` block of `docker-compose.yml`, and the services have no `env_file`. Compose
+  passes only the variables listed in that block, and `Settings` reads no `.env` file itself (`env_file=None`). A
+  rate set in `.env` therefore never reaches `api`, which always serves the code default 95.95 as `usd_inr_rate`
+  in `GET /api/meta`.
+- **Impact:** an operator cannot change the rupee rate of a Docker deployment; the interface keeps showing amounts
+  at 95.95 rupees per US$.
+- **How to reproduce:** `grep -n USD_INR docker-compose.yml` finds nothing, while every other setting of
+  `Settings` is listed there. With `VERDICTUM_USD_INR_RATE=90` in `.env`, `docker compose config` shows no such
+  variable for `api`.
+- **Workaround:** none in the stack short of editing `docker-compose.yml`; running from source reads the variable
+  from the environment.
+- **Where it is referenced:** [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_)
+  (the "Compose" cell of the row), [development.md §13.6](development.md#136-adding-or-changing-a-setting).
+- **Proposed fix:** add `VERDICTUM_USD_INR_RATE: ${VERDICTUM_USD_INR_RATE:-95.95}` to `x-verdictum-env` after
+  `VERDICTUM_OCR_VISION_FALLBACK`, set the "Compose" cell of deployment.md back to `95.95`, and consider a test that
+  compares the fields of `Settings` with the variables of `x-verdictum-env`.
+- **Revisit:** in the next bug-fix session.
+
 ## Closed
 
 ### OB-2: Long file names in the documents list break in the middle of a word

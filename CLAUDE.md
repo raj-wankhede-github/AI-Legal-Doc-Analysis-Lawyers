@@ -11,33 +11,52 @@ and draft documents from firm templates, with every AI statement tied to a verif
 It is Hungarian-first (Hungarian legal profile, prompts and documents); a second legal profile, India, works with
 English, Hindi and Marathi content. The India profile was built in five phases and merged into `main`; its design
 and the decisions taken after it are in `docs/design/indic/` (where that folder disagrees with the code or
-`docs/`, the code and `docs/` are right). The AI provider is Claude (direct API or Amazon Bedrock) or an offline
-demo provider that needs no API key.
+`docs/`, the code and `docs/` are right). The AI provider is the offline demo provider by default (no API key, no
+cost), or Claude through the direct API or Amazon Bedrock ([AI settings and costs](#ai-settings-and-costs)).
+
+## Where the work is
+
+- **Open defects:** `docs/open-bugs.md` (OB-n). **Follow-up features, improvements and clean-ups:**
+  `docs/follow-ups.md` (FU-n). Each file says what goes in it and how to add an entry (next free id; ids are never
+  reused). Not tested or measured yet: `docs/testing.md` §13. Larger planned features: the roadmap in `README.md`
+  ("Status and roadmap") and `docs/requirements-traceability.md` §10.
+- A defect you find and leave unfixed goes to `open-bugs.md`; a feature, improvement or clean-up you leave for later
+  goes to `follow-ups.md`; never bury them in another document.
+- **Closing an item:** set the status (*Fixed (date, PR)* for OB-n; *Done (date, PR)* or *Dropped (date, who, why)*
+  for FU-n), say how it was checked, and move the section to "Closed" or "Done"; keep the section so links stay
+  valid. Update the places listed under "Where it is referenced" (e.g. a `testing.md` §13 row) in the same change.
+- **The product owner's decisions** are recorded verbatim in `docs/design/indic/USER_DECISIONS.md` (despite the
+  folder, it also holds the rupee, AI-cost and working-instruction answers of 2026-10-28). Read it before changing
+  a default; add new answers there, quoted. Fixed decisions: the product name stays Verdictum, the repository
+  stays private, the Hungarian screenshot set is locked, and the AI efforts stay as they are (below).
+- Which documents a change also touches: "Keeping the documentation current" in `docs/README.md`.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
-| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (provider, `demo/`, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
-| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`, ...): schema, PostgreSQL RLS, grants, triggers, search indexes |
+| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
+| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`; the next one is `0005`): schema, PostgreSQL RLS, grants, triggers, search indexes |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
 | `frontend/e2e/` | Playwright screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`; not a functional suite; not run in CI) |
 | `samples/` | Fictional Hungarian sample case; `samples/in/` and `samples/ocr-smoke/` fictional Indian documents and OCR proof pages; generators and checks in `samples/source/` |
-| `docs/` | Architecture, data model, API, security, testing, deployment, ADRs (`docs/adr/`); screenshots in `docs/images/screenshots/` (Hungarian, locked), `screenshots-en/` and `screenshots-in/{en,hi,mr}/` (Indian demo firm) |
+| `docs/` | Index `docs/README.md`; work lists `open-bugs.md` and `follow-ups.md`; architecture, data model, API, security, testing, development, deployment, AI costs (`ai-costs.md`), translations, ADRs (`docs/adr/`), India design and owner decisions (`design/indic/`); screenshots in `docs/images/screenshots/` (Hungarian, locked), `screenshots-en/` and `screenshots-in/{en,hi,mr}/` (Indian demo firm) |
 | `deploy/`, `docker-compose.yml`, `.github/workflows/ci.yml` | Caddy, PostgreSQL roles, scripts, compose stack, CI |
 
 ## Commands
 
 Run from the repo root in Git Bash (Windows) or a POSIX shell. `make help` lists the targets. On Windows the
-backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/python`.
+backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/python`. GNU make is often missing
+on Windows (Git for Windows does not include it): then run the target's recipe from the `Makefile` directly, e.g.
+`cd backend && .venv/Scripts/python -m pytest -q`, `cd frontend && npm test`, `bash deploy/scripts/test-pg.sh`.
 
 | Task | Command |
 |---|---|
 | Set up | `make venv`, then `make install` (backend editable with dev tools, `npm ci`) |
 | Run locally (SQLite, demo AI) | `make dev-api`, `make dev-worker`, `make dev-web` (open `http://localhost:5173`) |
 | Demo data | `make seed` (local database), `make stack-seed` (running Docker stack) |
-| Lint | `make lint` (ruff check + format check, ESLint); fix with `make format` |
+| Lint | `make lint` (ruff check + format check, ESLint); `make format` fixes the backend only (ruff); frontend: `cd frontend && npx eslint . --fix` |
 | Types | `make typecheck` (mypy `--strict`, `tsc -b --noEmit`) |
 | Tests, SQLite | `make test-backend` (`ARGS="-k name"` to filter), `make test-frontend`, or `make test` for both |
 | Tests, PostgreSQL 17 | `make test-pg` (whole suite) or `make test-pg ARGS="-m postgres"` (RLS, migrations); without make `bash deploy/scripts/test-pg.sh` (extra arguments go to pytest); needs Docker, uses a throwaway container |
@@ -45,24 +64,28 @@ backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/p
 | Security scanners | `make security` (bandit, pip-audit, npm audit) |
 | Docker stack | `make up`, `make down`, `make logs`, `make ps` (needs `.env` from `.env.example`) |
 | Sample documents | in a separate virtualenv: `pip install -r samples/source/requirements.txt`, then `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` (without the tooling the tests skip silently; strict mode makes that an error) and `python samples/source/verify_samples.py --set hu` (or `--set in`, `--set ocr-smoke`) |
-| Screenshots | `cd frontend && npm run screenshots` (English set, against a seeded stack; `npm run screenshots:in` for the Indian demo firm in English, `screenshots:in:hi` and `screenshots:in:mr` for its Hindi and Marathi subsets; see `frontend/e2e/README.md`) |
+| Screenshots | `cd frontend && npm run screenshots` (English set of the Hungarian demo firm, against a seeded stack; `npm run screenshots:in` for the Indian demo firm in English, `screenshots:in:hi` and `screenshots:in:mr` for its Hindi and Marathi subsets; see `frontend/e2e/README.md`) |
 | OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
 | Language smoke test | `python deploy/scripts/smoke_languages.py --base-url http://localhost:8080 --email … --hu-email …` against a running stack (passwords from `VERDICTUM_SMOKE_PASSWORD` and `VERDICTUM_SMOKE_HU_PASSWORD`; it leaves two cases behind) |
 
-Without GNU make, run the recipe from the `Makefile` directly. The full backend suite takes several minutes; use
-`-k` or a test file while iterating, and run the full suites before declaring work done.
+The full backend suite takes several minutes (2,406 tests on 2026-10-28; on SQLite only the 56 PostgreSQL-only
+and 7 Tesseract-only tests skip, and any other skip needs a reason). Use `-k` or a test file while iterating, and
+run the full suites before declaring work done.
 
 ## Non-negotiable invariants
 
 - **Tenant isolation, twice.** Every tenant query filters by `firm_id` and case membership in the application
   (`api/deps.py`: `get_case_for_user`, `load_case_scoped`; anything outside the caller's scope returns 404). On
   PostgreSQL, Row-Level Security (`ENABLE` + `FORCE`) is the second line: `db.set_tenant` sets `app.firm_id` per
-  transaction. A new tenant table needs an RLS policy and grants in its migration and an entry in `RLS_TABLES` in
-  `tests/test_migrations.py`. Never rely on only one of the two layers.
+  transaction. A new tenant table needs `firm_id`, an RLS policy (`tenant_isolation`) and grants in its migration
+  (pattern: `backend/alembic/versions/0001_initial.py`) and an entry in `RLS_TABLES` (or, for a table that is not
+  per tenant, `RLS_EXEMPT_TABLES`) in `backend/tests/test_migrations.py`. Never rely on only one of the two layers.
 - **Every schema change has an Alembic migration** (a new revision; never edit a released one), with a working
-  `downgrade()`. Check with `alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head` and
-  `alembic check` (no drift against the ORM), and run `make test-pg ARGS="-m postgres"`. PostgreSQL databases must
-  be UTF-8.
+  `downgrade()`. Check from `backend/` with `VERDICTUM_MIGRATION_DATABASE_URL` pointing at a throwaway PostgreSQL
+  database (without it Alembic acts on the local SQLite dev database `backend/data/verdictum.db`):
+  `alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head` and `alembic check` (no drift against the
+  ORM); then run `make test-pg ARGS="-m postgres"`. PostgreSQL databases must be UTF-8. A new setting follows the
+  checklist in `docs/development.md` §13.6 (`config.py`, `.env.example`, `docker-compose.yml`, `deployment.md`).
 - **Hungarian behaviour does not change by accident.** The Hungarian prompt files in
   `backend/verdictum/ai/prompts/` are pinned by a SHA-256 snapshot (`test_hungarian_prompt_files_are_unchanged`):
   changing one is a deliberate act with a version bump and an updated snapshot, never a side effect. The same holds
@@ -82,6 +105,10 @@ Without GNU make, run the recipe from the `Makefile` directly. The full backend 
   (`ai/verification.py`), unverified content is flagged, and missing facts become explicit markers
   (`[[HIÁNYZÓ: …]]` in Hungarian, `[[MISSING: …]]` in English, Hindi and Marathi) instead of invented text. Never
   weaken these checks (including the number, negation and Devanagari negating-prefix guards) to make a test pass.
+- **Money is stored in US$.** AI costs and budgets (`firms.monthly_ai_budget_usd`) are stored, billed and exported
+  in US$. The `en`, `hi` and `mr` interface shows rupees at `VERDICTUM_USD_INR_RATE` (default 95.95, sent as
+  `usd_inr_rate` by `/api/meta`; `frontend/src/i18n/useMoney.ts`), the `hu` interface shows US$, and the budget is
+  typed in whole rupees and saved in US$. Never store rupees.
 - **No secrets in the repository.** No `.env` files, keys, tokens or real client documents; `.env.example` holds
   placeholders only. All sample data is fictional. Logs never contain document text, passwords, tokens or keys.
 - **Tests are not weakened or deleted to make them pass.** Fix the cause; change a test only when the intended
@@ -107,6 +134,64 @@ The registry for all three is code in `backend/verdictum/languages.py` (`PROFILE
 the codes. Shared Unicode handling (invisible code points, Devanagari folding) lives in `backend/verdictum/text/`;
 reuse it instead of writing new normalisation. Existing data is Hungarian (`hu`) everywhere, and a `hu` firm must
 behave exactly as before any multilingual change.
+
+## AI settings and costs
+
+- `VERDICTUM_LLM_PROVIDER` is `demo` by default (offline, deterministic, free), else `anthropic` (direct API) or
+  `bedrock`. **No paid Claude API call** (API, Bedrock, token counting) without the product owner's go-ahead;
+  tests and gates use the demo provider or fake SDK clients.
+- **Model and effort per AI feature** (analysis, draft, revise, qa, ocr): a deployment default
+  (`VERDICTUM_AI_MODEL_<FEATURE>`, empty means `VERDICTUM_ANTHROPIC_MODEL` = `claude-opus-5-5`, and
+  `VERDICTUM_AI_EFFORT_<FEATURE>`), which **only a firm administrator** can override with Opus 5.5, Sonnet 5.5 or
+  Haiku 5.5 (Admin > Settings; `GET`/`PATCH /api/admin/ai-settings`; `firms.ai_model_settings`, migration `0004`;
+  audited as `firm.ai_model_settings_changed`). `backend/verdictum/ai/model_choice.py` (`resolve`) is the only
+  place that decides. Haiku 5.5 is sent without the server-side fallback.
+- **The default efforts stay as they are:** analysis, draft and revise `high`, qa `medium`, ocr `low` (the owner:
+  "use these effort as usual please. do not change all to HIGH."). Q&A uses the 1-hour prompt cache
+  (`VERDICTUM_AI_QA_CACHE_TTL=1h`); analysis, drafting and revision the 5-minute one.
+- Prices per model are in `ai/pricing.py`; costs, budgets and model trade-offs in `docs/ai-costs.md`; the admin
+  setting in the README section "AI model and effort per feature (firm admins only)".
+
+## Pull requests and CI
+
+- One branch per change, from an up-to-date `main` (`fix/…`, `feature/…`, `docs/…`). Split dependent work into
+  small stacked PRs: one branch per PR, each true and tested on its own. Run lint, types and the affected tests
+  before pushing (`docs/development.md` §14).
+- CI (`.github/workflows/ci.yml`) runs on every pull request, stacked ones included, in five jobs: Backend,
+  Backend (full suite on PostgreSQL), Frontend, Sample documents, Container images (about 12 minutes). Do not
+  change `.github/` in a feature PR.
+- The product owner (2026-10-28): "merge all the PRs as well yourself if you are raising it after CI passes. Do
+  not wait for me to merge." Merge with a merge commit (`gh pr merge N --merge`), bottom-up, once all five jobs
+  are green, then delete the branch. This covers the PRs you raise, not the open Dependabot PRs. There is no
+  branch protection (private repository, free plan), so nothing stops a red merge: check CI yourself.
+- **Stacked-PR trap:** before merging an upper PR, retarget it to `main` (`gh pr edit N --base main`); otherwise it
+  merges into the lower branch, not `main` (#22 and #23 did, and needed the landing PR #24).
+- A push to `main` cancels the earlier `main` runs (`concurrency`); after several merges wait for the last one.
+- Details: `docs/development.md` §14.1.
+
+## Local pitfalls
+
+- **Git worktrees:** the backend is installed editable from the main checkout, so tests in a worktree import the
+  main checkout's code unless you set `PYTHONPATH=<worktree>/backend`. A worktree's `frontend/node_modules` can be
+  a directory junction to the main checkout's; remove the junction itself (`rmdir`, or `Remove-Item` without
+  `-Recurse`) before removing the worktree, or the main `node_modules` is deleted (`docs/development.md` §14.3).
+- **No Prettier** in this repository: never run `npx prettier` (it would reformat every file). Python is 110
+  columns (ruff); Markdown in `README.md`, `CLAUDE.md` and `docs/` is wrapped at 120 columns, tables excepted.
+- **Vitest** runs with `maxWorkers: '50%'` (`frontend/vite.config.ts`); on a loaded machine a test of
+  `TemplatePages.test.tsx` can hit its 15-second timeout (FU-11). Rerun the file alone or the suite with
+  `npx vitest run --maxWorkers=3` before calling it a failure.
+- **Dated test counts** live in `README.md`, `docs/testing.md` §1, `docs/requirements-traceability.md` (NF-13) and
+  `docs/vision.md`; update them together, after a full run, in a commit of their own.
+- **Local SQLite dev database:** `create_dev_schema` adds missing tables, not columns. A `backend/data/verdictum.db`
+  older than a migration fails with `no such column` (e.g. `firms.ai_model_settings`); delete it, or stamp and
+  upgrade it (`docs/development.md` §4).
+- **Devanagari on Windows:** piped Python output is cp1252, so printing Hindi or Marathi text needs
+  `python -X utf8`. Hindi and Marathi texts are machine-written; record new ones in `docs/translations.md`.
+- **Docker** may be shared with other projects: note what exists first, build one image at a time, use your own
+  compose project name (`docker compose -p <name>`; the default is `verdictum`), and afterwards remove only the
+  images, volumes, networks and build cache you created.
+- Demo stack logins (seeded accounts, public demo password): README "Demo data (evaluation only)" and
+  `docs/development.md` §7.1.
 
 ## Working conventions
 

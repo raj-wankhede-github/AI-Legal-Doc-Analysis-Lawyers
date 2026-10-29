@@ -4,8 +4,9 @@ This folder is the handover documentation for Verdictum v0.1.0. Verdictum is a s
 for analysing and drafting legal documents for law firms in Hungary and India: built first for Hungarian law
 firms, with a second legal profile for Indian firms (English, Hindi and Marathi documents). The documents
 describe the code in this repository as of **2026-10-17**, with the demo seed and the screenshots added on
-**2026-10-19**, the Hindi, Marathi and India legal profile work added from **2026-10-20 to 2026-10-27**, and the
-fixes of the UI test campaign of **2026-10-27**. Where something is not implemented, they say so plainly.
+**2026-10-19**, the Hindi, Marathi and India legal profile work added from **2026-10-20 to 2026-10-27**, the
+fixes of the UI test campaign of **2026-10-27**, and on **2026-10-28** the open-bug fixes, the rupee amounts and the
+Claude model and effort per AI feature. Where something is not implemented, they say so plainly.
 
 New here? Read the [project README](../README.md) first. It covers the overview, a quickstart and the status.
 
@@ -64,7 +65,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 
 | File | What it covers |
 |---|---|
-| [../CLAUDE.md](../CLAUDE.md) | Guidance for AI coding agents: repository layout, commands, non-negotiable invariants and the languages model. |
+| [../CLAUDE.md](../CLAUDE.md) | Guidance for AI coding agents: where the work lists and the product owner's decisions are, repository layout, commands, non-negotiable invariants, the languages model, AI settings and costs, the pull-request and merge flow, and local pitfalls. |
 | [../frontend/README.md](../frontend/README.md) | Frontend commands, source layout and security rules for contributors. |
 | [../frontend/e2e/README.md](../frontend/e2e/README.md) | How to run the Playwright specs that capture the screenshots (`screenshots.spec.ts` for the Hungarian demo firm, `screenshots-in.spec.ts` for the Indian one) against a seeded stack, the demo accounts, and the conventions for browser specs. Functional end-to-end tests are not written yet. |
 | [../samples/README.md](../samples/README.md) | The fictional Hungarian sample case (five documents), in Hungarian and English. Covers its built-in evidence gaps and how to regenerate it. |
@@ -101,6 +102,9 @@ You are evaluating whether the build meets the brief and how the finished produc
    `backend/verdictum/ai/`.
 6. [testing.md](testing.md): how to run and extend the suites.
 7. [security.md](security.md): the controls your change must not weaken.
+8. [open-bugs.md](open-bugs.md) and [follow-ups.md](follow-ups.md): the open defects (OB-n) and the follow-up work
+   (FU-n); [design/indic/USER_DECISIONS.md](design/indic/USER_DECISIONS.md): the product owner's decisions,
+   verbatim.
 
 ### Operator deploying and running it
 
@@ -176,7 +180,7 @@ flowchart TB
 |---|---|
 | an endpoint, a role check or an error code | [api.md](api.md), [security.md](security.md) (authorization matrix), [workflows.md](workflows.md) |
 | a table, column or JSON shape | [data-model.md](data-model.md) |
-| a setting in `backend/verdictum/config.py` or `docker-compose.yml` | `.env.example`, [deployment.md](deployment.md) |
+| a setting in `backend/verdictum/config.py` or `docker-compose.yml` | `.env.example`, the `x-verdictum-env` block of `docker-compose.yml`, [deployment.md](deployment.md) ([development.md §13.6](development.md#136-adding-or-changing-a-setting)) |
 | a prompt file | [prompts.md](prompts.md) (version, placeholders), [ai-pipeline.md](ai-pipeline.md) if the request shape changes |
 | an interface string in `frontend/src/i18n/locales/` | [translations.md](translations.md) (review status, fixed terms, key counts) |
 | the India categories or starter templates in `backend/verdictum/legal_content/` | [glossary.md §10](glossary.md#10-indian-legal-terms-india-profile-all-verify), [translations.md §4](translations.md#4-fixed-legal-and-product-terms) if a fixed Hindi or Marathi term changes |

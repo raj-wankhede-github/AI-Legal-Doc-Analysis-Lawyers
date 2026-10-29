@@ -14,7 +14,7 @@ Python/FastAPI backend with PostgreSQL, a React 19 frontend (English by default,
 translation and machine-translated Hindi and Marathi), and Claude through a provider abstraction (Claude API,
 Amazon Bedrock in an EU region, or an offline demo provider).
 
-> **Status: v0.1.0 showcase build (as of 2026-10-27).** The features below are implemented and covered by
+> **Status: v0.1.0 showcase build (as of 2026-10-28).** The features below are implemented and covered by
 > automated tests. Three important things have **not** been done yet. No live Claude API call was made during
 > development: all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has
 > been no independent security review or penetration test. No lawyer has reviewed the legal content: the

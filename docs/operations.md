@@ -432,6 +432,9 @@ curl -fsS https://your.domain.tld/api/ready
   (`ix_chunks_fts_simple`, over `to_tsvector('simple', text)`), again a plain `CREATE INDEX` inside the migration
   transaction, which blocks writes to `chunks` while it runs; on a database with many documents plan a short
   window. It changes no data, and its downgrade only drops the index.
+- **Upgrading to migration `0004` (firm AI model settings).** It adds one nullable column to `firms`
+  (`ai_model_settings`, no backfill, no index), so it is quick. Every firm keeps the deployment defaults until an
+  administrator chooses a model and effort per feature; the downgrade of `0004` drops those choices.
 - Jobs that were running during the restart are re-queued automatically after 15 minutes (stale lock) if the
   worker did not finish them within its 120-second stop grace period.
 
