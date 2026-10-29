@@ -14,7 +14,7 @@ Python/FastAPI backend with PostgreSQL, a React 19 frontend (English by default,
 translation and machine-translated Hindi and Marathi), and Claude through a provider abstraction (Claude API,
 Amazon Bedrock in an EU region, or an offline demo provider).
 
-> **Status: v0.1.0 showcase build (as of 2026-10-27).** The features below are implemented and covered by
+> **Status: v0.1.0 showcase build (as of 2026-10-28).** The features below are implemented and covered by
 > automated tests. Three important things have **not** been done yet. No live Claude API call was made during
 > development: all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has
 > been no independent security review or penetration test. No lawyer has reviewed the legal content: the
@@ -848,6 +848,9 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 - **Open bug [OB-1](docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number):** the Hindi OCR
   proof page reads its cheque number `004512` as `004542`, so the OCR self-test does not enforce that page's
   tokens (deferred by the product owner on 2026-10-27).
+- **Open bug [OB-4](docs/open-bugs.md#ob-4-verdictum_usd_inr_rate-in-env-does-not-reach-the-docker-stack):** the
+  Docker stack ignores `VERDICTUM_USD_INR_RATE` from `.env`, so it always shows rupees at 95.95 per US$ (found
+  2026-10-29).
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):

@@ -205,7 +205,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider, and only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider |
-| `VERDICTUM_USD_INR_RATE` | `95.95` | `95.95` | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
+| `VERDICTUM_USD_INR_RATE` | `95.95` | not passed, so the default `95.95` always applies ([OB-4](open-bugs.md#ob-4-verdictum_usd_inr_rate-in-env-does-not-reach-the-docker-stack)) | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
@@ -422,6 +422,10 @@ docker compose up -d                                     # recreates api and wor
 - The third revision, `0003_prefix_search_index.py`, adds the GIN index `ix_chunks_fts_simple` on
   `to_tsvector('simple', text)` for the stem-prefix match of Hungarian and English search (PostgreSQL only; it
   changes no data, and its downgrade drops the index).
+- The fourth revision, `0004_firm_ai_model_settings.py` (2026-10-28), adds the nullable JSON column
+  `firms.ai_model_settings` (JSONB on PostgreSQL): the firm administrator's model and effort per AI feature.
+  Existing firms get NULL and keep the deployment defaults. It adds no table, so RLS policies and grants are
+  unchanged; its downgrade drops the column, and the firms' choices are lost.
 - Details of every table, policy and grant: [Data model §5–6](data-model.md#5-tenant-isolation-and-row-level-security).
 - `0002` requires a UTF-8 database ([§7.3](#73-database-encoding)). The migration runs in one transaction: its
   `ALTER TABLE` statements lock `firms`, `users`, `taxonomy_items`, `cases`, `documents`, `chunks` and `templates`
@@ -446,7 +450,8 @@ docker compose run --rm migrate alembic history      # list revisions
 > `backend/tests/test_postgres_rls.py`.
 
 Downgrading (`alembic downgrade base`) removes **all** tables and data; it exists for tests. `alembic downgrade
-0001` first drops the index of `0003`, then the language and legal-profile columns of `0002`, and moves users with
+0001` first drops `firms.ai_model_settings` of `0004` and the index of `0003`, then the language and legal-profile
+columns of `0002`, and moves users with
 the Hindi or Marathi interface to English. To roll back a release, restore a backup ([§11](#11-backup-and-restore)).
 
 ### 7.3 Database encoding

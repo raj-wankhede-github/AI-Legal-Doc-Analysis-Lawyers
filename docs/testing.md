@@ -449,6 +449,11 @@ Practical notes:
   layer, the Shree-Lipi text layer of a Marathi proof page, the three Hindi/Marathi OCR proof pages and the OCR
   self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar`, as in the Docker image, so all seven run there.
 - Tests never need network access or an API key.
+- On a loaded machine a `TemplatePages.test.tsx` test can go over its 15-second timeout
+  ([FU-11](follow-ups.md#fu-11-make-the-slow-template-language-test-reliable-under-load)). Rerun the file alone, or
+  the suite with fewer workers (`cd frontend && npx vitest run --maxWorkers=3`), before treating it as a failure.
+- In a git worktree, run the backend tests with `PYTHONPATH` set to the worktree's `backend/`
+  ([Development §14.3](development.md#143-working-in-a-git-worktree)).
 
 ## 10. CI pipeline
 

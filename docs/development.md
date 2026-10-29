@@ -3,7 +3,9 @@
 > **Status:** describes the repository as of 2026-10-17 (v0.1.0 showcase build); the demo seed
 > (`python -m verdictum.seed`, [§7.1](#71-demo-data)) was added on 2026-10-19. Updated on 2026-10-27 for the
 > Hindi/Marathi work and the India legal profile, which were built and merged into `main` in phases (status per
-> phase in [docs/design/indic/README.md](design/indic/README.md)). Every command below exists in the
+> phase in [docs/design/indic/README.md](design/indic/README.md)). Updated on 2026-10-29 for migration `0004` and
+> the AI model and effort per feature (both of 2026-10-28), and with the pull-request and worktree notes of
+> [§14](#14-before-you-open-a-pull-request). Every command below exists in the
 > repository (`Makefile`, `backend/pyproject.toml`, `frontend/package.json`, `backend/verdictum/cli.py`,
 > `backend/verdictum/seed.py`). Things that are **not implemented yet** are marked as such and listed in
 > [§16](#16-not-yet-implemented).
@@ -59,6 +61,10 @@ make dev-api       # terminal 1: API on http://localhost:8000 (SQLite, demo AI p
 make dev-worker    # terminal 2: background worker (ingestion, analysis, drafting jobs)
 make dev-web       # terminal 3: web client on http://localhost:5173 (proxies /api to :8000)
 ```
+
+CI, mypy (`python_version = "3.12"`) and ruff (`py312`) use Python 3.12, so create the virtualenv with 3.12 even
+when a newer Python is first on your `PATH`: on Windows with several Pythons, `make venv PYTHON="py -3.12"` (or
+`py -3.12 -m venv .venv` in [§3.1](#31-backend)).
 
 Then create a firm and an administrator ([§7](#7-creating-the-first-firm-and-administrator)), or load the
 fictional demo data with `make seed` ([§7.1](#71-demo-data)), and open <http://localhost:5173>. `make help` lists
@@ -130,13 +136,17 @@ Notes:
 - **Where the data lives.** Relative to `backend/`: `data/verdictum.db` and `data/storage/` (both git-ignored).
   Stop the processes and delete `backend/data/` to start from scratch. Run the backend commands from
   `backend/`, because the default paths are relative to the working directory.
-- **Dev databases created before migration `0002`.** `create_dev_schema` creates missing tables, not missing
-  columns. A `backend/data/verdictum.db` created before `0002` (languages and legal profile) lacks the new columns
-  and has no `alembic_version` table. Delete it (and `backend/data/storage`), or upgrade it in place from `backend/`
-  with `.venv/Scripts/python -m alembic stamp 0001` and then `.venv/Scripts/python -m alembic upgrade head`
-  (`.venv/bin/python` on Linux and macOS). On the original development machine the old database was kept as
-  `backend/data/verdictum.db.pre-0002.bak`. Without one of the two, queries fail on the missing columns
-  (`sqlite3.OperationalError: no such column: firms.legal_profile`).
+- **Dev databases created before a later migration.** `create_dev_schema` creates missing tables, not missing
+  columns, and a database it created has no `alembic_version` table. A `backend/data/verdictum.db` created before
+  `0002` (languages and legal profile) or before `0004` (`firms.ai_model_settings`, 2026-10-28) lacks those
+  columns. Delete it (and `backend/data/storage`), or upgrade it in place from `backend/`: stamp the last revision
+  whose columns it has, then upgrade. That is `.venv/Scripts/python -m alembic stamp 0001` for a database without
+  `firms.legal_profile`, or `.venv/Scripts/python -m alembic stamp 0003` for one with `firms.legal_profile` but
+  without `firms.ai_model_settings` (`0003` changes nothing on SQLite), and then
+  `.venv/Scripts/python -m alembic upgrade head` (`.venv/bin/python` on Linux and macOS). On the original
+  development machine the database from before `0002` was kept as `backend/data/verdictum.db.pre-0002.bak`.
+  Without one of the two, queries fail on the missing columns (`sqlite3.OperationalError: no such column:
+  firms.legal_profile` or `firms.ai_model_settings`).
 - **A PostgreSQL development database must use UTF-8.** Migration `0002` first checks `server_encoding` and
   stops, before changing anything, with `Verdictum migration 0002 needs a UTF8 database (server_encoding is …)`.
   The `postgres` Docker image, the compose stack and `make test-pg` create UTF-8 databases; on your own server
@@ -211,6 +221,15 @@ To develop against the real Claude API, set `VERDICTUM_LLM_PROVIDER=anthropic` a
 `VERDICTUM_ANTHROPIC_API_KEY`). Set a monthly AI budget for the firm first (Admin → Settings). Details of
 models, effort levels, caching, costs and failure handling are in [AI pipeline](ai-pipeline.md); the demo
 provider is described in [AI pipeline §15](ai-pipeline.md#15-demo-mode).
+
+Each AI feature (analysis, draft, revise, qa, ocr) runs on a deployment default model (`VERDICTUM_AI_MODEL_<FEATURE>`;
+empty means `VERDICTUM_ANTHROPIC_MODEL`, default `claude-opus-5-5`) and effort (`VERDICTUM_AI_EFFORT_ANALYSIS`,
+`_DRAFT` and `_REVISE` `high`, `_QA` `medium`, `_OCR` `low`; the product owner wants these efforts kept). A firm
+administrator can override both per feature (Admin → Settings, `GET`/`PATCH /api/admin/ai-settings`, stored in
+`firms.ai_model_settings` since migration `0004`, audited as `firm.ai_model_settings_changed`);
+`backend/verdictum/ai/model_choice.py` (`resolve`) is the one place that decides. Q&A uses the 1-hour prompt cache
+(`VERDICTUM_AI_QA_CACHE_TTL=1h`). Prices and trade-offs: [AI costs](ai-costs.md#2-model-and-effort-per-feature).
+Make no paid Claude API call without the product owner's go-ahead; the demo provider is enough for tests and gates.
 
 > **Status:** no real Claude API key was used during development. All AI behaviour in this repository was
 > exercised through the demo provider and fake SDK clients in the tests.
@@ -568,7 +587,9 @@ Responsibilities, interfaces and owner tests of each package are described in
 ### 11.1 General
 
 - **Formatting:** `.editorconfig` (UTF-8, LF, final newline; 4 spaces for Python, 2 for TypeScript/JSON/YAML,
-  tabs for the Makefile and Caddyfile). Python line length is 110.
+  tabs for the Makefile and Caddyfile). Python line length is 110. Markdown is wrapped at 120 columns (tables and
+  long URLs excepted). The frontend has no Prettier: ESLint only, and formatting by hand in the style of the
+  surrounding code; never run `npx prettier` (it would reformat every file).
 - **English** for code, comments, log messages and API error messages. The UI is English by default with a
   complete Hungarian translation and machine-translated Hindi and Marathi bundles, so every UI string exists in
   all four languages.
@@ -700,6 +721,17 @@ Responsibilities, interfaces and owner tests of each package are described in
 Follow [Prompts](prompts.md): bump the `version` in the front matter, keep placeholders in sync, and run
 `backend/tests/test_ai_prompts.py` plus the tests of the feature that uses the prompt.
 
+### 13.6 Adding or changing a setting
+
+1. Add the field to `Settings` in `backend/verdictum/config.py` (the variable is `VERDICTUM_` plus the field name in
+   capitals) with its default and validation, and a test in `backend/tests/test_config.py`.
+2. Add it to `.env.example` with a short comment, **and** to the `x-verdictum-env` block of `docker-compose.yml`
+   (`VERDICTUM_X: ${VERDICTUM_X:-default}`). Compose passes only the variables listed there; a value that is only
+   in `.env` never reaches the containers
+   ([OB-4](open-bugs.md#ob-4-verdictum_usd_inr_rate-in-env-does-not-reach-the-docker-stack)).
+3. Add a row to [Deployment §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_) (default,
+   compose value, purpose, allowed values) and, for an operator-facing setting, to [Operations](operations.md).
+
 ## 14. Before you open a pull request
 
 ```bash
@@ -716,6 +748,56 @@ Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test 
 [Testing §10](testing.md#10-ci-pipeline)). Commit messages and PR descriptions should say which
 requirement or document the change relates to.
 
+### 14.1 Branches, pull requests and merging
+
+- One branch per change, from an up-to-date `main` (`fix/…`, `feature/…`, `docs/…`). Split a large change into
+  small stacked pull requests: one branch per pull request, each based on the branch below it, each true and
+  tested on its own.
+- CI runs on every pull request, stacked ones included: five jobs (`Backend`, `Backend (full suite on PostgreSQL)`,
+  `Frontend`, `Sample documents`, `Container images`), about 12 minutes. Merge only when all five pass; there is
+  no branch protection to stop a red merge.
+- Merge with a merge commit (`gh pr merge <n> --merge`), bottom-up. **Before merging an upper stacked pull
+  request, retarget it to `main`** (`gh pr edit <n> --base main`); otherwise it merges into the lower branch, not
+  into `main` (pull requests #22 and #23 did, and needed the landing pull request #24). The order for a stack:
+  merge the lowest pull request, retarget the next one to `main`, then delete the merged branch
+  (`git push origin --delete <branch>`; GitHub also retargets on deletion, but do not rely on it), then merge the
+  next one. Retargeting does not start CI (`ci.yml` does not listen to the `edited` event), so the upper pull
+  request's checks are from its run against the lower branch; if `main` changed in between, push a commit to the
+  upper branch (or close and reopen the pull request) so that CI runs against `main` again.
+- A push to `main` cancels the earlier `main` runs (`concurrency`), so after several merges check the last `main`
+  run.
+- Dated test counts (in `README.md`, [Testing](testing.md), [Requirements traceability](requirements-traceability.md)
+  NF-13 and [Vision](vision.md)) are updated together, in a commit of their own.
+
+### 14.2 Where to record what you leave for later
+
+A defect you find but do not fix goes to [Open bugs](open-bugs.md) (OB-n); a follow-up feature, improvement or
+clean-up to [Follow-ups](follow-ups.md) (FU-n); something not tested to
+[Testing §13](testing.md#13-gaps-and-next-steps). The product owner's decisions are recorded verbatim in
+[design/indic/USER_DECISIONS.md](design/indic/USER_DECISIONS.md).
+
+### 14.3 Working in a git worktree
+
+- **Backend:** the virtualenv exists only in the main checkout, and its editable install points at the main
+  checkout's `backend/`. Run a worktree's backend with the main checkout's Python:
+  `cd <worktree>/backend && PYTHONPATH="$PWD" <main>/backend/.venv/Scripts/python -m pytest -q`. pytest run from
+  `<worktree>/backend` already imports the worktree's code (`tests/` is a package, so pytest puts `backend/` first
+  on `sys.path`); set `PYTHONPATH` anyway, so that any other Python process started from elsewhere (a script,
+  `python -c`, a tool run from the repository root) does not fall back to the main checkout's editable install.
+  The `make` targets and `deploy/scripts/test-pg.sh` use the checkout's own `backend/.venv` and do not work in a
+  worktree; run the PostgreSQL suite from the main checkout with the branch checked out.
+- **Frontend:** link `<worktree>/frontend/node_modules` to the main checkout's. Git Bash:
+  `cmd //c mklink //J "<worktree>\frontend\node_modules" "<main>\frontend\node_modules"` (note `//J` and the
+  quotes: Git Bash turns `/J` into a path and drops unquoted backslashes). PowerShell:
+  `New-Item -ItemType Junction -Path <worktree>\frontend\node_modules -Target <main>\frontend\node_modules`.
+  Elsewhere: `ln -s`.
+- **Before `git worktree remove`, delete only the link.** Git Bash: `rm <worktree>/frontend/node_modules` (no
+  `-r`, no trailing slash), or `cmd //c rmdir "<worktree>\frontend\node_modules"`. PowerShell:
+  `(Get-Item <worktree>\frontend\node_modules).Delete()`. Git Bash `rmdir` fails on a junction ("Not a
+  directory"), and a non-interactive `Remove-Item` stops at its confirmation prompt. Never aim a recursive delete
+  at the link (`rm -rf .../node_modules/` with a trailing slash, `Remove-Item -Recurse`): it empties the main
+  checkout's `node_modules`.
+
 ## 15. Troubleshooting the development setup
 
 | Symptom | Likely cause | Fix |
@@ -726,7 +808,7 @@ requirement or document the change relates to.
 | Uploaded documents stay "processing" | No worker running | Start `make dev-worker`, or run the API with `VERDICTUM_WORKER_EMBEDDED=true` |
 | Scanned PDF has no text, `ocr_unavailable` warning | Tesseract not installed or not on `PATH` | [§9](#9-ocr-tesseract-on-a-developer-machine) |
 | A Hindi or Marathi scan holds Latin-letter garbage with `ocr_low_confidence`; the worker logged `ocr.language_pack_missing` | Tesseract lacks the `hin` or `mar` model and read the page with `eng` alone | Install the model ([§9](#9-ocr-tesseract-on-a-developer-machine)), then upload the document again (a processed document is re-processed only when its language is changed); or set `VERDICTUM_OCR_LANGUAGES=hun+eng` so that such scans get `ocr_language_unavailable` instead |
-| `no such column: firms.legal_profile` (or another new column) on SQLite | The development database was created before migration `0002` | Delete `backend/data/` or stamp and upgrade it ([§4](#4-running-the-app-locally)) |
+| `no such column: firms.legal_profile` or `firms.ai_model_settings` (or another new column) on SQLite | The development database was created before migration `0002` or `0004` | Delete `backend/data/` or stamp and upgrade it ([§4](#4-running-the-app-locally)) |
 | `alembic upgrade` stops with `migration 0002 needs a UTF8 database` | The PostgreSQL database does not use UTF-8 | Recreate it with UTF-8 ([§4](#4-running-the-app-locally)) |
 | Cannot create a case | The firm has no active case type or procedural stage | Create them in Admin → Settings |
 | The seed prints that the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | Start from an empty database ([§7.1](#71-demo-data), *Reset*) |

@@ -102,3 +102,17 @@ What was done, one stacked PR each:
 - **4. 1-hour Q&A cache:** `VERDICTUM_AI_QA_CACHE_TTL=1h` (default; `5m` restores the 5-minute cache). Analysis, drafting and revision keep the 5-minute cache.
 - **Budget question:** answered in [docs/ai-costs.md, "When the firm's AI budget is used up"](../../ai-costs.md#when-the-firms-ai-budget-is-used-up). In short: once the month's spend reaches the budget, a lawyer can no longer ask questions, run analysis steps, generate drafts or revise with AI (`402 ai_budget_exceeded`, shown as "The firm's monthly AI budget has been used up. Please contact your administrator." in English); everything that does not call Claude keeps working, vision OCR is skipped silently, and running jobs finish.
 - **Not done (not asked):** the Batch API and any change of the default model. The recommended and budget model mixes of the research are documented as estimates in `docs/ai-costs.md` §5.5; a firm administrator applies one only after testing it on real cases.
+
+## Working instructions (2026-10-28)
+
+On merging the pull requests the product owner asked for, verbatim:
+
+> "merge all the PRs as well yourself if you are raising it after CI passes. Do not wait for me to merge."
+
+On where follow-ups go, verbatim:
+
+> "All the follow-ups features goes into its own md file"
+
+Since then: pull requests raised by the agent are merged by the agent once all five CI jobs pass (merge commits,
+bottom-up, upper stacked pull requests retargeted to `main` first). Follow-ups are in
+[docs/follow-ups.md](../../follow-ups.md) (FU-n), defects in [docs/open-bugs.md](../../open-bugs.md) (OB-n).
