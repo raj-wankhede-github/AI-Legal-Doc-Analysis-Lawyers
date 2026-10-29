@@ -36,7 +36,10 @@ LABEL org.opencontainers.image.title="verdictum-web" \
 # Run as an unprivileged user. The official binary carries a cap_net_bind_service file capability, which
 # makes exec fail under `cap_drop: [ALL]` + `no-new-privileges`; it is removed here. Docker sets
 # net.ipv4.ip_unprivileged_port_start=0 in container network namespaces, so ports 80/443 still bind.
-RUN apk add --no-cache --virtual .setcap libcap \
+# `apk upgrade` first installs Alpine security fixes that the caddy:2-alpine tag does not carry yet (e.g.
+# brotli-libs 1.2.1-r0 for CVE-2026-111497), so the Trivy gate does not wait for a new upstream tag.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache --virtual .setcap libcap \
  && setcap -r /usr/bin/caddy \
  && apk del .setcap \
  && addgroup -S -g 10002 caddy \
