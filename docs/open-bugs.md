@@ -122,10 +122,12 @@ Fields of an entry:
      sweep of 2026-10-27 used renders of the old page and stays the record of how 83 was chosen.
   4. If the number is still misread, keep the flag `false` and record the attempt here.
 
-  Not proposed: the `tessdata_best` models. Measured on 2026-10-27 they read `hi_clean` worse overall (gate
-  character error rate 0.0102 against 0.0058), 1.3 to 1.6 times slower and about 33 MB larger; whether they read
-  this cheque number correctly was not recorded. Not a fix: changing the ground truth or dropping `004512` from
-  `must_contain`, which would hide the defect.
+  Next step (step 1 failed; it needs the product owner's decision before any change to the api image): measure
+  whether the `tessdata_best` `hin` model or the `script/Devanagari` model reads `004512`, in a scratch image or
+  with `--tessdata-dir`. Measured on 2026-10-27, `tessdata_best` read `hi_clean` worse overall (gate character
+  error rate 0.0102 against 0.0058), 1.3 to 1.6 times slower and about 33 MB larger; whether it reads this cheque
+  number correctly was not recorded. The other choice is to keep the defect accepted as deferred. Not a fix:
+  changing the ground truth or dropping `004512` from `must_contain`, which would hide the defect.
 - **Revisit:** when the product owner schedules it, and whenever the OCR proof pages or the Tesseract models
   change.
 
@@ -138,10 +140,11 @@ Fields of an entry:
   shows rupee amounts at the wrong rate.
 - **Description:** `VERDICTUM_USD_INR_RATE` (`usd_inr_rate` in `backend/verdictum/config.py`, added on
   2026-10-28) is in `.env.example` and
-  [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_), but not in the `x-verdictum-env` block of `docker-compose.yml`, and the services have no `env_file`. Compose
-  passes only the variables listed in that block, and `Settings` reads no `.env` file itself (`env_file=None`). A
-  rate set in `.env` therefore never reaches `api`, which always serves the code default 95.95 as `usd_inr_rate`
-  in `GET /api/meta`.
+  [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_), but not in the
+  `x-verdictum-env` block of `docker-compose.yml`, and the services have no `env_file`. Compose passes only the
+  variables listed in that block, and `Settings` reads no `.env` file itself (`env_file=None`). A rate set in
+  `.env` therefore never reaches `api`, which always serves the code default 95.95 as `usd_inr_rate` in
+  `GET /api/meta`.
 - **Impact:** an operator cannot change the rupee rate of a Docker deployment; the interface keeps showing amounts
   at 95.95 rupees per US$.
 - **How to reproduce:** `grep -n USD_INR docker-compose.yml` finds nothing, while every other setting of
@@ -150,10 +153,13 @@ Fields of an entry:
 - **Workaround:** none in the stack short of editing `docker-compose.yml`; running from source reads the variable
   from the environment.
 - **Where it is referenced:** [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_)
-  (the "Compose" cell of the row), [development.md §13.6](development.md#136-adding-or-changing-a-setting).
+  (the "Compose" cell of the row), [development.md §13.6](development.md#136-adding-or-changing-a-setting),
+  [operations.md §5](operations.md#5-ai-usage-costs-and-budgets) (the "Currency on screen" row), the open items
+  of the [project README](../README.md#status-and-roadmap).
 - **Proposed fix:** add `VERDICTUM_USD_INR_RATE: ${VERDICTUM_USD_INR_RATE:-95.95}` to `x-verdictum-env` after
-  `VERDICTUM_OCR_VISION_FALLBACK`, set the "Compose" cell of deployment.md back to `95.95`, and consider a test that
-  compares the fields of `Settings` with the variables of `x-verdictum-env`.
+  `VERDICTUM_OCR_VISION_FALLBACK`, set the "Compose" cell of deployment.md back to `95.95`, restore the `.env`
+  sentence of the operations.md row, drop the README item, and consider a test that compares the fields of
+  `Settings` with the variables of `x-verdictum-env`.
 - **Revisit:** in the next bug-fix session.
 
 ## Closed

@@ -301,7 +301,8 @@ browser test in Docker, the completeness check, and the cost analysis before it.
 - **Size:** Small.
 - **How to check it once done:** three full local runs with the default number of workers pass without a timeout.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); the two runs are recorded in the
-  frontend row of the test table in [testing.md](testing.md).
+  frontend row of the test table in [testing.md](testing.md); [testing.md §9](testing.md#9-how-to-run-the-tests)
+  (practical notes) and `CLAUDE.md` (Local pitfalls).
 
 ## Done
 

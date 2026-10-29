@@ -62,6 +62,10 @@ make dev-worker    # terminal 2: background worker (ingestion, analysis, draftin
 make dev-web       # terminal 3: web client on http://localhost:5173 (proxies /api to :8000)
 ```
 
+CI, mypy (`python_version = "3.12"`) and ruff (`py312`) use Python 3.12, so create the virtualenv with 3.12 even
+when a newer Python is first on your `PATH`: on Windows with several Pythons, `make venv PYTHON="py -3.12"` (or
+`py -3.12 -m venv .venv` in [§3.1](#31-backend)).
+
 Then create a firm and an administrator ([§7](#7-creating-the-first-firm-and-administrator)), or load the
 fictional demo data with `make seed` ([§7.1](#71-demo-data)), and open <http://localhost:5173>. `make help` lists
 every target.
@@ -754,7 +758,12 @@ requirement or document the change relates to.
   no branch protection to stop a red merge.
 - Merge with a merge commit (`gh pr merge <n> --merge`), bottom-up. **Before merging an upper stacked pull
   request, retarget it to `main`** (`gh pr edit <n> --base main`); otherwise it merges into the lower branch, not
-  into `main` (pull requests #22 and #23 did, and needed the landing pull request #24). Delete merged branches.
+  into `main` (pull requests #22 and #23 did, and needed the landing pull request #24). The order for a stack:
+  merge the lowest pull request, retarget the next one to `main`, then delete the merged branch
+  (`git push origin --delete <branch>`; GitHub also retargets on deletion, but do not rely on it), then merge the
+  next one. Retargeting does not start CI (`ci.yml` does not listen to the `edited` event), so the upper pull
+  request's checks are from its run against the lower branch; if `main` changed in between, push a commit to the
+  upper branch (or close and reopen the pull request) so that CI runs against `main` again.
 - A push to `main` cancels the earlier `main` runs (`concurrency`), so after several merges check the last `main`
   run.
 - Dated test counts (in `README.md`, [Testing](testing.md), [Requirements traceability](requirements-traceability.md)
@@ -770,14 +779,24 @@ clean-up to [Follow-ups](follow-ups.md) (FU-n); something not tested to
 ### 14.3 Working in a git worktree
 
 - **Backend:** the virtualenv exists only in the main checkout, and its editable install points at the main
-  checkout's `backend/`. Run a worktree's backend with the main checkout's Python and `PYTHONPATH` set to the
-  worktree's `backend/`: `cd <worktree>/backend && PYTHONPATH="$PWD" <main>/backend/.venv/Scripts/python -m pytest
-  -q`. Without it, the tests (and the subprocesses some of them start) import the main checkout's code. The `make`
-  targets use the relative `.venv` and do not work in a worktree.
-- **Frontend:** make `<worktree>/frontend/node_modules` a link to the main checkout's (Windows:
-  `cmd //c mklink /J <worktree>\frontend\node_modules <main>\frontend\node_modules`; elsewhere `ln -s`).
-  **Remove the link itself first** (`rmdir` on the junction, or `Remove-Item` without `-Recurse`) before
-  `git worktree remove`; otherwise the main checkout's `node_modules` is deleted.
+  checkout's `backend/`. Run a worktree's backend with the main checkout's Python:
+  `cd <worktree>/backend && PYTHONPATH="$PWD" <main>/backend/.venv/Scripts/python -m pytest -q`. pytest run from
+  `<worktree>/backend` already imports the worktree's code (`tests/` is a package, so pytest puts `backend/` first
+  on `sys.path`); set `PYTHONPATH` anyway, so that any other Python process started from elsewhere (a script,
+  `python -c`, a tool run from the repository root) does not fall back to the main checkout's editable install.
+  The `make` targets and `deploy/scripts/test-pg.sh` use the checkout's own `backend/.venv` and do not work in a
+  worktree; run the PostgreSQL suite from the main checkout with the branch checked out.
+- **Frontend:** link `<worktree>/frontend/node_modules` to the main checkout's. Git Bash:
+  `cmd //c mklink //J "<worktree>\frontend\node_modules" "<main>\frontend\node_modules"` (note `//J` and the
+  quotes: Git Bash turns `/J` into a path and drops unquoted backslashes). PowerShell:
+  `New-Item -ItemType Junction -Path <worktree>\frontend\node_modules -Target <main>\frontend\node_modules`.
+  Elsewhere: `ln -s`.
+- **Before `git worktree remove`, delete only the link.** Git Bash: `rm <worktree>/frontend/node_modules` (no
+  `-r`, no trailing slash), or `cmd //c rmdir "<worktree>\frontend\node_modules"`. PowerShell:
+  `(Get-Item <worktree>\frontend\node_modules).Delete()`. Git Bash `rmdir` fails on a junction ("Not a
+  directory"), and a non-interactive `Remove-Item` stops at its confirmation prompt. Never aim a recursive delete
+  at the link (`rm -rf .../node_modules/` with a trailing slash, `Remove-Item -Recurse`): it empties the main
+  checkout's `node_modules`.
 
 ## 15. Troubleshooting the development setup
 

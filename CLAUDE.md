@@ -10,9 +10,11 @@ Tesseract OCR), search them, run a guided AI analysis (facts, issues, evidence),
 and draft documents from firm templates, with every AI statement tied to a verified quote from the case documents.
 It is Hungarian-first (Hungarian legal profile, prompts and documents); a second legal profile, India, works with
 English, Hindi and Marathi content. The India profile was built in five phases and merged into `main`; its design
-and the decisions taken after it are in `docs/design/indic/` (where that folder disagrees with the code or
-`docs/`, the code and `docs/` are right). The AI provider is the offline demo provider by default (no API key, no
-cost), or Claude through the direct API or Amazon Bedrock ([AI settings and costs](#ai-settings-and-costs)).
+and the decisions taken after it are in `docs/design/indic/` (where that folder's design documents disagree with
+the code or `docs/`, the code and `docs/` are right; `USER_DECISIONS.md` is the exception: it records the product
+owner's decisions, and a code or docs default that contradicts it is a defect). The AI provider is the offline
+demo provider by default (no API key, no cost), or Claude through the direct API or Amazon Bedrock
+([AI settings and costs](#ai-settings-and-costs)).
 
 ## Where the work is
 
@@ -27,8 +29,13 @@ cost), or Claude through the direct API or Amazon Bedrock ([AI settings and cost
   valid. Update the places listed under "Where it is referenced" (e.g. a `testing.md` §13 row) in the same change.
 - **The product owner's decisions** are recorded verbatim in `docs/design/indic/USER_DECISIONS.md` (despite the
   folder, it also holds the rupee, AI-cost and working-instruction answers of 2026-10-28). Read it before changing
-  a default; add new answers there, quoted. Fixed decisions: the product name stays Verdictum, the repository
-  stays private, the Hungarian screenshot set is locked, and the AI efforts stay as they are (below).
+  a default; add new answers there, quoted. Fixed decisions (the efforts are quoted in `USER_DECISIONS.md`; the
+  others are standing instructions): the product name stays Verdictum, the repository stays private, the
+  Hungarian screenshot set is locked, and the AI efforts stay as they are (below).
+- **Before starting an entry,** check its status and priority. Some cannot be finished by an agent alone: FU-3
+  needs paid API calls and a lawyer, FU-8 was not chosen by the owner, FU-9 needs a native speaker, the e-mail
+  part of FU-2 waits for the roadmap item, and OB-1's next step (another Tesseract model in the api image) needs
+  the owner's yes. Measuring a candidate model in a scratch image is allowed; changing the image is not.
 - Which documents a change also touches: "Keeping the documentation current" in `docs/README.md`.
 
 ## Repository layout
@@ -49,11 +56,12 @@ cost), or Claude through the direct API or Amazon Bedrock ([AI settings and cost
 Run from the repo root in Git Bash (Windows) or a POSIX shell. `make help` lists the targets. On Windows the
 backend Python is `backend/.venv/Scripts/python`; elsewhere `backend/.venv/bin/python`. GNU make is often missing
 on Windows (Git for Windows does not include it): then run the target's recipe from the `Makefile` directly, e.g.
-`cd backend && .venv/Scripts/python -m pytest -q`, `cd frontend && npm test`, `bash deploy/scripts/test-pg.sh`.
+`cd backend && .venv/Scripts/python -m pytest -q`, `cd frontend && npm test`, `bash deploy/scripts/test-pg.sh`
+(or install make with `winget install ezwinports.make`, with the owner's OK; see the `Makefile` header).
 
 | Task | Command |
 |---|---|
-| Set up | `make venv`, then `make install` (backend editable with dev tools, `npm ci`) |
+| Set up | `make venv` (Python 3.12, as in CI; on Windows with several Pythons `make venv PYTHON="py -3.12"`), then `make install` (backend editable with dev tools, `npm ci`) |
 | Run locally (SQLite, demo AI) | `make dev-api`, `make dev-worker`, `make dev-web` (open `http://localhost:5173`) |
 | Demo data | `make seed` (local database), `make stack-seed` (running Docker stack) |
 | Lint | `make lint` (ruff check + format check, ESLint); `make format` fixes the backend only (ruff); frontend: `cd frontend && npx eslint . --fix` |
@@ -65,7 +73,7 @@ on Windows (Git for Windows does not include it): then run the target's recipe f
 | Docker stack | `make up`, `make down`, `make logs`, `make ps` (needs `.env` from `.env.example`) |
 | Sample documents | in a separate virtualenv: `pip install -r samples/source/requirements.txt`, then `VERDICTUM_SAMPLES_STRICT=1 python -m pytest samples/source/tests` (without the tooling the tests skip silently; strict mode makes that an error) and `python samples/source/verify_samples.py --set hu` (or `--set in`, `--set ocr-smoke`) |
 | Screenshots | `cd frontend && npm run screenshots` (English set of the Hungarian demo firm, against a seeded stack; `npm run screenshots:in` for the Indian demo firm in English, `screenshots:in:hi` and `screenshots:in:mr` for its Hindi and Marathi subsets; see `frontend/e2e/README.md`) |
-| OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
+| OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). Without make: `docker build -t verdictum-indic-verify/api:indic backend`, then `MSYS_NO_PATHCONV=1 docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges:true -v "$(cd samples/ocr-smoke && pwd -W):/fixtures:ro" verdictum-indic-verify/api:indic python -m verdictum.ocr_selftest --fixtures /fixtures`; remove the image afterwards if it was not there before. With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
 | Language smoke test | `python deploy/scripts/smoke_languages.py --base-url http://localhost:8080 --email … --hu-email …` against a running stack (passwords from `VERDICTUM_SMOKE_PASSWORD` and `VERDICTUM_SMOKE_HU_PASSWORD`; it leaves two cases behind) |
 
 The full backend suite takes several minutes (2,406 tests on 2026-10-28; on SQLite only the 56 PostgreSQL-only
@@ -81,11 +89,17 @@ run the full suites before declaring work done.
   (pattern: `backend/alembic/versions/0001_initial.py`) and an entry in `RLS_TABLES` (or, for a table that is not
   per tenant, `RLS_EXEMPT_TABLES`) in `backend/tests/test_migrations.py`. Never rely on only one of the two layers.
 - **Every schema change has an Alembic migration** (a new revision; never edit a released one), with a working
-  `downgrade()`. Check from `backend/` with `VERDICTUM_MIGRATION_DATABASE_URL` pointing at a throwaway PostgreSQL
-  database (without it Alembic acts on the local SQLite dev database `backend/data/verdictum.db`):
-  `alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head` and `alembic check` (no drift against the
-  ORM); then run `make test-pg ARGS="-m postgres"`. PostgreSQL databases must be UTF-8. A new setting follows the
-  checklist in `docs/development.md` §13.6 (`config.py`, `.env.example`, `docker-compose.yml`, `deployment.md`).
+  `downgrade()`. Update `HEAD` in `backend/tests/test_migrations.py` and add the revision's own tests there,
+  following those of `0004` (`test_offline_sql_of_0004_…`, `test_sqlite_0004_round_trip_…`,
+  `test_postgres_downgrade_0004_…`). The `-m postgres` tests of `test_migrations.py` and the CI Backend job run
+  upgrade, check and downgrade on PostgreSQL, so `make test-pg ARGS="-m postgres"` is the minimum. For a manual
+  run from `backend/` (`alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head`, `alembic check`
+  for drift against the ORM), point `VERDICTUM_MIGRATION_DATABASE_URL` at a throwaway PostgreSQL database
+  (without it Alembic uses `VERDICTUM_DATABASE_URL`, else the local SQLite dev database
+  `backend/data/verdictum.db`); start your own container (`docker run -d --rm --name <name> -e
+  POSTGRES_PASSWORD=<pw> -p 127.0.0.1::5432 postgres:17-alpine`, port from `docker port <name> 5432`) and remove
+  it afterwards. PostgreSQL databases must be UTF-8. A new setting follows the checklist in
+  `docs/development.md` §13.6 (`config.py`, `.env.example`, `docker-compose.yml`, `deployment.md`).
 - **Hungarian behaviour does not change by accident.** The Hungarian prompt files in
   `backend/verdictum/ai/prompts/` are pinned by a SHA-256 snapshot (`test_hungarian_prompt_files_are_unchanged`):
   changing one is a deliberate act with a version bump and an updated snapshot, never a side effect. The same holds
@@ -162,19 +176,28 @@ behave exactly as before any multilingual change.
   change `.github/` in a feature PR.
 - The product owner (2026-10-28): "merge all the PRs as well yourself if you are raising it after CI passes. Do
   not wait for me to merge." Merge with a merge commit (`gh pr merge N --merge`), bottom-up, once all five jobs
-  are green, then delete the branch. This covers the PRs you raise, not the open Dependabot PRs. There is no
+  are green. This covers the PRs you raise, not the open Dependabot PRs. There is no
   branch protection (private repository, free plan), so nothing stops a red merge: check CI yourself.
 - **Stacked-PR trap:** before merging an upper PR, retarget it to `main` (`gh pr edit N --base main`); otherwise it
-  merges into the lower branch, not `main` (#22 and #23 did, and needed the landing PR #24).
+  merges into the lower branch, not `main` (#22 and #23 did, and needed the landing PR #24). Order: merge the
+  lowest PR, retarget the next one to `main`, delete the merged branch (`git push origin --delete <branch>`;
+  GitHub also retargets on deletion, but do not rely on it), then merge the next. Retargeting starts no CI run; if
+  `main` changed in between, push a commit to the upper branch so CI runs against `main` again.
 - A push to `main` cancels the earlier `main` runs (`concurrency`); after several merges wait for the last one.
 - Details: `docs/development.md` §14.1.
 
 ## Local pitfalls
 
-- **Git worktrees:** the backend is installed editable from the main checkout, so tests in a worktree import the
-  main checkout's code unless you set `PYTHONPATH=<worktree>/backend`. A worktree's `frontend/node_modules` can be
-  a directory junction to the main checkout's; remove the junction itself (`rmdir`, or `Remove-Item` without
-  `-Recurse`) before removing the worktree, or the main `node_modules` is deleted (`docs/development.md` §14.3).
+- **Git worktrees** (`docs/development.md` §14.3): the backend is installed editable from the main checkout; run
+  a worktree's tests from `<worktree>/backend` with the main checkout's Python and set
+  `PYTHONPATH=<worktree>/backend` so that nothing falls back to the main checkout's editable install. The `make`
+  targets and `test-pg.sh` use the checkout's own `.venv`: run the PostgreSQL suite from the main checkout. A
+  worktree's `frontend/node_modules` can be a junction to the main checkout's, created from Git Bash with
+  `cmd //c mklink //J "<worktree>\frontend\node_modules" "<main>\frontend\node_modules"` (`//J`, quoted paths).
+  Before `git worktree remove`, delete only the link: Git Bash `rm <worktree>/frontend/node_modules` (no `-r`,
+  no trailing slash), `cmd //c rmdir "<path>"`, or PowerShell `(Get-Item <path>).Delete()`. Never run
+  `rm -rf .../node_modules/` (trailing slash) or any recursive delete aimed at the link: it empties the main
+  checkout's `node_modules`.
 - **No Prettier** in this repository: never run `npx prettier` (it would reformat every file). Python is 110
   columns (ruff); Markdown in `README.md`, `CLAUDE.md` and `docs/` is wrapped at 120 columns, tables excepted.
 - **Vitest** runs with `maxWorkers: '50%'` (`frontend/vite.config.ts`); on a loaded machine a test of
