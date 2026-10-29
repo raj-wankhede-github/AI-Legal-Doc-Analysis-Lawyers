@@ -35,7 +35,7 @@ demo provider by default (no API key, no cost), or Claude through the direct API
 - **Before starting an entry,** check its status and priority. Some cannot be finished by an agent alone: FU-3
   needs paid API calls and a lawyer, FU-8 was not chosen by the owner, FU-9 needs a native speaker, the e-mail
   part of FU-2 waits for the roadmap item, and OB-1's next step (another Tesseract model in the api image) needs
-  the owner's yes. Measuring a candidate model in a scratch image is allowed; changing the image is not.
+  the owner's decision.
 - Which documents a change also touches: "Keeping the documentation current" in `docs/README.md`.
 
 ## Repository layout
@@ -210,9 +210,9 @@ behave exactly as before any multilingual change.
   upgrade it (`docs/development.md` §4).
 - **Devanagari on Windows:** piped Python output is cp1252, so printing Hindi or Marathi text needs
   `python -X utf8`. Hindi and Marathi texts are machine-written; record new ones in `docs/translations.md`.
-- **Docker** may be shared with other projects: note what exists first, build one image at a time, use your own
-  compose project name (`docker compose -p <name>`; the default is `verdictum`), and afterwards remove only the
-  images, volumes, networks and build cache you created.
+- **Docker checks:** note what exists first (images, volumes, networks, containers, `docker system df`), build one
+  image at a time, use your own compose project name (`docker compose -p <name>`; the default is `verdictum`), and
+  afterwards remove only the images, volumes, networks and build cache the check created.
 - Demo stack logins (seeded accounts, public demo password): README "Demo data (evaluation only)" and
   `docs/development.md` §7.1.
 

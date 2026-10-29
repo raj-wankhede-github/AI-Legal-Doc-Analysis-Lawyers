@@ -105,7 +105,7 @@ What was done, one stacked PR each:
 
 ## Working instructions (2026-10-28)
 
-On merging the pull requests he asked for, verbatim:
+On merging the pull requests the product owner asked for, verbatim:
 
 > "merge all the PRs as well yourself if you are raising it after CI passes. Do not wait for me to merge."
 
