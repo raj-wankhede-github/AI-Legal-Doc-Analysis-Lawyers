@@ -14,7 +14,8 @@ import { AuthContext, type AuthContextValue } from './context';
  * - `me` query (single source of truth for who is signed in),
  * - reacts to `AUTH_INVALID_EVENT` (401 from any request): wipes all cached user data and
  *   marks the user as signed out, so route guards redirect to the login page,
- * - reacts to `AUTH_REFRESH_EVENT` (403 mfa_required / mfa_enrollment_required): re-probes `me`,
+ * - reacts to `AUTH_REFRESH_EVENT` (403 mfa_required / mfa_enrollment_required, 402 ai_budget_exceeded):
+ *   re-probes `me`, so route guards and the AI buttons (`me.firm.ai_available`) follow without a reload,
  * - applies the user's saved UI language, or saves a language picked on the sign-in pages in
  *   this tab to the account instead (see `rememberSignInLanguage`).
  */

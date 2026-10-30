@@ -1,8 +1,10 @@
-import { Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { IconSend } from '@tabler/icons-react';
 import { useState, type FormEvent, type KeyboardEvent, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_QUESTION_LENGTH } from '../../api/qa';
+import { AiButton } from '../../components/AiPaused';
+import { useAiPaused } from '../../components/useAiPaused';
 
 export interface QuestionFormProps {
   value: string;
@@ -13,14 +15,18 @@ export interface QuestionFormProps {
   inputRef?: Ref<HTMLTextAreaElement>;
 }
 
-/** Question box (editors and owners). Ctrl/Cmd + Enter submits. */
+/**
+ * Question box (editors and owners). Ctrl/Cmd + Enter submits. While the firm's AI budget is used up the question
+ * can still be typed, but not sent.
+ */
 export function QuestionForm({ value, onChange, onSubmit, pending, inputRef }: QuestionFormProps) {
   const { t } = useTranslation('qa');
+  const aiPaused = useAiPaused() !== null;
   const [error, setError] = useState<string | null>(null);
   const length = value.length;
 
   const submit = () => {
-    if (pending) return;
+    if (pending || aiPaused) return;
     const question = value.trim();
     if (!question) {
       setError(t('required'));
@@ -71,9 +77,9 @@ export function QuestionForm({ value, onChange, onSubmit, pending, inputRef }: Q
           <Text size="xs" c={length > MAX_QUESTION_LENGTH ? 'red' : 'dimmed'} data-testid="qa-counter">
             {t('counter', { count: length, max: MAX_QUESTION_LENGTH })} · {t('submit_hint')}
           </Text>
-          <Button type="submit" leftSection={<IconSend size={16} />} loading={pending} data-testid="qa-submit">
+          <AiButton type="submit" leftSection={<IconSend size={16} />} loading={pending} data-testid="qa-submit">
             {t('ask')}
-          </Button>
+          </AiButton>
         </Group>
       </Stack>
     </Paper>

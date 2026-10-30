@@ -66,7 +66,8 @@ class InvitationAcceptRequest(StrictRequest):
 
 # --------------------------------------------------------------------------- responses
 class FirmBrief(BaseModel):
-    """The user's firm, with what its legal profile allows (upload, case and template language choices)."""
+    """The user's firm, with what its legal profile allows (upload, case and template language choices), and
+    whether its AI features may run this month."""
 
     id: uuid.UUID
     name: str
@@ -77,6 +78,9 @@ class FirmBrief(BaseModel):
     output_languages: list[ContentLanguage]
     # The firm's own vision-OCR switch (upload hints); the deployment switch is in /api/meta.
     ocr_vision_fallback: bool
+    # False once the firm's monthly AI budget is used up (new AI work gets 402 ai_budget_exceeded). A hint for
+    # every role, without amounts; the server check stays authoritative.
+    ai_available: bool
 
 
 class Me(BaseModel):

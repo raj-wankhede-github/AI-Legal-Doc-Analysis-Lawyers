@@ -12,6 +12,8 @@ import {
 import { useProfileContext } from '../../api/auth';
 import { hasErrorCode } from '../../api/client';
 import { ErrorAlert } from '../../components';
+import { AiButton, AiPausedNotice } from '../../components/AiPaused';
+import { useAiPaused } from '../../components/useAiPaused';
 
 export interface StepRunFormProps {
   caseId: string;
@@ -35,6 +37,7 @@ export interface StepRunFormProps {
  * not shown it yet) keeps its error while the step is busy. The error goes as soon as a run list loaded after the
  * request shows the step idle again, so it never stays above the finished result. Every other error stays until
  * the next start. The parent mounts one form per step, so an error never follows the user to another step.
+ * While the firm's AI budget is used up, a notice says so and the run button is disabled.
  */
 export function StepRunForm({
   caseId,
@@ -49,6 +52,7 @@ export function StepRunForm({
   const { t } = useTranslation('analysis');
   const profile = useProfileContext();
   const start = useStartAnalysis(caseId);
+  const aiPaused = useAiPaused() !== null;
   const [localError, setLocalError] = useState<string | null>(null);
   // The run list the last start was requested with: only a newer list can tell that the conflicting run is over.
   const [requestedWithRunsAt, setRequestedWithRunsAt] = useState(0);
@@ -63,7 +67,7 @@ export function StepRunForm({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || start.isPending) return;
+    if (busy || start.isPending || aiPaused) return;
     if (tooLong) {
       setLocalError(t('guidance.too_long', { max: MAX_ANALYSIS_INSTRUCTIONS }));
       return;
@@ -76,6 +80,7 @@ export function StepRunForm({
   return (
     <form onSubmit={submit} noValidate aria-label={t(`steps.${step}.label`)}>
       <Stack gap="sm">
+        <AiPausedNotice />
         <Textarea
           label={t('guidance.label')}
           description={t('guidance.description')}
@@ -102,7 +107,7 @@ export function StepRunForm({
               {busy ? t('in_progress_blocked') : t('actions.run_hint')}
             </Text>
           </Stack>
-          <Button
+          <AiButton
             type="submit"
             leftSection={hasRuns ? <IconRefresh size={16} /> : <IconPlayerPlay size={16} />}
             loading={start.isPending}
@@ -110,7 +115,7 @@ export function StepRunForm({
             data-testid="run-analysis"
           >
             {hasRuns ? t('actions.rerun') : t('actions.run')}
-          </Button>
+          </AiButton>
         </Group>
         {start.isError && (
           <Stack gap="xs">

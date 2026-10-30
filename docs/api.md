@@ -344,8 +344,8 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`GET /api/auth/me`**
 
-- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`).
-- **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`.
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
+- **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`. While `firm.ai_available` is `false`, the case screens show a notice and disable *Send question*, *Run analysis* / *Run again*, *Generate draft* and *Start revision* ([ai-costs.md](ai-costs.md#when-the-firms-ai-budget-is-used-up)); a `402 ai_budget_exceeded` from any request makes the SPA reload `me`, so the screens follow without a page reload.
 - **CSRF cookie:** when the request's `vd_csrf` cookie is missing or does not match the session (a damaged cookie, or a master-key rotation), the response sets it again, with the attributes it gets at sign-in. Reloading the app therefore repairs `403 csrf_failed`. The token is the HMAC of the server-side session id and the cookie is readable by JavaScript anyway, so this hands out nothing new.
 
 **`PATCH /api/auth/me`**
@@ -1059,7 +1059,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 
 | Code | HTTP | Meaning |
 |---|---|---|
-| `ai_budget_exceeded` | 402 | The firm's monthly AI budget is used up. A firm admin can raise it under Settings. |
+| `ai_budget_exceeded` | 402 | The firm's monthly AI budget is used up. A firm admin can raise it under Settings. `firm.ai_available` of `GET /api/auth/me` is `false` in the same state, and the SPA reloads `me` after this code. |
 | `no_documents_ready` | 409 | Analysis and Q&A: no `ready` document with extracted text. Drafting: no `ready` document at all. |
 | `analysis_in_progress` | 409 | A run of this step, created in the last 2 hours, is still queued or running |
 | `ai_unavailable` | 503 | Provider temporarily unavailable (rate limit, overload, timeout). Q&A only; background jobs retry instead. |

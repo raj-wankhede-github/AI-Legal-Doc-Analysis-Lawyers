@@ -22,7 +22,10 @@ export const REQUEST_ID_HEADER = 'X-Request-ID';
 
 /** Dispatched on `window` when the session is gone (401 not_authenticated / session_expired). */
 export const AUTH_INVALID_EVENT = 'verdictum:auth-invalid';
-/** Dispatched on `window` when the server says the auth state changed (MFA pending / enrollment). */
+/**
+ * Dispatched on `window` when the server says something `GET /api/auth/me` describes has changed: the auth state
+ * (403 MFA pending / enrollment) or the firm's AI budget (402 `ai_budget_exceeded`, `me.firm.ai_available`).
+ */
 export const AUTH_REFRESH_EVENT = 'verdictum:auth-refresh';
 
 export interface AuthEventDetail {
@@ -35,6 +38,8 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SESSION_INVALID_CODES = new Set(['not_authenticated', 'session_expired']);
 const AUTH_REFRESH_CODES = new Set(['mfa_required', 'mfa_enrollment_required']);
+/** The firm's AI budget is used up: `me.firm.ai_available` is out of date, so `me` is reloaded too. */
+const BUDGET_EXCEEDED_CODE = 'ai_budget_exceeded';
 const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -358,7 +363,10 @@ export async function apiFetch(path: string, options: RequestOptions = {}): Prom
   if (!options.skipAuthEvents) {
     if (apiError.status === 401 && SESSION_INVALID_CODES.has(apiError.code)) {
       dispatchAuthEvent(AUTH_INVALID_EVENT, { code: apiError.code, path });
-    } else if (apiError.status === 403 && AUTH_REFRESH_CODES.has(apiError.code)) {
+    } else if (
+      (apiError.status === 403 && AUTH_REFRESH_CODES.has(apiError.code)) ||
+      (apiError.status === 402 && apiError.code === BUDGET_EXCEEDED_CODE)
+    ) {
       dispatchAuthEvent(AUTH_REFRESH_EVENT, { code: apiError.code, path });
     }
   }

@@ -39,6 +39,7 @@ def test_login_success_sets_hardened_cookies_and_returns_me(client, db):
         "document_languages": ["hu", "en"],
         "output_languages": ["hu"],
         "ocr_vision_fallback": True,
+        "ai_available": True,  # no monthly AI budget: unlimited
     }
 
     set_cookies = response.headers.get_list("set-cookie")
@@ -78,6 +79,7 @@ def test_me_describes_an_india_profile_firm(client, db):
         "document_languages": ["en", "hi", "mr"],
         "output_languages": ["en", "hi", "mr"],
         "ocr_vision_fallback": False,  # off for new India-profile firms
+        "ai_available": True,
     }
     assert client.get("/api/auth/me").json()["firm"] == body["user"]["firm"]
 

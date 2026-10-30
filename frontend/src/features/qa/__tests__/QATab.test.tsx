@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { QAExchange } from '../../../api/qa';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse } from '../../../test/fetchMock';
-import { makeChunk, makeIndiaFirm, makeMe } from '../../../test/fixtures';
+import { makeChunk, makeFirm, makeIndiaFirm, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { makeDocument } from '../../documents/__tests__/documentFixtures';
 import { QATab } from '../QATab';
@@ -323,6 +323,58 @@ describe('QATab – asking questions', () => {
     expect(await screen.findByText(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
     expect(screen.getByLabelText('Kérdés')).toHaveValue('Mikor járt le a fizetési határidő?');
     expect(screen.queryByTestId('qa-pending')).not.toBeInTheDocument();
+  });
+});
+
+describe('QATab – the firm AI budget is used up', () => {
+  const PAUSED = 'Az MI-funkciók szünetelnek, amíg egy adminisztrátor meg nem emeli az iroda MI-költségkeretét.';
+
+  it('says so before the click: the question can be typed but not sent', async () => {
+    const api = installFetchMock().on('GET', QA_PATH, []);
+    const { user } = renderWithProviders(<QATab caseId={CASE_ID} myRole="editor" />, {
+      me: makeMe({ firm: makeFirm({ ai_available: false }) }),
+      route: `/cases/${CASE_ID}/qa`,
+      path: '/cases/:caseId/:tab?',
+    });
+    expect(await screen.findByTestId('ai-paused-notice')).toHaveTextContent(PAUSED);
+    const send = screen.getByRole('button', { name: 'Kérdés küldése' });
+    expect(send).toHaveAttribute('aria-disabled', 'true');
+
+    await fill(user, screen.getByLabelText('Kérdés'), 'Ki a műszaki ellenőr?');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await user.click(send);
+    expect(api.callsTo('POST', QA_PATH)).toHaveLength(0);
+    expect(screen.getByLabelText('Kérdés')).toHaveValue('Ki a műszaki ellenőr?');
+    await user.hover(send);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(PAUSED);
+  });
+
+  it('follows a 402 ai_budget_exceeded without a reload: me is fetched again and sending stops', async () => {
+    const api = installFetchMock().on('GET', QA_PATH, []);
+    api.on('POST', QA_PATH, () => errorResponse(402, 'ai_budget_exceeded'));
+    api.on('GET', '/api/auth/me', makeMe({ firm: makeFirm({ ai_available: false }) }));
+    const { user } = renderTab();
+    await fill(user, await screen.findByLabelText('Kérdés'), 'Mikor járt le a fizetési határidő?');
+    expect(screen.queryByTestId('ai-paused-notice')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Kérdés küldése' }));
+
+    expect(await screen.findByTestId('ai-paused-notice')).toHaveTextContent(PAUSED);
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Kérdés küldése' })).toHaveAttribute('aria-disabled', 'true');
+    // The refused question is still there for later, and the error box explains the refusal.
+    expect(screen.getByLabelText('Kérdés')).toHaveValue('Mikor járt le a fizetési határidő?');
+    expect(screen.getByText(/havi MI-költségkerete elfogyott/)).toBeInTheDocument();
+  });
+
+  it('shows no notice to a viewer, who cannot ask anyway', async () => {
+    installFetchMock().on('GET', QA_PATH, []);
+    renderWithProviders(<QATab caseId={CASE_ID} myRole="viewer" />, {
+      me: makeMe({ firm: makeFirm({ ai_available: false }) }),
+      route: `/cases/${CASE_ID}/qa`,
+      path: '/cases/:caseId/:tab?',
+    });
+    expect(await screen.findByTestId('qa-read-only')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-paused-notice')).not.toBeInTheDocument();
   });
 });
 

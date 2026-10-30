@@ -21,6 +21,8 @@ import { MAX_DRAFT_INSTRUCTIONS, MAX_DRAFT_TITLE, useCreateDraft, type DraftSumm
 import { templateKeys, useTemplates } from '../../api/templates';
 import type { TaxonomyKind } from '../../api/types';
 import { EmptyState, LoadingState, notifySuccess } from '../../components';
+import { AiButton, AiPausedNotice } from '../../components/AiPaused';
+import { useAiPaused } from '../../components/useAiPaused';
 import { TaxonomySelect } from '../templates/TaxonomySelect';
 import { DraftErrorAlert } from './DraftErrorAlert';
 import { cleanLine, cleanMultiline } from './draftUtils';
@@ -39,7 +41,10 @@ export interface NewDraftModalProps {
   onCreated?: (draft: DraftSummary) => void;
 }
 
-/** "Új tervezet" dialog: template picker filtered by taxonomy, optional title and guidance. */
+/**
+ * "Új tervezet" dialog: template picker filtered by taxonomy, optional title and guidance. While the firm's AI
+ * budget is used up, a notice at the top says so and *Generate draft* is disabled.
+ */
 export function NewDraftModal({ opened, onClose, ...props }: NewDraftModalProps) {
   const { t } = useTranslation('drafts');
   return (
@@ -71,6 +76,7 @@ function NewDraftForm({
   const queryClient = useQueryClient();
   const templatesQuery = useTemplates(filters);
   const createDraft = useCreateDraft(caseId);
+  const aiPaused = useAiPaused() !== null;
   // The chosen template was deactivated after the list was loaded: a business condition, not a failure.
   const templateInactive = hasErrorCode(createDraft.error, 'template_inactive');
 
@@ -87,6 +93,7 @@ function NewDraftForm({
       : undefined;
 
   const submit = (): void => {
+    if (aiPaused) return;
     setSubmitted(true);
     if (!selectedTemplate || titleError || instructionsError) return;
     createDraft.mutate(
@@ -126,6 +133,7 @@ function NewDraftForm({
       }}
     >
       <Stack gap="md">
+        <AiPausedNotice />
         <Paper withBorder p="sm" bg="var(--mantine-color-default-hover)">
           <Stack gap="xs">
             <Group justify="space-between" wrap="nowrap">
@@ -235,9 +243,9 @@ function NewDraftForm({
           <Button variant="default" onClick={onClose} disabled={createDraft.isPending}>
             {t('common:actions.cancel')}
           </Button>
-          <Button type="submit" leftSection={<IconSparkles size={16} />} loading={createDraft.isPending}>
+          <AiButton type="submit" leftSection={<IconSparkles size={16} />} loading={createDraft.isPending}>
             {t('new.submit')}
-          </Button>
+          </AiButton>
         </Group>
       </Stack>
     </form>
