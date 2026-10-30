@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANALYSIS_POLL_INTERVAL_MS, type AnalysisRun } from '../../../api/analysis';
 import type { CaseRole, Me } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
-import { makeChunk, makeIndiaFirm, makeMe } from '../../../test/fixtures';
+import { makeChunk, makeFirm, makeIndiaFirm, makeMe } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { makeDocument } from '../../documents/__tests__/documentFixtures';
 import { AnalysisTab } from '../AnalysisTab';
@@ -414,6 +414,35 @@ describe('AnalysisTab – running analyses', () => {
     expect(
       await screen.findByText('Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz.'),
     ).toBeInTheDocument();
+  });
+
+  it('says before the click that the AI budget is used up: Run analysis and Run again are disabled', async () => {
+    const paused = 'Az MI-funkciók szünetelnek, amíg egy adminisztrátor meg nem emeli az iroda MI-költségkeretét.';
+    const api = mockRuns(installFetchMock(), [factsRun]);
+    const { user } = renderTab({ me: makeMe({ firm: makeFirm({ ai_available: false }) }) });
+    const rerun = await screen.findByRole('button', { name: 'Újrafuttatás' });
+    expect(screen.getByTestId('ai-paused-notice')).toHaveTextContent(paused);
+    expect(rerun).toHaveAttribute('aria-disabled', 'true');
+    await user.click(rerun);
+    await user.hover(rerun);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(paused);
+
+    await user.click(stepButton('issues'));
+    const run = await screen.findByRole('button', { name: 'Elemzés indítása' });
+    expect(run).toHaveAttribute('aria-disabled', 'true');
+    await user.click(run);
+    expect(api.callsTo('POST', LIST_PATH)).toHaveLength(0);
+  });
+
+  it('follows a 402 ai_budget_exceeded without a reload', async () => {
+    const api = mockRuns(installFetchMock(), []);
+    api.on('POST', LIST_PATH, () => errorResponse(402, 'ai_budget_exceeded'));
+    api.on('GET', '/api/auth/me', makeMe({ firm: makeFirm({ ai_available: false }) }));
+    const { user } = renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Elemzés indítása' }));
+    expect(await screen.findByTestId('ai-paused-notice')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Elemzés indítása' })).toHaveAttribute('aria-disabled', 'true');
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
   });
 
   it('translates start errors: no_documents_ready, with a link to the documents tab', async () => {

@@ -7,6 +7,7 @@ import { useAskQuestion, usePendingQuestions, useQAHistory } from '../../api/qa'
 import type { CaseRole } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
 import { ErrorAlert, LoadingState } from '../../components';
+import { AiPausedNotice } from '../../components/AiPaused';
 import { AiDisclaimer } from '../analysis/AiDisclaimer';
 import { QAEmptyState } from './QAEmptyState';
 import { QAExchangeView } from './QAExchangeView';
@@ -115,13 +116,16 @@ export function QATab({ caseId, myRole }: QATabProps) {
       {ask.isError && <ErrorAlert error={ask.error} />}
 
       {canAsk ? (
-        <QuestionForm
-          value={question}
-          onChange={setQuestion}
-          onSubmit={submit}
-          pending={busy}
-          inputRef={inputRef}
-        />
+        <>
+          <AiPausedNotice />
+          <QuestionForm
+            value={question}
+            onChange={setQuestion}
+            onSubmit={submit}
+            pending={busy}
+            inputRef={inputRef}
+          />
+        </>
       ) : (
         <Alert color="gray" variant="light" icon={<IconEye size={18} />} data-testid="qa-read-only">
           {t('read_only')}

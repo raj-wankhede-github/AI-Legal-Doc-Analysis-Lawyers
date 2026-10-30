@@ -309,7 +309,7 @@ flowchart LR
 | **Iterative lawyer review and revision** | Flagged paragraphs are highlighted and navigable, and the lawyer can flag any other paragraph by hand. Manual edits are saved as immutable versions with conflict detection. The AI can revise selected sections based on the lawyer's feedback. Versions can be compared with a word diff. Drafts move through the statuses draft → in review → final. |
 | **Editable Word export** | A4 DOCX with an AI-review notice, citation markers and a sources list, Word comments on flagged paragraphs, and missing-data markers in bold red. |
 | **Hungarian user interface** | Every screen is fully translated into Hungarian. Each user picks Magyar or English in the language dropdown, and the choice is saved on their account and on the device. English is the default and fallback language. Translation keys in all four interface languages are kept identical by a test. Hindi and Marathi are selectable too, as machine translations awaiting native review. |
-| **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget: once it is reached, lawyers can no longer ask questions, run analyses, generate drafts or revise with AI (`402 ai_budget_exceeded`, "The firm's monthly AI budget has been used up. Please contact your administrator."), while everything that does not call Claude keeps working ([details](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up)). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
+| **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget: once it is reached, lawyers can no longer ask questions, run analyses, generate drafts or revise with AI (`402 ai_budget_exceeded`, "The firm's monthly AI budget has been used up. Please contact your administrator."; the case screens say so before the click and disable the AI buttons), while everything that does not call Claude keeps working ([details](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up)). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
 | **Model and effort per AI feature** | A firm administrator chooses the Claude model (Opus 5.5, Sonnet 5.5 or Haiku 5.5) and the effort for each AI feature, for the whole firm. Lawyers and assistants do not see the setting, and every change is audited with the previous and new model and effort ([below](#ai-model-and-effort-per-feature-firm-admins-only)). |
 | **Evaluation without an API key** | The offline demo provider runs the whole product deterministically and labels it clearly ([below](#demo-offline-mode)). |
 
@@ -867,7 +867,7 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 **Follow-ups of finished work** are in [docs/follow-ups.md](docs/follow-ups.md), each with an id (FU-n), what
 happens today, a proposal and how to check it. They include:
 
-- a budget notice for lawyers and an alert for administrators;
+- an alert for administrators when the AI budget is nearly or fully used;
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - a higher output cap;
 - a smaller passage budget for Haiku 5.5;

@@ -17,7 +17,7 @@ import {
 } from '../../features/drafts/__tests__/draftFixtures';
 import { makeDocument } from '../../features/documents/__tests__/documentFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeMe, makeMeta } from '../../test/fixtures';
+import { makeFirm, makeMe, makeMeta } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import DraftEditorPage from '../DraftEditorPage';
 
@@ -36,9 +36,9 @@ function setup(detail: DraftDetail | (() => Response), role: CaseRole | null = '
     .on('GET', DETAIL_PATH, typeof detail === 'function' ? detail : () => jsonResponse(detail));
 }
 
-function renderPage(search = '', caseId = CASE_ID) {
+function renderPage(search = '', caseId = CASE_ID, me = makeMe()) {
   return renderWithProviders(<DraftEditorPage />, {
-    me: makeMe(),
+    me,
     route: `/cases/${caseId}/drafts/${DRAFT_ID}${search}`,
     path: '/cases/:caseId/drafts/:draftId',
     routes: [{ path: '/cases/:caseId/:tab?', element: <LocationDisplay /> }],
@@ -521,6 +521,42 @@ describe('DraftEditorPage – AI revision', () => {
     expect(within(items[0]!).getByText(new RegExp(`^${LAWYER_REF.full_name} · `))).toBeInTheDocument();
     expect(within(items[1]!).getByText('MI-generálás')).toBeInTheDocument();
     expect(paragraphs()).toHaveLength(4);
+  });
+
+  it('says before the click that the AI budget is used up: Start revision is disabled, feedback can be written', async () => {
+    const paused = 'Az MI-funkciók szünetelnek, amíg egy adminisztrátor meg nem emeli az iroda MI-költségkeretét.';
+    const api = setup(makeDetail());
+    const { user } = renderPage('', CASE_ID, makeMe({ firm: makeFirm({ ai_available: false }) }));
+    await waitForEditor();
+    const box = screen.getByTestId('revision-box');
+    expect(within(box).getByTestId('ai-paused-notice')).toHaveTextContent(paused);
+    const start = within(box).getByRole('button', { name: 'Átdolgozás indítása' });
+    expect(start).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(within(box).getByLabelText(/Visszajelzés az MI-nek/));
+    await user.paste('A tényállás legyen tömörebb.');
+    expect(within(box).getByLabelText(/Visszajelzés az MI-nek/)).toHaveValue('A tényállás legyen tömörebb.');
+    await user.click(start);
+    expect(api.callsTo('POST', `${DETAIL_PATH}/revise`)).toHaveLength(0);
+    await user.hover(start);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(paused);
+  });
+
+  it('disables Start revision after a 402 ai_budget_exceeded without a reload', async () => {
+    const api = setup(makeDetail());
+    api.on('POST', `${DETAIL_PATH}/revise`, () => errorResponse(402, 'ai_budget_exceeded'));
+    api.on('GET', '/api/auth/me', makeMe({ firm: makeFirm({ ai_available: false }) }));
+    const { user } = renderPage();
+    await waitForEditor();
+    const box = screen.getByTestId('revision-box');
+    await user.click(within(box).getByLabelText(/Visszajelzés az MI-nek/));
+    await user.paste('A tényállás legyen tömörebb.');
+    await user.click(within(box).getByRole('button', { name: 'Átdolgozás indítása' }));
+
+    expect(await within(box).findByTestId('ai-paused-notice')).toBeInTheDocument();
+    expect(within(box).getByRole('button', { name: 'Átdolgozás indítása' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(box).getByText(/havi MI-költségkerete elfogyott/)).toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
   });
 
   it('shows the failure of the last revision with the translated error code', async () => {

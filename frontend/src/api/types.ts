@@ -90,6 +90,11 @@ export interface MeFirm {
   output_languages: ContentLanguage[];
   /** The firm's own switch for AI vision re-reading of low-confidence scans (upload hints). */
   ocr_vision_fallback: boolean;
+  /**
+   * `false` once the firm's monthly AI budget is used up: new AI work is refused with `402 ai_budget_exceeded`
+   * until an administrator raises it (or the month ends). A hint only, without amounts; the server decides.
+   */
+  ai_available: boolean;
 }
 
 export interface Me {

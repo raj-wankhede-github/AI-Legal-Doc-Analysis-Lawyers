@@ -985,7 +985,7 @@ def usage_report(db: Session, firm: Firm, *, start: date, end: date) -> UsageRep
 
 
 def budget_status(db: Session, firm: Firm) -> UsageBudget:
-    """Month-to-date spend against the monthly budget, with the same semantics as ``usage.check_budget``."""
+    """Month-to-date spend against the monthly budget; ``exceeded`` is the rule of ``usage.check_budget``."""
     spent = usage.month_to_date_spend(db, firm.id)
     raw = firm.monthly_ai_budget_usd
     if raw is None:
@@ -995,7 +995,7 @@ def budget_status(db: Session, firm: Firm) -> UsageBudget:
         monthly_usd=budget,
         spent_this_month_usd=spent,
         remaining_usd=max(budget - spent, Decimal(0)),
-        exceeded=spent >= budget,
+        exceeded=usage.over_budget(spent, budget),
     )
 
 

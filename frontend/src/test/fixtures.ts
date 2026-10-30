@@ -12,6 +12,7 @@ export function makeFirm(overrides: Partial<MeFirm> = {}): MeFirm {
     document_languages: ['hu', 'en'],
     output_languages: ['hu'],
     ocr_vision_fallback: true,
+    ai_available: true,
     ...overrides,
   };
 }

@@ -5,6 +5,8 @@
   caller commits, so the usage row is atomic with the result it belongs to).
 * :func:`check_budget` is called before starting AI work; it raises 402 ``ai_budget_exceeded`` once the firm's
   month-to-date spend reaches ``Firm.monthly_ai_budget_usd`` (``None`` = unlimited, ``0`` = AI disabled).
+  :func:`budget_exceeded` is the same check as a boolean (``ai_available`` of ``/api/auth/me`` is its
+  negation), and :func:`over_budget` is the rule itself, also used by the admin usage report.
 
 Budget months are calendar months in UTC. The check is a soft limit: requests already admitted when the budget
 is reached still complete (and are recorded).
@@ -147,12 +149,26 @@ def month_to_date_spend(db: Session, firm_id: uuid.UUID) -> Decimal:
     return Decimal(str(total)).quantize(COST_QUANTUM)
 
 
-def check_budget(db: Session, firm: Firm) -> None:
-    """Raise 402 ``ai_budget_exceeded`` if the firm's monthly AI budget is used up (``None`` = unlimited)."""
+def over_budget(spent: Decimal, budget: Decimal | None) -> bool:
+    """The budget rule: ``None`` is unlimited (never used up), otherwise used up once ``spent`` reaches it."""
+    return budget is not None and spent >= Decimal(budget)
+
+
+def budget_exceeded(db: Session, firm: Firm) -> bool:
+    """True when the firm's monthly AI budget is used up, so new AI work is refused (:func:`over_budget`).
+
+    The one check behind :func:`check_budget` (402) and ``ai_available`` of ``/api/auth/me``. On PostgreSQL
+    ``db`` must be scoped to ``firm`` (``set_tenant``): an unscoped session sees no usage rows at all.
+    """
     budget = firm.monthly_ai_budget_usd
     if budget is None:
-        return
-    if month_to_date_spend(db, firm.id) >= Decimal(budget):
+        return False  # unlimited: no need to add up the month's spend
+    return over_budget(month_to_date_spend(db, firm.id), budget)
+
+
+def check_budget(db: Session, firm: Firm) -> None:
+    """Raise 402 ``ai_budget_exceeded`` if the firm's monthly AI budget is used up (``None`` = unlimited)."""
+    if budget_exceeded(db, firm):
         raise AppError(
             "ai_budget_exceeded",
             402,

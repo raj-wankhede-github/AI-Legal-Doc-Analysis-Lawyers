@@ -4,7 +4,7 @@ import type { DraftSummary } from '../../../api/drafts';
 import type { Template } from '../../../api/templates';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
-import { makeMe, makeMeta, makeTaxonomy } from '../../../test/fixtures';
+import { makeFirm, makeMe, makeMeta, makeTaxonomy } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { DraftsTab } from '../DraftsTab';
 import { CASE_ID, DRAFT_ID, makeCase, makeSummary, makeTemplate } from './draftFixtures';
@@ -233,6 +233,47 @@ describe('DraftsTab – new draft dialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Tervezet generálása' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Az ügyben még nincs feldolgozott dokumentum');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('says before the click that the AI budget is used up: the dialog opens, Generate draft is disabled', async () => {
+    const paused = 'Az MI-funkciók szünetelnek, amíg egy adminisztrátor meg nem emeli az iroda MI-költségkeretét.';
+    const api = setup([]);
+    const { user } = renderWithProviders(<DraftsTab caseId={CASE_ID} myRole="editor" />, {
+      me: makeMe({ firm: makeFirm({ ai_available: false }) }),
+      route: `/cases/${CASE_ID}/drafts`,
+      path: '/cases/:caseId/:tab?',
+    });
+    expect(await screen.findByTestId('ai-paused-notice')).toHaveTextContent(paused);
+    await user.click(await screen.findByRole('button', { name: 'Új tervezet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Új tervezet készítése' });
+    expect(within(dialog).getByTestId('ai-paused-notice')).toHaveTextContent(paused);
+    await user.click(await within(dialog).findByRole('radio', { name: 'Általános jogi vélemény' }));
+    const generate = within(dialog).getByRole('button', { name: 'Tervezet generálása' });
+    expect(generate).toHaveAttribute('aria-disabled', 'true');
+    await user.click(generate);
+    await user.type(within(dialog).getByLabelText('A tervezet címe'), 'Vélemény{Enter}'); // implicit submit
+    expect(api.callsTo('POST', LIST_PATH)).toHaveLength(0);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.hover(generate);
+    expect(await within(dialog).findByRole('tooltip')).toHaveTextContent(paused);
+  });
+
+  it('disables Generate draft after a 402 ai_budget_exceeded without a reload', async () => {
+    const api = setup([]);
+    api.on('POST', LIST_PATH, () => errorResponse(402, 'ai_budget_exceeded'));
+    api.on('GET', '/api/auth/me', makeMe({ firm: makeFirm({ ai_available: false }) }));
+    const { user } = render();
+    await user.click(await screen.findByRole('button', { name: 'Új tervezet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Új tervezet készítése' });
+    await user.click(await within(dialog).findByRole('radio', { name: 'Általános jogi vélemény' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Tervezet generálása' }));
+    expect(await within(dialog).findByTestId('ai-paused-notice')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Tervezet generálása' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(api.callsTo('POST', LIST_PATH)).toHaveLength(1);
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
   });
 
   it('drops a template deactivated in the meantime from the choice (409 template_inactive)', async () => {

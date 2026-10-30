@@ -278,8 +278,34 @@ rate limit is counted first. The response carries the English developer text "Th
 been reached. A firm administrator can raise it."; the web app never shows it and shows the translation of the
 code instead (`frontend/src/i18n/locales/*/errors.json`, key `ai_budget_exceeded`).
 
-**What the lawyer sees.** A red box titled *An error occurred* with this text in the lawyer's interface language,
-and below it a small *Reference ID* line (the request id, for support):
+**What the lawyer sees before clicking.** `GET /api/auth/me` carries `firm.ai_available`, computed by the same rule
+(`budget_exceeded` in `services/usage.py`, which `check_budget` uses), for every role and without amounts. While it
+is `false`, each place that starts AI work shows an orange notice, and its button stays visible but disabled, with
+the same text as its tooltip (on hover, keyboard focus or touch):
+
+- **Q&A tab:** above the question field; *Send question* (and Ctrl + Enter) is disabled, the question can still be
+  typed.
+- **Analysis tab:** in the run form of each step; *Run analysis* / *Run again* is disabled.
+- **Drafts tab:** under the heading, and again at the top of the *New draft* dialog (which still opens, so the
+  templates can be browsed); *Generate draft* is disabled.
+- **Draft editor:** in the *Revise with AI* box; *Start revision* is disabled, the feedback can still be written.
+
+The notice text in each interface language (`common:ai_paused`):
+
+- English: "AI features are paused until an administrator raises the firm's AI budget."
+- Hungarian: "Az MI-funkciók szünetelnek, amíg egy adminisztrátor meg nem emeli az iroda MI-költségkeretét."
+- Hindi: "जब तक कोई प्रशासक फ़र्म का AI बजट नहीं बढ़ाता, तब तक AI सुविधाएँ रोकी गई हैं।"
+- Marathi: "प्रशासक फर्मचे AI अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI वैशिष्ट्ये थांबवलेली आहेत."
+
+Viewers, who cannot start AI work anyway, see their usual read-only notes instead. The flag is only a hint: the
+server check above is unchanged, so a request sent anyway (from an older page, or by a direct API call) still gets
+`402`. The web app loads `me` when it starts, when the window regains focus after a minute, and **after any
+`402 ai_budget_exceeded`**, so the notice appears without a page reload once a request has been refused; after an
+administrator raises the budget, the buttons work again with the next load of `me` (at the latest on the next window
+focus after a minute, or a page reload).
+
+**What the lawyer sees when a request is refused.** A red box titled *An error occurred* with this text in the
+lawyer's interface language, and below it a small *Reference ID* line (the request id, for support):
 
 - English: "The firm's monthly AI budget has been used up. Please contact your administrator."
 - Hungarian: *Hiba történt* / "Az iroda havi MI-költségkerete elfogyott. Forduljon az adminisztrátorhoz."
@@ -295,9 +321,10 @@ and below it a small *Reference ID* line (the request id, for support):
 - **New draft dialog:** inside the dialog, which stays open.
 - **Draft editor, *Revise with AI*:** inside the revision box, just above the *Start revision* button.
 
-The lawyer has no budget display of their own; the usage page is for administrators only. A notice before the
-click is follow-up
-[FU-1](follow-ups.md#fu-1-tell-lawyers-before-they-click-that-the-ai-budget-is-used-up).
+The refusal also reloads `me`, so the notice and the disabled buttons described above appear at once. The lawyer
+has no budget amounts of their own; the usage page is for administrators only (follow-up
+[FU-1](follow-ups.md#fu-1-tell-lawyers-before-they-click-that-the-ai-budget-is-used-up), done on 2026-10-30, added
+the notice before the click).
 
 **Still works for the lawyer**, because none of it calls Claude:
 
@@ -331,7 +358,11 @@ spend but does not unblock the current month by itself.
 Tests: `test_ai_usage.py` (`test_budget_blocks_once_reached`, `test_zero_budget_disables_ai`,
 `test_budget_error_uses_the_api_envelope`), `test_qa_api.py::test_budget_exceeded`,
 `test_analysis_api.py::test_budget_exhausted_returns_402`, `test_drafts_api.py::test_create_checks_the_ai_budget`,
-`test_ingestion_pipeline.py::test_vision_skipped_when_budget_is_exhausted`, `test_admin_usage.py::test_budget_block`.
+`test_ingestion_pipeline.py::test_vision_skipped_when_budget_is_exhausted`, `test_admin_usage.py::test_budget_block`,
+`test_ai_available.py` (the flag of `/api/auth/me` for every role and sign-in path, without amounts, following the
+budget, with the 402 kept), `test_postgres_rls.py::test_ai_available_reads_the_firms_own_usage_under_rls`; in the
+frontend `components/__tests__/AiPaused.test.tsx`, `api/__tests__/client.test.ts` (the `me` reload after a 402) and
+the budget tests of `QATab.test.tsx`, `AnalysisTab.test.tsx`, `DraftsTab.test.tsx` and `DraftEditorPage.test.tsx`.
 
 ## 4. Prices
 

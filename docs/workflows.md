@@ -753,7 +753,7 @@ The India starter templates and categories are flagged for review: every statuto
 | Draft job fails although a document is `ready` | Draft `generation_state: failed`, `generation_error_code: no_documents_ready` | Upload a document with extractable text (the API only checks that some document is `ready`) |
 | Changing a document's language while it is uploaded or processing | `409 conflict` | Wait until the document is `ready` or `failed`, then try again |
 | A case, upload or document language the firm's legal profile does not allow | `422 validation_error` with `fields.<field> = ["invalid_language"]` | Pick one of the profile's languages |
-| Monthly AI budget reached | `402 ai_budget_exceeded` | A firm admin raises the budget |
+| Monthly AI budget reached | `402 ai_budget_exceeded`; the case screens show a notice and disable the AI buttons beforehand (`firm.ai_available` of `GET /auth/me`) | A firm admin raises the budget |
 | Too many AI requests | `429 rate_limited` (30 per hour per user, shared) | Wait for the `Retry-After` period |
 | Removing or demoting the last case owner | `409 last_owner` | Make someone else owner first |
 | Deactivating or demoting the last active admin | `409 last_admin` | Promote another admin first |

@@ -48,36 +48,6 @@ test in Docker, the completeness check, and the cost analysis before it. FU-11 c
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour.
 
-### FU-1: Tell lawyers before they click that the AI budget is used up
-
-- **Status:** Open.
-- **Raised:** 2026-10-28, browser test of the budget stop (pull request #31).
-- **Area:** case screens (Q&A, analysis, drafting, revision); `/api/auth/me`.
-- **Priority:** Medium.
-- **Today:** once the firm's monthly AI budget is used up, the *Send question*, *Run analysis* / *Run again*,
-  *Generate draft* and *Start revision* buttons stay enabled, and no screen a lawyer sees mentions the budget. The
-  lawyer learns of it only after clicking, from the `402 ai_budget_exceeded` error box ("The firm's monthly AI
-  budget has been used up. Please contact your administrator."). The budget state is only in the administrators'
-  `GET /api/admin/usage` (`budget.exceeded`); `/api/auth/me` (`Me` in `backend/verdictum/schemas/auth.py`) and
-  `/api/meta` carry nothing about it.
-- **Why it matters:** a lawyer may type a long question or fill in a draft dialog and only then hear that it
-  cannot run. It also looks like a fault rather than a firm setting.
-- **Proposal:**
-  - Add one flag without amounts, for example `ai_available: bool`, to the firm part of `/api/auth/me`, computed
-    with the same rule as `check_budget` (`backend/verdictum/services/usage.py`). Lawyers keep not seeing amounts.
-  - In the case screens, show a notice ("AI features are paused until an administrator raises the firm's AI
-    budget.") and disable the four AI buttons with the same text as their tooltip. Refetch the flag after any
-    `402 ai_budget_exceeded`, so the screen follows without a reload.
-  - Keep the server check as it is; the flag is only a hint.
-  - New texts in the four `common.json` or `errors.json` files (Hindi and Marathi machine-written, recorded in
-    [translations.md](translations.md)).
-- **Size:** Small to Medium.
-- **How to check it once done:** with the budget at 0, a lawyer sees the notice and disabled buttons on every case
-  tab; after an administrator raises the budget the buttons work again after the next refetch; a direct API call
-  still gets `402`.
-- **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
-  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up).
-
 ### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
 
 - **Status:** Open.
@@ -423,4 +393,46 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 
 ## Done
 
-None yet.
+### FU-1: Tell lawyers before they click that the AI budget is used up
+
+- **Status:** Done (2026-10-30, this pull request). Checked with the backend tests of `test_ai_available.py` (the
+  rule against `check_budget`; the flag for lawyer, assistant and admin after sign-in, MFA verification, the profile
+  update and the invitation acceptance, with no amount anywhere in `Me`; per firm; following the budget when an
+  administrator raises, zeroes or removes it, while a direct `POST /api/cases/{id}/qa` still gets
+  `402 ai_budget_exceeded`), the updated `test_auth_login.py`, a new PostgreSQL test
+  (`test_postgres_rls.py::test_ai_available_reads_the_firms_own_usage_under_rls`: the sign-in response reads the
+  firm's own usage as the application role under RLS), and the frontend tests of the notice, the disabled buttons
+  with their tooltip and the reload of `me` after a 402 on the Q&A, analysis, drafts and draft-editor screens
+  (`AiPaused.test.tsx`, `client.test.ts`, `QATab.test.tsx`, `AnalysisTab.test.tsx`, `DraftsTab.test.tsx`,
+  `DraftEditorPage.test.tsx`). Not checked in a browser against the Docker stack.
+- **Raised:** 2026-10-28, browser test of the budget stop (pull request #31).
+- **Area:** case screens (Q&A, analysis, drafting, revision); `/api/auth/me`.
+- **Priority:** Medium.
+- **Before:** once the firm's monthly AI budget was used up, the *Send question*, *Run analysis* / *Run again*,
+  *Generate draft* and *Start revision* buttons stayed enabled, and no screen a lawyer sees mentioned the budget.
+  The lawyer learned of it only after clicking, from the `402 ai_budget_exceeded` error box ("The firm's monthly AI
+  budget has been used up. Please contact your administrator."). The budget state was only in the administrators'
+  `GET /api/admin/usage` (`budget.exceeded`); `/api/auth/me` (`Me` in `backend/verdictum/schemas/auth.py`) and
+  `/api/meta` carried nothing about it.
+- **Why it matters:** a lawyer may type a long question or fill in a draft dialog and only then hear that it
+  cannot run. It also looks like a fault rather than a firm setting.
+- **What was built:**
+  - `firm.ai_available` in `Me` (`FirmBrief` in `backend/verdictum/schemas/auth.py`), for every role and without
+    amounts, computed by `budget_exceeded` in `backend/verdictum/services/usage.py`, which `check_budget` now uses
+    too (the rule itself is `over_budget`, also used for `budget.exceeded` of the admin usage report). The sign-in
+    and invitation endpoints scope the session to the firm before building `Me`, because the usage rows are under
+    RLS; `firm_brief` refuses to run unscoped. The server check and its `402` are unchanged.
+  - In the case screens a notice (`common:ai_paused`: "AI features are paused until an administrator raises the
+    firm's AI budget.") above the question field, in the run form of each analysis step, under the heading of the
+    drafts tab and at the top of the *New draft* dialog, and in the *Revise with AI* box; the four AI buttons are
+    disabled with the same text as their tooltip (`frontend/src/components/AiPaused.tsx`, `useAiPaused.ts`).
+    Viewers see their usual read-only notes instead.
+  - The request helper broadcasts `402 ai_budget_exceeded` like the MFA codes (`AUTH_REFRESH_EVENT` in
+    `frontend/src/api/client.ts`), and the auth provider reloads `me`, so the screens follow without a reload.
+  - Hindi and Marathi texts machine-written and recorded in [translations.md](translations.md).
+- **Size:** Small to Medium.
+- **How to check it:** with the budget at 0, a lawyer sees the notice and disabled buttons on every case tab; after
+  an administrator raises the budget the buttons work again after the next refetch of `me` (window focus after a
+  minute, or a reload); a direct API call still gets `402`.
+- **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
+  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up) (updated to describe the notice).

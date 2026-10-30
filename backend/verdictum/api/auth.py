@@ -48,6 +48,7 @@ from verdictum.api.deps import (
     get_settings,
     user_agent,
 )
+from verdictum.db import TENANT_KEY, set_tenant
 from verdictum.errors import AppError, bad_request, conflict, not_found, too_many_requests
 from verdictum.languages import profile_spec
 from verdictum.models import AuthSession, Firm, User
@@ -89,7 +90,7 @@ from verdictum.security.sessions import (
     set_csrf_cookie,
     set_session_cookies,
 )
-from verdictum.services import audit
+from verdictum.services import audit, usage
 from verdictum.timeutils import utcnow
 
 router = APIRouter(tags=["auth"])
@@ -106,8 +107,15 @@ PASSWORD_CHANGE_LIMIT = 5
 PASSWORD_CHANGE_WINDOW_S = 15 * 60
 
 
-def firm_brief(firm: Firm) -> FirmBrief:
-    """The firm part of ``Me``: its legal profile and the languages the profile allows."""
+def firm_brief(db: Session, firm: Firm) -> FirmBrief:
+    """The firm part of ``Me``: its legal profile, the languages the profile allows, and ``ai_available``.
+
+    ``ai_available`` adds up the month's AI usage, whose rows are under RLS, so ``db`` must be scoped to
+    ``firm`` (the auth dependencies call ``set_tenant``; the sign-in endpoints call it once the user is
+    known). Without that, PostgreSQL would show no usage and the flag would always say available.
+    """
+    if db.info.get(TENANT_KEY) != str(firm.id):
+        raise RuntimeError(f"the session tenant is not firm {firm.id}; call verdictum.db.set_tenant first")
     spec = profile_spec(firm.legal_profile)
     return FirmBrief(
         id=firm.id,
@@ -118,11 +126,13 @@ def firm_brief(firm: Firm) -> FirmBrief:
         document_languages=list(spec.document_languages),
         output_languages=list(spec.output_languages),
         ocr_vision_fallback=bool(firm.ocr_vision_fallback),
+        ai_available=not usage.budget_exceeded(db, firm),
     )
 
 
-def build_me(user: User, firm: Firm, session: AuthSession) -> Me:
-    """The ``Me`` payload for ``user`` in the context of ``session``."""
+def build_me(db: Session, user: User, firm: Firm, session: AuthSession) -> Me:
+    """The ``Me`` payload for ``user`` in the context of ``session`` (``db`` scoped to ``firm``, see
+    :func:`firm_brief`)."""
     return Me(
         id=user.id,
         email=user.email,
@@ -132,7 +142,7 @@ def build_me(user: User, firm: Firm, session: AuthSession) -> Me:
         mfa_enabled=user.mfa_enabled,
         mfa_verified=bool(session.mfa_verified),
         mfa_enrollment_required=bool(firm.mfa_required and not user.mfa_enabled),
-        firm=firm_brief(firm),
+        firm=firm_brief(db, firm),
     )
 
 
@@ -302,7 +312,8 @@ def login(
     set_session_cookies(response, issued, settings)
     if user.mfa_enabled:
         return LoginResponse(mfa_required=True, user=None)
-    return LoginResponse(mfa_required=False, user=build_me(user, user.firm, issued.session))
+    set_tenant(db, user.firm_id)  # signed in: ``me`` reads the firm's own AI usage (RLS)
+    return LoginResponse(mfa_required=False, user=build_me(db, user, user.firm, issued.session))
 
 
 @router.post("/mfa/verify", response_model=MeEnvelope)
@@ -370,7 +381,7 @@ def mfa_verify(
     )
     db.commit()
     set_session_cookies(response, issued, settings)
-    return MeEnvelope(user=build_me(user, auth.firm, issued.session))
+    return MeEnvelope(user=build_me(db, user, auth.firm, issued.session))
 
 
 @router.post("/logout", status_code=204, response_class=Response)
@@ -395,12 +406,17 @@ def logout(
 
 # --------------------------------------------------------------------------- profile
 @router.get("/me", response_model=Me)
-def get_me(request: Request, response: Response, auth: AuthContext = Depends(get_auth_allow_pending)) -> Me:
+def get_me(
+    request: Request,
+    response: Response,
+    auth: AuthContext = Depends(get_auth_allow_pending),
+    db: Session = Depends(get_db),
+) -> Me:
     settings = get_settings(request)
     if not verify_csrf(request.cookies.get(CSRF_COOKIE), auth.session.id, settings):
         # Deleted, damaged or signed with a rotated key: hand the session's token out again.
         set_csrf_cookie(response, csrf_token_for(auth.session.id, settings), settings)
-    return build_me(auth.user, auth.firm, auth.session)
+    return build_me(db, auth.user, auth.firm, auth.session)
 
 
 @router.patch("/me", response_model=Me)
@@ -429,7 +445,7 @@ def update_me(
             details={"fields": changed, "self_service": True},
         )
         db.commit()
-    return build_me(auth.user, auth.firm, auth.session)
+    return build_me(db, auth.user, auth.firm, auth.session)
 
 
 @router.post("/password", status_code=204, response_class=Response)
