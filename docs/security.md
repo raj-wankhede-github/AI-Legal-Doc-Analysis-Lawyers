@@ -561,7 +561,9 @@ Notes:
 - The last owner of a case cannot leave, be removed or be demoted (`409 last_owner`). The last active admin of
   a firm cannot be demoted or deactivated (`409 last_admin`). An admin cannot deactivate themselves.
 - AI endpoints also check the firm's monthly budget (`402 ai_budget_exceeded`) and need at least one `ready`
-  document (`409 no_documents_ready`).
+  document (`409 no_documents_ready`). Every role learns only whether the budget is used up (`firm.ai_available`
+  of `GET /api/auth/me`, a hint for the case screens); the budget and the spend stay admin-only
+  (`GET /api/admin/usage`). `test_ai_available.py` checks that `Me` carries no amount.
 
 ## Upload and parsing hardening
 

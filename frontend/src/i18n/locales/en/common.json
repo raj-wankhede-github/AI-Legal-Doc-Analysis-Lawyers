@@ -44,6 +44,7 @@
   "demo_mode": "DEMO MODE",
   "demo_mode_hint": "AI responses are produced by an offline demo provider; the Claude API is not enabled.",
   "ai_review_notice": "All AI-generated content is subject to review by a lawyer.",
+  "ai_paused": "AI features are paused until an administrator raises the firm's AI budget.",
   "language_save_failed": "Your language preference could not be saved to your account.",
   "password_visibility": "Show password",
   "actions": {

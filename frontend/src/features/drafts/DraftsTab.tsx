@@ -7,6 +7,7 @@ import { isGenerating, useCaseDrafts } from '../../api/drafts';
 import type { CaseRole } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
 import { EmptyState, LoadingState } from '../../components';
+import { AiPausedNotice } from '../../components/AiPaused';
 import { DraftErrorAlert } from './DraftErrorAlert';
 import { DraftList } from './DraftList';
 import { NewDraftModal } from './NewDraftModal';
@@ -45,7 +46,9 @@ export function DraftsTab({ caseId, myRole }: DraftsTabProps) {
         {newDraftButton}
       </Group>
 
-      {!canCreate && (
+      {canCreate ? (
+        <AiPausedNotice />
+      ) : (
         <Alert role="note" color="gray" variant="light" icon={<IconEye size={18} />} data-testid="drafts-read-only">
           {t('read_only')}
         </Alert>

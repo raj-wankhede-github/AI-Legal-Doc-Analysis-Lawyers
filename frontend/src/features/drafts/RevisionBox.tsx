@@ -1,4 +1,4 @@
-import { Alert, Button, Chip, Group, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
+import { Alert, Chip, Group, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
 import { IconInfoCircle, IconWand } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,8 @@ import {
 } from '../../api/drafts';
 import { useProfileContext } from '../../api/auth';
 import { notifySuccess } from '../../components';
+import { AiButton, AiPausedNotice } from '../../components/AiPaused';
+import { useAiPaused } from '../../components/useAiPaused';
 import { DraftErrorAlert } from './DraftErrorAlert';
 import { cleanMultiline } from './draftUtils';
 
@@ -23,7 +25,8 @@ export interface RevisionBoxProps {
 
 /**
  * "Átdolgozás MI-vel": lawyer feedback (≤ 4000 characters) and an optional set of AI sections.
- * Submitting starts the `draft.revise` job; the editor then polls until the new version exists.
+ * Submitting starts the `draft.revise` job; the editor then polls until the new version exists. While the firm's
+ * AI budget is used up, a notice says so and *Start revision* is disabled (the feedback can still be written).
  */
 export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxProps) {
   const { t } = useTranslation('drafts');
@@ -33,6 +36,7 @@ export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxPr
   const [submitted, setSubmitted] = useState(false);
   const revise = useReviseDraft(draftId);
   const disabled = disabledReason !== null;
+  const aiPaused = useAiPaused() !== null;
 
   // Only keys that still exist in the current version are sent.
   const validKeys = new Set(sections.map((section) => section.key));
@@ -48,6 +52,7 @@ export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxPr
   const tooManySections = sectionKeys.length > MAX_REVISE_SECTIONS;
 
   const submit = (): void => {
+    if (aiPaused) return;
     setSubmitted(true);
     if (disabled || !cleaned || cleaned.length > MAX_REVISION_FEEDBACK || tooManySections) return;
     revise.mutate(
@@ -77,6 +82,7 @@ export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxPr
             <IconWand size={18} aria-hidden="true" />
             <Title order={4}>{t('revise.title')}</Title>
           </Group>
+          <AiPausedNotice />
           {disabledReason && (
             <Alert role="note" color="gray" variant="light" icon={<IconInfoCircle size={16} />} data-testid="revise-disabled">
               {disabledReason}
@@ -126,14 +132,14 @@ export function RevisionBox({ draftId, sections, disabledReason }: RevisionBoxPr
             </Stack>
           )}
           <DraftErrorAlert error={revise.error} />
-          <Button
+          <AiButton
             type="submit"
             leftSection={<IconWand size={16} />}
             loading={revise.isPending}
             disabled={disabled}
           >
             {t('revise.submit')}
-          </Button>
+          </AiButton>
         </Stack>
       </form>
     </Paper>

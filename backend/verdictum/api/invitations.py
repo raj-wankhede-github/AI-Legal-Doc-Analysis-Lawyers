@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from verdictum.api.auth import build_me, revoke_cookie_session
 from verdictum.api.deps import client_ip, enforce_rate_limit, get_db, get_settings, user_agent
+from verdictum.db import set_tenant
 from verdictum.errors import conflict, not_found
 from verdictum.models import DEFAULT_LOCALE, Firm, Invitation, User
 from verdictum.schemas.auth import InvitationAcceptRequest, InvitationInfo, MeEnvelope
@@ -141,4 +142,5 @@ def accept_invitation(
     )
     db.commit()
     set_session_cookies(response, issued, settings)
-    return MeEnvelope(user=build_me(user, firm, issued.session))
+    set_tenant(db, firm.id)  # signed in: ``me`` reads the firm's own AI usage (RLS)
+    return MeEnvelope(user=build_me(db, user, firm, issued.session))

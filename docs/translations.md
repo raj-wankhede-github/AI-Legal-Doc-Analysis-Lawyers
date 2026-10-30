@@ -50,7 +50,7 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 148 | navigation, roles, statuses, source passages, language names, control labels | MT, review pending | MT, review pending |
+| `common` | 149 | navigation, roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 56 | sign-in, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 92 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 158 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
@@ -61,9 +61,9 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 434 | users, invitations, usage, budget notice, audit log, jobs, settings, AI model and effort per feature, categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,546** | | | |
+| **Total** | **1,547** | | | |
 
-The 1,546 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,547 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -86,8 +86,9 @@ deleted document), plus 4 keys of the rupee display of 2026-10-28 (`admin:money.
 `admin:settings.budget.label_inr`, `admin:settings.budget.errors.budget_range_inr`,
 `admin:settings.budget.errors.budget_whole_rupees`), plus 35 keys of the AI model and effort per feature of
 2026-10-28 (the 34 `admin:ai_models.*` keys of the settings card, among them 10 feature titles and hints and 5
-effort names, and `admin:audit.actions.firm_ai_model_settings_changed`), plus the 4 `admin:usage.budget.notice.*`
-keys of the administrators' budget notice of 2026-10-30 (follow-up FU-2).
+effort names, and `admin:audit.actions.firm_ai_model_settings_changed`), plus `common:ai_paused` (2026-10-30,
+follow-up FU-1: the notice and tooltip of the AI buttons while the firm's AI budget is used up), plus the 4
+`admin:usage.budget.notice.*` keys of the administrators' budget notice of 2026-10-30 (follow-up FU-2).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -101,8 +102,12 @@ show rupees) were machine-written on 2026-10-28, **native review pending**. So w
 of the 35 AI model keys of 2026-10-28 (`admin:ai_models.*`, `admin:audit.actions.firm_ai_model_settings_changed`):
 machine-written, **native review pending**. The Hungarian texts of those keys were written with the English ones;
 "alaposság" renders *effort*. Model names (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5) are product names and are not
-translated. The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30 (`admin:usage.budget.notice.*`)
-are machine-written, **native review pending**; the Hungarian ones were written with the English ones and use
+translated. The Hindi and Marathi texts of `common:ai_paused` (2026-10-30) were machine-written, **native review
+pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI बजट नहीं बढ़ाता, तब तक AI सुविधाएँ रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI
+अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI वैशिष्ट्ये थांबवलेली आहेत." (the Marathi *budget* term अंदाजपत्रक of section 4.1;
+प्रशासक for *administrator*, as in `errors:ai_budget_exceeded`). The Hungarian text was written with the English one.
+The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30 (`admin:usage.budget.notice.*`) are
+machine-written, **native review pending**; the Hungarian ones were written with the English ones and use
 *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded` does.
 
 ## 2. Where the texts live and how they load

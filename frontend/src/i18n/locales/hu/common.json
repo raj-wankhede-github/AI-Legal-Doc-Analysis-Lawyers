@@ -44,6 +44,7 @@
   "demo_mode": "DEMÓ MÓD",
   "demo_mode_hint": "Az MI-válaszokat egy offline demó szolgáltató állítja elő; a Claude API nincs bekapcsolva.",
   "ai_review_notice": "Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel.",
+  "ai_paused": "Az MI-funkciók szünetelnek, amíg egy adminisztrátor meg nem emeli az iroda MI-költségkeretét.",
   "language_save_failed": "A nyelvi beállítást nem sikerült menteni a fiókjába.",
   "password_visibility": "A jelszó megjelenítése",
   "actions": {

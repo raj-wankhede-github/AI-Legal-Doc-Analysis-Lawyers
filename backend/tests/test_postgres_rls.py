@@ -38,6 +38,7 @@ from sqlalchemy.pool import NullPool, QueuePool
 
 from tests.conftest import ApiClient, build_test_settings
 from tests.factories import run_jobs
+from tests.test_admin_support import make_usage
 from tests.test_migrations import (
     RLS_EXEMPT_TABLES,
     RLS_TABLES,
@@ -46,7 +47,7 @@ from tests.test_migrations import (
     temporary_database,
     temporary_roles,
 )
-from verdictum import cli
+from verdictum import cli, timeutils
 from verdictum.config import override_settings
 from verdictum.db import make_engine, make_session_factory, set_tenant
 from verdictum.languages import page_label
@@ -887,3 +888,52 @@ def test_api_rejects_cross_tenant_write_even_if_app_filter_were_missing(rls_env:
             db.flush()
         assert RLS_VIOLATION in str(info.value.orig)
         db.rollback()
+
+
+def test_ai_available_reads_the_firms_own_usage_under_rls(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """``firm.ai_available`` (FU-1) adds up the firm's AI usage as the application role.
+
+    The sign-in response is built before any auth dependency has set the tenant; unscoped, RLS would hide
+    every usage row and the flag would wrongly say that AI is available.
+    """
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    override_settings(settings)
+    app = create_app(settings)
+    factory: sessionmaker[Session] = app.state.session_factory
+    try:
+        admins: dict[str, tuple[Firm, User]] = {}
+        for label in ("used", "other"):
+            admins[label] = cli.create_admin(
+                factory,
+                firm_name=f"Budget RLS Iroda {label}",
+                firm_slug=f"budget-rls-{label}-{uuid.uuid4().hex[:6]}",
+                email=f"admin-{uuid.uuid4().hex[:6]}@budget-rls.example.hu",
+                full_name=f"Dr. Budget {label}",
+                password=ADMIN_PASSWORD,
+            )
+        for label, (firm, admin) in admins.items():
+            setup = ApiClient(app)
+            _login(setup, admin.email)
+            response = setup.patch("/api/admin/settings", json={"monthly_ai_budget_usd": 1})
+            assert response.status_code == 200, response.text
+            setup.close()
+            with factory() as db:
+                set_tenant(db, firm.id)
+                # The used firm reaches its US$ 1 budget, the other one stays below it.
+                cost = "1.00" if label == "used" else "0.40"
+                make_usage(db, firm, created_at=timeutils.utcnow(), cost=cost)
+
+        for label, expected in (("used", False), ("other", True)):
+            client = ApiClient(app)
+            response = client.post(
+                "/api/auth/login", json={"email": admins[label][1].email, "password": ADMIN_PASSWORD}
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["user"]["firm"]["ai_available"] is expected
+            assert client.get("/api/auth/me").json()["firm"]["ai_available"] is expected
+            client.close()
+    finally:
+        app.state.engine.dispose()
+        override_settings(None)

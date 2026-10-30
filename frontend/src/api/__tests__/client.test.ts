@@ -277,6 +277,19 @@ describe('api client: auth events', () => {
     expect(listener.details()).toEqual([{ code: 'mfa_enrollment_required', path: '/api/cases' }]);
     listener.stop();
   });
+
+  it('dispatches auth-refresh on 402 ai_budget_exceeded, so me.firm.ai_available is reloaded', async () => {
+    const listener = listen(AUTH_REFRESH_EVENT);
+    const qaPath = '/api/cases/c1/qa';
+    installFetchMock()
+      .on('POST', qaPath, () => errorResponse(402, 'ai_budget_exceeded'))
+      .on('POST', '/api/cases/c1/drafts', () => errorResponse(409, 'template_inactive'));
+    await captureError(api.post(qaPath, { question: 'Mikor?' }));
+    await captureError(api.post('/api/cases/c1/drafts', {}));
+    await captureError(api.post(qaPath, {}, { skipAuthEvents: true }));
+    expect(listener.details()).toEqual([{ code: 'ai_budget_exceeded', path: qaPath }]);
+    listener.stop();
+  });
 });
 
 describe('cookies and downloads', () => {
