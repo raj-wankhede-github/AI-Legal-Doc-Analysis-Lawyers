@@ -620,7 +620,7 @@ machine translations awaiting native review (an *MT* badge in the dropdown); the
 first use (`ensureLanguageLoaded`), and every font stack of the app (`frontend/src/theme.ts`, the document viewer's
 serif stack; `fontStacks.test.ts`) uses the self-hosted Noto Sans Devanagari font for Devanagari text
 (`@fontsource/noto-sans-devanagari`, OFL-1.1, loaded through a `unicode-range` only for Devanagari text, so CSP
-`font-src 'self'` holds). All four locales have the same 1,542 keys in eleven namespaces (`parity.test.ts`). The
+`font-src 'self'` holds). All four locales have the same 1,546 keys in eleven namespaces (`parity.test.ts`). The
 Hindi and Marathi texts were machine-translated on 2026-10-20; as of 2026-10-27 the review by native speakers and
 an Indian advocate had not started. Review status, glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for the UI to
 show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI

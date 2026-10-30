@@ -330,6 +330,20 @@ export function describeBudget(budget: UsageBudget | null | undefined): BudgetSt
   };
 }
 
+/** The administrators' budget notice on every page (`AdminBudgetNotice`). */
+export type BudgetNotice = 'nearly_used' | 'used_up';
+
+/**
+ * Which budget notice the administrators see: `used_up` once new AI work is refused, `nearly_used`
+ * from {@link BUDGET_CRITICAL_PERCENT} (where the budget bar of the usage page turns red), else
+ * none. An unlimited budget and a budget of 0 (AI switched off on purpose) get no notice.
+ */
+export function budgetNotice(state: BudgetState): BudgetNotice | null {
+  if (state.kind !== 'limited') return null;
+  if (state.exceeded) return 'used_up';
+  return state.level === 'critical' ? 'nearly_used' : null;
+}
+
 /** Upper bound of the monthly AI budget accepted by the server. */
 export const MAX_BUDGET_USD = 100_000;
 

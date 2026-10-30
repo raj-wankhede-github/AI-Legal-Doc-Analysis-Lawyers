@@ -321,9 +321,25 @@ month's spend above the budget.
 month*) shows the spend against the budget as a progress bar, which turns red at 90%, and, once the budget is used
 up, the red line "The budget is used up – new AI work is refused." With a budget of 0 it says "AI features are
 disabled (the budget is 0)." (`GET /api/admin/usage`, field `budget.exceeded`). The administrator's dashboard
-also has the tile *AI cost this month* with the share of the budget used; lawyers do not get it. Verdictum sends
-no e-mail or other alert, so in practice the administrator learns of it from a lawyer or these pages
-([FU-2](follow-ups.md#fu-2-alert-the-firms-administrators-when-the-ai-budget-is-nearly-or-fully-used)). To let the
+also has the tile *AI cost this month* with the share of the budget used; lawyers do not get it.
+
+Since 2026-10-30 every page also shows firm administrators a notice above its content
+(`frontend/src/features/admin/AdminBudgetNotice.tsx`, from the `budget` part of the same report):
+
+- from 90% of the budget (where the bar turns red), in orange: *The monthly AI budget is nearly used up*, with the
+  share used and the amounts ("90% of this month's AI budget is used (₹4,317.75 of ₹4,797.50). Once it is used
+  up, new AI work is refused for the whole firm.");
+- once the budget is used up, in red: *The monthly AI budget is used up*, with the amounts and "New AI work
+  (questions, analysis steps, drafts and revisions) is refused for the whole firm until the budget is raised or the
+  next month begins (UTC)."
+
+Both link to *Usage and costs* and *Change budget* (Admin > Settings). The amounts are in rupees in the English,
+Hindi and Marathi interface and in US$ in the Hungarian one. There is no notice without a budget, or with a budget
+of 0 (AI switched off on purpose; the budget card says so). Lawyers and assistants never see it and never request
+the report. The notice follows the spend when the window regains focus, every five minutes while it is visible,
+and at once after the budget is saved. Verdictum sends no e-mail, so an administrator who is not signed in still
+learns of it from a lawyer or at the next sign-in; an e-mail alert is the open part of
+[FU-2](follow-ups.md#fu-2-alert-the-firms-administrators-when-the-ai-budget-is-nearly-or-fully-used). To let the
 firm continue, an administrator raises or empties the budget under *Admin > Settings > AI budget*; the next request
 is checked against the new value, with no restart. Switching features to cheaper models (section 2) lowers future
 spend but does not unblock the current month by itself.

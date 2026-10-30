@@ -2,11 +2,13 @@
  * Small read-only queries the cases feature needs from other domains (taxonomy options,
  * analysis progress for the workflow stepper, the admin's monthly AI cost). Keys are distinct
  * from the owning features' keys so cached data shapes never collide, but they sit under the
- * same prefixes so the owners' invalidations refresh them too.
+ * same prefixes so the owners' invalidations refresh them too. The monthly AI cost is the owner's
+ * own query (`useCurrentMonthUsage`), which the page layout's budget notice uses as well.
  */
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCurrentMonthUsage } from '../../api/admin';
 import { taxonomyLabel, useTaxonomy } from '../../api/auth';
 import { api, apiPath } from '../../api/client';
 import type { Tax } from '../../api/types';
@@ -59,21 +61,12 @@ export function useCaseAnalysesProgress(caseId: string, enabled: boolean) {
   });
 }
 
-/** Subset of `GET /api/admin/usage` shown on the dashboard. Numbers may arrive as strings. */
-export interface UsageSnapshot {
-  totals?: { cost_usd?: number | string | null; runs?: number | null };
-  budget?: { monthly_usd?: number | string | null; spent_this_month_usd?: number | string | null };
-}
-
-/** Current-month AI usage for firm admins (the server defaults the period to this month). */
+/**
+ * Current-month AI usage for firm admins (the server defaults the period to this month). The same
+ * query as the administrators' budget notice in the page layout, so the dashboard makes one request.
+ */
 export function useMonthlyAiUsage(enabled: boolean) {
-  return useQuery({
-    queryKey: ['admin', 'usage', { scope: 'dashboard_current_month' }] as const,
-    queryFn: ({ signal }) => api.get<UsageSnapshot>('/api/admin/usage', { signal }),
-    enabled,
-    retry: false,
-    staleTime: 60_000,
-  });
+  return useCurrentMonthUsage(enabled);
 }
 
 /** Parses API decimals (number or numeric string); `null` for anything else. */

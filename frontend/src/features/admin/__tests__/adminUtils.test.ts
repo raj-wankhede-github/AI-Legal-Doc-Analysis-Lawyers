@@ -9,6 +9,7 @@ import {
   auditSearchParams,
   budgetInputValue,
   budgetLevel,
+  budgetNotice,
   buildAuditQuery,
   codeKey,
   describeBudget,
@@ -150,6 +151,20 @@ describe('money and budget', () => {
     });
     const over = describeBudget({ monthly_usd: 50, spent_this_month_usd: 60 });
     expect(over.kind === 'limited' && over.exceeded && over.remaining === 0 && over.level === 'critical').toBe(true);
+  });
+
+  it('shows the administrators a notice from 90 % (where the bar turns red) and once the budget is used up', () => {
+    const notice = (monthly_usd: number | null, spent: number, exceeded?: boolean) =>
+      budgetNotice(describeBudget({ monthly_usd, spent_this_month_usd: spent, exceeded }));
+    expect(notice(100, 89.99, false)).toBeNull();
+    expect(notice(100, 90, false)).toBe('nearly_used');
+    expect(notice(100, 99.99, false)).toBe('nearly_used');
+    expect(notice(100, 100, true)).toBe('used_up');
+    expect(notice(50, 60)).toBe('used_up'); // spend above the budget, flag missing
+    expect(notice(100, 10, true)).toBe('used_up'); // the server's flag wins
+    // No notice without a budget, or with a budget of 0 (AI switched off on purpose).
+    expect(notice(null, 1_000_000, false)).toBeNull();
+    expect(notice(0, 0, true)).toBeNull();
   });
 
   it('validates the monthly budget input in US$ (empty = unlimited)', () => {

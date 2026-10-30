@@ -158,7 +158,13 @@
         "warning": "75% felett",
         "critical": "90% felett"
       },
-      "manage": "Keret módosítása"
+      "manage": "Keret módosítása",
+      "notice": {
+        "nearly_used_title": "A havi MI-költségkeret hamarosan elfogy",
+        "nearly_used_text": "Az e havi MI-költségkeret {{percent}}%-a már fel van használva ({{spent}} / {{limit}}). Ha elfogy, a rendszer az egész iroda új MI-feladatait elutasítja.",
+        "used_up_title": "A havi MI-költségkeret elfogyott",
+        "used_up_text": "Ebben a hónapban felhasználva: {{spent}} / {{limit}}. A rendszer az egész iroda új MI-feladatait (kérdések, elemzési lépések, tervezetek és átdolgozások) elutasítja, amíg a keretet meg nem emelik, vagy el nem kezdődik a következő hónap (UTC)."
+      }
     },
     "by_day": {
       "title": "Napi bontás",

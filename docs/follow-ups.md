@@ -80,26 +80,47 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 
 ### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
 
-- **Status:** Open.
+- **Status:** Open. The in-app notice is done (2026-10-30, pull request #PR); the e-mail alert waits for e-mail
+  delivery, and the optional audit entry was left out (see the proposal).
 - **Raised:** 2026-10-28, completeness check of pull requests #27 to #31.
 - **Area:** administration, usage and costs.
 - **Priority:** Medium.
-- **Today:** an administrator sees the budget only by opening *Admin > Usage and costs* (the progress bar turns red
-  at 90%, and "The budget is used up – new AI work is refused." appears at 100%) or the dashboard tile *AI cost
-  this month*. Nothing tells the administrator when it happens. Verdictum has no e-mail delivery at all (the
-  invitation link is copied by hand, FR-32), so in practice the administrator hears of it from a lawyer.
+- **Today:** since 2026-10-30 every page shows firm administrators a notice above its content from 90% of the
+  monthly budget (orange, *The monthly AI budget is nearly used up*, the threshold where the usage page's bar turns
+  red) and once it is used up (red, *The monthly AI budget is used up*: new AI work is refused), with links to
+  *Usage and costs* and *Change budget* (`frontend/src/features/admin/AdminBudgetNotice.tsx`, rendered by
+  `frontend/src/layout/AppLayout.tsx`; the rule `budgetNotice` in `frontend/src/features/admin/adminUtils.ts`; the
+  query `useCurrentMonthUsage` in `frontend/src/api/admin.ts`, shared with the dashboard tile *AI cost this
+  month*). Lawyers and assistants never see it and never request the report; there is no notice without a budget
+  or with a budget of 0. Still missing: Verdictum has no e-mail delivery at all (the invitation link is copied by
+  hand, FR-32), so an administrator who is not signed in hears of it from a lawyer or at the next sign-in; and the
+  moment the budget was reached is not in the audit log.
 - **Why it matters:** for the firm, all AI work stops until someone notices.
 - **Proposal:**
-  - An in-app notice for administrators on every page (not only the usage page) from 90% and at 100% of the
-    budget, using the existing `budget` part of `GET /api/admin/usage`.
+  - Done: an in-app notice for administrators on every page from 90% and at 100% of the budget, using the existing
+    `budget` part of `GET /api/admin/usage` (2026-10-30, pull request #PR).
   - Once e-mail delivery exists (roadmap: "E-mail delivery of invitations, and a password-reset flow"), one e-mail
     per month and threshold to the firm's administrators.
-  - Optional: an audit entry when the budget is first reached in a month, so the moment is on record.
-- **Size:** Small (in-app notice); the e-mail part depends on the roadmap item.
+  - Optional: an audit entry when the budget is first reached in a month, so the moment is on record. Left out on
+    2026-10-30 because it is not simple to make race-safe: the spend grows in `record_usage`
+    (`backend/verdictum/services/usage.py`) from several requests and worker jobs at once, so "first in this month"
+    needs a per-firm marker that one conditional update sets (for example a `firms` column with the last month
+    recorded, in a migration `0005`), and a budget raised in the middle of a month can be reached again. The
+    one-e-mail-per-month rule needs the same marker, so the two are best built together.
+- **Size:** Small (in-app notice, done); the e-mail part depends on the roadmap item; the audit entry is Small to
+  Medium with its migration.
 - **How to check it once done:** with the spend at 90% and at 100% of the budget, an administrator sees the notice
-  on the dashboard and on the case screens; a lawyer does not.
+  on the dashboard and on the case screens; a lawyer does not. For the in-app notice this was checked on 2026-10-30
+  by `frontend/src/features/admin/__tests__/AdminBudgetNotice.test.tsx`, which renders the page layout: nothing at
+  89%; the warning at 90%, still there after moving from `/` to a case page, with one request; 99% rather than 100%
+  at 99.99%; the used-up notice at 100%, gone once the budget is raised; rupees in English; nothing when unlimited
+  or 0; and for a lawyer, an assistant and an administrator before two-step set-up neither a notice nor any
+  `/api/admin/*` request. The rule itself is tested in `adminUtils.test.ts` (`budgetNotice`); there was no browser
+  check. Still to check: one e-mail per threshold and month to each
+  active administrator; exactly one audit entry when two requests reach the budget at the same time.
 - **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
-  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up).
+  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up); [requirements-traceability.md](requirements-traceability.md)
+  (FR-23); [../CLAUDE.md](../CLAUDE.md) (the e-mail part waits for the roadmap item).
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
