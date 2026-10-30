@@ -80,7 +80,7 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 
 ### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
 
-- **Status:** Open. The in-app notice is done (2026-10-30, pull request #PR); the e-mail alert waits for e-mail
+- **Status:** Open. The in-app notice is done (2026-10-30, pull request #38); the e-mail alert waits for e-mail
   delivery, and the optional audit entry was left out (see the proposal).
 - **Raised:** 2026-10-28, completeness check of pull requests #27 to #31.
 - **Area:** administration, usage and costs.
@@ -98,7 +98,7 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 - **Why it matters:** for the firm, all AI work stops until someone notices.
 - **Proposal:**
   - Done: an in-app notice for administrators on every page from 90% and at 100% of the budget, using the existing
-    `budget` part of `GET /api/admin/usage` (2026-10-30, pull request #PR).
+    `budget` part of `GET /api/admin/usage` (2026-10-30, pull request #38).
   - Once e-mail delivery exists (roadmap: "E-mail delivery of invitations, and a password-reset flow"), one e-mail
     per month and threshold to the firm's administrators.
   - Optional: an audit entry when the budget is first reached in a month, so the moment is on record. Left out on
