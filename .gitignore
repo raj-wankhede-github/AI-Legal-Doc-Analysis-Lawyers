@@ -29,6 +29,9 @@ backend/data/
 *.pem
 *.key
 
+# Local tool output (graphify knowledge graph)
+graphify-out/
+
 # OS / IDE
 .DS_Store
 Thumbs.db
