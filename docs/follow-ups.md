@@ -395,7 +395,7 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 
 ### FU-1: Tell lawyers before they click that the AI budget is used up
 
-- **Status:** Done (2026-10-30, this pull request). Checked with the backend tests of `test_ai_available.py` (the
+- **Status:** Done (2026-10-30, pull request #39). Checked with the backend tests of `test_ai_available.py` (the
   rule against `check_budget`; the flag for lawyer, assistant and admin after sign-in, MFA verification, the profile
   update and the invitation acceptance, with no amount anywhere in `Me`; per firm; following the budget when an
   administrator raises, zeroes or removes it, while a direct `POST /api/cases/{id}/qa` still gets

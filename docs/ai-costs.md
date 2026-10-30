@@ -323,8 +323,8 @@ lawyer's interface language, and below it a small *Reference ID* line (the reque
 
 The refusal also reloads `me`, so the notice and the disabled buttons described above appear at once. The lawyer
 has no budget amounts of their own; the usage page is for administrators only (follow-up
-[FU-1](follow-ups.md#fu-1-tell-lawyers-before-they-click-that-the-ai-budget-is-used-up), done on 2026-10-30, added
-the notice before the click).
+[FU-1](follow-ups.md#fu-1-tell-lawyers-before-they-click-that-the-ai-budget-is-used-up), done on 2026-10-30 in pull
+request #39, added the notice before the click).
 
 **Still works for the lawyer**, because none of it calls Claude:
 
