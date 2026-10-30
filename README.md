@@ -848,9 +848,6 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 - **Open bug [OB-1](docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number):** the Hindi OCR
   proof page reads its cheque number `004512` as `004542`, so the OCR self-test does not enforce that page's
   tokens (deferred by the product owner on 2026-10-27).
-- **Open bug [OB-4](docs/open-bugs.md#ob-4-verdictum_usd_inr_rate-in-env-does-not-reach-the-docker-stack):** the
-  Docker stack ignores `VERDICTUM_USD_INR_RATE` from `.env`, so it always shows rupees at 95.95 per US$ (found
-  2026-10-29).
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):

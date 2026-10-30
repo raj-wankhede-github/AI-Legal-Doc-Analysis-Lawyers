@@ -729,6 +729,8 @@ Follow [Prompts](prompts.md): bump the `version` in the front matter, keep place
    (`VERDICTUM_X: ${VERDICTUM_X:-default}`). Compose passes only the variables listed there; a value that is only
    in `.env` never reaches the containers
    ([OB-4](open-bugs.md#ob-4-verdictum_usd_inr_rate-in-env-does-not-reach-the-docker-stack)).
+   `test_compose_passes_every_setting_to_the_containers` in `backend/tests/test_config.py` fails when a field of
+   `Settings` is missing there.
 3. Add a row to [Deployment §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_) (default,
    compose value, purpose, allowed values) and, for an operator-facing setting, to [Operations](operations.md).
 

@@ -131,9 +131,15 @@ Fields of an entry:
 - **Revisit:** when the product owner schedules it, and whenever the OCR proof pages or the Tesseract models
   change.
 
+## Closed
+
 ### OB-4: VERDICTUM_USD_INR_RATE in .env does not reach the Docker stack
 
-- **Status:** Open.
+- **Status:** Fixed (2026-10-30, branch `fix/ob4-usd-inr-rate-compose`). `docker-compose.yml` passes
+  `VERDICTUM_USD_INR_RATE: ${VERDICTUM_USD_INR_RATE:-95.95}` in `x-verdictum-env`. Checked with
+  `docker compose config` and `VERDICTUM_USD_INR_RATE=90`: `api`, `worker` and `seed` get `"90"`. The new test
+  `test_compose_passes_every_setting_to_the_containers` (`backend/tests/test_config.py`) compares the fields of
+  `Settings` with the variables of `x-verdictum-env`; it failed with `['usd_inr_rate']` before the fix.
 - **Found:** 2026-10-29, in the documentation check before the handover to a new session.
 - **Area:** the compose stack (`docker-compose.yml`), the rupee display of the English, Hindi and Marathi interface.
 - **Severity:** Medium. Amounts are stored and billed correctly in US$, but a deployment that sets its own rate
@@ -150,9 +156,9 @@ Fields of an entry:
 - **How to reproduce:** `grep -n USD_INR docker-compose.yml` finds nothing, while every other setting of
   `Settings` is listed there. With `VERDICTUM_USD_INR_RATE=90` in `.env`, `docker compose config` shows no such
   variable for `api`.
-- **Workaround:** none in the stack short of editing `docker-compose.yml`; running from source reads the variable
-  from the environment.
-- **Where it is referenced:** [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_)
+- **Workaround:** none needed after the fix; before it, only editing `docker-compose.yml`.
+- **Where it is referenced** (updated with the fix):
+  [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_)
   (the "Compose" cell of the row), [development.md §13.6](development.md#136-adding-or-changing-a-setting),
   [operations.md §5](operations.md#5-ai-usage-costs-and-budgets) (the "Currency on screen" row), the open items
   of the [project README](../README.md#status-and-roadmap).
@@ -160,9 +166,7 @@ Fields of an entry:
   `VERDICTUM_OCR_VISION_FALLBACK`, set the "Compose" cell of deployment.md back to `95.95`, restore the `.env`
   sentence of the operations.md row, drop the README item, and consider a test that compares the fields of
   `Settings` with the variables of `x-verdictum-env`.
-- **Revisit:** in the next bug-fix session.
-
-## Closed
+- **Revisit:** not needed; the test guards every future setting.
 
 ### OB-2: Long file names in the documents list break in the middle of a word
 

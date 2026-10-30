@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import os
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+import yaml
+from pydantic import AliasChoices, ValidationError
 
 from verdictum.ai import model_choice
 from verdictum.config import DEV_MASTER_KEY, Settings, get_settings, override_settings
@@ -141,6 +143,28 @@ def test_rupee_rate_default_and_env(monkeypatch):
     assert Settings(_env_file=None).usd_inr_rate == Decimal("95.95")
     monkeypatch.setenv("VERDICTUM_USD_INR_RATE", "88.1234")
     assert Settings(_env_file=None).usd_inr_rate == Decimal("88.1234")
+
+
+def _compose_env() -> dict[str, str]:
+    compose_file = Path(__file__).resolve().parents[2] / "docker-compose.yml"
+    env: dict[str, str] = yaml.safe_load(compose_file.read_text(encoding="utf-8"))["x-verdictum-env"]
+    return env
+
+
+def test_compose_passes_every_setting_to_the_containers():
+    # Compose passes only the variables of x-verdictum-env, so a setting missing there ignores .env (OB-4).
+    passed = set(_compose_env())
+    missing = []
+    for name, field in Settings.model_fields.items():
+        alias = field.validation_alias
+        names = set(alias.choices) if isinstance(alias, AliasChoices) else {f"VERDICTUM_{name.upper()}"}
+        if not names & passed:
+            missing.append(name)
+    assert missing == []
+
+
+def test_compose_passes_the_rupee_rate_with_its_default():
+    assert _compose_env()["VERDICTUM_USD_INR_RATE"] == "${VERDICTUM_USD_INR_RATE:-95.95}"
 
 
 @pytest.mark.parametrize("rate", ["0", "-1", "abc", "1000.01", "88.12345"])
