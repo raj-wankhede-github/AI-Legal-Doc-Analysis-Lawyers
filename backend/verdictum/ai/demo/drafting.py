@@ -36,8 +36,8 @@ from functools import cached_property
 from typing import Any
 
 from verdictum.ai.demo import register_structured
-from verdictum.ai.demo.analysis import DEVA_DIGITS, INDIA_PROFILE, legal_profile, term_keys
-from verdictum.ai.demo.analysis import split_sentences as split_sentences_by_profile
+from verdictum.ai.demo.text import DEVA_DIGITS, INDIA_PROFILE, legal_profile, term_keys
+from verdictum.ai.demo.text import split_sentences as split_sentences_by_profile
 from verdictum.ai.output_text import draft_texts
 from verdictum.ai.provider import DemoContext, Passage
 from verdictum.ai.schemas.common import SourceRef
@@ -1666,7 +1666,7 @@ def _missing(description: str) -> str:
 
 
 def split_sentences_in(text: str) -> list[str]:
-    """India-profile sentence split (``analysis.sentence_spans(profile="in")``), whitespace collapsed."""
+    """India-profile sentence split (``demo.text.sentence_spans(profile="in")``), whitespace collapsed."""
     return [s for s in (collapse(x) for x in split_sentences_by_profile(text, profile=INDIA_PROFILE)) if s]
 
 
@@ -1709,7 +1709,7 @@ def in_dates_of(text: str) -> set[str]:
 
 
 def in_terms(text: str) -> set[str]:
-    """Keyword keys of ``text`` (``analysis.term_keys``) without the words that only say what to write and
+    """Keyword keys of ``text`` (``demo.text.term_keys``) without the words that only say what to write and
     without short numbers (the day, month and year of a date match everywhere; dates count apart)."""
     return {
         term

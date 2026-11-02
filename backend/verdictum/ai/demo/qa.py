@@ -11,7 +11,7 @@ page headers and footers (lines repeated across a document's passages) are never
 
 India-profile firms (``extras["legal_profile"] == "in"``, design D15): the framing texts are written in the
 output language (``en``, ``hi`` or ``mr``), quotes stand in “…”, and the terms are
-:func:`verdictum.ai.demo.analysis.term_key` keys (``WORD_RE`` words, English, Hindi and Marathi stopwords,
+:func:`verdictum.ai.demo.text.term_key` keys (``WORD_RE`` words, English, Hindi and Marathi stopwords,
 Devanagari words stemmed, Devanagari digits read as ASCII digits, a small glossary across the three
 languages); the best sentence is found with the danda-aware split. Two India-only refinements, because the
 three languages share few words and a reply notice says "notice" and "reply" in nearly every sentence:
@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from verdictum.ai.demo import register_qa
-from verdictum.ai.demo.analysis import INDIA_PROFILE, legal_profile, sentence_spans, shorten, term_counts
+from verdictum.ai.demo.text import INDIA_PROFILE, legal_profile, sentence_spans, shorten, term_counts
 from verdictum.ai.provider import CitationDocument, CitedTextBlock, DemoContext, RawCitation
 from verdictum.languages import page_label, parse_page_label
 from verdictum.text.scripts import WORD_RE
@@ -195,7 +195,7 @@ def answer_language(ctx: DemoContext) -> str:
 
 def terms(text: str, *, profile: str = "hu") -> Counter[str]:
     """Content-word stems of ``text`` (numbers of 2+ digits are kept whole). ``profile="in"``: the
-    :func:`~verdictum.ai.demo.analysis.term_key` keys of its :data:`WORD_RE` words."""
+    :func:`~verdictum.ai.demo.text.term_key` keys of its :data:`WORD_RE` words."""
     if profile == INDIA_PROFILE:
         return term_counts(text)
     stems: Counter[str] = Counter()

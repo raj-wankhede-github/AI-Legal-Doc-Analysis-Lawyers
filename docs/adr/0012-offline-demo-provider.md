@@ -133,7 +133,8 @@ snapshots of the Hungarian demo output still match.
 
 ## References
 
-- `backend/verdictum/ai/demo/` (`__init__.py`, `analysis.py`, `qa.py`, `drafting.py`, `fixtures/`), `samples/`
+- `backend/verdictum/ai/demo/` (`__init__.py`, `analysis.py`, `qa.py`, `drafting.py`, `text.py`, `fixtures/`),
+  `samples/`
 - `backend/verdictum/api/users.py` (`/api/meta`), `frontend/src/layout/AppLayout.tsx`
 - Tests: `backend/tests/test_ai_demo.py`, `test_demo_analysis.py`, `test_demo_qa.py`, `test_drafts_demo.py`,
   `test_demo_sample_fixtures.py`

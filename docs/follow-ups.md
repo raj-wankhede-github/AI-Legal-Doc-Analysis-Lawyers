@@ -157,29 +157,6 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   1,000 lines.
 - **Where it is referenced:** this file only.
 
-### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; it reports the import cycle).
-- **Area:** offline demo provider (`backend/verdictum/ai/demo/`).
-- **Priority:** Low.
-- **Today:** `ai/demo/__init__.py` imports `analysis`, `drafting` and `qa` at its end so that their generators
-  register themselves; that import is intended. But `qa.py` also imports `INDIA_PROFILE`, `legal_profile`,
-  `sentence_spans`, `shorten` and `term_counts` from `analysis.py`, and `drafting.py` imports `DEVA_DIGITS`,
-  `INDIA_PROFILE`, `legal_profile`, `term_keys` and `split_sentences` from it. `analysis.py` marks these parts as
-  shared ("text helpers (shared with qa)", "India keyword terms (shared)"). So the Q&A and drafting generators
-  depend on the analysis generator's module, and the graph reports the cycle `ai/demo/__init__.py` → `qa.py` →
-  `analysis.py` → `ai/demo/__init__.py`.
-- **Why it matters:** a change to the analysis generator can break Q&A and drafting, and the helpers are hard to
-  find.
-- **Proposal:** move the shared helpers and constants into a new `ai/demo/text.py` that imports nothing from the
-  three feature modules; `analysis.py`, `qa.py` and `drafting.py` import them from there. Keep the registration
-  import in `__init__.py`.
-- **Size:** Small.
-- **How to check it once done:** `qa.py` and `drafting.py` import nothing from `analysis.py`; the golden snapshots
-  are unchanged and the demo tests, mypy and ruff pass.
-- **Where it is referenced:** FU-12.
-
 ### FU-14: Split `services/admin.py` by admin area
 
 - **Status:** Open.
@@ -271,6 +248,36 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   [testing.md §13](testing.md#13-gaps-and-next-steps); FU-6 below.
 
 ## Done
+
+### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). The shared helpers and constants moved unchanged into the
+  new `ai/demo/text.py`, which imports nothing from the three generator modules: `INDIA_PROFILE`,
+  `legal_profile`, the sentence split (`sentence_spans`, `split_sentences`), `find_verbatim`, `window_span`,
+  `shorten`, `DEVA_DIGITS` and the India keyword terms (`IN_STOPWORDS`, `TERM_GLOSSARY`, `term_key`,
+  `term_counts`, `term_keys`, `cluster_prefix`). `qa.py` and `drafting.py` import them from there; `analysis.py`
+  re-exports the names its callers and tests use, so no test changed. Checked: `qa.py` and `drafting.py` import
+  nothing from `analysis.py`; the golden snapshots are unchanged and the demo tests (`test_demo_*`,
+  `test_drafts_demo.py`, `test_ai_demo.py`, `test_text_scripts.py`, `test_seed.py`) pass; a before-and-after
+  comparison of about 490 demo outputs of both profiles (analysis, drafting with revise mode, Q&A) was
+  byte-identical; mypy `--strict` and ruff pass.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; it reports the import cycle).
+- **Area:** offline demo provider (`backend/verdictum/ai/demo/`).
+- **Priority:** Low.
+- **Before:** `ai/demo/__init__.py` imports `analysis`, `drafting` and `qa` at its end so that their generators
+  register themselves; that import is intended and stays. But `qa.py` also imported `INDIA_PROFILE`,
+  `legal_profile`, `sentence_spans`, `shorten` and `term_counts` from `analysis.py`, and `drafting.py` imported
+  `DEVA_DIGITS`, `INDIA_PROFILE`, `legal_profile`, `term_keys` and `split_sentences` from it. `analysis.py` marked
+  these parts as shared ("text helpers (shared with qa)", "India keyword terms (shared)"). So the Q&A and drafting
+  generators depended on the analysis generator's module, and the graph reported the cycle `ai/demo/__init__.py`
+  → `qa.py` → `analysis.py` → `ai/demo/__init__.py`.
+- **Why it matters:** a change to the analysis generator could break Q&A and drafting, and the helpers were hard
+  to find.
+- **What was done:** the proposal as written: the shared helpers and constants in `ai/demo/text.py`, imported
+  by `analysis.py`, `qa.py` and `drafting.py`; the registration import in `__init__.py` kept.
+- **Size:** Small.
+- **Where it is referenced:** FU-12; [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode) and
+  [building-blocks.md](building-blocks.md) name `ai/demo/text.py`.
 
 ### FU-10: Small clean-ups in the AI model settings code
 
