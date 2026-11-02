@@ -125,6 +125,58 @@ def test_model_per_feature_defaults_to_the_anthropic_model(monkeypatch):
     assert model_choice.deployment_default(s, "qa").effort == "medium"
 
 
+_CAP_ENV = {feature: f"VERDICTUM_AI_MAX_OUTPUT_TOKENS_{feature.upper()}" for feature in _MODEL_ENV}
+
+
+def test_output_cap_per_feature_defaults(monkeypatch):
+    """FU-4: analysis gets 32,000 output tokens by default; every other feature the global 16,000."""
+    for name in [*_CAP_ENV.values(), "VERDICTUM_AI_MAX_OUTPUT_TOKENS"]:
+        monkeypatch.delenv(name, raising=False)
+    s = Settings(_env_file=None)
+    assert s.ai_max_output_tokens == 16_000 and s.ai_max_output_tokens_analysis == 32_000
+    assert {feature: model_choice.max_output_tokens(s, feature) for feature in _CAP_ENV} == {
+        "analysis": 32_000,
+        "draft": 16_000,
+        "revise": 16_000,
+        "qa": 16_000,
+        "ocr": 16_000,
+    }
+
+
+def test_output_cap_per_feature_from_the_environment(monkeypatch):
+    for name in _CAP_ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VERDICTUM_AI_MAX_OUTPUT_TOKENS", "12000")
+    monkeypatch.setenv("VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS", "")  # empty: the global cap
+    monkeypatch.setenv("VERDICTUM_AI_MAX_OUTPUT_TOKENS_DRAFT", "40000")
+    monkeypatch.setenv("VERDICTUM_AI_MAX_OUTPUT_TOKENS_QA", " ")
+    s = Settings(_env_file=None)
+    assert {feature: model_choice.max_output_tokens(s, feature) for feature in _CAP_ENV} == {
+        "analysis": 12_000,
+        "draft": 40_000,
+        "revise": 12_000,
+        "qa": 12_000,
+        "ocr": 12_000,
+    }
+
+
+@pytest.mark.parametrize("value", ["255", "0", "-1", "lots"])
+def test_invalid_output_cap_per_feature_is_rejected(monkeypatch, value):
+    monkeypatch.setenv("VERDICTUM_AI_MAX_OUTPUT_TOKENS_REVISE", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_compose_passes_the_output_caps_with_their_defaults():
+    env = _compose_env()
+    # No colon for analysis: unset gives 32000, an empty value reaches the app and means the global cap.
+    analysis = "VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS"
+    assert env[analysis] == f"${{{analysis}-32000}}"
+    for feature in ("draft", "revise", "qa", "ocr"):
+        name = _CAP_ENV[feature]
+        assert env[name] == f"${{{name}:-}}"
+
+
 def test_env_parsing_of_origins_and_flags(monkeypatch):
     monkeypatch.setenv("VERDICTUM_ALLOWED_ORIGINS", "https://A.example.hu/, https://b.example.hu:8443 ,")
     monkeypatch.setenv("VERDICTUM_COOKIE_SECURE", "true")

@@ -12,7 +12,9 @@
   runs in a fresh session so the domain row can be marked failed even though the handler's transaction rolled
   back.
 * Running jobs whose lock is older than 15 minutes are re-queued (or failed if out of attempts). Handlers must
-  therefore be idempotent.
+  therefore be idempotent, and a handler that can run longer refreshes its lock between its steps
+  (:func:`refresh_lock`: analysis around its AI call, drafting after each section; the ingestion job has its
+  own heartbeat during OCR).
 * :func:`run_pending_jobs` processes due jobs synchronously (tests, embedded dev worker,
   ``verdictum.worker``).
 """
@@ -249,6 +251,19 @@ def _run_failure_hook(db: Session, job: Job, exc: BaseException) -> None:
 
 
 # --------------------------------------------------------------------------- execution
+def refresh_lock(db: Session, job: Job, *, commit: bool = True) -> None:
+    """Record that the running ``job`` is still making progress: set ``locked_at`` to now.
+
+    Every worker calls :func:`requeue_stale` before it claims a job, so a handler that runs longer than
+    :data:`STALE_AFTER` in total calls this between its steps; a job that stops making progress (its worker
+    died, or one step hangs for longer than ``STALE_AFTER``) is still re-queued. ``commit=False`` leaves the
+    commit to the caller, who commits right after (for example together with the step's own result).
+    """
+    job.locked_at = utcnow()
+    if commit:
+        db.commit()
+
+
 def requeue_stale(
     db: Session, *, stale_after: timedelta = STALE_AFTER, firm_ids: Collection[uuid.UUID] | None = None
 ) -> int:

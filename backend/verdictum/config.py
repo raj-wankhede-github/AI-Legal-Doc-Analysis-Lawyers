@@ -117,6 +117,14 @@ class Settings(BaseSettings):
     ai_fallbacks: bool = True
     ai_context_token_budget: int = Field(default=150_000, ge=1_000)
     ai_max_output_tokens: int = Field(default=16_000, ge=256)
+    # Maximum output tokens per call of one AI feature (verdictum.ai.model_choice.max_output_tokens); unset
+    # or empty = ai_max_output_tokens. Analysis gets 32,000 by default (FU-4): its facts and issues steps can
+    # need more than 16,000 on a large case. A value above 21,333 makes the provider stream the request.
+    ai_max_output_tokens_analysis: int | None = Field(default=32_000, ge=256)
+    ai_max_output_tokens_draft: int | None = Field(default=None, ge=256)
+    ai_max_output_tokens_revise: int | None = Field(default=None, ge=256)
+    ai_max_output_tokens_qa: int | None = Field(default=None, ge=256)
+    ai_max_output_tokens_ocr: int | None = Field(default=None, ge=256)
     bedrock_region: str = "eu-central-1"
 
     ocr_engine: Literal["tesseract", "none"] = "tesseract"
@@ -170,6 +178,21 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_model_is_unset(cls, value: object) -> object:
         # docker-compose passes an unset variable as "" (``${VERDICTUM_AI_MODEL_QA:-}``).
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator(
+        "ai_max_output_tokens_analysis",
+        "ai_max_output_tokens_draft",
+        "ai_max_output_tokens_revise",
+        "ai_max_output_tokens_qa",
+        "ai_max_output_tokens_ocr",
+        mode="before",
+    )
+    @classmethod
+    def _empty_output_cap_is_unset(cls, value: object) -> object:
+        # Empty means "use VERDICTUM_AI_MAX_OUTPUT_TOKENS" (``${VERDICTUM_AI_MAX_OUTPUT_TOKENS_QA:-}``).
         if isinstance(value, str):
             return value.strip() or None
         return value

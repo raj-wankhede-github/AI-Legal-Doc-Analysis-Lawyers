@@ -25,6 +25,13 @@ Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
 * the model is fixed per provider instance (``model``, normally the feature's model from
   :mod:`verdictum.ai.model_choice`; default ``VERDICTUM_ANTHROPIC_MODEL``); on Bedrock it gets the
   ``anthropic.`` prefix;
+* ``max_tokens`` is the output cap of the feature (:func:`verdictum.ai.model_choice.max_output_tokens`; the
+  caller passes it to ``generate_structured``, Q&A and vision OCR resolve their own). A request whose
+  ``max_tokens`` is above :data:`NON_STREAMING_MAX_TOKENS` is streamed (``messages.stream(...)``, then
+  ``get_final_message()``), on the Claude API and on Bedrock, with or without the fallback beta; the collected
+  message is handled exactly like a non-streamed one (usage, stop reason, refusal, fallback attempts). A
+  failure that arrives after the stream has started (an ``error`` event on the HTTP 200 response, or a dropped
+  connection) is mapped like the same failure before it;
 * on the Claude API with ``VERDICTUM_AI_FALLBACKS`` the request goes through ``client.beta.messages`` with
   the ``server-side-fallback-2026-07-01`` beta and ``fallbacks="default"`` (refusals are retried server-side
   on the recommended fallback model), but only for a model that has the server-side fallback
@@ -45,10 +52,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 import anthropic
+import httpx2
 from pydantic import BaseModel, ValidationError
 
 from verdictum.ai.model_choice import EFFORT_LEVELS as _EFFORT_LEVELS
-from verdictum.ai.model_choice import bedrock_model_id, supports_server_fallback
+from verdictum.ai.model_choice import bedrock_model_id, max_output_tokens, supports_server_fallback
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
     AIConfigurationError,
@@ -86,10 +94,19 @@ OCR_EMPTY_PAGE_MARKER = "[üres oldal]"
 # accepted whichever prompt was sent; nothing else interprets the other transcription markers.
 OCR_EMPTY_PAGE_MARKERS = frozenset({OCR_EMPTY_PAGE_MARKER, "[blank page]"})
 MAX_TITLE_CHARS = 200
+# The largest max_tokens sent without streaming. The anthropic SDK (1.15.0,
+# ``_calculate_nonstreaming_timeout`` in ``_base_client.py``) refuses a non-streaming request whose expected
+# time, 60 minutes * max_tokens / 128,000, is above its 10-minute default timeout, so from 21,334 tokens on
+# ("Streaming is required for operations that may take longer than 10 minutes"). The SDK checks this only with
+# its default timeout, and this client sets its own (CLIENT_TIMEOUT_SECONDS), so the rule is applied here: a
+# longer request would run into that timeout.
+NON_STREAMING_MAX_TOKENS = 21_333
 EFFORT_LEVELS = frozenset(_EFFORT_LEVELS)
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _NORMAL_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
 _TRUNCATION_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
+# Error types of an ``error`` event on a stream that had started (HTTP 200) that a new attempt can fix.
+_RETRYABLE_STREAM_ERRORS = frozenset({"overloaded_error", "api_error", "rate_limit_error", "timeout_error"})
 _EPHEMERAL: dict[str, str] = {"type": "ephemeral"}
 
 
@@ -159,6 +176,9 @@ def map_sdk_error(exc: Exception) -> AIError:
     if isinstance(exc, anthropic.APIStatusError):
         if exc.status_code >= 500:
             return AIRetryableError(f"Claude API unavailable ({_status_detail(exc)})")
+        if exc.status_code < 300 and exc.type in _RETRYABLE_STREAM_ERRORS:
+            # An ``error`` event on a stream that had already started: the status line said 200.
+            return AIRetryableError(f"Claude API unavailable during the stream ({_status_detail(exc)})")
         return AIRequestError(f"Claude API request failed ({_status_detail(exc)})")
     if isinstance(exc, anthropic.APIResponseValidationError):
         return AIRequestError("Claude API returned an unexpected response")
@@ -166,6 +186,9 @@ def map_sdk_error(exc: Exception) -> AIError:
         return AIConfigurationError("AI provider credentials could not be loaded")
     if isinstance(exc, anthropic.AnthropicError):
         return AIRequestError(f"Claude API client error ({type(exc).__name__})")
+    if isinstance(exc, httpx2.TransportError):
+        # The SDK does not wrap network errors raised while a stream is being read.
+        return AIRetryableError(f"The Claude API stream was interrupted ({type(exc).__name__})")
     return AIRequestError(f"Unexpected AI client error ({type(exc).__name__})")
 
 
@@ -207,6 +230,40 @@ def _supports_kwarg(func: Callable[..., Any], name: str) -> bool:
 def _text_of(content: Any) -> str:
     parts = [_get(block, "text") for block in content or [] if _get(block, "type") == "text"]
     return "".join(part for part in parts if isinstance(part, str))
+
+
+def _refusal_category(response: Any) -> str | None:
+    """``stop_details.category`` of a refused response (``None`` when absent: a valid, permanent value)."""
+    category = _get(_get(response, "stop_details"), "category")
+    return category if isinstance(category, str) else None
+
+
+def _attempt_outcomes(
+    iterations: list[Any], content: Any, stop_reason: str | None, refusal_category: str | None
+) -> list[tuple[str | None, str | None]]:
+    """``(stop_reason, refusal_category)`` of each entry of ``usage.iterations``.
+
+    With the server-side fallback every attempt but the last declined: it is a ``message`` entry, and each
+    hand-over is marked by a ``fallback`` content block whose ``trigger`` names the refusal category of the
+    attempt that declined (Anthropic, *Refusals and fallback*, "What the response contains", read
+    2026-11-02). The last attempt ended with the response's own stop reason. When the earlier entries and the
+    ``fallback`` blocks do not pair up one to one (another feature's iterations, a changed format), their
+    outcome is unknown (``(None, None)``), and pricing charges their tokens.
+    """
+    if not iterations:
+        return []
+    triggers = [_get(block, "trigger") for block in content or [] if _get(block, "type") == "fallback"]
+    earlier = iterations[:-1]
+    paired = len(triggers) == len(earlier) and all(_get(item, "type") == "message" for item in earlier)
+    outcomes: list[tuple[str | None, str | None]] = []
+    for trigger in triggers if paired else [None] * len(earlier):
+        if trigger is not None and _get(trigger, "type") == "refusal":
+            category = _get(trigger, "category")
+            outcomes.append(("refusal", category if isinstance(category, str) else None))
+        else:
+            outcomes.append((None, None))
+    outcomes.append((stop_reason, refusal_category))
+    return outcomes
 
 
 def ocr_prompt(content_language: str, language_hint: str) -> str:
@@ -285,7 +342,7 @@ class AnthropicProvider:
             },
         }
         response, usage = self._send(purpose, params)
-        self._check_stop(purpose, response, usage)
+        self._check_stop(purpose, usage)
         text = _text_of(_get(response, "content"))
         try:
             output = output_model.model_validate_json(text)
@@ -338,13 +395,13 @@ class AnthropicProvider:
         content.append({"type": "text", "text": question})
         params: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": self.settings.ai_max_output_tokens,
+            "max_tokens": max_output_tokens(self.settings, "qa"),
             "system": self._system_blocks(system, ttl),
             "messages": [{"role": "user", "content": content}],
             "output_config": {"effort": self._effort(effort)},
         }
         response, usage = self._send(purpose, params, cache_ttl=ttl)
-        self._check_stop(purpose, response, usage)
+        self._check_stop(purpose, usage)
         blocks_out = self._cited_blocks(purpose, _get(response, "content"), documents)
         return CitedAnswer(blocks=blocks_out, usage=usage)
 
@@ -358,7 +415,7 @@ class AnthropicProvider:
         prompt = ocr_prompt(content_language, language_hint)
         params: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": self.settings.ai_max_output_tokens,
+            "max_tokens": max_output_tokens(self.settings, "ocr"),
             "messages": [
                 {
                     "role": "user",
@@ -378,7 +435,7 @@ class AnthropicProvider:
             "output_config": {"effort": self._effort(effort)},
         }
         response, usage = self._send("ocr.vision", params)
-        self._check_stop("ocr.vision", response, usage)
+        self._check_stop("ocr.vision", usage)
         text = _text_of(_get(response, "content")).strip()
         if text in OCR_EMPTY_PAGE_MARKERS:
             text = ""
@@ -397,20 +454,36 @@ class AnthropicProvider:
             raise ValueError(f"invalid effort {effort!r}")
         return effort
 
+    def _request(self, params: dict[str, Any], *, streamed: bool) -> tuple[Any, str | None]:
+        """Send ``params`` (through the fallback beta when it is on); the message and its request id.
+
+        ``streamed``: ``messages.stream(...)`` and the message the SDK collected from the stream
+        (``get_final_message``), whose request id is on the stream rather than on the message.
+        """
+        messages = self._client.beta.messages if self.fallbacks_enabled else self._client.messages
+        send: Callable[..., Any] = messages.stream if streamed else messages.create
+        extra: dict[str, Any] = {}
+        if self.fallbacks_enabled:
+            if _supports_kwarg(send, "fallbacks"):
+                extra = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+            else:
+                extra = {"betas": [FALLBACK_BETA], "extra_body": {"fallbacks": "default"}}
+        if not streamed:
+            response = send(**params, **extra)
+            return response, getattr(response, "_request_id", None)
+        with send(**params, **extra) as stream:
+            response = stream.get_final_message()
+            request_id = getattr(stream, "request_id", None)
+        return response, request_id
+
     def _send(
         self, purpose: str, params: dict[str, Any], *, cache_ttl: CacheTTL = "5m"
     ) -> tuple[Any, LLMUsage]:
         started = time.perf_counter()
+        streamed = int(params["max_tokens"]) > NON_STREAMING_MAX_TOKENS
         try:
-            if self.fallbacks_enabled:
-                create = self._client.beta.messages.create
-                if _supports_kwarg(create, "fallbacks"):
-                    response = create(**params, betas=[FALLBACK_BETA], fallbacks="default")
-                else:
-                    response = create(**params, betas=[FALLBACK_BETA], extra_body={"fallbacks": "default"})
-            else:
-                response = self._client.messages.create(**params)
-        except anthropic.AnthropicError as exc:
+            response, request_id = self._request(params, streamed=streamed)
+        except (anthropic.AnthropicError, httpx2.TransportError) as exc:
             latency_ms = int((time.perf_counter() - started) * 1000)
             error = map_sdk_error(exc)
             logger.warning(
@@ -419,6 +492,7 @@ class AnthropicProvider:
                     "purpose": purpose,
                     "provider": self.name,
                     "model": self.model,
+                    "streamed": streamed,
                     "error_code": error.code,
                     "error_class": type(exc).__name__,
                     "request_id": _request_id_of(exc),
@@ -427,7 +501,7 @@ class AnthropicProvider:
             )
             raise error from exc
         latency_ms = int((time.perf_counter() - started) * 1000)
-        usage = self._usage(response, latency_ms, cache_ttl)
+        usage = self._usage(response, latency_ms, cache_ttl, request_id=request_id)
         logger.info(
             "ai.request.completed",
             extra={
@@ -435,7 +509,10 @@ class AnthropicProvider:
                 "provider": self.name,
                 "model": usage.model,
                 "request_id": usage.request_id,
+                "streamed": streamed,
+                "max_tokens": params["max_tokens"],
                 "stop_reason": usage.stop_reason,
+                "refusal_category": usage.refusal_category,
                 "latency_ms": usage.latency_ms,
                 "input_tokens": usage.input_tokens,
                 "output_tokens": usage.output_tokens,
@@ -448,14 +525,26 @@ class AnthropicProvider:
         )
         return response, usage
 
-    def _usage(self, response: Any, latency_ms: int, cache_ttl: CacheTTL = "5m") -> LLMUsage:
+    def _usage(
+        self,
+        response: Any,
+        latency_ms: int,
+        cache_ttl: CacheTTL = "5m",
+        *,
+        request_id: str | None = None,
+    ) -> LLMUsage:
         raw = _get(response, "usage")
         served_model = _get(response, "model")
         model = served_model if isinstance(served_model, str) and served_model else self.model
-        request_id = getattr(response, "_request_id", None)
-        stop_reason = _get(response, "stop_reason")
+        if request_id is None:
+            request_id = getattr(response, "_request_id", None)
+        raw_stop = _get(response, "stop_reason")
+        stop_reason = raw_stop if isinstance(raw_stop, str) else None
+        refusal_category = _refusal_category(response) if stop_reason == "refusal" else None
+        raw_iterations = list(_get(raw, "iterations") or [])
+        outcomes = _attempt_outcomes(raw_iterations, _get(response, "content"), stop_reason, refusal_category)
         iterations: list[UsageIteration] = []
-        for item in _get(raw, "iterations") or []:
+        for item, (item_stop, item_category) in zip(raw_iterations, outcomes, strict=True):
             item_model = _get(item, "model")
             item_split = _cache_split(item)
             iterations.append(
@@ -467,6 +556,8 @@ class AnthropicProvider:
                     cache_read_input_tokens=_int(_get(item, "cache_read_input_tokens")),
                     cache_creation_5m_input_tokens=item_split["cache_creation_5m_input_tokens"],
                     cache_creation_1h_input_tokens=item_split["cache_creation_1h_input_tokens"],
+                    stop_reason=item_stop,
+                    refusal_category=item_category,
                 )
             )
         split = _cache_split(raw)
@@ -502,19 +593,19 @@ class AnthropicProvider:
             cache_read_input_tokens=totals[3],
             latency_ms=latency_ms,
             request_id=request_id if isinstance(request_id, str) else None,
-            stop_reason=stop_reason if isinstance(stop_reason, str) else None,
+            stop_reason=stop_reason,
             iterations=iterations,
             cache_creation_5m_input_tokens=split["cache_creation_5m_input_tokens"],
             cache_creation_1h_input_tokens=split["cache_creation_1h_input_tokens"],
             cache_ttl=cache_ttl,
+            refusal_category=refusal_category,
         )
 
-    def _check_stop(self, purpose: str, response: Any, usage: LLMUsage) -> None:
+    def _check_stop(self, purpose: str, usage: LLMUsage) -> None:
         """Raise for refusals/truncation BEFORE any content is read."""
         stop_reason = usage.stop_reason
         if stop_reason == "refusal":
-            category = _get(_get(response, "stop_details"), "category")
-            category = category if isinstance(category, str) else None
+            category = usage.refusal_category
             logger.warning(
                 "ai.request.refused",
                 extra={"purpose": purpose, "category": category, "request_id": usage.request_id},

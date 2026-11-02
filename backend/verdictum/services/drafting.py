@@ -959,6 +959,12 @@ class _Run:
     base_selection: PassageSelection | None = None
     usage_ids: list[str] = field(default_factory=list)
     model: str | None = None
+    # The job being run: its lock is refreshed with every committed section (FU-6), so that a long draft is
+    # not re-queued as stale while it still makes progress.
+    job: Job | None = None
+    # Output cap and passage budget of every call (model_choice.max_output_tokens / context_token_budget).
+    max_tokens: int = 16_000
+    budget_tokens: int = 150_000
     # The firm's legal profile, the language the AI writes the draft in and the language fixed sections are
     # rendered in (the template's language; for Hungarian firms all three are "hu").
     legal_profile: str = "hu"
@@ -1008,7 +1014,7 @@ class _Run:
             self.base_selection = select_passages(
                 self.db,
                 self.case.id,
-                budget_tokens=self.settings.ai_context_token_budget,
+                budget_tokens=self.budget_tokens,
                 firm_id=self.case.firm_id,
             )
         if not self.base_selection.truncated:
@@ -1016,7 +1022,7 @@ class _Run:
         return select_passages(
             self.db,
             self.case.id,
-            budget_tokens=self.settings.ai_context_token_budget,
+            budget_tokens=self.budget_tokens,
             focus_terms=[f for f in focus if f],
             firm_id=self.case.firm_id,
         )
@@ -1034,7 +1040,7 @@ class _Run:
                 instruction=instruction,
                 output_model=DraftSectionOutput,
                 effort=self.effort,
-                max_tokens=self.settings.ai_max_output_tokens,
+                max_tokens=self.max_tokens,
                 demo_hint=demo_context(selection, case=self.meta, extras=extras),
                 legal_profile=self.legal_profile,
             )
@@ -1107,6 +1113,17 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
     choice = choice or model_choice.resolve(settings, firm.ai_model_settings, feature)
     request[AI_CHOICE_KEY] = model_choice.as_record(choice)  # stored with the progress before the first call
     provider = get_provider(settings, model=choice.model)
+    budget_tokens = model_choice.context_token_budget(settings, choice.model)
+    logger.info(
+        "draft.context_budget",
+        extra={
+            "draft_id": str(draft.id),
+            "case_id": str(draft.case_id),
+            "kind": kind,
+            "model": choice.model,
+            "budget_tokens": budget_tokens,
+        },
+    )
     profile = profile_spec(firm.legal_profile).code
     template_language = template.language if template is not None else None
     output_language = output_language_for(
@@ -1136,6 +1153,9 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
         legal_profile=profile,
         output_language=output_language,
         fixed_language=fixed_language,
+        job=job,
+        max_tokens=model_choice.max_output_tokens(settings, feature),
+        budget_tokens=budget_tokens,
     )
 
 
@@ -1175,6 +1195,8 @@ def _persist_partial(run: _Run, *, done: int, total: int, partial: dict[str, Any
     partial["usage_ids"] = list(run.usage_ids)
     _set_progress(run.draft, done=done, total=total, request=run.request, partial=partial)
     run.draft.updated_at = utcnow()
+    if run.job is not None:
+        jobs.refresh_lock(run.db, run.job, commit=False)  # committed with the section just below
     run.db.commit()
 
 

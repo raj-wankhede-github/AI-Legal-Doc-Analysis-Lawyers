@@ -14,6 +14,11 @@ each request picks its tier from its own usage, see :meth:`ModelPrice.for_prompt
 
 Unknown models are priced at the most expensive known rate and a warning is logged: for budget enforcement
 over-counting is the safe failure mode, silently counting $0 is not.
+
+Refusals (follow-up FU-7): on the Claude API a refusal that came before any output is billed only when its
+category is in :data:`BILLED_REFUSAL_CATEGORIES`; any other such refusal is priced at 0
+(:func:`unbilled_refusal`). An attempt that declined after producing output, a refusal on Amazon Bedrock and
+an attempt whose outcome the response does not tell are priced at their tokens, as before.
 """
 
 from __future__ import annotations
@@ -33,6 +38,18 @@ logger = logging.getLogger("verdictum.ai.pricing")
 MTOK = Decimal(1_000_000)
 COST_QUANTUM = Decimal("0.000001")  # matches AIUsage.cost_usd Numeric(12, 6)
 FREE_PROVIDERS = frozenset({"demo"})
+
+# The refusal categories Anthropic bills when the refusal arrives before any output. Source: "How refusals are
+# billed", https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback#how-refusals-are-billed
+# (read 2026-11-02): "a refusal that arrives before any output is billed when its stop_details.category is
+# "bio", "frontier_llm", or "reasoning_extraction". These are the categories where Anthropic measures low
+# volumes of false positives, as of September 2026. [...] A refusal before any output in any other category,
+# or with a null category, is not billed." Mid-stream refusals bill "the input tokens and the output already
+# streamed at normal rates". The page says the billed categories may change: check it when prices are updated.
+BILLED_REFUSAL_CATEGORIES: frozenset[str] = frozenset({"bio", "frontier_llm", "reasoning_extraction"})
+# Providers whose refusals follow that rule. Amazon Bedrock bills by AWS's own terms, so a refusal there is
+# still counted at its tokens (the safe side for the budget).
+REFUSAL_RULE_PROVIDERS = frozenset({"anthropic"})
 
 
 @dataclass(frozen=True)
@@ -200,18 +217,35 @@ def _tokens_cost(
     return total / MTOK
 
 
+def unbilled_refusal(
+    provider: str, stop_reason: str | None, category: str | None, output_tokens: int
+) -> bool:
+    """Whether an attempt that ended this way costs nothing: a refusal on the Claude API that produced no
+    output and whose category is not in :data:`BILLED_REFUSAL_CATEGORIES` (``None`` included)."""
+    return (
+        provider in REFUSAL_RULE_PROVIDERS
+        and stop_reason == "refusal"
+        and output_tokens <= 0
+        and category not in BILLED_REFUSAL_CATEGORIES
+    )
+
+
 def cost(usage: LLMUsage | None) -> Decimal:
     """USD cost of ``usage`` quantized to 6 decimals. ``None`` and the demo provider cost 0.
 
     When ``usage.iterations`` is present (server-side refusal fallback) each attempt is priced at the rates of
     the model that ran it. A model priced by prompt length picks its tier per attempt, as each attempt is one
-    request. Cache writes are priced per lifetime (:func:`split_cache_writes`).
+    request. Cache writes are priced per lifetime (:func:`split_cache_writes`). A refused attempt that
+    Anthropic does not bill (:func:`unbilled_refusal`) costs 0; the attempts around it keep their price.
     """
+    zero = Decimal("0").quantize(COST_QUANTUM)
     if usage is None or usage.provider in FREE_PROVIDERS:
-        return Decimal("0").quantize(COST_QUANTUM)
+        return zero
     if usage.iterations:
         total = Decimal(0)
         for item in usage.iterations:
+            if unbilled_refusal(usage.provider, item.stop_reason, item.refusal_category, item.output_tokens):
+                continue
             model = item.model or usage.model
             price = price_for(model) or _fallback_price(model)
             write_5m, write_1h = split_cache_writes(
@@ -229,6 +263,8 @@ def cost(usage: LLMUsage | None) -> Decimal:
                 cache_read=item.cache_read_input_tokens,
             )
     else:
+        if unbilled_refusal(usage.provider, usage.stop_reason, usage.refusal_category, usage.output_tokens):
+            return zero
         price = price_for(usage.model) or _fallback_price(usage.model)
         write_5m, write_1h = split_cache_writes(
             usage.cache_creation_input_tokens,

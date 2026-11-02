@@ -289,7 +289,7 @@ Screenshots of these screens are in [screenshots.md](screenshots.md). A screen-b
 | Calibration of the Devanagari token estimate | FR-37 | Needs an API key and the product owner's go-ahead. |
 | Functional Playwright E2E tests, run in CI | NF-14 | Only the screenshot spec exists. |
 | Formal accessibility audit, visual QA on small screens and other browsers, load testing | NF-21, NF-22, NF-23 | The 390 px overflow check of 2026-10-19 is a scripted spot check, not a QA pass. |
-| Streaming responses for long outputs and Q&A | (product backlog) | All calls are non-streaming. The SDK accepts non-streaming requests up to about 21k `max_tokens`; the default `VERDICTUM_AI_MAX_OUTPUT_TOKENS` is 16,000. |
+| Streaming Q&A answers to the screen | (product backlog) | Since 2026-11-02 a provider call above 21,333 `max_tokens` is streamed and collected on the server, and each AI feature has its own output cap (analysis 32,000 by default; [FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)). The browser still receives a Q&A answer in one piece. |
 | AI price overrides without code changes | (product backlog) | Prices live in `DEFAULT_PRICES` in `backend/verdictum/ai/pricing.py` (`set_price` overrides them from code only). The vision-OCR effort is a setting since 2026-10-28 (`VERDICTUM_AI_EFFORT_OCR`). |
 | Re-process a document; regenerate a failed draft from the UI | (product backlog) | Today an administrator can retry a *failed* ingest or draft job in *Feladatok*; a document that processed successfully is re-processed only when its content language is changed (FR-33). |
 | Rendered page previews; `.doc`, image and e-mail inputs; DOCX tables and firm letterhead | (product backlog) | |

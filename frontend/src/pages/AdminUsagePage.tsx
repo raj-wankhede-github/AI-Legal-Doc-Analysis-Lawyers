@@ -8,7 +8,12 @@ import { formatIsoDay, presetPeriod } from '../features/admin/adminUtils';
 import { CostByDayChart, PurposeBreakdown } from '../features/admin/UsageCharts';
 import { UsagePeriodPicker, type PeriodSelection } from '../features/admin/UsagePeriodPicker';
 import { BudgetCard, UsageKpis } from '../features/admin/UsageSummary';
-import { RecentCallsTable, UsageByCaseTable, UsageByUserTable } from '../features/admin/UsageTables';
+import {
+  RecentCallsTable,
+  UsageByCaseTable,
+  UsageByFeatureTable,
+  UsageByUserTable,
+} from '../features/admin/UsageTables';
 import { formatRate } from '../i18n/format';
 import { useMoney } from '../i18n/useMoney';
 
@@ -78,6 +83,7 @@ export default function AdminUsagePage() {
               <UsageByUserTable items={report.by_user} />
               <UsageByCaseTable items={report.by_case} />
             </SimpleGrid>
+            <UsageByFeatureTable items={report.by_feature} />
             <RecentCallsTable calls={report.recent} />
           </>
         )}

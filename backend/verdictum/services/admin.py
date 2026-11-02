@@ -80,6 +80,7 @@ from verdictum.schemas.admin import (
     TaxonomyUpdate,
     UsageBudget,
     UsageByCase,
+    UsageByFeature,
     UsageByPurpose,
     UsageByUser,
     UsageCall,
@@ -651,7 +652,9 @@ def _choice_out(choice: model_choice.AIChoice) -> AIChoiceOut:
 
 
 def ai_model_settings(firm: Firm, settings: Settings) -> AIModelSettings:
-    """Per AI feature: the firm's override, the deployment default and the effective model and effort."""
+    """Per AI feature: the firm's override, the deployment default, the effective model and effort, whether a
+    refusal falls back server-side and the output cap. ``server_fallback`` takes the deployment into account,
+    for the features and for the models alike (Claude API with ``VERDICTUM_AI_FALLBACKS`` on)."""
     on_claude_api = settings.llm_provider == "anthropic" and settings.ai_fallbacks
     features: list[AIFeatureSettings] = []
     for feature in model_choice.AI_FEATURES:
@@ -665,6 +668,7 @@ def ai_model_settings(firm: Firm, settings: Settings) -> AIModelSettings:
                 default=_choice_out(default),
                 effective=_choice_out(effective),
                 server_fallback=on_claude_api and model_choice.supports_server_fallback(effective.model),
+                max_output_tokens=model_choice.max_output_tokens(settings, feature),
             )
         )
     return AIModelSettings(
@@ -674,7 +678,7 @@ def ai_model_settings(firm: Firm, settings: Settings) -> AIModelSettings:
             AIModelOption(
                 model=model,
                 efforts=list(model_choice.MODEL_EFFORTS[model]),
-                server_fallback=model_choice.supports_server_fallback(model),
+                server_fallback=on_claude_api and model_choice.supports_server_fallback(model),
             )
             for model in model_choice.FIRM_MODELS
         ],
@@ -940,6 +944,29 @@ def usage_report(db: Session, firm: Firm, *, start: date, end: date) -> UsageRep
         key=lambda item: (-item.cost_usd, -item.runs, item.purpose),
     )
 
+    # by AI feature: how many calls were cut off at the output cap (FU-4)
+    feature_counts: dict[str, list[int]] = {}
+    for purpose, count, truncated in db.execute(
+        select(
+            AIUsage.purpose,
+            runs,
+            func.coalesce(func.sum(case((AIUsage.status == "truncated", 1), else_=0)), 0),
+        )
+        .where(*scope)
+        .group_by(AIUsage.purpose)
+    ):
+        feature = usage.feature_of_purpose(purpose)
+        if feature is None:
+            continue
+        bucket = feature_counts.setdefault(feature, [0, 0])
+        bucket[0] += int(count)
+        bucket[1] += int(truncated)
+    by_feature = [
+        UsageByFeature(feature=feature, runs=feature_counts[feature][0], truncated=feature_counts[feature][1])
+        for feature in model_choice.AI_FEATURES
+        if feature in feature_counts
+    ]
+
     # recent calls
     recent_rows = list(
         db.scalars(
@@ -980,6 +1007,7 @@ def usage_report(db: Session, firm: Firm, *, start: date, end: date) -> UsageRep
         by_user=by_user,
         by_case=by_case,
         by_purpose=by_purpose,
+        by_feature=by_feature,
         recent=recent,
     )
 

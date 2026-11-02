@@ -198,12 +198,25 @@ class AIFeatureSettings(BaseModel):
     server_fallback: bool = Field(
         description="Whether a refusal is retried server-side on another model (Claude API; not Haiku 5.5)."
     )
+    max_output_tokens: int = Field(
+        description=(
+            "Output cap of every call of this feature, thinking included (VERDICTUM_AI_MAX_OUTPUT_TOKENS_*, "
+            "else VERDICTUM_AI_MAX_OUTPUT_TOKENS); set by the deployment, not by the firm. An answer that "
+            "reaches it is cut off (ai_output_truncated) and still charged."
+        )
+    )
 
 
 class AIModelOption(BaseModel):
     model: str
     efforts: list[str] = Field(description="Effort levels the model accepts.")
-    server_fallback: bool
+    server_fallback: bool = Field(
+        description=(
+            "Whether a refusal of this model would be retried server-side on another model in this "
+            "deployment: the same check as features[].server_fallback (Claude API with "
+            "VERDICTUM_AI_FALLBACKS on, and a model that has the fallback; never Claude Haiku 5.5)."
+        )
+    )
 
 
 class AIModelSettings(BaseModel):
@@ -281,6 +294,14 @@ class UsageByPurpose(BaseModel):
     runs: int
 
 
+class UsageByFeature(BaseModel):
+    feature: str = Field(description="analysis, draft, revise, qa or ocr (the AI model settings' features).")
+    runs: int
+    truncated: int = Field(
+        description="Calls cut off at the output cap (status truncated, error ai_output_truncated)."
+    )
+
+
 class UsageCall(BaseModel):
     id: uuid.UUID
     purpose: str
@@ -305,6 +326,10 @@ class UsageReport(BaseModel):
     by_user: list[UsageByUser]
     by_case: list[UsageByCase] = Field(description="Top cases by cost (max 100).")
     by_purpose: list[UsageByPurpose]
+    by_feature: list[UsageByFeature] = Field(
+        description="Calls and truncated calls per AI feature, in the order of the features; only features "
+        "with calls in the period."
+    )
     recent: list[UsageCall] = Field(description="The last 50 AI calls of the period, newest first.")
 
 

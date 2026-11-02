@@ -18,11 +18,22 @@ vision OCR) resolves once per job or request and keeps that model and effort for
 generation or revision job also stores its choice (:func:`as_record`) and takes it up again on an automatic
 retry (:func:`pinned`), so all sections of one draft come from one model.
 
+Two limits per call are decided here as well, from the deployment only (a firm cannot change them):
+
+* :func:`max_output_tokens`: the ``max_tokens`` of a call of the feature,
+  ``VERDICTUM_AI_MAX_OUTPUT_TOKENS_<FEATURE>`` or, when that is empty, ``VERDICTUM_AI_MAX_OUTPUT_TOKENS``
+  (follow-up FU-4). Analysis defaults to 32,000 (its facts and issues steps can need more than 16,000 output
+  tokens on a large case); the other features use the global 16,000. Above
+  :data:`verdictum.ai.anthropic_provider.NON_STREAMING_MAX_TOKENS` the provider streams the request.
+* :func:`context_token_budget`: the estimated tokens of case passages per call,
+  ``VERDICTUM_AI_CONTEXT_TOKEN_BUDGET``, but at most :data:`HAIKU_CONTEXT_TOKEN_BUDGET` (80,000) on Claude
+  Haiku 5.5, whose prompts above 100,000 tokens cost five times as much (follow-up FU-5).
+
 Sources, read 2026-10-28: https://platform.claude.com/docs/en/build-with-claude/effort (Claude Opus 5.5,
 Sonnet 5.5 and Haiku 5.5 each accept ``low``, ``medium``, ``high``, ``xhigh`` and ``max``) and
 https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback (server-side fallback is a beta
-of the Claude API; "Claude Haiku 5.5 has no server-side fallback": with ``fallbacks: "default"`` its
-refusal stays a refusal, so the provider does not send the parameter for it).
+of the Claude API; "Claude Haiku 5.5 has neither server-side fallback nor fallback credit": with
+``fallbacks: "default"`` its refusal stays a refusal, so the provider does not send the parameter for it).
 """
 
 from __future__ import annotations
@@ -32,6 +43,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, get_args
 
+from verdictum.ai.pricing import normalize_model_id
 from verdictum.config import Effort
 
 if TYPE_CHECKING:
@@ -52,6 +64,12 @@ SERVER_FALLBACK_MODELS: frozenset[str] = frozenset(
     {"claude-fable-5-1", "claude-fable-5", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 )
 BEDROCK_MODEL_PREFIX = "anthropic."
+# Passage budget of a call on Claude Haiku 5.5 (estimated tokens): with the system prompt, the instructions
+# and earlier results it keeps a prompt below the 100,000 tokens above which every price of the call is five
+# times higher (pricing.HAIKU_5_5_LONG_PROMPT_THRESHOLD). The estimate (``ai.context.estimate_tokens``) counts
+# more tokens than the model's tokenizer does, which adds headroom.
+HAIKU_CONTEXT_TOKEN_BUDGET = 80_000
+_SMALL_BUDGET_MODELS: frozenset[str] = frozenset({"claude-haiku-5-5"})
 
 # Error codes of an invalid override (422 ``validation_error``, per field).
 UNKNOWN_FEATURE = "unknown_feature"
@@ -60,6 +78,9 @@ UNSUPPORTED_EFFORT = "unsupported_effort"
 
 _SETTING_NAMES: dict[AIFeature, tuple[str, str]] = {
     feature: (f"ai_model_{feature}", f"ai_effort_{feature}") for feature in AI_FEATURES
+}
+_MAX_OUTPUT_SETTING: dict[AIFeature, str] = {
+    feature: f"ai_max_output_tokens_{feature}" for feature in AI_FEATURES
 }
 
 
@@ -123,6 +144,26 @@ def firm_override(stored: Mapping[str, Any] | None, feature: AIFeature) -> AICho
 def resolve(settings: Settings, stored: Mapping[str, Any] | None, feature: AIFeature) -> AIChoice:
     """The model and effort of ``feature`` for a firm whose ``ai_model_settings`` are ``stored``."""
     return firm_override(stored, feature) or deployment_default(settings, feature)
+
+
+def max_output_tokens(settings: Settings, feature: AIFeature) -> int:
+    """``max_tokens`` of every call of ``feature``: ``VERDICTUM_AI_MAX_OUTPUT_TOKENS_<FEATURE>``, else the
+    global ``VERDICTUM_AI_MAX_OUTPUT_TOKENS``. Thinking tokens count towards it."""
+    value: int | None = getattr(settings, _MAX_OUTPUT_SETTING[feature])
+    return value if value is not None else settings.ai_max_output_tokens
+
+
+def context_token_budget(settings: Settings, model: str) -> int:
+    """Estimated tokens of case passages per call on ``model`` (the feature's effective model).
+
+    ``VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`` for every model, except Claude Haiku 5.5 (also a dated snapshot or
+    the Bedrock id): at most :data:`HAIKU_CONTEXT_TOKEN_BUDGET`, so its calls stay on the lower price tier.
+    """
+    budget = settings.ai_context_token_budget
+    base = normalize_model_id(model)  # without platform prefix and version suffix
+    if any(base == small or base.startswith(f"{small}-") for small in _SMALL_BUDGET_MODELS):
+        return min(budget, HAIKU_CONTEXT_TOKEN_BUDGET)
+    return budget
 
 
 def as_record(choice: AIChoice) -> dict[str, str]:

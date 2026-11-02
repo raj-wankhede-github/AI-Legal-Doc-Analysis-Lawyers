@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 187 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 436 | users, invitations, usage, budget notice, audit log (with the AI budget alert), jobs, settings, AI model and effort per feature, categories | MT, review pending | MT, review pending |
+| `admin` | 442 | users, invitations, usage (with the cut-off answers per AI feature), budget notice, audit log (with the AI budget alert), jobs, settings, AI model and effort per feature (with the output cap hint), categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,549** | | | |
+| **Total** | **1,555** | | | |
 
-The 1,549 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,555 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -90,7 +90,9 @@ effort names, and `admin:audit.actions.firm_ai_model_settings_changed`), plus `c
 follow-up FU-1: the notice and tooltip of the AI buttons while the firm's AI budget is used up), plus the 4
 `admin:usage.budget.notice.*` keys of the administrators' budget notice of 2026-10-30 (follow-up FU-2), plus 2
 keys of the AI budget alert of 2026-11-02 (FU-2: `admin:audit.actions.firm_ai_budget_threshold_reached` and
-`admin:jobs.kinds.budget_alert_email`).
+`admin:jobs.kinds.budget_alert_email`), plus 7 keys of the output cap of 2026-11-02 (follow-up FU-4:
+`admin:ai_models.cap_hint` and the 6 `admin:usage.by_feature.*` keys of the table *Cut-off answers by feature*),
+minus `admin:ai_models.in_use`, which no component used and which was removed on 2026-11-02 (follow-up FU-10).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -118,6 +120,18 @@ Marathi "मासिक AI अंदाजपत्रकाचा 90% कि�
 "A havi MI-költségkeret 90%-a vagy 100%-a felhasználva"); `admin:jobs.kinds.budget_alert_email` Hindi "AI बजट
 सूचना ई-मेल", Marathi "AI अंदाजपत्रक सूचना ई-मेल" (English "AI budget alert e-mail", Hungarian "MI-költségkeret
 értesítő e-mail").
+
+The texts of the output cap and passage budget work of 2026-11-02 (follow-ups FU-4 and FU-5) are machine-written in
+Hindi and Marathi, **native review pending**; the Hungarian ones were written with the English ones (*csonkolt*
+for *truncated*, as in `common:status.truncated`, and *szakasz* for a document passage, as in the analysis texts).
+They are `admin:ai_models.cap_hint` (the hint at the efforts `xhigh` and `max` that an answer can be cut off at the
+feature's output cap; Hindi "{{effort}} प्रयास स्तर पर Claude अधिक देर तक सोचता है, ...", Marathi "{{effort}} प्रयत्न
+पातळीवर Claude जास्त वेळ विचार करतो, ..."), the 6 `admin:usage.by_feature.*` keys (title Hindi "सुविधा के अनुसार
+अधूरे उत्तर", Marathi "वैशिष्ट्यानुसार अपूर्ण प्रतिसाद", Hungarian "Csonkolt válaszok funkciónként"; *truncated* is
+अधूरा in Hindi and अपूर्ण in Marathi, as in `common:status.truncated`), and the reworded
+`admin:ai_models.haiku_warning`, which now says that Claude Haiku 5.5 gets at most 80,000 tokens of case passages
+per call (Hindi अंश and Marathi उतारे for *passages*, as in the analysis texts). Hindi sentences end with the danda
+and Marathi ones with the full stop. `admin:ai_models.in_use` was removed from all four bundles (FU-10).
 
 **Texts outside the interface bundles: the AI budget alert e-mail.** The e-mail that the worker sends to a firm's
 administrators when the firm first reaches 90% and 100% of its monthly AI budget in a month is written in the

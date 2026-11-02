@@ -21,6 +21,7 @@ from tests.test_drafts_helpers import (
     setup_drafting,
     setup_drafting_in,
 )
+from verdictum import jobs
 from verdictum.ai import model_choice
 from verdictum.ai.demo import DemoProvider
 from verdictum.ai.prompts import load_prompt
@@ -490,6 +491,44 @@ def test_firm_model_settings_choose_model_and_effort_of_generation_and_revision(
     assert [c["effort"] for c in fake.calls] == ["max"] * len(ai_keys(world))
 
 
+@pytest.mark.parametrize(("model", "budget"), [("claude-haiku-5-5", 80_000), ("claude-sonnet-5-5", 150_000)])
+def test_draft_and_revision_use_the_passage_budget_and_output_cap_of_their_feature(
+    world, db, app, monkeypatch, settings, model, budget
+):
+    """FU-5: the passage budget follows the job's model (Claude Haiku 5.5: at most 80,000 tokens). FU-4: each
+    call's max_tokens is the cap of its own feature (draft or revise)."""
+    budgets: list[int] = []
+    select = drafting.select_passages
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        budgets.append(kwargs["budget_tokens"])
+        return select(*args, **kwargs)
+
+    monkeypatch.setattr(drafting, "select_passages", spy)
+    settings.ai_max_output_tokens_draft = 30_000
+    world.firm.ai_model_settings = {
+        "draft": {"model": model, "effort": "high"},
+        "revise": {"model": model, "effort": "high"},
+    }
+    db.commit()
+    fake = ScriptedProvider()
+    monkeypatch.setattr(drafting, "get_provider", lambda settings=None, **_: fake)
+    draft = new_draft(world, db)
+    run_jobs(app)
+    assert budgets and set(budgets) == {budget}
+    assert {call["max_tokens"] for call in fake.calls} == {30_000}  # VERDICTUM_AI_MAX_OUTPUT_TOKENS_DRAFT
+
+    budgets.clear()
+    fake.calls.clear()
+    drafting.request_revision(
+        db, draft=reload(db, draft), user_id=world.owner.id, feedback="Rövidebben.", section_keys=None
+    )
+    db.commit()
+    run_jobs(app)
+    assert budgets and set(budgets) == {budget}
+    assert {call["max_tokens"] for call in fake.calls} == {16_000}  # no revise cap: the global one
+
+
 def _record_models(monkeypatch, fake: ScriptedProvider) -> list[str | None]:
     models: list[str | None] = []
 
@@ -641,6 +680,62 @@ def test_stale_running_job_marks_failure_through_the_hook(world, db, app, provid
     run_jobs(app)
     stored = reload(db, draft)
     assert stored.generation_state == "failed" and stored.generation_error_code == "stale_lock"
+
+
+def requeue_from_another_worker(app) -> int:
+    """What a second worker's loop does before it claims a job: re-queue running jobs with a stale lock."""
+    session = app.state.session_factory()
+    try:
+        return jobs.requeue_stale(session)
+    finally:
+        session.close()
+
+
+def test_a_long_draft_that_keeps_writing_sections_is_not_requeued(world, db, app, provider, frozen_time):
+    """FU-6: every AI section takes 10 minutes, so the job runs far longer than STALE_AFTER (15 minutes). The
+    lock is refreshed after each section, so another worker never sees it as stale."""
+    demo = DemoProvider()
+    requeued: list[int] = []
+
+    def slow_section(kwargs: dict[str, Any]) -> DraftSectionOutput:
+        frozen_time.advance(minutes=10)
+        requeued.append(requeue_from_another_worker(app))
+        return demo.generate_structured(**kwargs).output
+
+    fake = provider(default=slow_section)
+    draft = new_draft(world, db)
+    assert len(ai_keys(world)) >= 2  # two sections already take 20 minutes, beyond STALE_AFTER
+
+    assert run_jobs(app) == 1
+
+    assert requeued == [0] * len(ai_keys(world))
+    job = job_of(db)
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert len(fake.calls) == len(ai_keys(world))  # no section was generated (or billed) twice
+    assert reload(db, draft).current_version_no == 1
+
+
+def test_a_dead_draft_job_is_still_requeued_and_resumed(world, db, app, provider, frozen_time):
+    """FU-6: a job whose worker died (no progress, lock older than STALE_AFTER) is still re-queued."""
+    fake = provider()
+    draft = new_draft(world, db)
+    session = app.state.session_factory()
+    try:
+        assert jobs.claim_next(session, "dead-worker") is not None
+    finally:
+        session.close()
+    frozen_time.advance(minutes=14)
+    assert requeue_from_another_worker(app) == 0  # still within STALE_AFTER
+    frozen_time.advance(minutes=2)
+
+    assert requeue_from_another_worker(app) == 1
+    job = job_of(db)
+    assert (job.status, job.last_error) == ("queued", "stale_lock: re-queued")
+    assert run_jobs(app) == 1
+    job = job_of(db)
+    assert (job.status, job.attempts) == ("succeeded", 2)
+    assert len(fake.calls) == len(ai_keys(world))
+    assert reload(db, draft).current_version_no == 1
 
 
 # --------------------------------------------------------------------- legal profiles (design D3, D13, D15)

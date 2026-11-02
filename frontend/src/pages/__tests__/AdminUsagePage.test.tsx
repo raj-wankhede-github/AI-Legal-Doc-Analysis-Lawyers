@@ -235,6 +235,36 @@ describe('AdminUsagePage', () => {
     expect(within(legend).getByText('Kérdés-válasz').closest('tr')).toHaveTextContent('75%');
   });
 
+  it('shows the share of cut-off answers per AI feature', async () => {
+    setup(
+      makeUsageReport({
+        by_feature: [
+          { feature: 'analysis', runs: 8, truncated: 2 },
+          { feature: 'draft', runs: 300, truncated: 1 },
+          { feature: 'qa', runs: 25, truncated: 0 },
+        ],
+      }),
+    );
+    renderWithProviders(<AdminUsagePage />, { me: makeAdmin({ locale: 'en' }) });
+    const card = await screen.findByTestId('usage-by-feature');
+    expect(within(card).getByRole('heading', { name: 'Cut-off answers by feature' })).toBeInTheDocument();
+    const rows = within(card).getAllByTestId('usage-feature-row');
+    expect(rows.map((row) => row.dataset.feature)).toEqual(['analysis', 'draft', 'qa']);
+    expect(rows.map((row) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent))).toEqual([
+      ['Guided analysis', '8', '2', '25%'],
+      ['Draft generation', '300', '1', '<1%'],
+      ['Questions and answers', '25', '0', '0%'],
+    ]);
+  });
+
+  it('says so when no feature has calls in the period', async () => {
+    setup(makeUsageReport({ by_feature: [] }));
+    render();
+    const card = await screen.findByTestId('usage-by-feature');
+    expect(within(card).getByRole('heading', { name: 'Csonkolt válaszok funkciónként' })).toBeInTheDocument();
+    expect(card).toHaveTextContent('Ebben az időszakban nem volt MI-használat.');
+  });
+
   it.each<[Locale, string, RegExp]>([
     ['hu', 'claude-opus-5-5 (illusztratív)', /illustrative/],
     ['en', 'claude-opus-5-5 (illustrative)', /illusztratív/],

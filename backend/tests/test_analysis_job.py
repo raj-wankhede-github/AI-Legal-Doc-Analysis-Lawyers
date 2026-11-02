@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from tests.conftest import ApiClient
 from tests.factories import login, make_case, make_document, make_firm, make_user, run_jobs
 from tests.test_drafts_helpers import add_in_sample_documents, in_manifest
+from verdictum import jobs
 from verdictum.ai.context import format_case_metadata
 from verdictum.ai.demo import DemoProvider
 from verdictum.ai.prompts import load_prompt
@@ -268,6 +269,71 @@ def test_real_usage_is_costed_and_reported(
         "output_tokens": 300,
         "cost_usd": float(round(expected, 6)),
     }
+
+
+# --------------------------------------------------------------------------- job lock (FU-6)
+def requeue_from_another_worker(app: FastAPI) -> int:
+    """What a second worker's loop does before it claims a job: re-queue running jobs with a stale lock."""
+    session = app.state.session_factory()
+    try:
+        return jobs.requeue_stale(session)
+    finally:
+        session.close()
+
+
+def test_a_long_analysis_job_that_makes_progress_is_not_requeued(
+    app: FastAPI, db: Session, frozen_time, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preparation, the AI call and the source check take 10 minutes each (30 in all, twice STALE_AFTER). The
+    lock is refreshed before and after the AI call, so another worker never sees the job as stale."""
+    requeued: list[int] = []
+    real_prepare, real_annotate = analysis_service.prepare_step, analysis_service.annotate
+
+    def slow(step: Callable[..., Any]) -> Callable[..., Any]:
+        def run(*args: Any, **kwargs: Any) -> Any:
+            result = step(*args, **kwargs)
+            frozen_time.advance(minutes=10)
+            requeued.append(requeue_from_another_worker(app))
+            return result
+
+        return run
+
+    spy = SpyProvider()
+    monkeypatch.setattr(analysis_service, "prepare_step", slow(real_prepare))
+    monkeypatch.setattr(spy, "generate_structured", slow(spy.generate_structured))
+    monkeypatch.setattr(analysis_service, "annotate", slow(real_annotate))
+    use_provider(monkeypatch, spy)
+    run_id = request_step(world, "facts")
+
+    assert run_jobs(app) == 1
+
+    assert requeued == [0, 0, 0]
+    job = db.scalar(select(Job).where(Job.kind == "analysis.run"))
+    assert job is not None
+    db.refresh(job)
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert len(spy.calls) == 1  # one call, billed once
+    assert detail(world, run_id)["status"] == "succeeded"
+
+
+def test_a_dead_analysis_job_is_still_requeued_and_rerun(
+    app: FastAPI, db: Session, frozen_time, world: World
+) -> None:
+    run_id = request_step(world, "facts")
+    session = app.state.session_factory()
+    try:
+        assert jobs.claim_next(session, "dead-worker") is not None
+    finally:
+        session.close()
+    frozen_time.advance(minutes=16)
+
+    assert requeue_from_another_worker(app) == 1
+    assert run_jobs(app) == 1
+    job = db.scalar(select(Job).where(Job.kind == "analysis.run"))
+    assert job is not None
+    db.refresh(job)
+    assert (job.status, job.attempts) == ("succeeded", 2)
+    assert detail(world, run_id)["status"] == "succeeded"
 
 
 # --------------------------------------------------------------------------- failures

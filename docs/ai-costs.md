@@ -6,11 +6,15 @@ prices, and a cost estimate for a sample workload. The technical details behind 
 [ai-pipeline.md](ai-pipeline.md) (sections 3, 5, 13 and 14) and the day-to-day budget tasks in
 [operations.md §5](operations.md#5-ai-usage-costs-and-budgets).
 
-Checked against the code and the Anthropic price list on **2026-10-28**, after the changes of that day: the
-corrected price table, the model and effort per feature (with the firm administrator's override), the separate
-efforts for revision and vision OCR, and the 1-hour Q&A cache. The estimates in section 5 are arithmetic from
-measured prompt sizes and assumed output sizes, not a measurement against the live API; section 6 says how to
-replace them with real numbers.
+Checked against the code and the Anthropic price list on **2026-10-28**, after the changes of that day: the corrected
+price table, the model and effort per feature (with the firm administrator's override), the separate efforts for
+revision and vision OCR, and the 1-hour Q&A cache. Updated on **2026-11-02** for the output cap per feature and the
+streaming of long requests ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)), the passage budget of
+Claude Haiku 5.5 ([FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)), the job lock of long
+analysis and draft jobs ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)) and the
+pricing of refusals ([FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)). The estimates in
+section 5 are arithmetic from measured prompt sizes and assumed output sizes, not a measurement against the live API;
+section 6 says how to replace them with real numbers.
 
 ## Contents
 
@@ -87,8 +91,11 @@ Each usage row records the model that answered and is priced with that model's r
 the cost per call roughly in proportion to its price (section 4); whether its answers are good enough is a question
 of quality, not of cost, and should be tested on real cases first (section 6). Two points for Claude Haiku 5.5:
 
-- Its list price is five times higher for every token of a call whose prompt is above 100,000 tokens (cache reads
-  and writes included). With the default 150,000-token context budget a large case crosses that line.
+- Its list price is five times higher for every token of a call whose prompt is above 100,000 tokens (cache reads and
+  writes included). So that a large case does not cross that line, a call on Haiku 5.5 gets at most 80,000 estimated
+  tokens of case passages instead of the deployment's context budget (since 2026-11-02,
+  [FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen); "Context budget" below). On a large case
+  Haiku 5.5 therefore sees fewer passages than the other models.
 - It has no server-side refusal fallback, so Verdictum sends no fallback request for it (see below).
 
 Effort per feature: five deployment settings (`backend/verdictum/config.py`), one per feature, each `low`,
@@ -107,26 +114,40 @@ Other settings that affect cost:
 - **Thinking.** No thinking parameter and no temperature are sent. On Opus 5.5 adaptive thinking is always on, and
   the effort decides how much Claude thinks (Sonnet 5.5 and Haiku 5.5 also think adaptively by default). Thinking
   tokens are billed as output tokens.
-- **Maximum output.** `VERDICTUM_AI_MAX_OUTPUT_TOKENS`, default 16,000 tokens per call for every feature, thinking
-  and visible answer together. At $20 per million output tokens that caps the output part of one call at $0.32.
-  A higher or per-feature cap is follow-up [FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap).
-- **Context budget.** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens of case passages per call. A larger
-  case is cut down to the passages that rank highest for the step, section or question.
+- **Maximum output.** The `max_tokens` of a call, thinking and visible answer together. Since 2026-11-02 each feature
+  has its own cap ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)):
+  `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA` and `_OCR`, and an empty one means the global
+  `VERDICTUM_AI_MAX_OUTPUT_TOKENS` (16,000). **Analysis defaults to 32,000**, a deliberate default: in the high case of
+  section 5 the facts and issues steps need about 19,000 and 18,000 output tokens, which the old cap of 16,000 cut off.
+  Every other feature keeps 16,000. On Opus 5.5 ($20 per million output tokens) that caps the output part of one call at
+  $0.64 for analysis and $0.32 for the others. A call whose `max_tokens` is above 21,333 is streamed, as the Anthropic
+  SDK requires (an analysis call with the default cap is); streaming changes nothing in the price. A call that reaches
+  its cap stops with `max_tokens`, fails with `ai_output_truncated` and is still charged. *Admin > Usage and costs*
+  shows the share of such calls per feature (*Cut-off answers by feature*), and the administrator's model card warns at
+  the efforts `xhigh` and `max`, which think longer, that an answer can be cut off at the feature's cap, and shows that
+  cap.
+- **Context budget.** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens of case passages per call; a call on
+  Claude Haiku 5.5 gets at most 80,000 ([FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)). A
+  larger case is cut down to the passages that rank highest for the step, section or question. The budget each job or
+  question used is logged with its model (`analysis.context_budget`, `draft.context_budget`, `qa.context_budget`; no
+  document text).
 - **Q&A cache lifetime.** `VERDICTUM_AI_QA_CACHE_TTL`, default `1h`: Q&A keeps the case's documents in the prompt
   cache for an hour instead of 5 minutes (section 3). `5m` goes back to the 5-minute cache.
 - **Server-side refusal fallback** (Claude API only, `VERDICTUM_AI_FALLBACKS`, default on). If Opus 5.5 refuses,
-  Anthropic retries the request within the same call on its recommended fallback model. The fallback attempt is
-  charged at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens
-  in `backend/verdictum/ai/pricing.py`). Anthropic bills the refused attempt as well only when it arrived
-  mid-stream or its category is one of the billed ones (`bio`, `frontier_llm`, `reasoning_extraction`, as of
-  September 2026; *How refusals are billed* on the same page). Verdictum does not stream and records every refused
-  attempt at its token cost, so for the other categories its usage report counts a little more than the invoice
-  (follow-up [FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)).
-  Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku 5.5 has neither server-side fallback
-  nor fallback credit", Anthropic, *Refusals and fallback*), so its requests are sent without it and a refusal
-  stays a refusal. Bedrock has no fallback. On every model, a refusal of the category `general_harms` (a
-  usage-policy area outside the named ones) has no recommended fallback model, so it stands even with the fallback
-  on (same page, read 2026-10-28).
+  Anthropic retries the request within the same call on its recommended fallback model. The fallback attempt is charged
+  at its own model's price (`claude-opus-5` and `claude-opus-4-8` are priced at $5 / $25 per million tokens in
+  `backend/verdictum/ai/pricing.py`). Anthropic bills the refused attempt as well only when it arrived mid-stream or its
+  category is one of the billed ones (`bio`, `frontier_llm`, `reasoning_extraction`, as of September 2026; *How refusals
+  are billed* on the same page). Since 2026-11-02 Verdictum records it the same way
+  ([FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)): a refused attempt that produced no
+  output is priced at $0 unless its category is one of those three (`BILLED_REFUSAL_CATEGORIES` in `pricing.py`, with
+  its source and date), and an attempt that declined after producing output is charged at its tokens. The category of an
+  attempt that declined before a fallback attempt is read from the `fallback` block of the response; when the response
+  does not tell, the attempt is charged. Sonnet 5.5 requests use the fallback too. Haiku 5.5 has none ("Claude Haiku 5.5
+  has neither server-side fallback nor fallback credit", Anthropic, *Refusals and fallback*), so its requests are sent
+  without it and a refusal stays a refusal. Bedrock has no fallback. On every model, a refusal of the category
+  `general_harms` (a usage-policy area outside the named ones) has no recommended fallback model, so it stands even with
+  the fallback on (same page, read 2026-10-28).
 - **Vision OCR switches.** All three must hold: `VERDICTUM_OCR_VISION_FALLBACK=true` (default `false`), the firm's
   switch *AI vision for low-confidence scans* is on (on for new Hungarian-profile firms, off for India-profile
   firms), and the provider is not `demo`. It then runs only for a page with fewer than 25 text-layer characters
@@ -151,14 +172,17 @@ Other settings that affect cost:
 Every provider call writes one usage row, successful or not (`backend/verdictum/services/usage.py`), and the cost on
 it follows the provider's response:
 
-- **Charged:** a truncated answer (the 16,000-token limit was reached), invalid JSON, and an answer whose local
-  post-processing failed (quote verification or citation mapping raised; recorded as `error`). The tokens were
-  used, so they are paid even though no result is stored.
-- **Refusals:** Verdictum records a refusal at its token cost. Anthropic bills a refusal that arrives before any
-  output (Verdictum does not stream) only in the categories `bio`, `frontier_llm` and `reasoning_extraction` (as of
-  September 2026, *Refusals and fallback*, "How refusals are billed"); for any other category the usage report
-  counts a cost that is not invoiced
-  (follow-up [FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)).
+- **Charged:** a truncated answer (the feature's output cap was reached: 32,000 tokens for analysis and 16,000
+  for the other features by default), invalid JSON, and an answer whose local post-processing failed (quote
+  verification or citation mapping raised; recorded as `error`). The tokens were used, so they are paid even
+  though no result is stored.
+- **Refusals:** since 2026-11-02 Verdictum records a refusal as Anthropic bills it
+  ([FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)). A refusal that arrives before any
+  output is charged only in the categories `bio`, `frontier_llm` and `reasoning_extraction` (as of September 2026,
+  *Refusals and fallback*, "How refusals are billed"); in any other category, or without one, it costs $0 in the usage
+  report and against the budget. A refusal after some output (possible in a streamed request) is charged at its tokens.
+  On Amazon Bedrock a refusal is still charged at its tokens, because AWS bills by its own terms. With the server-side
+  fallback, each attempt follows this rule and the fallback attempt is charged at its own model's price.
 - **Not charged ($0):** network errors, timeouts, rate limits (429), server errors (5xx) and authentication errors,
   because no answer came back.
 - **Drafting** commits the usage after each section, so a draft that fails later keeps the cost of the sections it
@@ -177,11 +201,16 @@ it follows the provider's response:
   its last finished section.
 - The frontend never retries an AI request on its own.
 - An admin retry of a failed job repeats its calls and does not check the budget.
-- **Possible double billing, not tested:** analysis and draft jobs do not refresh their job lock, and the worker
-  re-queues a running job whose lock is older than 15 minutes (`STALE_AFTER` in `backend/verdictum/jobs.py`). A very
-  long draft could therefore be picked up a second time and some sections billed twice. Checking this and keeping
-  the lock fresh is follow-up
-  [FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs).
+- **Long jobs keep their lock** (since 2026-11-02,
+  [FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)). Every worker re-queues a
+  running job whose lock is older than 15 minutes (`STALE_AFTER` in `backend/verdictum/jobs.py`) before it claims one.
+  Analysis jobs therefore refresh their lock before and after their AI call, and draft and revision jobs with every
+  finished section (`jobs.refresh_lock`). A test first confirmed the double run: a draft whose sections took 10 minutes
+  each, and an analysis job that took 30 minutes, were re-queued by a second worker while they were still running
+  ([OB-5](open-bugs.md#ob-5-a-long-analysis-or-draft-job-was-re-queued-while-it-was-still-running), fixed). Now a job
+  that keeps making progress is not re-queued, and a job whose worker died still is. Left open: one AI call that itself
+  runs longer than 15 minutes (possible only when the SDK retries an attempt that timed out) can still be re-queued and
+  repeated ([FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call)).
 
 ### Prompt caching
 
@@ -501,10 +530,11 @@ the API adds; averages of the Hungarian and Indian sample cases, measured from t
 **Output per call** (visible answer + thinking, low / typical / high). These are assumptions: the visible part is
 based on the demo outputs, the thinking part is a guess for the effort level. They are the main uncertainty.
 
-- facts (high): 3,000 + 2,000 / 5,500 + 5,000 / 9,000 + 10,000 = **5,000 / 10,500 / 16,000** (the high case would be
-  19,000 and is cut at the 16,000 cap; such a call ends as truncated, is charged and fails the step)
-- issues (high): 2,500 + 2,000 / 4,700 + 5,000 / 8,000 + 10,000 = **4,500 / 9,700 / 16,000** (the high case would be
-  18,000 and is cut at the cap)
+- facts (high): 3,000 + 2,000 / 5,500 + 5,000 / 9,000 + 10,000 = **5,000 / 10,500 / 16,000** (the high case is
+  19,000; this estimate of 2026-10-28 cuts it at the 16,000 cap of that day, where such a call ended as truncated,
+  was charged and failed the step; with the analysis cap of 32,000 since 2026-11-02 it fits, see section 5.4)
+- issues (high): 2,500 + 2,000 / 4,700 + 5,000 / 8,000 + 10,000 = **4,500 / 9,700 / 16,000** (the high case is
+  18,000, cut at the cap of 2026-10-28 in the same way)
 - evidence (high): 2,000 + 2,000 / 3,200 + 4,000 / 6,000 + 8,000 = **4,000 / 7,200 / 14,000**
 - draft section (high): 400 + 1,000 / 800 + 3,000 / 1,800 + 6,000 = **1,400 / 3,800 / 7,800**
 - revised section (high): 400 + 800 / 800 + 2,500 / 1,800 + 5,000 = **1,200 / 3,300 / 6,800**
@@ -517,8 +547,9 @@ case, each within an hour of the previous one, on the default 1-hour Q&A cache (
 5-minute cache (`VERDICTUM_AI_QA_CACHE_TTL=5m`) the same holds only if the questions are less than 5 minutes
 apart; the figures for that setting are given for comparison.
 
-**Not included:** vision OCR (off by default), refusal-fallback attempts, the possible stale-lock double run, and
-re-runs of analysis steps.
+**Not included:** vision OCR (off by default), refusal-fallback attempts and re-runs of analysis steps. (A
+stale-lock double run, listed here before, no longer happens to a job that makes progress since 2026-11-02, section
+3.)
 
 ### 5.2 Cost per call
 
@@ -592,6 +623,11 @@ Per unit of work:
 - With the 1,000 questions at effort high instead of medium, the total as asked becomes $259.09 / $403.69 / $650.69
   (₹24,860 / ₹38,734 / ₹62,434).
 - If every question is asked on its own instead of in sessions, add $69.89 (₹6,706) to any total.
+- With the analysis cap of 32,000 (since 2026-11-02) the high facts and issues steps are no longer cut off: they
+  produce their 19,000 and 18,000 output tokens and succeed, at $0.4464 instead of $0.3864 per facts step and
+  $0.4460 instead of $0.4060 per issues step. That adds $12.00 (₹1,151) to the high figure of the total as asked
+  ($622.69, ₹59,747) and $20.00 (₹1,919) to the high figure of the broader reading ($1,060.56, ₹101,761); the low
+  and typical figures do not change.
 - With `VERDICTUM_AI_QA_CACHE_TTL=5m`, each total is $6.72 (₹645) lower if the questions of a session are less than
   5 minutes apart, and $36.29 (₹3,482) higher if they are more than 5 minutes apart (every question then writes).
 
@@ -615,6 +651,9 @@ revisions, 1,000 questions in sessions of 5), with these differences and assumpt
 - Haiku 5.5 token counts are raised by 30% as a stress case. Anthropic gives that increase against Haiku 4.5;
   Haiku 5.5 uses the same tokenizer as Opus 5.5, so the real counts are likely lower.
 - Vision OCR is not in the totals; it is listed separately per 1,000 pages.
+- The high figures use the 16,000-token output cap of 2026-10-28. With the analysis cap of 32,000 (since 2026-11-02)
+  the high facts step is no longer cut off and produces 3,000 more output tokens: $12.00 more for the 200 facts
+  steps on Opus 5.5 (mixes A and B), $6.00 more on Sonnet 5.5 (mix C).
 
 Every figure is **low / typical / high**.
 
@@ -660,17 +699,18 @@ Haiku 5.5 (`medium`, `medium`, `low`):
 - **Drafting on Sonnet 5.5** is reasonable. Haiku 5.5 is risky there because its legal writing is weaker.
 - **Revision and Q&A on Sonnet 5.5:** check that the citations still support the statements.
 - **Vision OCR on Haiku 5.5:** check Devanagari and Hungarian accents (character error rate on the OCR proof pages).
-- **Haiku 5.5 and large cases:** a call whose prompt is above 100,000 tokens (cache reads and writes included)
-  pays five times every price (section 4). With the default 150,000-token context budget a large case always
-  crosses that line. A passage budget of about 80,000 tokens would keep Haiku below it, but
-  `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` applies to all features of the deployment, not per feature
-  ([FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)).
+- **Haiku 5.5 and large cases:** a call whose prompt is above 100,000 tokens (cache reads and writes included) pays five
+  times every price (section 4). Since 2026-11-02 a call on Haiku 5.5 gets at most 80,000 estimated tokens of case
+  passages ([FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)), which keeps its prompts below
+  that line; the other models keep the deployment's 150,000. The price of that is a smaller view of a large case, so
+  check Haiku's answers on large cases.
 - **Refusals:** Haiku 5.5 has no server-side fallback, so its refusals fail with `ai_refused`; on every model a
   `general_harms` refusal has no fallback (section 2). Test the criminal-law and bail templates before moving
   drafting.
-- **Output cap:** at the high estimate, the facts and issues steps (19,000 and 18,000 output tokens) are above the
-  16,000-token cap on any model; such a call is cut off, fails and is still charged
-  ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)).
+- **Output cap:** at the high estimate, the facts and issues steps need 19,000 and 18,000 output tokens. Since
+  2026-11-02 analysis has its own cap of 32,000 ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)),
+  so they fit on any model; the other features keep 16,000. A call that is cut off fails and is still charged, and the
+  usage report shows the share of such calls per feature.
 
 Before switching a firm, run the templates on the Hungarian and Indian sample cases with Opus 5.5 and the candidate
 model, and compare facts and issues recall, dropped citations, schema-valid, truncated and refused calls, a

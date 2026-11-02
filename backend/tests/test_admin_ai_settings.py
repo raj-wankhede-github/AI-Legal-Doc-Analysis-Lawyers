@@ -56,10 +56,13 @@ def test_get_lists_every_feature_with_default_override_and_effective_value(world
             "default": default,
             "effective": default,
             "server_fallback": False,  # the demo provider never calls Claude
+            "max_output_tokens": 32_000 if item["feature"] == "analysis" else 16_000,
         }
+    # FU-10: the models' server_fallback applies the same deployment check as the features' (it was True for
+    # Opus and Sonnet here before, although the demo provider never calls Claude).
     assert body["models"] == [
-        {"model": OPUS, "efforts": ["low", "medium", "high", "xhigh", "max"], "server_fallback": True},
-        {"model": SONNET, "efforts": ["low", "medium", "high", "xhigh", "max"], "server_fallback": True},
+        {"model": OPUS, "efforts": ["low", "medium", "high", "xhigh", "max"], "server_fallback": False},
+        {"model": SONNET, "efforts": ["low", "medium", "high", "xhigh", "max"], "server_fallback": False},
         {"model": HAIKU, "efforts": ["low", "medium", "high", "xhigh", "max"], "server_fallback": False},
     ]
 
@@ -70,9 +73,48 @@ def test_deployment_defaults_come_from_the_per_feature_settings(world, settings:
     settings.llm_provider = "anthropic"
     features = _by_feature(world.admin_client.get("/api/admin/ai-settings").json())
     assert features["ocr"]["default"] == {"model": HAIKU, "effort": "low"}
-    assert features["ocr"]["server_fallback"] is False  # Haiku 5.5 has no server-side fallback
+    # Anthropic: "Claude Haiku 5.5 has neither server-side fallback nor fallback credit"
+    assert features["ocr"]["server_fallback"] is False
     assert features["qa"]["default"] == {"model": OPUS, "effort": "low"}
     assert features["qa"]["server_fallback"] is True
+
+
+@pytest.mark.parametrize(
+    ("provider", "fallbacks", "expected"),
+    [
+        ("anthropic", True, {OPUS: True, SONNET: True, HAIKU: False}),
+        ("anthropic", False, {OPUS: False, SONNET: False, HAIKU: False}),
+        ("bedrock", True, {OPUS: False, SONNET: False, HAIKU: False}),
+        ("demo", True, {OPUS: False, SONNET: False, HAIKU: False}),
+    ],
+)
+def test_models_server_fallback_follows_the_deployment_like_the_features(
+    world, settings: Settings, provider, fallbacks, expected
+):
+    """FU-10: models[].server_fallback says whether this deployment would retry the model's refusal
+    server-side: the Claude API with VERDICTUM_AI_FALLBACKS on, and a model that has the fallback."""
+    settings.llm_provider = provider
+    settings.ai_fallbacks = fallbacks
+    body = world.admin_client.get("/api/admin/ai-settings").json()
+    assert {item["model"]: item["server_fallback"] for item in body["models"]} == expected
+    on_api = provider == "anthropic" and fallbacks
+    for item in body["features"]:  # every feature runs on Opus 5.5 here
+        assert item["server_fallback"] is on_api
+
+
+def test_the_output_cap_of_each_feature_is_listed(world, settings: Settings):
+    """FU-4: the deployment's cap per feature (an empty per-feature setting falls back to the global one)."""
+    settings.ai_max_output_tokens = 20_000
+    settings.ai_max_output_tokens_analysis = 40_000
+    settings.ai_max_output_tokens_qa = 8_000
+    features = _by_feature(world.admin_client.get("/api/admin/ai-settings").json())
+    assert {name: item["max_output_tokens"] for name, item in features.items()} == {
+        "analysis": 40_000,
+        "draft": 20_000,
+        "revise": 20_000,
+        "qa": 8_000,
+        "ocr": 20_000,
+    }
 
 
 # --------------------------------------------------------------------------- permissions

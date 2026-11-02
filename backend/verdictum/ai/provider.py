@@ -44,7 +44,14 @@ CacheTTL = Literal["5m", "1h"]
 # --------------------------------------------------------------------------- usage
 @dataclass(frozen=True)
 class UsageIteration:
-    """Token usage of one sampling attempt (server-side refusal fallback can run several models per call)."""
+    """Token usage of one sampling attempt (server-side refusal fallback can run several models per call).
+
+    ``stop_reason`` and ``refusal_category`` say how the attempt ended, as far as the response tells: an
+    attempt that declined and was followed by a fallback attempt has ``"refusal"`` and the
+    ``trigger.category`` of its ``fallback`` content block; the last attempt has the response's own
+    ``stop_reason`` (and ``stop_details.category`` for a refusal). ``None`` means not known; such an attempt
+    is priced at its tokens.
+    """
 
     model: str
     input_tokens: int
@@ -53,6 +60,8 @@ class UsageIteration:
     cache_read_input_tokens: int = 0
     cache_creation_5m_input_tokens: int | None = None
     cache_creation_1h_input_tokens: int | None = None
+    stop_reason: str | None = None
+    refusal_category: str | None = None
 
 
 @dataclass
@@ -69,6 +78,11 @@ class LLMUsage:
     ``cache_creation_5m_input_tokens`` / ``cache_creation_1h_input_tokens`` (``None`` when the response had no
     split). ``cache_ttl`` is the lifetime the request asked for (``"5m"`` or ``"1h"``); pricing falls back to
     it for writes the split does not cover.
+
+    ``refusal_category`` is ``stop_details.category`` when ``stop_reason`` is ``"refusal"`` (``None``
+    otherwise, and for a refusal without a category). :func:`verdictum.ai.pricing.cost` charges a refusal that
+    came before any output only when its category is one Anthropic bills
+    (:data:`verdictum.ai.pricing.BILLED_REFUSAL_CATEGORIES`).
     """
 
     provider: str
@@ -84,6 +98,7 @@ class LLMUsage:
     cache_creation_5m_input_tokens: int | None = None
     cache_creation_1h_input_tokens: int | None = None
     cache_ttl: CacheTTL = "5m"
+    refusal_category: str | None = None
 
     @classmethod
     def empty(
