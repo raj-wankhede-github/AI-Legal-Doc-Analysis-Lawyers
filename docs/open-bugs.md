@@ -135,7 +135,7 @@ Fields of an entry:
 
 ### OB-5: A long analysis or draft job was re-queued while it was still running
 
-- **Status:** Fixed (2026-11-02, pull request #PRNUM). Found and fixed in the same change (follow-up
+- **Status:** Fixed (2026-11-02, pull request #43). Found and fixed in the same change (follow-up
   [FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)): analysis jobs refresh
   their lock before and after their AI call, and draft and revision jobs with every committed section
   (`jobs.refresh_lock` in `backend/verdictum/jobs.py`). Checked with the two tests below, which failed before the fix

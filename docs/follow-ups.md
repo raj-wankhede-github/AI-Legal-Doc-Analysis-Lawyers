@@ -274,7 +274,7 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 
 ### FU-10: Small clean-ups in the AI model settings code
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). Checked: in `backend/`, no quotation of "Claude Haiku 5.5 has
+- **Status:** Done (2026-11-02, pull request #43). Checked: in `backend/`, no quotation of "Claude Haiku 5.5 has
   no server-side fallback" is left (the module docstring of `ai/model_choice.py`, the docstring in
   `tests/test_ai_anthropic_provider.py` and the comment in `tests/test_admin_ai_settings.py` quote Anthropic's
   sentence "Claude Haiku 5.5 has neither server-side fallback nor fallback credit"; so does
@@ -308,7 +308,7 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 
 ### FU-7: Count refused attempts only when Anthropic bills them
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with the backend tests of `test_ai_pricing.py` (a
+- **Status:** Done (2026-11-02, pull request #43). Checked with the backend tests of `test_ai_pricing.py` (a
   refusal before any output: `bio`, `frontier_llm` and `reasoning_extraction` charged, `general_harms`, `cyber`, no
   category and an unknown category $0; a refusal after some output charged whatever its category; a refusal on
   Bedrock charged; with the server-side fallback the declined attempt follows its category and the fallback attempt
@@ -352,7 +352,7 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 
 ### FU-6: Keep the job lock fresh during long analysis and draft jobs
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). The risk was confirmed first: in
+- **Status:** Done (2026-11-02, pull request #43). The risk was confirmed first: in
   `test_drafts_jobs.py::test_a_long_draft_that_keeps_writing_sections_is_not_requeued` (every AI section takes 10
   minutes on the test clock, and after each section a second worker runs `requeue_stale`) and in
   `test_analysis_job.py::test_a_long_analysis_job_that_makes_progress_is_not_requeued` (preparation, the AI call and
@@ -388,7 +388,7 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 
 ### FU-5: A smaller passage budget when Haiku 5.5 is chosen
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with `test_ai_context_budget.py`: the budget per
+- **Status:** Done (2026-11-02, pull request #43). Checked with `test_ai_context_budget.py`: the budget per
   model (Claude Haiku 5.5, its Bedrock id and a dated snapshot 80,000; Opus 5.5, Sonnet 5.5 and Haiku 4.5 the
   deployment's 150,000; a smaller deployment budget applies to Haiku 5.5 too); a question and a facts step on a case
   with about 190,000 estimated tokens of passages, with the firm's choice of Haiku 5.5, through the real provider
@@ -420,7 +420,7 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 
 ### FU-4: Raise or split the 16,000-token output cap
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with the backend tests of `test_config.py` (the cap
+- **Status:** Done (2026-11-02, pull request #43). Checked with the backend tests of `test_config.py` (the cap
   per feature: analysis 32,000 and every other feature the global 16,000 by default; an empty value means the global
   cap; values below 256 refused; the compose defaults), `test_ai_anthropic_provider.py` (the streaming threshold
   pinned to the installed SDK's own rule, so 21,333 tokens are sent without streaming and 21,334 streamed; a
