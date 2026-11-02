@@ -111,27 +111,6 @@ and are under "Done".
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-16: Split the frontend admin API module by area
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; the group of admin pages is
-  one of the two least connected groups of frontend code).
-- **Area:** administration screens (`frontend/src/api/admin.ts`).
-- **Priority:** Low.
-- **Today:** `frontend/src/api/admin.ts` has 684 lines: the types of every admin area, the query keys, the
-  endpoint functions (`adminApi`), the cache helpers and the TanStack Query hooks for users and invitations,
-  settings, AI model settings and taxonomy, and usage, audit and jobs. 27 files in `features/admin/` and `pages/`
-  import from it.
-- **Why it matters:** each admin screen pulls in the types and hooks of all the others, and the file is hard to
-  review.
-- **Proposal:** make `frontend/src/api/admin/` a folder with one module per area (`users.ts`, `settings.ts`,
-  `aiSettings.ts`, `taxonomy.ts`, `usage.ts`, `audit.ts`, `jobs.ts`) plus `keys.ts` for `adminKeys`, and an
-  `index.ts` that re-exports everything, so existing imports keep working.
-- **Size:** Small.
-- **How to check it once done:** `npm test`, `tsc -b --noEmit`, ESLint and `npm run build` pass; the admin pages
-  behave as before.
-- **Where it is referenced:** this file only.
-
 ### FU-17: Keep the job lock fresh during one long AI call
 
 - **Status:** Open.
@@ -177,6 +156,31 @@ and are under "Done".
 - **Where it is referenced:** FU-11.
 
 ## Done
+
+### FU-16: Split the frontend admin API module by area
+
+- **Status:** Done (2026-11-02, pull request #44). `frontend/src/api/admin/` is a folder: `users.ts` (users and
+  invitations, 162 lines), `settings.ts` (80), `aiSettings.ts` (79), `taxonomy.ts` (88), `usage.ts` (146, with the
+  usage per feature of FU-4), `audit.ts` (98), `jobs.ts` (60), `keys.ts` (`adminKeys`, 21) and `index.ts` (44),
+  which re-exports all of them, so every `import … from '…/api/admin'` keeps working. Each area has its own
+  endpoint object (`usersApi`, `settingsApi`, …); `index.ts` combines them into `adminApi`, as before. The types,
+  endpoint functions, cache helpers and hooks moved line by line (a script checked that every line of the old
+  file is in exactly one new module); the hooks call their own area's object instead of `adminApi`. Checked:
+  ESLint, `tsc -b --noEmit`, the full `npm test` and `npm run build` pass; no test changed.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; the group of admin pages is
+  one of the two least connected groups of frontend code).
+- **Area:** administration screens (`frontend/src/api/admin/`).
+- **Priority:** Low.
+- **Before:** `frontend/src/api/admin.ts` had 721 lines: the types of every admin area, the query keys, the
+  endpoint functions (`adminApi`), the cache helpers and the TanStack Query hooks for users and invitations,
+  settings, AI model settings and taxonomy, and usage, audit and jobs. 30 files in `features/admin/`, `pages/` and
+  the tests imported from it.
+- **Why it matters:** each admin screen pulled in the types and hooks of all the others, and the file was hard to
+  review.
+- **What was done:** the proposal as written.
+- **Size:** Small.
+- **Where it is referenced:** [building-blocks.md](building-blocks.md) (the frontend `api/` row and the admin
+  screens) and [security.md](security.md) name the new modules.
 
 ### FU-14: Split `services/admin.py` by admin area
 

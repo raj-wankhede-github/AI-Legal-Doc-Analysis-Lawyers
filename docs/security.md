@@ -270,7 +270,7 @@ paths are under `backend/tests/` and use `file::test_name`.
 | Search snippets are plain text | `services/search.py` | `test_search_service.py::test_snippet_contains_no_markup_and_html_is_literal` |
 | SPA renders untrusted text as inert text; lint bans HTML sinks | `frontend/eslint.config.js` (`FORBIDDEN_SYNTAX`, `no-eval`, `no-script-url`) | `frontend/src/components/__tests__/SourceDrawer.test.tsx`, `frontend/src/features/analysis/__tests__/AnalysisTab.test.tsx`, `frontend/src/features/qa/__tests__/QATab.test.tsx` ("renders markup … as inert text") |
 | Open-redirect-safe `next` parameter | `frontend/src/auth/redirect.ts::safeNextPath` | `frontend/src/auth/__tests__/redirect.test.ts` |
-| Secrets (TOTP secret, recovery codes, passwords, invitation tokens) not kept in the query cache | `frontend/src/api/auth.ts`, `frontend/src/features/account/accountMutations.ts`, `frontend/src/api/admin.ts` (`useCreateInvitation`); all with `gcTime: 0` | `frontend/src/pages/__tests__/AccountSecurityPage.test.tsx`, `frontend/src/pages/__tests__/AdminUsersPage.test.tsx` |
+| Secrets (TOTP secret, recovery codes, passwords, invitation tokens) not kept in the query cache | `frontend/src/api/auth.ts`, `frontend/src/features/account/accountMutations.ts`, `frontend/src/api/admin/users.ts` (`useCreateInvitation`); all with `gcTime: 0` | `frontend/src/pages/__tests__/AccountSecurityPage.test.tsx`, `frontend/src/pages/__tests__/AdminUsersPage.test.tsx` |
 
 ### Languages and legal profiles
 
