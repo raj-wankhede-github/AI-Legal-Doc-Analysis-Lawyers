@@ -18,9 +18,10 @@ session's tenant must already be this firm (:func:`verdictum.db.set_tenant`). Th
 raises :class:`TenantNotSetError` otherwise; it never sets the tenant itself, because only the caller knows
 that it is authorised to act for the firm.
 
-Concurrency: the firm row is locked first (``admin._lock_firm``, ``SELECT … FOR UPDATE``; a no-op on SQLite,
-where writers are serialised anyway), and the firm and its existing items are read only after that. Two
-concurrent installs or profile switches therefore run one after the other, and the second installs nothing.
+Concurrency: the firm row is locked first (:func:`verdictum.services.firm_lock.lock_firm`,
+``SELECT … FOR UPDATE``; a no-op on SQLite, where writers are serialised anyway), and the firm and its
+existing items are read only after that. Two concurrent installs or profile switches therefore run one after
+the other, and the second installs nothing.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import Firm, User
 from verdictum.services import audit, taxonomy
 from verdictum.services import templates as template_service
-from verdictum.services.admin import _lock_firm
+from verdictum.services.firm_lock import lock_firm
 from verdictum.services.template_library import DEFAULT_TEMPLATES, TemplateSpec
 
 _TAXONOMY: dict[LegalProfile, tuple[TaxonomySeed, ...]] = {"hu": HU_TAXONOMY, "in": IN_TAXONOMY}
@@ -91,7 +92,7 @@ def install_missing_defaults(
     """
     require_tenant(db, firm)
     db.flush()
-    _lock_firm(db, firm.id)
+    lock_firm(db, firm.id)
     db.refresh(firm)
     profile = firm.legal_profile
     items = taxonomy.seed_items(db, firm.id, taxonomy_for(profile))

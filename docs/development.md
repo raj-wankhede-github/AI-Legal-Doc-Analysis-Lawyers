@@ -690,7 +690,7 @@ Responsibilities, interfaces and owner tests of each package are described in
 2. Add the handler's module to `HANDLER_MODULES` in `backend/verdictum/jobs.py` so the worker imports it.
 3. Keep the handler idempotent and the payload small (ids only). Mark the domain row as failed in `on_failure`.
 4. If administrators should be able to retry it with a domain reset, extend `_DOMAIN_TARGETS` and
-   `_plan_domain_reset` in `backend/verdictum/services/admin.py`.
+   `_plan_domain_reset` in `backend/verdictum/services/admin/jobs.py`.
 5. Test success, retryable failure, permanent failure and the failure hook (see `backend/tests/test_jobs.py`).
 
 ### 13.3 Adding or changing a table or column

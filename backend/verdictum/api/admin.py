@@ -292,6 +292,7 @@ def export_audit(
             until=as_of,
             exclude_id=export_event_id,
             max_rows=max_rows,
+            batch_size=service.EXPORT_BATCH_SIZE,
         ),
         media_type="text/csv; charset=utf-8",
         headers={

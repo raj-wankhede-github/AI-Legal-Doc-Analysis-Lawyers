@@ -111,31 +111,6 @@ and are under "Done".
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-14: Split `services/admin.py` by admin area
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** administration (`backend/verdictum/services/admin.py`, `services/legal_profiles.py`, `api/admin.py`).
-- **Priority:** Low.
-- **Today:** `services/admin.py` has 1,543 lines and 58 functions in eight sections: helpers, users, invitations,
-  settings, AI model settings, usage, audit log, jobs and taxonomy. The tests are already split by area
-  (`test_admin_users.py`, `test_admin_invitations.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`,
-  `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py`, `test_admin_taxonomy.py`). There is also a
-  cycle: `services/legal_profiles.py` imports the private helper `_lock_firm` from `services/admin.py`, which
-  imports `legal_profiles` inside two functions to avoid a circular import at load time.
-- **Why it matters:** each admin change means working in one long module, and a private helper used across
-  modules hides a dependency.
-- **Proposal:** make `services/admin/` a package with one module per area (`users.py`, `invitations.py`,
-  `settings.py`, `ai_settings.py`, `usage.py`, `audit.py`, `jobs.py`, `taxonomy.py`) and re-export the public
-  functions from its `__init__.py`, so `api/admin.py` (`from verdictum.services import admin as service`),
-  `seed/seeder.py` and the tests keep working. Move `_lock_firm` to a small shared module under a public name,
-  imported by both the settings module and `legal_profiles.py`, and drop the two function-level imports.
-- **Size:** Medium.
-- **How to check it once done:** the `test_admin_*` tests, `test_seed.py` and `test_postgres_profiles.py` (on
-  PostgreSQL) pass unchanged; no module imports a name that starts with `_` from another module; mypy and ruff
-  pass.
-- **Where it is referenced:** this file only.
-
 ### FU-16: Split the frontend admin API module by area
 
 - **Status:** Open.
@@ -202,6 +177,44 @@ and are under "Done".
 - **Where it is referenced:** FU-11.
 
 ## Done
+
+### FU-14: Split `services/admin.py` by admin area
+
+- **Status:** Done (2026-11-02, pull request #44). `services/admin/` is a package: `users.py` (231 lines),
+  `invitations.py` (144), `settings.py` (173), `ai_settings.py` (142), `usage.py` (293, with the usage report per
+  feature of FU-4), `audit.py` (254), `jobs.py` (228), `taxonomy.py` (158), `common.py` (62: the user lookups,
+  report dates and the `invalid_period` error that several areas use) and `__init__.py` (146), which re-exports
+  every public name of the former module, so `api/admin.py`, `seed/seeder.py` and the tests keep working. The firm
+  row lock is `lock_firm` in the new `services/firm_lock.py`, imported by `admin/users.py` and
+  `legal_profiles.py`; `admin/settings.py` imports `legal_profiles` at the top, and the two function-level imports
+  are gone. The helpers shared between modules have public names now (`day_start`, `user_ref`, `users_by_id`,
+  `rowcount`, `invalid_period`, `lock_firm`); every other statement moved unchanged, except the `TYPE_CHECKING`
+  import of `InstalledDefaults`, now a normal import. One more change keeps a test meaningful:
+  `api/admin.py` passes `batch_size=service.EXPORT_BATCH_SIZE` to the CSV export, as it already passed
+  `EXPORT_MAX_ROWS`, so a test that sets the package's batch size still pages through the log (the value is the
+  same). Checked: an AST comparison of the 87 top-level statements (equal after the renames, apart from the
+  `TYPE_CHECKING` block); no module of the package, `firm_lock.py` or `legal_profiles.py` imports a name that
+  starts with `_` from another module or imports inside a function; each module imports on its own in a fresh
+  interpreter; the `test_admin_*` modules (unchanged), `test_legal_profiles.py` and `test_seed.py` pass (382
+  passed); mypy `--strict` and ruff pass. `test_postgres_profiles.py` called the private `admin_service._lock_firm`
+  and now calls `admin_service.lock_firm`; it runs on PostgreSQL only and was not run here.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** administration (`backend/verdictum/services/admin/`, `services/firm_lock.py`,
+  `services/legal_profiles.py`, `api/admin.py`).
+- **Priority:** Low.
+- **Before:** `services/admin.py` had 1,571 lines and about 60 functions in eight sections: helpers, users,
+  invitations, settings, AI model settings, usage, audit log, jobs and taxonomy. There was also a cycle:
+  `services/legal_profiles.py` imported the private helper `_lock_firm` from `services/admin.py`, which imported
+  `legal_profiles` inside two functions to avoid a circular import at load time.
+- **Why it matters:** each admin change meant working in one long module, and a private helper used across modules
+  hid a dependency.
+- **What was done:** the proposal as written, with `common.py` for the helpers several areas share.
+- **Size:** Medium.
+- **Where it is referenced:** [api.md](api.md), [architecture.md](architecture.md),
+  [building-blocks.md](building-blocks.md) (the technical-debt row on the shared private helper was removed),
+  [data-model.md](data-model.md), [development.md](development.md),
+  [requirements-traceability.md](requirements-traceability.md), [security.md](security.md) and
+  [workflows.md](workflows.md) name the new modules.
 
 ### FU-11: Make the slow template-language test reliable under load
 
