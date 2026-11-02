@@ -56,232 +56,65 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 
 ## Screenshots
 
-These screenshots show the **English interface**, the default. They were captured on 2026-10-28 from the
-**local Docker stack** (`docker compose`, the local evaluation profile of `.env.example`, Caddy on
-`http://localhost:8080`), freshly loaded with the demo seed. A browser signed in through the real login form as the
-administrator of a demo firm: Dr. Kovács Anna of the Hungarian firm, and Adv. Meera Deshpande of the Indian firm
-([below](#india-legal-profile-english-hindi-and-marathi)).
+These screenshots show Verdictum with the **English interface and English case content**. They were captured on
+2026-10-28 from the **local Docker stack** (`docker compose`, the local evaluation profile of `.env.example`,
+Caddy on `http://localhost:8080`), freshly loaded with the demo seed. A browser signed in through the real login
+form as the administrator of a fictional demo firm, *Deshpande & Associates, Advocates*.
 
 - **Offline demo mode.** No live Claude API call was made. Every AI result shown is the deterministic output of
-  the offline [demo provider](#demo-offline-mode) on the fictional sample cases. The screenshots show how the
+  the offline [demo provider](#demo-offline-mode) on the fictional sample case. The screenshots show how the
   product works, not the quality of Claude's answers.
 - **Fictional data.** All firms, people, companies and cases are fictional. The data was loaded by the demo seed
-  (`make stack-seed`; see [Demo data](#demo-data-evaluation-only)). The seed also gives the demo an
-  **illustrative history**: the records are dated over the past weeks, and the AI usage and cost figures in the
-  usage report and on the dashboard are illustrative demo figures (rows labelled *illustrative*), not real
-  Claude bills.
-- **Only the interface is translated.** The Hungarian sample case is Hungarian, so its documents, the AI output
-  and the template texts stay Hungarian in the English interface; the Indian case keeps its English, Hindi and
-  Marathi documents. Page references are interface text: the English interface shows *Page 1* where the
-  Hungarian one shows *1. oldal* (the label stored with each passage, which the prompts and citations use, stays
-  in the document's language).
-- **All screenshots** are in [docs/screenshots.md](docs/screenshots.md), with a caption for each: 23 of the
-  English interface and a second gallery of 22 of the
-  [Hungarian interface](docs/screenshots.md#hungarian-interface-magyar). The Hungarian set was captured on
-  2026-10-19, before the language dropdown replaced the HU/EN switch. A third gallery of 19 shows the
-  [Indian demo firm](docs/screenshots.md#indian-demo-firm-india-legal-profile) (a selection in the English
-  interface [below](#india-legal-profile-english-hindi-and-marathi)).
+  (`make stack-seed`; see [Demo data](#demo-data-evaluation-only)), which also dates the records over the past
+  weeks.
+- **All screenshots** are in [docs/screenshots.md](docs/screenshots.md), with a caption for each, including the
+  other interface languages (Hungarian, Hindi and Marathi) and documents in other languages.
 
 ### Sign-in
 
-Sign-in is by invitation only; there is no public registration. The interface opens in English; the language
-dropdown at the top right switches it to Magyar (Hungarian).
+Sign-in is by invitation only; there is no public registration. The interface opens in English, and each user
+can pick another interface language from the dropdown at the top right.
 
 ![Verdictum sign-in page in English, with the language dropdown at the top right](docs/images/screenshots-en/01-login.png)
 
-### Dashboard
-
-The lawyer's open cases, the documents in them, and this month's AI cost against the firm's monthly budget
-(illustrative demo figures, ₹2,780.35 of ₹4,797.50 in this screenshot: US$28.98 of US$50.00 at the default rate
-of ₹95.95 per US$). The *DEMO MODE* badge marks the offline demo provider.
-
-![Dashboard with open cases, document count and AI cost against the monthly budget](docs/images/screenshots-en/02-dashboard.png)
-
 ### Cases
 
-The case list with search and a status filter. A firm administrator sees every case of the firm and manages
-its team, but cannot open a case's content without joining it (*Not a member*), and joining is audited.
+The case list with search and a status filter: each case with its number, client, case type, procedural stage,
+the user's role in it and its document count.
 
-![Case list with four open cases, one of which the administrator is not a member of](docs/images/screenshots-en/03-cases.png)
+![Case list with four open cases, their clients, case types, procedural stages and roles](docs/images/screenshots-in/en/01-cases-list.png)
 
 The case overview: the case details, the content counts and the five workflow steps from the uploaded documents
-to a draft submission, all done for the sample case.
+to a draft submission, all done for the sample case, a fictional cheque-dishonour matter.
 
-![Case overview with the case details, the content counts and the five completed workflow steps](docs/images/screenshots-en/04-case-overview.png)
-
-### Documents with OCR
-
-Every upload has a document language (here Hungarian), which selects the OCR models, the search configuration
-and the page labels. The five sample documents of the case are all processed, each with its language badge. The
-scanned final invoice has no text layer, so Tesseract recognised its text (*OCR* badge). Word files have no
-fixed pages, so their *Pages* cell counts paragraph blocks.
-
-![Documents tab with the document language select and five processed Hungarian documents, one marked OCR](docs/images/screenshots-en/05-documents.png)
-
-The document viewer shows the text Tesseract recognised on the scanned invoice: raw OCR output, with the
-occasional recognition error a real scan produces. A source reference opens the document at the cited passage,
-highlighted (here the totals).
-
-![Document viewer with the OCR text of the scanned invoice and the totals passage highlighted](docs/images/screenshots-en/06-document-viewer.png)
-
-### Full-text search
-
-A search for *kötbér* (penalty for late performance) across the case's documents: eight hits in the contract,
-the e-mail export and the payment demand, each with its page or paragraph and the matches highlighted,
-including inflected and compound forms such as *kötbért* and *kötbérigényét*.
-
-![Search results for "kötbér" with eight highlighted hits in three documents, below the case header and tabs](docs/images/screenshots-en/07-search.png)
+![Case overview with the case details, the content counts and the five completed workflow steps](docs/images/screenshots-in/en/02-case-overview.png)
 
 ### Guided analysis: facts, legal issues, evidence
 
-Step 1, the facts, below the three-step stepper. The source verification confirms that all 38 statements are
-backed by a quote that the server found in the cited passage. Each party, date and amount carries source chips.
+Step 1, the facts, below the three-step stepper. The source verification confirms that all 20 statements are
+backed by a quote that the server found in the cited passage. The case summary is followed by the parties, each
+with source chips that open the cited page or paragraph.
 
-![Facts step with the source verification and the parties table with source chips](docs/images/screenshots-en/08-analysis-facts.png)
+![Facts step with the source verification, the case summary and the parties table with source chips](docs/images/screenshots-in/en/07-analysis-facts.png)
 
-Step 2, the legal issues, run with the lawyer's guidance ("look especially at the penalty and the set-off"). The
-demo generator moved the issues that match the guidance's keywords to the front and says so in the assessment;
-a real model weighs the guidance itself. Two statements have no verified source and are flagged in red.
+Step 3, the evidence and its gaps: missing evidence by priority, with the reason each item is needed, and the
+contradictions between the documents, each backed by the passages that contradict each other.
 
-![Legal issues step with the lawyer's guidance, the source verification and the preliminary assessment](docs/images/screenshots-en/09-analysis-issues.png)
+![Evidence step with missing evidence by priority and contradictions between documents](docs/images/screenshots-in/en/08-analysis-evidence.png)
 
-Step 3, the evidence and its gaps: missing evidence by priority, and contradictions between the documents.
+### Firm settings
 
-![Evidence step with missing evidence by priority and contradictions between documents](docs/images/screenshots-en/10-analysis-evidence.png)
+The firm administrator's settings: the firm name, the legal profile with *Install missing defaults*, the default
+document language, the switch for AI vision re-reading of low-confidence scans (greyed out here because the
+deployment switch is off), the two-step verification policy and the monthly AI budget. The budget is shown in
+rupees at a fixed rate (`VERDICTUM_USD_INR_RATE`, default 95.95, verify); costs are stored and billed in US$.
 
-### Source drawer
+![Firm settings with the firm name, the legal profile, the default document language, the security policy and the monthly AI budget](docs/images/screenshots-in/en/12-firm-settings-profile.png)
 
-Every source chip opens the cited passage: the document, the page or paragraph, the verification result, the
-quote, and the full passage with the quoted text highlighted. For an answer to a question, that is the sentence
-the answer quotes; when the answer cites a passage without quoting it, the drawer says that the whole passage is
-cited. A source whose document was deleted shows its stored file name and quote.
-
-![Source drawer with the cited passage of the handover protocol highlighted](docs/images/screenshots-en/11-source-drawer.png)
-
-### Questions and answers with citations
-
-Each answer quotes the documents; the numbered chip after a quote opens its source, and the sources are listed
-below. In demo mode the answers come from keyword matching, and the model is shown as `demo-offline`. The
-question box at the bottom holds a typed, not yet sent, follow-up question.
-
-![Question and answer history with cited answers and source lists](docs/images/screenshots-en/12-qa.png)
-
-### Draft editor with review flags
-
-A statement of claim (*keresetlevél*) generated from a firm template, at its current version (v3). A
-`[[HIÁNYZÓ: …]]` marker stands in for a fact the documents do not give (the competent court) instead of an
-invented one, and the paragraph carries a review note. The review panel counts the flagged paragraphs and lists
-the missing information.
-
-![Draft editor with a missing-data marker, a review note, source chips and the review panel](docs/images/screenshots-en/14-draft-editor.png)
-
-### Version comparison
-
-A word diff from version 1 (AI generation) to version 3. Version 2 was an AI revision: on the lawyer's feedback
-the facts section gained a paragraph quoting clause 7.3 of the contract (minor defects are no ground to refuse
-acceptance), named as exhibit A/2. In version 3 the lawyer filled in the fee-payment exhibit by hand.
-
-![Version comparison from version 1 to version 3 with inserted and deleted words](docs/images/screenshots-en/15-version-diff.png)
-
-### Templates
-
-Drafts are built from the firm's templates, which are filtered by case type, procedural stage and objective. The
-template editor holds the basic data, the placeholders that fixed text may use and the sections, each either
-written by the AI from the case documents or inserted as fixed text. The template language (Hungarian here) is
-the language of the drafts, not of the interface. Saving a template increases its version, and each draft
-records the version it was made from.
-
-![Template editor with basic data, the list of placeholders and the first section](docs/images/screenshots-en/17-template-editor.png)
-
-### Administration: users, costs and audit
-
-Firm administrators manage the users and invitations: role, status, two-step verification and last sign-in of
-each user, and the pending invitations. An invitation link is valid for 72 hours and can be used once.
-
-![Users table with four users, one with two-step verification on, and the invitations section with one pending invitation](docs/images/screenshots-en/18-admin-users.png)
-
-The administrator's usage report: the monthly budget, AI calls, tokens, the daily cost and a breakdown by
-purpose. The English, Hindi and Marathi interface show amounts in rupees at a fixed rate
-(`VERDICTUM_USD_INR_RATE`, default 95.95, verify) with Indian digit grouping and two decimals (₹2,780.35 /
-₹4,797.50 in the screenshot below, with the rate named above the budget card); the Hungarian interface keeps US$
-(*50,00 USD*) with two decimals for totals and budgets and four for per-purpose and per-call costs. Costs are
-stored, billed and exported in US$. The cost
-figures are **illustrative demo data** written by the seed (Claude token counts priced with the app's price
-table, rows labelled *illustrative*); the demo provider's own calls cost nothing.
-
-![Usage and costs page with the monthly budget, usage tiles, a daily chart and a breakdown by purpose](docs/images/screenshots-en/19-admin-usage.png)
-
-The audit log with filters for action type, actor and day range, and a CSV export, here filtered to the lawyer
-who uploaded the sample documents, ran the analyses, asked questions and drafted. Each entry has the time, the
-action with its machine name, the actor, the affected item and the IP address.
-
-![Audit log filtered to one lawyer, with his draft, question and analysis entries](docs/images/screenshots-en/20-admin-audit.png)
-
-### Language menu
-
-English is the default and Magyar is a full Hungarian translation of every screen; each user's choice is saved
-on their account and on the device. Hindi (हिन्दी) and Marathi (मराठी) are selectable as well: their texts are
-machine translations awaiting review by a native speaker, so the dropdown marks them with an *MT* badge (see
-[docs/translations.md](docs/translations.md)). The interface language never changes the language of documents, OCR
-or AI output.
-
-![The language dropdown with English selected, and Magyar, Hindi and Marathi selectable, Hindi and Marathi with the MT badge](docs/images/screenshots-en/23-language-menu.png)
-
-More in [docs/screenshots.md](docs/screenshots.md): the drafts list, the template list, account security with
-MFA, the dashboard switched to Magyar, and the complete
-[Hungarian interface gallery](docs/screenshots.md#hungarian-interface-magyar).
-[docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes every screen in detail. The sample
-case is the fictional Hungarian commercial dispute in [`samples/`](samples/README.md). Its five documents are a
-contract, handover minutes, a **scanned** final invoice, correspondence and a payment demand, with deliberate
-evidence gaps and contradictions.
-
-### India legal profile: English, Hindi and Marathi
-
-The fictional Indian demo firm *Deshpande & Associates, Advocates* uses the India legal profile. Its sample
-case, *Mulshi Valley Building Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)* (DA/2026/0138), is a
-cheque-dishonour matter with five documents in English, Hindi and Marathi, one of them a scanned cheque return
-memo ([`samples/in/`](samples/in/README.md)). These shots were captured on 2026-10-28 from the local Docker stack
-in offline demo mode, signed in as the firm's administrator, Adv. Meera Deshpande, with the English interface.
-The case content (documents, AI output, drafts) keeps its own language whatever the interface language.
-
-Every upload has a document language, which selects the OCR models, the search configuration and the page
-labels. A search for धनादेश (cheque) finds the Marathi reply notice and the scanned memo. The memo's text is
-real Tesseract output (`mar+eng`) on the generated scan, with the small recognition errors OCR makes
-(`FICTONUCG2?` for the IFSC code `FICT0NUC021`, `रे` for `₹`).
-
-![Documents tab of the Indian sample case: the document language at upload, and a search for a Marathi word with hits in the scanned memo and the Marathi reply](docs/images/screenshots-in/en/06-search-devanagari.png)
-
-Questions and answers on the Indian case. The case language is English, so the answers are in English, also
-for the question asked in Marathi. Each quote keeps the language of its source (the Marathi reply, the scanned
-memo, the English notice), and the numbered chip after it opens the cited passage. In demo mode the answers come
-from keyword matching.
-
-![Two answered questions, one asked in Marathi, with English answers quoting the Marathi reply, the scanned memo and the English notice](docs/images/screenshots-in/en/09-qa.png)
-
-The complaint under sections 138 and 142 of the Negotiable Instruments Act, generated in Marathi from a
-starter template; the interface around it stays English. A `[[MISSING: …]]` marker stands in for the
-magistrate's court and its place, which the documents do not give, and the review panel lists the missing
-information.
-
-![Marathi complaint draft in the English interface, with a missing-data marker and the review panel](docs/images/screenshots-in/en/11-draft-marathi.png)
-
-The nine India starter templates: the section 138 legal notice in English, Hindi and Marathi, the complaint
-in English and Marathi, a plaint, a written statement, a regular bail application and a consumer complaint.
-Each is marked *Starter template – must be reviewed by an advocate* until an administrator marks it as
-reviewed; their statutory references are hints to verify.
-
-![Template list with the nine India starter templates in English, Hindi and Marathi](docs/images/screenshots-in/en/10-templates-starter.png)
-
-The firm settings: the legal profile with *Install missing defaults*, the default document language, and the
-switch for AI vision re-reading of low-confidence scans, which is off for new India-profile firms (greyed out
-here because the deployment switch is off too).
-
-![Firm settings with the India legal profile, the default document language and the vision switch](docs/images/screenshots-in/en/12-firm-settings-profile.png)
-
-The full India set (13 shots in the English interface, and three each in the Hindi and the Marathi interface)
-is in
-[`docs/images/screenshots-in/`](docs/images/screenshots-in/), with captions in
-[docs/screenshots.md](docs/screenshots.md#indian-demo-firm-india-legal-profile).
+More in [docs/screenshots.md](docs/screenshots.md): documents with OCR, full-text search, questions and answers
+with citations, the draft editor with review flags, version comparison, templates, users, usage and costs, the
+audit log and the language menu. [docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes
+every screen in detail.
 
 ## What it does
 
