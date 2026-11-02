@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 187 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 434 | users, invitations, usage, budget notice, audit log, jobs, settings, AI model and effort per feature, categories | MT, review pending | MT, review pending |
+| `admin` | 436 | users, invitations, usage, budget notice, audit log (with the AI budget alert), jobs, settings, AI model and effort per feature, categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,547** | | | |
+| **Total** | **1,549** | | | |
 
-The 1,547 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,549 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -88,7 +88,9 @@ deleted document), plus 4 keys of the rupee display of 2026-10-28 (`admin:money.
 2026-10-28 (the 34 `admin:ai_models.*` keys of the settings card, among them 10 feature titles and hints and 5
 effort names, and `admin:audit.actions.firm_ai_model_settings_changed`), plus `common:ai_paused` (2026-10-30,
 follow-up FU-1: the notice and tooltip of the AI buttons while the firm's AI budget is used up), plus the 4
-`admin:usage.budget.notice.*` keys of the administrators' budget notice of 2026-10-30 (follow-up FU-2).
+`admin:usage.budget.notice.*` keys of the administrators' budget notice of 2026-10-30 (follow-up FU-2), plus 2
+keys of the AI budget alert of 2026-11-02 (FU-2: `admin:audit.actions.firm_ai_budget_threshold_reached` and
+`admin:jobs.kinds.budget_alert_email`).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -109,6 +111,32 @@ pending**: Hindi "जब तक कोई प्रशासक फ़र्म 
 The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30 (`admin:usage.budget.notice.*`) are
 machine-written, **native review pending**; the Hungarian ones were written with the English ones and use
 *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded` does.
+
+The Hindi and Marathi texts of the 2 AI budget alert keys of 2026-11-02 are machine-written, **native review
+pending**: `admin:audit.actions.firm_ai_budget_threshold_reached` Hindi "मासिक AI बजट का 90% या 100% उपयोग हुआ",
+Marathi "मासिक AI अंदाजपत्रकाचा 90% किंवा 100% वापर झाला" (English "Monthly AI budget 90% or 100% used", Hungarian
+"A havi MI-költségkeret 90%-a vagy 100%-a felhasználva"); `admin:jobs.kinds.budget_alert_email` Hindi "AI बजट
+सूचना ई-मेल", Marathi "AI अंदाजपत्रक सूचना ई-मेल" (English "AI budget alert e-mail", Hungarian "MI-költségkeret
+értesítő e-mail").
+
+**Texts outside the interface bundles: the AI budget alert e-mail.** The e-mail that the worker sends to a firm's
+administrators when the firm first reaches 90% and 100% of its monthly AI budget in a month is written in the
+administrator's interface language, but its texts live in the backend, not in these bundles:
+`backend/verdictum/services/budget_alerts.py` (`TEXTS`, one `AlertTexts` per language). Its titles and its two main
+sentences are the administrators' budget notice (`admin:usage.budget.notice.*`, see above), so the page and the
+e-mail say the same; keep them in step when either changes. The other parts were written on 2026-11-02: the
+greeting (Hindi "नमस्ते {name},", Marathi "नमस्कार {name},", Hungarian "Tisztelt {name}!"), the labels *Firm*,
+*Month*, *Usage and costs* and *Change budget* (Hindi "फ़र्म", "महीना", "उपयोग और लागत", "बजट बदलें"; Marathi "फर्म",
+"महिना", "वापर आणि खर्च", "अंदाजपत्रक बदला", the last two as in `common:nav.admin_usage` and
+`admin:usage.budget.manage`), the rupee note (the text of `admin:money.rate_hint`) and the closing line, Hindi
+"आपको यह ई-मेल इसलिए मिला है क्योंकि आप Verdictum में इस फ़र्म के प्रशासक हैं। यह महीने में अधिकतम दो बार भेजा जाता है: जब बजट का 90%
+उपयोग हो जाता है और जब बजट समाप्त हो जाता है।", Marathi "तुम्ही Verdictum मध्ये या फर्मचे प्रशासक असल्यामुळे तुम्हाला हा ई-मेल
+मिळाला आहे. तो महिन्यातून जास्तीत जास्त दोनदा पाठवला जातो: अंदाजपत्रकाचा 90% वापर झाल्यावर आणि अंदाजपत्रक संपल्यावर." The
+Hindi and Marathi e-mail texts are machine-written, **native review pending**; Hindi sentences end with the danda
+and Marathi ones with the full stop, as in the interface (a test checks that the Marathi e-mail has no danda). The
+Hungarian e-mail uses *MI*, never *AI*, like the Hungarian interface. The frontend parity and terminology tests do
+not see these backend texts; `backend/tests/test_budget_alerts.py` checks the subject, the main sentence and the
+money format of each language.
 
 ## 2. Where the texts live and how they load
 

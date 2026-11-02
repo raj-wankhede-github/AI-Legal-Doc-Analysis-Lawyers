@@ -17,14 +17,15 @@ import base64
 import binascii
 import re
 from decimal import Decimal
+from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Publicly known development key. Production refuses to start with it (see ``production_problems``).
@@ -35,6 +36,8 @@ _PURPOSE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MIN_MASTER_KEY_BYTES = 32
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+# addr-spec of VERDICTUM_SMTP_FROM: one "@", no white space or angle brackets (the display name is optional).
+_MAIL_ADDRESS_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
 
 
 def decode_key(value: str) -> bytes:
@@ -128,6 +131,18 @@ class Settings(BaseSettings):
     # a budget typed in whole rupees reads back exactly as typed (one cent < ₹1).
     usd_inr_rate: Decimal = Field(default=Decimal("95.95"), gt=0, le=1000, max_digits=8, decimal_places=4)
 
+    # Outgoing e-mail over SMTP (services/mail.py). An empty host turns e-mail off (the default): nothing is
+    # sent. Used for the AI budget alerts to a firm's administrators (services/budget_alerts.py); invitation
+    # links are still copied by hand. "starttls" upgrades a plain connection (port 587), "tls" connects with
+    # TLS from the start (port 465), "none" sends in clear text (a relay on the same host only).
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_username: str = ""
+    smtp_password: SecretStr | None = None
+    smtp_from: str = ""
+    smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+
     worker_embedded: bool = False
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=300)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -175,6 +190,47 @@ class Settings(BaseSettings):
         decode_key(value.get_secret_value())  # raises ValueError on garbage
         return value
 
+    @field_validator("smtp_host", "smtp_username", "smtp_from")
+    @classmethod
+    def _strip_smtp_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("smtp_host")
+    @classmethod
+    def _validate_smtp_host(cls, value: str) -> str:
+        if value and (any(char.isspace() for char in value) or "/" in value):
+            raise ValueError("VERDICTUM_SMTP_HOST must be a host name or IP address, without scheme or path")
+        return value
+
+    @field_validator("smtp_password", mode="before")
+    @classmethod
+    def _empty_password_is_unset(cls, value: object) -> object:
+        # docker-compose passes an unset variable as "" (``${VERDICTUM_SMTP_PASSWORD:-}``).
+        if isinstance(value, str) and not value:
+            return None
+        return value
+
+    @field_validator("smtp_from")
+    @classmethod
+    def _validate_smtp_from(cls, value: str) -> str:
+        if not value:
+            return value
+        _, address = parseaddr(value)
+        if "\r" in value or "\n" in value or not _MAIL_ADDRESS_RE.fullmatch(address):
+            raise ValueError(
+                "VERDICTUM_SMTP_FROM must be an e-mail address, optionally with a name: "
+                "Verdictum <noreply@example.com>"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _check_smtp(self) -> Self:
+        if self.smtp_host and not self.smtp_from:
+            raise ValueError("VERDICTUM_SMTP_FROM is required when VERDICTUM_SMTP_HOST is set")
+        if bool(self.smtp_username) != (self.smtp_password is not None):
+            raise ValueError("VERDICTUM_SMTP_USERNAME and VERDICTUM_SMTP_PASSWORD must be set together")
+        return self
+
     # ------------------------------------------------------------------ derived properties
     @property
     def is_production(self) -> bool:
@@ -187,6 +243,11 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def mail_enabled(self) -> bool:
+        """True when outgoing e-mail is configured (``VERDICTUM_SMTP_HOST`` is set)."""
+        return bool(self.smtp_host)
 
     @property
     def uses_dev_master_key(self) -> bool:
@@ -265,6 +326,8 @@ class Settings(BaseSettings):
             problems.append(f"VERDICTUM_ALLOWED_ORIGINS must use https in production: {', '.join(insecure)}")
         if not self.public_url.startswith("https://"):
             problems.append("VERDICTUM_PUBLIC_URL must use https in production")
+        if self.smtp_host and self.smtp_security == "none" and self.smtp_password is not None:
+            problems.append("VERDICTUM_SMTP_SECURITY=none would send the SMTP password unencrypted")
         return problems
 
 

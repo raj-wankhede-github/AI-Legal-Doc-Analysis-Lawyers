@@ -771,7 +771,7 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 
 | Gap | Impact on workflows | Planned direction |
 |---|---|---|
-| **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. | SMTP or transactional e-mail integration |
+| **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. The only e-mail is the AI budget alert to administrators (90% and 100% of the monthly budget, when SMTP is configured) | Send invitations and other notifications through the same SMTP delivery (`backend/verdictum/services/mail.py`) |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
 | **End-to-end browser tests** of these workflows | Workflows are verified by API and component tests. The only browser specs (`frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts`) sign in and capture screenshots of seeded data; they do not carry out the workflows | Functional Playwright specs for the workflows above, run in CI |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |

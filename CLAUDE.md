@@ -33,17 +33,16 @@ demo provider by default (no API key, no cost), or Claude through the direct API
   others are standing instructions): the product name stays Verdictum, the repository stays private, the
   Hungarian screenshot set is locked, and the AI efforts stay as they are (below).
 - **Before starting an entry,** check its status and priority. Some cannot be finished by an agent alone: FU-3
-  needs paid API calls and a lawyer, FU-8 was not chosen by the owner, FU-9 needs a native speaker, the e-mail
-  part of FU-2 waits for the roadmap item, and OB-1's next step (another Tesseract model in the api image) needs
-  the owner's decision.
+  needs paid API calls and a lawyer, FU-8 was not chosen by the owner, FU-9 needs a native speaker, and OB-1's
+  next step (another Tesseract model in the api image) needs the owner's decision.
 - Which documents a change also touches: "Keeping the documentation current" in `docs/README.md`.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
-| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
-| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`; the next one is `0005`): schema, PostgreSQL RLS, grants, triggers, search indexes |
+| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`; `mail.py` outgoing e-mail over SMTP, off unless `VERDICTUM_SMTP_HOST` is set, used by the AI budget alerts of `budget_alerts.py`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
+| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`, `0005_firm_budget_alerts`; the next one is `0006`): schema, PostgreSQL RLS, grants, triggers, search indexes |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
 | `frontend/e2e/` | Playwright screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`; not a functional suite; not run in CI) |
@@ -90,8 +89,8 @@ run the full suites before declaring work done.
   per tenant, `RLS_EXEMPT_TABLES`) in `backend/tests/test_migrations.py`. Never rely on only one of the two layers.
 - **Every schema change has an Alembic migration** (a new revision; never edit a released one), with a working
   `downgrade()`. Update `HEAD` in `backend/tests/test_migrations.py` and add the revision's own tests there,
-  following those of `0004` (`test_offline_sql_of_0004_…`, `test_sqlite_0004_round_trip_…`,
-  `test_postgres_downgrade_0004_…`). The `-m postgres` tests of `test_migrations.py` and the CI Backend job run
+  following those of `0004` and `0005` (`test_offline_sql_of_0005_…`, `test_sqlite_0005_round_trip_…`,
+  `test_postgres_downgrade_0005_…`). The `-m postgres` tests of `test_migrations.py` and the CI Backend job run
   upgrade, check and downgrade on PostgreSQL, so `make test-pg ARGS="-m postgres"` is the minimum. For a manual
   run from `backend/` (`alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head`, `alembic check`
   for drift against the ORM), point `VERDICTUM_MIGRATION_DATABASE_URL` at a throwaway PostgreSQL database

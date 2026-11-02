@@ -315,7 +315,7 @@ The firm's users with role, status, two-step verification status and last sign-i
 for a new invitation and the pending invitation for `gyakornok@kovacs-tarsai.example`. Dr. Tóth Márton has
 two-step verification switched on (*Enabled*); the seed gave his demo account a random secret that is stored
 only encrypted and never shown. An invitation link is valid for 72 hours and can be used once. Verdictum does
-not send e-mail, so the administrator copies the link.
+not e-mail invitations, so the administrator copies the link.
 
 ![Users table with four users, one with two-step verification on, and the invitations section with one pending invitation](images/screenshots-en/18-admin-users.png)
 

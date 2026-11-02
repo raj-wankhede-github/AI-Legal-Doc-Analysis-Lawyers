@@ -336,6 +336,7 @@
       "firm_legal_profile_changed": "Legal profile changed",
       "firm_defaults_installed": "Default categories and templates installed",
       "firm_ai_model_settings_changed": "AI model or effort changed",
+      "firm_ai_budget_threshold_reached": "Monthly AI budget 90% or 100% used",
       "job_retried": "Background job retried",
       "taxonomy_created": "Category created",
       "taxonomy_updated": "Category updated",
@@ -384,7 +385,8 @@
       "document_ingest": "Document processing",
       "analysis_run": "AI analysis",
       "draft_generate": "Draft generation",
-      "draft_revise": "Draft revision"
+      "draft_revise": "Draft revision",
+      "budget_alert_email": "AI budget alert e-mail"
     },
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "Next run: {{date}}",

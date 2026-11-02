@@ -336,6 +336,7 @@
       "firm_legal_profile_changed": "विधिक प्रोफ़ाइल बदली गई",
       "firm_defaults_installed": "डिफ़ॉल्ट श्रेणियाँ और टेम्पलेट इंस्टॉल किए गए",
       "firm_ai_model_settings_changed": "AI मॉडल या प्रयास स्तर बदला गया",
+      "firm_ai_budget_threshold_reached": "मासिक AI बजट का 90% या 100% उपयोग हुआ",
       "job_retried": "पृष्ठभूमि कार्य दोबारा चलाया गया",
       "taxonomy_created": "श्रेणी बनाई गई",
       "taxonomy_updated": "श्रेणी अपडेट की गई",
@@ -384,7 +385,8 @@
       "document_ingest": "दस्तावेज़ प्रोसेसिंग",
       "analysis_run": "AI विश्लेषण",
       "draft_generate": "मसौदा निर्माण",
-      "draft_revise": "मसौदा संशोधन"
+      "draft_revise": "मसौदा संशोधन",
+      "budget_alert_email": "AI बजट सूचना ई-मेल"
     },
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "अगला रन: {{date}}",

@@ -24,6 +24,8 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +66,7 @@ from verdictum.models import (
     Draft,
     DraftVersion,
     Firm,
+    FirmBudgetAlert,
     Job,
     QAExchange,
     TaxonomyItem,
@@ -219,6 +222,14 @@ def _seed_firm(session: Session, label: str) -> SeededFirm:
         ),
         AuditEvent(id=uuid.uuid4(), firm_id=firm.id, action="case.created", case_id=case.id),
         Job(id=uuid.uuid4(), firm_id=firm.id, kind="noop.test", status="succeeded", case_id=case.id),
+        FirmBudgetAlert(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            month=date(2026, 11, 1),
+            threshold=90,
+            budget_usd=Decimal("100.00"),
+            spent_usd=Decimal("90.5"),
+        ),
     ]
     session.add_all(rows)
     session.flush()

@@ -156,7 +156,7 @@ flowchart TB
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
 | SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; English, Hungarian, Hindi and Marathi (the last two machine-translated) | `frontend/src/` | Static files |
 | `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (75 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
-| `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
+| `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email` (the AI budget alert e-mail, over SMTP when configured); recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
 | `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, full-text search per content language (Hungarian, English, Devanagari), RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
 | `storage` volume | Local filesystem | Encrypted original files, `<firm_id>/<key[:2]>/<key>.vde` | `backend/verdictum/services/storage.py` | Swap the `StorageBackend` protocol implementation (for example object storage) |
@@ -538,6 +538,7 @@ flowchart LR
     worker --- egress(("egress network"))
     edge -->|"outbound HTTPS"| llm["Claude API or Bedrock"]
     egress -->|"outbound HTTPS"| llm
+    egress -.->|"SMTP, when configured"| smtp["Mail server"]
     api -.- vol[("storage volume")]
     worker -.- vol
     db -.- pg[("pgdata volume")]
@@ -546,7 +547,7 @@ flowchart LR
 | Aspect | Production setting (from `docker-compose.yml`) |
 |---|---|
 | Published ports | Only `web`; bound to `VERDICTUM_BIND_ADDRESS` (default `127.0.0.1`), ports `VERDICTUM_HTTP_PORT` / `VERDICTUM_HTTPS_PORT` (default 8080 / 8443; 80 / 443 with a real domain) |
-| Networks | `data` is internal (no route out); `edge` connects Caddy and the API and gives the API outbound HTTPS for Q&A; `egress` gives the worker outbound HTTPS |
+| Networks | `data` is internal (no route out); `edge` connects Caddy and the API and gives the API outbound HTTPS for Q&A; `egress` gives the worker outbound HTTPS and, when e-mail is configured, SMTP to the mail server |
 | Database roles | `verdictum_owner` (owns schema, runs migrations, `NOBYPASSRLS`), `verdictum_app` (API and worker, `NOBYPASSRLS NOINHERIT`, connection limit, `idle_in_transaction_session_timeout=5min`), superuser only for bootstrap and backups (`deploy/postgres/init/01-roles.sh`) |
 | Container hardening | All five services: read-only root filesystem, `tmpfs` for `/tmp`, `cap_drop: [ALL]`, `no-new-privileges`, memory and PID limits, non-root users (backend uid 10001, Caddy uid 10002, PostgreSQL uid 70), rotated `json-file` logs |
 | Start order | `db` healthy → `migrate` completes → `api` and `worker` → `web` (after `api` is healthy on `/api/ready`) |
@@ -620,7 +621,7 @@ machine translations awaiting native review (an *MT* badge in the dropdown); the
 first use (`ensureLanguageLoaded`), and every font stack of the app (`frontend/src/theme.ts`, the document viewer's
 serif stack; `fontStacks.test.ts`) uses the self-hosted Noto Sans Devanagari font for Devanagari text
 (`@fontsource/noto-sans-devanagari`, OFL-1.1, loaded through a `unicode-range` only for Devanagari text, so CSP
-`font-src 'self'` holds). All four locales have the same 1,547 keys in eleven namespaces (`parity.test.ts`). The
+`font-src 'self'` holds). All four locales have the same 1,549 keys in eleven namespaces (`parity.test.ts`). The
 Hindi and Marathi texts were machine-translated on 2026-10-20; as of 2026-10-27 the review by native speakers and
 an Indian advocate had not started. Review status, glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for the UI to
 show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
@@ -820,7 +821,7 @@ Honest status as of 2026-10-17; rows 3, 4, 12 and 17 were updated and rows 20 to
 | 4 | **No functional E2E tests.** The two Playwright specs, `frontend/e2e/screenshots.spec.ts` (Hungarian demo firm) and `screenshots-in.spec.ts` (Indian demo firm), sign in and capture the screenshots against a seeded stack; no spec drives the core workflow, and Playwright does not run in CI. | Medium | Unit and integration tests on both tiers; compose smoke test in CI; the screenshot specs and the language smoke script (`deploy/scripts/smoke_languages.py`) as manual checks against a running stack | Write Playwright specs for the core workflow and run them in CI |
 | 5 | **No independent security review or penetration test** | Medium | Threat model, control catalogue and security tests ([security.md](security.md)) | External review before handling real client files |
 | 6 | **No malware scanning of uploads** | Medium | Strict type, structure and macro checks; originals are only served as attachments with `nosniff` | Optional ClamAV (or similar) step in ingestion |
-| 7 | **No e-mail delivery** of invitations | Low | One-time link shown to the admin; token stored hashed and single-use | SMTP or provider integration |
+| 7 | **No e-mail delivery** of invitations | Low | One-time link shown to the admin; token stored hashed and single-use | Send them through the SMTP delivery that the AI budget alerts use since 2026-11-02 (`services/mail.py`) |
 | 8 | Synchronous Q&A ties up an API thread for the model call | Low | Per-user AI rate limit; two API processes by default | Job-based or streamed Q&A if concurrency grows |
 | 9 | Non-streaming provider calls cap practical output at about 21k tokens | Low | Default `VERDICTUM_AI_MAX_OUTPUT_TOKENS` is 16,000 | Switch to `messages.stream(...)` before raising it |
 | 10 | Price table is in code (`backend/verdictum/ai/pricing.py`); Bedrock prices may differ from first-party prices | Low | Unknown models are priced at the most expensive known rate | Price overrides through configuration |

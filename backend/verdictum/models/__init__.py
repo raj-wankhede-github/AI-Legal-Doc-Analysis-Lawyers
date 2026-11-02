@@ -15,7 +15,16 @@ from verdictum.models.drafting import (
     DraftVersion,
     Template,
 )
-from verdictum.models.ops import AI_USAGE_STATUSES, JOB_STATUSES, AIUsage, AuditEvent, Job
+from verdictum.models.ops import (
+    AI_USAGE_STATUSES,
+    BUDGET_ALERT_EMAIL_STATUSES,
+    BUDGET_ALERT_THRESHOLDS,
+    JOB_STATUSES,
+    AIUsage,
+    AuditEvent,
+    FirmBudgetAlert,
+    Job,
+)
 from verdictum.models.tenancy import (
     DEFAULT_LOCALE,
     FIRM_ROLES,
@@ -30,6 +39,8 @@ __all__ = [
     "AI_USAGE_STATUSES",
     "ANALYSIS_STATUSES",
     "ANALYSIS_STEPS",
+    "BUDGET_ALERT_EMAIL_STATUSES",
+    "BUDGET_ALERT_THRESHOLDS",
     "CASE_ROLES",
     "CASE_STATUSES",
     "DEFAULT_LOCALE",
@@ -55,6 +66,7 @@ __all__ = [
     "Draft",
     "DraftVersion",
     "Firm",
+    "FirmBudgetAlert",
     "Invitation",
     "Job",
     "QAExchange",

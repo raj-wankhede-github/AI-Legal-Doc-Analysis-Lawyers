@@ -230,6 +230,109 @@ def test_http_origins_are_a_production_problem():
     assert any("https" in p for p in s.production_problems())
 
 
+_SMTP_ENV = (
+    "VERDICTUM_SMTP_HOST",
+    "VERDICTUM_SMTP_PORT",
+    "VERDICTUM_SMTP_SECURITY",
+    "VERDICTUM_SMTP_USERNAME",
+    "VERDICTUM_SMTP_PASSWORD",
+    "VERDICTUM_SMTP_FROM",
+    "VERDICTUM_SMTP_TIMEOUT_SECONDS",
+)
+
+
+def test_email_is_off_by_default(monkeypatch):
+    for name in _SMTP_ENV:
+        monkeypatch.delenv(name, raising=False)
+    s = Settings(_env_file=None)
+    assert s.mail_enabled is False
+    assert (s.smtp_host, s.smtp_port, s.smtp_security, s.smtp_username, s.smtp_password, s.smtp_from) == (
+        "",
+        587,
+        "starttls",
+        "",
+        None,
+        "",
+    )
+    assert s.smtp_timeout_seconds == 10.0
+
+
+def test_smtp_settings_from_the_environment(monkeypatch):
+    monkeypatch.setenv("VERDICTUM_SMTP_HOST", " smtp.example.hu ")
+    monkeypatch.setenv("VERDICTUM_SMTP_PORT", "465")
+    monkeypatch.setenv("VERDICTUM_SMTP_SECURITY", "tls")
+    monkeypatch.setenv("VERDICTUM_SMTP_USERNAME", "verdictum")
+    monkeypatch.setenv("VERDICTUM_SMTP_PASSWORD", "smtp-Secret-not-real")
+    monkeypatch.setenv("VERDICTUM_SMTP_FROM", "Verdictum <noreply@example.hu>")
+    monkeypatch.setenv("VERDICTUM_SMTP_TIMEOUT_SECONDS", "5")
+    s = Settings(_env_file=None)
+    assert s.mail_enabled is True
+    assert (s.smtp_host, s.smtp_port, s.smtp_security, s.smtp_timeout_seconds) == (
+        "smtp.example.hu",
+        465,
+        "tls",
+        5,
+    )
+    assert s.smtp_password is not None and s.smtp_password.get_secret_value() == "smtp-Secret-not-real"
+    assert "smtp-Secret" not in repr(s)  # the password never appears in reprs
+
+
+def test_an_empty_smtp_password_from_compose_means_none(monkeypatch):
+    monkeypatch.setenv("VERDICTUM_SMTP_HOST", "relay.internal")
+    monkeypatch.setenv("VERDICTUM_SMTP_FROM", "noreply@example.hu")
+    monkeypatch.setenv("VERDICTUM_SMTP_USERNAME", "")
+    monkeypatch.setenv("VERDICTUM_SMTP_PASSWORD", "")  # ${VERDICTUM_SMTP_PASSWORD:-}
+    s = Settings(_env_file=None)
+    assert (s.smtp_username, s.smtp_password) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"smtp_host": "smtp.example.hu"}, "VERDICTUM_SMTP_FROM is required"),
+        ({"smtp_host": "smtp://smtp.example.hu", "smtp_from": "a@example.hu"}, "without scheme or path"),
+        ({"smtp_host": "smtp example.hu", "smtp_from": "a@example.hu"}, "without scheme or path"),
+        ({"smtp_from": "not an address"}, "must be an e-mail address"),
+        ({"smtp_from": "Verdictum <noreply@localhost>"}, "must be an e-mail address"),
+        ({"smtp_from": "a@example.hu\r\nBcc: x@example.hu"}, "must be an e-mail address"),
+        ({"smtp_username": "verdictum"}, "must be set together"),
+        ({"smtp_password": "only-a-password"}, "must be set together"),
+        ({"smtp_security": "ssl"}, "smtp_security"),
+        ({"smtp_port": 0}, "smtp_port"),
+        ({"smtp_timeout_seconds": 0}, "smtp_timeout_seconds"),
+        ({"smtp_timeout_seconds": 121}, "smtp_timeout_seconds"),
+    ],
+)
+def test_invalid_smtp_settings_are_rejected(values, message):
+    with pytest.raises(ValidationError) as info:
+        Settings(_env_file=None, **values)
+    assert message in str(info.value)
+    assert "only-a-password" not in str(info.value)  # hide_input_in_errors
+
+
+def test_smtp_password_in_clear_text_is_a_production_problem():
+    smtp = {
+        "smtp_host": "smtp.example.hu",
+        "smtp_from": "noreply@example.hu",
+        "smtp_username": "verdictum",
+        "smtp_password": "smtp-Secret-not-real",
+    }
+    clear = Settings(_env_file=None, **_production_values(**smtp, smtp_security="none"))
+    assert clear.production_problems() == [
+        "VERDICTUM_SMTP_SECURITY=none would send the SMTP password unencrypted"
+    ]
+    assert Settings(_env_file=None, **_production_values(**smtp)).production_problems() == []
+    # a relay without sign-in on the same host may use clear text
+    relay = {"smtp_host": "relay.internal", "smtp_from": "noreply@example.hu", "smtp_security": "none"}
+    assert Settings(_env_file=None, **_production_values(**relay)).production_problems() == []
+
+
+def test_compose_takes_the_smtp_password_from_env_only():
+    env = _compose_env()
+    assert env["VERDICTUM_SMTP_HOST"] == "${VERDICTUM_SMTP_HOST:-}"  # e-mail off unless set in .env
+    assert env["VERDICTUM_SMTP_PASSWORD"] == "${VERDICTUM_SMTP_PASSWORD:-}"
+
+
 def test_create_app_refuses_unsafe_production_config():
     with pytest.raises(StartupConfigurationError) as excinfo:
         create_app(Settings(_env_file=None, env="production"))

@@ -336,6 +336,7 @@
       "firm_legal_profile_changed": "कायदेशीर प्रोफाइल बदलले",
       "firm_defaults_installed": "पूर्वनिर्धारित श्रेणी आणि नमुने स्थापित केले",
       "firm_ai_model_settings_changed": "AI मॉडेल किंवा प्रयत्न पातळी बदलली",
+      "firm_ai_budget_threshold_reached": "मासिक AI अंदाजपत्रकाचा 90% किंवा 100% वापर झाला",
       "job_retried": "पार्श्वभूमी कार्य पुन्हा चालवले",
       "taxonomy_created": "श्रेणी तयार केली",
       "taxonomy_updated": "श्रेणी अद्ययावत केली",
@@ -384,7 +385,8 @@
       "document_ingest": "दस्तऐवज प्रक्रिया",
       "analysis_run": "AI विश्लेषण",
       "draft_generate": "मसुदा निर्मिती",
-      "draft_revise": "मसुदा सुधारणा"
+      "draft_revise": "मसुदा सुधारणा",
+      "budget_alert_email": "AI अंदाजपत्रक सूचना ई-मेल"
     },
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "पुढील प्रयत्न: {{date}}",

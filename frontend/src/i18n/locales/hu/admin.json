@@ -336,6 +336,7 @@
       "firm_legal_profile_changed": "Jogi profil módosítva",
       "firm_defaults_installed": "Alapértelmezett kategóriák és sablonok telepítve",
       "firm_ai_model_settings_changed": "MI-modell vagy alaposság módosítva",
+      "firm_ai_budget_threshold_reached": "A havi MI-költségkeret 90%-a vagy 100%-a felhasználva",
       "job_retried": "Háttérfeladat újraindítva",
       "taxonomy_created": "Kategória létrehozva",
       "taxonomy_updated": "Kategória módosítva",
@@ -384,7 +385,8 @@
       "document_ingest": "Dokumentumfeldolgozás",
       "analysis_run": "MI-elemzés",
       "draft_generate": "Tervezet generálása",
-      "draft_revise": "Tervezet átdolgozása"
+      "draft_revise": "Tervezet átdolgozása",
+      "budget_alert_email": "MI-költségkeret értesítő e-mail"
     },
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "Következő futás: {{date}}",

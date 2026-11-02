@@ -309,6 +309,23 @@ Since 2026-10-28 a firm administrator chooses the Claude model and effort of eac
 | Audited: one `firm.ai_model_settings_changed` per changed feature with the previous and new model and effort | `services/admin.py::update_ai_settings` | `test_admin_ai_settings.py::test_each_changed_feature_is_audited_with_previous_and_new_values` |
 | Claude Haiku 5.5 requests carry no server-side fallback parameter or beta (it has none) | `ai/anthropic_provider.py`, `ai/model_choice.py::supports_server_fallback` | `test_ai_anthropic_provider.py::test_haiku_requests_never_carry_fallbacks_or_the_beta` |
 
+### AI budget alerts and outgoing e-mail
+
+Since 2026-11-02 the moment a firm first reaches 90% and 100% of its monthly AI budget in a UTC month is recorded
+(`firm_budget_alerts`, migration `0005`) and, when SMTP is configured, e-mailed to the firm's active administrators
+([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)).
+
+| Control | Code | Proving tests |
+|---|---|---|
+| Tenant table: `firm_id` filter in the code and RLS `tenant_isolation` (ENABLE + FORCE) with grants like every tenant table; another firm and a session without a tenant see no alert | `backend/alembic/versions/0005_firm_budget_alerts.py`, `services/usage.py`, `services/budget_alerts.py` (`_load_alert` checks the job's firm) | `test_postgres_budget_alerts.py::test_other_tenants_cannot_see_the_alerts`, `test_postgres_rls.py` (one alert per seeded firm), `test_migrations.py::test_offline_sql_of_0005_adds_the_budget_alert_table_with_rls_and_grants` |
+| One alert, audit entry and e-mail job per firm, month and threshold, also under concurrency: a firm-row lock (`FOR NO KEY UPDATE`) and `INSERT … ON CONFLICT DO NOTHING` on a unique key | `services/usage.py` (`_record_thresholds`, `claim_budget_alert`) | `test_postgres_budget_alerts.py::test_two_requests_reaching_the_budget_together_record_it_once`, `::test_two_transactions_claiming_the_same_alert_get_it_once`, `test_budget_alerts.py` |
+| The alert never fails or loses the AI request: it runs in a savepoint inside the caller's transaction; a failure is logged (ids and error type only) and rolled back | `services/usage.py::_note_budget_thresholds` | `test_budget_alerts.py::test_a_failing_check_keeps_the_usage_row_and_logs_without_amounts` |
+| Recipients are only active administrators of the alert's firm | `services/budget_alerts.py::active_admins` | `test_budget_alerts.py::test_the_job_mails_each_active_admin_once_in_their_language` (lawyers, inactive administrators and other firms get nothing) |
+| SMTP secret: `VERDICTUM_SMTP_PASSWORD` is a `SecretStr`, absent from reprs and validation errors, passed to compose from `.env` only; production refuses it over a clear-text connection (`VERDICTUM_SMTP_SECURITY=none`) | `config.py` | `test_config.py::test_smtp_settings_from_the_environment`, `::test_invalid_smtp_settings_are_rejected`, `::test_smtp_password_in_clear_text_is_a_production_problem`, `::test_compose_takes_the_smtp_password_from_env_only` |
+| Transport: STARTTLS or implicit TLS with the default certificate checks (`ssl.create_default_context`); a server without STARTTLS fails instead of falling back to clear text; connection time-out | `services/mail.py` | `test_budget_alerts.py::test_a_wrong_mail_configuration_fails_the_job_for_good`, `::test_implicit_tls_without_sign_in` |
+| No header injection: subjects and recipients are put on one line; the sender is validated at start-up | `services/mail.py::build_message`, `config.py` | `test_budget_alerts.py::test_messages_keep_header_values_on_one_line`, `test_config.py::test_invalid_smtp_settings_are_rejected` |
+| Nothing private in logs or job errors: addresses, names, subjects, bodies, amounts and the password are never logged; job errors are fixed texts with a code, never the mail server's reply (which can echo an address) | `services/mail.py`, `services/budget_alerts.py` | `test_budget_alerts.py::test_the_job_mails_each_active_admin_once_in_their_language`, `::test_a_refused_address_fails_the_job_after_mailing_the_others`, `::test_mail_errors_are_classified_without_server_text` |
+
 The LLM controls are catalogued in [their own section](#llm-security-owasp-top-10-for-llm-applications-2025).
 
 ## Tenant isolation
@@ -496,8 +513,9 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   use under concurrency), applies the password policy, creates the user with the invited e-mail and role,
   revokes the browser's previous session and signs the new user in. Every invalid token state answers
   `404 not_found`.
-- **Not implemented:** e-mail delivery (the admin passes the link on), and any password-reset flow, either
-  self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
+- **Not implemented:** e-mail delivery of invitations (the admin passes the link on; Verdictum e-mails only the
+  AI budget alerts to administrators, see [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow,
+  either self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
 
 ## Authorization matrix
 
@@ -605,8 +623,10 @@ the [known gaps](#known-gaps-and-residual-risks).
 | **Extracted text, AI results, drafts, Q&A, case metadata** | **Not encrypted by the application** | Use volume or disk encryption and encrypted backups |
 | Backups (`deploy/scripts/backup.sh`) | Optional `age` encryption (`VERDICTUM_BACKUP_AGE_RECIPIENT`), strongly recommended because the dump holds the extracted text | Operator's `age` key |
 
-In transit: TLS between browser and Caddy; HTTPS from the SDK to the AI provider. Traffic between Caddy, the
-API and PostgreSQL stays on internal Docker networks and is not TLS-encrypted.
+In transit: TLS between browser and Caddy; HTTPS from the SDK to the AI provider; STARTTLS or TLS with
+certificate checks from the worker to the mail server (`VERDICTUM_SMTP_SECURITY`; clear text only when it is
+`none`, for a relay on the same host). Traffic between Caddy, the API and PostgreSQL stays on internal Docker
+networks and is not TLS-encrypted.
 
 ### Key derivation
 
@@ -813,6 +833,9 @@ Which ones apply depends on the deployment:
 - the hosting provider (operator's choice);
 - **Anthropic**, when `anthropic` is selected;
 - **AWS**, when `bedrock` is selected;
+- the **mail provider**, when SMTP is configured: it receives the AI budget alerts, that is the administrators'
+  names and e-mail addresses, the firm's name, the month's AI spend and the budget, and links to the instance
+  (no document content);
 - the ACME certificate authority (Let's Encrypt or ZeroSSL), which receives the domain name only.
 
 There are no analytics, CDNs or external fonts. See [Third-party components](third-party.md).
@@ -914,6 +937,7 @@ items, depth 4). Recorded actions:
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `job.retried`, `audit.exported` |
+| System | `firm.ai_budget_threshold_reached` (no actor): the firm first reached 90% or 100% of its monthly AI budget in a UTC month; once per threshold and month |
 
 Admins can filter the log (`GET /api/admin/audit`) and export it as CSV
 (`GET /api/admin/audit/export.csv`). The export is capped at 100 000 rows, neutralises formulas, is limited to
@@ -924,6 +948,26 @@ Admins can filter the log (`GET /api/admin/audit`) and export it as CSV
 exist. The app role has no such privileges and cannot drop the triggers; the schema-owner role (which owns the
 table) or a superuser could, so the owner credentials stay out of the running application. `audit_events.case_id` has no foreign key on purpose, so the history survives case deletion.
 
+### Outgoing e-mail
+
+Verdictum sends one kind of e-mail: the AI budget alert to a firm's active administrators (once per threshold, 90%
+and 100%, and UTC month; [Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)). It is off unless
+`VERDICTUM_SMTP_HOST` is set. Only the background job `budget_alert.email` sends it (`services/mail.py`, standard
+library `smtplib`), in the `worker` container; no API request opens an SMTP connection (in the development-only
+embedded-worker mode the job runs inside the API process).
+
+- **Content:** the administrator's name, the firm's name, the month, the spend and the budget (US$ or rupees, as
+  the interface shows them) and links to the usage page and the settings. No document content, case data or
+  sign-in link. Plain text, marked `Auto-Submitted: auto-generated`.
+- **Secret:** `VERDICTUM_SMTP_PASSWORD` comes from `.env` (compose has no default for it), is a `SecretStr`, and is
+  only handed to `smtplib.SMTP.login`. Production refuses it with `VERDICTUM_SMTP_SECURITY=none`.
+- **Logs and job errors:** ids, the threshold, counts and error codes only (`budget_alert.sent`,
+  `budget_alert.recipient_refused` with the user id, `budget_alert.mail_unavailable`). Addresses, names,
+  subjects, bodies, amounts and the password are never logged, and a mail server's reply is never copied into a
+  log line or `jobs.last_error`.
+- **Records:** `firm_budget_alerts.emailed_user_ids` keeps the ids (not the addresses) of the administrators
+  reached, so a retried job does not write to anyone twice.
+
 ## Deployment hardening
 
 Details are in [Deployment](deployment.md); the security-relevant parts of `docker-compose.yml`:
@@ -933,7 +977,7 @@ Details are in [Deployment](deployment.md); the security-relevant parts of `dock
 - Networks:
   - `data` is `internal` (no egress) and carries database traffic only;
   - `edge` links Caddy and the API, and also gives the API outbound access for synchronous Q&A;
-  - `egress` gives the worker outbound access for AI calls.
+  - `egress` gives the worker outbound access for AI calls and, when configured, the mail server (SMTP).
 - Every service runs with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, tmpfs `/tmp` and
   log rotation. All long-running services (`db`, `api`, `worker`, `web`) and `migrate` also have memory and
   PID limits. `db` runs as uid 70, the backend image as uid 10001 and Caddy as `caddy` (uid 10002, file
@@ -1001,7 +1045,7 @@ items 12, 25 and 26 on 2026-10-27).
 |---|---|---|---|
 | 1 | No independent penetration test or multi-lens security review | Unknown issues may remain | Planned before production use |
 | 2 | No antivirus or malware scanning of uploads (no scanner in the code) | A malicious PDF/DOCX could be stored and later opened by a lawyer in a local reader | Strict type, macro, remote-template and ZIP checks; active-content warning; downloads as attachments. Next: a scanner (for example ClamAV) in the ingestion job |
-| 3 | Invitation e-mails are not sent; the admin copies a one-time link | The link's confidentiality depends on the channel the admin uses | Single use, 72 h lifetime, revocable, hash-only storage. Next: e-mail delivery |
+| 3 | Invitation e-mails are not sent; the admin copies a one-time link | The link's confidentiality depends on the channel the admin uses | Single use, 72 h lifetime, revocable, hash-only storage. Next: send invitations through the SMTP delivery that the AI budget alerts use (`services/mail.py`, since 2026-11-02) |
 | 4 | No password-reset flow, either self-service or by an admin | A user who forgets their password has no supported recovery path (re-inviting is blocked by `email_in_use`, and users cannot be deleted) | Planned. Until then, only a direct database change by the operator helps |
 | 5 | No TrustedHost middleware; Host validation happens only in Caddy. The backend image trusts `X-Forwarded-For` from any peer (uvicorn `--forwarded-allow-ips=*`) | If the API is exposed without Caddy, `Host` is not validated and client IPs (audit, per-IP login limit) can be spoofed | Invitation links use `VERDICTUM_PUBLIC_URL`, never `Host`. Never publish the API port. Next: restrict `--forwarded-allow-ips` to the Caddy container |
 | 6 | The AI budget is a soft limit | Concurrent requests or an in-flight multi-section draft can exceed the monthly budget | The budget is checked before every request and vision-OCR call; per-user rate limit |
@@ -1013,7 +1057,7 @@ items 12, 25 and 26 on 2026-10-27).
 | 12 | Key rotation side effects | Recovery codes become invalid; users must reload the app (or sign in again) before they can make changes; retired keys must be kept | Documented procedure. Next: a re-encryption tool and recovery-code regeneration |
 | 13 | The audit log is kept forever, holds personal data, and can be altered by a superuser or the schema-owner role (by dropping the triggers) | Conflicts with erasure requests; tampering by an operator | Append-only triggers. Next: retention policy, off-host log shipping, optional hash chaining |
 | 14 | Python dependencies are not hash-locked: the image installs the newest wheels that satisfy the `>=` ranges in `backend/pyproject.toml` (the frontend uses `package-lock.json` with `npm ci`) | Backend builds are not fully reproducible, and a compromised new release could be picked up | pip-audit, Trivy and Dependabot. Next: a hashed lock file (`uv` or `pip-tools`) |
-| 15 | No egress filtering: `api` and `worker` can reach any internet host | Easier exfiltration after a compromise | Next: firewall egress to the AI provider endpoints only |
+| 15 | No egress filtering: `api` and `worker` can reach any internet host | Easier exfiltration after a compromise | Next: firewall egress to the AI provider endpoints (and, for the worker, the configured mail server) only |
 | 16 | Grounding verification checks that a quote exists, not that it supports the statement; statutes are not checked against a legal database | A real quote used for a wrong conclusion passes as `supported` | Review flags, AI disclaimers, lawyer review. Finalising a draft does not require clearing flags |
 | 17 | Real-provider behaviour is unevaluated: no Claude API key was used, and the Bedrock path was not exercised against AWS | Injection resistance and quality are proven only with demo and fake providers | Planned evaluation runs before production |
 | 18 | Synchronous Q&A holds an API worker thread for the whole model call | Fewer concurrent requests during slow answers | `ai` rate limit; two API workers by default (`VERDICTUM_API_WORKERS`) |
@@ -1054,6 +1098,9 @@ not in v1.
 - [ ] Bootstrap the first admin with `docker compose run --rm api python -m verdictum.cli create-admin
       --firm-name … --firm-slug … --email … --full-name …` (password prompted, or `--password-stdin`; add
       `--mfa-required`), then set a monthly AI budget in the admin settings.
+- [ ] If administrators should get the AI budget alerts by e-mail: `VERDICTUM_SMTP_*` set with `starttls` or
+      `tls`, the SMTP password in `.env` only, and the mail provider listed among the firm's processors
+      ([Outgoing e-mail](#outgoing-e-mail)).
 - [ ] Do not run the `demo` compose profile (the demo seed) against the production database. The seed refuses
       `VERDICTUM_ENV=production` unless it is explicitly overridden; check that no `…@….example` demo accounts
       exist.

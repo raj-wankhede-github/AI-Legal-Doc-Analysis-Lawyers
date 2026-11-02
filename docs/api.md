@@ -950,13 +950,15 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
 **Jobs**
 
 - **`GET /admin/jobs`**
-  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (e.g. `document.ingest`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
+  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise` or `budget_alert.email`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
   - **Returns:** `{items: [{id, kind, status, attempts, max_attempts, last_error, case_id, run_after, created_at, finished_at}], total}`. `last_error` is a code plus a short message that never contains document text.
 - **`POST /admin/jobs/{id}/retry`**
   - **Effects:** re-queues a *failed* job (attempts reset, due now) and resets its domain object:
     - document → `processing`
     - analysis run → `queued`
     - draft → `generation_state: running`, resuming after the last finished section
+    - AI budget alert e-mail (`budget_alert.email`) → nothing to reset; the job e-mails only the administrators
+      who have not got the e-mail yet
   - **Errors:** `409 job_not_retryable` with `details.reason`:
 
     | Reason | Meaning |
@@ -1140,8 +1142,9 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | AI features | `analysis.requested`, `qa.asked` |
 | Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
+| System (no actor) | `firm.ai_budget_threshold_reached` |
 
-The language, legal-profile and AI-model actions and their `details`:
+The language, legal-profile, AI-model and AI-budget actions and their `details`:
 
 | Action | Written by | `details` |
 |---|---|---|
@@ -1149,6 +1152,7 @@ The language, legal-profile and AI-model actions and their `details`:
 | `firm.legal_profile_changed` | `PATCH /api/admin/settings` with a new `legal_profile` | `{from, to, taxonomy_keys, template_names}`, plus `default_content_language {from, to}` and `ocr_vision_fallback {from: true, to: false}` when the switch changed them |
 | `firm.defaults_installed` | `POST /api/admin/settings/install-defaults`, `create-admin --install-defaults` and the demo seed (India demo firm), only when something was added | `{legal_profile, taxonomy_keys, template_names}`, plus `via` (`"cli"` from the CLI, `"seed"` from the demo seed) |
 | `firm.ai_model_settings_changed` | `PATCH /api/admin/ai-settings`, once per feature whose stored model or effort changed | `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` |
+| `firm.ai_budget_threshold_reached` | No request of its own: the charged AI call (Q&A, analysis, drafting, revision, vision OCR) whose usage row first takes the firm's spend in a UTC month to 90% or 100% of a monthly budget above 0, once per threshold and month, in the same transaction as the usage row. `actor` is `null`, `target_type` `firm`. It also queues the job `budget_alert.email`, which e-mails the firm's active administrators when e-mail is configured | `{threshold, month, budget_usd, spent_usd, alert_id, usage_id}`: `threshold` 90 or 100, `month` `YYYY-MM` (UTC), amounts as decimal strings in US$ |
 
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 

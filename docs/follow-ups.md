@@ -48,50 +48,6 @@ test in Docker, the completeness check, and the cost analysis before it. FU-11 c
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour.
 
-### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
-
-- **Status:** Open. The in-app notice is done (2026-10-30, pull request #38); the e-mail alert waits for e-mail
-  delivery, and the optional audit entry was left out (see the proposal).
-- **Raised:** 2026-10-28, completeness check of pull requests #27 to #31.
-- **Area:** administration, usage and costs.
-- **Priority:** Medium.
-- **Today:** since 2026-10-30 every page shows firm administrators a notice above its content from 90% of the
-  monthly budget (orange, *The monthly AI budget is nearly used up*, the threshold where the usage page's bar turns
-  red) and once it is used up (red, *The monthly AI budget is used up*: new AI work is refused), with links to
-  *Usage and costs* and *Change budget* (`frontend/src/features/admin/AdminBudgetNotice.tsx`, rendered by
-  `frontend/src/layout/AppLayout.tsx`; the rule `budgetNotice` in `frontend/src/features/admin/adminUtils.ts`; the
-  query `useCurrentMonthUsage` in `frontend/src/api/admin.ts`, shared with the dashboard tile *AI cost this
-  month*). Lawyers and assistants never see it and never request the report; there is no notice without a budget
-  or with a budget of 0. Still missing: Verdictum has no e-mail delivery at all (the invitation link is copied by
-  hand, FR-32), so an administrator who is not signed in hears of it from a lawyer or at the next sign-in; and the
-  moment the budget was reached is not in the audit log.
-- **Why it matters:** for the firm, all AI work stops until someone notices.
-- **Proposal:**
-  - Done: an in-app notice for administrators on every page from 90% and at 100% of the budget, using the existing
-    `budget` part of `GET /api/admin/usage` (2026-10-30, pull request #38).
-  - Once e-mail delivery exists (roadmap: "E-mail delivery of invitations, and a password-reset flow"), one e-mail
-    per month and threshold to the firm's administrators.
-  - Optional: an audit entry when the budget is first reached in a month, so the moment is on record. Left out on
-    2026-10-30 because it is not simple to make race-safe: the spend grows in `record_usage`
-    (`backend/verdictum/services/usage.py`) from several requests and worker jobs at once, so "first in this month"
-    needs a per-firm marker that one conditional update sets (for example a `firms` column with the last month
-    recorded, in a migration `0005`), and a budget raised in the middle of a month can be reached again. The
-    one-e-mail-per-month rule needs the same marker, so the two are best built together.
-- **Size:** Small (in-app notice, done); the e-mail part depends on the roadmap item; the audit entry is Small to
-  Medium with its migration.
-- **How to check it once done:** with the spend at 90% and at 100% of the budget, an administrator sees the notice
-  on the dashboard and on the case screens; a lawyer does not. For the in-app notice this was checked on 2026-10-30
-  by `frontend/src/features/admin/__tests__/AdminBudgetNotice.test.tsx`, which renders the page layout: nothing at
-  89%; the warning at 90%, still there after moving from `/` to a case page, with one request; 99% rather than 100%
-  at 99.99%; the used-up notice at 100%, gone once the budget is raised; rupees in English; nothing when unlimited
-  or 0; and for a lawyer, an assistant and an administrator before two-step set-up neither a notice nor any
-  `/api/admin/*` request. The rule itself is tested in `adminUtils.test.ts` (`budgetNotice`); there was no browser
-  check. Still to check: one e-mail per threshold and month to each
-  active administrator; exactly one audit entry when two requests reach the budget at the same time.
-- **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
-  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up); [requirements-traceability.md](requirements-traceability.md)
-  (FR-23); [../CLAUDE.md](../CLAUDE.md) (the e-mail part waits for the roadmap item).
-
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
 - **Status:** Open.
@@ -413,6 +369,82 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
+
+- **Status:** Done (2026-11-02, pull request #40). The in-app notice was done on 2026-10-30 (pull request
+  #38); the audit entry and the e-mail alert followed on 2026-11-02, at the product owner's request. Checked with
+  the backend tests of `test_budget_alerts.py` (90% and then 100% give two alerts, two audit entries and two jobs;
+  more usage in the month nothing more; the next UTC month starts again; a jump past both thresholds; no alert
+  without a budget, with a budget of 0, or for calls that cost nothing; a budget raised in the month does not alert
+  twice; the alert rolls back with the caller's transaction; a failing check keeps the usage row and logs an error
+  without amounts; a second claim of the same alert gets nothing; the audit log shows the entry to the firm's own
+  administrator only; one e-mail per active administrator in each one's language, with US$ in Hungarian and rupees
+  with Indian grouping in English, Hindi and Marathi, and no addresses, names, amounts or the password in the logs;
+  the 90% e-mail superseded by the 100% one; nothing sent and `skipped_no_smtp` with e-mail off; no administrator;
+  an unreachable server retried without e-mailing anyone twice; a refused address, a refused sign-in and a server
+  without STARTTLS; a retried failed job e-mails only the rest; implicit TLS; the error classes of the mail
+  module), the PostgreSQL tests of `test_postgres_budget_alerts.py` as the application role (two requests that
+  reach the budget at the same time give one alert, one audit entry and one job per threshold; a request that
+  waits for the firm lock counts the cost of the one before it; two transactions claiming the same alert get it
+  once; another firm and a session without a tenant see no alert; the e-mail job, with its commits between
+  messages, under RLS), the migration tests of revision `0005` in `test_migrations.py` (offline SQL, SQLite round
+  trip, PostgreSQL downgrade to the exact 0004 schema, `alembic check`), the seeded alert per firm in
+  `test_postgres_rls.py`, the settings tests in `test_config.py`, and the frontend test of the audit label in four
+  languages (`AdminAuditPage.test.tsx`). The PostgreSQL tests ran locally on PostgreSQL 16 (CI runs 17). The mail
+  server was a fake `smtplib.SMTP` throughout: no e-mail was sent to a real server, and nothing was checked in a
+  browser or in the Docker stack.
+- **Raised:** 2026-10-28, completeness check of pull requests #27 to #31.
+- **Area:** administration, usage and costs; outgoing e-mail.
+- **Priority:** Medium.
+- **Before:** from 2026-10-30 firm administrators saw a notice above every page from 90% of the monthly budget and
+  once it was used up (`frontend/src/features/admin/AdminBudgetNotice.tsx`). Verdictum sent no e-mail at all, so an
+  administrator who was not signed in heard of it from a lawyer or at the next sign-in, and the moment the budget
+  was reached was not in the audit log. "First reached in this month" needed a per-firm marker set race-safely,
+  because the spend grows in `record_usage` from several requests and worker jobs at once.
+- **Why it matters:** for the firm, all AI work stops until someone notices.
+- **What was built:**
+  - Done on 2026-10-30 (pull request #38): the in-app notice for administrators on every page from 90% and at 100%
+    of the budget, using the `budget` part of `GET /api/admin/usage`.
+  - The table `firm_budget_alerts` (migration `0005`, Row-Level Security with the `tenant_isolation` policy and
+    grants like every tenant table): one row per firm, UTC month and threshold (90 or 100), unique on
+    `(firm_id, month, threshold)`, with the budget and the month's spend at that moment in US$ and what the e-mail
+    job did (`email_status`, `emailed_at`, `emailed_user_ids`).
+  - After every charged usage row, `record_usage` (`backend/verdictum/services/usage.py`) checks a budget above 0:
+    it locks the firm row (`FOR NO KEY UPDATE`, until the caller commits), adds up the month's spend and claims
+    each threshold reached with `INSERT … ON CONFLICT DO NOTHING … RETURNING` (`claim_budget_alert`). Only the
+    request that created the row writes the audit entry `firm.ai_budget_threshold_reached` (no actor; details:
+    threshold, month, budget, spend, alert and usage ids) and queues the job `budget_alert.email`, all in the
+    caller's transaction. The check runs in a savepoint: if it fails it is logged and rolled back, and the AI
+    request and its usage row are not affected. A budget raised later in the month does not alert a second time for
+    a threshold already recorded. Changing the budget is not itself a trigger: a lowered budget is compared at the
+    next charged call, and if the spend is already above it, new AI work is refused, so an alert is written only if
+    a call that was already running records its cost (the administrator who lowered it sees the notice, and the
+    change is audited as `settings.updated`).
+  - Outgoing e-mail over SMTP (`backend/verdictum/services/mail.py`, standard library only), off unless
+    `VERDICTUM_SMTP_HOST` is set; settings `VERDICTUM_SMTP_PORT`, `_SECURITY` (`starttls`, `tls`, `none`),
+    `_USERNAME`, `_PASSWORD`, `_FROM` and `_TIMEOUT_SECONDS` ([deployment.md
+    §5.10](deployment.md#510-outgoing-e-mail-smtp)). It is written to be reused by the roadmap item "E-mail
+    delivery of invitations, and a password-reset flow", which stays open.
+  - The job (`backend/verdictum/services/budget_alerts.py`) e-mails every active administrator of the firm once, in
+    that administrator's interface language (en, hu, hi, mr), with the spend and the budget (US$ in Hungarian,
+    rupees at `VERDICTUM_USD_INR_RATE` with Indian grouping in the others, as the interface shows them) and links
+    to *Usage and costs* and the budget setting. A 90% e-mail not yet sent when the 100% alert exists is not sent
+    (`superseded`). Without SMTP the job records `skipped_no_smtp`; an unreachable server is retried with the job
+    queue's back-off; a refused address, sign-in or TLS fails the job (`failed`), and an administrator can retry it
+    under Admin → Jobs, which e-mails only those who did not get it.
+  - The audit log and the jobs page label the new action and job in all four interface languages (2 keys); the
+    Hindi and Marathi texts, including the e-mails, are machine-written ([translations.md](translations.md)).
+- **Size:** Small (in-app notice); Medium (audit entry, e-mail delivery and alert).
+- **How to check it:** with the spend at 90% and at 100% of the budget, an administrator sees the notice on the
+  dashboard and on the case screens and a lawyer does not; the audit log has one `firm.ai_budget_threshold_reached`
+  per threshold and month, also when two requests reach the budget at the same time; with SMTP configured each
+  active administrator gets one e-mail per threshold and month in their own language.
+- **Where it is referenced:** [ai-costs.md, "When the firm's AI budget is used
+  up"](ai-costs.md#when-the-firms-ai-budget-is-used-up) (updated to describe the audit entry and the e-mail);
+  [requirements-traceability.md](requirements-traceability.md) (FR-23, updated; FR-32 now *Partial*). The e-mail
+  part was also named in [../CLAUDE.md](../CLAUDE.md), whose list of entries an agent cannot finish alone no
+  longer names FU-2.
 
 ### FU-1: Tell lawyers before they click that the AI budget is used up
 
