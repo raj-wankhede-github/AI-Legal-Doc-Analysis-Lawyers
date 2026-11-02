@@ -1241,14 +1241,14 @@ Verdictum deliberately does **not**:
 **Verified**
 
 - 75 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`).
-- About 2,400 backend tests (2,406 collected): on SQLite 2,343 passed and 63 skipped on 2026-10-28, after the
-  AI model settings. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
-  full-text search, concurrency; 56 tests) or a local Tesseract binary (7 tests; six of them need the Marathi
-  model, four of those also the Hindi one).
-  They run when a PostgreSQL database or Tesseract is available, as in CI: on PostgreSQL 17, 2,264 passed and
-  8 skipped of the 2,272 tests of 2026-10-27. On 2026-10-28 the 56 PostgreSQL-only tests and 459 tests of
-  the migration, RLS, administration, Q&A, draft and analysis modules passed on PostgreSQL 17.
-- 968 frontend tests in 61 files, and 94 sample-document tests.
+- About 2,500 backend tests (2,519 collected): on SQLite 2,449 passed and 70 skipped on 2026-11-02, after the
+  AI budget notices and alerts. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL
+  full-text search, concurrency, budget alerts; 63 tests) or a local Tesseract binary (7 tests; six of them need
+  the Marathi model, four of those also the Hindi one).
+  They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
+  PostgreSQL 17 had 2,511 passed and 8 skipped, and the `backend` job, with Tesseract, 2,456 passed and 63
+  skipped, then the 63 PostgreSQL-only tests passed.
+- 1,000 frontend tests in 63 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,
