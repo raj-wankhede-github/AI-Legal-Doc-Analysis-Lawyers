@@ -47,7 +47,8 @@ OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31)
 test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-02 and are under "Done".
+on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and FU-10 were done on 2026-11-02
+and are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -109,26 +110,6 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 - **Where it is referenced:** this file only. Related: the review status in [translations.md](translations.md) and
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
-
-### FU-11: Make the slow template-language test reliable under load
-
-- **Status:** Open.
-- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
-- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
-- **Priority:** Low.
-- **Today:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
-  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
-  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
-  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
-  and passed when the file was run again.
-- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
-- **Proposal:** find what makes the test slow under load, and split it or render less; raise its own timeout only
-  as the last step.
-- **Size:** Small.
-- **How to check it once done:** three full local runs with the default number of workers pass without a timeout.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); the two runs are recorded in the
-  frontend row of the test table in [testing.md](testing.md); [testing.md §9](testing.md#9-how-to-run-the-tests)
-  (practical notes) and `CLAUDE.md` (Local pitfalls).
 
 ### FU-14: Split `services/admin.py` by admin area
 
@@ -201,7 +182,57 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   [ai-pipeline.md §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs");
   [testing.md §13](testing.md#13-gaps-and-next-steps); FU-6 below.
 
+### FU-18: Keep the slowest frontend tests clear of the timeout
+
+- **Status:** Open.
+- **Raised:** 2026-11-02, the three full frontend runs that checked FU-11.
+- **Area:** frontend tests (`frontend/src/pages/__tests__/LoginPage.test.tsx`, `AdminAuditPage.test.tsx`,
+  `DraftEditorPage.test.tsx`, `features/drafts/__tests__/DraftsTab.test.tsx`).
+- **Priority:** Low.
+- **Today:** after FU-11 these are the slowest tests of the suite. In the third of the three runs (default number
+  of workers, a loaded machine, 437 s in all) `LoginPage.test.tsx` took 13.3 s and 12.7 s for two tests, and tests
+  of `DraftEditorPage.test.tsx`, `DraftsTab.test.tsx` and `AdminAuditPage.test.tsx` about 8.5 s, against the
+  15-second timeout. None timed out; why they are slow was not examined.
+- **Why it matters:** the next red local run that is not a real failure would come from one of them.
+- **Proposal:** measure them as FU-11 did (time per step), and render less where the cost is in typing or in
+  re-rendering a large page; raise a timeout only as the last step.
+- **Size:** Small.
+- **How to check it once done:** in three full local runs with the default number of workers no test takes more
+  than about 8 seconds.
+- **Where it is referenced:** FU-11.
+
 ## Done
+
+### FU-11: Make the slow template-language test reliable under load
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). The cause was the typing, not the test's size: `user.type`
+  sends one input event per character, and each one re-rendered the whole template editor (every section card,
+  the placeholder card, the three category selects, the autosizing text areas). In jsdom that cost about 0.1 s per
+  character, several times that on a loaded machine, and the editor tests typed 10 to 40 characters each. The
+  tests now put each text into its field in one input event (`enter`: click the field, then `user.paste`);
+  nothing in the editor depends on single keystrokes, and every assertion is unchanged. The timeout stays at 15
+  seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded machine, before
+  and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India template-language
+  test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test` runs with the
+  default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s, 351.1 s and
+  437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON report).
+  Other tests are now the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
+  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout).
+- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
+- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
+- **Priority:** Low.
+- **Before:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
+  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
+  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
+  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
+  and passed when the file was run again. In the work on pull request #43 (2026-11-02) a test of the file
+  timed out once more, at 15.45 s.
+- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
+- **What was done:** render less: one render per entered text instead of one per character.
+- **Size:** Small.
+- **Where it is referenced:** the frontend row of the test table in [testing.md](testing.md) (the two runs and the
+  fix); [testing.md §9](testing.md#9-how-to-run-the-tests) (practical notes) and `CLAUDE.md` (Local pitfalls) give
+  the rule for typing into large forms. The row of [testing.md §13](testing.md#13-gaps-and-next-steps) was removed.
 
 ### FU-12: Split the demo provider's drafting and analysis modules
 
