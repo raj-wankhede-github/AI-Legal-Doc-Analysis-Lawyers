@@ -468,20 +468,29 @@ workflow token is read-only (`permissions: contents: read`), runs of the same re
 (`concurrency` with `cancel-in-progress`), checkouts use `persist-credentials: false`, and every third-party
 action is pinned to a full commit SHA. Python 3.12 and Node 24 are used.
 
+To save GitHub Actions minutes (private repository, 2,000 free minutes a month; the product owner's choice of
+2026-11-02), the `changes` job decides what runs: a change that touches only `docs/` or top-level `*.md` files runs
+only `docs`; any other change runs `backend`, `samples`, `frontend` and `docker`, and on pushes to `main` and
+manual runs also `backend-postgres`. A commit whose message contains `[skip ci]` starts no run.
+
 ```mermaid
 flowchart LR
-    T["push to main or master<br/>pull request<br/>manual dispatch"] --> B["backend"]
-    T --> BP["backend-postgres"]
-    T --> S["samples"]
-    T --> F["frontend"]
+    T["push to main or master<br/>pull request<br/>manual dispatch"] --> C["changes"]
+    C -- "docs only" --> DOC["docs"]
+    C -- "code" --> B["backend"]
+    C -- "code, not a pull request" --> BP["backend-postgres"]
+    C -- "code" --> S["samples"]
+    C -- "code" --> F["frontend"]
     B --> D["docker"]
     F --> D
 ```
 
 | Job | Runs on | Steps |
 |---|---|---|
-| **backend** (`Backend`, 30 min) | Ubuntu + `postgres:17-alpine` service | Install Tesseract (`hun`, `eng`, `hin`, `mar`, as in the image); `pip install -e ".[dev]"`; ruff check and format check; mypy; bandit; pip-audit; create the roles with `deploy/postgres/init/01-roles.sh`; as the owner role `alembic upgrade head`, `alembic check` (no drift between models and migrations), `alembic downgrade base`, `alembic upgrade head`; pytest on SQLite with coverage (`--cov-report=xml`); pytest `-m postgres` against the service (superuser URL, fresh `verdictum_test` database); upload `coverage.xml` as the `backend-coverage` artifact (14 days) |
-| **backend-postgres** (`Backend (full suite on PostgreSQL)`, 30 min) | Ubuntu + `postgres:17-alpine` service | `pip install -e ".[dev]"`; the whole pytest suite with `VERDICTUM_TEST_DATABASE_URL` set (no Tesseract installed here, so the seven real-OCR tests are skipped; with the SQLite-only golden comparison of digit-free search results that makes 8 skips) |
+| **changes** (`Changes`, 5 min) | Ubuntu | Full checkout; `git diff --name-only` against the pull request's base or the push's previous commit; `code=false` when every changed file is under `docs/` or a top-level `*.md` file, else (also for an unknown range or an empty diff) `code=true` |
+| **docs** (`Docs check`, 10 min; only when `code=false`) | Ubuntu | `pip install -e ".[dev]"`; `pytest -m docs` (the backend tests that read `README.md` and `docs/`) |
+| **backend** (`Backend`, 30 min) | Ubuntu + `postgres:17-alpine` service | Install Tesseract (`hun`, `eng`, `hin`, `mar`, as in the image); `pip install -e ".[dev]"`; ruff check and format check; mypy; bandit; pip-audit; create the roles with `deploy/postgres/init/01-roles.sh`; as the owner role `alembic upgrade head`, `alembic check` (no drift between models and migrations), `alembic downgrade base`, `alembic upgrade head`; pytest on SQLite in parallel (`-n auto`, pytest-xdist) with coverage (`--cov-report=xml`); pytest `-m postgres` against the service (superuser URL, fresh `verdictum_test` database); upload `coverage.xml` as the `backend-coverage` artifact (14 days) |
+| **backend-postgres** (`Backend (full suite on PostgreSQL)`, 30 min; pushes to `main` and manual runs only) | Ubuntu + `postgres:17-alpine` service | `pip install -e ".[dev]"`; the whole pytest suite with `VERDICTUM_TEST_DATABASE_URL` set (no Tesseract installed here, so the seven real-OCR tests are skipped; with the SQLite-only golden comparison of digit-free search results that makes 8 skips) |
 | **samples** (`Sample documents`, 15 min) | Ubuntu | `pip install -r samples/source/requirements.txt`; `pytest samples/source/tests` with `VERDICTUM_SAMPLES_STRICT=1` (missing tooling fails the job instead of skipping the tests) |
 | **frontend** (`Frontend`, 20 min) | Ubuntu, Node 24 | `npm ci --ignore-scripts`; lint; typecheck; unit tests; production build; `npm audit --audit-level=high --omit=dev` |
 | **docker** (`Container images`, 40 min; needs `backend` and `frontend`) | Ubuntu + Buildx | `docker compose --env-file .env.example config`; build the backend image; check that its `tesseract --list-langs` lists `hun`, `eng`, `hin` and `mar`, then run `python -m verdictum.ocr_selftest --fixtures /fixtures` in it (no network, read-only root, tmpfs `/tmp`, no capabilities; `samples/ocr-smoke` mounted read-only; the sanity gates and, since phase 4, the manifest thresholds: gate CER at most 0.03 on `hi_clean` and `mr_clean`, the required tokens of `mr_clean`); build the web image (both with the GitHub Actions cache); Trivy scan of both images (fail on fixable CRITICAL; secret-scan allow-list in `.github/trivy-secret.yaml`); **compose smoke test** in production mode with freshly generated secrets: start the stack, wait for `/api/ready` through Caddy on port 8080, assert the CSP header, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, no `Server` header, and that `migrate` exited with code 0; dump logs and tear down with `down -v` |

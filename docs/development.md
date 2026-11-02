@@ -745,8 +745,8 @@ make security      # bandit, pip-audit, npm audit
 make test-pg ARGS="-m postgres"   # if you touched models, migrations, queries or tenant scoping
 ```
 
-CI runs the same checks plus the full suite on PostgreSQL, image builds, the Tesseract language packs and the
-Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
+CI runs the same checks plus (on `main`) the full suite on PostgreSQL, image builds, the Tesseract language packs and
+the Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
 [Testing §10](testing.md#10-ci-pipeline)). Commit messages and PR descriptions should say which
 requirement or document the change relates to.
 
@@ -755,9 +755,21 @@ requirement or document the change relates to.
 - One branch per change, from an up-to-date `main` (`fix/…`, `feature/…`, `docs/…`). Split a large change into
   small stacked pull requests: one branch per pull request, each based on the branch below it, each true and
   tested on its own.
-- CI runs on every pull request, stacked ones included: five jobs (`Backend`, `Backend (full suite on PostgreSQL)`,
-  `Frontend`, `Sample documents`, `Container images`), about 12 minutes. Merge only when all five pass; there is
-  no branch protection to stop a red merge.
+- CI runs on every pull request, stacked ones included. To save GitHub Actions minutes (private repository,
+  2,000 free minutes a month; the product owner's choice of 2026-11-02 in
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#ci-and-github-actions-minutes-2026-11-02)):
+  - A pull request runs `Changes`, `Backend` (the SQLite suite in parallel with pytest-xdist, then the
+    PostgreSQL-only tests), `Frontend`, `Sample documents` and `Container images`.
+  - A change that touches only `docs/` or top-level `*.md` files runs `Changes` and `Docs check` (the backend
+    tests with the marker `docs`, which read `README.md` and `docs/`), about a minute. Give a new backend test
+    that reads those files the marker `@pytest.mark.docs`.
+  - `Backend (full suite on PostgreSQL)` runs on pushes to `main` and on manual runs, not on pull requests.
+  - Push as few times as possible: every push starts a run, and a cancelled run still costs the minutes it used.
+    A commit that only records a pull request number (for example in [follow-ups.md](follow-ups.md)) carries
+    `[skip ci]` in its message; the run of the commit before it then counts.
+
+  Merge only when every job that ran passed (skipped jobs are expected); there is no branch protection to stop a
+  red merge. After the merge, check the full PostgreSQL suite of the `main` run and fix a failure at once.
 - Merge with a merge commit (`gh pr merge <n> --merge`), bottom-up. **Before merging an upper stacked pull
   request, retarget it to `main`** (`gh pr edit <n> --base main`); otherwise it merges into the lower branch, not
   into `main` (pull requests #22 and #23 did, and needed the landing pull request #24). The order for a stack:

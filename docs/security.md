@@ -1017,8 +1017,8 @@ How the suite is organised and how to run it is in [Testing](testing.md). In sho
 - **CI** (`.github/workflows/ci.yml`): `permissions: contents: read`, SHA-pinned actions,
   `persist-credentials: false`. It creates the database roles with `deploy/postgres/init/01-roles.sh`, runs
   the migration as the owner role with a drift check, runs the backend on SQLite plus the PostgreSQL-only
-  tests, the full suite on PostgreSQL 17, the frontend checks (`npm ci --ignore-scripts`), image builds
-  with Trivy, the OCR language packs and the Hindi/Marathi OCR self-test inside the api image (no network,
+  tests, the full suite on PostgreSQL 17 (on pushes to `main`), the frontend checks (`npm ci --ignore-scripts`),
+  image builds with Trivy, the OCR language packs and the Hindi/Marathi OCR self-test inside the api image (no network,
   read-only, no capabilities), and a production-mode compose smoke test through Caddy (CSP, `frame-ancestors`,
   `nosniff`, no `Server` header, migrate exits 0). Dependabot proposes weekly updates for pip, npm,
   GitHub Actions, Dockerfiles and compose.
