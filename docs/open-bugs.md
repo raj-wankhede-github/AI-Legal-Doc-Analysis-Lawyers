@@ -133,6 +133,44 @@ Fields of an entry:
 
 ## Closed
 
+### OB-5: A long analysis or draft job was re-queued while it was still running
+
+- **Status:** Fixed (2026-11-02, pull request #PRNUM). Found and fixed in the same change (follow-up
+  [FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)): analysis jobs refresh
+  their lock before and after their AI call, and draft and revision jobs with every committed section
+  (`jobs.refresh_lock` in `backend/verdictum/jobs.py`). Checked with the two tests below, which failed before the fix
+  and pass after it, and with `test_a_dead_draft_job_is_still_requeued_and_resumed` and
+  `test_a_dead_analysis_job_is_still_requeued_and_rerun`: a job whose worker died is still re-queued after 15
+  minutes.
+- **Found:** 2026-11-02, by the first test of follow-up FU-6.
+- **Area:** the job queue (`backend/verdictum/jobs.py`) and the `analysis.run`, `draft.generate` and `draft.revise`
+  jobs.
+- **Severity:** Medium. It happens only with more than one worker loop (several worker processes, or the embedded
+  worker next to the worker service): a job that ran longer than 15 minutes could then run twice, generating and
+  billing sections or the analysis call twice, with two runs writing to one draft (the draft version
+  compare-and-swap kept a second version from being stored).
+- **Description:** every worker runs `requeue_stale` before it claims a job, and it re-queues a `running` job whose
+  `locked_at` is older than 15 minutes (`STALE_AFTER`). Only the ingestion job refreshed its lock. In
+  `backend/tests/test_drafts_jobs.py::test_a_long_draft_that_keeps_writing_sections_is_not_requeued` every AI section
+  takes 10 minutes on the test clock, and a second worker's `requeue_stale` runs after each section. Before the fix
+  the second check re-queued the job, 20 minutes after it was claimed, while the first run was still writing
+  sections: the counts were `[0, 1, 0, 0, …]` instead of all zeros, and the log said `stale job recovered` with the
+  status `queued` (`last_error` `stale_lock: re-queued`). In
+  `backend/tests/test_analysis_job.py::test_a_long_analysis_job_that_makes_progress_is_not_requeued` (preparation,
+  the AI call and the source check take 10 minutes each) the counts were `[0, 1, 0]`.
+- **Impact:** double cost and two runs of one job.
+- **How to reproduce (before the fix):** `cd backend && .venv/Scripts/python -m pytest
+  tests/test_drafts_jobs.py tests/test_analysis_job.py -k "long_draft or long_analysis"` failed with the counts
+  above.
+- **Workaround:** none needed after the fix; before it, run exactly one worker loop (no embedded worker next to the
+  worker service).
+- **Where it is referenced:**
+  [follow-ups.md FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs);
+  [ai-costs.md §3, "Retries"](ai-costs.md#retries).
+- **Proposed fix:** done as described. One AI call that itself runs longer than 15 minutes is still not covered;
+  that is follow-up [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call).
+- **Revisit:** not needed; FU-17 covers the rest.
+
 ### OB-4: VERDICTUM_USD_INR_RATE in .env does not reach the Docker stack
 
 - **Status:** Fixed (2026-10-30, branch `fix/ob4-usd-inr-rate-compose`). `docker-compose.yml` passes

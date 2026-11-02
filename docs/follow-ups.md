@@ -46,7 +46,8 @@ FU-1 to FU-10 came up on 2026-10-28 in the work on the AI model and effort per f
 OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31): in the code review, the browser
 test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
-(graphify): module size, import cycles and weakly connected groups of code. They change no behaviour.
+(graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
+on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-02 and are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -72,104 +73,6 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 - **How to check it once done:** a dated results table per feature and model in ai-costs.md, and the advice given to
   firms follows it.
 - **Where it is referenced:** [ai-costs.md §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost).
-
-### FU-4: Raise or split the 16,000-token output cap
-
-- **Status:** Open.
-- **Raised:** 2026-10-28, cost analysis and code review of the model setting.
-- **Area:** AI calls (`VERDICTUM_AI_MAX_OUTPUT_TOKENS`).
-- **Priority:** Medium.
-- **Today:** `ai_max_output_tokens` (`backend/verdictum/config.py`, default 16,000) is the `max_tokens` of every AI
-  call, for every feature and model, and adaptive thinking counts towards it. A call that reaches it stops with
-  `max_tokens`, fails with `ai_output_truncated` (`AITruncatedError`) and is still charged. In the cost estimate's
-  high case the facts and issues steps need about 19,000 and 18,000 output tokens, above the cap on any model. The
-  admin's model setting now also offers the efforts `xhigh` and `max`, which think longer and so reach the cap
-  sooner. The calls are not streamed, and the SDK accepts non-streaming requests only up to about 21,000
-  `max_tokens` (requirements-traceability.md
-  [§10](requirements-traceability.md#10-not-yet-implemented-consolidated-list), "Streaming responses").
-- **Why it matters:** a large case can fail its facts or issues step and still cost money; an administrator who
-  picks `max` effort to get better output can get no output instead.
-- **Proposal:**
-  - A maximum output per feature (for example `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`), so analysis can get more
-    than revision or Q&A.
-  - Above about 21,000 tokens, stream the request and collect the final message, which is the streaming item of the
-    roadmap.
-  - In the admin card, a hint next to `xhigh` and `max` that answers can be cut off at the current cap.
-  - Watch the share of `truncated` calls per feature in the usage report.
-- **Size:** Small (per-feature cap and hint); Medium with streaming.
-- **How to check it once done:** a facts step on a large sample case at high effort finishes without
-  `ai_output_truncated`; the usage report shows the truncated share per feature.
-- **Where it is referenced:** [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature) ("Maximum output") and
-  [§5.5](ai-costs.md#55-model-options-per-feature-and-their-cost) ("Output cap").
-
-### FU-5: A smaller passage budget when Haiku 5.5 is chosen
-
-- **Status:** Open.
-- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
-- **Area:** passage selection for analysis, drafting, revision and Q&A.
-- **Priority:** Medium once a firm uses Haiku 5.5 for a feature; Low before.
-- **Today:** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (default 150,000 tokens of case passages) applies to every
-  passage-based feature (analysis, drafting, revision, Q&A) and every model of the deployment
-  (`settings.ai_context_token_budget` in `services/analysis.py`, `services/drafting.py`
-  and `services/qa.py`). A Haiku 5.5 request whose prompt is above 100,000 tokens (cache reads and writes included)
-  pays five times every price, so on a large case a feature set to Haiku 5.5 always pays the higher rate. The admin
-  card warns about this, but the administrator cannot change the budget.
-- **Why it matters:** on large cases most of the saving of Haiku 5.5 is lost, without anyone seeing why.
-- **Proposal:** take the passage budget from the effective model of the feature (`ai/model_choice.py`): about
-  80,000 tokens for Haiku 5.5, which leaves room for the system prompt, the instructions and the answer below
-  100,000, and the deployment budget for the other models. Record the budget used in the usage row or the log.
-- **Size:** Small.
-- **How to check it once done:** a test that a Haiku 5.5 call on a large case stays at or below 100,000 prompt
-  tokens and is priced at the lower tier; the other models still get 150,000.
-- **Where it is referenced:** [ai-costs.md §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost)
-  ("Haiku 5.5 and large cases").
-
-### FU-6: Keep the job lock fresh during long analysis and draft jobs
-
-- **Status:** Open (the risk is not confirmed by a test).
-- **Raised:** 2026-10-28, cost notes in ai-costs.md; the review of pull request #29 touched the same path.
-- **Area:** job queue (`backend/verdictum/jobs.py`), analysis and draft jobs.
-- **Priority:** Medium.
-- **Today:** the worker re-queues a running job whose `locked_at` is older than 15 minutes (`STALE_AFTER`,
-  `requeue_stale` in `jobs.py`). The ingestion job refreshes its lock during long OCR runs
-  (`services/ingestion/pipeline.py`); analysis, draft and revision jobs do not. A draft job that runs longer than
-  15 minutes could therefore be picked up a second time while the first run is still going, and some sections
-  could be generated, and billed, twice. Since pull request #29 a re-queued draft or revision job at least keeps
-  the model and effort it started with.
-- **Why it matters:** double cost and two runs writing to the same draft.
-- **Proposal:** first a test that holds a draft job past `STALE_AFTER` and shows whether it is re-queued; then
-  refresh `locked_at` between draft sections and around the analysis call, as the ingestion job does. If it is
-  confirmed as a wrong result, also add it to [open-bugs.md](open-bugs.md).
-- **Size:** Small.
-- **How to check it once done:** the test above shows that a job running for longer than `STALE_AFTER` is not
-  re-queued while it still makes progress, and that a really dead job still is.
-- **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries) ("Possible double billing, not
-  tested"); [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-7: Count refused attempts only when Anthropic bills them
-
-- **Status:** Open.
-- **Raised:** 2026-10-28, code review of pull requests #27 to #31.
-- **Area:** usage and cost recording (`backend/verdictum/ai/pricing.py`, `services/usage.py`).
-- **Priority:** Low. The error is on the safe side: the report shows more than the invoice, never less.
-- **Today:** `pricing.cost()` prices every attempt of a call, including an attempt the model refused, at its token
-  cost. Anthropic bills a refusal that comes before any output only in the categories `bio`, `frontier_llm` and
-  `reasoning_extraction` (as of September 2026; Verdictum does not stream). Refusals in other categories
-  (`cyber`, `general_harms`, or none) are not billed, but Verdictum still counts them, in the usage report and
-  against the firm's budget. The category of a call that ends in a refusal is already read
-  (`stop_details.category` in `ai/anthropic_provider.py`, `AIRefusalError.category`); the category of a refused
-  attempt that was followed by a fallback attempt is not read, and neither is used for pricing.
-- **Why it matters:** a firm with many refusals reaches its budget a little early, and the usage report does not
-  match the invoice.
-- **Proposal:** add the refusal category to `LLMUsage` (it already has `stop_reason`), and the stop reason and
-  refusal category of each attempt to `UsageIteration`; then price a refused attempt with no output at 0 unless its
-  category is in a billed set kept in `pricing.py` with its source and date. Tests for each category, with and
-  without the server-side fallback.
-- **Size:** Small.
-- **How to check it once done:** a refused `general_harms` attempt costs 0, a refused `bio` attempt costs its tokens,
-  and the fallback attempt after it is still charged at its own model's price.
-- **Where it is referenced:** [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature) ("Server-side refusal
-  fallback") and [§3, "Failures and what is charged"](ai-costs.md#failures-and-what-is-charged).
 
 ### FU-8: Use the Batch API for analysis and drafting at half price
 
@@ -206,32 +109,6 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 - **Where it is referenced:** this file only. Related: the review status in [translations.md](translations.md) and
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
-
-### FU-10: Small clean-ups in the AI model settings code
-
-- **Status:** Open.
-- **Raised:** 2026-10-28, code review and completeness check of pull requests #29 and #31.
-- **Area:** `backend/verdictum/ai/model_choice.py`, `services/admin.py`, `schemas/admin.py`, admin translations.
-- **Priority:** Low. None of these changes what users see or pay.
-- **Today and proposal:**
-  - **Haiku fallback sentence:** the module docstring of `ai/model_choice.py` and a docstring in
-    `tests/test_ai_anthropic_provider.py` quote Anthropic as "Claude Haiku 5.5 has no server-side fallback", and an
-    inline comment in `tests/test_admin_ai_settings.py` repeats it. Anthropic's wording is "Claude Haiku 5.5 has
-    neither server-side fallback nor fallback credit", as ai-costs.md quotes it. The meaning is right; use the exact
-    sentence where it is quoted.
-  - **`server_fallback` in `GET /api/admin/ai-settings`:** `features[].server_fallback` takes the deployment into
-    account (Claude API only, `VERDICTUM_AI_FALLBACKS` on), but `models[].server_fallback` (`AIModelOption`) only
-    says whether the model has a fallback at all, also on Bedrock or with fallbacks switched off. The admin card
-    uses neither. Apply the same deployment check to both, or rename the model field to `has_server_fallback` and
-    describe it.
-  - **Unused translation key:** `ai_models.in_use` ("In use: {{choice}}") exists in all four `admin.json` files
-    but no component uses it. Use it or remove it in all four.
-- **Size:** Small.
-- **How to check it once done:** in `backend/`, no quotation of "Claude Haiku 5.5 has no server-side fallback" is
-  left (paraphrases without quotation marks are fine); a search for `ai_models.in_use`, and for the `in_use` key in
-  the four `admin.json` files, finds nothing; the API test of the settings covers the agreed meaning of
-  `models[].server_fallback`.
-- **Where it is referenced:** this file only.
 
 ### FU-11: Make the slow template-language test reliable under load
 
@@ -368,7 +245,236 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
   behave as before.
 - **Where it is referenced:** this file only.
 
+### FU-17: Keep the job lock fresh during one long AI call
+
+- **Status:** Open.
+- **Raised:** 2026-11-02, in the work on FU-6.
+- **Area:** job queue (`backend/verdictum/jobs.py`), analysis and draft jobs.
+- **Priority:** Low.
+- **Today:** since FU-6, analysis jobs refresh their lock before and after their AI call, and draft and revision
+  jobs after every section (`jobs.refresh_lock`). One provider call is not covered: the SDK waits up to 600 seconds
+  per attempt and retries an attempt that timed out up to 3 times (`CLIENT_TIMEOUT_SECONDS`, `CLIENT_MAX_RETRIES` in
+  `ai/anthropic_provider.py`), so one call can take up to about 40 minutes, and a streamed analysis call with the
+  32,000-token cap takes longer than a short one. If one call runs longer than 15 minutes (`STALE_AFTER`), another
+  worker loop can re-queue the job while it waits, and the second run makes the call again.
+- **Why it matters:** rare (it needs more than one worker loop and a call that hangs in timeouts), but a call made
+  by both runs is billed twice when both get an answer.
+- **Proposal:** a heartbeat during the call, for example a small background thread with its own database session
+  that sets `locked_at` every minute while the provider call runs (only while the job is still `running` and locked
+  by this worker), or a longer stale window for the AI job kinds. Test it with a fake provider whose call outlasts
+  `STALE_AFTER`.
+- **Size:** Small.
+- **How to check it once done:** a test in which one AI call outlasts `STALE_AFTER` while another worker's
+  `requeue_stale` re-queues nothing, and a job whose worker died is still re-queued.
+- **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries);
+  [ai-pipeline.md §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs");
+  [testing.md §13](testing.md#13-gaps-and-next-steps); FU-6 below.
+
 ## Done
+
+### FU-10: Small clean-ups in the AI model settings code
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). Checked: in `backend/`, no quotation of "Claude Haiku 5.5 has
+  no server-side fallback" is left (the module docstring of `ai/model_choice.py`, the docstring in
+  `tests/test_ai_anthropic_provider.py` and the comment in `tests/test_admin_ai_settings.py` quote Anthropic's
+  sentence "Claude Haiku 5.5 has neither server-side fallback nor fallback credit"; so does
+  [ai-pipeline.md §3](ai-pipeline.md#3-models-effort-and-other-settings)); the new API test
+  `test_models_server_fallback_follows_the_deployment_like_the_features` (Claude API with fallbacks on: Opus 5.5 and
+  Sonnet 5.5 `true`, Haiku 5.5 `false`; fallbacks off, Bedrock and the demo provider: all `false`, like the
+  features) and the updated `test_get_lists_every_feature_with_default_override_and_effective_value` (with the demo
+  provider every model is `false` now; before it was `true` for Opus 5.5 and Sonnet 5.5: an intended change); a
+  search for `ai_models.in_use`, and for the `in_use` key in the four `admin.json` files, finds nothing, and the
+  frontend parity test passes.
+- **Raised:** 2026-10-28, code review and completeness check of pull requests #29 and #31.
+- **Area:** `backend/verdictum/ai/model_choice.py`, `services/admin.py`, `schemas/admin.py`, admin translations.
+- **Priority:** Low. None of these changes what users see or pay.
+- **Before:**
+  - **Haiku fallback sentence:** the module docstring of `ai/model_choice.py` and a docstring in
+    `tests/test_ai_anthropic_provider.py` quoted Anthropic as "Claude Haiku 5.5 has no server-side fallback", and an
+    inline comment in `tests/test_admin_ai_settings.py` repeated it, while ai-costs.md quoted "Claude Haiku 5.5 has
+    neither server-side fallback nor fallback credit".
+  - **`server_fallback` in `GET /api/admin/ai-settings`:** `features[].server_fallback` took the deployment into
+    account (Claude API only, `VERDICTUM_AI_FALLBACKS` on), but `models[].server_fallback` (`AIModelOption`) only
+    said whether the model has a fallback at all, also on Bedrock or with fallbacks switched off.
+  - **Unused translation key:** `ai_models.in_use` ("In use: {{choice}}") existed in all four `admin.json` files
+    but no component used it.
+- **What was built:** the exact sentence where it is quoted; `models[].server_fallback` applies the same deployment
+  check as `features[].server_fallback` (`services/admin.ai_model_settings`), and both fields are described in the
+  schema (`schemas/admin.py`), the frontend type and [api.md §2.11](api.md#211-administration-apiadmin); the key
+  `ai_models.in_use` is removed from the four bundles ([translations.md](translations.md)).
+- **Size:** Small.
+- **How to check it:** as in the status above.
+- **Where it is referenced:** this file only.
+
+### FU-7: Count refused attempts only when Anthropic bills them
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with the backend tests of `test_ai_pricing.py` (a
+  refusal before any output: `bio`, `frontier_llm` and `reasoning_extraction` charged, `general_harms`, `cyber`, no
+  category and an unknown category $0; a refusal after some output charged whatever its category; a refusal on
+  Bedrock charged; with the server-side fallback the declined attempt follows its category and the fallback attempt
+  is charged at its own model's price, Opus 4.8; a declined attempt with output, or whose outcome is unknown,
+  charged; when every attempt declines, each follows its own category) and of `test_ai_anthropic_provider.py` (the
+  provider reads the category of a declined attempt from the response's `fallback` block, for each category with
+  the fallback; every attempt declined; without a matching `fallback` block the outcome stays unknown and the
+  attempt is charged; a refusal without the fallback for `cyber` and `bio`; the same on a streamed request through a
+  real SDK client on a mock transport). The existing wire test of the server-side fallback now records the declined
+  `cyber` attempt at $0, so its expected cost went from $0.0495 to $0.0375: an intended change. All with fake SDK
+  clients; the usage report was not compared with a real Anthropic invoice.
+- **Raised:** 2026-10-28, code review of pull requests #27 to #31.
+- **Area:** usage and cost recording (`backend/verdictum/ai/pricing.py`, `ai/provider.py`,
+  `ai/anthropic_provider.py`).
+- **Priority:** Low. The error was on the safe side: the report showed more than the invoice, never less.
+- **Before:** `pricing.cost()` priced every attempt of a call, including an attempt the model refused, at its token
+  cost. Anthropic bills a refusal that comes before any output only in the categories `bio`, `frontier_llm` and
+  `reasoning_extraction` (as of September 2026). Refusals in other categories (`cyber`, `general_harms`, or none)
+  are not billed, but Verdictum still counted them, in the usage report and against the firm's budget. The category
+  of a call that ended in a refusal was read (`AIRefusalError.category`), the category of a refused attempt followed
+  by a fallback attempt was not, and neither was used for pricing.
+- **Why it matters:** a firm with many refusals reached its budget a little early, and the usage report did not
+  match the invoice.
+- **What was built:**
+  - `LLMUsage.refusal_category` (`stop_details.category` of a refused response) and, per attempt,
+    `UsageIteration.stop_reason` and `refusal_category`: with the server-side fallback every attempt but the last
+    declined, and its category is the `trigger.category` of the matching `fallback` content block; the last attempt
+    has the response's own stop reason. When the earlier attempts and the `fallback` blocks do not pair up, the
+    outcome stays unknown.
+  - `BILLED_REFUSAL_CATEGORIES` in `ai/pricing.py` (`bio`, `frontier_llm`, `reasoning_extraction`) with its source,
+    Anthropic's *How refusals are billed* (read 2026-11-02, "as of September 2026"), and `unbilled_refusal`: on the
+    Claude API a refused attempt without output whose category is not in that set costs $0. An attempt that
+    declined after producing output, an attempt whose outcome is unknown and any refusal on Bedrock (billed by AWS
+    on its own terms) keep their token price.
+- **Size:** Small.
+- **How to check it:** a refused `general_harms` attempt costs 0, a refused `bio` attempt costs its tokens, and the
+  fallback attempt after it is still charged at its own model's price.
+- **Where it is referenced:** [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature) ("Server-side refusal
+  fallback") and [§3, "Failures and what is charged"](ai-costs.md#failures-and-what-is-charged), both updated;
+  [ai-pipeline.md §13](ai-pipeline.md#13-cost-tracking-and-budgets) (price table, "Refusals").
+
+### FU-6: Keep the job lock fresh during long analysis and draft jobs
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). The risk was confirmed first: in
+  `test_drafts_jobs.py::test_a_long_draft_that_keeps_writing_sections_is_not_requeued` (every AI section takes 10
+  minutes on the test clock, and after each section a second worker runs `requeue_stale`) and in
+  `test_analysis_job.py::test_a_long_analysis_job_that_makes_progress_is_not_requeued` (preparation, the AI call and
+  the source check take 10 minutes each) the second worker re-queued the running job at the 20-minute check, so it
+  was recorded as [OB-5](open-bugs.md#ob-5-a-long-analysis-or-draft-job-was-re-queued-while-it-was-still-running)
+  and fixed in the same change. After the fix both tests pass (nothing re-queued, every section and the analysis
+  call made once, the job `succeeded` on its first attempt), and
+  `test_a_dead_draft_job_is_still_requeued_and_resumed` and `test_a_dead_analysis_job_is_still_requeued_and_rerun`
+  show that a claimed job without progress is not re-queued at 14 minutes, is at 16, and the next run finishes it.
+  The ingestion tests and `test_jobs.py` pass unchanged.
+- **Raised:** 2026-10-28, cost notes in ai-costs.md; the review of pull request #29 touched the same path.
+- **Area:** job queue (`backend/verdictum/jobs.py`), analysis and draft jobs.
+- **Priority:** Medium.
+- **Before:** the worker re-queued a running job whose `locked_at` was older than 15 minutes (`STALE_AFTER`,
+  `requeue_stale` in `jobs.py`). The ingestion job refreshed its lock during long OCR runs
+  (`services/ingestion/pipeline.py`); analysis, draft and revision jobs did not. A draft job that ran longer than 15
+  minutes could therefore be picked up a second time while the first run was still going, and some sections could
+  be generated, and billed, twice.
+- **Why it matters:** double cost and two runs writing to the same draft.
+- **What was built:** `jobs.refresh_lock(db, job)` sets `locked_at` to now (and commits, unless the caller commits
+  right after). The analysis job calls it before and after its AI call (`services/analysis.py`); draft generation
+  and revision set it with every committed section (`_persist_partial` in `services/drafting.py`), without an extra
+  commit. Not covered: one AI call that itself runs longer than 15 minutes, which is follow-up
+  [FU-17](#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call).
+- **Size:** Small.
+- **How to check it:** the tests above: a job running for longer than `STALE_AFTER` is not re-queued while it makes
+  progress, and a really dead job still is.
+- **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries) (updated; the "Possible double
+  billing, not tested" item is gone); [testing.md §13](testing.md#13-gaps-and-next-steps) (the row now names the
+  remaining gap, FU-17); [ai-pipeline.md §14 and §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job
+  lock for long AI jobs");
+  [open-bugs.md OB-5](open-bugs.md#ob-5-a-long-analysis-or-draft-job-was-re-queued-while-it-was-still-running).
+
+### FU-5: A smaller passage budget when Haiku 5.5 is chosen
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with `test_ai_context_budget.py`: the budget per
+  model (Claude Haiku 5.5, its Bedrock id and a dated snapshot 80,000; Opus 5.5, Sonnet 5.5 and Haiku 4.5 the
+  deployment's 150,000; a smaller deployment budget applies to Haiku 5.5 too); a question and a facts step on a case
+  with about 190,000 estimated tokens of passages, with the firm's choice of Haiku 5.5, through the real provider
+  class on a fake SDK client that reports the request's own prompt size: the prompt stays at or below 100,000
+  tokens and the usage row is priced at the lower tier (and the budget is logged with the model, without document
+  text); with Sonnet 5.5 (Q&A) and Opus 5.5 (analysis) the passages still fill 140,000 to 150,000 tokens. In
+  `test_drafts_jobs.py` draft and revision jobs select their passages with 80,000 on Haiku 5.5 and 150,000 on Sonnet
+  5.5. The token counts are Verdictum's estimate (`ai/context.estimate_tokens`, which counts more tokens than the
+  model's tokenizer); no request reached Anthropic.
+- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
+- **Area:** passage selection for analysis, drafting, revision and Q&A.
+- **Priority:** Medium once a firm uses Haiku 5.5 for a feature; Low before.
+- **Before:** `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (default 150,000 tokens of case passages) applied to every
+  passage-based feature and every model of the deployment. A Haiku 5.5 request whose prompt is above 100,000 tokens
+  (cache reads and writes included) pays five times every price, so on a large case a feature set to Haiku 5.5
+  always paid the higher rate. The admin card warned about it, but the administrator could not change the budget.
+- **Why it matters:** on large cases most of the saving of Haiku 5.5 was lost, without anyone seeing why.
+- **What was built:** `model_choice.context_token_budget(settings, model)`: the deployment budget, but at most
+  `HAIKU_CONTEXT_TOKEN_BUDGET` (80,000) when the feature's effective model is Claude Haiku 5.5 (also a dated snapshot
+  or the Bedrock id). Analysis, draft generation, revision and Q&A take the budget from the model they run on, and
+  log it (`analysis.context_budget`, `draft.context_budget`, `qa.context_budget`, with the model and the case or
+  draft id). The admin card's Haiku warning says so now (all four languages, [translations.md](translations.md)).
+- **Size:** Small.
+- **How to check it:** a Haiku 5.5 call on a large case stays at or below 100,000 prompt tokens and is priced at the
+  lower tier; the other models still get 150,000.
+- **Where it is referenced:** [ai-costs.md §2 and §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost)
+  ("Haiku 5.5 and large cases"), updated; [ai-pipeline.md §6](ai-pipeline.md#6-context-selection-and-token-budget);
+  the README (AI model and effort per feature).
+
+### FU-4: Raise or split the 16,000-token output cap
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with the backend tests of `test_config.py` (the cap
+  per feature: analysis 32,000 and every other feature the global 16,000 by default; an empty value means the global
+  cap; values below 256 refused; the compose defaults), `test_ai_anthropic_provider.py` (the streaming threshold
+  pinned to the installed SDK's own rule, so 21,333 tokens are sent without streaming and 21,334 streamed; a
+  streamed request is the same request with the same usage, its request id taken from the stream; the fallback beta,
+  Bedrock and Haiku 5.5 on the streamed path; refusal and truncation detected before the content; Q&A and vision OCR
+  with their own caps; failures during a stream mapped: an `error` event `overloaded_error` or `api_error` and a
+  dropped connection are retryable, `invalid_request_error` is not; with a real `anthropic.Anthropic` client on a
+  mock transport replaying server-sent events: a streamed request without and with the server-side fallback, its
+  `usage.iterations` and `fallback` block, a streamed refusal and an `error` event during the stream),
+  `test_admin_ai_settings.py` (`max_output_tokens` per feature in `GET /api/admin/ai-settings`),
+  `test_admin_usage.py` (`by_feature`: calls and truncated calls per feature), `test_drafts_jobs.py` and
+  `test_ai_context_budget.py` (draft, revision and analysis calls send their feature's cap), and the frontend tests
+  `AiModelSettingsCard.test.tsx` (the hint at `xhigh` and `max` with the feature's cap, in English and Hungarian,
+  none at the other efforts) and `AdminUsagePage.test.tsx` (the table *Cut-off answers by feature* and its empty
+  state). Not checked: a facts step on a real large case at high effort, which needs paid calls (part of
+  [FU-3](#fu-3-check-sonnet-55-and-haiku-55-per-feature-before-a-firm-moves-off-opus-55)).
+- **Raised:** 2026-10-28, cost analysis and code review of the model setting.
+- **Area:** AI calls (`VERDICTUM_AI_MAX_OUTPUT_TOKENS`).
+- **Priority:** Medium.
+- **Before:** `ai_max_output_tokens` (`backend/verdictum/config.py`, default 16,000) was the `max_tokens` of every AI
+  call, for every feature and model, and adaptive thinking counts towards it. A call that reaches it stops with
+  `max_tokens`, fails with `ai_output_truncated` (`AITruncatedError`) and is still charged. In the cost estimate's
+  high case the facts and issues steps need about 19,000 and 18,000 output tokens, above the cap on any model. The
+  admin's model setting offers the efforts `xhigh` and `max`, which think longer and so reach the cap sooner. The
+  calls were not streamed, and the SDK accepts non-streaming requests only up to 21,333 `max_tokens`.
+- **Why it matters:** a large case could fail its facts or issues step and still cost money; an administrator who
+  picks `max` effort to get better output could get no output instead.
+- **What was built:**
+  - A maximum output per feature, `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA` and `_OCR`
+    (empty: `VERDICTUM_AI_MAX_OUTPUT_TOKENS`), resolved in one place, `model_choice.max_output_tokens`. **Analysis
+    defaults to 32,000**, a deliberate default, so that the high case of the estimate fits; every other feature
+    keeps the global 16,000. In the Docker stack an unset analysis value gives 32,000 and an empty one the global
+    cap.
+  - Above 21,333 tokens (`NON_STREAMING_MAX_TOKENS`, the SDK's own limit: 60 minutes × `max_tokens` / 128,000 must
+    not exceed its 10-minute timeout) the provider streams the request (`messages.stream(...)`, with the fallback
+    beta when it is on, and on Bedrock) and handles the collected message (`get_final_message()`) like a
+    non-streamed one: usage and attempts, stop reason, refusal, the served model. Failures during the stream are
+    mapped like the same failures before it.
+  - In the admin card, a hint at the efforts `xhigh` and `max` that answers can be cut off at the feature's cap,
+    with the cap from the new `features[].max_output_tokens` of `GET /api/admin/ai-settings`.
+  - In the usage report, `by_feature` (calls and truncated calls per AI feature) and the table *Cut-off answers by
+    feature* on *Admin > Usage and costs*. No schema change: the usage rows already record the status `truncated`.
+  - Hindi and Marathi texts machine-written ([translations.md](translations.md)).
+- **Size:** Medium with streaming.
+- **How to check it:** a facts step on a large sample case at high effort finishes without `ai_output_truncated`
+  (needs the real API); the usage report shows the truncated share per feature.
+- **Where it is referenced:** [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature) ("Maximum output"),
+  §5.1, §5.4 and [§5.5](ai-costs.md#55-model-options-per-feature-and-their-cost) ("Output cap"), updated;
+  [ai-pipeline.md §3](ai-pipeline.md#3-models-effort-and-other-settings) (settings and the streaming note), §4.1, §14
+  and §16; [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list)
+  (the streaming row now covers only streaming Q&A answers to the screen); [architecture.md](architecture.md)
+  (risk 9); [deployment.md §5.1](deployment.md#51-application-settings-settings-prefix-verdictum_);
+  [operations.md §5](operations.md#5-ai-usage-costs-and-budgets); [api.md §2.11](api.md#211-administration-apiadmin);
+  the README (AI model and effort per feature).
 
 ### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
 

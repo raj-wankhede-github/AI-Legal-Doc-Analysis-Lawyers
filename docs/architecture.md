@@ -782,7 +782,7 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 | Multi-region or per-firm data residency | One instance per region (simplest and auditable) with Bedrock in the matching region. Check first that Bedrock keeps inference in that region: as of 2026-10-27 Anthropic's Bedrock documentation lists only global routing for Claude in the India regions (`ap-south-1`, `ap-south-2`), so `VERDICTUM_BEDROCK_REGION=ap-south-1` does not keep inference in India (verify with AWS; [deployment.md](deployment.md)) | Tenancy model |
 | A third legal profile or another document language | A registry entry in `backend/verdictum/languages.py`, an OCR model in the image, a search profile with its partial index, the migration CHECKs and the locale bundles; taxonomy labels move to a JSON column in a new ADR ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)) | Hungarian and India behaviour |
 | Case files regularly exceed the context budget (`context_info.truncated` is common) | Hybrid retrieval with `pgvector` in the same database, per-document summarisation, or a larger context window | Grounding and verification contract |
-| Long Q&A answers or impatient users | Move Q&A to a job with polling, or stream the answer; switch provider calls to streaming before raising `VERDICTUM_AI_MAX_OUTPUT_TOKENS` beyond about 21k | Citation mapping |
+| Long Q&A answers or impatient users | Move Q&A to a job with polling, or stream the answer to the screen. Provider calls above 21,333 `max_tokens` are already streamed and collected (`VERDICTUM_AI_MAX_OUTPUT_TOKENS_QA`), but the answer still reaches the browser in one piece | Citation mapping |
 | Firm-wide or cross-case search at scale | Decide on making `ts_match_vq` usable under RLS (DBA review), or a dedicated search service fed from PostgreSQL | Per-case search API |
 | Enterprise customers ask for single sign-on | OIDC or SAML login that creates the same server-side session | Sessions, CSRF, authorization |
 | Audit table grows large | Monthly partitioning and archival export | Append-only guarantee |
@@ -811,7 +811,7 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 ## 12. Risks and technical debt
 
 Honest status as of 2026-10-17; rows 3, 4, 12 and 17 were updated and rows 20 to 25 (the India profile) added on
-2026-10-27. Severity reflects impact on a production rollout.
+2026-10-27, and row 9 was updated on 2026-11-02. Severity reflects impact on a production rollout.
 
 | # | Item | Severity | Mitigation today | Next step |
 |---|---|---|---|---|
@@ -823,7 +823,7 @@ Honest status as of 2026-10-17; rows 3, 4, 12 and 17 were updated and rows 20 to
 | 6 | **No malware scanning of uploads** | Medium | Strict type, structure and macro checks; originals are only served as attachments with `nosniff` | Optional ClamAV (or similar) step in ingestion |
 | 7 | **No e-mail delivery** of invitations | Low | One-time link shown to the admin; token stored hashed and single-use | Send them through the SMTP delivery that the AI budget alerts use since 2026-11-02 (`services/mail.py`) |
 | 8 | Synchronous Q&A ties up an API thread for the model call | Low | Per-user AI rate limit; two API processes by default | Job-based or streamed Q&A if concurrency grows |
-| 9 | Non-streaming provider calls cap practical output at about 21k tokens | Low | Default `VERDICTUM_AI_MAX_OUTPUT_TOKENS` is 16,000 | Switch to `messages.stream(...)` before raising it |
+| 9 | Long outputs (updated 2026-11-02): a provider call whose `max_tokens` is above 21,333 is streamed (`messages.stream(...)`, then `get_final_message()`), and each AI feature has its own output cap (analysis 32,000, the others 16,000) | Low | Done ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)); a cut-off answer is still charged, and the usage report shows the share per feature | Raise a feature's cap if its share of cut-off answers grows |
 | 10 | Price table is in code (`backend/verdictum/ai/pricing.py`); Bedrock prices may differ from first-party prices | Low | Unknown models are priced at the most expensive known rate | Price overrides through configuration |
 | 11 | No refusal fallback on Bedrock (server-side fallback is Claude API only) | Low | Refusals are recorded and shown as `ai_refused` | Wire the SDK's client-side fallback for Bedrock |
 | 12 | Full-text GIN indexes are not used under RLS (non-leakproof operator); since migration `0003` there are four (`ix_chunks_fts`, the partial `ix_chunks_fts_en` and `ix_chunks_fts_deva`, and `ix_chunks_fts_simple` for the prefix match of Hungarian and English search, which computes a second vector per row), and Devanagari rows also pay for `translate()` | Low | Per-case search uses the `case_id` index; verified in tests | DBA decision if cross-case search is added; a stored `tsvector` column per language if per-case search gets slow (new ADR) |

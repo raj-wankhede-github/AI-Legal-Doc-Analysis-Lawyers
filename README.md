@@ -210,8 +210,8 @@ in-process. In local development the same code runs without Docker, on SQLite wi
   against the cited passage, with guards for numbers and negations, and labels its support. Q&A uses API-native
   citations ([ADR 0005](docs/adr/0005-grounding-structured-outputs-quote-verification-citations.md)).
 - **Full context first, no vector database in v1.** A case's passages are sent in full up to the passage budget
-  (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens). When a case does not fit, the truncation is
-  recorded and shown to the lawyer
+  (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, default 150,000 tokens; at most 80,000 on Claude Haiku 5.5). When a case
+  does not fit, the truncation is recorded and shown to the lawyer
   ([ADR 0006](docs/adr/0006-full-context-first-passage-selection.md)).
 - **One setting switches the AI provider.** `VERDICTUM_LLM_PROVIDER` selects the Claude API, Amazon Bedrock
   (EU region by default) or the offline demo provider, behind one protocol
@@ -506,7 +506,13 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
   of being retried on another model; Opus 5.5 and Sonnet 5.5 keep the fallback on the Claude API
   (`VERDICTUM_AI_FALLBACKS`, on by default). A Haiku call
   whose prompt is above 100,000 tokens (cache reads and writes included) costs five times as much for every
-  token, output included; large cases reach that with the default 150,000-token context budget.
+  token, output included, so since 2026-11-02 a Haiku call gets at most 80,000 tokens of case passages instead of
+  the default 150,000: on a large case it sees fewer passages than the other models.
+- **Output cap per feature:** each call stops at its feature's output cap, thinking included
+  (`VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA`, `_OCR`; empty means
+  `VERDICTUM_AI_MAX_OUTPUT_TOKENS`, 16,000). Analysis gets 32,000 by default, and a call above 21,333 output tokens
+  is streamed. A cut-off answer fails with `ai_output_truncated` and is still charged; the card shows the cap next to
+  the efforts `xhigh` and `max`, and *Admin > Usage and costs* shows the share of cut-off answers per feature.
 - **Separate efforts for revision and vision OCR:** *Revise with AI* and the AI reading of scanned pages have their
   own deployment effort (`VERDICTUM_AI_EFFORT_REVISE`, `VERDICTUM_AI_EFFORT_OCR`) instead of sharing the draft
   effort or a fixed `low`; the defaults keep the earlier behaviour.

@@ -238,8 +238,9 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_AI_EFFORT_OCR` | `low` | `output_config.effort` for vision OCR (`transcribe_page_image`) |
 | `VERDICTUM_AI_QA_CACHE_TTL` | `1h` | Prompt-cache lifetime of the two Q&A breakpoints: `1h` sends `"ttl": "1h"`, `5m` the bare 5-minute form. Analysis, drafting and revision always use 5 minutes (see [§5](#5-prompt-caching)) |
 | `VERDICTUM_AI_FALLBACKS` | `true` | Server-side refusal fallback on the Claude API (ignored on Bedrock; never sent for Claude Haiku 5.5) |
-| `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` (min 1000) | Estimated-token cap for the passages of one request |
-| `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call |
+| `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` | `150000` (min 1000) | Estimated-token cap for the passages of one request; at most 80,000 when the feature's model is Claude Haiku 5.5 (`model_choice.context_token_budget`, [§6](#6-context-selection-and-token-budget)) |
+| `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call of a feature that has no cap of its own |
+| `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA`, `_OCR` | `32000` for analysis, empty for the others (min 256) | `max_tokens` of the feature's calls (`model_choice.max_output_tokens`); empty means `VERDICTUM_AI_MAX_OUTPUT_TOKENS`. Above 21,333 the request is streamed (see the note below) |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (never in demo mode). Each firm also has its own switch (`firms.ocr_vision_fallback`), and both must be on. New India-profile firms start with the firm switch off |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` or `none`. With `none`, scanned pages go straight to vision OCR if it is enabled |
@@ -276,9 +277,9 @@ row of `pricing.py` (§13). Lawyers and assistants cannot see or change the choi
 **Server-side fallback per model.** `AnthropicProvider` enables it only when `VERDICTUM_AI_FALLBACKS` is on, the
 platform is the Claude API and `supports_server_fallback(model)` is true (Opus 5.5 and Sonnet 5.5, plus the
 Fable and Opus 5 models). Anthropic's *Refusals and fallback* page (read 2026-10-28) says "Claude Haiku 5.5 has
-no server-side fallback": with `fallbacks: "default"` its refusal stays a refusal. A Haiku request is therefore
-sent through `client.messages.create` without the beta header and without `fallbacks`, and a refusal fails the
-call with `ai_refused`, as on Bedrock.
+neither server-side fallback nor fallback credit": with `fallbacks: "default"` its refusal stays a refusal. A Haiku
+request is therefore sent through `client.messages.create` (or `messages.stream`) without the beta header and without
+`fallbacks`, and a refusal fails the call with `ai_refused`, as on Bedrock.
 
 Constants in code (not configurable):
 
@@ -288,15 +289,24 @@ Constants in code (not configurable):
 | `CLIENT_TIMEOUT_SECONDS` | 600 s | `ai/anthropic_provider.py` |
 | `OCR_MAX_IMAGE_BYTES` | 5 MiB (the ingestion side keeps a 64 KiB margin: `MAX_VISION_PNG_BYTES`) | `ai/anthropic_provider.py`, `services/ingestion/ocr.py` |
 | `MAX_TITLE_CHARS` | 200 characters per citation document title | `ai/anthropic_provider.py`, `services/qa.py` |
+| `NON_STREAMING_MAX_TOKENS` | 21,333: the largest `max_tokens` sent without streaming | `ai/anthropic_provider.py` |
+| `HAIKU_CONTEXT_TOKEN_BUDGET` | 80,000 estimated passage tokens per call on Claude Haiku 5.5 | `ai/model_choice.py` |
 
-> **Keep `VERDICTUM_AI_MAX_OUTPUT_TOKENS` near the default.** All calls are non-streaming
-> (`messages.create`), and each HTTP attempt has a 600-second timeout. The SDK's own guard does not apply
-> here. That guard rejects non-streaming calls whose `max_tokens` is above about 21,333 and asks for
-> streaming instead, but it only runs when the client keeps the SDK's default timeout, and Verdictum sets
-> `timeout=600` explicitly (checked against `anthropic` 1.15.0). A larger `max_tokens` therefore raises no
-> error. Instead, a long generation can run into the 600-second timeout. The SDK then retries it up to 3
-> times, which can take up to about 40 minutes in total, and finally fails with `ai_unavailable`. Switching
-> to streaming (`messages.stream(...).get_final_message()`) is listed as a next step.
+> **Requests above 21,333 output tokens are streamed** (since 2026-11-02,
+> [FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)). The SDK refuses a non-streaming call whose
+> `max_tokens` is above 21,333 (its expected time, 60 minutes × `max_tokens` / 128,000, would be above its 10-minute
+> default timeout; `_calculate_nonstreaming_timeout` in `anthropic` 1.15.0). It checks this only when the client keeps
+> the SDK's default timeout, and Verdictum sets `timeout=600` explicitly, so the provider applies the rule itself
+> (`NON_STREAMING_MAX_TOKENS`): a call with a larger `max_tokens` goes through `messages.stream(...)` (or
+> `beta.messages.stream(...)` with the fallback beta, and on Bedrock the same) and takes the message the SDK collected
+> with `get_final_message()`. That message is handled exactly like a non-streamed one: usage and `usage.iterations`,
+> stop reason, refusal category, the served model. The request id comes from the stream. With the default caps only
+> analysis (32,000) is streamed; Q&A answers are still returned in one piece to the browser. A failure after the stream
+> has started arrives as an `error` event on an HTTP 200 response or as a dropped connection; both are mapped like the
+> same failure before the stream ([§14](#14-error-handling)). If the model declines in the middle of a streamed answer
+> and the server-side fallback takes over, the fallback model continues the partial answer on the same stream
+> (Anthropic, *Refusals and fallback*, "Streaming"); the text blocks before and after the `fallback` block are read
+> together as one answer, and the declined attempt is charged at its tokens because it produced output.
 
 ---
 
@@ -312,7 +322,7 @@ comes after it:
 ```json
 {
   "model": "claude-opus-5-5",
-  "max_tokens": 16000,
+  "max_tokens": 32000,
   "system": [
     {"type": "text", "text": "<system_legal_analyst prompt>", "cache_control": {"type": "ephemeral"}}
   ],
@@ -330,6 +340,9 @@ comes after it:
 }
 ```
 
+- **`max_tokens`** is the output cap of the feature (`model_choice.max_output_tokens`): 32,000 for analysis by
+  default, so an analysis request is streamed (above 21,333, see the note in [§3](#3-models-effort-and-other-settings));
+  16,000 for draft generation and revision.
 - **System block.** This is the text of `system_legal_analyst`. It contains no per-request data, so it is
   identical for every call and can be cached.
 - **Bundle block.** This is `render_bundle(selection)`, cached with `cache_control: ephemeral` (see
@@ -349,7 +362,8 @@ comes after it:
 refusal, it raises a bare pydantic `ValidationError`, and `stop_reason` and token usage are lost: truncated
 calls would be neither detected nor billed. Verdictum therefore does three things in order:
 
-1. It sends the request with `messages.create`.
+1. It sends the request with `messages.create`, or above 21,333 `max_tokens` with `messages.stream` and takes
+   the collected message (`get_final_message`).
 2. It checks `stop_reason` before reading any content (`_check_stop`, see [§14](#14-error-handling)).
 3. It validates the text with `OutputModel.model_validate_json`. On a mismatch it raises `AIRequestError`
    and keeps the `usage`, so the cost is still recorded.
@@ -400,10 +414,10 @@ attempt are reported in `usage.iterations` and priced per model.
 
 ### 4.3 Vision OCR calls
 
-`transcribe_page_image` sends one user message: a base64 PNG `image` block followed by the rendered
-OCR prompt. There is no system block and no caching. Model and effort are those of the `ocr` feature (§3; by
-default `VERDICTUM_ANTHROPIC_MODEL` and `VERDICTUM_AI_EFFORT_OCR`, `low`), passed in by the ingestion pipeline. The prompt depends on the document's
-content language (`ocr_prompt` in `ai/anthropic_provider.py`):
+`transcribe_page_image` sends one user message: a base64 PNG `image` block followed by the rendered OCR prompt. There is
+no system block and no caching. Model and effort are those of the `ocr` feature (§3; by default
+`VERDICTUM_ANTHROPIC_MODEL` and `VERDICTUM_AI_EFFORT_OCR`, `low`), passed in by the ingestion pipeline. The prompt
+depends on the document's content language (`ocr_prompt` in `ai/anthropic_provider.py`):
 
 - Hungarian documents get `ocr_transcribe`, exactly as before. Its hint is the Tesseract string, for example
   `hun+eng`.
@@ -597,6 +611,13 @@ each lifetime at its own rate. Cache hit rates have **not** been measured agains
 `backend/verdictum/ai/context.py` picks the passages one call may see. In v1 there are no embeddings: the
 approach is full context first, with lexical ranking only when the case does not fit. The reasoning is in
 [ADR 0006](adr/0006-full-context-first-passage-selection.md).
+
+The budget is `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (150,000), except when the feature's model is Claude Haiku 5.5: then
+it is at most 80,000 (`model_choice.context_token_budget`, since 2026-11-02,
+[FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)), so that its prompts stay at or below the
+100,000 tokens above which every price of the call is five times higher. Analysis, drafting, revision and Q&A resolve it
+from the model they run on and log it (`analysis.context_budget`, `draft.context_budget`, `qa.context_budget`, with the
+model; no document text).
 
 ### Algorithm
 
@@ -1172,6 +1193,14 @@ The result is rounded half-up to 6 decimals (`COST_QUANTUM`).
 - **Model ids are normalised.** Platform prefixes (`anthropic.`, `eu.anthropic.`) and version suffixes
   (`-v1:0`, `[1m]`) are stripped. Dated snapshots such as `claude-opus-5-5-20261001` match their base id.
 - **Fallback attempts** (`usage.iterations`) are each priced at the rate of the model that ran them.
+- **Refusals** (since 2026-11-02, [FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)). A
+  refusal on the Claude API that produced no output is priced at 0 unless its category is in `BILLED_REFUSAL_CATEGORIES`
+  (`bio`, `frontier_llm`, `reasoning_extraction`: the categories Anthropic bills before any output, as of September
+  2026, with the source in `pricing.py`). It applies to a call without fallback (`LLMUsage.refusal_category`, from
+  `stop_details.category`) and to each attempt of a call with fallback (`UsageIteration.stop_reason` and
+  `refusal_category`: every attempt but the last declined, and its category is the `trigger.category` of the matching
+  `fallback` content block). An attempt that declined after producing output, an attempt whose outcome the response does
+  not tell, and any refusal on Bedrock are priced at their tokens.
 - **Haiku 5.5's long-prompt tier** is chosen per call, and per attempt when there are iterations
   (`ModelPrice.for_prompt`). The prompt length is input + cache writes (both lifetimes) + cache read, as Anthropic
   counts it; above 100,000 tokens every token of the call, output included, is priced at the higher row. Output
@@ -1195,9 +1224,9 @@ divided by 1,000,000.
 | Facts step | writes 61,000 cached tokens, 1,000 uncached instruction tokens, 4,000 output tokens | 61,000 × 5 + 1,000 × 4 + 4,000 × 20 = **$0.389** |
 | Issues step, within the cache TTL | reads 61,000 cached tokens, 6,000 uncached tokens (instruction plus facts result), 4,000 output tokens | 61,000 × 0.20 + 6,000 × 4 + 4,000 × 20 = **about $0.116** |
 
-Without the cache, the second call would cost about $0.35 (67,000 × 4 + 4,000 × 20). Real numbers depend on output length and must be
-measured. Because the issues step sends a different output schema, it most likely writes its own cache entry
-instead of reading (about $0.41: 61,000 × 5 + 6,000 × 4 + 4,000 × 20); see [§5](#5-prompt-caching). The cost
+Without the cache, the second call would cost about $0.35 (67,000 × 4 + 4,000 × 20). Real numbers depend on output
+length and must be measured. Because the issues step sends a different output schema, it most likely writes its own
+cache entry instead of reading (about $0.41: 61,000 × 5 + 6,000 × 4 + 4,000 × 20); see [§5](#5-prompt-caching). The cost
 estimate for a sample workload, and what each action costs, is in [AI costs](ai-costs.md).
 
 ### Reporting
@@ -1208,6 +1237,8 @@ most 366 days):
 - totals: cost, input, output and both cache token counts, calls (`runs`), and `errors` (any status other
   than `ok`);
 - cost per day (zero-filled), per user, per case (top 100) and per purpose;
+- calls and truncated calls (status `truncated`) per AI feature (`by_feature`), shown as *Cut-off answers by
+  feature*: a rising share means the feature's output cap or effort should change;
 - the last 50 calls of the period;
 - the budget status: budget, month-to-date spend, remaining, and whether new AI work is refused.
 
@@ -1255,15 +1286,17 @@ error carries `usage` when the provider answered, and messages never contain doc
 | `APITimeoutError`, `APIConnectionError`, `RateLimitError`, `ConflictError`, `APIStatusError` ≥ 500 | `AIRetryableError` |
 | `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `CredentialsError` | `AIConfigurationError` |
 | `BadRequestError`, `RequestTooLargeError`, `UnprocessableEntityError`, other 4xx, `APIResponseValidationError`, other SDK errors | `AIRequestError` |
+| An `error` event on a stream that had started (`APIStatusError` with HTTP 200): `overloaded_error`, `api_error`, `rate_limit_error`, `timeout_error` | `AIRetryableError` (any other error type: `AIRequestError`) |
+| A network error while a stream is read (`httpx2.TransportError`, which the SDK does not wrap) | `AIRetryableError` |
 
 The message contains only the HTTP status and error type, never the provider's response body. The
 `ai.request.failed` log event records purpose, provider, model, error code and class, request id and
 latency.
 
-`_send` catches only `anthropic.AnthropicError`. Any other exception raised inside the SDK call is not
-mapped. One example is the `ModuleNotFoundError` for `botocore` on Bedrock (see
-[§2](#2-provider-abstraction)). Such an exception propagates unchanged: a job fails with `internal_error`
-and no retry, and Q&A answers HTTP 500.
+`_send` catches only `anthropic.AnthropicError` and, for streamed requests, `httpx2.TransportError`. Any other exception
+raised inside the SDK call is not mapped. One example is the `ModuleNotFoundError` for `botocore` on Bedrock (see
+[§2](#2-provider-abstraction)). Such an exception propagates unchanged: a job fails with `internal_error` and no retry,
+and Q&A answers HTTP 500.
 
 ### Stop-reason check (`_check_stop`, before any content is read)
 
@@ -1282,7 +1315,9 @@ and no retry, and Q&A answers HTTP 500.
 2. **Job level** (`backend/verdictum/jobs.py`). `AIRetryableError` re-queues the job with backoff
    `30 s × 2^attempts`, which gives 60 s after the first attempt and 120 s after the second. A job has at
    most 3 attempts. A job whose lock is older than 15 minutes is re-queued, or failed if it is out of
-   attempts. Every other error fails the job permanently.
+   attempts. Every other error fails the job permanently. A long job keeps its lock fresh (`jobs.refresh_lock`):
+   an analysis job before and after its AI call, a draft or revision job with every finished section, since
+   2026-11-02 ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)).
 
 ### Outcome per feature
 
@@ -1384,7 +1419,7 @@ deliberately simple.
 | Indian legal content and Hindi/Marathi text | The `_in` prompts, the schema overrides, the nine starter templates and the India demo fixtures name statutes and judgments as "verify" hints. The Hindi and Marathi markers, role words and notes are machine-written | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo (agreed with the product owner) |
 | Token estimate for Devanagari | One estimated token per Devanagari code point is a conservative guess, so Hindi and Marathi cases are cut earlier than necessary | Count the India demo case with the token-counting API (one call, needs an API key) and adjust `text.scripts.estimate_tokens` only |
 | Devanagari OCR threshold | 83 for Hindi and Marathi was calibrated on synthetic proof pages, not on real scans (the product owner confirmed the value on 2026-10-27) | Measure on real scanned Indian documents; change only `LOW_CONFIDENCE_THRESHOLDS` |
-| Streaming | All calls are non-streaming with a 600 s timeout per attempt. Long generations risk timeouts, and a larger `max_tokens` makes that more likely (see [§3](#3-models-effort-and-other-settings)) | Switch to `messages.stream(...).get_final_message()` if longer outputs are needed |
+| Streaming | Since 2026-11-02 a call whose `max_tokens` is above 21,333 is streamed and collected (`messages.stream(...).get_final_message()`); with the default caps only analysis is ([§3](#3-models-effort-and-other-settings)). Nothing is streamed to the browser: a Q&A answer still arrives in one piece | Stream Q&A answers to the screen if waiting for long answers becomes a problem (roadmap) |
 | Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
 | Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |
 | Pricing | Overrides only in code (`set_price`). Bedrock price tiers are not modelled | Add a `VERDICTUM_AI_PRICE_OVERRIDES` setting applied at start-up |
@@ -1393,7 +1428,7 @@ deliberately simple.
 | Prior results | If an analysis result exceeds 120,000 characters, the compact JSON is cut at that length | Summarise or page prior results instead of cutting them |
 | Verification scope | Proves that a quote exists, not that it supports the statement | This is by design. Keep the lawyer review flags prominent |
 | Q&A latency | Q&A is synchronous. One request may take as long as the model needs: 600 s per attempt, and up to 3 SDK retries | Move Q&A to a job with polling if answers get long |
-| Job lock for long AI jobs | Only document ingestion refreshes its job lock (`make_heartbeat`). An analysis or drafting job that runs longer than the 15-minute stale-lock window can be re-queued by **another** worker loop while it is still running. Examples: a draft with many AI sections, or a call stuck in SDK retries. This can cause duplicate AI calls and extra cost. The draft version compare-and-swap prevents duplicate versions. The problem does not arise with exactly one worker loop: one worker process, and no embedded worker (`VERDICTUM_WORKER_EMBEDDED`) next to it | Add a heartbeat to the AI jobs (e.g. after each draft section), or a longer stale window for AI job kinds |
+| Job lock for long AI jobs | Since 2026-11-02 analysis jobs refresh their lock before and after the AI call and draft and revision jobs after every section (`jobs.refresh_lock`; document ingestion has its own `make_heartbeat`), so a long job that makes progress is not re-queued ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)). Left: one AI call that itself runs longer than the 15-minute stale-lock window (a call stuck in SDK retries after timeouts) can still be re-queued by **another** worker loop and repeated. The draft version compare-and-swap prevents duplicate versions. The problem does not arise with exactly one worker loop: one worker process, and no embedded worker (`VERDICTUM_WORKER_EMBEDDED`) next to it | A heartbeat during the call itself ([FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call)) |
 | Duplication | `ai/context.py::build_citation_documents` duplicates `services/qa.py::group_citation_documents`, and only tests use the first | Remove one helper |
 
 ---
