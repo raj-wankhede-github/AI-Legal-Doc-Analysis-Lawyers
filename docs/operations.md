@@ -186,7 +186,9 @@ Docker logging driver or an agent reading the JSON files). No such shipping is c
 
 Useful log messages: `worker started` / `worker stopped`, `job succeeded`, `job failed, will retry`,
 `job failed`, `stale job recovered`, `maintenance finished`, `worker iteration failed`,
-`readiness check failed`, `unhandled exception`; for OCR also `ocr.language_pack_missing` (an allowed Tesseract
+`readiness check failed`, `unhandled exception`; for the job lock during long AI calls `job lock heartbeat failed`
+(the database could not be written; tried again a minute later) and the two `job lock lost: …` messages (another
+run took the job over after a stale-lock re-queue; the first run leaves the job to it); for OCR also `ocr.language_pack_missing` (an allowed Tesseract
 model is not installed, [§3.1](#31-ocr-language-packs-and-the-self-test)), `invalid VERDICTUM_OCR_LANGUAGES; using
 the default`, `AI budget exhausted; vision OCR skipped` and `document language changed`.
 

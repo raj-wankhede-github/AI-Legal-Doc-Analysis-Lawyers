@@ -31,6 +31,7 @@ from tests.fixtures.ingestion.builders import (
     text_pdf,
     upload,
 )
+from tests.test_job_lock_helpers import fast_heartbeat, requeue_from_another_worker, wait_for_job_lock
 from verdictum import jobs
 from verdictum.ai.provider import AIRetryableError, LLMUsage
 from verdictum.models import AIUsage, AuditEvent, Chunk, Document, DocumentPage, Job
@@ -487,6 +488,40 @@ def test_vision_errors_are_recorded_and_degrade_to_warning(app, db, client, sett
     assert (document.status, document.warnings) == ("ready", ["ocr_unavailable", "no_text"])
     usage = db.scalar(select(AIUsage).where(AIUsage.purpose == "ocr.vision"))
     assert (usage.status, usage.error_code) == ("error", "ai_unavailable")
+
+
+def test_one_vision_call_longer_than_the_stale_window_keeps_the_job_lock(
+    app, db, client, settings, monkeypatch, frozen_time
+):
+    """FU-19: one vision OCR call takes 20 minutes on the test clock (beyond STALE_AFTER) inside the
+    ``document.ingest`` job. The lock is kept fresh during the call, so another worker re-queues nothing and
+    the page is transcribed, and billed, once."""
+    fast_heartbeat(monkeypatch)
+    _world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
+    factory = app.state.session_factory
+    job_id = db.scalar(select(Job.id).where(Job.kind == "document.ingest"))
+    refreshed, requeued = [], []
+
+    class SlowVisionProvider(FakeVisionProvider):
+        def transcribe_page_image(self, **kwargs):
+            for _ in range(2):
+                frozen_time.advance(minutes=10)
+                refreshed.append(wait_for_job_lock(factory, job_id, frozen_time.now))
+                requeued.append(requeue_from_another_worker(factory))
+            return super().transcribe_page_image(**kwargs)
+
+    provider = SlowVisionProvider()
+    monkeypatch.setattr(pipeline, "get_provider", lambda settings=None, **_: provider)
+
+    assert run_jobs(app) == 1
+
+    assert (refreshed, requeued) == ([True, True], [0, 0])
+    assert provider.calls == 1
+    db.expire_all()
+    job = db.get(Job, job_id)
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert _pages(db, document_id)[0].method == "vision"
+    assert db.scalar(select(func.count()).select_from(AIUsage).where(AIUsage.purpose == "ocr.vision")) == 1
 
 
 def test_vision_is_never_used_in_demo_mode(app, db, client, settings, monkeypatch):

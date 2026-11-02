@@ -208,9 +208,13 @@ it follows the provider's response:
   finished section (`jobs.refresh_lock`). A test first confirmed the double run: a draft whose sections took 10 minutes
   each, and an analysis job that took 30 minutes, were re-queued by a second worker while they were still running
   ([OB-5](open-bugs.md#ob-5-a-long-analysis-or-draft-job-was-re-queued-while-it-was-still-running), fixed). Now a job
-  that keeps making progress is not re-queued, and a job whose worker died still is. Left open: one AI call that itself
-  runs longer than 15 minutes (possible only when the SDK retries an attempt that timed out) can still be re-queued and
-  repeated ([FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call)).
+  that keeps making progress is not re-queued, and a job whose worker died still is. One AI call can itself run
+  longer than 15 minutes (when the SDK retries an attempt that timed out), so since the same day a heartbeat keeps the
+  lock fresh every minute while each AI call of a job runs, the vision OCR calls of ingestion included
+  (`jobs.lock_heartbeat`; [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call) and
+  [FU-19](follow-ups.md#fu-19-keep-the-job-lock-fresh-during-one-vision-ocr-call), done): another worker no longer
+  re-queues the job and repeats the call. A call is made twice only if the worker as a whole stops for longer than
+  15 minutes (for example a paused machine) and another worker loop takes the job over.
 
 ### Prompt caching
 

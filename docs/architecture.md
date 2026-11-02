@@ -290,9 +290,10 @@ Key code: `backend/verdictum/api/documents.py` (`upload_document`), `backend/ver
 (`validate.py`, `pipeline.py`, `extract_pdf.py`, `ocr.py`, `extract_docx.py`, `chunking.py`),
 `backend/verdictum/services/storage.py`. The document row, the job and the audit event commit together, so a
 job exists if and only if its document does; if the commit fails, the blob is deleted again. Long OCR runs
-refresh the job lock (`make_heartbeat`) so they are not mistaken for stale jobs. Permanent failures set the
-document to `failed` with a code such as `pdf_encrypted` or `macro_not_allowed`. Tests:
-`test_ingestion_pipeline.py`, `test_ingestion_validate.py`, `test_ingestion_extract.py`, `test_storage.py`.
+refresh the job lock (`make_heartbeat`, after every page, and `jobs.lock_heartbeat` during every vision OCR call) so
+they are not mistaken for stale jobs. Permanent failures set the document to `failed` with a code such as
+`pdf_encrypted` or `macro_not_allowed`. Tests: `test_ingestion_pipeline.py`, `test_ingestion_validate.py`,
+`test_ingestion_extract.py`, `test_storage.py`.
 
 Languages ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)). The document's content
 language is chosen at upload, never detected: without the `language` field it is the case language when the firm's

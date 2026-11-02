@@ -959,8 +959,8 @@ class _Run:
     base_selection: PassageSelection | None = None
     usage_ids: list[str] = field(default_factory=list)
     model: str | None = None
-    # The job being run: its lock is refreshed with every committed section (FU-6), so that a long draft is
-    # not re-queued as stale while it still makes progress.
+    # The job being run: its lock is refreshed with every committed section (FU-6) and during every AI call
+    # (FU-17), so that a long draft is not re-queued as stale while it still makes progress.
     job: Job | None = None
     # Output cap and passage budget of every call (model_choice.max_output_tokens / context_token_budget).
     max_tokens: int = 16_000
@@ -1030,20 +1030,23 @@ class _Run:
     def call(
         self, *, instruction: str, selection: PassageSelection, extras: dict[str, Any]
     ) -> DraftSectionOutput:
-        """One provider call; usage is recorded and committed whatever the outcome."""
+        """One provider call; usage is recorded and committed whatever the outcome. The job's lock is kept
+        fresh during the call (:func:`verdictum.jobs.lock_heartbeat`, FU-17), which can outlast the stale-lock
+        window; the section before it was committed with :func:`_persist_partial`."""
         system = load_prompt(self.prompt_id("system_legal_analyst")).text
         try:
-            result = self.provider.generate_structured(
-                purpose=self.purpose,
-                system=system,
-                bundle=render_bundle(selection),
-                instruction=instruction,
-                output_model=DraftSectionOutput,
-                effort=self.effort,
-                max_tokens=self.max_tokens,
-                demo_hint=demo_context(selection, case=self.meta, extras=extras),
-                legal_profile=self.legal_profile,
-            )
+            with jobs.lock_heartbeat(self.db, self.job):
+                result = self.provider.generate_structured(
+                    purpose=self.purpose,
+                    system=system,
+                    bundle=render_bundle(selection),
+                    instruction=instruction,
+                    output_model=DraftSectionOutput,
+                    effort=self.effort,
+                    max_tokens=self.max_tokens,
+                    demo_hint=demo_context(selection, case=self.meta, extras=extras),
+                    legal_profile=self.legal_profile,
+                )
         except AIError as exc:
             row = record_failure(
                 self.db,

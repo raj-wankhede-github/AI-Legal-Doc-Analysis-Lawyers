@@ -1,15 +1,29 @@
-"""Background job queue: enqueue, claim, success, retry with backoff, permanent failure, stale locks."""
+"""Background job queue: enqueue, claim, success, retry with backoff, permanent failure, stale locks, and the
+lock heartbeat during one long step (FU-17)."""
 
 from __future__ import annotations
 
+import logging
 import sys
+import time
 import types
 import uuid
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import create_engine, update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from tests.factories import make_firm, run_jobs
+from tests.test_job_lock_helpers import (
+    fast_heartbeat,
+    job_locked_at,
+    requeue_from_another_worker,
+    wait_for_job_lock,
+    wait_until,
+)
 from verdictum import jobs
 from verdictum.models import Job
 
@@ -267,3 +281,209 @@ def test_claiming_and_running_can_be_limited_to_some_firms(app, db, frozen_time)
     assert _reload(db, own).status == "succeeded"
     assert _reload(db, foreign).status == "queued" and _reload(db, foreign).attempts == 0
     assert _reload(db, stale).status == "running"
+
+
+# --------------------------------------------------------------------------- lock heartbeat (FU-17)
+def _claimed(app, db, firm, worker_id="worker-1"):
+    """A ``test.ok`` job claimed by ``worker_id`` (running, attempt 1), loaded in ``db``."""
+    job = _enqueue(db, firm, "test.ok")
+    with app.state.session_factory() as session:
+        assert jobs.claim_next(session, worker_id).id == job.id
+    return _reload(db, job)
+
+
+def test_the_heartbeat_keeps_one_long_step_from_being_requeued(app, db, frozen_time, monkeypatch):
+    """One step (an AI call) takes 30 minutes on the test clock, twice STALE_AFTER, and makes no other
+    progress. The heartbeat keeps the lock fresh, so another worker never sees the job as stale."""
+    fast_heartbeat(monkeypatch)
+    factory = app.state.session_factory
+    requeued, refreshed = [], []
+
+    def long_step(db, job):
+        with jobs.lock_heartbeat(db, job) as heartbeat:
+            for _ in range(3):
+                frozen_time.advance(minutes=10)
+                refreshed.append(wait_for_job_lock(factory, job.id, frozen_time.now))
+                requeued.append(requeue_from_another_worker(factory))
+        calls.append({"beats": heartbeat.beats, "lost": heartbeat.lost, "running": heartbeat.running})
+
+    jobs.register_handler("test.long")(long_step)
+    try:
+        job = _enqueue(db, make_firm(db), "test.long")
+        assert run_jobs(app) == 1
+    finally:
+        jobs.unregister_handler("test.long")
+
+    assert refreshed == [True, True, True]
+    assert requeued == [0, 0, 0]
+    [result] = calls
+    assert result["beats"] >= 3 and result["lost"] is False and result["running"] is False
+    stored = _reload(db, job)
+    assert (stored.status, stored.attempts, stored.last_error) == ("succeeded", 1, None)
+
+
+def test_the_heartbeat_stops_when_the_step_returns_or_raises(app, db, frozen_time, monkeypatch):
+    fast_heartbeat(monkeypatch)
+    factory = app.state.session_factory
+    job = _claimed(app, db, make_firm(db))
+
+    with jobs.lock_heartbeat(db, job) as returned:
+        frozen_time.advance(minutes=1)
+        assert wait_for_job_lock(factory, job.id, frozen_time.now)
+    assert returned is not None and returned.running is False
+    with pytest.raises(RuntimeError, match="provider call failed"), jobs.lock_heartbeat(db, job) as raised:
+        assert raised is not None and raised.running is True
+        raise RuntimeError("the provider call failed")
+    assert raised.running is False
+
+    # No beat after the step: the lock ages like that of a worker that died, and the job is re-queued.
+    stopped_at = frozen_time.now
+    frozen_time.advance(minutes=14)
+    time.sleep(0.05)  # five heartbeat intervals of real time
+    assert job_locked_at(factory, job.id) == stopped_at
+    assert requeue_from_another_worker(factory) == 0  # still within STALE_AFTER
+    frozen_time.advance(minutes=2)
+    assert requeue_from_another_worker(factory) == 1
+    stored = _reload(db, job)
+    assert (stored.status, stored.last_error) == ("queued", "stale_lock: re-queued")
+
+
+TAKEOVERS = {
+    "succeeded": {"status": "succeeded", "locked_at": None, "locked_by": None},
+    "failed": {"status": "failed", "locked_at": None, "locked_by": None},
+    "requeued": {"status": "queued", "locked_at": None, "locked_by": None},
+    "claimed_by_another_worker": {"locked_by": "worker-2", "attempts": 2},
+    "claimed_again_by_the_same_worker": {"attempts": 2},
+}
+
+
+@pytest.mark.parametrize("takeover", sorted(TAKEOVERS))
+def test_the_heartbeat_never_takes_back_a_job_someone_else_took_over(
+    app, db, frozen_time, monkeypatch, takeover
+):
+    """Once the job is no longer this worker's running attempt (finished, failed, re-queued, or claimed by
+    another run), the heartbeat stops by itself and leaves the row as the other party wrote it."""
+    fast_heartbeat(monkeypatch)
+    factory = app.state.session_factory
+    job = _claimed(app, db, make_firm(db))
+    changes = TAKEOVERS[takeover]
+
+    with jobs.lock_heartbeat(db, job) as heartbeat:
+        assert heartbeat is not None
+        frozen_time.advance(minutes=1)
+        assert wait_for_job_lock(factory, job.id, frozen_time.now)  # it beats while the job is its own
+        taken_over_at = frozen_time.now
+        with factory() as other:
+            other.execute(update(Job).where(Job.id == job.id).values({"locked_at": taken_over_at, **changes}))
+            other.commit()
+        frozen_time.advance(minutes=1)
+        assert wait_until(lambda: heartbeat.lost)
+        assert wait_until(lambda: not heartbeat.running)  # stopped before the step ended
+        beats = heartbeat.beats
+
+    stored = _reload(db, job)
+    expected = {"status": "running", "locked_by": "worker-1", "attempts": 1, "locked_at": taken_over_at}
+    expected.update(changes)
+    assert {key: getattr(stored, key) for key in expected} == expected
+    assert heartbeat.beats == beats
+
+
+def test_no_heartbeat_without_a_claimed_job_or_a_second_connection(app, db):
+    firm = make_firm(db)
+    with jobs.lock_heartbeat(db, None) as no_job:
+        assert no_job is None
+    unclaimed = _enqueue(db, firm, "test.ok")  # queued, never claimed: nothing to keep fresh
+    with jobs.lock_heartbeat(db, unclaimed) as nothing_to_keep:
+        assert nothing_to_keep is None
+
+    claimed = Job(id=uuid.uuid4(), firm_id=firm.id, kind="test.ok", status="running", attempts=1)
+    claimed.locked_by = "worker-1"
+    memory = create_engine("sqlite://", poolclass=StaticPool)  # every session shares one connection
+    try:
+        with Session(memory) as session, jobs.lock_heartbeat(session, claimed) as shared:
+            assert shared is None
+    finally:
+        memory.dispose()
+    with (
+        db.get_bind().connect() as connection,
+        Session(bind=connection) as session,
+        jobs.lock_heartbeat(session, claimed) as on_connection,
+    ):
+        assert on_connection is None
+    with pytest.raises(ValueError, match="positive"):
+        jobs.LockHeartbeat(db.get_bind(), claimed, interval_s=0)
+
+
+def test_a_failed_heartbeat_is_logged_and_tried_again(app, db, frozen_time, monkeypatch, caplog):
+    fast_heartbeat(monkeypatch)
+    factory = app.state.session_factory
+    job = _claimed(app, db, make_firm(db))
+    real_update = jobs.update
+    failures: list[int] = []
+
+    def flaky_update(*args):
+        if not failures:
+            failures.append(1)
+            raise OperationalError("UPDATE jobs", {}, Exception("database is locked"))
+        return real_update(*args)
+
+    monkeypatch.setattr(jobs, "update", flaky_update)
+    with caplog.at_level(logging.WARNING, logger="verdictum.jobs"), jobs.lock_heartbeat(db, job) as heartbeat:
+        frozen_time.advance(minutes=1)
+        assert wait_for_job_lock(factory, job.id, frozen_time.now)  # the next beat went through
+    assert failures == [1] and heartbeat.beats >= 1 and heartbeat.lost is False
+    [record] = [r for r in caplog.records if r.getMessage() == "job lock heartbeat failed"]
+    assert (record.job_id, record.kind, record.error_type) == (str(job.id), "test.ok", "OperationalError")
+
+
+# --------------------------------------------------------------------------- a run that lost its job (OB-6)
+OUTCOMES = {
+    "succeeds": None,
+    "fails_retryably": jobs.RetryableJobError("upstream busy", code="ai_unavailable"),
+    "fails_permanently": jobs.JobFailure("pdf_encrypted", "The PDF is password protected"),
+}
+
+
+@pytest.mark.parametrize("outcome", sorted(OUTCOMES))
+def test_a_run_that_lost_its_job_leaves_it_to_the_run_that_took_it_over(
+    app, db, frozen_time, monkeypatch, caplog, outcome
+):
+    """While the first run is still going (it stalled for longer than STALE_AFTER, so its lock went stale),
+    another worker re-queues the job and claims it again. When the first run ends, whatever the outcome, it
+    leaves the job to the second run: it is neither marked succeeded or failed nor queued for a third run,
+    and the failure hook does not touch the domain row the second run is working on."""
+    factory = app.state.session_factory
+    claimed_at: list = []
+
+    def overtaken(db, job):
+        calls.append({"kind": job.kind, "attempt": job.attempts})
+        frozen_time.advance(minutes=16)
+        assert requeue_from_another_worker(factory) == 1
+        with factory() as other:
+            assert jobs.claim_next(other, "worker-2").attempts == 2
+        claimed_at.append(frozen_time.now)
+        if OUTCOMES[outcome] is not None:
+            raise OUTCOMES[outcome]
+
+    def on_failure(db, job, exc):
+        calls.append({"failure_hook": job.kind})
+
+    jobs.register_handler("test.overtaken", on_failure=on_failure)(overtaken)
+    try:
+        job = _enqueue(db, make_firm(db), "test.overtaken")
+        with caplog.at_level(logging.WARNING, logger="verdictum.jobs"):
+            assert jobs.run_pending_jobs(factory, max_jobs=1, worker_id="worker-1") == 1
+    finally:
+        jobs.unregister_handler("test.overtaken")
+
+    stored = _reload(db, job)
+    assert (stored.status, stored.locked_by, stored.attempts, stored.locked_at) == (
+        "running",
+        "worker-2",
+        2,
+        claimed_at[0],
+    )
+    assert stored.finished_at is None and stored.last_error == "stale_lock: re-queued"
+    assert calls == [{"kind": "test.overtaken", "attempt": 1}]  # no failure hook
+    [record] = [r for r in caplog.records if r.getMessage().startswith("job lock lost: another run")]
+    assert (record.job_id, record.kind) == (str(job.id), "test.overtaken")
