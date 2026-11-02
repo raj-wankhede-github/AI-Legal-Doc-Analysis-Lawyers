@@ -28,7 +28,10 @@ import {
 import { hasFirmRole, useAuth } from '../../auth/context';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess } from '../../components/notify';
-import { aiModelLabel, HAIKU_MODEL, sameAiChoice } from './adminUtils';
+import { aiModelLabel, formatCount, HAIKU_MODEL, sameAiChoice } from './adminUtils';
+
+/** Efforts at which Claude thinks so long that an answer can reach the feature's output cap. */
+const LONG_EFFORTS = new Set(['xhigh', 'max']);
 
 /** One feature's form state: the deployment default, or the chosen model and effort. */
 interface FeatureDraft {
@@ -63,6 +66,7 @@ function desiredChoice(draft: FeatureDraft): AiChoice | null {
 function AiModelSettingsForm({ data }: { data: AiModelSettings }) {
   const { t, i18n } = useTranslation('admin');
   const { t: tc } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const update = useUpdateAiModelSettings();
   const [drafts, setDrafts] = useState<Drafts>(() => initialDrafts(data));
   const [confirming, setConfirming] = useState(false);
@@ -173,6 +177,21 @@ function AiModelSettingsForm({ data }: { data: AiModelSettings }) {
                     w={200}
                   />
                 </Group>
+                {LONG_EFFORTS.has(effective.effort) && (
+                  <Alert
+                    color="orange"
+                    variant="light"
+                    role="note"
+                    icon={<IconAlertTriangle size={18} />}
+                    maw={760}
+                    data-testid={`ai-cap-hint-${item.feature}`}
+                  >
+                    {t('ai_models.cap_hint', {
+                      effort: effortLabel(effective.effort),
+                      tokens: formatCount(item.max_output_tokens, language),
+                    })}
+                  </Alert>
+                )}
                 {effective.model === HAIKU_MODEL && (
                   <Alert
                     color="orange"

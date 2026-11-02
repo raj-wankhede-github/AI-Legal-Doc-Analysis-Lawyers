@@ -85,6 +85,7 @@ export const CASE_ID = '66666666-6666-4666-8666-666666666601';
 
 const ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const DEFAULT_EFFORTS = { analysis: 'high', draft: 'high', revise: 'high', qa: 'medium', ocr: 'low' } as const;
+const DEFAULT_CAPS = { analysis: 32_000, draft: 16_000, revise: 16_000, qa: 16_000, ocr: 16_000 } as const;
 
 /** `GET /api/admin/ai-settings` of a demo deployment without firm overrides; `features` replaces single rows. */
 export function makeAiSettings(
@@ -96,11 +97,20 @@ export function makeAiSettings(
     features: (Object.keys(DEFAULT_EFFORTS) as (keyof typeof DEFAULT_EFFORTS)[]).map((feature) => {
       const fallback = { model: 'claude-opus-5-5', effort: DEFAULT_EFFORTS[feature] };
       const row = features.find((item) => item.feature === feature) ?? {};
-      return { feature, override: null, default: fallback, effective: fallback, server_fallback: false, ...row };
+      return {
+        feature,
+        override: null,
+        default: fallback,
+        effective: fallback,
+        server_fallback: false,
+        max_output_tokens: DEFAULT_CAPS[feature],
+        ...row,
+      };
     }),
+    // The demo provider has no server-side fallback, so no model has one in this deployment.
     models: [
-      { model: 'claude-opus-5-5', efforts: ALL_EFFORTS, server_fallback: true },
-      { model: 'claude-sonnet-5-5', efforts: ALL_EFFORTS, server_fallback: true },
+      { model: 'claude-opus-5-5', efforts: ALL_EFFORTS, server_fallback: false },
+      { model: 'claude-sonnet-5-5', efforts: ALL_EFFORTS, server_fallback: false },
       { model: 'claude-haiku-5-5', efforts: ALL_EFFORTS, server_fallback: false },
     ],
     ...rest,
@@ -141,6 +151,11 @@ export function makeUsageReport(overrides: Partial<UsageReport> = {}): UsageRepo
       { purpose: 'analysis.facts', cost_usd: 6.0, runs: 10 },
       { purpose: 'qa', cost_usd: 4.0, runs: 25 },
       { purpose: 'draft.generate', cost_usd: 2.3456, runs: 7 },
+    ],
+    by_feature: [
+      { feature: 'analysis', runs: 10, truncated: 2 },
+      { feature: 'draft', runs: 7, truncated: 0 },
+      { feature: 'qa', runs: 25, truncated: 1 },
     ],
     recent: [
       {

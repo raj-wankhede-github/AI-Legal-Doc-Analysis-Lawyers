@@ -2,13 +2,16 @@
 
 Flow of :func:`ask_question`:
 
-1. select passages with the question as focus (``settings.ai_context_token_budget``);
+1. select passages with the question as focus, within the passage budget of the ``qa`` feature's model
+   (:func:`verdictum.ai.model_choice.context_token_budget`: ``VERDICTUM_AI_CONTEXT_TOKEN_BUDGET``, at most
+   80,000 tokens on Claude Haiku 5.5);
 2. group them per document into :class:`~verdictum.ai.provider.CitationDocument` s — passages in order, one
    citable content block each; ``title`` = file name, ``context`` = ``"Dokumentum D2, 7 szakasz"`` (India
    profile: ``"Document D2, 7 passages"``) — and keep the grouping as a
    :class:`~verdictum.ai.context.CitationIndex`;
 3. ``provider.answer_with_citations`` (model and effort of the ``qa`` feature from
-   :mod:`verdictum.ai.model_choice`; prompt-cache lifetime ``settings.ai_qa_cache_ttl``, 1 hour by default)
+   :mod:`verdictum.ai.model_choice`; prompt-cache lifetime ``settings.ai_qa_cache_ttl``, 1 hour by default;
+   output cap ``model_choice.max_output_tokens(settings, "qa")``, which the provider resolves itself)
    with the rendered ``qa_answer`` prompt (India profile: ``qa_answer_in`` and ``system_legal_analyst_in``;
    the answer is written in the case language, whatever language the question is in — design D3);
 4. map every raw citation (``document_index``, ``start_block_index`` … ``end_block_index - 1``) back to chunk
@@ -265,10 +268,17 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
     """Answer ``question`` from the case documents; returns the (added, not committed) ``QAExchange``."""
     languages = language_context(db, case)
     metadata = case_prompt_metadata(db, case, language=languages.output_language)
+    firm = db.get(Firm, case.firm_id)
+    choice = model_choice.resolve(settings, firm.ai_model_settings if firm else None, "qa")
+    budget = model_choice.context_token_budget(settings, choice.model)
+    logger.info(
+        "qa.context_budget",
+        extra={"case_id": str(case.id), "model": choice.model, "budget_tokens": budget},
+    )
     selection = select_passages(
         db,
         case.id,
-        budget_tokens=settings.ai_context_token_budget,
+        budget_tokens=budget,
         focus_terms=[question],
         firm_id=case.firm_id,
     )
@@ -285,8 +295,6 @@ def ask_question(db: Session, *, case: Case, actor: User, question: str, setting
         values["output_language"] = languages.output_language_name
     rendered = prompt.render(values)
     system = load_prompt(languages.prompt_id("system_legal_analyst")).text
-    firm = db.get(Firm, case.firm_id)
-    choice = model_choice.resolve(settings, firm.ai_model_settings if firm else None, "qa")
     # Nothing is pending: end the read transaction so no connection idles in a transaction during the call.
     db.commit()
 

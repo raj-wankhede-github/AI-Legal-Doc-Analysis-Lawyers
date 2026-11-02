@@ -2,7 +2,7 @@ import { Anchor, Button, Card, Code, Group, Stack, Table, Text, Title, Tooltip }
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import type { UsageByCase, UsageByUser, UsageCall } from '../../api/admin';
+import type { UsageByCase, UsageByFeature, UsageByUser, UsageCall } from '../../api/admin';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useFormatters } from '../../i18n/format';
 import { useMoney } from '../../i18n/useMoney';
@@ -151,6 +151,65 @@ export function UsageByCaseTable({ items }: { items: UsageByCase[] }) {
       emptyText={t('usage.by_case.empty')}
       testId="usage-by-case"
     />
+  );
+}
+
+/** Share of calls, as a whole percent (`–` without calls); a share above 0 never shows as 0%. */
+function truncatedShare(truncated: number, runs: number): string {
+  if (runs <= 0) return '–';
+  const percent = (truncated / runs) * 100;
+  return `${truncated > 0 && percent < 1 ? '<1' : Math.round(percent)}%`;
+}
+
+/**
+ * Calls per AI feature that were cut off at the feature's output cap (status `truncated`): they are charged
+ * but give no result, so a rising share means the cap or the effort of that feature should change.
+ */
+export function UsageByFeatureTable({ items }: { items: UsageByFeature[] }) {
+  const { t, i18n } = useTranslation('admin');
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const title = t('usage.by_feature.title');
+  return (
+    <Card data-testid="usage-by-feature">
+      <Stack gap="sm">
+        <Stack gap={2}>
+          <Title order={3} size="h5">
+            {title}
+          </Title>
+          <Text size="xs" c="dimmed">
+            {t('usage.by_feature.hint')}
+          </Text>
+        </Stack>
+        {items.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            {t('usage.by_feature.empty')}
+          </Text>
+        ) : (
+          <Table.ScrollContainer minWidth={420}>
+            <Table verticalSpacing={6} fz="sm" aria-label={title}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>{t('usage.by_feature.feature')}</Table.Th>
+                  <Table.Th ta="right">{t('usage.columns.runs')}</Table.Th>
+                  <Table.Th ta="right">{t('usage.by_feature.truncated')}</Table.Th>
+                  <Table.Th ta="right">{t('usage.by_feature.share')}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {items.map((item) => (
+                  <Table.Tr key={item.feature} data-testid="usage-feature-row" data-feature={item.feature}>
+                    <Table.Td>{t(`ai_models.features.${item.feature}.title`, { defaultValue: item.feature })}</Table.Td>
+                    <Table.Td ta="right">{formatCount(item.runs, language)}</Table.Td>
+                    <Table.Td ta="right">{formatCount(item.truncated, language)}</Table.Td>
+                    <Table.Td ta="right">{truncatedShare(item.truncated, item.runs)}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Stack>
+    </Card>
   );
 }
 

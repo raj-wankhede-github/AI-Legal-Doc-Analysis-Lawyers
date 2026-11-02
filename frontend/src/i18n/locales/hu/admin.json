@@ -192,6 +192,14 @@
       "unknown": "Ügyhöz nem köthető",
       "empty": "Nincs ügyhöz köthető használat."
     },
+    "by_feature": {
+      "title": "Csonkolt válaszok funkciónként",
+      "hint": "Azok a hívások, amelyek elérték a funkció kimeneti korlátját (állapot: Csonkolt válasz). Díjkötelesek, de nem adnak eredményt. Ha az arányuk nő, kérje meg az üzemeltetőt a korlát emelésére, vagy válasszon kisebb alaposságot.",
+      "feature": "Funkció",
+      "truncated": "Csonkolt",
+      "share": "Csonkolt arány",
+      "empty": "Ebben az időszakban nem volt MI-használat."
+    },
     "columns": {
       "runs": "Hívások",
       "cost": "Költség",
@@ -469,9 +477,9 @@
     "model_label": "Modell: {{feature}}",
     "effort_label": "Alaposság: {{feature}}",
     "effort_hint": "Nagyobb alaposság általában részletesebb eredményt ad, de tovább tart és többe kerül.",
-    "in_use": "Jelenleg: {{choice}}",
+    "cap_hint": "{{effort}} alaposságnál a Claude tovább gondolkodik, így a válasz elérheti a funkció hívásonkénti kimeneti korlátját ({{tokens}} token, a gondolkodással együtt), és csonkolódhat. A csonkolt válasz nem ad eredményt, de díjköteles. A korlátot a telepítés üzemeltetője állítja be.",
     "choice": "{{model}}, alaposság: {{effort}}",
-    "haiku_warning": "A Claude Haiku 5.5 jóval olcsóbb, de gyengébb a jogi érvelésben. Az elutasított kérést nem próbálja újra másik modellel, és a 100 000 tokennél hosszabb kérések (nagy ügyek) tokenenként ötször annyiba kerülnek.",
+    "haiku_warning": "A Claude Haiku 5.5 jóval olcsóbb, de gyengébb a jogi érvelésben. Az elutasított kérést nem próbálja újra másik modellel. A 100 000 tokennél hosszabb kérések tokenenként ötször annyiba kerülnek, ezért a Haiku hívásonként legfeljebb 80 000 tokennyi ügyirat-szakaszt kap: nagy ügyekben kevesebb szakaszt lát, mint a többi modell.",
     "features": {
       "analysis": {
         "title": "Irányított elemzés",

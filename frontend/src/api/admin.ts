@@ -129,12 +129,18 @@ export interface AiFeatureSettings {
   effective: AiChoice;
   /** Whether a refusal is retried server-side on another model (Claude API; never Claude Haiku 5.5). */
   server_fallback: boolean;
+  /**
+   * Output cap of every call of the feature, thinking included (`VERDICTUM_AI_MAX_OUTPUT_TOKENS_*`, set by the
+   * deployment). An answer that reaches it is cut off (`ai_output_truncated`) and still charged.
+   */
+  max_output_tokens: number;
 }
 
 export interface AiModelOption {
   model: string;
   /** Effort levels the model accepts. */
   efforts: string[];
+  /** Whether this deployment would retry the model's refusals server-side (same check as the features'). */
   server_fallback: boolean;
 }
 
@@ -213,6 +219,13 @@ export interface UsageByPurpose {
   runs: number;
 }
 
+/** Calls per AI feature and how many of them were cut off at the output cap (status `truncated`). */
+export interface UsageByFeature {
+  feature: AiFeature;
+  runs: number;
+  truncated: number;
+}
+
 export interface UsageCall {
   id: Id;
   purpose: string;
@@ -237,6 +250,8 @@ export interface UsageReport {
   by_user: UsageByUser[];
   by_case: UsageByCase[];
   by_purpose: UsageByPurpose[];
+  /** Only features with calls in the period, in the order of `AI_FEATURES`. */
+  by_feature: UsageByFeature[];
   recent: UsageCall[];
 }
 

@@ -143,6 +143,7 @@ def test_default_period_is_the_current_month_with_exact_totals(world, dataset):
         "by_user",
         "by_case",
         "by_purpose",
+        "by_feature",  # FU-4: calls and truncated calls per AI feature
         "recent",
     }
     assert report["period"] == {"from": "2026-03-01", "to": "2026-03-31", "days": 31}
@@ -206,6 +207,39 @@ def test_by_case_and_by_purpose(world, dataset):
         {"purpose": "draft.revise", "cost_usd": 0.0445, "runs": 1},
         {"purpose": "qa", "cost_usd": 0.01, "runs": 2},
     ]
+
+
+def test_by_feature_counts_the_calls_cut_off_at_the_output_cap(world, dataset):
+    """FU-4: per AI feature, in the order of the features, the calls of the period and how many of them
+    stopped at the output cap (status truncated); a purpose this version does not know is left out."""
+    make_usage(
+        world.db,
+        world.firm,
+        created_at=datetime(2026, 3, 10, tzinfo=UTC),
+        purpose="legacy.unknown",
+        status="truncated",
+    )
+    make_usage(
+        world.db,
+        world.firm,
+        created_at=datetime(2026, 3, 11, tzinfo=UTC),
+        purpose="analysis.issues",
+        status="truncated",
+        error_code="ai_output_truncated",
+    )
+    report = world.admin_client.get("/api/admin/usage").json()
+    assert report["by_feature"] == [
+        {"feature": "analysis", "runs": 2, "truncated": 1},  # facts and issues steps together
+        {"feature": "draft", "runs": 1, "truncated": 0},
+        {"feature": "revise", "runs": 1, "truncated": 1},
+        {"feature": "qa", "runs": 2, "truncated": 0},  # an error is not a truncation
+        {"feature": "ocr", "runs": 1, "truncated": 0},  # nor is a refusal
+    ]
+    assert report["totals"]["runs"] == 8  # the unknown purpose still counts in the totals
+    april = world.admin_client.get("/api/admin/usage?from=2026-04-01&to=2026-04-30").json()
+    assert april["by_feature"] == [{"feature": "qa", "runs": 1, "truncated": 0}]
+    empty = world.admin_client.get("/api/admin/usage?from=2026-01-01&to=2026-01-31").json()
+    assert empty["by_feature"] == []
 
 
 def test_recent_calls_are_newest_first_with_full_precision(world, dataset):

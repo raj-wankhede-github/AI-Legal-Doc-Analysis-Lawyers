@@ -192,6 +192,14 @@
       "unknown": "Not related to a case",
       "empty": "No usage attributable to cases."
     },
+    "by_feature": {
+      "title": "Cut-off answers by feature",
+      "hint": "Calls that stopped at the feature's output limit (status Truncated response). They are charged but give no result. If their share grows, ask the operator to raise the limit, or choose a lower effort.",
+      "feature": "Feature",
+      "truncated": "Cut off",
+      "share": "Share cut off",
+      "empty": "There was no AI usage in this period."
+    },
     "columns": {
       "runs": "Calls",
       "cost": "Cost",
@@ -469,9 +477,9 @@
     "model_label": "Model: {{feature}}",
     "effort_label": "Effort: {{feature}}",
     "effort_hint": "Higher effort usually gives more thorough results but takes longer and costs more.",
-    "in_use": "In use: {{choice}}",
+    "cap_hint": "At effort {{effort}} Claude thinks longer, and an answer can be cut off at this feature's output limit of {{tokens}} tokens per call (thinking included). A cut-off answer gives no result but is still charged. The operator of this installation sets the limit.",
     "choice": "{{model}}, effort {{effort}}",
-    "haiku_warning": "Claude Haiku 5.5 is much cheaper but weaker at legal reasoning. A refused request is not retried on another model, and prompts above 100,000 tokens (large cases) cost five times as much per token.",
+    "haiku_warning": "Claude Haiku 5.5 is much cheaper but weaker at legal reasoning. A refused request is not retried on another model. Prompts above 100,000 tokens cost five times as much per token, so Haiku gets at most 80,000 tokens of case passages per call: on large cases it sees fewer passages than the other models.",
     "features": {
       "analysis": {
         "title": "Guided analysis",

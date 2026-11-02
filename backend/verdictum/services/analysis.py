@@ -5,12 +5,17 @@ caller's transaction, so a job exists iff the run commits.
 
 Job side (:func:`run_analysis_job`), one step per run:
 
-1. status ``running``;
-2. select passages (``settings.ai_context_token_budget``; focus terms = step terms + lawyer guidance);
+1. status ``running``; the model and effort of the ``analysis`` feature are resolved
+   (:func:`verdictum.ai.model_choice.resolve`);
+2. select passages within the model's passage budget
+   (:func:`verdictum.ai.model_choice.context_token_budget`: ``VERDICTUM_AI_CONTEXT_TOKEN_BUDGET``, at most
+   80,000 tokens on Claude Haiku 5.5; focus terms = step terms + lawyer guidance);
 3. prompts ``system_legal_analyst`` + the step prompt, rendered with case metadata, lawyer guidance, the
    context note and — for later steps — the latest *succeeded* earlier results as compact JSON in which only
    verified quotes survive (refs are re-mapped onto this request's passages, see :func:`prior_result_view`);
-4. ``provider.generate_structured`` with the step's output schema and the firm's legal profile;
+4. ``provider.generate_structured`` with the step's output schema, the firm's legal profile and the output
+   cap of the feature (:func:`verdictum.ai.model_choice.max_output_tokens`); the job's lock is refreshed
+   before and after the call (:func:`verdictum.jobs.refresh_lock`), so a long job is not re-queued as stale;
 5. ``ai.verification.annotate`` → ``result``; ``context_info``, model and prompt version are stored;
 6. an ``AIUsage`` row is recorded for every provider call, also for failed ones (status error / refusal /
    truncated).
@@ -410,13 +415,20 @@ class PreparedStep:
     languages: LanguageContext = LanguageContext(legal_profile="hu", output_language="hu")
 
 
-def prepare_step(db: Session, *, run: AnalysisRun, case: Case, settings: Settings) -> PreparedStep:
+def prepare_step(
+    db: Session, *, run: AnalysisRun, case: Case, settings: Settings, budget_tokens: int | None = None
+) -> PreparedStep:
+    """Prompt material of one analysis call.
+
+    ``budget_tokens`` is the passage budget: the job passes the one of its model
+    (``model_choice.context_token_budget``); default ``VERDICTUM_AI_CONTEXT_TOKEN_BUDGET``.
+    """
     spec = STEP_SPECS[run.step]
     languages = language_context(db, case)
     selection = select_passages(
         db,
         case.id,
-        budget_tokens=settings.ai_context_token_budget,
+        budget_tokens=budget_tokens or settings.ai_context_token_budget,
         focus_terms=focus_terms_for(run.step, run.instructions, legal_profile=languages.legal_profile),
         firm_id=case.firm_id,
     )
@@ -511,7 +523,14 @@ def run_analysis_job(db: Session, job: Job) -> None:
     run.error_message = None
     db.commit()
 
-    prepared = prepare_step(db, run=run, case=case, settings=settings)
+    firm = db.get(Firm, case.firm_id)
+    choice = model_choice.resolve(settings, firm.ai_model_settings if firm else None, "analysis")
+    budget = model_choice.context_token_budget(settings, choice.model)
+    log_extra = {"analysis_id": str(run.id), "case_id": str(case.id), "step": run.step}
+    logger.info(
+        "analysis.context_budget", extra={**log_extra, "model": choice.model, "budget_tokens": budget}
+    )
+    prepared = prepare_step(db, run=run, case=case, settings=settings, budget_tokens=budget)
     if not prepared.selection.passages:
         fail_run(run, "no_documents_ready")
         db.commit()
@@ -523,11 +542,11 @@ def run_analysis_job(db: Session, job: Job) -> None:
         "case_id": case.id,
         "purpose": spec.purpose,
     }
-    log_extra = {"analysis_id": str(run.id), "case_id": str(case.id), "step": run.step}
-    firm = db.get(Firm, case.firm_id)
-    choice = model_choice.resolve(settings, firm.ai_model_settings if firm else None, "analysis")
     provider_name: str = settings.llm_provider
     model_name: str = choice.model
+    # The job may already have waited through a long preparation: refresh the lock before the AI call and
+    # again after it, so that a job making progress is not re-queued as stale (follow-up FU-6).
+    jobs.refresh_lock(db, job)
     try:
         provider = get_provider(settings, model=choice.model)
         provider_name, model_name = provider.name, provider.model
@@ -538,7 +557,7 @@ def run_analysis_job(db: Session, job: Job) -> None:
             instruction=prepared.instruction,
             output_model=spec.output_model,
             effort=choice.effort,
-            max_tokens=settings.ai_max_output_tokens,
+            max_tokens=model_choice.max_output_tokens(settings, "analysis"),
             demo_hint=demo_context(
                 prepared.selection,
                 case=prepared.metadata,
@@ -567,6 +586,7 @@ def run_analysis_job(db: Session, job: Job) -> None:
             run.error_code or "ai_error", RUN_ERROR_MESSAGES[_error_code(exc.code)]
         ) from exc
 
+    jobs.refresh_lock(db, job)
     try:
         annotated = annotate(result.output, prepared.selection.ref_map(), prepared.selection.chunk_texts())
     except Exception as exc:

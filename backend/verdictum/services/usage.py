@@ -50,6 +50,16 @@ AI_PURPOSES = (
     "draft.revise",
     "ocr.vision",
 )
+# The AI feature (verdictum.ai.model_choice.AI_FEATURES) whose model, effort and output cap a purpose uses.
+PURPOSE_FEATURES: dict[str, str] = {
+    "analysis.facts": "analysis",
+    "analysis.issues": "analysis",
+    "analysis.evidence": "analysis",
+    "qa": "qa",
+    "draft.generate": "draft",
+    "draft.revise": "revise",
+    "ocr.vision": "ocr",
+}
 _MAX_ERROR_CODE = 64
 _MAX_REQUEST_ID = 200
 _MAX_NAME = 100
@@ -70,6 +80,11 @@ def month_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
         else start.replace(month=current.month + 1)
     )
     return start, end
+
+
+def feature_of_purpose(purpose: str) -> str | None:
+    """The AI feature of a usage row's ``purpose`` (``None`` for a purpose this version does not know)."""
+    return PURPOSE_FEATURES.get(purpose)
 
 
 def status_for_error(error: BaseException) -> tuple[str, str]:

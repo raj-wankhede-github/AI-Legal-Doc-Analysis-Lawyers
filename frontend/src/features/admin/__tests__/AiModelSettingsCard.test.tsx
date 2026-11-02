@@ -92,6 +92,7 @@ describe('AiModelSettingsCard', () => {
     expect(within(ocr).getByRole('checkbox')).not.toBeChecked();
     expect(within(ocr).getByRole('combobox', { name: 'Model: AI reading of scanned pages' })).toHaveValue(HAIKU);
     expect(screen.getByTestId('ai-haiku-warning-ocr')).toHaveTextContent('five times');
+    expect(screen.getByTestId('ai-haiku-warning-ocr')).toHaveTextContent('at most 80,000 tokens of case passages');
 
     // choosing Haiku for another feature shows the warning there as well
     const draft = await feature('draft');
@@ -111,6 +112,36 @@ describe('AiModelSettingsCard', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save AI settings' }));
     await waitFor(() => expect(api.callsTo('PATCH', '/api/admin/ai-settings')).toHaveLength(1));
     expect(api.callsTo('PATCH', '/api/admin/ai-settings')[0]?.body).toEqual({ features: { ocr: null } });
+  });
+
+  it('warns at effort xhigh and max that an answer can be cut off at the feature output cap', async () => {
+    const max = { model: SONNET, effort: 'max' };
+    setup(makeAiSettings({ features: [{ feature: 'qa', override: max, effective: max }] }));
+    const { user } = renderCard();
+    expect(await screen.findByTestId('ai-cap-hint-qa')).toHaveTextContent(
+      'At effort Maximum Claude thinks longer, and an answer can be cut off at this feature\'s output limit of 16,000 tokens per call',
+    );
+    // the defaults (high, medium, low) show no hint
+    for (const name of ['analysis', 'draft', 'revise', 'ocr']) {
+      expect(screen.queryByTestId(`ai-cap-hint-${name}`)).not.toBeInTheDocument();
+    }
+
+    const analysis = await feature('analysis');
+    await user.click(within(analysis).getByRole('checkbox'));
+    await user.selectOptions(within(analysis).getByRole('combobox', { name: 'Effort: Guided analysis' }), 'xhigh');
+    expect(screen.getByTestId('ai-cap-hint-analysis')).toHaveTextContent('Extra high');
+    expect(screen.getByTestId('ai-cap-hint-analysis')).toHaveTextContent('32,000 tokens');
+    await user.selectOptions(within(analysis).getByRole('combobox', { name: 'Effort: Guided analysis' }), 'high');
+    expect(screen.queryByTestId('ai-cap-hint-analysis')).not.toBeInTheDocument();
+  });
+
+  it('shows the output cap hint in Hungarian', async () => {
+    const xhigh = { model: 'claude-opus-5-5', effort: 'xhigh' };
+    setup(makeAiSettings({ features: [{ feature: 'analysis', override: xhigh, effective: xhigh }] }));
+    renderCard('hu');
+    const hint = await screen.findByTestId('ai-cap-hint-analysis');
+    expect(hint).toHaveTextContent('Nagyon magas alaposságnál a Claude tovább gondolkodik');
+    expect(hint.textContent).toMatch(/32\s000 token/);
   });
 
   it('shows a server validation error and keeps the form', async () => {

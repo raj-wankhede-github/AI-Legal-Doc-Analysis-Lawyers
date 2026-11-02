@@ -364,3 +364,104 @@ def test_a_four_value_price_override_derives_the_one_hour_write() -> None:
 def test_demo_provider_stays_free_with_one_hour_writes() -> None:
     demo = usage("demo-offline", provider="demo", cache_write=10**9, split_1h=10**9, cache_ttl="1h")
     assert pricing.cost(demo) == Decimal("0")
+
+
+# --------------------------------------------------------------------------- refusals (FU-7)
+def refusal(
+    category: str | None,
+    *,
+    provider: str = "anthropic",
+    output_tokens: int = 0,
+    iterations: list[UsageIteration] | None = None,
+    model: str = "claude-opus-5-5",
+) -> LLMUsage:
+    value = usage(
+        model, provider=provider, input_tokens=1_000_000, output_tokens=output_tokens, iterations=iterations
+    )
+    value.stop_reason = "refusal"
+    value.refusal_category = category
+    return value
+
+
+def test_the_billed_refusal_categories_are_anthropics() -> None:
+    # "How refusals are billed", read 2026-11-02 (as of September 2026).
+    assert frozenset({"bio", "frontier_llm", "reasoning_extraction"}) == pricing.BILLED_REFUSAL_CATEGORIES
+
+
+@pytest.mark.parametrize(
+    ("category", "expected"),
+    [
+        ("bio", Decimal("4")),
+        ("frontier_llm", Decimal("4")),
+        ("reasoning_extraction", Decimal("4")),
+        ("cyber", Decimal("0")),
+        ("general_harms", Decimal("0")),
+        (None, Decimal("0")),  # a refusal without a category is not billed either
+        ("a_future_category", Decimal("0")),
+    ],
+)
+def test_a_refusal_before_any_output_costs_only_in_a_billed_category(
+    category: str | None, expected: Decimal
+) -> None:
+    assert pricing.cost(refusal(category)) == expected
+
+
+@pytest.mark.parametrize("category", ["cyber", "general_harms", None, "bio"])
+def test_a_refusal_after_some_output_is_charged_at_its_tokens(category: str | None) -> None:
+    # A refusal that arrives after output (mid-stream) bills the input and the output already produced.
+    assert pricing.cost(refusal(category, output_tokens=1_000_000)) == Decimal("24")
+
+
+def test_bedrock_refusals_are_still_charged_at_their_tokens() -> None:
+    # AWS bills Bedrock by its own terms: the budget keeps counting a refusal there (the safe side).
+    assert pricing.cost(refusal("general_harms", provider="bedrock", model="anthropic.claude-opus-5-5")) == 4
+    assert pricing.cost(refusal("cyber", provider="demo")) == 0
+
+
+@pytest.mark.parametrize(
+    ("category", "declined_cost"),
+    [
+        ("bio", Decimal("4")),
+        ("frontier_llm", Decimal("4")),
+        ("reasoning_extraction", Decimal("4")),
+        ("cyber", Decimal("0")),
+        ("general_harms", Decimal("0")),
+        (None, Decimal("0")),
+    ],
+)
+def test_with_the_server_side_fallback_the_declined_attempt_follows_its_category(
+    category: str | None, declined_cost: Decimal
+) -> None:
+    value = usage(
+        "claude-opus-4-8",
+        input_tokens=2_000_000,
+        output_tokens=1_000_000,
+        iterations=[
+            UsageIteration("claude-opus-5-5", 1_000_000, 0, stop_reason="refusal", refusal_category=category),
+            UsageIteration("claude-opus-4-8", 1_000_000, 1_000_000, stop_reason="end_turn"),
+        ],
+    )
+    # The fallback attempt always costs its own model's price: Opus 4.8, 5 + 25.
+    assert pricing.cost(value) == declined_cost + Decimal("30")
+
+
+def test_a_declined_attempt_with_output_or_an_unknown_outcome_is_charged() -> None:
+    fallback = UsageIteration("claude-opus-4-8", 1_000_000, 1_000_000, stop_reason="end_turn")
+    with_output = UsageIteration("claude-opus-5-5", 1_000_000, 1_000_000, stop_reason="refusal")
+    unknown = UsageIteration("claude-opus-5-5", 1_000_000, 0)  # the response did not say how it ended
+    assert pricing.cost(usage("claude-opus-4-8", iterations=[with_output, fallback])) == Decimal("54")
+    assert pricing.cost(usage("claude-opus-4-8", iterations=[unknown, fallback])) == Decimal("34")
+
+
+def test_when_every_attempt_declines_each_follows_its_own_category() -> None:
+    value = refusal(
+        "bio",
+        model="claude-opus-4-8",
+        iterations=[
+            UsageIteration("claude-opus-5-5", 1_000_000, 0, stop_reason="refusal", refusal_category="cyber"),
+            UsageIteration("claude-opus-4-8", 1_000_000, 0, stop_reason="refusal", refusal_category="bio"),
+        ],
+    )
+    assert pricing.cost(value) == Decimal("5")  # only the Opus 4.8 attempt (bio) is billed
+    assert pricing.unbilled_refusal("anthropic", "refusal", "cyber", 0)
+    assert not pricing.unbilled_refusal("anthropic", "end_turn", None, 0)

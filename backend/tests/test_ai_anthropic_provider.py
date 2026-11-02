@@ -24,10 +24,12 @@ import anthropic
 import httpx2
 import pytest
 from anthropic.types import Message
+from anthropic.types.beta import BetaMessage
 
 from verdictum.ai import pricing
 from verdictum.ai.anthropic_provider import (
     FALLBACK_BETA,
+    NON_STREAMING_MAX_TOKENS,
     OCR_EMPTY_PAGE_MARKER,
     OCR_EMPTY_PAGE_MARKERS,
     AnthropicProvider,
@@ -92,9 +94,12 @@ def make_message(
     model: str = "claude-opus-5-5",
     usage: dict[str, Any] | None = None,
     request_id: str | None = "req_test_1",
+    beta: bool = False,
 ) -> Message:
+    """An SDK message; ``beta`` builds a ``BetaMessage`` (fallback blocks, per-attempt ``iterations``)."""
     blocks = content if content is not None else [{"type": "text", "text": text if text is not None else ""}]
-    message = Message.model_validate(
+    message_type: Any = BetaMessage if beta else Message
+    message = message_type.model_validate(
         {
             "id": "msg_test",
             "type": "message",
@@ -117,10 +122,34 @@ def make_message(
     return message
 
 
+class FakeStream:
+    """What ``messages.stream(...)`` returns: a context manager whose ``get_final_message`` gives (or raises)
+    the scripted response. As in the SDK, the request id is on the stream, not on the collected message."""
+
+    def __init__(self, response: Any) -> None:
+        self.response = response
+        self.request_id = "req_stream_1"
+        self.closed = False
+
+    def __enter__(self) -> FakeStream:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.closed = True
+
+    def get_final_message(self) -> Any:
+        if isinstance(self.response, BaseException):
+            raise self.response
+        self.response._request_id = None
+        return self.response
+
+
 class FakeMessages:
     def __init__(self, responses: list[Any]) -> None:
         self.responses = list(responses)
         self.calls: list[dict[str, Any]] = []
+        self.stream_calls: list[dict[str, Any]] = []
+        self.last_stream: FakeStream | None = None
 
     def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
@@ -128,6 +157,11 @@ class FakeMessages:
         if isinstance(response, BaseException):
             raise response
         return response
+
+    def stream(self, **kwargs: Any) -> FakeStream:
+        self.stream_calls.append(kwargs)
+        self.last_stream = FakeStream(self.responses.pop(0))
+        return self.last_stream
 
 
 class FakeBeta:
@@ -139,6 +173,10 @@ class FakeClient:
     def __init__(self, responses: list[Any] | None = None, *, beta_messages: Any = None) -> None:
         self.messages = FakeMessages(responses or [])
         self.beta = FakeBeta(beta_messages if beta_messages is not None else FakeMessages(responses or []))
+
+    @property
+    def last_stream(self) -> FakeStream | None:
+        return self.messages.last_stream
 
 
 @pytest.fixture
@@ -158,7 +196,13 @@ def _reset_prices() -> Any:
     pricing.reset_prices()
 
 
-def structured(provider: AnthropicProvider, output_model: type = FactsOutput, effort: str = "high") -> Any:
+def structured(
+    provider: AnthropicProvider,
+    output_model: type = FactsOutput,
+    effort: str = "high",
+    *,
+    max_tokens: int = 16000,
+) -> Any:
     return provider.generate_structured(
         purpose="analysis.facts",
         system=SYSTEM,
@@ -166,8 +210,16 @@ def structured(provider: AnthropicProvider, output_model: type = FactsOutput, ef
         instruction=INSTRUCTION,
         output_model=output_model,
         effort=effort,
-        max_tokens=16000,
+        max_tokens=max_tokens,
     )
+
+
+def stream_error_event(error_type: str) -> anthropic.APIStatusError:
+    """What the SDK raises for an ``error`` event on a stream that had started (its HTTP status was 200)."""
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx2.Response(200, request=request, headers={"request-id": "req_stream_err"})
+    body = {"type": "error", "error": {"type": error_type, "message": "x"}}
+    return anthropic.APIStatusError(str(body), response=response, body=body)
 
 
 def status_error(
@@ -279,7 +331,8 @@ def test_opus_and_sonnet_keep_the_server_side_fallback(fallback_settings: Settin
 
 
 def test_haiku_requests_never_carry_fallbacks_or_the_beta(fallback_settings: Settings) -> None:
-    """Claude Haiku 5.5 has no server-side fallback (refusals-and-fallback doc): plain Messages API."""
+    """Plain Messages API for Claude Haiku 5.5. Anthropic, *Refusals and fallback*: "Claude Haiku 5.5 has
+    neither server-side fallback nor fallback credit"."""
     client = FakeClient([make_message(text=json.dumps(FACTS_JSON), model="claude-haiku-5-5")] * 2)
     provider = AnthropicProvider(fallback_settings, client=client, model="claude-haiku-5-5")
     assert provider.fallbacks_enabled is False
@@ -802,6 +855,8 @@ def test_wire_format_of_the_one_hour_qa_cache(fallback_settings: Settings) -> No
     assert usage.cache_creation_input_tokens == 40_000  # both attempts
     assert usage.cache_creation_1h_input_tokens == 40_000
     assert [i.cache_creation_1h_input_tokens for i in usage.iterations] == [20_000, 20_000]
+    # No fallback block names the declined attempt's category: its outcome stays unknown and it is charged.
+    assert [i.stop_reason for i in usage.iterations] == [None, "end_turn"]
     # Opus 5.5: 300*4 + 20000*8 = 161200; Opus 4.8: 300*5 + 300*25 + 20000*10 = 209000
     assert pricing.cost(usage) == Decimal("0.370200")
 
@@ -987,8 +1042,13 @@ def test_wire_format_with_server_side_fallback(fallback_settings: Settings) -> N
     assert usage.model == "claude-opus-4-8"
     assert (usage.input_tokens, usage.output_tokens) == (6000, 900)  # both attempts
     assert [i.model for i in usage.iterations] == ["claude-opus-5-5", "claude-opus-4-8"]
-    # 3000*4 (declined attempt on Opus 5.5) + 3000*5 + 900*25 (Opus 4.8) = 12000 + 15000 + 22500
-    assert pricing.cost(usage) == Decimal("0.049500")
+    assert [(i.stop_reason, i.refusal_category) for i in usage.iterations] == [
+        ("refusal", "cyber"),
+        ("end_turn", None),
+    ]
+    # FU-7: the declined Opus 5.5 attempt (category cyber, no output) is not billed by Anthropic, so it costs
+    # 0 (before FU-7 it was counted at 3000*4 = 12000); Opus 4.8: 3000*5 + 900*25 = 15000 + 22500
+    assert pricing.cost(usage) == Decimal("0.037500")
 
 
 def test_wire_format_without_fallback(no_fallback_settings: Settings) -> None:
@@ -1250,3 +1310,430 @@ def test_ocr_prompt_helper() -> None:
     assert ocr_prompt("hi", "") == load_prompt("ocr_transcribe_generic").render(
         language_hint="Hindi (Devanagari script), with some English"
     )
+
+
+# --------------------------------------------------------------------------- streaming (FU-4)
+def test_the_streaming_threshold_is_the_sdks_own_rule() -> None:
+    # A client with the SDK's default timeout runs the SDK's own check; Verdictum's client sets its timeout,
+    # so the provider applies the same rule itself.
+    client = anthropic.Anthropic(api_key=API_KEY)
+    client._calculate_nonstreaming_timeout(NON_STREAMING_MAX_TOKENS, None)
+    with pytest.raises(ValueError, match="Streaming is required"):
+        client._calculate_nonstreaming_timeout(NON_STREAMING_MAX_TOKENS + 1, None)
+
+
+@pytest.mark.parametrize(
+    ("max_tokens", "streamed"), [(16_000, False), (21_333, False), (21_334, True), (32_000, True)]
+)
+def test_requests_above_the_limit_are_streamed(
+    no_fallback_settings: Settings, max_tokens: int, streamed: bool
+) -> None:
+    client = FakeClient([make_message(text=json.dumps(FACTS_JSON))])
+    result = structured(AnthropicProvider(no_fallback_settings, client=client), max_tokens=max_tokens)
+    assert (len(client.messages.stream_calls), len(client.messages.calls)) == (
+        int(streamed),
+        int(not streamed),
+    )
+    (kwargs,) = client.messages.stream_calls or client.messages.calls
+    assert kwargs["max_tokens"] == max_tokens
+    assert result.output.case_summary == FACTS_JSON["case_summary"]
+    assert client.beta.messages.calls == client.beta.messages.stream_calls == []
+
+
+def test_a_streamed_request_is_the_same_request_with_the_same_usage(no_fallback_settings: Settings) -> None:
+    plain_client = FakeClient([make_message(text=json.dumps(FACTS_JSON), request_id="req_plain")])
+    stream_client = FakeClient([make_message(text=json.dumps(FACTS_JSON), request_id=None)])
+    plain = structured(AnthropicProvider(no_fallback_settings, client=plain_client), max_tokens=21_333)
+    streamed = structured(AnthropicProvider(no_fallback_settings, client=stream_client), max_tokens=21_334)
+
+    sent_plain, sent_streamed = plain_client.messages.calls[0], stream_client.messages.stream_calls[0]
+    assert {**sent_plain, "max_tokens": 0} == {**sent_streamed, "max_tokens": 0}
+    assert stream_client.last_stream is not None and stream_client.last_stream.closed
+    assert streamed.usage.request_id == "req_stream_1"  # from the stream, as the SDK reports it
+    for field in ("model", "input_tokens", "output_tokens", "cache_creation_input_tokens", "stop_reason"):
+        assert getattr(streamed.usage, field) == getattr(plain.usage, field)
+    assert pricing.cost(streamed.usage) == pricing.cost(plain.usage)
+
+
+def test_streamed_requests_keep_the_fallback_beta(fallback_settings: Settings) -> None:
+    beta = FakeMessages([make_message(text=json.dumps(FACTS_JSON))])
+    client = FakeClient(beta_messages=beta)
+    structured(AnthropicProvider(fallback_settings, client=client), max_tokens=32_000)
+    assert client.messages.calls == client.messages.stream_calls == beta.calls == []
+    (kwargs,) = beta.stream_calls
+    assert kwargs["betas"] == [FALLBACK_BETA] and kwargs["fallbacks"] == "default"
+    assert kwargs["max_tokens"] == 32_000
+
+
+def test_streamed_requests_on_bedrock_and_for_haiku_have_no_fallback(
+    make_settings: Callable[..., Settings], fallback_settings: Settings
+) -> None:
+    bedrock = make_settings(llm_provider="bedrock", ai_fallbacks=True)
+    client = FakeClient([make_message(text=json.dumps(FACTS_JSON), model="anthropic.claude-opus-5-5")])
+    structured(AnthropicProvider(bedrock, platform="bedrock", client=client), max_tokens=32_000)
+    (kwargs,) = client.messages.stream_calls
+    assert kwargs["model"] == "anthropic.claude-opus-5-5"
+    assert "fallbacks" not in kwargs and "betas" not in kwargs
+
+    haiku = FakeClient([make_message(text=json.dumps(FACTS_JSON), model="claude-haiku-5-5")])
+    structured(
+        AnthropicProvider(fallback_settings, client=haiku, model="claude-haiku-5-5"), max_tokens=32_000
+    )
+    (kwargs,) = haiku.messages.stream_calls
+    assert "fallbacks" not in kwargs and "betas" not in kwargs and haiku.beta.messages.stream_calls == []
+
+
+def test_streamed_refusal_and_truncation_are_detected_before_the_content(
+    no_fallback_settings: Settings,
+) -> None:
+    refused = make_message(
+        text='{"case_summary": "partial',
+        stop_reason="refusal",
+        stop_details={"type": "refusal", "category": "bio", "explanation": None},
+    )
+    truncated = make_message(text='{"case_summary": "cut', stop_reason="max_tokens")
+    provider = AnthropicProvider(no_fallback_settings, client=FakeClient([refused, truncated]))
+    with pytest.raises(AIRefusalError) as refusal:
+        structured(provider, max_tokens=32_000)
+    assert refusal.value.category == "bio"
+    assert refusal.value.usage is not None and refusal.value.usage.refusal_category == "bio"
+    with pytest.raises(AITruncatedError) as cut:
+        structured(provider, max_tokens=32_000)
+    assert cut.value.usage is not None and cut.value.usage.output_tokens == 800  # still costed
+
+
+def test_qa_and_vision_ocr_use_their_own_output_cap(make_settings: Callable[..., Settings]) -> None:
+    settings = make_settings(
+        llm_provider="anthropic",
+        ai_fallbacks=False,
+        anthropic_api_key=API_KEY,
+        ai_max_output_tokens=4_000,
+        ai_max_output_tokens_qa=30_000,
+    )
+    client = FakeClient([make_message(text="Válasz."), make_message(text="1. oldal")])
+    provider = AnthropicProvider(settings, client=client)
+    ask(provider)
+    provider.transcribe_page_image(png_bytes=PNG, language_hint="hun+eng", effort="low")
+    (qa_call,) = client.messages.stream_calls  # 30,000 is above the limit: streamed
+    (ocr_call,) = client.messages.calls  # no OCR cap of its own: the global 4,000
+    assert (qa_call["max_tokens"], ocr_call["max_tokens"]) == (30_000, 4_000)
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (lambda: stream_error_event("overloaded_error"), AIRetryableError),
+        (lambda: stream_error_event("api_error"), AIRetryableError),
+        (lambda: stream_error_event("invalid_request_error"), AIRequestError),
+        (lambda: httpx2.RemoteProtocolError("peer closed connection"), AIRetryableError),
+        (lambda: httpx2.ReadTimeout("timed out"), AIRetryableError),
+    ],
+)
+def test_failures_during_a_stream_are_mapped(
+    no_fallback_settings: Settings, error: Callable[[], Exception], expected: type
+) -> None:
+    provider = AnthropicProvider(no_fallback_settings, client=FakeClient([error()]))
+    with pytest.raises(expected) as excinfo:
+        structured(provider, max_tokens=32_000)
+    assert excinfo.value.usage is None  # no answer came back: nothing is charged
+
+
+# --------------------------------------------------------------------------- refusal outcomes (FU-7)
+def fallback_block(category: str | None, to_model: str = "claude-opus-4-8") -> dict[str, Any]:
+    return {
+        "type": "fallback",
+        "from": {"model": "claude-opus-5-5"},
+        "to": {"model": to_model},
+        "trigger": {"type": "refusal", "category": category},
+    }
+
+
+def iteration(kind: str, model: str, output_tokens: int) -> dict[str, Any]:
+    return {
+        "type": kind,
+        "model": model,
+        "input_tokens": 1_000_000,
+        "output_tokens": output_tokens,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("category", "expected_cost"),
+    [
+        ("bio", Decimal("34")),
+        ("frontier_llm", Decimal("34")),
+        ("reasoning_extraction", Decimal("34")),
+        ("cyber", Decimal("30")),
+        ("general_harms", Decimal("30")),
+        (None, Decimal("30")),
+    ],
+)
+def test_a_declined_attempt_before_a_fallback_is_charged_by_its_category(
+    fallback_settings: Settings, category: str | None, expected_cost: Decimal
+) -> None:
+    response = make_message(
+        content=[fallback_block(category), {"type": "text", "text": json.dumps(FACTS_JSON)}],
+        model="claude-opus-4-8",
+        beta=True,
+        usage={
+            "input_tokens": 1_000_000,
+            "output_tokens": 1_000_000,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "iterations": [
+                iteration("message", "claude-opus-5-5", 0),
+                iteration("fallback_message", "claude-opus-4-8", 1_000_000),
+            ],
+        },
+    )
+    beta = FakeMessages([response])
+    result = structured(AnthropicProvider(fallback_settings, client=FakeClient(beta_messages=beta)))
+    first, second = result.usage.iterations
+    assert (first.stop_reason, first.refusal_category) == ("refusal", category)
+    assert (second.stop_reason, second.refusal_category) == ("end_turn", None)
+    # Opus 5.5 declined (4 when billed); the fallback attempt costs Opus 4.8's own price, 5 + 25.
+    assert pricing.cost(result.usage) == expected_cost
+
+
+def test_when_every_attempt_declines_the_last_one_has_the_responses_category(
+    fallback_settings: Settings,
+) -> None:
+    response = make_message(
+        content=[fallback_block("cyber")],
+        model="claude-opus-4-8",
+        beta=True,
+        stop_reason="refusal",
+        stop_details={"type": "refusal", "category": "general_harms", "explanation": None},
+        usage={
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "iterations": [
+                iteration("message", "claude-opus-5-5", 0),
+                iteration("fallback_message", "claude-opus-4-8", 0),
+            ],
+        },
+    )
+    provider = AnthropicProvider(fallback_settings, client=FakeClient(beta_messages=FakeMessages([response])))
+    with pytest.raises(AIRefusalError) as excinfo:
+        structured(provider)
+    usage = excinfo.value.usage
+    assert usage is not None and excinfo.value.category == usage.refusal_category == "general_harms"
+    assert [(i.stop_reason, i.refusal_category) for i in usage.iterations] == [
+        ("refusal", "cyber"),
+        ("refusal", "general_harms"),
+    ]
+    assert pricing.cost(usage) == 0  # neither category is billed before output
+
+
+def test_attempts_without_matching_fallback_blocks_keep_an_unknown_outcome(
+    fallback_settings: Settings,
+) -> None:
+    response = make_message(
+        text=json.dumps(FACTS_JSON),  # no fallback block: the declined attempt cannot be matched
+        model="claude-opus-4-8",
+        beta=True,
+        usage={
+            "input_tokens": 1_000_000,
+            "output_tokens": 1_000_000,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "iterations": [
+                iteration("message", "claude-opus-5-5", 0),
+                iteration("fallback_message", "claude-opus-4-8", 1_000_000),
+            ],
+        },
+    )
+    beta = FakeMessages([response])
+    result = structured(AnthropicProvider(fallback_settings, client=FakeClient(beta_messages=beta)))
+    assert [i.stop_reason for i in result.usage.iterations] == [None, "end_turn"]
+    assert pricing.cost(result.usage) == Decimal("34")  # charged at its tokens: the safe side
+
+
+@pytest.mark.parametrize(("category", "expected_cost"), [("cyber", Decimal("0")), ("bio", Decimal("4"))])
+def test_a_refusal_without_fallback_is_charged_by_its_category(
+    no_fallback_settings: Settings, category: str, expected_cost: Decimal
+) -> None:
+    response = make_message(
+        content=[],
+        stop_reason="refusal",
+        stop_details={"type": "refusal", "category": category, "explanation": None},
+        usage={
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+        },
+    )
+    provider = AnthropicProvider(no_fallback_settings, client=FakeClient([response]))
+    with pytest.raises(AIRefusalError) as excinfo:
+        structured(provider)
+    assert excinfo.value.usage is not None
+    assert pricing.cost(excinfo.value.usage) == expected_cost
+
+
+# --------------------------------------------------------------------------- real SDK streaming (FU-4)
+class StreamWire:
+    """A real ``anthropic.Anthropic`` whose requests get a canned server-sent event stream."""
+
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        self.events = events
+        self.requests: list[httpx2.Request] = []
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in self.events)
+        return httpx2.Response(
+            200,
+            content=body.encode("utf-8"),
+            headers={"request-id": "req_stream_wire", "content-type": "text/event-stream"},
+        )
+
+    def client(self) -> anthropic.Anthropic:
+        return anthropic.Anthropic(
+            api_key=API_KEY,
+            max_retries=0,
+            http_client=httpx2.Client(transport=httpx2.MockTransport(self.handler)),
+        )
+
+    def last_json(self) -> dict[str, Any]:
+        return json.loads(self.requests[-1].content)
+
+
+def sse_message(
+    blocks: list[dict[str, Any]],
+    *,
+    model: str = "claude-opus-5-5",
+    stop_reason: str = "end_turn",
+    stop_details: dict[str, Any] | None = None,
+    usage: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = [
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_stream",
+                "type": "message",
+                "role": "assistant",
+                "model": model,
+                "content": [],
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 3000,
+                    "output_tokens": 1,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                },
+            },
+        }
+    ]
+    for index, block in enumerate(blocks):
+        text = block.get("text")
+        start = {**block, "text": ""} if text is not None else block
+        events.append({"type": "content_block_start", "index": index, "content_block": start})
+        if text is not None:
+            half = len(text) // 2
+            for part in (text[:half], text[half:]):
+                events.append(
+                    {
+                        "type": "content_block_delta",
+                        "index": index,
+                        "delta": {"type": "text_delta", "text": part},
+                    }
+                )
+        events.append({"type": "content_block_stop", "index": index})
+    events.append(
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": stop_reason, "stop_sequence": None, "stop_details": stop_details},
+            "usage": usage or {"output_tokens": 25_000},
+        }
+    )
+    events.append({"type": "message_stop"})
+    return events
+
+
+def test_wire_streamed_request_without_fallback(no_fallback_settings: Settings) -> None:
+    wire = StreamWire(sse_message([{"type": "text", "text": json.dumps(FACTS_JSON, ensure_ascii=False)}]))
+    result = structured(AnthropicProvider(no_fallback_settings, client=wire.client()), max_tokens=32_000)
+
+    sent = wire.last_json()
+    assert sent["stream"] is True and sent["max_tokens"] == 32_000
+    assert "fallbacks" not in sent and "server-side-fallback" not in wire.requests[0].headers.get(
+        "anthropic-beta", ""
+    )
+    assert sent["output_config"]["format"]["type"] == "json_schema"
+    assert result.output.case_summary == FACTS_JSON["case_summary"]
+    usage = result.usage
+    assert (usage.request_id, usage.stop_reason, usage.model) == (
+        "req_stream_wire",
+        "end_turn",
+        "claude-opus-5-5",
+    )
+    assert (usage.input_tokens, usage.output_tokens) == (3000, 25_000)
+    assert pricing.cost(usage) == Decimal("0.512000")  # 3000*4 + 25000*20
+
+
+def test_wire_streamed_request_with_server_side_fallback(fallback_settings: Settings) -> None:
+    events = sse_message(
+        [fallback_block("cyber"), {"type": "text", "text": json.dumps(FACTS_JSON, ensure_ascii=False)}],
+        model="claude-opus-4-8",  # a decline before any output: message_start names the fallback model
+        usage={
+            "input_tokens": 3000,
+            "output_tokens": 900,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "iterations": [
+                {**iteration("message", "claude-opus-5-5", 0), "input_tokens": 3000},
+                {**iteration("fallback_message", "claude-opus-4-8", 900), "input_tokens": 3000},
+            ],
+        },
+    )
+    wire = StreamWire(events)
+    result = structured(AnthropicProvider(fallback_settings, client=wire.client()), max_tokens=32_000)
+
+    assert "server-side-fallback-2026-07-01" in wire.requests[0].headers["anthropic-beta"]
+    sent = wire.last_json()
+    assert sent["stream"] is True and sent["fallbacks"] == "default"
+    assert result.output.case_summary == FACTS_JSON["case_summary"]
+    usage = result.usage
+    assert usage.model == "claude-opus-4-8" and usage.request_id == "req_stream_wire"
+    assert [(i.model, i.stop_reason, i.refusal_category) for i in usage.iterations] == [
+        ("claude-opus-5-5", "refusal", "cyber"),
+        ("claude-opus-4-8", "end_turn", None),
+    ]
+    assert pricing.cost(usage) == Decimal("0.037500")  # as the non-streamed wire test: 3000*5 + 900*25
+
+
+def test_wire_streamed_refusal(no_fallback_settings: Settings) -> None:
+    wire = StreamWire(
+        sse_message(
+            [],
+            stop_reason="refusal",
+            stop_details={"type": "refusal", "category": "reasoning_extraction", "explanation": None},
+            usage={"output_tokens": 0},
+        )
+    )
+    with pytest.raises(AIRefusalError) as excinfo:
+        structured(AnthropicProvider(no_fallback_settings, client=wire.client()), max_tokens=32_000)
+    assert excinfo.value.category == "reasoning_extraction"
+    assert excinfo.value.usage is not None
+    assert pricing.cost(excinfo.value.usage) == Decimal("0.012000")  # a billed category: 3000*4
+
+
+def test_wire_error_event_during_a_stream_is_retryable(
+    no_fallback_settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    events = sse_message([{"type": "text", "text": '{"case_summary": "'}])[:3]
+    events.append({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})
+    wire = StreamWire(events)
+    provider = AnthropicProvider(no_fallback_settings, client=wire.client())
+    with caplog.at_level(logging.WARNING, logger="verdictum.ai"), pytest.raises(AIRetryableError) as excinfo:
+        structured(provider, max_tokens=32_000)
+    assert "overloaded_error" in str(excinfo.value)
+    assert any(getattr(r, "streamed", None) is True for r in caplog.records)
+    assert API_KEY not in caplog.text
