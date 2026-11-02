@@ -36,7 +36,7 @@ import {
   IconUsers,
   type Icon,
 } from '@tabler/icons-react';
-import { Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useMatch, useNavigate } from 'react-router';
 import { useLogout, useMeta } from '../api/auth';
@@ -46,6 +46,17 @@ import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
 import { notifySuccess, useNotifyError } from '../components/notify';
 import { Wordmark } from '../components/Wordmark';
+
+/**
+ * Firm administrators only, so the admin code it needs stays out of everyone else's first download.
+ * The notice is a hint: if its chunk fails to load, it is left out instead of taking the page down.
+ */
+const AdminBudgetNotice = lazy(() =>
+  import('../features/admin/AdminBudgetNotice').then(
+    (module) => ({ default: module.AdminBudgetNotice }),
+    () => ({ default: () => null }),
+  ),
+);
 
 interface NavItemProps {
   to: string;
@@ -352,6 +363,12 @@ export function AppLayout() {
 
       <AppShell.Main id="main-content">
         <Container size="xl" px={0}>
+          {/* The monthly AI budget is nearly or fully used (firm administrators only). */}
+          {isAdmin && fullyAuthenticated && (
+            <Suspense fallback={null}>
+              <AdminBudgetNotice />
+            </Suspense>
+          )}
           <Suspense fallback={<LoadingState />}>
             <Outlet />
           </Suspense>

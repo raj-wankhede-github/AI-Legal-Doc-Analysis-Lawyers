@@ -345,6 +345,8 @@ export const adminKeys = {
   aiSettings: ['admin', 'ai-settings'] as const,
   usageAll: ['admin', 'usage'] as const,
   usage: (period: UsagePeriodParams) => ['admin', 'usage', { from: period.from, to: period.to }] as const,
+  /** The report without a period: the current UTC month (dashboard tile, budget notice). */
+  currentMonthUsage: ['admin', 'usage', { scope: 'current_month' }] as const,
   auditAll: ['admin', 'audit'] as const,
   audit: (query: AuditQuery) => ['admin', 'audit', query] as const,
   jobsAll: ['admin', 'jobs'] as const,
@@ -388,6 +390,8 @@ export const adminApi = {
 
   usage: (period: UsagePeriodParams, signal?: AbortSignal) =>
     api.get<UsageReport>('/api/admin/usage', { signal, query: { from: period.from, to: period.to } }),
+  /** Without a period the server reports the current UTC month. */
+  currentMonthUsage: (signal?: AbortSignal) => api.get<UsageReport>('/api/admin/usage', { signal }),
 
   audit: (query: AuditQuery, signal?: AbortSignal) =>
     api.get<Paginated<AuditEntry>>('/api/admin/audit', {
@@ -645,6 +649,24 @@ export function useUsageReport(period: UsagePeriodParams | null) {
     enabled: period !== null,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * The current month's usage report, for firm administrators only: pass `enabled = false` for any
+ * other role, so that no request is made (the API answers 403). Shared by the dashboard tile and
+ * the budget notice of every page, so they make one request. The notice stays mounted while the
+ * administrator moves between pages, so the report is also refreshed every five minutes while the
+ * window is visible (and, as every query, when it regains focus). No retry: an error only hides them.
+ */
+export function useCurrentMonthUsage(enabled: boolean) {
+  return useQuery({
+    queryKey: adminKeys.currentMonthUsage,
+    queryFn: ({ signal }) => adminApi.currentMonthUsage(signal),
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
   });
 }
 

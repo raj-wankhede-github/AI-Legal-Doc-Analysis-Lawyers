@@ -158,7 +158,13 @@
         "warning": "Above 75%",
         "critical": "Above 90%"
       },
-      "manage": "Change budget"
+      "manage": "Change budget",
+      "notice": {
+        "nearly_used_title": "The monthly AI budget is nearly used up",
+        "nearly_used_text": "{{percent}}% of this month's AI budget is used ({{spent}} of {{limit}}). Once it is used up, new AI work is refused for the whole firm.",
+        "used_up_title": "The monthly AI budget is used up",
+        "used_up_text": "{{spent}} of {{limit}} has been spent this month. New AI work (questions, analysis steps, drafts and revisions) is refused for the whole firm until the budget is raised or the next month begins (UTC)."
+      }
     },
     "by_day": {
       "title": "Daily breakdown",

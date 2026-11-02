@@ -1112,6 +1112,8 @@ The usage page has:
 - **Periods**: this month, last month, the last 30 or 90 days, this year, or a custom range of up to
   366 days. All dates are UTC.
 - **Budget bar**: teal below 75%, orange from 75%, red from 90%.
+- **Budget notice**: from 90% of the budget, and once it is used up, administrators also see a notice above
+  every page, with links to this page and to the budget setting (lawyers do not).
 - **Charts**: a daily chart that switches between cost and number of calls, and a purpose breakdown
   donut. In demo mode every cost is zero, so the donut is split by call counts instead.
 - **Tables**: the top 10 users and the top 10 cases, each with "show all".
