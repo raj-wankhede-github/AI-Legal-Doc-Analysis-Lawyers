@@ -7,7 +7,7 @@
 > the AI model and effort per feature (both of 2026-10-28), and with the pull-request and worktree notes of
 > [§14](#14-before-you-open-a-pull-request). Every command below exists in the
 > repository (`Makefile`, `backend/pyproject.toml`, `frontend/package.json`, `backend/verdictum/cli.py`,
-> `backend/verdictum/seed.py`). Things that are **not implemented yet** are marked as such and listed in
+> `backend/verdictum/seed/`). Things that are **not implemented yet** are marked as such and listed in
 > [§16](#16-not-yet-implemented).
 
 This guide gets a developer from a fresh clone to a running Verdictum (API, worker and web client) on Windows,
@@ -277,7 +277,7 @@ deactivating templates is admin-only. The full first-time setup is in
 
 ### 7.1 Demo data
 
-For evaluation, demos and the screenshots, `python -m verdictum.seed` (`backend/verdictum/seed.py`) loads a
+For evaluation, demos and the screenshots, `python -m verdictum.seed` (`backend/verdictum/seed/`) loads a
 complete set of **fictional** demo data. It works through the same services, request schemas and audit events
 as the API:
 
@@ -542,7 +542,7 @@ added.
 │   │   ├── jobs.py              PostgreSQL/SQLite job queue: enqueue, claim, retry, stale-lock recovery
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
 │   │   ├── cli.py               python -m verdictum.cli create-admin
-│   │   ├── seed.py              python -m verdictum.seed: fictional demo data (§7.1)
+│   │   ├── seed/                python -m verdictum.seed: fictional demo data (§7.1)
 │   │   ├── ocr_selftest.py      python -m verdictum.ocr_selftest: Hindi/Marathi OCR proof (§9)
 │   │   ├── languages.py         content languages, legal profiles, OCR models, thresholds, page labels
 │   │   ├── text/                Unicode scripts, Devanagari folding and fragmentation, word lists

@@ -147,31 +147,12 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 - **Proposal:** make `services/admin/` a package with one module per area (`users.py`, `invitations.py`,
   `settings.py`, `ai_settings.py`, `usage.py`, `audit.py`, `jobs.py`, `taxonomy.py`) and re-export the public
   functions from its `__init__.py`, so `api/admin.py` (`from verdictum.services import admin as service`),
-  `seed.py` and the tests keep working. Move `_lock_firm` to a small shared module under a public name, imported
-  by both the settings module and `legal_profiles.py`, and drop the two function-level imports.
+  `seed/seeder.py` and the tests keep working. Move `_lock_firm` to a small shared module under a public name,
+  imported by both the settings module and `legal_profiles.py`, and drop the two function-level imports.
 - **Size:** Medium.
 - **How to check it once done:** the `test_admin_*` tests, `test_seed.py` and `test_postgres_profiles.py` (on
   PostgreSQL) pass unchanged; no module imports a name that starts with `_` from another module; mypy and ruff
   pass.
-- **Where it is referenced:** this file only.
-
-### FU-15: Split `seed.py` into a package
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** demo seed (`backend/verdictum/seed.py`).
-- **Priority:** Low.
-- **Today:** `seed.py` has 1,925 lines: the fictional demo data (`UserSpec`, `CaseSpec`, `FirmSpec`; lines 179 to
-  540), the preflight and sample loading (`check_password`, `load_samples`, `check_contract`; lines 541 to 803),
-  the `Seeder` class with its `Timeline` (lines 805 to 1662) and the command line (`build_parser`, `main`). It runs
-  as `python -m verdictum.seed` from the `Makefile` and the `seed` service of `docker-compose.yml`.
-- **Why it matters:** the demo data, the safety checks and the seeding steps change for different reasons, and
-  the safety checks (refusing production-like settings, password rules) are easy to miss in a long module.
-- **Proposal:** make `verdictum/seed/` a package with `data.py`, `preflight.py`, `seeder.py` and `cli.py`, and a
-  `__main__.py` so that `python -m verdictum.seed` keeps working; re-export the names `test_seed.py` uses.
-- **Size:** Small to Medium.
-- **How to check it once done:** `test_seed.py` and the demo fixture tests pass; `make seed` and the `seed`
-  service of a Docker stack still load both demo firms; mypy and ruff pass.
 - **Where it is referenced:** this file only.
 
 ### FU-16: Split the frontend admin API module by area
@@ -294,6 +275,39 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
 - **Size:** Small.
 - **Where it is referenced:** FU-12; [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode) and
   [building-blocks.md](building-blocks.md) name `ai/demo/text.py`.
+
+### FU-15: Split `seed.py` into a package
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). `verdictum/seed/` is a package: `data.py` (the fictional
+  demo data of both sets, 385 lines), `preflight.py` (the checks before anything is written, `SeedRefused`, 324),
+  `seeder.py` (`Seeder` and `Timeline`, 993), `cli.py` (`build_parser`, `main`, the exit codes, 310),
+  `__main__.py` (so `python -m verdictum.seed` runs `cli.main`) and `__init__.py` (the module docstring and the
+  re-exported names of `test_seed.py` and `test_legal_profiles.py`, 178). Every top-level statement moved
+  unchanged except one: `default_samples_dir` takes `<repo>/samples` from `parents[3]` instead of `parents[2]`
+  of its own file, because the file is one folder deeper (no test covered the default before;
+  `test_the_default_samples_dir_is_the_repository_samples_folder` does now). `test_seed.py` patched
+  `make_engine` and `get_settings` on the old module and read `_describe` and `legal_profiles` from it; those
+  four lines now use `verdictum.seed.cli` and `verdictum.seed.seeder`, the modules that look the names up, so the
+  patches still take effect. Checked: an AST comparison of the 120 top-level statements; `test_seed.py` and
+  `test_legal_profiles.py` pass; `python -m verdictum.seed --help` prints the usage, and a full
+  `python -m verdictum.seed` run against a scratch SQLite database (default samples folder, demo AI provider)
+  loaded both demo sets and a second run reported them as already loaded; mypy `--strict` and ruff pass. Not
+  checked: the `seed` service of a Docker stack (it runs the same `python -m verdictum.seed` command).
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** demo seed (`backend/verdictum/seed/`).
+- **Priority:** Low.
+- **Before:** `seed.py` had 1,925 lines: the fictional demo data (`UserSpec`, `CaseSpec`, `FirmSpec`; lines 179
+  to 540), the preflight and sample loading (`check_password`, `load_samples`, `check_contract`; lines 541 to
+  803), the `Seeder` class with its `Timeline` (lines 805 to 1662) and the command line (`build_parser`,
+  `main`). It runs as `python -m verdictum.seed` from the `Makefile` and the `seed` service of
+  `docker-compose.yml`.
+- **Why it matters:** the demo data, the safety checks and the seeding steps change for different reasons, and
+  the safety checks (refusing production-like settings, password rules) were easy to miss in a long module.
+- **What was done:** the proposal as written.
+- **Size:** Small to Medium.
+- **Where it is referenced:** `CLAUDE.md` (repository layout), [README](../README.md) (repository tree),
+  [development.md](development.md), [building-blocks.md](building-blocks.md), [ai-costs.md](ai-costs.md) and
+  [requirements-traceability.md](requirements-traceability.md) (FR-31) name the package; FU-14.
 
 ### FU-10: Small clean-ups in the AI model settings code
 

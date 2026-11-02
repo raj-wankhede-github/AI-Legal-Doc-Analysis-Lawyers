@@ -214,7 +214,7 @@ export function formatLatency(ms: number | null | undefined, language?: string):
 
 /**
  * Suffix that marks the demo seed's illustrative usage rows in the model column
- * (`ILLUSTRATIVE_MODEL_LABEL` in `backend/verdictum/seed.py`): ` (illustrative)`, or the Hungarian
+ * (`ILLUSTRATIVE_MODEL_LABEL` in `backend/verdictum/seed/data.py`): ` (illustrative)`, or the Hungarian
  * ` (illusztratív)` that databases seeded before 2026-10-21 store. The suffix is interface text,
  * so the usage report shows it in the UI language whichever form is stored.
  */

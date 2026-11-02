@@ -60,6 +60,8 @@ from verdictum.models import (
     User,
 )
 from verdictum.schemas.drafts import DraftVersionCreate
+from verdictum.seed import cli as seed_cli
+from verdictum.seed import seeder as seed_seeder
 from verdictum.services.template_library import DEFAULT_TEMPLATES, REQUIRED_TAXONOMY
 from verdictum.timeutils import utcnow
 
@@ -612,7 +614,7 @@ def test_a_missing_environment_with_postgresql_is_treated_as_production(
     def no_connection(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("the seed must not connect")
 
-    monkeypatch.setattr(seed, "make_engine", no_connection)
+    monkeypatch.setattr(seed_cli, "make_engine", no_connection)
     code, out, err = run_seed(unset)
     assert code == seed.EXIT_REFUSED
     assert "VERDICTUM_ENV=development" in err and seed.DEFAULT_PASSWORD not in out + err
@@ -696,7 +698,7 @@ def test_a_weak_seed_password_is_rejected_by_the_policy(
 
 def test_invalid_settings_are_refused_without_echoing_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VERDICTUM_MASTER_KEY", "SuperSecret%%notbase64")
-    monkeypatch.setattr(seed, "get_settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(seed_cli, "get_settings", lambda: Settings(_env_file=None))
     code, out, err = run_seed(None)
     assert code == seed.EXIT_REFUSED
     assert "invalid configuration" in err and "master_key" in err
@@ -707,9 +709,15 @@ def test_validation_errors_are_described_without_their_input() -> None:
     secret_text = "Bizalmas ügyfélszöveg a dokumentumból"
     with pytest.raises(ValidationError) as caught:
         DraftVersionCreate.model_validate({"base_version_no": 0, "sections": secret_text})
-    described = seed._describe(caught.value)
+    described = seed_cli._describe(caught.value)
     assert described.startswith("invalid data: ") and "base_version_no" in described
     assert secret_text not in described
+
+
+def test_the_default_samples_dir_is_the_repository_samples_folder() -> None:
+    """Without ``--samples-dir`` and ``VERDICTUM_SAMPLES_DIR`` the seed reads ``<repo>/samples``."""
+    assert seed.default_samples_dir({}) == SAMPLES
+    assert seed.default_samples_dir({seed.SAMPLES_ENV: " /srv/samples "}) == Path("/srv/samples")
 
 
 # --------------------------------------------------------------------------- preflight
@@ -1027,7 +1035,7 @@ def test_an_interrupted_indian_set_keeps_the_hungarian_set_complete(
         raise seed.SeedError("simulated failure while installing the India defaults")
 
     with monkeypatch.context() as patch:
-        patch.setattr(seed.legal_profiles, "install_profile_defaults", broken)
+        patch.setattr(seed_seeder.legal_profiles, "install_profile_defaults", broken)
         code, _, err = run_seed(settings, "--skip-ai")
     assert code == seed.EXIT_FAILED and "simulated failure" in err
     db.expire_all()

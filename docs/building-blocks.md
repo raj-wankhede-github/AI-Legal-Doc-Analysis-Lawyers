@@ -76,7 +76,7 @@ processes and makes no network calls. In demo mode the "Claude API or Amazon Bed
 | **OCR engine** | Text for scanned PDF pages, and Tesseract-only re-reads of broken Hindi or Marathi text layers. Each document is read with the models of its content language only | `backend/verdictum/services/ingestion/ocr.py` | Tesseract subprocess. The `hun`, `eng`, `hin` and `mar` language packs are installed in `backend/Dockerfile` (the build fails if `tesseract --list-langs` lacks one); `VERDICTUM_OCR_LANGUAGES` (default `hun+eng+hin+mar`) is the allow-list | `pytesseract` | `tests/test_ingestion_extract.py` (Tesseract is mocked; the real-binary tests are skipped when Tesseract or its `hin`/`mar` models are not installed), `tests/test_ocr_selftest.py`, `tests/test_worker_ocr_packs.py`; CI runs `python -m verdictum.ocr_selftest` in the built image |
 
 > **Demo data:** the compose file defines an optional one-shot `seed` service (`--profile demo`), and
-> `Makefile` has `seed` / `stack-seed` targets. Both run `python -m verdictum.seed` (`backend/verdictum/seed.py`),
+> `Makefile` has `seed` / `stack-seed` targets. Both run `python -m verdictum.seed` (`backend/verdictum/seed/`),
 > which loads fictional demo data for evaluation and refuses production mode
 > ([Development §7.1](development.md#71-demo-data)). A real firm and its first administrator are created with
 > `python -m verdictum.cli create-admin`.
@@ -542,7 +542,7 @@ Known deviations, kept as small technical debt:
 | A service imports from the API layer | `services/admin.py` imports `AuthContext` and `Pagination` from `api/deps.py` | Admin services cannot be reused outside the HTTP context without that type. Low impact |
 | Services import API schemas | `services/drafting.py` (`DraftVersionCreate`), `services/templates.py` (`TemplateIn`), `services/admin.py` (the response models in `schemas/admin.py`, plus `UserRef`) | Couples domain functions to the request and response shapes. Acceptable at this size |
 | The AI layer reads the database | `ai/context.py` loads `Chunk` / `Document` / `DocumentPage` rows itself | Passage selection is not a pure function. It applies its own `firm_id` filter as defence in depth |
-| The demo seed reaches into several layers | `seed.py` builds the request schemas and calls the services directly (with a transient `AuthContext` for the admin services) instead of going through HTTP | It must follow service signature changes; `tests/test_seed.py` catches breakage. Low impact |
+| The demo seed reaches into several layers | `seed/seeder.py` builds the request schemas and calls the services directly (with a transient `AuthContext` for the admin services) instead of going through HTTP | It must follow service signature changes; `tests/test_seed.py` catches breakage. Low impact |
 | The content packs import a service module | `legal_content/in_templates.py` takes the `TemplateSpec` and `SectionSpec` types from `services/template_library.py` (a data module without Verdictum imports), although the package docstring says `legal_content` imports no service code | Only types are shared; moving them into `legal_content/` would remove the import. Low impact |
 | Two services share a private helper | `services/legal_profiles.py` imports `_lock_firm` from `services/admin.py`, and `services/admin.py` imports `legal_profiles` inside its functions to avoid an import cycle | Both must lock the firm row the same way, which is the point; the lazy import is the price. Low impact |
 

@@ -546,7 +546,8 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
 │   │   ├── legal_content/        legal-profile data: Hungarian and India taxonomy, India starter templates
 │   │   ├── languages.py          registry of content languages, legal profiles and UI locales
 │   │   ├── ocr_selftest.py       Hindi/Marathi OCR self-test (python -m verdictum.ocr_selftest)
-│   │   └── main.py, worker.py, jobs.py, cli.py, seed.py (demo data), config.py, db.py, errors.py, logging.py
+│   │   ├── seed/                 demo data (python -m verdictum.seed)
+│   │   └── main.py, worker.py, jobs.py, cli.py, config.py, db.py, errors.py, logging.py
 │   ├── alembic/                  migrations: 0001_initial (schema, RLS policies, audit triggers, grants),
 │   │                             0002 (legal profile, content languages, hi/mr locales, per-language FTS),
 │   │                             0003 (search index for the stem-prefix match),
