@@ -19,7 +19,7 @@ import { ModalsProvider } from '@mantine/modals';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, type RenderResult } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { createMemoryRouter, RouterProvider, useLocation, type RouteObject } from 'react-router';
@@ -97,6 +97,19 @@ export interface RenderWithProvidersOptions extends RenderWithRouterOptions {
 export function renderWithProviders(ui: ReactElement, options: RenderWithProvidersOptions = {}): RenderWithRouterResult {
   const { path = '*', routes = [], ...rest } = options;
   return renderWithRouter([...routes, { path, element: ui }], rest);
+}
+
+/**
+ * Puts `text` into `field` at the cursor in one input event, as a paste does: clicks the field, then pastes.
+ * `user.type` sends one input event per character, and each one re-renders the controlled form around the field
+ * (in most tests the whole page): 40 to 120 ms per character in jsdom, several times that on a loaded machine.
+ * That took the template editor tests over their 15-second timeout (FU-11) and the sign-in tests to 13 s (FU-18).
+ * Keep `user.type` (or `user.keyboard`) where the keys themselves are under test: Enter that submits, a code field
+ * that moves on or submits by itself, a number field that formats or refuses a key.
+ */
+export async function enterText(user: UserEvent, field: HTMLElement, text: string): Promise<void> {
+  await user.click(field);
+  await user.paste(text);
 }
 
 /** Renders the current location (`pathname + search`) for redirect assertions. */

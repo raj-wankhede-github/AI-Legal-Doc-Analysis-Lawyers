@@ -133,6 +133,42 @@ Fields of an entry:
 
 ## Closed
 
+### OB-6: A run whose job was taken over still wrote the job's final state
+
+- **Status:** Fixed (2026-11-02, pull request #46). Found and fixed in the work on follow-up
+  [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call). `run_job` in
+  `backend/verdictum/jobs.py` now writes a run's final state with one conditional update that matches only while
+  the job is still `running` with the worker id and attempt number the run started with; otherwise it leaves the
+  row to the run that took the job over, skips the failure hook, logs `job lock lost` (job id and kind only) and
+  returns `lost`. Checked with `test_jobs.py::test_a_run_that_lost_its_job_leaves_it_to_the_run_that_took_it_over`
+  (three cases), which failed before the fix as described below and passes after it; the rest of `test_jobs.py`
+  and the job tests of analysis, drafting, ingestion and the budget alerts pass unchanged.
+- **Found:** 2026-11-02, in the review of the FU-17 change (what happens to the first run after a stale-lock
+  re-queue).
+- **Area:** the job queue (`backend/verdictum/jobs.py`, `run_job`).
+- **Severity:** Low. It needs a run that stops making progress for longer than 15 minutes and then carries on (for
+  example a paused machine, or a database outage during which the heartbeat cannot write), while another worker
+  loop re-queues and claims the job again. Since FU-17 a long AI call alone no longer causes it.
+- **Description:** `run_job` wrote the end of a run (succeeded, queued for a retry, or failed with the failure
+  hook) to the job row by its id alone. In the test, the first run's job is re-queued by `requeue_stale` and
+  claimed again by `worker-2` (attempt 2) while the first run is still going; when the first run then ended, the
+  row of the second, still running attempt became `succeeded` (locked by nobody), `queued` with a 120-second
+  backoff (so a third run could start), or `failed` with the failure hook marking the domain row failed, instead of
+  staying `running` for `worker-2`.
+- **Impact:** a wrong job status in the administrators' job list, a possible third run of the same job (and its AI
+  calls), or a document, analysis or draft shown as failed while the second run was still working on it.
+- **How to reproduce (before the fix):** `cd backend && .venv/Scripts/python -m pytest tests/test_jobs.py -k
+  lost_its_job` failed with `('succeeded', None, 2, None)`, `('queued', None, 2, None)` and `('failed', None, 2,
+  None)` instead of `('running', 'worker-2', 2, <claim time>)`.
+- **Workaround:** none needed after the fix; before it, one worker loop.
+- **Where it is referenced:**
+  [follow-ups.md FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call);
+  [ai-pipeline.md §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs").
+- **Proposed fix:** done as described. What the first run's handler had already committed stays (handlers are
+  idempotent); stopping a run as soon as it loses its job was not built, because the AI call it waits for has been
+  made (and billed) by then anyway.
+- **Revisit:** not needed.
+
 ### OB-5: A long analysis or draft job was re-queued while it was still running
 
 - **Status:** Fixed (2026-11-02, pull request #43). Found and fixed in the same change (follow-up
@@ -167,9 +203,10 @@ Fields of an entry:
 - **Where it is referenced:**
   [follow-ups.md FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs);
   [ai-costs.md §3, "Retries"](ai-costs.md#retries).
-- **Proposed fix:** done as described. One AI call that itself runs longer than 15 minutes is still not covered;
-  that is follow-up [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call).
-- **Revisit:** not needed; FU-17 covers the rest.
+- **Proposed fix:** done as described. One AI call that itself runs longer than 15 minutes was not covered by this
+  fix; that was follow-up [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call), done the
+  same day (pull request #46: a heartbeat keeps the lock fresh during every AI call of a job).
+- **Revisit:** not needed; FU-17 covered the rest.
 
 ### OB-4: VERDICTUM_USD_INR_RATE in .env does not reach the Docker stack
 

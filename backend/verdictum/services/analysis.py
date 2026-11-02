@@ -15,7 +15,8 @@ Job side (:func:`run_analysis_job`), one step per run:
    verified quotes survive (refs are re-mapped onto this request's passages, see :func:`prior_result_view`);
 4. ``provider.generate_structured`` with the step's output schema, the firm's legal profile and the output
    cap of the feature (:func:`verdictum.ai.model_choice.max_output_tokens`); the job's lock is refreshed
-   before and after the call (:func:`verdictum.jobs.refresh_lock`), so a long job is not re-queued as stale;
+   before and after the call (:func:`verdictum.jobs.refresh_lock`) and every minute during it
+   (:func:`verdictum.jobs.lock_heartbeat`), so a long job is not re-queued as stale;
 5. ``ai.verification.annotate`` → ``result``; ``context_info``, model and prompt version are stored;
 6. an ``AIUsage`` row is recorded for every provider call, also for failed ones (status error / refusal /
    truncated).
@@ -545,32 +546,34 @@ def run_analysis_job(db: Session, job: Job) -> None:
     provider_name: str = settings.llm_provider
     model_name: str = choice.model
     # The job may already have waited through a long preparation: refresh the lock before the AI call and
-    # again after it, so that a job making progress is not re-queued as stale (follow-up FU-6).
+    # again after it, so that a job making progress is not re-queued as stale (follow-up FU-6), and keep it
+    # fresh during the call itself, which can outlast the stale-lock window (follow-up FU-17).
     jobs.refresh_lock(db, job)
     try:
         provider = get_provider(settings, model=choice.model)
         provider_name, model_name = provider.name, provider.model
-        result = provider.generate_structured(
-            purpose=spec.purpose,
-            system=prepared.system,
-            bundle=render_bundle(prepared.selection),
-            instruction=prepared.instruction,
-            output_model=spec.output_model,
-            effort=choice.effort,
-            max_tokens=model_choice.max_output_tokens(settings, "analysis"),
-            demo_hint=demo_context(
-                prepared.selection,
-                case=prepared.metadata,
-                extras={
-                    "step": run.step,
-                    "lawyer_guidance": run.instructions or "",
-                    "truncated": prepared.selection.truncated,
-                    **{name: view for name, view in prepared.prior_views.items()},
-                    **prepared.languages.demo_extras(),
-                },
-            ),
-            legal_profile=prepared.languages.legal_profile,
-        )
+        with jobs.lock_heartbeat(db, job):
+            result = provider.generate_structured(
+                purpose=spec.purpose,
+                system=prepared.system,
+                bundle=render_bundle(prepared.selection),
+                instruction=prepared.instruction,
+                output_model=spec.output_model,
+                effort=choice.effort,
+                max_tokens=model_choice.max_output_tokens(settings, "analysis"),
+                demo_hint=demo_context(
+                    prepared.selection,
+                    case=prepared.metadata,
+                    extras={
+                        "step": run.step,
+                        "lawyer_guidance": run.instructions or "",
+                        "truncated": prepared.selection.truncated,
+                        **{name: view for name, view in prepared.prior_views.items()},
+                        **prepared.languages.demo_extras(),
+                    },
+                ),
+                legal_profile=prepared.languages.legal_profile,
+            )
     except AIRetryableError as exc:
         record_failure(db, error=exc, provider=provider_name, model=model_name, **usage_kwargs)
         run.status = "queued"

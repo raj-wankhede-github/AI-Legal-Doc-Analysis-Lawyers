@@ -4,7 +4,7 @@ import type { Locale, Me } from '../../api/types';
 import i18n, { ensureLanguageLoaded, LANGUAGE_STORAGE_KEY, signInLanguage, storedLanguage } from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import { makeMe, makeMfaPendingMe } from '../../test/fixtures';
-import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import { enterText, LocationDisplay, renderWithProviders } from '../../test/utils';
 import LoginPage from '../LoginPage';
 
 function renderLogin(route = '/login') {
@@ -19,9 +19,13 @@ function renderLogin(route = '/login') {
   });
 }
 
+/**
+ * Enters the e-mail address and the password (one input event each: typing them key by key re-rendered the whole
+ * sign-in page 43 times, most of the time of these tests, FU-18) and submits the form.
+ */
 async function fillAndSubmit(user: ReturnType<typeof renderLogin>['user'], email: string, password: string) {
-  await user.type(await screen.findByLabelText(/^E-mail-cím/), email);
-  await user.type(screen.getByLabelText(/^Jelszó/), password);
+  await enterText(user, await screen.findByLabelText(/^E-mail-cím/), email);
+  await enterText(user, screen.getByLabelText(/^Jelszó/), password);
   await user.click(screen.getByRole('button', { name: 'Bejelentkezés' }));
 }
 
@@ -69,7 +73,7 @@ describe('LoginPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Bejelentkezés' }));
     expect(screen.getByText('Adja meg az e-mail-címét.')).toBeInTheDocument();
     expect(screen.getByText('Adja meg a jelszavát.')).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/^E-mail-cím/), 'nem-email');
+    await enterText(user, screen.getByLabelText(/^E-mail-cím/), 'nem-email');
     await user.click(screen.getByRole('button', { name: 'Bejelentkezés' }));
     expect(screen.getByText('Érvénytelen e-mail-cím.')).toBeInTheDocument();
     expect(api.callsTo('POST', '/api/auth/login')).toHaveLength(0);
@@ -152,8 +156,8 @@ describe('LoginPage', () => {
     await i18n.changeLanguage(storedLanguage());
     const api = installFetchMock().on('POST', '/api/auth/login', { mfa_required: false, user: makeMe({ locale: 'hu' }) });
     const { user } = renderLogin();
-    await user.type(await screen.findByLabelText(/^Email address/), 'lawyer@kovacs-tarsai.hu');
-    await user.type(screen.getByLabelText(/^Password/), 'Verdictum-Demo-2026!');
+    await enterText(user, await screen.findByLabelText(/^Email address/), 'lawyer@kovacs-tarsai.hu');
+    await enterText(user, screen.getByLabelText(/^Password/), 'Verdictum-Demo-2026!');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByTestId('location')).toHaveTextContent('/');
     await waitFor(() => expect(i18n.language).toBe('hu'));

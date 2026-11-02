@@ -12,8 +12,9 @@ document's pages and chunks. Steps:
 2. decrypt the blob and re-validate it (magic bytes against the MIME type, PDF/ZIP checks);
 3. extract the pages (:mod:`.extract_pdf` with OCR, or :mod:`.extract_docx`) in the document's content
    language: its Tesseract models and low-confidence threshold, its page labels, and for Hindi the danda in
-   OCR text (``extract_pdf.ocr_page_text``). During long OCR runs the job's ``locked_at`` is refreshed, so the
-   job is not considered stale;
+   OCR text (``extract_pdf.ocr_page_text``). During long OCR runs the job's ``locked_at`` is refreshed after
+   every page and during every vision OCR call (:func:`verdictum.jobs.lock_heartbeat`), so the job is not
+   considered stale;
 4. replace ``DocumentPage`` / ``Chunk`` rows (chunks carry the content language) and set ``ready``,
    ``page_count``, ``ocr_used``, ``warnings``, ``language`` (the detected language) and ``processed_at``.
 
@@ -562,7 +563,12 @@ def _content_language(document: Document) -> ContentLanguage:
 
 
 def _vision_transcriber(
-    db: Session, document: Document, settings: Settings, provider_factory: ProviderFactory
+    db: Session,
+    document: Document,
+    settings: Settings,
+    provider_factory: ProviderFactory,
+    *,
+    job: Job | None = None,
 ) -> VisionFn | None:
     """Vision OCR callback (records AI usage), or ``None`` when the fallback is off.
 
@@ -571,7 +577,8 @@ def _vision_transcriber(
     the Tesseract string for Hungarian documents (``hun+eng``, today's prompt) and a readable language name
     for the other languages; the provider also gets the content language (it picks the prompt). Model and
     effort are the firm's ``ocr`` feature choice (:mod:`verdictum.ai.model_choice`), resolved once per
-    document.
+    document. The lock of ``job`` (the ingestion job, when there is one) is kept fresh during each call
+    (:func:`verdictum.jobs.lock_heartbeat`), which can outlast the stale-lock window (FU-19).
     """
     if not settings.ocr_vision_fallback or settings.llm_provider == "demo":
         return None
@@ -603,12 +610,13 @@ def _vision_transcriber(
         if provider.name == "demo":
             return None
         try:
-            text, usage = provider.transcribe_page_image(
-                png_bytes=png,
-                language_hint=hint,
-                effort=choice.effort,
-                content_language=content_language,
-            )
+            with jobs.lock_heartbeat(db, job):
+                text, usage = provider.transcribe_page_image(
+                    png_bytes=png,
+                    language_hint=hint,
+                    effort=choice.effort,
+                    content_language=content_language,
+                )
         except AIError as exc:
             record_failure(
                 db,
@@ -735,10 +743,12 @@ def process_document(
     storage: StorageBackend | None = None,
     provider_factory: ProviderFactory | None = None,
     heartbeat: Callable[[], None] | None = None,
+    job: Job | None = None,
 ) -> Document | None:
     """Ingest one document (see module docstring). Returns ``None`` if the document no longer exists.
 
-    Leaves the final changes flushed but not committed (the job runner commits).
+    ``heartbeat`` is called after every PDF page; ``job`` (the ingestion job) gets its lock kept fresh during
+    each vision OCR call. Leaves the final changes flushed but not committed (the job runner commits).
     """
     settings = settings or get_settings()
     document = _load_document(db, firm_id, document_id)
@@ -754,7 +764,7 @@ def process_document(
     content_language = _content_language(document)
     ocr = PageOcr(
         settings,
-        vision=_vision_transcriber(db, document, settings, provider_factory or get_provider),
+        vision=_vision_transcriber(db, document, settings, provider_factory or get_provider, job=job),
         languages=resolve_ocr_languages(settings, content_language),
         threshold=LOW_CONFIDENCE_THRESHOLDS[content_language],
     )
@@ -834,6 +844,7 @@ def handle_ingest_job(db: Session, job: Job) -> None:
             firm_id=job.firm_id,
             document_id=_payload_document_id(job),
             heartbeat=make_heartbeat(db, job),
+            job=job,
         )
     except DBAPIError as exc:  # OperationalError is a DBAPIError subclass
         if not (isinstance(exc, OperationalError) or exc.connection_invalidated):

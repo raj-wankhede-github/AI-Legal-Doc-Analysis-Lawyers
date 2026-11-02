@@ -1,12 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import type { UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Template } from '../../api/templates';
 import type { Me } from '../../api/types';
 import { makeTemplate, TEMPLATE_ID } from '../../features/drafts/__tests__/draftFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
-import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import { enterText, LocationDisplay, renderWithProviders } from '../../test/utils';
 import TemplateEditorPage from '../TemplateEditorPage';
 import TemplatesPage from '../TemplatesPage';
 
@@ -39,17 +38,6 @@ function renderEditor(me: Me, templateId: string = TEMPLATE_ID) {
 
 function sectionCard(index: number): HTMLElement {
   return screen.getAllByTestId('template-section')[index]!;
-}
-
-/**
- * Puts `text` into `field` at the cursor in one input event, as a paste does. `user.type` would re-render the
- * whole template editor (every section card, the placeholder card, the category selects) once per character:
- * about 0.1 s each in jsdom and several times that on a loaded machine, so the editor tests ran close to their
- * 15-second timeout (FU-11). Nothing in the editor depends on single keystrokes.
- */
-async function enter(user: UserEvent, field: HTMLElement, text: string): Promise<void> {
-  await user.click(field);
-  await user.paste(text);
 }
 
 describe('TemplatesPage', () => {
@@ -154,10 +142,10 @@ describe('TemplateEditorPage – starter templates', () => {
 
     // Unsaved edits would not be part of the replacement: marking is disabled until they are saved.
     const name = screen.getByDisplayValue('नोटीस – कलम १३८');
-    await enter(user, name, ' (draft)');
+    await enterText(user, name, ' (draft)');
     expect(within(notice).getByRole('button', { name: 'Mark as reviewed' })).toBeDisabled();
     await user.clear(name);
-    await enter(user, name, 'नोटीस – कलम १३८');
+    await enterText(user, name, 'नोटीस – कलम १३८');
     await user.click(within(notice).getByRole('button', { name: 'Mark as reviewed' }));
 
     await waitFor(() => expect(api.callsTo('PUT', DETAIL_PATH)).toHaveLength(1));
@@ -228,13 +216,13 @@ describe('TemplateEditorPage – admin editor', () => {
     const second = sectionCard(1);
     const key = within(second).getByLabelText(/Azonosító/);
     await user.clear(key);
-    await enter(user, key, 'fejlec');
+    await enterText(user, key, 'fejlec');
     await user.click(screen.getByRole('button', { name: 'Mentés' }));
     expect(await within(second).findByText('Ez az azonosító már szerepel egy korábbi szakasznál.')).toBeInTheDocument();
     expect(screen.getByTestId('template-form-invalid')).toHaveTextContent('Javítsa a megjelölt mezőket.');
 
     await user.clear(key);
-    await enter(user, key, 'Tény-állás');
+    await enterText(user, key, 'Tény-állás');
     expect(
       await within(second).findByText('Csak kisbetű, számjegy és aláhúzás; 2–40 karakter.'),
     ).toBeInTheDocument();
@@ -265,12 +253,11 @@ describe('TemplateEditorPage – admin editor', () => {
     // Add a fixed closing section with an unknown placeholder (warned, still allowed).
     await user.click(screen.getByRole('button', { name: 'Szakasz hozzáadása' }));
     const added = sectionCard(2);
-    await enter(user, within(added).getByLabelText(/Azonosító/), 'zaras');
-    await enter(user, within(added).getByLabelText(/Szakaszcím/), 'Zárás');
+    await enterText(user, within(added).getByLabelText(/Azonosító/), 'zaras');
+    await enterText(user, within(added).getByLabelText(/Szakaszcím/), 'Zárás');
     await user.click(within(added).getByRole('radio', { name: 'Rögzített szöveg' }));
     const fixed = within(added).getByRole('textbox', { name: /Rögzített szöveg/ });
-    await user.click(fixed);
-    await user.paste('Tisztelettel: {{firm.name}} {{case.secret}}');
+    await enterText(user, fixed, 'Tisztelettel: {{firm.name}} {{case.secret}}');
     expect(within(added).getByTestId('unknown-placeholders')).toHaveTextContent('{{case.secret}}');
     await user.click(within(added).getByRole('switch', { name: 'Kötelező szakasz' }));
 
@@ -317,11 +304,11 @@ describe('TemplateEditorPage – admin editor', () => {
       .on('POST', '/api/templates', () => jsonResponse(created, { status: 201 }))
       .on('GET', `/api/templates/${created.id}`, created);
     const { user, router } = renderEditor(makeAdmin(), 'new');
-    await enter(user, await screen.findByLabelText(/Sablon neve/), 'Új sablon');
+    await enterText(user, await screen.findByLabelText(/Sablon neve/), 'Új sablon');
     const section = sectionCard(0);
-    await enter(user, within(section).getByLabelText(/Azonosító/), 'tenyek');
-    await enter(user, within(section).getByLabelText(/Szakaszcím/), 'Tények');
-    await enter(user, within(section).getByLabelText(/Utasítás az MI-nek/), 'Foglalja össze.');
+    await enterText(user, within(section).getByLabelText(/Azonosító/), 'tenyek');
+    await enterText(user, within(section).getByLabelText(/Szakaszcím/), 'Tények');
+    await enterText(user, within(section).getByLabelText(/Utasítás az MI-nek/), 'Foglalja össze.');
     expect(screen.queryByRole('button', { name: 'Sablon inaktiválása' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sablon létrehozása' }));
     await waitFor(() => expect(api.callsTo('POST', '/api/templates')).toHaveLength(1));
@@ -350,11 +337,11 @@ describe('TemplateEditorPage – admin editor', () => {
     expect(help).toHaveTextContent('missing-data marker ([[MISSING: …]]; [[HIÁNYZÓ: …]] in Hungarian drafts)');
     expect(help).not.toHaveTextContent(/október/);
 
-    await enter(user, screen.getByLabelText(/^Template name/), 'Felszólítás');
+    await enterText(user, screen.getByLabelText(/^Template name/), 'Felszólítás');
     const section = sectionCard(0);
-    await enter(user, within(section).getByLabelText(/^Key/), 'tenyek');
-    await enter(user, within(section).getByLabelText(/^Section title/), 'Tények');
-    await enter(user, within(section).getByLabelText(/^Instructions for the AI/), 'Foglalja össze.');
+    await enterText(user, within(section).getByLabelText(/^Key/), 'tenyek');
+    await enterText(user, within(section).getByLabelText(/^Section title/), 'Tények');
+    await enterText(user, within(section).getByLabelText(/^Instructions for the AI/), 'Foglalja össze.');
     await user.click(screen.getByRole('button', { name: 'Create template' }));
     await waitFor(() => expect(api.callsTo('POST', '/api/templates')).toHaveLength(1));
     expect(api.callsTo('POST', '/api/templates')[0]!.body).toMatchObject({ name: 'Felszólítás', language: 'hu' });
@@ -375,11 +362,11 @@ describe('TemplateEditorPage – admin editor', () => {
       'Marathi',
     ]);
     await user.selectOptions(language, 'hi');
-    await enter(user, screen.getByLabelText(/^Template name/), 'Legal notice');
+    await enterText(user, screen.getByLabelText(/^Template name/), 'Legal notice');
     const section = sectionCard(0);
-    await enter(user, within(section).getByLabelText(/^Key/), 'facts');
-    await enter(user, within(section).getByLabelText(/^Section title/), 'Facts');
-    await enter(user, within(section).getByLabelText(/^Instructions for the AI/), 'Summarise the facts.');
+    await enterText(user, within(section).getByLabelText(/^Key/), 'facts');
+    await enterText(user, within(section).getByLabelText(/^Section title/), 'Facts');
+    await enterText(user, within(section).getByLabelText(/^Instructions for the AI/), 'Summarise the facts.');
     await user.click(screen.getByRole('button', { name: 'Create template' }));
     await waitFor(() => expect(api.callsTo('POST', '/api/templates')).toHaveLength(1));
     expect(api.callsTo('POST', '/api/templates')[0]!.body).toMatchObject({ name: 'Legal notice', language: 'hi' });

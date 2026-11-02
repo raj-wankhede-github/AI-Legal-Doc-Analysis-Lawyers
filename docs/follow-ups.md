@@ -47,8 +47,9 @@ OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31)
 test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and FU-10 were done on 2026-11-02
-(pull request #43), FU-11 to FU-16 the same day (pull request #44); they are under "Done".
+on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17. FU-4 to FU-7 and
+FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19
+too (pull request #46); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -111,51 +112,145 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-17: Keep the job lock fresh during one long AI call
-
-- **Status:** Open.
-- **Raised:** 2026-11-02, in the work on FU-6.
-- **Area:** job queue (`backend/verdictum/jobs.py`), analysis and draft jobs.
-- **Priority:** Low.
-- **Today:** since FU-6, analysis jobs refresh their lock before and after their AI call, and draft and revision
-  jobs after every section (`jobs.refresh_lock`). One provider call is not covered: the SDK waits up to 600 seconds
-  per attempt and retries an attempt that timed out up to 3 times (`CLIENT_TIMEOUT_SECONDS`, `CLIENT_MAX_RETRIES` in
-  `ai/anthropic_provider.py`), so one call can take up to about 40 minutes, and a streamed analysis call with the
-  32,000-token cap takes longer than a short one. If one call runs longer than 15 minutes (`STALE_AFTER`), another
-  worker loop can re-queue the job while it waits, and the second run makes the call again.
-- **Why it matters:** rare (it needs more than one worker loop and a call that hangs in timeouts), but a call made
-  by both runs is billed twice when both get an answer.
-- **Proposal:** a heartbeat during the call, for example a small background thread with its own database session
-  that sets `locked_at` every minute while the provider call runs (only while the job is still `running` and locked
-  by this worker), or a longer stale window for the AI job kinds. Test it with a fake provider whose call outlasts
-  `STALE_AFTER`.
-- **Size:** Small.
-- **How to check it once done:** a test in which one AI call outlasts `STALE_AFTER` while another worker's
-  `requeue_stale` re-queues nothing, and a job whose worker died is still re-queued.
-- **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries);
-  [ai-pipeline.md §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs");
-  [testing.md §13](testing.md#13-gaps-and-next-steps); FU-6 below.
+## Done
 
 ### FU-18: Keep the slowest frontend tests clear of the timeout
 
-- **Status:** Open.
+- **Status:** Done (2026-11-02, pull request #46). Measured per step (the time of each `await` of the slow tests,
+  and a CPU profile of the slowest): as in FU-11, most of the time was typing. `user.type` sends one input event per
+  character, and each one re-rendered the whole page around the field: about 40 ms per character on the sign-in page
+  (the e-mail address and the password, 43 characters, 1.7 s of the 2 s of each sign-in test run alone), in the
+  password and two-step forms of the account page and in the new-draft dialog, about 0.12 s in the draft editor (13
+  characters, 1.6 s of the conflict test). The tests now enter each text in one input event with
+  `enterText(user, field, text)` from `frontend/src/test/utils.tsx` (it clicks the field, then pastes; the `enter`
+  helper of `TemplatePages.test.tsx` from FU-11 moved there), also in the invitation form of `AdminUsersPage.test.tsx`
+  and the firm name and category labels of `AdminSettingsPage.test.tsx`. `user.type` stays where the keys are under
+  test: the six-digit codes, the budget and order number fields (they format and refuse keys) and the live e-mail
+  check of the invitation form; Enter that saves a draft title or submits the new-draft form is now pressed with
+  `user.keyboard` after the text. The pagination test of `AdminAuditPage.test.tsx` rendered a full page of 50 audit
+  rows, and again on each page change; the pages come from `total` alone, so its server answers with two entries per
+  page. No assertion was changed or removed, no test was split or added, and no timeout was raised. The slowest tests
+  left are those whose cost is the page itself, rendered again on every click: the template editor's edit, reorder and
+  add test, the audit and usage date filters (each calendar click) and the draft editor; in React's development build,
+  which the tests use, creating the elements alone was about a quarter of the CPU time of the template editor test.
+  Checked: (1) the eight changed files run one after another in one worker, the old and the new version in turn, twice
+  each (best of the two): the eight sign-in tests that submit the form from between 2.5 and 3.0 s to between 0.5 and
+  0.8 s, the two password tests of the account page from 2.7 and 2.4 s to 0.7 and 0.8 s, the new-draft test from 2.3 s
+  to 0.9 s, the audit pagination from 2.1 s to 0.9 s, the draft editor's conflict test from 3.2 s to 2.1 s, all 159
+  tests of the eight files from 137 s to 111 s. (2) The full suite with one worker per CPU thread (`--maxWorkers=8`,
+  harsher than the default): the slowest test from 10.4 s (the template editor test; the sign-in tests 9.9, 9.7, 8.2
+  and 8.1 s, the draft editor's conflict test 8.8 s) to 8.2 s (the audit date filters). (3) Three full local
+  `npm test` runs with the default number of workers, one after another, on the same machine (busier than in the run
+  before the change): each 1,004 of 1,004 passed without a timeout (229.7 s, 203.7 s and 217.2 s); the slowest test
+  took 5.1 s, 4.8 s and 5.2 s (the template editor test twice, the audit date filters once), the slowest sign-in test
+  1.4 s, 1.0 s and 2.2 s. The run before the change on that machine: 1,004 passed in 206 s, the slowest test 3.9 s,
+  eight sign-in tests between 3.2 and 3.9 s.
 - **Raised:** 2026-11-02, the three full frontend runs that checked FU-11.
 - **Area:** frontend tests (`frontend/src/pages/__tests__/LoginPage.test.tsx`, `AdminAuditPage.test.tsx`,
-  `DraftEditorPage.test.tsx`, `features/drafts/__tests__/DraftsTab.test.tsx`).
+  `DraftEditorPage.test.tsx`, `features/drafts/__tests__/DraftsTab.test.tsx`; also `AccountSecurityPage.test.tsx`,
+  `AdminUsersPage.test.tsx`, `AdminSettingsPage.test.tsx` and `TemplatePages.test.tsx`).
 - **Priority:** Low.
-- **Today:** after FU-11 these are the slowest tests of the suite. In the third of the three runs (default number
-  of workers, a loaded machine, 437 s in all) `LoginPage.test.tsx` took 13.3 s and 12.7 s for two tests, and tests
-  of `DraftEditorPage.test.tsx`, `DraftsTab.test.tsx` and `AdminAuditPage.test.tsx` about 8.5 s, against the
-  15-second timeout. None timed out; why they are slow was not examined.
-- **Why it matters:** the next red local run that is not a real failure would come from one of them.
-- **Proposal:** measure them as FU-11 did (time per step), and render less where the cost is in typing or in
-  re-rendering a large page; raise a timeout only as the last step.
+- **Before:** after FU-11 these were the slowest tests of the suite. In the third of the three runs (default number of
+  workers, a loaded machine, 437 s in all) `LoginPage.test.tsx` took 13.3 s and 12.7 s for two tests, and tests of
+  `DraftEditorPage.test.tsx`, `DraftsTab.test.tsx` and `AdminAuditPage.test.tsx` about 8.5 s, against the 15-second
+  timeout. None timed out; why they were slow was not examined.
+- **Why it matters:** the next red local run that is not a real failure would have come from one of them.
+- **What was done:** render less, as proposed: one render per entered text instead of one per character, and a smaller
+  audit page in the pagination test. No timeout was raised.
 - **Size:** Small.
-- **How to check it once done:** in three full local runs with the default number of workers no test takes more
-  than about 8 seconds.
-- **Where it is referenced:** FU-11.
+- **Where it is referenced:** FU-11; [testing.md §9](testing.md#9-how-to-run-the-tests) (practical notes) and
+  `CLAUDE.md` (Local pitfalls) give the rule;
+  [development.md §13.4](development.md#134-adding-a-frontend-page-or-feature),
+  [building-blocks.md](building-blocks.md) and `frontend/README.md` name the helper.
 
-## Done
+### FU-19: Keep the job lock fresh during one vision OCR call
+
+- **Status:** Done (2026-11-02, pull request #46). Checked with
+  `test_ingestion_pipeline.py::test_one_vision_call_longer_than_the_stale_window_keeps_the_job_lock`: one vision
+  OCR call takes 20 minutes on the test clock inside the `document.ingest` job, and a second worker runs
+  `requeue_stale` after 10 and after 20 minutes. Without the heartbeat the second check re-queued the job
+  (`[0, 1]`); with it nothing is re-queued, the page is transcribed once (one `ocr.vision` usage row) and the job
+  succeeds on its first attempt. The other vision tests pass unchanged.
+- **Raised:** 2026-11-02, in the work on FU-17.
+- **Area:** document ingestion (`backend/verdictum/services/ingestion/pipeline.py`), vision OCR fallback.
+- **Priority:** Low.
+- **Before:** the ingestion job refreshed its lock after every PDF page (`make_heartbeat`, at most once a
+  minute), but not during the vision OCR call of a page. That call uses the same SDK client as analysis and
+  drafting (600 seconds per attempt, up to 3 retries after timeouts), so it could run longer than `STALE_AFTER`,
+  and another worker loop could re-queue the job and transcribe the pages again.
+- **Why it matters:** the same double run and double billing as in FU-17, for the vision OCR pages of a scanned
+  document (a smaller amount per call).
+- **What was built:** the vision OCR call runs inside `jobs.lock_heartbeat` (FU-17); `process_document` and
+  `_vision_transcriber` take the ingestion job (`job=`), and `handle_ingest_job` passes it. Without a job (direct
+  calls in tests and scripts) nothing changes.
+- **Size:** Small.
+- **How to check it:** the test above.
+- **Where it is referenced:** FU-17 below; [ai-costs.md §3, "Retries"](ai-costs.md#retries);
+  [ai-pipeline.md §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs");
+  [architecture.md](architecture.md) (document ingestion); [workflows.md](workflows.md) (stale lock).
+
+### FU-17: Keep the job lock fresh during one long AI call
+
+- **Status:** Done (2026-11-02, pull request #46). The gap was confirmed first: the five new job tests below
+  (analysis twice, draft, revision, and the vision OCR test of FU-19) all failed while the calls ran without the
+  heartbeat (the lock was not refreshed during the call, and in the vision OCR test a second worker re-queued the
+  running job after 20 minutes). After the change they pass. Checked with:
+  `test_analysis_job.py::test_one_ai_call_longer_than_the_stale_window_keeps_its_lock` (one analysis call takes 30
+  minutes on the test clock, twice `STALE_AFTER`; another worker's `requeue_stale` after 10, 20 and 30 minutes
+  re-queues nothing; one call, one usage row, the job `succeeded` on its first attempt),
+  `test_drafts_jobs.py::test_one_section_call_longer_than_the_stale_window_keeps_its_lock` and
+  `::test_one_revision_call_longer_than_the_stale_window_keeps_its_lock` (every section call of a draft and of a
+  revision takes 20 minutes; nothing re-queued, no section written twice),
+  `test_analysis_job.py::test_the_heartbeat_ends_with_a_failed_ai_call` (a call that fails after 20 minutes stops
+  the heartbeat thread, and the retry releases the lock), and in `test_jobs.py`: one step of 30 minutes keeps its
+  lock; the heartbeat stops when the step returns and when it raises, after which the lock ages and the job of a
+  worker that died is still re-queued at 16 minutes (and not at 14); it never takes back a job that someone else
+  marked succeeded, failed or re-queued, or that another run claimed again (another worker, or the same worker on
+  the next attempt): it stops by itself and leaves the row as written; no heartbeat without a claimed job or
+  without a second connection (a session bound to one connection, in-memory SQLite); a failed update is logged
+  (error type only) and tried again. On PostgreSQL, as the application role with Row-Level Security in force,
+  `test_postgres_job_heartbeat.py` runs the same long step while the job's session holds an open transaction under
+  the tenant, checks that every heartbeat transaction has `app.firm_id` set to the job's firm, and that a re-queued
+  job is not taken back. The heartbeat thread uses the test clock; the tests move the clock and wait a few
+  milliseconds of real time for the beat, so nothing sleeps for minutes. The review of the change found
+  [OB-6](open-bugs.md#ob-6-a-run-whose-job-was-taken-over-still-wrote-the-jobs-final-state) (fixed in the same
+  change) and FU-19 (done).
+- **Raised:** 2026-11-02, in the work on FU-6.
+- **Area:** job queue (`backend/verdictum/jobs.py`), analysis and draft jobs.
+- **Priority:** Low.
+- **Before:** since FU-6, analysis jobs refreshed their lock before and after their AI call, and draft and
+  revision jobs after every section (`jobs.refresh_lock`). One provider call was not covered: the SDK waits up to
+  600 seconds per attempt and retries an attempt that timed out up to 3 times (`CLIENT_TIMEOUT_SECONDS`,
+  `CLIENT_MAX_RETRIES` in `ai/anthropic_provider.py`), so one call can take up to about 40 minutes, and a streamed
+  analysis call with the 32,000-token cap takes longer than a short one. If one call ran longer than 15 minutes
+  (`STALE_AFTER`), another worker loop could re-queue the job while it waited, and the second run made the call
+  again.
+- **Why it matters:** rare (it needs more than one worker loop and a call that hangs in timeouts), but a call made
+  by both runs is billed twice when both get an answer.
+- **What was built:** `jobs.lock_heartbeat(db, job)`, a context manager around one long step. It starts a
+  `LockHeartbeat` thread that sets `locked_at` to now every 60 seconds (`LOCK_HEARTBEAT_INTERVAL_S`, a code
+  constant that tests patch, not a setting) through its own database session (sessions are not thread-safe), scoped
+  to the job's firm with `set_tenant` like every job session (the `jobs` table itself has no RLS policy). Its
+  update matches only while the job is still `running` with the worker id and attempt number it had when the
+  heartbeat started; when it matches nothing, the heartbeat stops by itself, so it never brings back a job that
+  was finished, failed, re-queued or claimed again. Leaving the `with` block stops the thread, also when the call
+  raises (it waits at most 5 seconds, `LOCK_HEARTBEAT_STOP_TIMEOUT_S`). The analysis AI call
+  (`services/analysis.py`) and every draft and revision section call (`_Run.call` in `services/drafting.py`) run
+  inside it, and the vision OCR call of ingestion since FU-19. Q&A is not a job. No heartbeat runs for a job that
+  no worker claimed or when there is no safe second connection (a session bound to one connection, in-memory
+  SQLite with `StaticPool`). A longer stale window for the AI job kinds was not chosen: it would also delay the
+  recovery of a job whose worker died.
+- **Size:** Small.
+- **How to check it:** the tests above: one AI call that outlasts `STALE_AFTER` is not re-queued by another
+  worker, and a job whose worker died still is.
+- **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries) (updated: only a worker that
+  stalls as a whole can still repeat a call);
+  [ai-pipeline.md §14 and §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs",
+  updated to what is left: a worker that stalls as a whole); [testing.md §13](testing.md#13-gaps-and-next-steps)
+  (the row "One AI call longer than the stale-lock window" is removed, and §3.2 and §5 name the tests);
+  [workflows.md](workflows.md) (stale lock); [development.md](development.md) (background work); FU-6 below;
+  [open-bugs.md OB-5](open-bugs.md#ob-5-a-long-analysis-or-draft-job-was-re-queued-while-it-was-still-running)
+  (its last open part).
 
 ### FU-16: Split the frontend admin API module by area
 
@@ -328,19 +423,19 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and
 
 ### FU-11: Make the slow template-language test reliable under load
 
-- **Status:** Done (2026-11-02, pull request #44). The cause was the typing, not the test's size: `user.type`
-  sends one input event per character, and each one re-rendered the whole template editor (every section card,
-  the placeholder card, the three category selects, the autosizing text areas). In jsdom that cost about 0.1 s per
-  character, several times that on a loaded machine, and the editor tests typed 10 to 40 characters each. The
-  tests now put each text into its field in one input event (`enter`: click the field, then `user.paste`);
-  nothing in the editor depends on single keystrokes, and every assertion is unchanged. The timeout stays at 15
-  seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded machine, before
-  and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India template-language
-  test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test` runs with the
-  default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s, 351.1 s and
-  437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON report).
-  Other tests are now the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
-  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout).
+- **Status:** Done (2026-11-02, pull request #44). The cause was the typing, not the test's size: `user.type` sends one
+  input event per character, and each one re-rendered the whole template editor (every section card, the placeholder
+  card, the three category selects, the text areas). In jsdom that cost about 0.1 s per character, several times that on
+  a loaded machine, and the editor tests typed 10 to 40 characters each. The tests now put each text into its field in
+  one input event (`enter`: click the field, then `user.paste`; since FU-18 the shared `enterText` of
+  `frontend/src/test/utils.tsx`); nothing in the editor depends on single keystrokes, and every assertion is unchanged.
+  The timeout stays at 15 seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded
+  machine, before and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India
+  template-language test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test`
+  runs with the default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s,
+  351.1 s and 437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON
+  report). Other tests were then the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
+  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout), done the same day.
 - **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
 - **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
 - **Priority:** Low.
@@ -460,15 +555,16 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and
 - **What was built:** `jobs.refresh_lock(db, job)` sets `locked_at` to now (and commits, unless the caller commits
   right after). The analysis job calls it before and after its AI call (`services/analysis.py`); draft generation
   and revision set it with every committed section (`_persist_partial` in `services/drafting.py`), without an extra
-  commit. Not covered: one AI call that itself runs longer than 15 minutes, which is follow-up
-  [FU-17](#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call).
+  commit. Not covered then: one AI call that itself runs longer than 15 minutes, which became follow-up
+  [FU-17](#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call), done the same day (pull request #46: a
+  heartbeat during every AI call of a job).
 - **Size:** Small.
 - **How to check it:** the tests above: a job running for longer than `STALE_AFTER` is not re-queued while it makes
   progress, and a really dead job still is.
 - **Where it is referenced:** [ai-costs.md §3, "Retries"](ai-costs.md#retries) (updated; the "Possible double
-  billing, not tested" item is gone); [testing.md §13](testing.md#13-gaps-and-next-steps) (the row now names the
-  remaining gap, FU-17); [ai-pipeline.md §14 and §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job
-  lock for long AI jobs");
+  billing, not tested" item is gone); [testing.md §13](testing.md#13-gaps-and-next-steps) (the row named the
+  remaining gap, FU-17, and was removed when FU-17 was done);
+  [ai-pipeline.md §14 and §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs");
   [open-bugs.md OB-5](open-bugs.md#ob-5-a-long-analysis-or-draft-job-was-re-queued-while-it-was-still-running).
 
 ### FU-5: A smaller passage budget when Haiku 5.5 is chosen

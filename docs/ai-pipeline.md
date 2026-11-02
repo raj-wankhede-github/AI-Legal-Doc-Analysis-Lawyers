@@ -1317,7 +1317,11 @@ and Q&A answers HTTP 500.
    most 3 attempts. A job whose lock is older than 15 minutes is re-queued, or failed if it is out of
    attempts. Every other error fails the job permanently. A long job keeps its lock fresh (`jobs.refresh_lock`):
    an analysis job before and after its AI call, a draft or revision job with every finished section, since
-   2026-11-02 ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)).
+   2026-11-02 ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)). During
+   each AI call itself, which can outlast the 15 minutes, a heartbeat thread with its own database session sets
+   the lock every minute (`jobs.lock_heartbeat`, since the same day:
+   [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call)); it stops when the call returns
+   or raises, and as soon as the job is no longer this run's.
 
 ### Outcome per feature
 
@@ -1433,7 +1437,7 @@ deliberately simple.
 | Prior results | If an analysis result exceeds 120,000 characters, the compact JSON is cut at that length | Summarise or page prior results instead of cutting them |
 | Verification scope | Proves that a quote exists, not that it supports the statement | This is by design. Keep the lawyer review flags prominent |
 | Q&A latency | Q&A is synchronous. One request may take as long as the model needs: 600 s per attempt, and up to 3 SDK retries | Move Q&A to a job with polling if answers get long |
-| Job lock for long AI jobs | Since 2026-11-02 analysis jobs refresh their lock before and after the AI call and draft and revision jobs after every section (`jobs.refresh_lock`; document ingestion has its own `make_heartbeat`), so a long job that makes progress is not re-queued ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)). Left: one AI call that itself runs longer than the 15-minute stale-lock window (a call stuck in SDK retries after timeouts) can still be re-queued by **another** worker loop and repeated. The draft version compare-and-swap prevents duplicate versions. The problem does not arise with exactly one worker loop: one worker process, and no embedded worker (`VERDICTUM_WORKER_EMBEDDED`) next to it | A heartbeat during the call itself ([FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call)) |
+| Job lock for long AI jobs | Since 2026-11-02 analysis jobs refresh their lock before and after the AI call and draft and revision jobs after every section (`jobs.refresh_lock`; document ingestion has its own `make_heartbeat`) ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)), and a heartbeat keeps the lock fresh during every AI call of a job, the vision OCR calls included (`jobs.lock_heartbeat`; [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call), [FU-19](follow-ups.md#fu-19-keep-the-job-lock-fresh-during-one-vision-ocr-call)), so a job that makes progress or waits for an answer is not re-queued. Left: a worker that stops as a whole for longer than the 15-minute stale-lock window (a paused machine, or a database outage that keeps the heartbeat from writing) can still lose its job to **another** worker loop, which then repeats the AI call; when the first run carries on, it leaves the job to the run that took it over ([OB-6](open-bugs.md#ob-6-a-run-whose-job-was-taken-over-still-wrote-the-jobs-final-state), fixed). The draft version compare-and-swap prevents duplicate versions. With exactly one worker loop (one worker process, and no embedded worker, `VERDICTUM_WORKER_EMBEDDED`, next to it) nothing is repeated | Nothing planned |
 | Duplication | `ai/context.py::build_citation_documents` duplicates `services/qa.py::group_citation_documents`, and only tests use the first | Remove one helper |
 
 ---

@@ -37,7 +37,7 @@ src/
   layout/AppLayout.tsx       authenticated shell
   pages/                     route components (default exports)
   features/<feature>/        feature-specific components
-  test/                      setup, renderWithProviders, fetch mock, fixtures, calendar helper (dates.ts)
+  test/                      setup, renderWithProviders, enterText, fetch mock, fixtures, calendar helper (dates.ts)
 ```
 
 ## Security rules for contributors

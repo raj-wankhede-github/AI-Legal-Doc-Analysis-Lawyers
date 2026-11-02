@@ -21,6 +21,7 @@ from tests.test_drafts_helpers import (
     setup_drafting,
     setup_drafting_in,
 )
+from tests.test_job_lock_helpers import fast_heartbeat, wait_for_job_lock
 from verdictum import jobs
 from verdictum.ai import model_choice
 from verdictum.ai.demo import DemoProvider
@@ -736,6 +737,72 @@ def test_a_dead_draft_job_is_still_requeued_and_resumed(world, db, app, provider
     assert (job.status, job.attempts) == ("succeeded", 2)
     assert len(fake.calls) == len(ai_keys(world))
     assert reload(db, draft).current_version_no == 1
+
+
+def _long_section_call(app, frozen_time, job_ids: list, refreshed: list, requeued: list):
+    """A scripted action whose call alone takes 20 minutes on the test clock (beyond STALE_AFTER), with
+    another worker looking for stale jobs after 10 and after 20 minutes. ``job_ids[0]`` is the running job."""
+    demo = DemoProvider()
+    factory = app.state.session_factory
+
+    def section(kwargs: dict[str, Any]) -> DraftSectionOutput:
+        for _ in range(2):
+            frozen_time.advance(minutes=10)
+            refreshed.append(wait_for_job_lock(factory, job_ids[0], frozen_time.now))
+            requeued.append(requeue_from_another_worker(app))
+        return demo.generate_structured(**kwargs).output
+
+    return section
+
+
+def test_one_section_call_longer_than_the_stale_window_keeps_its_lock(
+    world, db, app, provider, frozen_time, monkeypatch
+):
+    """FU-17: every AI section's call takes 20 minutes by itself. The lock is kept fresh during each call
+    (and refreshed after each section), so nothing is re-queued and no section is generated twice."""
+    fast_heartbeat(monkeypatch)
+    job_ids, refreshed, requeued = [], [], []
+    fake = provider(default=_long_section_call(app, frozen_time, job_ids, refreshed, requeued))
+    draft = new_draft(world, db)
+    job_ids.append(job_of(db).id)
+
+    assert run_jobs(app) == 1
+
+    sections = len(ai_keys(world))
+    assert refreshed == [True] * (2 * sections)
+    assert requeued == [0] * (2 * sections)
+    job = job_of(db)
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert len(fake.calls) == sections
+    assert reload(db, draft).current_version_no == 1
+
+
+def test_one_revision_call_longer_than_the_stale_window_keeps_its_lock(
+    world, db, app, provider, frozen_time, monkeypatch
+):
+    """FU-17: the same for a revision: each revised section's call takes 20 minutes by itself."""
+    fast_heartbeat(monkeypatch)
+    fake = provider()
+    draft = new_draft(world, db)
+    assert run_jobs(app) == 1
+    job_ids, refreshed, requeued = [], [], []
+    fake.default = _long_section_call(app, frozen_time, job_ids, refreshed, requeued)
+    fake.calls.clear()
+    drafting.request_revision(
+        db, draft=reload(db, draft), user_id=world.owner.id, feedback="Rövidebben.", section_keys=None
+    )
+    db.commit()
+    job_ids.append(job_of(db, "draft.revise").id)
+
+    assert run_jobs(app) == 1
+
+    sections = len(ai_keys(world))
+    assert refreshed == [True] * (2 * sections)
+    assert requeued == [0] * (2 * sections)
+    job = job_of(db, "draft.revise")
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert [c["purpose"] for c in fake.calls] == ["draft.revise"] * sections
+    assert reload(db, draft).current_version_no == 2
 
 
 # --------------------------------------------------------------------- legal profiles (design D3, D13, D15)

@@ -5,7 +5,7 @@ import type { Template } from '../../../api/templates';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
 import { makeFirm, makeMe, makeMeta, makeTaxonomy } from '../../../test/fixtures';
-import { renderWithProviders } from '../../../test/utils';
+import { enterText, renderWithProviders } from '../../../test/utils';
 import { DraftsTab } from '../DraftsTab';
 import { CASE_ID, DRAFT_ID, makeCase, makeSummary, makeTemplate } from './draftFixtures';
 
@@ -206,9 +206,8 @@ describe('DraftsTab – new draft dialog', () => {
       'placeholder',
       'Alapértelmezés: Fizetési felszólítás (ügyvédi)',
     );
-    await user.type(within(dialog).getByLabelText('A tervezet címe'), '  Felszólítás – Lakóház  ');
-    await user.click(within(dialog).getByLabelText('Ügyvédi iránymutatás'));
-    await user.paste('Érvényesítsük a késedelmi kamatot.\r\n');
+    await enterText(user, within(dialog).getByLabelText('A tervezet címe'), '  Felszólítás – Lakóház  ');
+    await enterText(user, within(dialog).getByLabelText('Ügyvédi iránymutatás'), 'Érvényesítsük a késedelmi kamatot.\r\n');
     await user.click(within(dialog).getByRole('button', { name: 'Tervezet generálása' }));
 
     await waitFor(() => expect(api.callsTo('POST', LIST_PATH)).toHaveLength(1));
@@ -251,7 +250,8 @@ describe('DraftsTab – new draft dialog', () => {
     const generate = within(dialog).getByRole('button', { name: 'Tervezet generálása' });
     expect(generate).toHaveAttribute('aria-disabled', 'true');
     await user.click(generate);
-    await user.type(within(dialog).getByLabelText('A tervezet címe'), 'Vélemény{Enter}'); // implicit submit
+    await enterText(user, within(dialog).getByLabelText('A tervezet címe'), 'Vélemény');
+    await user.keyboard('{Enter}'); // implicit submit
     expect(api.callsTo('POST', LIST_PATH)).toHaveLength(0);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await user.hover(generate);

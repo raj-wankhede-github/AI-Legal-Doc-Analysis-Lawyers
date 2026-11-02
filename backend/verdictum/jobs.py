@@ -14,7 +14,9 @@
 * Running jobs whose lock is older than 15 minutes are re-queued (or failed if out of attempts). Handlers must
   therefore be idempotent, and a handler that can run longer refreshes its lock between its steps
   (:func:`refresh_lock`: analysis around its AI call, drafting after each section; the ingestion job has its
-  own heartbeat during OCR).
+  own heartbeat during OCR) and while one long step runs (:func:`lock_heartbeat`: every AI provider call of
+  a job, from a background thread with its own session). A run whose job was re-queued and taken over by
+  another run meanwhile leaves the job row to that run when it ends (:func:`run_job` returns ``lost``).
 * :func:`run_pending_jobs` processes due jobs synchronously (tests, embedded dev worker,
   ``verdictum.worker``).
 """
@@ -28,13 +30,16 @@ import os
 import re
 import threading
 import uuid
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from verdictum.db import set_tenant
 from verdictum.errors import AppError
@@ -44,6 +49,10 @@ from verdictum.timeutils import utcnow
 logger = logging.getLogger("verdictum.jobs")
 
 STALE_AFTER = timedelta(minutes=15)
+# How often :func:`lock_heartbeat` refreshes the lock of a job during one long step (well inside STALE_AFTER),
+# and how long leaving the ``with`` block waits for the heartbeat thread to stop. Tests patch the interval.
+LOCK_HEARTBEAT_INTERVAL_S = 60.0
+LOCK_HEARTBEAT_STOP_TIMEOUT_S = 5.0
 BACKOFF_BASE_SECONDS = 30
 MAX_PAYLOAD_BYTES = 4096
 HANDLER_MODULES: tuple[str, ...] = (
@@ -255,13 +264,139 @@ def refresh_lock(db: Session, job: Job, *, commit: bool = True) -> None:
     """Record that the running ``job`` is still making progress: set ``locked_at`` to now.
 
     Every worker calls :func:`requeue_stale` before it claims a job, so a handler that runs longer than
-    :data:`STALE_AFTER` in total calls this between its steps; a job that stops making progress (its worker
-    died, or one step hangs for longer than ``STALE_AFTER``) is still re-queued. ``commit=False`` leaves the
-    commit to the caller, who commits right after (for example together with the step's own result).
+    :data:`STALE_AFTER` in total calls this between its steps, and wraps one step that can itself run that
+    long (an AI provider call) in :func:`lock_heartbeat`; a job whose worker died is still re-queued.
+    ``commit=False`` leaves the commit to the caller, who commits right after (for example together with the
+    step's own result).
     """
     job.locked_at = utcnow()
     if commit:
         db.commit()
+
+
+class LockHeartbeat:
+    """Background thread that keeps the lock of one claimed job fresh while a long step runs (FU-17).
+
+    Every ``interval_s`` it sets ``locked_at`` to now with one conditional UPDATE in its **own** session (a
+    session is not thread-safe, so it never touches the job's session or its ORM objects), scoped to the
+    job's firm with :func:`~verdictum.db.set_tenant` like every job session (``jobs`` itself has no RLS
+    policy). The UPDATE matches only while the job is still ``running`` with the worker id and the attempt
+    number it had when the heartbeat started; once it matches nothing (the job finished, failed, or was
+    re-queued or claimed by someone else), the heartbeat records ``lost`` and stops, so it never brings a job
+    back that another worker or an administrator took over. A failed UPDATE (database unavailable) is logged
+    and tried again at the next beat.
+    """
+
+    def __init__(self, engine: Engine, job: Job, *, interval_s: float) -> None:
+        if interval_s <= 0:
+            raise ValueError("interval_s must be positive")
+        self.job_id = job.id
+        self.kind = job.kind
+        self._engine = engine
+        self._firm_id = job.firm_id
+        self._locked_by = job.locked_by
+        self._attempts = job.attempts
+        self._interval_s = interval_s
+        self.beats = 0  # successful refreshes
+        self.lost = False  # the job was no longer this worker's running attempt
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"job-lock-heartbeat-{job.id}", daemon=True)
+
+    @property
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self, *, timeout_s: float | None = None) -> None:
+        """Stop beating and wait for the thread (at most ``timeout_s``, default
+        :data:`LOCK_HEARTBEAT_STOP_TIMEOUT_S`). A beat already under way finishes; it still only matches the
+        job while it is this worker's running attempt."""
+        self._stop.set()
+        if self._thread.ident is None:
+            return  # never started
+        self._thread.join(LOCK_HEARTBEAT_STOP_TIMEOUT_S if timeout_s is None else timeout_s)
+        if self._thread.is_alive():
+            logger.warning(
+                "job lock heartbeat did not stop in time",
+                extra={"job_id": str(self.job_id), "kind": self.kind},
+            )
+
+    def _run(self) -> None:
+        with Session(bind=self._engine, autoflush=False, expire_on_commit=False) as session:
+            set_tenant(session, self._firm_id)
+            while not self._stop.wait(self._interval_s):
+                if not self._beat(session):
+                    return
+
+    def _beat(self, session: Session) -> bool:
+        """One refresh. Returns whether to go on beating."""
+        try:
+            result = session.execute(
+                update(Job)
+                .where(
+                    Job.id == self.job_id,
+                    Job.firm_id == self._firm_id,
+                    Job.status == "running",
+                    Job.locked_by == self._locked_by,
+                    Job.attempts == self._attempts,
+                )
+                .values(locked_at=utcnow())
+                .execution_options(synchronize_session=False)
+            )
+            session.commit()
+        except Exception as exc:
+            session.rollback()
+            logger.warning(
+                "job lock heartbeat failed",
+                extra={"job_id": str(self.job_id), "kind": self.kind, "error_type": type(exc).__name__},
+            )
+            return True
+        if getattr(result, "rowcount", 0) != 1:
+            self.lost = True
+            logger.warning(
+                "job lock lost: the job is no longer this worker's running attempt; heartbeat stopped",
+                extra={"job_id": str(self.job_id), "kind": self.kind},
+            )
+            return False
+        self.beats += 1
+        return True
+
+
+@contextmanager
+def lock_heartbeat(
+    db: Session, job: Job | None, *, interval_s: float | None = None
+) -> Iterator[LockHeartbeat | None]:
+    """Keep ``job``'s lock fresh while the body runs, typically one AI provider call (FU-17).
+
+    One call can outlast :data:`STALE_AFTER`: the SDK waits up to 600 seconds per attempt and retries
+    timed-out attempts, so without this another worker's :func:`requeue_stale` could re-queue the job and the
+    call would be made (and billed) twice. A :class:`LockHeartbeat` beats every ``interval_s`` (default
+    :data:`LOCK_HEARTBEAT_INTERVAL_S`) and is stopped when the body returns or raises. The caller commits
+    before the body, so that its session holds no write lock that the heartbeat would wait for.
+
+    Yields ``None`` and keeps no heartbeat when there is nothing to keep fresh (no job, or a job that no
+    worker claimed) or no safe second connection: a session bound to a single connection, or an in-memory
+    SQLite database (``StaticPool``), where both sessions would share one DBAPI connection.
+    """
+    bind = db.get_bind()
+    if (
+        job is None
+        or job.locked_by is None
+        or not isinstance(bind, Engine)
+        or isinstance(bind.pool, StaticPool)
+    ):
+        yield None
+        return
+    heartbeat = LockHeartbeat(
+        bind, job, interval_s=LOCK_HEARTBEAT_INTERVAL_S if interval_s is None else interval_s
+    )
+    heartbeat.start()
+    try:
+        yield heartbeat
+    finally:
+        heartbeat.stop()
 
 
 def requeue_stale(
@@ -296,29 +431,55 @@ def requeue_stale(
     return len(stale)
 
 
+def _finish(db: Session, job_id: uuid.UUID, held: tuple[str | None, int], values: dict[str, Any]) -> bool:
+    """Write the final state of a run to its job row, but only while the row is still that run's: ``running``
+    with the worker id and attempt number the run started with. Returns whether it was (OB-6)."""
+    locked_by, attempts = held
+    result = db.execute(
+        update(Job)
+        .where(
+            Job.id == job_id, Job.status == "running", Job.locked_by == locked_by, Job.attempts == attempts
+        )
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    return getattr(result, "rowcount", 0) == 1
+
+
+def _log_lock_lost(job_id: uuid.UUID, kind: str) -> None:
+    logger.warning(
+        "job lock lost: another run took the job over; its state is left to that run",
+        extra={"job_id": str(job_id), "kind": kind},
+    )
+
+
 def run_job(session_factory: sessionmaker[Session], job_id: uuid.UUID) -> str:
-    """Execute a claimed (``running``) job. Returns the resulting status: succeeded / queued / failed."""
+    """Execute a claimed (``running``) job. Returns the resulting status: succeeded / queued / failed, or
+    ``lost`` when the job was re-queued (stale lock) and taken over by another run before this one ended: the
+    job row is then left to that run, and the failure hook does not run (OB-6). The handler's own changes are
+    kept, as before (handlers are idempotent)."""
     failure: BaseException | None = None
     with session_factory() as db:
         job = db.get(Job, job_id)
         if job is None or job.status != "running":
             return job.status if job is not None else "missing"
-        firm_id = job.firm_id
+        firm_id, kind = job.firm_id, job.kind
+        held = (job.locked_by, job.attempts)
         set_tenant(db, firm_id)
-        registration = _REGISTRY.get(job.kind)
+        registration = _REGISTRY.get(kind)
         if registration is None:
-            failure = JobFailure("unknown_job_kind", f"no handler for {job.kind}")
+            failure = JobFailure("unknown_job_kind", f"no handler for {kind}")
         else:
             try:
                 registration.handler(db, job)
                 db.flush()
-                job.status = "succeeded"
-                job.finished_at = utcnow()
-                job.locked_at = None
-                job.locked_by = None
-                job.last_error = None
+                done = {"finished_at": utcnow(), "locked_at": None, "locked_by": None, "last_error": None}
+                finished = _finish(db, job_id, held, {"status": "succeeded", **done})
                 db.commit()
-                logger.info("job succeeded", extra={"job_id": str(job_id), "kind": job.kind})
+                if not finished:
+                    _log_lock_lost(job_id, kind)
+                    return "lost"
+                logger.info("job succeeded", extra={"job_id": str(job_id), "kind": kind})
                 return "succeeded"
             except Exception as exc:
                 db.rollback()
@@ -331,31 +492,35 @@ def run_job(session_factory: sessionmaker[Session], job_id: uuid.UUID) -> str:
         job = db.get(Job, job_id)
         if job is None:
             return "missing"
-        job.locked_at = None
-        job.locked_by = None
-        job.last_error = describe_error(failure)
-        if _is_retryable(failure) and job.attempts < job.max_attempts:
-            delay = backoff_seconds(job.attempts)
-            job.status = "queued"
-            job.run_after = utcnow() + timedelta(seconds=delay)
+        values: dict[str, Any] = {"locked_at": None, "locked_by": None, "last_error": describe_error(failure)}
+        retry = _is_retryable(failure) and job.attempts < job.max_attempts
+        delay = backoff_seconds(job.attempts)
+        if retry:
+            values.update(status="queued", run_after=utcnow() + timedelta(seconds=delay))
+        else:
+            values.update(status="failed", finished_at=utcnow())
+        if not _finish(db, job_id, held, values):
+            db.rollback()
+            _log_lock_lost(job_id, kind)
+            return "lost"
+        if retry:
             db.commit()
             logger.warning(
                 "job failed, will retry",
                 extra={
                     "job_id": str(job_id),
-                    "kind": job.kind,
+                    "kind": kind,
                     "error_code": error_code(failure),
                     "delay_s": delay,
                 },
             )
             return "queued"
-        job.status = "failed"
-        job.finished_at = utcnow()
+        db.refresh(job)  # the failure hook sees the job as failed, as before
         _run_failure_hook(db, job, failure)
         db.commit()
         logger.error(
             "job failed",
-            extra={"job_id": str(job_id), "kind": job.kind, "error_code": error_code(failure)},
+            extra={"job_id": str(job_id), "kind": kind, "error_code": error_code(failure)},
             exc_info=None if _is_own_exception(failure) else (type(failure), failure, failure.__traceback__),
         )
         return "failed"

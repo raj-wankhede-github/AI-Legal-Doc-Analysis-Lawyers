@@ -18,7 +18,7 @@ import {
 import { makeDocument } from '../../features/documents/__tests__/documentFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeFirm, makeMe, makeMeta } from '../../test/fixtures';
-import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import { enterText, LocationDisplay, renderWithProviders } from '../../test/utils';
 import DraftEditorPage from '../DraftEditorPage';
 
 const DETAIL_PATH = `/api/drafts/${DRAFT_ID}`;
@@ -312,8 +312,7 @@ describe('DraftEditorPage – manual edits', () => {
     expect(screen.getByTestId('edit-mode-notice')).toBeInTheDocument();
     const first = screen.getByLabelText('Tényállás – 1. bekezdés');
     await user.clear(first);
-    await user.click(first);
-    await user.paste('A felek 2026. február 10-én írásban vállalkozási szerződést kötöttek.');
+    await enterText(user, first, 'A felek 2026. február 10-én írásban vállalkozási szerződést kötöttek.');
     const removed = screen.getByLabelText('Tényállás – 3. bekezdés');
     await user.clear(removed);
     expect(screen.getByText('Üresen hagyva a bekezdés mentéskor törlődik.')).toBeInTheDocument();
@@ -361,7 +360,7 @@ describe('DraftEditorPage – manual edits', () => {
 
     await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
     const first = screen.getByLabelText('Tényállás – 1. bekezdés');
-    await user.type(first, ' Kiegészítés.');
+    await enterText(user, first, ' Kiegészítés.');
     await user.click(screen.getByRole('button', { name: 'Mentés új verzióként' }));
 
     const alert = await screen.findByTestId('version-conflict');
@@ -442,7 +441,7 @@ describe('DraftEditorPage – manual edits', () => {
     const { user, router } = renderPage();
     await waitForEditor();
     await user.click(screen.getByRole('button', { name: 'Szerkesztés' }));
-    await user.type(screen.getByLabelText('Tényállás – 1. bekezdés'), ' X');
+    await enterText(user, screen.getByLabelText('Tényállás – 1. bekezdés'), ' X');
     await user.click(screen.getByRole('link', { name: 'Tervezetek' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nem mentett módosítások' });
     await user.click(within(dialog).getByRole('button', { name: 'Maradok' }));
@@ -489,8 +488,7 @@ describe('DraftEditorPage – AI revision', () => {
     expect(await within(box).findByText('Adja meg, mit módosítson az MI.')).toBeInTheDocument();
     expect(api.callsTo('POST', `${DETAIL_PATH}/revise`)).toHaveLength(0);
 
-    await user.click(within(box).getByLabelText(/Visszajelzés az MI-nek/));
-    await user.paste('A tényállás legyen tömörebb.');
+    await enterText(user, within(box).getByLabelText(/Visszajelzés az MI-nek/), 'A tényállás legyen tömörebb.');
     await user.click(within(box).getByRole('checkbox', { name: 'Tényállás' }));
     await user.click(within(box).getByRole('button', { name: 'Átdolgozás indítása' }));
 
@@ -533,8 +531,7 @@ describe('DraftEditorPage – AI revision', () => {
     const start = within(box).getByRole('button', { name: 'Átdolgozás indítása' });
     expect(start).toHaveAttribute('aria-disabled', 'true');
 
-    await user.click(within(box).getByLabelText(/Visszajelzés az MI-nek/));
-    await user.paste('A tényállás legyen tömörebb.');
+    await enterText(user, within(box).getByLabelText(/Visszajelzés az MI-nek/), 'A tényállás legyen tömörebb.');
     expect(within(box).getByLabelText(/Visszajelzés az MI-nek/)).toHaveValue('A tényállás legyen tömörebb.');
     await user.click(start);
     expect(api.callsTo('POST', `${DETAIL_PATH}/revise`)).toHaveLength(0);
@@ -549,8 +546,7 @@ describe('DraftEditorPage – AI revision', () => {
     const { user } = renderPage();
     await waitForEditor();
     const box = screen.getByTestId('revision-box');
-    await user.click(within(box).getByLabelText(/Visszajelzés az MI-nek/));
-    await user.paste('A tényállás legyen tömörebb.');
+    await enterText(user, within(box).getByLabelText(/Visszajelzés az MI-nek/), 'A tényállás legyen tömörebb.');
     await user.click(within(box).getByRole('button', { name: 'Átdolgozás indítása' }));
 
     expect(await within(box).findByTestId('ai-paused-notice')).toBeInTheDocument();
@@ -675,7 +671,8 @@ describe('DraftEditorPage – versions, diff, status and export', () => {
     await user.click(screen.getByRole('button', { name: 'Cím szerkesztése' }));
     const input = screen.getByLabelText('A tervezet címe');
     await user.clear(input);
-    await user.type(input, '  Új cím  {Enter}');
+    await enterText(user, input, '  Új cím  ');
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(api.callsTo('PATCH', DETAIL_PATH)).toHaveLength(1));
     expect(api.callsTo('PATCH', DETAIL_PATH)[0]!.body).toEqual({ title: 'Új cím' });
     expect(await screen.findByRole('heading', { level: 2, name: 'Új cím' })).toBeInTheDocument();

@@ -407,7 +407,7 @@ stateDiagram-v2
 |---|---|
 | Attempts per job | 3 (`max_attempts`) |
 | Retry backoff | `30 s × 2^attempts`, i.e. 60 s after the first attempt and 120 s after the second |
-| Stale lock | A `running` job whose lock is older than 15 minutes is re-queued, or failed with `stale_lock` if it has no attempts left. Long jobs refresh their lock while they make progress: OCR runs during OCR, analysis jobs before and after their AI call, draft and revision jobs after every section. |
+| Stale lock | A `running` job whose lock is older than 15 minutes is re-queued, or failed with `stale_lock` if it has no attempts left. Long jobs refresh their lock while they make progress: OCR runs during OCR, analysis jobs before and after their AI call, draft and revision jobs after every section, and every AI call of a job (vision OCR included) every minute while it runs, from a heartbeat thread that stops as soon as the job is no longer this run's. A run whose job another worker took over leaves the job's state to that run when it ends. |
 | Retryable errors | `RetryableJobError` (storage or database unavailable) and AI transient errors (`ai_unavailable`) |
 | On permanent failure | The handler's failure hook marks the domain row `failed` with an error code, in a fresh transaction |
 | Payload | Ids only, at most 4 KB. Document text, questions and feedback never enter the queue. |

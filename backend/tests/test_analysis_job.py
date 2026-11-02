@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -16,12 +17,13 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.conftest import ApiClient
 from tests.factories import login, make_case, make_document, make_firm, make_user, run_jobs
 from tests.test_drafts_helpers import add_in_sample_documents, in_manifest
+from tests.test_job_lock_helpers import fast_heartbeat, wait_for_job_lock
 from verdictum import jobs
 from verdictum.ai.context import format_case_metadata
 from verdictum.ai.demo import DemoProvider
@@ -334,6 +336,75 @@ def test_a_dead_analysis_job_is_still_requeued_and_rerun(
     db.refresh(job)
     assert (job.status, job.attempts) == ("succeeded", 2)
     assert detail(world, run_id)["status"] == "succeeded"
+
+
+def test_one_ai_call_longer_than_the_stale_window_keeps_its_lock(
+    app: FastAPI, db: Session, frozen_time, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FU-17: the AI call alone takes 30 minutes on the test clock (an SDK call stuck in retries after
+    timeouts), twice STALE_AFTER. The heartbeat keeps the lock fresh during the call, so another worker
+    re-queues nothing and the call is made, and billed, once."""
+    fast_heartbeat(monkeypatch)
+    factory = app.state.session_factory
+    spy = SpyProvider()
+    real_call = spy.generate_structured
+    refreshed: list[bool] = []
+    requeued: list[int] = []
+
+    def long_call(**kwargs: Any) -> StructuredResult[Any]:
+        for _ in range(3):
+            frozen_time.advance(minutes=10)
+            refreshed.append(wait_for_job_lock(factory, job_id, frozen_time.now))
+            requeued.append(requeue_from_another_worker(app))
+        return real_call(**kwargs)
+
+    monkeypatch.setattr(spy, "generate_structured", long_call)
+    use_provider(monkeypatch, spy)
+    run_id = request_step(world, "facts")
+    job_id = db.scalar(select(Job.id).where(Job.kind == "analysis.run"))
+    assert job_id is not None
+
+    assert run_jobs(app) == 1
+
+    assert refreshed == [True, True, True]
+    assert requeued == [0, 0, 0]
+    job = db.get(Job, job_id)
+    assert job is not None
+    db.refresh(job)
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert len(spy.calls) == 1
+    assert db.scalar(select(func.count()).select_from(AIUsage)) == 1
+    assert detail(world, run_id)["status"] == "succeeded"
+
+
+def test_the_heartbeat_ends_with_a_failed_ai_call(
+    app: FastAPI, db: Session, frozen_time, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FU-17: a call that fails after a long wait stops the heartbeat; the job's lock is released by the
+    retry, and no heartbeat thread is left running."""
+    fast_heartbeat(monkeypatch)
+    factory = app.state.session_factory
+    started: list[threading.Thread] = []
+
+    def failing_call(**kwargs: Any) -> StructuredResult[Any]:
+        started.extend(t for t in threading.enumerate() if t.name.startswith("job-lock-heartbeat-"))
+        frozen_time.advance(minutes=20)
+        assert wait_for_job_lock(factory, job_id, frozen_time.now)
+        raise AIRetryableError("overloaded")
+
+    provider = FailingProvider(error=lambda: AIRetryableError("overloaded"))
+    monkeypatch.setattr(provider, "generate_structured", failing_call)
+    use_provider(monkeypatch, provider)
+    request_step(world, "facts")
+    job_id = db.scalar(select(Job.id).where(Job.kind == "analysis.run"))
+
+    assert run_jobs(app) == 1
+
+    assert len(started) == 1 and not started[0].is_alive()
+    job = db.get(Job, job_id)
+    assert job is not None
+    db.refresh(job)
+    assert (job.status, job.attempts, job.locked_at, job.locked_by) == ("queued", 1, None, None)
 
 
 # --------------------------------------------------------------------------- failures

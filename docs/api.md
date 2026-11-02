@@ -1177,7 +1177,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
 | Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
 | Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |
-| Job queue (claim, retry with backoff, stale locks) | `test_jobs.py` |
+| Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |
 | Bootstrap CLI and worker | `test_cli_worker.py` |

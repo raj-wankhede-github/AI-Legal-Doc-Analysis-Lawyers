@@ -609,7 +609,7 @@ Responsibilities, interfaces and owner tests of each package are described in
 | Request bodies | Subclass `StrictRequest` (unknown fields are rejected) | `backend/verdictum/schemas/common.py` |
 | Audit | Every security-relevant or data-changing action calls `services.audit.record(...)` in the **same transaction** as the change. `details` must never contain document text or secrets | `backend/verdictum/services/audit.py` |
 | Logging | Log ids, codes and counts only — never document text, passwords, tokens, MFA secrets or API keys. Pass context through `extra={...}`; sensitive-looking keys are redacted as a safety net | `backend/verdictum/logging.py` |
-| Background work | Enqueue with `jobs.enqueue(...)` in the caller's transaction; the payload holds ids only (max 4 KB). Handlers must be idempotent (a stale job is re-queued after 15 minutes) and raise `RetryableJobError` for transient failures, `JobFailure(code)` for permanent ones | `backend/verdictum/jobs.py` |
+| Background work | Enqueue with `jobs.enqueue(...)` in the caller's transaction; the payload holds ids only (max 4 KB). Handlers must be idempotent (a stale job is re-queued after 15 minutes), keep the lock fresh in long jobs (`jobs.refresh_lock` between steps; one step that can itself take minutes, such as an AI provider call, inside `with jobs.lock_heartbeat(db, job):`, after a commit) and raise `RetryableJobError` for transient failures, `JobFailure(code)` for permanent ones | `backend/verdictum/jobs.py` |
 | Time | Use `verdictum.timeutils.utcnow()` (tests can freeze it); datetimes are timezone-aware UTC | `backend/verdictum/timeutils.py` |
 | Prompts | Prompts live in versioned Markdown files with front matter in `backend/verdictum/ai/prompts/`, never inline in code | [Prompts](prompts.md) |
 | Document text | Treat uploaded documents and AI output as untrusted data everywhere (prompts, DOCX export, CSV export, logs) | [Security](security.md) |
@@ -714,7 +714,9 @@ Responsibilities, interfaces and owner tests of each package are described in
 2. Feature components and query hooks in `frontend/src/features/<feature>/`.
 3. Strings in all four locale files (`en`, `hu`, `hi`, `mr`; the parity test fails otherwise).
 4. Tests with `renderWithProviders` / `renderWithRouter` (`frontend/src/test/utils.tsx`) and the fetch mock
-   (`frontend/src/test/fetchMock.ts`).
+   (`frontend/src/test/fetchMock.ts`). Enter text into fields with `enterText` from the same `utils.tsx` (one
+   input event); `user.type` re-renders the form once per character and is for tests of the keys themselves
+   ([Testing §9](testing.md#9-how-to-run-the-tests)).
 
 ### 13.5 Changing a prompt
 
