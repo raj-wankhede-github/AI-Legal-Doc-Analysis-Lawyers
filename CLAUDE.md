@@ -75,7 +75,7 @@ on Windows (Git for Windows does not include it): then run the target's recipe f
 | OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). Without make: `docker build -t verdictum-indic-verify/api:indic backend`, then `MSYS_NO_PATHCONV=1 docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges:true -v "$(cd samples/ocr-smoke && pwd -W):/fixtures:ro" verdictum-indic-verify/api:indic python -m verdictum.ocr_selftest --fixtures /fixtures`; remove the image afterwards if it was not there before. With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
 | Language smoke test | `python deploy/scripts/smoke_languages.py --base-url http://localhost:8080 --email … --hu-email …` against a running stack (passwords from `VERDICTUM_SMOKE_PASSWORD` and `VERDICTUM_SMOKE_HU_PASSWORD`; it leaves two cases behind) |
 
-The full backend suite takes several minutes (2,406 tests on 2026-10-28; on SQLite only the 56 PostgreSQL-only
+The full backend suite takes several minutes (2,519 tests on 2026-11-02; on SQLite only the 63 PostgreSQL-only
 and 7 Tesseract-only tests skip, and any other skip needs a reason). Use `-k` or a test file while iterating, and
 run the full suites before declaring work done.
 
@@ -170,12 +170,19 @@ behave exactly as before any multilingual change.
 - One branch per change, from an up-to-date `main` (`fix/…`, `feature/…`, `docs/…`). Split dependent work into
   small stacked PRs: one branch per PR, each true and tested on its own. Run lint, types and the affected tests
   before pushing (`docs/development.md` §14).
-- CI (`.github/workflows/ci.yml`) runs on every pull request, stacked ones included, in five jobs: Backend,
-  Backend (full suite on PostgreSQL), Frontend, Sample documents, Container images (about 12 minutes). Do not
-  change `.github/` in a feature PR.
+- CI (`.github/workflows/ci.yml`) runs on every pull request, stacked ones included. GitHub Actions minutes are
+  limited (private repository, 2,000 free minutes a month; the owner's choice of 2026-11-02 is in
+  `USER_DECISIONS.md`): a pull request runs `Changes`, `Backend` (SQLite suite in parallel, then the
+  PostgreSQL-only tests), `Frontend`, `Sample documents` and `Container images`; one that touches only `docs/` or
+  top-level `*.md` files runs `Changes` and `Docs check` (about a minute); the full suite on PostgreSQL
+  (`Backend (full suite on PostgreSQL)`) runs only on pushes to `main`. Push as few times as possible: every push
+  starts a run, and a cancelled run still costs the minutes it used. A commit that only records a pull request
+  number carries `[skip ci]` in its message. Do not change `.github/` in a feature PR.
 - The product owner (2026-10-28): "merge all the PRs as well yourself if you are raising it after CI passes. Do
-  not wait for me to merge." Merge with a merge commit (`gh pr merge N --merge`), bottom-up, once all five jobs
-  are green. This covers the PRs you raise, not the open Dependabot PRs. There is no
+  not wait for me to merge." Merge with a merge commit (`gh pr merge N --merge`), bottom-up, once every job that ran
+  is green (skipped jobs are expected; after a `[skip ci]` commit, the run of the commit before it counts). After
+  the merge, check that the full PostgreSQL suite of the `main` run passes, and fix a failure at once. This
+  covers the PRs you raise, not the open Dependabot PRs. There is no
   branch protection (private repository, free plan), so nothing stops a red merge: check CI yourself.
 - **Stacked-PR trap:** before merging an upper PR, retarget it to `main` (`gh pr edit N --base main`); otherwise it
   merges into the lower branch, not `main` (#22 and #23 did, and needed the landing PR #24). Order: merge the

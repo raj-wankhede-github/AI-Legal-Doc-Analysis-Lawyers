@@ -1007,7 +1007,7 @@ How the suite is organised and how to run it is in [Testing](testing.md). In sho
   validation, AI verification and context, template rendering, admin access and migrations. PostgreSQL-only
   tests (marked `postgres`: RLS, roles, grants, append-only audit, migrations) are skipped without
   `VERDICTUM_TEST_DATABASE_URL`.
-- **Frontend (Vitest, 968 tests in 61 files on 2026-10-28; the counts and the latest results are in
+- **Frontend (Vitest, 1,000 tests in 63 files on 2026-11-02; the counts and the latest results are in
   [Testing](testing.md#1-summary)):** XSS-inertness, CSRF header handling, `apiPath`, open-redirect protection,
   secret hygiene in the query cache, role-gated routes, and a sign-out that is confirmed only after the server
   ended the session.
@@ -1017,8 +1017,8 @@ How the suite is organised and how to run it is in [Testing](testing.md). In sho
 - **CI** (`.github/workflows/ci.yml`): `permissions: contents: read`, SHA-pinned actions,
   `persist-credentials: false`. It creates the database roles with `deploy/postgres/init/01-roles.sh`, runs
   the migration as the owner role with a drift check, runs the backend on SQLite plus the PostgreSQL-only
-  tests, the full suite on PostgreSQL 17, the frontend checks (`npm ci --ignore-scripts`), image builds
-  with Trivy, the OCR language packs and the Hindi/Marathi OCR self-test inside the api image (no network,
+  tests, the full suite on PostgreSQL 17 (on pushes to `main`), the frontend checks (`npm ci --ignore-scripts`),
+  image builds with Trivy, the OCR language packs and the Hindi/Marathi OCR self-test inside the api image (no network,
   read-only, no capabilities), and a production-mode compose smoke test through Caddy (CSP, `frame-ancestors`,
   `nosniff`, no `Server` header, migrate exits 0). Dependabot proposes weekly updates for pip, npm,
   GitHub Actions, Dockerfiles and compose.

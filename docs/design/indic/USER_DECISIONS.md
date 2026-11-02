@@ -116,3 +116,18 @@ On where follow-ups go, verbatim:
 Since then: pull requests raised by the agent are merged by the agent once all five CI jobs pass (merge commits,
 bottom-up, upper stacked pull requests retargeted to `main` first). Follow-ups are in
 [docs/follow-ups.md](../../follow-ups.md) (FU-n), defects in [docs/open-bugs.md](../../open-bugs.md) (OB-n).
+
+## CI and GitHub Actions minutes (2026-11-02)
+
+After the free Actions minutes of October ran out (about 2,011 job-minutes in 102 runs), the product owner chose
+all four proposed savings, verbatim:
+
+> "Please do 1,2,3,4 in single PR please so that we save free minutes from Github."
+
+What that means (`.github/workflows/ci.yml`;
+[development.md §14.1](../../development.md#141-branches-pull-requests-and-merging)):
+1. A change that touches only `docs/` or top-level `*.md` files runs the `Changes` and `Docs check` jobs only.
+2. The backend SQLite suite runs in parallel (pytest-xdist).
+3. The full suite on PostgreSQL runs on pushes to `main` and on manual runs, not on pull requests; pull requests
+   keep the PostgreSQL-only tests (migrations, RLS, roles) in the `Backend` job.
+4. Fewer pushes per pull request: the commit that only records a pull request number carries `[skip ci]`.

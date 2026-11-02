@@ -2,6 +2,13 @@
 # checks, frontend (lint, types, tests, build, audit) and container images (build, Tesseract language packs and
 # Devanagari OCR self-test, CVE scan, compose smoke).
 #
+# To save GitHub Actions minutes (private repository, 2,000 free minutes a month):
+# * A change that touches only docs/ or top-level *.md files runs just the `changes` and `docs` jobs (about one
+#   minute): the backend tests that read those files (marker `docs`), nothing else.
+# * The backend SQLite suite runs in parallel (pytest-xdist); the full suite on PostgreSQL runs on pushes to main
+#   and on manual runs, not on pull requests, which run the PostgreSQL-only tests (migrations, RLS, roles).
+# * A commit whose message contains "[skip ci]" (e.g. one that only records a pull request number) starts no run.
+#
 # Third-party actions are pinned to full commit SHAs (tag in the trailing comment); Dependabot keeps them
 # current. The workflow token is read-only.
 
@@ -27,9 +34,83 @@ env:
   FORCE_COLOR: "1"
 
 jobs:
+  # --------------------------------------------------------------------------------------------- changes
+  # code=false when every changed file is under docs/ or a top-level *.md file. Anything else, an unknown range
+  # (new branch, force push, manual run) or an empty diff gives code=true, so every job runs.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Docs-only or code change
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          range=""
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$PR_BASE...$HEAD"
+          elif [ "$EVENT" = "push" ] && [ -n "$PUSH_BEFORE" ] && ! printf '%s' "$PUSH_BEFORE" | grep -qx '0*' \
+            && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            range="$PUSH_BEFORE..$HEAD"
+          fi
+          code=true
+          if [ -n "$range" ]; then
+            files="$(git diff --name-only "$range")"
+            if [ -n "$files" ]; then
+              code=false
+              while IFS= read -r f; do
+                case "$f" in
+                  docs/*) ;;
+                  */*) code=true ;;
+                  *.md) ;;
+                  *) code=true ;;
+                esac
+              done <<< "$files"
+            fi
+            printf 'Changed files (%s):\n%s\n' "$range" "$files"
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # --------------------------------------------------------------------------------------------- docs
+  docs:
+    name: Docs check
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install backend
+        run: python -m pip install -e ".[dev]"
+      - name: Pytest (tests that read README.md or docs/, marker docs)
+        run: python -m pytest -q -m docs
+
   # --------------------------------------------------------------------------------------------- backend
   backend:
     name: Backend
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -112,8 +193,8 @@ jobs:
           alembic downgrade base
           alembic upgrade head
 
-      - name: Pytest (SQLite) with coverage
-        run: python -m pytest -q --cov --cov-report=term --cov-report=xml
+      - name: Pytest (SQLite, parallel) with coverage
+        run: python -m pytest -q -n auto --cov --cov-report=term --cov-report=xml
 
       - name: Pytest (PostgreSQL-only tests; migrations, RLS, roles)
         env:
@@ -132,8 +213,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Pushes to main and manual runs only; a pull request runs the PostgreSQL-only tests in the backend job.
   backend-postgres:
     name: Backend (full suite on PostgreSQL)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -171,6 +255,8 @@ jobs:
   # --------------------------------------------------------------------------------------------- samples
   samples:
     name: Sample documents
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -192,6 +278,8 @@ jobs:
   # --------------------------------------------------------------------------------------------- frontend
   frontend:
     name: Frontend
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -224,7 +312,8 @@ jobs:
     name: Container images
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    needs: [backend, frontend]
+    needs: [changes, backend, frontend]
+    if: needs.changes.outputs.code == 'true'
     env:
       VERDICTUM_IMAGE_PREFIX: verdictum-ci
       VERDICTUM_IMAGE_TAG: ${{ github.sha }}

@@ -781,6 +781,7 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
+@pytest.mark.docs
 def test_the_client_docs_name_the_english_demo_analyses_of_an_india_case() -> None:
     """The docs promise analyses in the case language; they must name the demo exception above.
 
