@@ -22,7 +22,8 @@ Hindi and Marathi interface.
 The English and Hungarian galleries follow the order a lawyer works through a case: sign in, open a case, add
 documents, run the guided analysis, ask questions, draft, then the templates, administration and account pages.
 The Indian gallery follows the same order with fewer screens. The [project README](../README.md#screenshots)
-shows the most important English ones.
+shows a selection with only English text: the English sign-in page and five screens of the Indian demo firm's
+English case.
 
 **How they were made.** The English set was captured on 2026-10-28, the Hungarian set on 2026-10-19, both from
 the local Docker Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on
