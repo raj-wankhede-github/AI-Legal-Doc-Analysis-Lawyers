@@ -130,33 +130,6 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   frontend row of the test table in [testing.md](testing.md); [testing.md §9](testing.md#9-how-to-run-the-tests)
   (practical notes) and `CLAUDE.md` (Local pitfalls).
 
-### FU-12: Split the demo provider's drafting and analysis modules
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** offline demo provider (`backend/verdictum/ai/demo/drafting.py`, `ai/demo/analysis.py`).
-- **Priority:** Low. Code hygiene; the demo output does not change.
-- **Today:** the two largest modules of the backend. `ai/demo/drafting.py` has 3,024 lines: helpers, the corpus,
-  the Hungarian facts (`Facts`), the output builder, three Hungarian composers (payment demand, statement of claim,
-  defence and opinion), revise mode, the India-profile composers (`InFacts`, `InSection`; lines 1594 to 2840,
-  about 1,250 lines) and the entry point. `ai/demo/analysis.py` has 2,419 lines: the sample fixtures, sample case
-  recognition and outputs, the generic heuristics, the India heuristics (lines 1678 to 2314) and the registered
-  generators. The knowledge graph finds the Hungarian facts, the India facts, the India sections and the date
-  parsing as separate groups inside them.
-- **Why it matters:** a change to one profile means reading a file that is mostly about the other, and two
-  modules of this size are slow to review.
-- **Proposal:** turn each module into a package with one module per part, e.g. `ai/demo/drafting/` with
-  `corpus.py`, `hu.py`, `india.py`, `revise.py` and an `__init__.py` that registers the generator, and
-  `ai/demo/analysis/` with `fixtures.py`, `samples.py`, `heuristics_hu.py`, `heuristics_in.py`. Keep the names the
-  tests import from `verdictum.ai.demo.analysis` and `verdictum.ai.demo.drafting` (re-export them, or update the
-  imports in the tests). Do FU-13 first.
-- **Size:** Medium.
-- **How to check it once done:** the golden snapshots `backend/tests/golden/hu_demo_analysis.json`,
-  `hu_demo_drafts.json` and `hu_demo_qa.json` are unchanged; the `test_demo_*`, `test_drafts_demo.py` and
-  `test_seed.py` tests pass; mypy `--strict` and ruff pass; no module of the two packages has more than about
-  1,000 lines.
-- **Where it is referenced:** this file only.
-
 ### FU-14: Split `services/admin.py` by admin area
 
 - **Status:** Open.
@@ -248,6 +221,49 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   [testing.md §13](testing.md#13-gaps-and-next-steps); FU-6 below.
 
 ## Done
+
+### FU-12: Split the demo provider's drafting and analysis modules
+
+- **Status:** Done (2026-11-02, pull request #PRNUM). Both modules are packages now, with every top-level
+  statement moved unchanged (only imports, module docstrings and section comments are new):
+  - `ai/demo/analysis/`: `__init__.py` (registers the three generators and re-exports the names callers and
+    tests use, 207 lines), `fixtures.py` (228), `samples.py` (251), `heuristics_hu.py` (610), `heuristics_in.py`
+    (680), `guidance.py` (the notes and the lawyer's guidance, 175) and `common.py` (passages per document,
+    sentences and limits shared by the others, 157).
+  - `ai/demo/drafting/`: `__init__.py` (the registered entry point `draft_section` and `draft_section_in`,
+    143 lines), `corpus.py` (302), `writer.py` (the output builder, 65), `hu_facts.py` (441), `hu.py` (the
+    Hungarian composers, 793), `india_facts.py` (564), `india.py` (the India composers, 800) and `revise.py`
+    (revise mode of both profiles, 114).
+
+  Names with a leading underscore are shared only between the modules of their package. The fixture files stay
+  in `ai/demo/fixtures/` (the Dockerfile's build check reads them there). One test line changed:
+  `test_demo_sample_fixtures_in.py` found the fixture directory next to `analysis.py`, so it now takes it from
+  the `verdictum.ai.demo` package and also asserts that the directory holds the documents fixture. Checked: an
+  AST comparison of the top-level statements (164 of the analysis module, 163 of the drafting module) found each
+  one unchanged in the new modules; a before-and-after comparison of about 490 demo outputs of both profiles
+  (analysis, drafting with revise mode, Q&A) was byte-identical; the golden snapshots `hu_demo_analysis.json`,
+  `hu_demo_drafts.json` and `hu_demo_qa.json` are unchanged; the `test_demo_*`, `test_drafts_demo.py`,
+  `test_ai_demo.py`, `test_text_scripts.py`, `test_ocr_selftest.py` and `test_seed.py` tests pass, and every
+  module of both packages imports on its own in a fresh interpreter; mypy `--strict` and ruff pass; no module has
+  more than 800 lines.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** offline demo provider (`backend/verdictum/ai/demo/drafting/`, `ai/demo/analysis/`).
+- **Priority:** Low. Code hygiene; the demo output does not change.
+- **Before:** the two largest modules of the backend. `ai/demo/drafting.py` had 3,024 lines: helpers, the
+  corpus, the Hungarian facts (`Facts`), the output builder, three Hungarian composers (payment demand, statement
+  of claim, defence and opinion), revise mode, the India-profile composers (`InFacts`, `InSection`; about 1,250
+  lines) and the entry point. `ai/demo/analysis.py` had 2,419 lines (2,077 after FU-13): the sample fixtures,
+  sample case recognition and outputs, the generic heuristics, the India heuristics and the registered
+  generators. The knowledge graph found the Hungarian facts, the India facts, the India sections and the date
+  parsing as separate groups inside them.
+- **Why it matters:** a change to one profile meant reading a file that is mostly about the other, and two
+  modules of this size are slow to review.
+- **What was done:** the proposal, with the parts named above; the names the tests import from
+  `verdictum.ai.demo.analysis` and `verdictum.ai.demo.drafting` are re-exported. FU-13 was done first.
+- **Size:** Medium.
+- **Where it is referenced:** [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode),
+  [building-blocks.md](building-blocks.md), [glossary.md](glossary.md) and
+  [ADR 0012](adr/0012-offline-demo-provider.md) name the new paths.
 
 ### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
 

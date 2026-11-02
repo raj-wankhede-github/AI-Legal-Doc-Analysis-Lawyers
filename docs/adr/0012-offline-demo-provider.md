@@ -46,7 +46,7 @@ which implements the same `LLMProvider` protocol as the real provider ([ADR 0011
   3. **Q&A** (any documents): keyword overlap between the question and each passage; the best passages (up to
      three) are cited, or the answer says plainly that nothing matched.
   4. **Drafting** (any documents): Hungarian pattern extraction over the passages, with dedicated composers
-     keyed by template objective and section key (`COMPOSERS` in `backend/verdictum/ai/demo/drafting.py`:
+     keyed by template objective and section key (`COMPOSERS` in `backend/verdictum/ai/demo/drafting/hu.py`:
      payment demand, statement of claim, written defence, legal opinion) and a generic composer for every
      other section; data the documents lack becomes a `[[HIÁNYZÓ: …]]` marker.
 - Usage is reported as provider `demo`, model `demo-offline`, zero tokens and zero cost. The vision OCR fallback
@@ -110,8 +110,8 @@ default templates, is no longer true.
   hint. For India-profile firms the demo provider recognises the India sample case (`samples/in`,
   `backend/verdictum/ai/demo/fixtures/in_sample_case_*.json`, English prose), writes Q&A and drafts in English,
   Hindi or Marathi, has dedicated composers for the sections of the cheque-dishonour complaint in English and
-  Marathi (`IN_COMPOSERS` in `drafting.py`) and marks missing data as `[[MISSING: …]]`. A sample case is recognised
-  only for firms of its own profile; the other profile's sample documents get the generic heuristics.
+  Marathi (`IN_COMPOSERS` in `drafting/india.py`) and marks missing data as `[[MISSING: …]]`. A sample case is
+  recognised only for firms of its own profile; the other profile's sample documents get the generic heuristics.
 - **Hungarian output pinned.** The Hungarian demo output is unchanged and pinned by golden snapshots in
   `backend/tests/golden/` (`hu_demo_analysis.json`, `hu_demo_qa.json`, `hu_demo_drafts.json`).
 
@@ -133,8 +133,7 @@ snapshots of the Hungarian demo output still match.
 
 ## References
 
-- `backend/verdictum/ai/demo/` (`__init__.py`, `analysis.py`, `qa.py`, `drafting.py`, `text.py`, `fixtures/`),
-  `samples/`
+- `backend/verdictum/ai/demo/` (`__init__.py`, `analysis/`, `qa.py`, `drafting/`, `text.py`, `fixtures/`), `samples/`
 - `backend/verdictum/api/users.py` (`/api/meta`), `frontend/src/layout/AppLayout.tsx`
 - Tests: `backend/tests/test_ai_demo.py`, `test_demo_analysis.py`, `test_demo_qa.py`, `test_drafts_demo.py`,
   `test_demo_sample_fixtures.py`

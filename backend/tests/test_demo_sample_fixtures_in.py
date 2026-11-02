@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import verdictum.ai.demo
 from tests.conftest import ApiClient
 from tests.factories import login, make_case, make_document, make_firm, make_user, run_jobs
 from verdictum.ai.context import demo_context, select_passages
@@ -37,7 +38,7 @@ from verdictum.timeutils import utcnow
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples" / "in"
 MANIFEST = SAMPLES / "manifest.json"
-FIXTURES = Path(demo_analysis.__file__).resolve().parent / "fixtures"
+FIXTURES = Path(verdictum.ai.demo.__file__).resolve().parent / "fixtures"
 pytestmark = pytest.mark.skipif(not MANIFEST.exists(), reason="samples/in is not available")
 
 MEMO = "03_cheque_return_memo_scanned.pdf"
@@ -81,6 +82,7 @@ def fixtures() -> demo_analysis.SampleFixtures:
 # --------------------------------------------------------------------------- fixture files
 def test_the_notes_live_in_the_documents_fixture() -> None:
     """``in_sample_case_notes.json`` was merged into the documents fixture (design Appendix C) and is gone."""
+    assert (FIXTURES / "in_sample_case_documents.json").is_file()  # the right directory
     assert not (FIXTURES / "in_sample_case_notes.json").exists()
     notes = fixtures().documents.missing_optional_notes
     assert list(notes) == [MEMO]
