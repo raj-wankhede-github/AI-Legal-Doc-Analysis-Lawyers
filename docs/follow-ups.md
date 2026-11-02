@@ -48,7 +48,7 @@ test in Docker, the completeness check, and the cost analysis before it. FU-11 c
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
 on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and FU-10 were done on 2026-11-02
-and are under "Done".
+(pull request #43), FU-11 to FU-16 the same day (pull request #44); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -182,6 +182,39 @@ and are under "Done".
 - **Where it is referenced:** [building-blocks.md](building-blocks.md) (the frontend `api/` row and the admin
   screens) and [security.md](security.md) name the new modules.
 
+### FU-15: Split `seed.py` into a package
+
+- **Status:** Done (2026-11-02, pull request #44). `verdictum/seed/` is a package: `data.py` (the fictional
+  demo data of both sets, 385 lines), `preflight.py` (the checks before anything is written, `SeedRefused`, 324),
+  `seeder.py` (`Seeder` and `Timeline`, 993), `cli.py` (`build_parser`, `main`, the exit codes, 310),
+  `__main__.py` (so `python -m verdictum.seed` runs `cli.main`) and `__init__.py` (the module docstring and the
+  re-exported names of `test_seed.py` and `test_legal_profiles.py`, 178). Every top-level statement moved
+  unchanged except one: `default_samples_dir` takes `<repo>/samples` from `parents[3]` instead of `parents[2]`
+  of its own file, because the file is one folder deeper (no test covered the default before;
+  `test_the_default_samples_dir_is_the_repository_samples_folder` does now). `test_seed.py` patched
+  `make_engine` and `get_settings` on the old module and read `_describe` and `legal_profiles` from it; those
+  four lines now use `verdictum.seed.cli` and `verdictum.seed.seeder`, the modules that look the names up, so the
+  patches still take effect. Checked: an AST comparison of the 120 top-level statements; `test_seed.py` and
+  `test_legal_profiles.py` pass; `python -m verdictum.seed --help` prints the usage, and a full
+  `python -m verdictum.seed` run against a scratch SQLite database (default samples folder, demo AI provider)
+  loaded both demo sets and a second run reported them as already loaded; mypy `--strict` and ruff pass. Not
+  checked: the `seed` service of a Docker stack (it runs the same `python -m verdictum.seed` command).
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** demo seed (`backend/verdictum/seed/`).
+- **Priority:** Low.
+- **Before:** `seed.py` had 1,925 lines: the fictional demo data (`UserSpec`, `CaseSpec`, `FirmSpec`; lines 179
+  to 540), the preflight and sample loading (`check_password`, `load_samples`, `check_contract`; lines 541 to
+  803), the `Seeder` class with its `Timeline` (lines 805 to 1662) and the command line (`build_parser`,
+  `main`). It runs as `python -m verdictum.seed` from the `Makefile` and the `seed` service of
+  `docker-compose.yml`.
+- **Why it matters:** the demo data, the safety checks and the seeding steps change for different reasons, and
+  the safety checks (refusing production-like settings, password rules) were easy to miss in a long module.
+- **What was done:** the proposal as written.
+- **Size:** Small to Medium.
+- **Where it is referenced:** `CLAUDE.md` (repository layout), [README](../README.md) (repository tree),
+  [development.md](development.md), [building-blocks.md](building-blocks.md), [ai-costs.md](ai-costs.md) and
+  [requirements-traceability.md](requirements-traceability.md) (FR-31) name the package; FU-14.
+
 ### FU-14: Split `services/admin.py` by admin area
 
 - **Status:** Done (2026-11-02, pull request #44). `services/admin/` is a package: `users.py` (231 lines),
@@ -220,40 +253,39 @@ and are under "Done".
   [requirements-traceability.md](requirements-traceability.md), [security.md](security.md) and
   [workflows.md](workflows.md) name the new modules.
 
-### FU-11: Make the slow template-language test reliable under load
+### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). The cause was the typing, not the test's size: `user.type`
-  sends one input event per character, and each one re-rendered the whole template editor (every section card,
-  the placeholder card, the three category selects, the autosizing text areas). In jsdom that cost about 0.1 s per
-  character, several times that on a loaded machine, and the editor tests typed 10 to 40 characters each. The
-  tests now put each text into its field in one input event (`enter`: click the field, then `user.paste`);
-  nothing in the editor depends on single keystrokes, and every assertion is unchanged. The timeout stays at 15
-  seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded machine, before
-  and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India template-language
-  test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test` runs with the
-  default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s, 351.1 s and
-  437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON report).
-  Other tests are now the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
-  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout).
-- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
-- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
+- **Status:** Done (2026-11-02, pull request #44). The shared helpers and constants moved unchanged into the
+  new `ai/demo/text.py`, which imports nothing from the three generator modules: `INDIA_PROFILE`,
+  `legal_profile`, the sentence split (`sentence_spans`, `split_sentences`), `find_verbatim`, `window_span`,
+  `shorten`, `DEVA_DIGITS` and the India keyword terms (`IN_STOPWORDS`, `TERM_GLOSSARY`, `term_key`,
+  `term_counts`, `term_keys`, `cluster_prefix`). `qa.py` and `drafting.py` import them from there; `analysis.py`
+  re-exports the names its callers and tests use, so no test changed. Checked: `qa.py` and `drafting.py` import
+  nothing from `analysis.py`; the golden snapshots are unchanged and the demo tests (`test_demo_*`,
+  `test_drafts_demo.py`, `test_ai_demo.py`, `test_text_scripts.py`, `test_seed.py`) pass; a before-and-after
+  comparison of about 490 demo outputs of both profiles (analysis, drafting with revise mode, Q&A) was
+  byte-identical; mypy `--strict` and ruff pass.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; it reports the import cycle).
+- **Area:** offline demo provider (`backend/verdictum/ai/demo/`).
 - **Priority:** Low.
-- **Before:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
-  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
-  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
-  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
-  and passed when the file was run again. In the work on pull request #43 (2026-11-02) a test of the file
-  timed out once more, at 15.45 s.
-- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
-- **What was done:** render less: one render per entered text instead of one per character.
+- **Before:** `ai/demo/__init__.py` imports `analysis`, `drafting` and `qa` at its end so that their generators
+  register themselves; that import is intended and stays. But `qa.py` also imported `INDIA_PROFILE`,
+  `legal_profile`, `sentence_spans`, `shorten` and `term_counts` from `analysis.py`, and `drafting.py` imported
+  `DEVA_DIGITS`, `INDIA_PROFILE`, `legal_profile`, `term_keys` and `split_sentences` from it. `analysis.py` marked
+  these parts as shared ("text helpers (shared with qa)", "India keyword terms (shared)"). So the Q&A and drafting
+  generators depended on the analysis generator's module, and the graph reported the cycle `ai/demo/__init__.py`
+  → `qa.py` → `analysis.py` → `ai/demo/__init__.py`.
+- **Why it matters:** a change to the analysis generator could break Q&A and drafting, and the helpers were hard
+  to find.
+- **What was done:** the proposal as written: the shared helpers and constants in `ai/demo/text.py`, imported
+  by `analysis.py`, `qa.py` and `drafting.py`; the registration import in `__init__.py` kept.
 - **Size:** Small.
-- **Where it is referenced:** the frontend row of the test table in [testing.md](testing.md) (the two runs and the
-  fix); [testing.md §9](testing.md#9-how-to-run-the-tests) (practical notes) and `CLAUDE.md` (Local pitfalls) give
-  the rule for typing into large forms. The row of [testing.md §13](testing.md#13-gaps-and-next-steps) was removed.
+- **Where it is referenced:** FU-12; [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode) and
+  [building-blocks.md](building-blocks.md) name `ai/demo/text.py`.
 
 ### FU-12: Split the demo provider's drafting and analysis modules
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). Both modules are packages now, with every top-level
+- **Status:** Done (2026-11-02, pull request #44). Both modules are packages now, with every top-level
   statement moved unchanged (only imports, module docstrings and section comments are new):
   - `ai/demo/analysis/`: `__init__.py` (registers the three generators and re-exports the names callers and
     tests use, 207 lines), `fixtures.py` (228), `samples.py` (251), `heuristics_hu.py` (610), `heuristics_in.py`
@@ -294,68 +326,36 @@ and are under "Done".
   [building-blocks.md](building-blocks.md), [glossary.md](glossary.md) and
   [ADR 0012](adr/0012-offline-demo-provider.md) name the new paths.
 
-### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
+### FU-11: Make the slow template-language test reliable under load
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). The shared helpers and constants moved unchanged into the
-  new `ai/demo/text.py`, which imports nothing from the three generator modules: `INDIA_PROFILE`,
-  `legal_profile`, the sentence split (`sentence_spans`, `split_sentences`), `find_verbatim`, `window_span`,
-  `shorten`, `DEVA_DIGITS` and the India keyword terms (`IN_STOPWORDS`, `TERM_GLOSSARY`, `term_key`,
-  `term_counts`, `term_keys`, `cluster_prefix`). `qa.py` and `drafting.py` import them from there; `analysis.py`
-  re-exports the names its callers and tests use, so no test changed. Checked: `qa.py` and `drafting.py` import
-  nothing from `analysis.py`; the golden snapshots are unchanged and the demo tests (`test_demo_*`,
-  `test_drafts_demo.py`, `test_ai_demo.py`, `test_text_scripts.py`, `test_seed.py`) pass; a before-and-after
-  comparison of about 490 demo outputs of both profiles (analysis, drafting with revise mode, Q&A) was
-  byte-identical; mypy `--strict` and ruff pass.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; it reports the import cycle).
-- **Area:** offline demo provider (`backend/verdictum/ai/demo/`).
+- **Status:** Done (2026-11-02, pull request #44). The cause was the typing, not the test's size: `user.type`
+  sends one input event per character, and each one re-rendered the whole template editor (every section card,
+  the placeholder card, the three category selects, the autosizing text areas). In jsdom that cost about 0.1 s per
+  character, several times that on a loaded machine, and the editor tests typed 10 to 40 characters each. The
+  tests now put each text into its field in one input event (`enter`: click the field, then `user.paste`);
+  nothing in the editor depends on single keystrokes, and every assertion is unchanged. The timeout stays at 15
+  seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded machine, before
+  and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India template-language
+  test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test` runs with the
+  default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s, 351.1 s and
+  437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON report).
+  Other tests are now the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
+  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout).
+- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
+- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
 - **Priority:** Low.
-- **Before:** `ai/demo/__init__.py` imports `analysis`, `drafting` and `qa` at its end so that their generators
-  register themselves; that import is intended and stays. But `qa.py` also imported `INDIA_PROFILE`,
-  `legal_profile`, `sentence_spans`, `shorten` and `term_counts` from `analysis.py`, and `drafting.py` imported
-  `DEVA_DIGITS`, `INDIA_PROFILE`, `legal_profile`, `term_keys` and `split_sentences` from it. `analysis.py` marked
-  these parts as shared ("text helpers (shared with qa)", "India keyword terms (shared)"). So the Q&A and drafting
-  generators depended on the analysis generator's module, and the graph reported the cycle `ai/demo/__init__.py`
-  → `qa.py` → `analysis.py` → `ai/demo/__init__.py`.
-- **Why it matters:** a change to the analysis generator could break Q&A and drafting, and the helpers were hard
-  to find.
-- **What was done:** the proposal as written: the shared helpers and constants in `ai/demo/text.py`, imported
-  by `analysis.py`, `qa.py` and `drafting.py`; the registration import in `__init__.py` kept.
+- **Before:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
+  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
+  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
+  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
+  and passed when the file was run again. In the work on pull request #43 (2026-11-02) a test of the file
+  timed out once more, at 15.45 s.
+- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
+- **What was done:** render less: one render per entered text instead of one per character.
 - **Size:** Small.
-- **Where it is referenced:** FU-12; [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode) and
-  [building-blocks.md](building-blocks.md) name `ai/demo/text.py`.
-
-### FU-15: Split `seed.py` into a package
-
-- **Status:** Done (2026-11-02, pull request #PRNUM). `verdictum/seed/` is a package: `data.py` (the fictional
-  demo data of both sets, 385 lines), `preflight.py` (the checks before anything is written, `SeedRefused`, 324),
-  `seeder.py` (`Seeder` and `Timeline`, 993), `cli.py` (`build_parser`, `main`, the exit codes, 310),
-  `__main__.py` (so `python -m verdictum.seed` runs `cli.main`) and `__init__.py` (the module docstring and the
-  re-exported names of `test_seed.py` and `test_legal_profiles.py`, 178). Every top-level statement moved
-  unchanged except one: `default_samples_dir` takes `<repo>/samples` from `parents[3]` instead of `parents[2]`
-  of its own file, because the file is one folder deeper (no test covered the default before;
-  `test_the_default_samples_dir_is_the_repository_samples_folder` does now). `test_seed.py` patched
-  `make_engine` and `get_settings` on the old module and read `_describe` and `legal_profiles` from it; those
-  four lines now use `verdictum.seed.cli` and `verdictum.seed.seeder`, the modules that look the names up, so the
-  patches still take effect. Checked: an AST comparison of the 120 top-level statements; `test_seed.py` and
-  `test_legal_profiles.py` pass; `python -m verdictum.seed --help` prints the usage, and a full
-  `python -m verdictum.seed` run against a scratch SQLite database (default samples folder, demo AI provider)
-  loaded both demo sets and a second run reported them as already loaded; mypy `--strict` and ruff pass. Not
-  checked: the `seed` service of a Docker stack (it runs the same `python -m verdictum.seed` command).
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** demo seed (`backend/verdictum/seed/`).
-- **Priority:** Low.
-- **Before:** `seed.py` had 1,925 lines: the fictional demo data (`UserSpec`, `CaseSpec`, `FirmSpec`; lines 179
-  to 540), the preflight and sample loading (`check_password`, `load_samples`, `check_contract`; lines 541 to
-  803), the `Seeder` class with its `Timeline` (lines 805 to 1662) and the command line (`build_parser`,
-  `main`). It runs as `python -m verdictum.seed` from the `Makefile` and the `seed` service of
-  `docker-compose.yml`.
-- **Why it matters:** the demo data, the safety checks and the seeding steps change for different reasons, and
-  the safety checks (refusing production-like settings, password rules) were easy to miss in a long module.
-- **What was done:** the proposal as written.
-- **Size:** Small to Medium.
-- **Where it is referenced:** `CLAUDE.md` (repository layout), [README](../README.md) (repository tree),
-  [development.md](development.md), [building-blocks.md](building-blocks.md), [ai-costs.md](ai-costs.md) and
-  [requirements-traceability.md](requirements-traceability.md) (FR-31) name the package; FU-14.
+- **Where it is referenced:** the frontend row of the test table in [testing.md](testing.md) (the two runs and the
+  fix); [testing.md §9](testing.md#9-how-to-run-the-tests) (practical notes) and `CLAUDE.md` (Local pitfalls) give
+  the rule for typing into large forms. The row of [testing.md §13](testing.md#13-gaps-and-next-steps) was removed.
 
 ### FU-10: Small clean-ups in the AI model settings code
 
