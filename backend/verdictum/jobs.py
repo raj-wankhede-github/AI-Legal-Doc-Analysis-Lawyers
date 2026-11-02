@@ -48,6 +48,7 @@ HANDLER_MODULES: tuple[str, ...] = (
     "verdictum.services.ingestion.pipeline",
     "verdictum.services.analysis",
     "verdictum.services.drafting",
+    "verdictum.services.budget_alerts",
 )
 _CODE_RE = re.compile(r"^[a-z][a-z0-9_.]{0,63}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")

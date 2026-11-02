@@ -340,6 +340,32 @@ describe('AdminAuditPage', () => {
     expect(within(rows[1]!).queryByTestId('audit-ai-change')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['en', 'Monthly AI budget 90% or 100% used', 'System / unknown'],
+    ['hu', 'A havi MI-költségkeret 90%-a vagy 100%-a felhasználva', 'Rendszer / ismeretlen'],
+    ['hi', 'मासिक AI बजट का 90% या 100% उपयोग हुआ', null],
+    ['mr', 'मासिक AI अंदाजपत्रकाचा 90% किंवा 100% वापर झाला', null],
+  ] as const)('[%s] labels the AI budget alert, a system entry with its threshold in the details', async (locale, label, system) => {
+    setup([
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888831',
+        action: 'firm.ai_budget_threshold_reached',
+        actor: null,
+        target_type: 'firm',
+        details: { threshold: 90, month: '2026-11', budget_usd: '100.00', spent_usd: '90.500000' },
+      }),
+    ]);
+    await ensureLanguageLoaded(locale);
+    const { user } = renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale }) });
+    const [row] = await screen.findAllByTestId('audit-row');
+    expect(within(row!).getByText(label)).toBeInTheDocument();
+    expect(within(row!).getByText('firm.ai_budget_threshold_reached')).toBeInTheDocument();
+    if (system) expect(within(row!).getByText(system)).toBeInTheDocument();
+    const details = i18n.t('admin:audit.show_details', { lng: locale });
+    await user.click(within(row!).getByRole('button', { name: details }));
+    expect((await screen.findByTestId('audit-details-json')).textContent).toContain('"threshold": 90');
+  });
+
   it('shows an empty state', async () => {
     setup([]);
     render();

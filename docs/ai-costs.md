@@ -364,12 +364,26 @@ Both link to *Usage and costs* and *Change budget* (Admin > Settings). The amoun
 Hindi and Marathi interface and in US$ in the Hungarian one. There is no notice without a budget, or with a budget
 of 0 (AI switched off on purpose; the budget card says so). Lawyers and assistants never see it and never request
 the report. The notice follows the spend when the window regains focus, every five minutes while it is visible,
-and at once after the budget is saved. Verdictum sends no e-mail, so an administrator who is not signed in still
-learns of it from a lawyer or at the next sign-in; an e-mail alert is the open part of
-[FU-2](follow-ups.md#fu-2-alert-the-firms-administrators-when-the-ai-budget-is-nearly-or-fully-used). To let the
-firm continue, an administrator raises or empties the budget under *Admin > Settings > AI budget*; the next request
-is checked against the new value, with no restart. Switching features to cheaper models (section 2) lowers future
-spend but does not unblock the current month by itself.
+and at once after the budget is saved.
+
+**Audit entry and e-mail.** Since 2026-11-02
+([FU-2](follow-ups.md#fu-2-alert-the-firms-administrators-when-the-ai-budget-is-nearly-or-fully-used)) the first
+charged AI call that takes the firm's spend in a UTC month to 90% of a budget above 0, and the first that takes it
+to 100%, record the moment: one row of `firm_budget_alerts` per threshold and month, and the audit entry
+`firm.ai_budget_threshold_reached` (no actor; the threshold, the month, the budget and the spend in US$). It happens
+in `record_usage` (`backend/verdictum/services/usage.py`), in the same transaction as the usage row; a lock on the
+firm row and a unique key make it happen once even when several requests and jobs reach the budget at the same
+time. Each alert queues the job `budget_alert.email`, which e-mails every active administrator of the firm once, in
+their interface language, with the spend and the budget (rupees in English, Hindi and Marathi, US$ in Hungarian)
+and links to *Usage and costs* and the budget setting. A 90% e-mail that has not gone out when the budget is used up
+is replaced by the 100% one. E-mail is off unless the deployment sets `VERDICTUM_SMTP_HOST`
+([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)); the audit entry is written either way, and the job then
+records that nothing was sent. A budget raised later in the month does not alert again for a threshold already
+recorded that month; the demo provider costs nothing and never triggers an alert.
+
+To let the firm continue, an administrator raises or empties the budget under *Admin > Settings > AI budget*; the
+next request is checked against the new value, with no restart. Switching features to cheaper models (section 2)
+lowers future spend but does not unblock the current month by itself.
 
 Tests: `test_ai_usage.py` (`test_budget_blocks_once_reached`, `test_zero_budget_disables_ai`,
 `test_budget_error_uses_the_api_envelope`), `test_qa_api.py::test_budget_exceeded`,
@@ -379,6 +393,8 @@ Tests: `test_ai_usage.py` (`test_budget_blocks_once_reached`, `test_zero_budget_
 budget, with the 402 kept), `test_postgres_rls.py::test_ai_available_reads_the_firms_own_usage_under_rls`; in the
 frontend `components/__tests__/AiPaused.test.tsx`, `api/__tests__/client.test.ts` (the `me` reload after a 402) and
 the budget tests of `QATab.test.tsx`, `AnalysisTab.test.tsx`, `DraftsTab.test.tsx` and `DraftEditorPage.test.tsx`.
+The audit entry and the e-mail: `test_budget_alerts.py`, `test_postgres_budget_alerts.py` (concurrent requests,
+RLS, the job as the application role) and `pages/__tests__/AdminAuditPage.test.tsx`.
 
 ## 4. Prices
 

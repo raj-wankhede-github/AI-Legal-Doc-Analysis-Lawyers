@@ -1222,6 +1222,7 @@ See [Operations](operations.md).
 | Check | `check_budget(db, firm)` raises **402 `ai_budget_exceeded`** once month-to-date spend ≥ budget |
 | Checked at | `POST /api/cases/{case_id}/analyses`, `POST /api/cases/{case_id}/qa`, `POST /api/cases/{case_id}/drafts`, `POST /api/drafts/{draft_id}/revise`, and before each vision-OCR page (skips vision instead of failing) |
 | Nature | **Soft limit.** Work admitted before the limit is reached still completes and is recorded. Concurrent requests can overshoot slightly |
+| Alerts | After each charged usage row, `record_usage` records the first time in the month that the spend reaches 90% and 100% of a budget above 0: one `firm_budget_alerts` row per threshold, claimed race-safely (firm-row lock, `INSERT … ON CONFLICT DO NOTHING`), the audit entry `firm.ai_budget_threshold_reached` and the job `budget_alert.email`, which e-mails the firm's active administrators when SMTP is configured ([AI costs](ai-costs.md#when-the-firms-ai-budget-is-used-up)). It runs in a savepoint: a failure is logged and never fails the AI request |
 
 **Rate limit.** The four AI endpoints above share one fixed-window limit of **30 requests per user per
 hour** (`rate_limit("ai", 30, 3600)` in `api/analysis.py` and `api/drafts.py`). Exceeding it returns 429

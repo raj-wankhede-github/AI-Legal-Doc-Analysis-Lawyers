@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL) and `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature) and `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
-| **Tables** | 19 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28 |
+| **Tables** | 20 application tables, plus Alembic's own `alembic_version` |
+| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02 |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -50,7 +50,7 @@ Related documents: [Architecture](architecture.md) · [Building blocks](building
 
 ## 2. Entity-relationship overview
 
-All 19 tables. Most `firm_id` links and every "created by" link to `users` are left out to keep the diagram
+All 20 tables. Most `firm_id` links and every "created by" link to `users` are left out to keep the diagram
 readable; §3 and §4 show them.
 
 ```mermaid
@@ -62,6 +62,7 @@ erDiagram
     firms ||--o{ templates : "maintains"
     firms ||--o{ jobs : "queues"
     firms ||--o{ ai_usage : "is billed for"
+    firms ||--o{ firm_budget_alerts : "is alerted through"
     firms |o--o{ audit_events : "is audited in"
     users ||--o{ auth_sessions : "signs in with"
     users ||--o{ case_members : "is member through"
@@ -232,6 +233,7 @@ erDiagram
     cases |o--o{ jobs : "case_id"
     draft_versions }o..o{ ai_usage : "ai_usage_ids JSON, no FK"
     cases |o..o{ audit_events : "case_id, no FK"
+    firms ||--o{ firm_budget_alerts : "firm_id"
     analysis_runs {
         uuid id PK
         uuid case_id FK
@@ -294,6 +296,16 @@ erDiagram
         string status "queued, running, succeeded or failed"
         int attempts
         timestamp run_after
+    }
+    firm_budget_alerts {
+        uuid id PK
+        uuid firm_id FK
+        date month "first day of the UTC month"
+        int threshold "90 or 100, unique per firm and month"
+        numeric budget_usd
+        numeric spent_usd
+        string email_status
+        json emailed_user_ids "ids only"
     }
     audit_events {
         uuid id PK
@@ -660,7 +672,7 @@ session to `job.firm_id`)
 |---|---|---|
 | `id` | uuid | PK |
 | `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
-| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` |
+| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` |
 | `payload` | JSON | Ids only, never document text. At most 4 KB (`jobs.MAX_PAYLOAD_BYTES`). See §7.8 |
 | `status` | varchar(20) | `queued` · `running` · `succeeded` · `failed` |
 | `attempts`, `max_attempts` | integer | `max_attempts` defaults to 3. Retries back off `30 s × 2^attempts` |
@@ -695,6 +707,30 @@ PostgreSQL claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`. SQLite uses a c
 | `request_id` | varchar(200), null | The provider's request id, for support cases |
 | `created_at` | timestamptz | |
 
+#### `firm_budget_alerts`: the first time a firm reached 90% and 100% of its monthly AI budget in a month
+
+`models/ops.py` · `FirmBudgetAlert` · **RLS: yes** · migration `0005` (2026-11-02, follow-up FU-2)
+
+One row per firm, UTC month and threshold, written by `services/usage.py` after a charged usage row when the
+firm's spend in that month reaches the threshold of a budget above 0. The row is claimed with
+`INSERT … ON CONFLICT DO NOTHING … RETURNING` on the unique key (`claim_budget_alert`) after a `FOR NO KEY UPDATE`
+lock on the firm row, so concurrent requests and jobs create it once; only the request that created it writes the
+audit event `firm.ai_budget_threshold_reached` and queues the `budget_alert.email` job, in the same transaction as
+the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE). Leading column of the unique key |
+| `month` | date | First day of the UTC month |
+| `threshold` | smallint | `90` or `100` (`ck_firm_budget_alerts_threshold`). Unique together with `firm_id` and `month` (`uq_firm_budget_alerts_firm_id_month_threshold`) |
+| `budget_usd` | numeric(10,2) | The budget when the threshold was reached, in US$. A budget raised later in the month does not create a second row for the same threshold |
+| `spent_usd` | numeric(12,6) | The month's spend at that moment, including the usage row that reached it, in US$ |
+| `email_status` | varchar(30) | `pending` (job queued) · `sent` · `skipped_no_smtp` (e-mail off) · `skipped_no_recipients` (no active administrator) · `superseded` (a 90% alert once the 100% alert of the month exists) · `failed` (`ck_firm_budget_alerts_email_status`) |
+| `emailed_at` | timestamptz, null | When the e-mail had reached every active administrator |
+| `emailed_user_ids` | JSON, null | Ids (strings) of the administrators the e-mail has reached, so a retried job writes to nobody twice. Never addresses |
+| `created_at` | timestamptz | |
+
 #### `audit_events`: append-only security and audit log
 
 `models/ops.py` · `AuditEvent` · **RLS: yes**, with special INSERT rules (§5). On PostgreSQL the table is
@@ -721,6 +757,7 @@ actions came with the India legal profile, `auth.login.mfa_pending` with the UI 
 `case.created`, `case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`,
 `document.deleted`, `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`,
 `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
+`firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02),
 `firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
 `invitation.revoked`,
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
@@ -755,13 +792,14 @@ WITH CHECK (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid)
 
 Without a tenant, these tables return zero rows and reject writes (fail closed).
 
-Migration `0002` (§12) added no table, so the RLS set below is unchanged. Its new columns live in tables that
-already have the `tenant_isolation` policy (`cases`, `documents`, `chunks`, `taxonomy_items`, `templates`) or are
-exempt from RLS by design (`firms`, `users`), and the table-level grants cover new columns. Code that writes
-tenant rows outside an HTTP request sets the tenant itself before its first write: the worker per job,
-`python -m verdictum.cli create-admin` right after the firm row exists, and the demo seed per firm. Installing a
-legal profile's default taxonomy and templates (`services/legal_profiles.py`) refuses to run unless the session is
-already scoped to that firm (`TenantNotSetError`); it never sets the tenant itself.
+Migration `0005` added the tenant table `firm_budget_alerts` with ENABLE and FORCE RLS, the `tenant_isolation`
+policy and the same grants as the other tenant tables. Migration `0002` (§12) added no table. Its new columns live
+in tables that already have the `tenant_isolation` policy (`cases`, `documents`, `chunks`, `taxonomy_items`,
+`templates`) or are exempt from RLS by design (`firms`, `users`), and the table-level grants cover new columns.
+Code that writes tenant rows outside an HTTP request sets the tenant itself before its first write: the worker per
+job, `python -m verdictum.cli create-admin` right after the firm row exists, and the demo seed per firm.
+Installing a legal profile's default taxonomy and templates (`services/legal_profiles.py`) refuses to run unless
+the session is already scoped to that firm (`TenantNotSetError`); it never sets the tenant itself.
 
 | Table | `firm_id` | RLS | Why |
 |---|---|---|---|
@@ -771,7 +809,7 @@ already scoped to that firm (`TenantNotSetError`); it never sets the tenant itse
 | `invitations` | yes | no | The public link is resolved by token hash |
 | `rate_limit_buckets` | no | no | Keyed by IP address, user id or e-mail hash |
 | `jobs` | yes | no | The worker claims jobs across firms, then scopes the handler session |
-| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage` | yes | **yes** | `tenant_isolation` |
+| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `firm_budget_alerts` | yes | **yes** | `tenant_isolation` |
 | `audit_events` | yes (nullable) | **yes** | `tenant_isolation`, plus `audit_insert_untenanted` (below) |
 
 `audit_events` also has the INSERT-only policy `audit_insert_untenanted`:
@@ -802,7 +840,10 @@ refusal on a LATIN2 database, the backfill of existing rows, the downgrade to th
 locale fallback), the CLI's `create-admin --legal-profile in --install-defaults` and a concurrent profile switch
 plus defaults installation as the application role (`tests/test_postgres_profiles.py`), and two concurrent
 language changes of one document (`tests/test_postgres_document_language.py`: one wins, one job, the other gets
-409).
+409). For migration `0005`: the downgrade to the exact `0004` schema, and, as the application role, two requests
+that reach the AI budget at the same time (one alert, one audit event and one job per threshold), a request that
+waits for the firm lock and counts the cost of the one before it, and alerts invisible to another firm
+(`tests/test_postgres_budget_alerts.py`).
 
 ---
 
@@ -1068,6 +1109,7 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 | `analysis.run` | `{"analysis_id": "uuid"}` | `services/analysis.run_analysis_job` |
 | `draft.generate` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_generation` |
 | `draft.revise` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_revision` |
+| `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
 
@@ -1135,6 +1177,8 @@ user once and never stored in plaintext.
 | `draft_versions.source` | `ai_generate`, `ai_revise`, `manual_edit` | `ck_draft_versions_source` |
 | `jobs.status` | `queued`, `running`, `succeeded`, `failed` | `ck_jobs_status` |
 | `ai_usage.status` | `ok`, `error`, `refusal`, `truncated` | `ck_ai_usage_status` |
+| `firm_budget_alerts.threshold` | `90`, `100` | `ck_firm_budget_alerts_threshold` |
+| `firm_budget_alerts.email_status` | `pending`, `sent`, `skipped_no_smtp`, `skipped_no_recipients`, `superseded`, `failed` | `ck_firm_budget_alerts_email_status` |
 
 `jobs.kind` and `ai_usage.purpose` have no CHECK constraint. They are validated in code
 (`jobs._CODE_RE`, `services/usage.AI_PURPOSES`).
@@ -1160,7 +1204,7 @@ and `ck_users_locale` if it also becomes a UI language; see
 | TOTP secrets | `users.mfa_secret_enc`, `mfa_pending_secret_enc` | AES-256-GCM (purpose `mfa-secrets`, AAD bound to the user) |
 | Recovery codes | `users.mfa_recovery_hashes` | Keyed HMAC-SHA256 |
 | **Extracted document text and AI output** | `document_pages.text`, `chunks.text`, `analysis_runs.result`, `qa_exchanges.question` and `answer`, `draft_versions.content` and `feedback`, `drafts.instructions` and `generation_progress` | **Plaintext in the database.** Protect them with database-level controls: disk or volume encryption, restricted access, encrypted backups. See [Security](security.md) |
-| Personal data in operational tables | `users` (name, e-mail), `invitations.email`, `auth_sessions.ip` and `user_agent`, `audit_events.ip`, `user_agent` and `details` (for example the case title in `case.deleted`), `rate_limit_buckets.key` (may contain an IP address), `cases.title`, `client_name` and `opposing_party` | Plaintext. Retention is described in §10 |
+| Personal data in operational tables | `users` (name, e-mail), `firm_budget_alerts.emailed_user_ids` (user ids only), `invitations.email`, `auth_sessions.ip` and `user_agent`, `audit_events.ip`, `user_agent` and `details` (for example the case title in `case.deleted`), `rate_limit_buckets.key` (may contain an IP address), `cases.title`, `client_name` and `opposing_party` | Plaintext. Retention is described in §10 |
 
 ---
 
@@ -1182,8 +1226,9 @@ What the code deletes, when, and what it keeps.
 
 **Not implemented in v1 (decide before production):**
 
-* No retention period for `audit_events`, `ai_usage`, finished `jobs` or old `invitations`. They grow without
-  limit. `audit_events` cannot be pruned through the application role at all. Even the table owner's
+* No retention period for `audit_events`, `ai_usage`, `firm_budget_alerts` (at most two rows per firm and
+  month), finished `jobs` or old `invitations`. They grow without limit. `audit_events` cannot be pruned
+  through the application role at all. Even the table owner's
   `DELETE` is rejected while the append-only trigger exists, so pruning would need a deliberate, audited
   procedure with the schema-owner role or a superuser (temporarily removing the trigger).
 * No firm deletion or offboarding. `audit_events.firm_id` is NO ACTION and the table is append-only, so a
@@ -1206,7 +1251,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Four migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL) and `0004` (the firm's AI model settings), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Five migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings) and `0005` (the AI budget alerts), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
@@ -1223,6 +1268,7 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 | `0002_languages_and_legal_profile.py` (`0002`, revises `0001`) | 2026-10-20 | Hindi and Marathi, per-document content languages and the legal profile (below). No new tables |
 | `0003_prefix_search_index.py` (`0003`, revises `0002`) | 2026-10-27 | PostgreSQL only: the GIN index `ix_chunks_fts_simple` for the prefix match of Hungarian and English search (§6). Nothing else; its downgrade drops the index |
 | `0004_firm_ai_model_settings.py` (`0004`, revises `0003`) | 2026-10-28 | The nullable column `firms.ai_model_settings` (JSON, JSONB on PostgreSQL); existing firms get `NULL`, so every feature keeps the deployment default. No table, policy or grant change (`firms` is RLS-exempt). Its downgrade drops the column, and with it every firm's choice |
+| `0005_firm_budget_alerts.py` (`0005`, revises `0004`) | 2026-11-02 | The tenant table `firm_budget_alerts` (§4.5) with its unique key and CHECKs, and on PostgreSQL ENABLE and FORCE RLS, the `tenant_isolation` policy and SELECT, INSERT, UPDATE and DELETE for the application role. Existing firms get no rows: the first charged call above a threshold after the upgrade creates the alert. Its downgrade revokes the grants, drops the policy and the table (the alerts are lost; their audit events stay) |
 
 ### 12.1 What migration `0002` changes
 

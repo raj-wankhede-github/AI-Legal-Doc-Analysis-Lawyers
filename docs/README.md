@@ -29,7 +29,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 |---|---|
 | [architecture.md](architecture.md) | arc42 and C4 overview: quality goals, constraints, system context, containers, and sequence diagrams for login with MFA, ingestion and OCR, analysis, Q&A, drafting, revision and DOCX export. Also deployment, cross-cutting concepts, **why this architecture fits Verdictum** (with the alternatives considered), and risks and technical debt. |
 | [building-blocks.md](building-blocks.md) | The building-block view at three levels: containers; backend and frontend packages; and the ingestion pipeline, AI layer, drafting and auth/security in detail. For each block: its responsibility, key files, interfaces, dependencies and owning tests. |
-| [data-model.md](data-model.md) | ER diagrams for all 19 tables, a catalogue of every table, tenant scoping and Row-Level Security, the shapes of the JSON columns (analysis results, draft versions and more), and retention and deletion behaviour. |
+| [data-model.md](data-model.md) | ER diagrams for all 20 tables, a catalogue of every table, tenant scoping and Row-Level Security, the shapes of the JSON columns (analysis results, draft versions and more), and retention and deletion behaviour. |
 | [adr/README.md](adr/README.md) | 15 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
 | [design/indic/README.md](design/indic/README.md) | The design of the Hindi, Marathi and India legal profile work (decisions, schema, test plan, work packages) and its status per phase. A planning document: where it disagrees with the code or these docs, the code and these docs are right. |
 

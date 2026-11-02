@@ -19,8 +19,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 > development: all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has
 > been no independent security review or penetration test. No lawyer has reviewed the legal content: the
 > Hungarian content has not been reviewed by a Hungarian lawyer, and the India content not by an Indian
-> advocate. Smaller open items (functional browser end-to-end tests, e-mail delivery, password reset, malware
-> scanning, the native-speaker review of the Hindi and Marathi texts) are listed under
+> advocate. Smaller open items (functional browser end-to-end tests, e-mail delivery of invitations, password
+> reset, malware scanning, the native-speaker review of the Hindi and Marathi texts) are listed under
 > [Status and roadmap](#status-and-roadmap).
 
 | | |
@@ -309,7 +309,7 @@ flowchart LR
 | **Iterative lawyer review and revision** | Flagged paragraphs are highlighted and navigable, and the lawyer can flag any other paragraph by hand. Manual edits are saved as immutable versions with conflict detection. The AI can revise selected sections based on the lawyer's feedback. Versions can be compared with a word diff. Drafts move through the statuses draft → in review → final. |
 | **Editable Word export** | A4 DOCX with an AI-review notice, citation markers and a sources list, Word comments on flagged paragraphs, and missing-data markers in bold red. |
 | **Hungarian user interface** | Every screen is fully translated into Hungarian. Each user picks Magyar or English in the language dropdown, and the choice is saved on their account and on the device. English is the default and fallback language. Translation keys in all four interface languages are kept identical by a test. Hindi and Marathi are selectable too, as machine translations awaiting native review. |
-| **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget: once it is reached, lawyers can no longer ask questions, run analyses, generate drafts or revise with AI (`402 ai_budget_exceeded`, "The firm's monthly AI budget has been used up. Please contact your administrator."; the case screens say so before the click and disable the AI buttons), while everything that does not call Claude keeps working ([details](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up)). AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
+| **Cost control** | Every provider call is recorded and priced. Firms can set a monthly AI budget: once it is reached, lawyers can no longer ask questions, run analyses, generate drafts or revise with AI (`402 ai_budget_exceeded`, "The firm's monthly AI budget has been used up. Please contact your administrator."; the case screens say so before the click and disable the AI buttons), while everything that does not call Claude keeps working ([details](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up)). From 90% of the budget administrators see a notice on every page; the moment 90% and 100% are first reached in a month goes into the audit log and, when the deployment has configured e-mail (SMTP), to every active administrator by e-mail. AI requests are limited to 30 per hour per user. Admins get a usage report by purpose, user and case. |
 | **Model and effort per AI feature** | A firm administrator chooses the Claude model (Opus 5.5, Sonnet 5.5 or Haiku 5.5) and the effort for each AI feature, for the whole firm. Lawyers and assistants do not see the setting, and every change is audited with the previous and new model and effort ([below](#ai-model-and-effort-per-feature-firm-admins-only)). |
 | **Evaluation without an API key** | The offline demo provider runs the whole product deterministically and labels it clearly ([below](#demo-offline-mode)). |
 
@@ -549,8 +549,9 @@ a real server with a domain and automatic TLS, work through the *PRODUCTION CHEC
    categories and templates (for a Hungarian firm the four default templates of
    `backend/verdictum/services/template_library.py`).
 2. **Templates** (*Sablonok*): create or adapt the firm's drafting templates.
-3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not send e-mail; the admin copies the one-time
-   invitation link, which is valid for 72 hours.
+3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not e-mail invitations (the only e-mail it sends
+   is the AI budget alert to administrators, when SMTP is configured); the admin copies the one-time invitation
+   link, which is valid for 72 hours.
 4. Create a case, upload the five files from `samples/`, and run the guided analysis.
 
 ### Demo data (evaluation only)
@@ -693,11 +694,11 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
 │   ├── verdictum/
 │   │   ├── api/                  thin FastAPI routers; deps.py = auth, tenancy, case roles, rate limits
 │   │   ├── services/             domain logic: cases, ingestion/, search, analysis, qa, templates,
-│   │   │                         drafting, docx_export, admin, usage, audit, storage
+│   │   │                         drafting, docx_export, admin, usage, budget_alerts, mail, audit, storage
 │   │   ├── ai/                   provider protocol, Claude/Bedrock client, demo/ provider, context selection,
 │   │   │                         quote verification, pricing, prompts/ (versioned .md), schemas/
 │   │   ├── security/             passwords, sessions, CSRF, MFA, crypto, rate limiting, HTTP middleware
-│   │   ├── models/               SQLAlchemy models (19 tables)
+│   │   ├── models/               SQLAlchemy models (20 tables)
 │   │   ├── schemas/              Pydantic request/response models
 │   │   ├── text/                 Unicode and Devanagari text utilities (folding, scripts, word lists)
 │   │   ├── legal_content/        legal-profile data: Hungarian and India taxonomy, India starter templates
@@ -756,12 +757,14 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   drafting, revision, versions and DOCX export.
 - **Administration.** Users, invitations, firm settings (including the Claude model and effort per AI feature,
   visible to administrators only) and taxonomy, usage and costs, the audit log with CSV export, the job monitor
-  with retry.
+  with retry. When the firm's monthly AI budget is nearly or fully used, administrators see a notice on every
+  page (2026-10-30), and the moment 90% and 100% are first reached in a month is audited and e-mailed to them
+  (2026-11-02; e-mail over SMTP, off unless configured).
 - **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
   translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migrations (`0001_initial` with PostgreSQL RLS, `0002` for legal profiles and
   content languages, `0003` for the search index of the stem-prefix match, `0004` for the firm's AI model and
-  effort per feature); Dockerfiles, Docker Compose and
+  effort per feature, `0005` for the AI budget alerts); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
@@ -858,7 +861,9 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
    drafting, Word export), run in CI.
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
-5. **E-mail delivery of invitations, and a password-reset flow.**
+5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
+   so far only for the AI budget alerts (`backend/verdictum/services/mail.py`); invitations are still copied by
+   hand.
 6. **Review of the legal content** (templates, prompts, demo fixtures): the Hungarian content by a Hungarian
    lawyer, the India content by an Indian advocate.
 7. **Operational hardening.** A hashed Python lock file for reproducible images, egress filtering, monitoring and
@@ -867,7 +872,6 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 **Follow-ups of finished work** are in [docs/follow-ups.md](docs/follow-ups.md), each with an id (FU-n), what
 happens today, a proposal and how to check it. They include:
 
-- an alert for administrators when the AI budget is nearly or fully used;
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - a higher output cap;
 - a smaller passage budget for Haiku 5.5;

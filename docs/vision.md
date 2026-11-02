@@ -1114,6 +1114,9 @@ The usage page has:
 - **Budget bar**: teal below 75%, orange from 75%, red from 90%.
 - **Budget notice**: from 90% of the budget, and once it is used up, administrators also see a notice above
   every page, with links to this page and to the budget setting (lawyers do not).
+- **Budget alert**: the first time a month's spend reaches 90% and 100% of the budget is written to the audit
+  log once per threshold, and, when the deployment has configured e-mail (SMTP), every active administrator gets
+  one e-mail per threshold and month in their interface language.
 - **Charts**: a daily chart that switches between cost and number of calls, and a purpose breakdown
   donut. In demo mode every cost is zero, so the donut is split by call counts instead.
 - **Tables**: the top 10 users and the top 10 cases, each with "show all".
@@ -1267,7 +1270,8 @@ Verdictum deliberately does **not**:
   workflows and do not run in CI.
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
-- No e-mail sending, no password-reset flow and no malware scanning.
+- E-mail is sent only for the AI budget alerts to administrators (when SMTP is configured): invitation links are
+  still copied by hand. No password-reset flow and no malware scanning.
 - No independent security review or penetration test.
 - No lawyer review of the Hungarian legal content, and no advocate review of the India content.
 - No native-speaker review of the Hindi and Marathi interface texts and word lists, and the other open items

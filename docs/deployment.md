@@ -51,6 +51,7 @@ flowchart LR
     WK --> ST
     API -->|"outbound HTTPS<br/>questions and answers"| LLM["Claude API<br/>or Amazon Bedrock"]
     WK -->|"outbound HTTPS<br/>analysis, drafting, OCR fallback"| LLM
+    WK -.->|"SMTP, only when configured<br/>AI budget alerts"| MAIL["Mail server<br/>(the firm's or a provider's)"]
 ```
 
 | Service | Image | Role | Networks | Volumes |
@@ -58,7 +59,7 @@ flowchart LR
 | `db` | `postgres:17-alpine` | System of record, job queue, rate-limit counters, full-text search, Row-Level Security | `data` | `pgdata`, init scripts from `deploy/postgres/init` (read-only) |
 | `migrate` | backend image (`${VERDICTUM_IMAGE_PREFIX}/api:${VERDICTUM_IMAGE_TAG}`) | One-shot: `alembic upgrade head` as the schema-owner role, then exits | `data` | – |
 | `api` | backend image (built from `backend/Dockerfile`) | HTTP API on port 8000, internal only | `data`, `edge` | `storage` |
-| `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs, housekeeping | `data`, `egress` | `storage` |
+| `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs, AI budget alert e-mails ([§5.10](#510-outgoing-e-mail-smtp)), housekeeping | `data`, `egress` | `storage` |
 | `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
 | `seed` | backend image, profile `demo` | One-shot, on demand only: `python -m verdictum.seed` loads the fictional demo data ([§9.1](#91-demo-data-evaluation-only)). Refuses production mode | `data` | `storage`, `./samples` (read-only) |
 
@@ -206,6 +207,12 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider, and only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider |
 | `VERDICTUM_USD_INR_RATE` | `95.95` | `95.95` | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
+| `VERDICTUM_SMTP_HOST` | empty | empty | Mail server for outgoing e-mail; empty turns e-mail off ([§5.10](#510-outgoing-e-mail-smtp)) | Host name or IP address, no scheme or path. Today only the AI budget alerts to firm administrators use it; invitation links are still copied by hand |
+| `VERDICTUM_SMTP_PORT` | `587` | `587` | Port of the mail server | 1–65535. Usually 587 with `starttls`, 465 with `tls` |
+| `VERDICTUM_SMTP_SECURITY` | `starttls` | `starttls` | How the connection is protected | `starttls` (upgrade a plain connection; refused if the server does not offer it), `tls` (TLS from the start), `none` (clear text, for a relay on the same host only). Certificates are verified. **Production: `none` together with a password is refused** |
+| `VERDICTUM_SMTP_USERNAME` / `VERDICTUM_SMTP_PASSWORD` | unset | empty | Sign-in at the mail server | Set both or neither. The password is a secret: keep it in `.env` only (compose has no default for it); it is never logged |
+| `VERDICTUM_SMTP_FROM` | empty | empty | Sender of every e-mail | Required when a host is set: an address, optionally with a name (`Verdictum <noreply@your.domain.tld>`) |
+| `VERDICTUM_SMTP_TIMEOUT_SECONDS` | `10` | `10` | Time-out of the connection and of each reply | > 0 and ≤ 120. A server that does not answer in time is tried again with the job queue's back-off |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
@@ -338,6 +345,42 @@ OCR self-test catches it ([Operations §3.1](operations.md#31-ocr-language-packs
 
 The larger `tessdata_best` models were measured on the OCR proof pages and not adopted: they were not better on the
 clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.md)).
+
+### 5.10 Outgoing e-mail (SMTP)
+
+Verdictum sends one kind of e-mail: the AI budget alert. When a firm first reaches 90% and 100% of its monthly AI
+budget in a UTC month, each active administrator of the firm gets one e-mail per threshold, in their own interface
+language, with the spend and the budget and links to *Usage and costs* and the budget setting
+(`VERDICTUM_PUBLIC_URL`). A 90% alert that has not gone out yet when the budget is used up is replaced by the 100%
+one. The moment is also written to the audit log (`firm.ai_budget_threshold_reached`), with or without e-mail
+([AI costs](ai-costs.md#when-the-firms-ai-budget-is-used-up)). Invitation links are still copied by hand, and there
+is no password reset by e-mail.
+
+E-mail is **off by default** (`VERDICTUM_SMTP_HOST` empty): the alert is then recorded with the e-mail status
+`skipped_no_smtp` and nothing is sent. To turn it on, set in `.env` and run `docker compose up -d`:
+
+```bash
+VERDICTUM_SMTP_HOST=smtp.your-provider.example
+VERDICTUM_SMTP_PORT=587
+VERDICTUM_SMTP_SECURITY=starttls
+VERDICTUM_SMTP_USERNAME=verdictum@your.domain.tld
+VERDICTUM_SMTP_PASSWORD=...                       # from the provider; never commit it
+VERDICTUM_SMTP_FROM=Verdictum <noreply@your.domain.tld>
+```
+
+- The `worker` container sends the e-mail (it is on the `egress` network); the `api` container never does. The
+  host's firewall must let the worker reach the mail server's port.
+- The sender domain needs SPF and DKIM records for the mail server you use, or the e-mails may land in spam.
+- One connection per alert; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
+- A server that cannot be reached, times out or answers `4xx` is tried again with the job queue's back-off (five
+  attempts over about 15 minutes). A refused sign-in, a TLS failure or a refused address fails the job; it shows
+  under Admin → Jobs as *AI budget alert e-mail*, and *Retry* e-mails only the administrators who did not get it.
+- Logs name the alert, the threshold and the number of recipients, never an address, a subject, a body, an
+  amount or the password ([Security](security.md#outgoing-e-mail)).
+
+To check the configuration without spending money, lower a test firm's budget to a few cents on a stack with a
+paid provider, or look at the e-mail status of the alerts in the database (`firm_budget_alerts.email_status`); the
+demo provider costs nothing and therefore never triggers an alert.
 
 ## 6. TLS and the Caddy edge
 
@@ -747,6 +790,9 @@ Deployment-specific items; the security checklist is in
       backups.
 - [ ] AI provider chosen deliberately; for Bedrock, `boto3`/`botocore` added and a test call made; firm AI
       budget set; vision OCR decided per firm ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)).
+- [ ] E-mail decided: either `VERDICTUM_SMTP_*` set (SPF and DKIM for the sender domain, worker allowed to reach
+      the mail server) so administrators get the AI budget alerts, or left off on purpose
+      ([§5.10](#510-outgoing-e-mail-smtp)).
 - [ ] Backups scheduled, encrypted with `age`, copied off the host, and a restore drill done.
 - [ ] Log collection and monitoring of `/api/ready` and of job failures in place ([Operations](operations.md)).
 - [ ] Firm bootstrapped with `--mfa-required`; taxonomy and templates created; demo provider switched off if real
@@ -768,6 +814,7 @@ Deployment-specific items; the security checklist is in
 | No hashed lock file for Python dependencies | The backend image resolves the `pyproject.toml` lower bounds at build time (wheels only), so rebuilds can pick up newer versions | Add a hashed lock file (for example `uv` or `pip-tools`) |
 | `VERDICTUM_SEED_PASSWORD` is not passed to the `seed` service | A value in `.env` is ignored; supply the password with `--password-stdin` or `-e VERDICTUM_SEED_PASSWORD` (the public demo password is used only for a localhost `VERDICTUM_PUBLIC_URL`) | Add the variable to the `seed` service's `environment` in `docker-compose.yml` |
 | Single host only | No shared file storage, no high availability | Object-storage `StorageBackend`, managed PostgreSQL |
+| E-mail sent to a real mail server not exercised | The SMTP code is tested against a fake `smtplib` only; delivery, spam filtering and a provider's STARTTLS or sign-in rules were not observed | Send a test alert through the chosen provider before go-live ([§5.10](#510-outgoing-e-mail-smtp)) |
 | `backups/` not in `.gitignore` | Backups written into the repository folder could be committed by mistake | Use a `VERDICTUM_BACKUP_DIR` outside the repository; add `backups/` to `.gitignore` |
 | Trivy image scanning runs only in CI | New critical CVEs in base images can appear between builds | Rebuild regularly; Dependabot proposes base-image updates |
 | Hindi and Marathi OCR measured on synthetic pages only | Accuracy on real Indian scans (stamps, handwriting, poor photocopies) is unknown, and the confidence threshold does not catch every poor reading | Measure on real scans; switch the vision fallback on for firms with poor scans ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |

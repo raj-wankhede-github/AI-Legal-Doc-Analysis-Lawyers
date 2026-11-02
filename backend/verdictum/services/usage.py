@@ -10,22 +10,36 @@
 
 Budget months are calendar months in UTC. The check is a soft limit: requests already admitted when the budget
 is reached still complete (and are recorded).
+
+Budget alerts (follow-up FU-2): after a charged usage row, :func:`record_usage` checks whether the firm's
+spend in that UTC month has reached 90% or 100% of a budget above 0 (``BUDGET_ALERT_THRESHOLDS``). The first
+row that does so creates a ``FirmBudgetAlert`` with ``INSERT … ON CONFLICT DO NOTHING``; only that request
+writes the audit entry ``firm.ai_budget_threshold_reached`` and queues the e-mail job ``budget_alert.email``
+(``services/budget_alerts.py``), all in the caller's transaction. A lock on the firm row (``FOR NO KEY
+UPDATE``, held until the caller commits) makes concurrent requests add up the spend one after the other, so
+the last of them sees the others' costs. The check runs in a savepoint: if it fails, it is logged and rolled
+back, and the usage row and the caller's work stay as they are. A budget changed later in the month does not
+create a second alert for a threshold already recorded.
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from verdictum import timeutils
+from verdictum import jobs, timeutils
 from verdictum.ai.pricing import COST_QUANTUM, cost
 from verdictum.ai.provider import AIError, AIRefusalError, AITruncatedError, LLMUsage
 from verdictum.errors import AppError
-from verdictum.models import AI_USAGE_STATUSES, AIUsage, Firm
+from verdictum.models import AI_USAGE_STATUSES, BUDGET_ALERT_THRESHOLDS, AIUsage, Firm, FirmBudgetAlert
+from verdictum.services import audit
 
 AI_PURPOSES = (
     "analysis.facts",
@@ -39,6 +53,11 @@ AI_PURPOSES = (
 _MAX_ERROR_CODE = 64
 _MAX_REQUEST_ID = 200
 _MAX_NAME = 100
+BUDGET_ALERT_ACTION = "firm.ai_budget_threshold_reached"
+BUDGET_ALERT_JOB = "budget_alert.email"
+BUDGET_ALERT_JOB_ATTEMPTS = 5
+
+logger = logging.getLogger("verdictum.services.usage")
 
 
 def month_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
@@ -107,6 +126,7 @@ def record_usage(
     )
     db.add(row)
     db.flush()
+    _note_budget_thresholds(db, row)
     return row
 
 
@@ -138,9 +158,9 @@ def record_failure(
     )
 
 
-def month_to_date_spend(db: Session, firm_id: uuid.UUID) -> Decimal:
-    """Total ``cost_usd`` of the firm's AI usage in the current UTC calendar month."""
-    start, end = month_bounds()
+def month_to_date_spend(db: Session, firm_id: uuid.UUID, *, now: datetime | None = None) -> Decimal:
+    """Total ``cost_usd`` of the firm's AI usage in the UTC month of ``now`` (default: the current month)."""
+    start, end = month_bounds(now)
     total = db.execute(
         select(func.coalesce(func.sum(AIUsage.cost_usd), 0)).where(
             AIUsage.firm_id == firm_id, AIUsage.created_at >= start, AIUsage.created_at < end
@@ -173,4 +193,113 @@ def check_budget(db: Session, firm: Firm) -> None:
             "ai_budget_exceeded",
             402,
             "The firm's monthly AI budget has been reached. A firm administrator can raise it.",
+        )
+
+
+# --------------------------------------------------------------------------- budget alerts (FU-2)
+def thresholds_reached(spent: Decimal, budget: Decimal) -> list[int]:
+    """The alert thresholds (percent of a budget above 0) that ``spent`` has reached, lowest first."""
+    return [threshold for threshold in BUDGET_ALERT_THRESHOLDS if spent * 100 >= Decimal(budget) * threshold]
+
+
+def claim_budget_alert(
+    db: Session, *, firm_id: uuid.UUID, month: date, threshold: int, budget: Decimal, spent: Decimal
+) -> uuid.UUID | None:
+    """Insert the alert of ``(firm_id, month, threshold)`` unless it exists; its id if this call created it.
+
+    One ``INSERT … ON CONFLICT DO NOTHING … RETURNING`` statement: of two transactions inserting the same key,
+    the second waits for the first and gets ``None`` once the first commits (PostgreSQL), so exactly one
+    caller goes on to write the audit entry and queue the e-mail.
+    """
+    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    statement = (
+        insert(FirmBudgetAlert)
+        .values(
+            id=uuid.uuid4(),
+            firm_id=firm_id,
+            month=month,
+            threshold=threshold,
+            budget_usd=budget,
+            spent_usd=spent,
+            email_status="pending",
+            created_at=timeutils.utcnow(),
+        )
+        .on_conflict_do_nothing(index_elements=["firm_id", "month", "threshold"])
+        .returning(FirmBudgetAlert.id)
+    )
+    alert_id: uuid.UUID | None = db.execute(statement).scalar_one_or_none()
+    return alert_id
+
+
+def _note_budget_thresholds(db: Session, row: AIUsage) -> None:
+    """Record the budget thresholds this usage row makes the firm reach (see the module docstring).
+
+    Never raises: a failure is logged (without amounts) and its savepoint rolled back, so the usage row and
+    the caller's work are kept and the AI request does not fail because of an alert.
+    """
+    if row.cost_usd <= 0:
+        return  # the month's spend did not grow (demo provider, call failed before the provider answered)
+    firm = db.get(Firm, row.firm_id)
+    if firm is None or firm.monthly_ai_budget_usd is None or firm.monthly_ai_budget_usd <= 0:
+        return  # unlimited, or AI switched off on purpose (budget 0): no alerts
+    try:
+        with db.begin_nested():
+            _record_thresholds(db, row)
+    except Exception as exc:
+        # The engine hides bound parameters, so the traceback holds no amounts or ids beyond those below.
+        logger.error(
+            "ai_budget.threshold_check_failed",
+            extra={"firm_id": str(row.firm_id), "usage_id": str(row.id), "error_type": type(exc).__name__},
+            exc_info=True,
+        )
+
+
+def _record_thresholds(db: Session, row: AIUsage) -> None:
+    # Serialise the check per firm until the caller commits: a concurrent request waits here and then adds
+    # up a spend that includes this row. NO KEY UPDATE does not block the foreign-key checks of inserts that
+    # point at the firm. (SQLite ignores the clause; it allows one writer at a time anyway.)
+    locked = db.scalar(
+        select(Firm.monthly_ai_budget_usd).where(Firm.id == row.firm_id).with_for_update(key_share=True)
+    )
+    if locked is None or locked <= 0:
+        return
+    budget = Decimal(locked)
+    spent = month_to_date_spend(db, row.firm_id, now=row.created_at)
+    reached = thresholds_reached(spent, budget)
+    if not reached:
+        return
+    start, _ = month_bounds(row.created_at)
+    month = date(start.year, start.month, 1)
+    for threshold in reached:
+        alert_id = claim_budget_alert(
+            db, firm_id=row.firm_id, month=month, threshold=threshold, budget=budget, spent=spent
+        )
+        if alert_id is None:
+            continue  # recorded before, by this or another request
+        audit.record(
+            db,
+            action=BUDGET_ALERT_ACTION,
+            actor=None,
+            firm_id=row.firm_id,
+            target_type="firm",
+            target_id=row.firm_id,
+            details={
+                "threshold": threshold,
+                "month": month.strftime("%Y-%m"),
+                "budget_usd": str(budget.quantize(Decimal("0.01"))),
+                "spent_usd": str(spent),
+                "alert_id": str(alert_id),
+                "usage_id": str(row.id),
+            },
+        )
+        jobs.enqueue(
+            db,
+            firm_id=row.firm_id,
+            kind=BUDGET_ALERT_JOB,
+            payload={"alert_id": str(alert_id)},
+            max_attempts=BUDGET_ALERT_JOB_ATTEMPTS,
+        )
+        logger.info(
+            "ai_budget.threshold_reached",
+            extra={"firm_id": str(row.firm_id), "alert_id": str(alert_id), "threshold": threshold},
         )

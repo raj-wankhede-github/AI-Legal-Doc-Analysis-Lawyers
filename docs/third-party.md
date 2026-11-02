@@ -406,10 +406,12 @@ flowchart LR
 | **Anthropic Claude API** | `VERDICTUM_LLM_PROVIDER=anthropic` | `api` for Q&A; `worker` for analysis, drafting, revision and the optional vision OCR | The system prompt; the case metadata (title, reference number, case type, procedural stage, client and opposing party, description up to 4,000 characters); the selected passages of **one** case, within `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`, labelled with their document's file name and page label; the lawyer's question, guidance or revision feedback; and earlier verified results. For drafting, also the template's outline and section instructions; for a revision, also the current section text. With `VERDICTUM_OCR_VISION_FALLBACK=true` and the firm's own switch on (off for new India-profile firms), rendered page images of poorly scanned pages are sent as well, one page per request with a fixed prompt. User names and e-mail addresses are not included in AI requests. | Billed per token. The default model `claude-opus-5-5` is priced in `backend/verdictum/ai/pricing.py` at USD 4.00 (input), 20.00 (output), 5.00 (5-minute cache write), 8.00 (1-hour cache write, used by Q&A) and 0.20 (cache read) per million tokens. A firm administrator can put a feature on Claude Sonnet 5.5 or Claude Haiku 5.5 instead; each call is priced at the rates of the model that answered (all rows, including Haiku 5.5's higher price above 100,000 prompt tokens, in [ai-costs.md §4](ai-costs.md#4-prices)). Prompt caching lowers the cost of repeated input. Every call is recorded in `ai_usage`, and firms can set a monthly budget. |
 | **Amazon Bedrock** | `VERDICTUM_LLM_PROVIDER=bedrock`, region `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`) | Same as above | Same as above, sent to AWS in the configured region. A region that offers Claude only on the Global endpoint type, such as Mumbai (`ap-south-1`), routes requests across regions. The default model, Claude Opus 5.5, is listed on the Global endpoint type, so confirm with AWS that requests from `eu-central-1` stay in the EU before relying on EU residency (status 2026-10-27, verify; [deployment.md §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) | Billed by AWS at Bedrock prices. Verdictum's cost tracking uses the Anthropic list prices in `pricing.py` unless they are overridden with `set_price`, so recorded costs can differ from the AWS invoice. There is no server-side refusal fallback on Bedrock. |
 | **ACME certificate authority** (Let's Encrypt or ZeroSSL, through Caddy) | `VERDICTUM_SITE_ADDRESS` is a public domain name | `web` | The domain name and the ACME account. No case data. | Free |
+| **Mail server** (the firm's own or an e-mail provider, over SMTP with STARTTLS or TLS) | `VERDICTUM_SMTP_HOST` is set (off by default) | `worker` | The AI budget alert, once per threshold (90%, 100%) and month: the administrator's name and e-mail address, the firm's name, the month, the spend and the budget, links to the instance. No case data or document content. Sent with the standard library's `smtplib` (no extra dependency) | The provider's terms |
 
 **What is never contacted.** There are no analytics, telemetry, error-tracking or advertising services. There is
-no CDN and no external font. No e-mail is sent: invitation links are copied by the administrator. With the default
-`demo` provider, **no request leaves the host at all**.
+no CDN and no external font. E-mail is sent only for the AI budget alerts, and only when SMTP is configured (row
+above); invitation links are copied by the administrator. With the default `demo` provider and e-mail off, **no
+request leaves the host at all**.
 
 **Development mode only.** When `VERDICTUM_ENV` is not `production`, the interactive API docs at `/api/docs`
 (FastAPI's Swagger UI) load their JavaScript and CSS from `cdn.jsdelivr.net` and an icon from
@@ -425,8 +427,8 @@ cache entries on the provider side: 5 minutes for analysis and drafting, 1 hour 
 
 **Network egress.** In `docker-compose.yml` the database network is `internal: true`, so it has no route out. The
 `api` container (on the `edge` network) and the `worker` container (on the `egress` network) can reach the
-internet. They are not yet restricted to the provider endpoints ([security.md](security.md#known-gaps-and-residual-risks),
-gap 15).
+internet. They are not yet restricted to the provider endpoints and, for the worker, the mail server
+([security.md](security.md#known-gaps-and-residual-risks), gap 15).
 
 ---
 

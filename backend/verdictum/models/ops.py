@@ -1,19 +1,43 @@
-"""Operational models: background jobs, AI usage/cost records and the append-only audit log."""
+"""Operational models: background jobs, AI usage/cost records, budget alerts and the append-only audit log."""
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Numeric, String, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from verdictum.db import Base, JSONType, utcnow_default
 
 JOB_STATUSES = ("queued", "running", "succeeded", "failed")
 AI_USAGE_STATUSES = ("ok", "error", "refusal", "truncated")
+# Shares of the monthly AI budget (percent) that are recorded once per firm and UTC month.
+BUDGET_ALERT_THRESHOLDS = (90, 100)
+# pending: the e-mail job is queued; sent: every active administrator got it; skipped_no_smtp: e-mail is off
+# (VERDICTUM_SMTP_HOST empty); skipped_no_recipients: the firm has no active administrator; superseded: the
+# 100% alert of the same month exists, so the 90% e-mail is not sent; failed: the e-mail job failed for good.
+BUDGET_ALERT_EMAIL_STATUSES = (
+    "pending",
+    "sent",
+    "skipped_no_smtp",
+    "skipped_no_recipients",
+    "superseded",
+    "failed",
+)
 
 
 class Job(Base):
@@ -70,6 +94,40 @@ class AIUsage(Base):
     status: Mapped[str] = mapped_column(String(20), default="ok")
     error_code: Mapped[str | None] = mapped_column(String(64), default=None)
     request_id: Mapped[str | None] = mapped_column(String(200), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
+
+
+class FirmBudgetAlert(Base):
+    """The moment a firm first reached a share of its monthly AI budget in a UTC month (migration 0005).
+
+    Written only by ``services.usage`` with ``INSERT … ON CONFLICT DO NOTHING`` on the unique key
+    ``(firm_id, month, threshold)``, so concurrent requests create one row; only the request that created it
+    writes the audit entry ``firm.ai_budget_threshold_reached`` and queues the e-mail job
+    (``services.budget_alerts``). ``budget_usd`` and ``spent_usd`` are the values at that moment, in US$.
+    ``emailed_user_ids`` lists the administrators (ids only) the e-mail has reached, so a retried job does not
+    write to them twice.
+    """
+
+    __tablename__ = "firm_budget_alerts"
+    __table_args__ = (
+        UniqueConstraint("firm_id", "month", "threshold"),
+        CheckConstraint("threshold IN (90, 100)", name="threshold"),
+        CheckConstraint(
+            "email_status IN ('pending', 'sent', 'skipped_no_smtp', 'skipped_no_recipients', 'superseded', "
+            "'failed')",
+            name="email_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    firm_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"))
+    month: Mapped[date] = mapped_column(Date)  # first day of the UTC month
+    threshold: Mapped[int] = mapped_column(SmallInteger)
+    budget_usd: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    spent_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    email_status: Mapped[str] = mapped_column(String(30), default="pending")
+    emailed_at: Mapped[datetime | None] = mapped_column(default=None)
+    emailed_user_ids: Mapped[list[str] | None] = mapped_column(JSONType, default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
 

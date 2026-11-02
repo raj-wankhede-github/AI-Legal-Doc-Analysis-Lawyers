@@ -9,7 +9,8 @@ Revision 0002 (languages and legal profile) is covered both ways: existing rows 
 Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema. Revision 0003 adds one GIN index
 (``ix_chunks_fts_simple``, the prefix arm of the Hungarian and English search) and nothing else. Revision 0004
 adds the nullable JSON column ``firms.ai_model_settings`` (model and effort per AI feature) and nothing else;
-``firms`` stays RLS-exempt.
+``firms`` stays RLS-exempt. Revision 0005 adds the tenant table ``firm_budget_alerts`` (AI budget alerts,
+FU-2) with RLS, its policy and grants, and a downgrade to 0004 leaves exactly the 0004 schema.
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -45,7 +46,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0004"
+HEAD = "0005"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -63,12 +64,14 @@ RLS_TABLES = frozenset(
         "draft_versions",
         "ai_usage",
         "audit_events",
+        "firm_budget_alerts",
     }
 )
 RLS_EXEMPT_TABLES = frozenset(
     {"firms", "users", "auth_sessions", "invitations", "rate_limit_buckets", "jobs"}
 )
 APP_TABLES = RLS_TABLES | RLS_EXEMPT_TABLES
+BUDGET_ALERTS = "firm_budget_alerts"  # revision 0005
 FTS_INDEX = "ix_chunks_fts"
 FTS_EN = "ix_chunks_fts_en"
 FTS_DEVA = "ix_chunks_fts_deva"
@@ -289,6 +292,18 @@ def pg_catalog_snapshot(connection: Connection, role: str) -> dict[str, Any]:
     }
 
 
+def without_budget_alerts(catalog: dict[str, Any]) -> dict[str, Any]:
+    """``catalog`` without the objects of revision 0005's table, for cycles that re-upgrade past 0004."""
+    table = BUDGET_ALERTS
+    return {
+        "indexdefs": [row for row in catalog["indexdefs"] if f" ON public.{table} " not in row[1]],
+        "rls": [row for row in catalog["rls"] if row[0] != table],
+        "policies": [row for row in catalog["policies"] if row[0] != table],
+        "triggers": catalog["triggers"],
+        "grants": [row for row in catalog["grants"] if row[0] != table],
+    }
+
+
 # Rows of a database at revision 0001, written with plain SQL (the ORM already has the 0002 columns).
 SEED_IDS = {
     name: uuid.uuid4() for name in ("firm", "user", "item", "case", "document", "page", "chunk", "tpl")
@@ -381,7 +396,8 @@ def test_offline_sql_contains_postgres_hardening() -> None:
     rw_grant = next(line for line in sql.splitlines() if "GRANT SELECT, INSERT, UPDATE, DELETE" in line)
     assert "audit_events" not in rw_grant and "alembic_version" not in rw_grant
     assert "Pw-9f3kQz-never-logged" not in sql  # the URL/password never ends up in generated SQL
-    # 0002, 0003 and 0004 add objects only: no new table, policy or grant
+    # 0002, 0003 and 0004 add objects only: no new table, policy or grant; 0005 adds one tenant table with
+    # its policy (both counted through RLS_TABLES)
     assert f"{FTS_SIMPLE_DDL};" in sql
     assert sql.count("CREATE TABLE") == len(APP_TABLES) + 1  # + alembic_version
     assert sql.count("CREATE POLICY tenant_isolation") == len(RLS_TABLES)
@@ -449,6 +465,51 @@ def test_offline_sql_of_0004_adds_only_the_ai_model_settings_column() -> None:
     assert "ALTER TABLE firms DROP COLUMN ai_model_settings;" in sql
     assert sql.count("ALTER TABLE") == 1
     assert "UPDATE alembic_version SET version_num='0003'" in sql
+
+
+def test_offline_sql_of_0005_adds_the_budget_alert_table_with_rls_and_grants() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0004:0005", sql=True)
+    sql = offline_sql(cfg)
+    assert sql.count("CREATE TABLE") == 1
+    assert f"CREATE TABLE {BUDGET_ALERTS} (" in sql
+    for fragment in (
+        "month DATE NOT NULL",
+        "threshold SMALLINT NOT NULL",
+        "budget_usd NUMERIC(10, 2) NOT NULL",
+        "spent_usd NUMERIC(12, 6) NOT NULL",
+        "email_status VARCHAR(30) NOT NULL",
+        "emailed_at TIMESTAMP WITH TIME ZONE",
+        "emailed_user_ids JSONB",
+        "CONSTRAINT uq_firm_budget_alerts_firm_id_month_threshold UNIQUE (firm_id, month, threshold)",
+        "CONSTRAINT ck_firm_budget_alerts_threshold CHECK (threshold IN (90, 100))",
+        "CONSTRAINT fk_firm_budget_alerts_firm_id_firms FOREIGN KEY(firm_id) REFERENCES firms (id) "
+        "ON DELETE CASCADE",
+    ):
+        assert fragment in sql, fragment
+    assert f"ALTER TABLE {BUDGET_ALERTS} ENABLE ROW LEVEL SECURITY" in sql
+    assert f"ALTER TABLE {BUDGET_ALERTS} FORCE ROW LEVEL SECURITY" in sql
+    assert (
+        f"CREATE POLICY tenant_isolation ON {BUDGET_ALERTS} "
+        "USING (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid) "
+        "WITH CHECK (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid)"
+    ) in sql
+    assert sql.count("CREATE POLICY") == 1
+    # The grant is conditional on the role, covers DML on the new table only and never TRUNCATE or DDL.
+    assert "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_role_x')" in sql
+    assert f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {BUDGET_ALERTS} TO app_role_x;" in sql
+    assert sql.count("GRANT ") == 1
+    assert "UPDATE alembic_version SET version_num='0005'" in sql
+
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.downgrade(cfg, "0005:0004", sql=True)
+    sql = offline_sql(cfg)
+    assert f"REVOKE ALL ON TABLE {BUDGET_ALERTS} FROM app_role_x;" in sql
+    assert f"DROP POLICY IF EXISTS tenant_isolation ON {BUDGET_ALERTS}" in sql
+    assert f"ALTER TABLE {BUDGET_ALERTS} DISABLE ROW LEVEL SECURITY" in sql
+    assert f"DROP TABLE {BUDGET_ALERTS};" in sql
+    assert sql.count("DROP TABLE") == 1
+    assert "UPDATE alembic_version SET version_num='0004'" in sql
 
 
 def test_offline_sql_downgrade_reverses_everything() -> None:
@@ -538,7 +599,8 @@ def test_sqlite_0002_adds_no_table_and_downgrades_to_the_exact_0001_schema(tmp_p
             expected = schema_snapshot(conn)
         command.upgrade(cfg, "head")
         with engine.connect() as conn:
-            assert user_tables(conn) - {"alembic_version"} == set(expected)  # RLS table set unchanged
+            # 0002 to 0004 add no table; 0005 adds the budget alerts (tested on its own below)
+            assert user_tables(conn) - {"alembic_version"} == set(expected) | {BUDGET_ALERTS}
             upgraded = schema_snapshot(conn)
         assert upgraded["firms"]["checks"] == [
             ("ck_firms_default_content_language", f"default_content_language IN {LANGS}"),
@@ -601,7 +663,7 @@ def test_sqlite_0004_round_trip_keeps_firms_and_restores_the_0003_schema(tmp_pat
         command.upgrade(cfg, "0001")
         with engine.begin() as conn:
             seed_0001_rows(conn)
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0004")  # 0004 itself; 0005 adds a table (its own tests below)
         with engine.begin() as conn:
             assert user_tables(conn) - {"alembic_version"} == set(expected)  # no new table
             assert conn.execute(text("SELECT ai_model_settings FROM firms")).scalar_one() is None  # default
@@ -618,6 +680,63 @@ def test_sqlite_0004_round_trip_keeps_firms_and_restores_the_0003_schema(tmp_pat
         with engine.connect() as conn:
             assert _flatten(metadata_diffs(conn)) == []
             assert conn.execute(text("SELECT ai_model_settings FROM firms")).scalar_one() is None  # lost
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
+# Fixed test SQL; the table name is the constant above.
+_ALERT_SQL = (
+    f"INSERT INTO {BUDGET_ALERTS} (id, firm_id, month, threshold, budget_usd, spent_usd, email_status, "  # noqa: S608
+    "created_at) VALUES (:id, :firm, '2026-11-01', :threshold, 100, 90.5, 'pending', '2026-11-02 09:00:00')"
+)
+
+
+def _insert_alert(conn: Connection, threshold: int) -> None:
+    conn.execute(
+        text(_ALERT_SQL).bindparams(bindparam("id", type_=Uuid()), bindparam("firm", type_=Uuid())),
+        {"id": uuid.uuid4(), "firm": SEED_IDS["firm"], "threshold": threshold},
+    )
+
+
+def test_sqlite_0005_round_trip_adds_the_alert_table_and_restores_the_0004_schema(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0004.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0005.db")
+    try:
+        command.upgrade(reference_cfg, "0004")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "0005")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected) | {BUDGET_ALERTS}
+            snapshot = schema_snapshot(conn)[BUDGET_ALERTS]
+            assert snapshot["uniques"] == [
+                ("uq_firm_budget_alerts_firm_id_month_threshold", ("firm_id", "month", "threshold"))
+            ]
+            assert [name for name, _ in snapshot["checks"]] == [
+                "ck_firm_budget_alerts_email_status",
+                "ck_firm_budget_alerts_threshold",
+            ]
+            _insert_alert(conn, 90)
+            _insert_alert(conn, 100)
+        # one row per firm, month and threshold; only 90 and 100
+        for threshold in (90, 75):
+            with pytest.raises(DBAPIError), engine.begin() as conn:
+                _insert_alert(conn, threshold)
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(text(f"UPDATE {BUDGET_ALERTS} SET email_status = 'bounced'"))  # noqa: S608
+        command.downgrade(cfg, "0004")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            for table in ("firms", "users", "cases", "documents", "chunks"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert conn.execute(text(f"SELECT count(*) FROM {BUDGET_ALERTS}")).scalar_one() == 0  # noqa: S608
     finally:
         reference.dispose()
         engine.dispose()
@@ -868,7 +987,7 @@ def test_postgres_downgrade_0002_restores_the_exact_0001_schema() -> None:
                 assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
             command.upgrade(cfg, "head")  # the cycle works again, grants and policies included
             with engine.connect() as conn:
-                catalog = pg_catalog_snapshot(conn, app.name)
+                catalog = without_budget_alerts(pg_catalog_snapshot(conn, app.name))
                 assert catalog["policies"] == expected[1]["policies"]
                 assert catalog["grants"] == expected[1]["grants"]
                 assert {name for name, _ in catalog["indexdefs"]} - {
@@ -907,9 +1026,54 @@ def test_postgres_downgrade_0004_restores_the_exact_0003_schema() -> None:
                 assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
             command.upgrade(cfg, "head")  # the cycle works again; grants and policies are unchanged
             with engine.connect() as conn:
-                catalog = pg_catalog_snapshot(conn, app.name)
+                catalog = without_budget_alerts(pg_catalog_snapshot(conn, app.name))
                 assert catalog["policies"] == expected[1]["policies"]
                 assert catalog["grants"] == expected[1]["grants"]
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0005_restores_the_exact_0004_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0004")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "head")
+            with engine.begin() as conn:
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert (BUDGET_ALERTS, True, True) in catalog["rls"]  # ENABLE + FORCE
+                policies = [p for p in catalog["policies"] if p[0] == BUDGET_ALERTS]
+                assert [(p[1], p[2]) for p in policies] == [("tenant_isolation", "ALL")]
+                assert "current_setting('app.firm_id'::text, true)" in policies[0][3]
+                assert policies[0][3] == policies[0][4]  # USING == WITH CHECK
+                assert sorted(g[1] for g in catalog["grants"] if g[0] == BUDGET_ALERTS) == [
+                    "DELETE",
+                    "INSERT",
+                    "SELECT",
+                    "UPDATE",
+                ]
+                _insert_alert(conn, 100)  # a row that the downgrade drops with the table
+            command.downgrade(cfg, "0004")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+                assert conn.execute(text("SELECT count(*) FROM firms")).scalar_one() == 1
+            command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
+            with engine.connect() as conn:
+                assert BUDGET_ALERTS in user_tables(conn)
+            command.check(cfg)
         finally:
             reference.dispose()
             engine.dispose()
