@@ -372,7 +372,7 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 
 ### FU-2: Alert the firm's administrators when the AI budget is nearly or fully used
 
-- **Status:** Done (2026-11-02, pull request #PENDING). The in-app notice was done on 2026-10-30 (pull request
+- **Status:** Done (2026-11-02, pull request #40). The in-app notice was done on 2026-10-30 (pull request
   #38); the audit entry and the e-mail alert followed on 2026-11-02, at the product owner's request. Checked with
   the backend tests of `test_budget_alerts.py` (90% and then 100% give two alerts, two audit entries and two jobs;
   more usage in the month nothing more; the next UTC month starts again; a jump past both thresholds; no alert
