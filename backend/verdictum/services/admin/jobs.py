@@ -1,0 +1,228 @@
+"""Background jobs: the list and the retry of a failed job (with the reset of its domain row)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from verdictum.api.deps import AuthContext, Pagination
+from verdictum.errors import AppError, conflict, not_found, validation_failed
+from verdictum.models import AnalysisRun, Document, Draft, Job
+from verdictum.services import audit, drafting
+from verdictum.services.admin.common import rowcount
+from verdictum.timeutils import utcnow
+
+_JOB_KIND_RE = re.compile(r"^[a-z][a-z0-9_.]{0,63}$")
+ACTIVE_JOB_STATUSES = ("queued", "running")
+
+
+# =========================================================================== jobs
+def list_jobs(
+    db: Session, firm_id: uuid.UUID, *, status: str | None, kind: str | None, page: Pagination
+) -> tuple[list[Job], int]:
+    """The firm's background jobs, newest first (``jobs`` has no RLS: the firm filter is mandatory)."""
+    conditions: list[ColumnElement[bool]] = [Job.firm_id == firm_id]
+    if status is not None:
+        conditions.append(Job.status == status)
+    if kind is not None:
+        if not _JOB_KIND_RE.fullmatch(kind):
+            raise validation_failed({"kind": ["invalid_kind"]})
+        conditions.append(Job.kind == kind)
+    total = int(db.scalar(select(func.count(Job.id)).where(*conditions)) or 0)
+    rows = list(
+        db.scalars(
+            select(Job)
+            .where(*conditions)
+            .order_by(Job.created_at.desc(), Job.id.desc())
+            .limit(page.limit)
+            .offset(page.offset)
+        )
+    )
+    return rows, total
+
+
+@dataclass(frozen=True)
+class _DomainTarget:
+    kinds: tuple[str, ...]
+    payload_key: str
+    target_type: str
+
+
+_DOMAIN_TARGETS: dict[str, _DomainTarget] = {
+    "document.ingest": _DomainTarget(("document.ingest",), "document_id", "document"),
+    "analysis.run": _DomainTarget(("analysis.run",), "analysis_id", "analysis"),
+    "draft.generate": _DomainTarget(("draft.generate", "draft.revise"), "draft_id", "draft"),
+    "draft.revise": _DomainTarget(("draft.generate", "draft.revise"), "draft_id", "draft"),
+}
+
+
+@dataclass(frozen=True)
+class _DomainReset:
+    target_type: str
+    target_id: uuid.UUID
+    apply: Callable[[], None]
+
+
+def _not_retryable(reason: str, message: str) -> AppError:
+    return conflict("job_not_retryable", message, {"reason": reason})
+
+
+def _payload_uuid(job: Job, key: str) -> uuid.UUID | None:
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    raw = payload.get(key)
+    if not isinstance(raw, str):
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
+def _has_active_sibling(db: Session, job: Job, target: _DomainTarget, target_id: uuid.UUID) -> bool:
+    """Another queued/running job already works on the same domain object."""
+    conditions: list[ColumnElement[bool]] = [
+        Job.firm_id == job.firm_id,
+        Job.id != job.id,
+        Job.status.in_(ACTIVE_JOB_STATUSES),
+        Job.kind.in_(target.kinds),
+    ]
+    if job.case_id is not None:
+        conditions.append(Job.case_id == job.case_id)
+    return any(
+        _payload_uuid(other, target.payload_key) == target_id
+        for other in db.scalars(select(Job).where(*conditions))
+    )
+
+
+def _plan_domain_reset(db: Session, job: Job) -> _DomainReset | None:
+    """Validate that the job's domain object can be re-processed and return how to reset its status.
+
+    Unknown job kinds are re-queued without touching any domain row. Raises 409 ``job_not_retryable`` when the
+    object is gone (``target_missing``), already completed (``already_completed``), busy with another job
+    (``busy``) or when a draft request was superseded / a revision's base version is outdated (``stale``).
+    """
+    target = _DOMAIN_TARGETS.get(job.kind)
+    if target is None:
+        return None
+    target_id = _payload_uuid(job, target.payload_key)
+    if target_id is None:
+        raise _not_retryable("target_missing", "The job does not reference a valid object")
+    if _has_active_sibling(db, job, target, target_id):
+        raise _not_retryable("busy", "Another job is already processing this object")
+
+    if target.target_type == "document":
+        document = db.scalar(
+            select(Document).where(Document.id == target_id, Document.firm_id == job.firm_id)
+        )
+        if document is None:
+            raise _not_retryable("target_missing", "The document no longer exists")
+        if document.status == "ready":
+            raise _not_retryable("already_completed", "The document has already been processed")
+
+        def reset_document() -> None:
+            document.status = "processing"
+            document.error_code = None
+            document.processed_at = None
+
+        return _DomainReset("document", target_id, reset_document)
+
+    if target.target_type == "analysis":
+        run = db.scalar(
+            select(AnalysisRun).where(AnalysisRun.id == target_id, AnalysisRun.firm_id == job.firm_id)
+        )
+        if run is None:
+            raise _not_retryable("target_missing", "The analysis no longer exists")
+        if run.status == "succeeded":
+            raise _not_retryable("already_completed", "The analysis has already completed")
+
+        def reset_analysis() -> None:
+            run.status = "queued"
+            run.error_code = None
+            run.error_message = None
+            run.started_at = None
+            run.completed_at = None
+
+        return _DomainReset("analysis", target_id, reset_analysis)
+
+    draft = db.scalar(select(Draft).where(Draft.id == target_id, Draft.firm_id == job.firm_id))
+    if draft is None:
+        raise _not_retryable("target_missing", "The draft no longer exists")
+    if job.kind == "draft.generate" and draft.current_version_no > 0:
+        raise _not_retryable("already_completed", "The draft has already been generated")
+    # The drafting service keeps the pending request (id, kind, base version, feedback, partial results) in
+    # ``Draft.generation_progress``; a job whose request was superseded would be skipped by its handler, so
+    # flipping the draft to "running" for it would leave the draft stuck.
+    pending = drafting.pending_request(draft)
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    if pending is None or pending.get("id") != payload.get("request_id"):
+        raise _not_retryable("stale", "The draft request of this job has been superseded or completed")
+    base = pending.get("base_version_no")
+    if job.kind == "draft.revise" and (not isinstance(base, int) or base != draft.current_version_no):
+        raise _not_retryable("stale", "The draft has changed since this revision was requested")
+
+    def reset_draft() -> None:
+        # ``generation_progress`` (pending request, partial results) stays untouched: the handler resumes.
+        draft.generation_state = "running"
+        draft.generation_error_code = None
+
+    return _DomainReset("draft", target_id, reset_draft)
+
+
+def retry_job(db: Session, auth: AuthContext, job_id: uuid.UUID, *, request: Request | None = None) -> Job:
+    """Re-queue a failed job (attempts reset, due now) and put its domain object back into a pending state.
+
+    Domain resets: document → ``processing`` (error cleared); analysis → ``queued`` (errors and timestamps
+    cleared); draft → ``generation_state = running`` (error cleared; the pending request and partial results
+    are kept, so generation resumes after the last finished section). Commits; audited as ``job.retried``.
+    """
+    job = db.scalar(select(Job).where(Job.id == job_id, Job.firm_id == auth.firm_id))
+    if job is None:
+        raise not_found()
+    if job.status != "failed":
+        raise _not_retryable("not_failed", "Only failed jobs can be retried")
+    reset = _plan_domain_reset(db, job)
+    previous_error = (job.last_error or "").split(":", 1)[0].strip() or None
+    claimed = db.execute(
+        update(Job)
+        .where(Job.id == job.id, Job.firm_id == auth.firm_id, Job.status == "failed")
+        .values(
+            status="queued",
+            attempts=0,
+            run_after=utcnow(),
+            locked_at=None,
+            locked_by=None,
+            finished_at=None,
+            last_error=None,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if rowcount(claimed) != 1:  # a concurrent retry won
+        db.rollback()
+        raise _not_retryable("not_failed", "Only failed jobs can be retried")
+    if reset is not None:
+        reset.apply()
+    audit.record(
+        db,
+        action="job.retried",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="job",
+        target_id=job.id,
+        case_id=job.case_id,
+        request=request,
+        details={
+            "kind": job.kind,
+            "previous_error_code": previous_error,
+            "reset_target_type": reset.target_type if reset else None,
+            "reset_target_id": str(reset.target_id) if reset else None,
+        },
+    )
+    db.commit()
+    db.refresh(job)
+    return job

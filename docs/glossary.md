@@ -240,7 +240,7 @@ defects.
 | Kft. | *korlátolt felelősségű társaság*: limited liability company | |
 | Zrt. | *zártkörűen működő részvénytársaság*: private company limited by shares | |
 | Nyrt. | *nyilvánosan működő részvénytársaság*: public company limited by shares | |
-| Bt. / Kkt. | *betéti társaság* / *közkereseti társaság*: limited partnership / general partnership | The demo analysis recognises these suffixes (with Kft., Zrt. and Nyrt.) when it lists the parties (`backend/verdictum/ai/demo/analysis.py`). |
+| Bt. / Kkt. | *betéti társaság* / *közkereseti társaság*: limited partnership / general partnership | The demo analysis recognises these suffixes (with Kft., Zrt. and Nyrt.) when it lists the parties (`backend/verdictum/ai/demo/analysis/heuristics_hu.py`). |
 | Ügyvédi iroda | Law firm | |
 | Ügyvezető / vezérigazgató | Managing director / chief executive officer | |
 | Cégjegyzékszám (Cg.) | Company registration number | Format `01-09-987654` (court code, company form, serial number). The sample values are fictitious. |

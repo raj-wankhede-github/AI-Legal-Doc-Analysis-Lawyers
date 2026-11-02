@@ -834,7 +834,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 
 ### 2.11 Administration (`/api/admin`)
 
-Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services/admin.py` · Schemas: `backend/verdictum/schemas/admin.py`
+Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services/admin/` (one module per area) · Schemas: `backend/verdictum/schemas/admin.py`
 
 **Access:** every route needs **Full** access with firm role `admin`. The router enforces this with a router-level dependency, so a new route cannot forget it. Other roles get `403 forbidden`, and objects of other firms answer `404`.
 
@@ -977,7 +977,7 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
   - **Returns:** all items, inactive ones included, as `[{id, kind, key, label_hu, label_en, label_hi, label_mr, sort_order, is_active}]`, ordered by kind, sort order and key.
 - **`POST /admin/taxonomy`**
   - **Body:** `{kind: "case_type" | "procedural_stage" | "objective", key, label_hu?, label_en, label_hi?, label_mr?, sort_order?: 0–100,000}`. Hungarian-profile firms need `label_hu`; in India-profile firms it is ignored and mirrors `label_en`. `label_hi` and `label_mr` are optional.
-  - **Key rule:** 2–40 characters of lowercase letters, digits and `_`, starting with a letter or digit (`TAXONOMY_KEY_RE` in `backend/verdictum/services/admin.py`, plus `KEY_RE` in `backend/verdictum/services/taxonomy.py`).
+  - **Key rule:** 2–40 characters of lowercase letters, digits and `_`, starting with a letter or digit (`TAXONOMY_KEY_RE` in `backend/verdictum/services/admin/taxonomy.py`, plus `KEY_RE` in `backend/verdictum/services/taxonomy.py`).
   - **Labels:** 1–100 characters after trimming.
   - **Errors:** `409 taxonomy_key_exists`, `422 validation_error` (`fields.key: ["invalid_key"]`, `fields.label_hu` / `fields.label_en: ["invalid_label"]`; an unknown `kind` fails schema validation).
   - **Audit:** `taxonomy.created`.

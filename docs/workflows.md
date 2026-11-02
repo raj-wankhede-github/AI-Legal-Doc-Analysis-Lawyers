@@ -414,7 +414,7 @@ stateDiagram-v2
 
 ### 3.6 Invitation
 
-Invitations have no status column: the state is derived from `accepted_at`, `revoked_at` and `expires_at` on the `invitations` row (`backend/verdictum/api/invitations.py`, `backend/verdictum/services/admin.py`).
+Invitations have no status column: the state is derived from `accepted_at`, `revoked_at` and `expires_at` on the `invitations` row (`backend/verdictum/api/invitations.py`, `backend/verdictum/services/admin/invitations.py`).
 
 ```mermaid
 stateDiagram-v2
@@ -725,7 +725,7 @@ sequenceDiagram
     API-->>SPA: 200 with the new settings, audited as firm.legal_profile_changed
 ```
 
-What a switch does (`services/admin.py`, `services/legal_profiles.py`):
+What a switch does (`services/admin/settings.py`, `services/legal_profiles.py`):
 
 - **Adds, never removes.** The new profile's missing categories and starter templates are installed (India: 24 categories and 9 starter templates; Hungary: 14 categories and the 4 default templates). Existing cases, categories, templates, documents and drafts stay as they are. Categories are matched by kind and key and templates by name, so nothing is installed twice. A deactivated category stays deactivated.
 - **Fixes the default language.** A firm default language the new profile does not allow becomes the profile's default (India: English; Hungary: Hungarian), unless the same request sets one.

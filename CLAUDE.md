@@ -41,7 +41,7 @@ demo provider by default (no API key, no cost), or Claude through the direct API
 
 | Path | What it is |
 |---|---|
-| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`; `mail.py` outgoing e-mail over SMTP, off unless `VERDICTUM_SMTP_HOST` is set, used by the AI budget alerts of `budget_alerts.py`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed.py` |
+| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`; `mail.py` outgoing e-mail over SMTP, off unless `VERDICTUM_SMTP_HOST` is set, used by the AI budget alerts of `budget_alerts.py`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed/` (demo data, `python -m verdictum.seed`) |
 | `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`, `0005_firm_budget_alerts`; the next one is `0006`): schema, PostgreSQL RLS, grants, triggers, search indexes |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
@@ -206,9 +206,11 @@ behave exactly as before any multilingual change.
   checkout's `node_modules`.
 - **No Prettier** in this repository: never run `npx prettier` (it would reformat every file). Python is 110
   columns (ruff); Markdown in `README.md`, `CLAUDE.md` and `docs/` is wrapped at 120 columns, tables excepted.
-- **Vitest** runs with `maxWorkers: '50%'` (`frontend/vite.config.ts`); on a loaded machine a test of
-  `TemplatePages.test.tsx` can hit its 15-second timeout (FU-11). Rerun the file alone or the suite with
-  `npx vitest run --maxWorkers=3` before calling it a failure.
+- **Vitest** runs with `maxWorkers: '50%'` and a 15-second timeout per test (`frontend/vite.config.ts`). In a
+  test of a large form, enter long text in one event (click the field, then `user.paste`) rather than with
+  `user.type`, which re-renders the form once per character (FU-11, `TemplatePages.test.tsx`). If a test
+  still times out on a loaded machine, rerun its file alone or the suite with `npx vitest run --maxWorkers=3`
+  before calling it a failure.
 - **Dated test counts** live in `README.md`, `docs/testing.md` §1, `docs/requirements-traceability.md` (NF-13) and
   `docs/vision.md`; update them together, after a full run, in a commit of their own.
 - **Local SQLite dev database:** `create_dev_schema` adds missing tables, not columns. A `backend/data/verdictum.db`

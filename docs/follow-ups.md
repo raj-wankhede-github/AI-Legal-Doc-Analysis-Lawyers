@@ -47,7 +47,8 @@ OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31)
 test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-02 and are under "Done".
+on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and FU-10 were done on 2026-11-02
+(pull request #43), FU-11 to FU-16 the same day (pull request #44); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -110,141 +111,6 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-11: Make the slow template-language test reliable under load
-
-- **Status:** Open.
-- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
-- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
-- **Priority:** Low.
-- **Today:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
-  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
-  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
-  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
-  and passed when the file was run again.
-- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
-- **Proposal:** find what makes the test slow under load, and split it or render less; raise its own timeout only
-  as the last step.
-- **Size:** Small.
-- **How to check it once done:** three full local runs with the default number of workers pass without a timeout.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); the two runs are recorded in the
-  frontend row of the test table in [testing.md](testing.md); [testing.md §9](testing.md#9-how-to-run-the-tests)
-  (practical notes) and `CLAUDE.md` (Local pitfalls).
-
-### FU-12: Split the demo provider's drafting and analysis modules
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** offline demo provider (`backend/verdictum/ai/demo/drafting.py`, `ai/demo/analysis.py`).
-- **Priority:** Low. Code hygiene; the demo output does not change.
-- **Today:** the two largest modules of the backend. `ai/demo/drafting.py` has 3,024 lines: helpers, the corpus,
-  the Hungarian facts (`Facts`), the output builder, three Hungarian composers (payment demand, statement of claim,
-  defence and opinion), revise mode, the India-profile composers (`InFacts`, `InSection`; lines 1594 to 2840,
-  about 1,250 lines) and the entry point. `ai/demo/analysis.py` has 2,419 lines: the sample fixtures, sample case
-  recognition and outputs, the generic heuristics, the India heuristics (lines 1678 to 2314) and the registered
-  generators. The knowledge graph finds the Hungarian facts, the India facts, the India sections and the date
-  parsing as separate groups inside them.
-- **Why it matters:** a change to one profile means reading a file that is mostly about the other, and two
-  modules of this size are slow to review.
-- **Proposal:** turn each module into a package with one module per part, e.g. `ai/demo/drafting/` with
-  `corpus.py`, `hu.py`, `india.py`, `revise.py` and an `__init__.py` that registers the generator, and
-  `ai/demo/analysis/` with `fixtures.py`, `samples.py`, `heuristics_hu.py`, `heuristics_in.py`. Keep the names the
-  tests import from `verdictum.ai.demo.analysis` and `verdictum.ai.demo.drafting` (re-export them, or update the
-  imports in the tests). Do FU-13 first.
-- **Size:** Medium.
-- **How to check it once done:** the golden snapshots `backend/tests/golden/hu_demo_analysis.json`,
-  `hu_demo_drafts.json` and `hu_demo_qa.json` are unchanged; the `test_demo_*`, `test_drafts_demo.py` and
-  `test_seed.py` tests pass; mypy `--strict` and ruff pass; no module of the two packages has more than about
-  1,000 lines.
-- **Where it is referenced:** this file only.
-
-### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; it reports the import cycle).
-- **Area:** offline demo provider (`backend/verdictum/ai/demo/`).
-- **Priority:** Low.
-- **Today:** `ai/demo/__init__.py` imports `analysis`, `drafting` and `qa` at its end so that their generators
-  register themselves; that import is intended. But `qa.py` also imports `INDIA_PROFILE`, `legal_profile`,
-  `sentence_spans`, `shorten` and `term_counts` from `analysis.py`, and `drafting.py` imports `DEVA_DIGITS`,
-  `INDIA_PROFILE`, `legal_profile`, `term_keys` and `split_sentences` from it. `analysis.py` marks these parts as
-  shared ("text helpers (shared with qa)", "India keyword terms (shared)"). So the Q&A and drafting generators
-  depend on the analysis generator's module, and the graph reports the cycle `ai/demo/__init__.py` → `qa.py` →
-  `analysis.py` → `ai/demo/__init__.py`.
-- **Why it matters:** a change to the analysis generator can break Q&A and drafting, and the helpers are hard to
-  find.
-- **Proposal:** move the shared helpers and constants into a new `ai/demo/text.py` that imports nothing from the
-  three feature modules; `analysis.py`, `qa.py` and `drafting.py` import them from there. Keep the registration
-  import in `__init__.py`.
-- **Size:** Small.
-- **How to check it once done:** `qa.py` and `drafting.py` import nothing from `analysis.py`; the golden snapshots
-  are unchanged and the demo tests, mypy and ruff pass.
-- **Where it is referenced:** FU-12.
-
-### FU-14: Split `services/admin.py` by admin area
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** administration (`backend/verdictum/services/admin.py`, `services/legal_profiles.py`, `api/admin.py`).
-- **Priority:** Low.
-- **Today:** `services/admin.py` has 1,543 lines and 58 functions in eight sections: helpers, users, invitations,
-  settings, AI model settings, usage, audit log, jobs and taxonomy. The tests are already split by area
-  (`test_admin_users.py`, `test_admin_invitations.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`,
-  `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py`, `test_admin_taxonomy.py`). There is also a
-  cycle: `services/legal_profiles.py` imports the private helper `_lock_firm` from `services/admin.py`, which
-  imports `legal_profiles` inside two functions to avoid a circular import at load time.
-- **Why it matters:** each admin change means working in one long module, and a private helper used across
-  modules hides a dependency.
-- **Proposal:** make `services/admin/` a package with one module per area (`users.py`, `invitations.py`,
-  `settings.py`, `ai_settings.py`, `usage.py`, `audit.py`, `jobs.py`, `taxonomy.py`) and re-export the public
-  functions from its `__init__.py`, so `api/admin.py` (`from verdictum.services import admin as service`),
-  `seed.py` and the tests keep working. Move `_lock_firm` to a small shared module under a public name, imported
-  by both the settings module and `legal_profiles.py`, and drop the two function-level imports.
-- **Size:** Medium.
-- **How to check it once done:** the `test_admin_*` tests, `test_seed.py` and `test_postgres_profiles.py` (on
-  PostgreSQL) pass unchanged; no module imports a name that starts with `_` from another module; mypy and ruff
-  pass.
-- **Where it is referenced:** this file only.
-
-### FU-15: Split `seed.py` into a package
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
-- **Area:** demo seed (`backend/verdictum/seed.py`).
-- **Priority:** Low.
-- **Today:** `seed.py` has 1,925 lines: the fictional demo data (`UserSpec`, `CaseSpec`, `FirmSpec`; lines 179 to
-  540), the preflight and sample loading (`check_password`, `load_samples`, `check_contract`; lines 541 to 803),
-  the `Seeder` class with its `Timeline` (lines 805 to 1662) and the command line (`build_parser`, `main`). It runs
-  as `python -m verdictum.seed` from the `Makefile` and the `seed` service of `docker-compose.yml`.
-- **Why it matters:** the demo data, the safety checks and the seeding steps change for different reasons, and
-  the safety checks (refusing production-like settings, password rules) are easy to miss in a long module.
-- **Proposal:** make `verdictum/seed/` a package with `data.py`, `preflight.py`, `seeder.py` and `cli.py`, and a
-  `__main__.py` so that `python -m verdictum.seed` keeps working; re-export the names `test_seed.py` uses.
-- **Size:** Small to Medium.
-- **How to check it once done:** `test_seed.py` and the demo fixture tests pass; `make seed` and the `seed`
-  service of a Docker stack still load both demo firms; mypy and ruff pass.
-- **Where it is referenced:** this file only.
-
-### FU-16: Split the frontend admin API module by area
-
-- **Status:** Open.
-- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; the group of admin pages is
-  one of the two least connected groups of frontend code).
-- **Area:** administration screens (`frontend/src/api/admin.ts`).
-- **Priority:** Low.
-- **Today:** `frontend/src/api/admin.ts` has 684 lines: the types of every admin area, the query keys, the
-  endpoint functions (`adminApi`), the cache helpers and the TanStack Query hooks for users and invitations,
-  settings, AI model settings and taxonomy, and usage, audit and jobs. 27 files in `features/admin/` and `pages/`
-  import from it.
-- **Why it matters:** each admin screen pulls in the types and hooks of all the others, and the file is hard to
-  review.
-- **Proposal:** make `frontend/src/api/admin/` a folder with one module per area (`users.ts`, `settings.ts`,
-  `aiSettings.ts`, `taxonomy.ts`, `usage.ts`, `audit.ts`, `jobs.ts`) plus `keys.ts` for `adminKeys`, and an
-  `index.ts` that re-exports everything, so existing imports keep working.
-- **Size:** Small.
-- **How to check it once done:** `npm test`, `tsc -b --noEmit`, ESLint and `npm run build` pass; the admin pages
-  behave as before.
-- **Where it is referenced:** this file only.
-
 ### FU-17: Keep the job lock fresh during one long AI call
 
 - **Status:** Open.
@@ -270,7 +136,226 @@ on 2026-11-02 in the work on FU-6. FU-4 to FU-7 and FU-10 were done on 2026-11-0
   [ai-pipeline.md §16](ai-pipeline.md#16-known-limitations-and-next-steps) ("Job lock for long AI jobs");
   [testing.md §13](testing.md#13-gaps-and-next-steps); FU-6 below.
 
+### FU-18: Keep the slowest frontend tests clear of the timeout
+
+- **Status:** Open.
+- **Raised:** 2026-11-02, the three full frontend runs that checked FU-11.
+- **Area:** frontend tests (`frontend/src/pages/__tests__/LoginPage.test.tsx`, `AdminAuditPage.test.tsx`,
+  `DraftEditorPage.test.tsx`, `features/drafts/__tests__/DraftsTab.test.tsx`).
+- **Priority:** Low.
+- **Today:** after FU-11 these are the slowest tests of the suite. In the third of the three runs (default number
+  of workers, a loaded machine, 437 s in all) `LoginPage.test.tsx` took 13.3 s and 12.7 s for two tests, and tests
+  of `DraftEditorPage.test.tsx`, `DraftsTab.test.tsx` and `AdminAuditPage.test.tsx` about 8.5 s, against the
+  15-second timeout. None timed out; why they are slow was not examined.
+- **Why it matters:** the next red local run that is not a real failure would come from one of them.
+- **Proposal:** measure them as FU-11 did (time per step), and render less where the cost is in typing or in
+  re-rendering a large page; raise a timeout only as the last step.
+- **Size:** Small.
+- **How to check it once done:** in three full local runs with the default number of workers no test takes more
+  than about 8 seconds.
+- **Where it is referenced:** FU-11.
+
 ## Done
+
+### FU-16: Split the frontend admin API module by area
+
+- **Status:** Done (2026-11-02, pull request #44). `frontend/src/api/admin/` is a folder: `users.ts` (users and
+  invitations, 162 lines), `settings.ts` (80), `aiSettings.ts` (79), `taxonomy.ts` (88), `usage.ts` (146, with the
+  usage per feature of FU-4), `audit.ts` (98), `jobs.ts` (60), `keys.ts` (`adminKeys`, 21) and `index.ts` (44),
+  which re-exports all of them, so every `import … from '…/api/admin'` keeps working. Each area has its own
+  endpoint object (`usersApi`, `settingsApi`, …); `index.ts` combines them into `adminApi`, as before. The types,
+  endpoint functions, cache helpers and hooks moved line by line (a script checked that every line of the old
+  file is in exactly one new module); the hooks call their own area's object instead of `adminApi`. Checked:
+  ESLint, `tsc -b --noEmit`, the full `npm test` and `npm run build` pass; no test changed.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; the group of admin pages is
+  one of the two least connected groups of frontend code).
+- **Area:** administration screens (`frontend/src/api/admin/`).
+- **Priority:** Low.
+- **Before:** `frontend/src/api/admin.ts` had 721 lines: the types of every admin area, the query keys, the
+  endpoint functions (`adminApi`), the cache helpers and the TanStack Query hooks for users and invitations,
+  settings, AI model settings and taxonomy, and usage, audit and jobs. 30 files in `features/admin/`, `pages/` and
+  the tests imported from it.
+- **Why it matters:** each admin screen pulled in the types and hooks of all the others, and the file was hard to
+  review.
+- **What was done:** the proposal as written.
+- **Size:** Small.
+- **Where it is referenced:** [building-blocks.md](building-blocks.md) (the frontend `api/` row and the admin
+  screens) and [security.md](security.md) name the new modules.
+
+### FU-15: Split `seed.py` into a package
+
+- **Status:** Done (2026-11-02, pull request #44). `verdictum/seed/` is a package: `data.py` (the fictional
+  demo data of both sets, 385 lines), `preflight.py` (the checks before anything is written, `SeedRefused`, 324),
+  `seeder.py` (`Seeder` and `Timeline`, 993), `cli.py` (`build_parser`, `main`, the exit codes, 310),
+  `__main__.py` (so `python -m verdictum.seed` runs `cli.main`) and `__init__.py` (the module docstring and the
+  re-exported names of `test_seed.py` and `test_legal_profiles.py`, 178). Every top-level statement moved
+  unchanged except one: `default_samples_dir` takes `<repo>/samples` from `parents[3]` instead of `parents[2]`
+  of its own file, because the file is one folder deeper (no test covered the default before;
+  `test_the_default_samples_dir_is_the_repository_samples_folder` does now). `test_seed.py` patched
+  `make_engine` and `get_settings` on the old module and read `_describe` and `legal_profiles` from it; those
+  four lines now use `verdictum.seed.cli` and `verdictum.seed.seeder`, the modules that look the names up, so the
+  patches still take effect. Checked: an AST comparison of the 120 top-level statements; `test_seed.py` and
+  `test_legal_profiles.py` pass; `python -m verdictum.seed --help` prints the usage, and a full
+  `python -m verdictum.seed` run against a scratch SQLite database (default samples folder, demo AI provider)
+  loaded both demo sets and a second run reported them as already loaded; mypy `--strict` and ruff pass. Not
+  checked: the `seed` service of a Docker stack (it runs the same `python -m verdictum.seed` command).
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** demo seed (`backend/verdictum/seed/`).
+- **Priority:** Low.
+- **Before:** `seed.py` had 1,925 lines: the fictional demo data (`UserSpec`, `CaseSpec`, `FirmSpec`; lines 179
+  to 540), the preflight and sample loading (`check_password`, `load_samples`, `check_contract`; lines 541 to
+  803), the `Seeder` class with its `Timeline` (lines 805 to 1662) and the command line (`build_parser`,
+  `main`). It runs as `python -m verdictum.seed` from the `Makefile` and the `seed` service of
+  `docker-compose.yml`.
+- **Why it matters:** the demo data, the safety checks and the seeding steps change for different reasons, and
+  the safety checks (refusing production-like settings, password rules) were easy to miss in a long module.
+- **What was done:** the proposal as written.
+- **Size:** Small to Medium.
+- **Where it is referenced:** `CLAUDE.md` (repository layout), [README](../README.md) (repository tree),
+  [development.md](development.md), [building-blocks.md](building-blocks.md), [ai-costs.md](ai-costs.md) and
+  [requirements-traceability.md](requirements-traceability.md) (FR-31) name the package; FU-14.
+
+### FU-14: Split `services/admin.py` by admin area
+
+- **Status:** Done (2026-11-02, pull request #44). `services/admin/` is a package: `users.py` (231 lines),
+  `invitations.py` (144), `settings.py` (173), `ai_settings.py` (142), `usage.py` (293, with the usage report per
+  feature of FU-4), `audit.py` (254), `jobs.py` (228), `taxonomy.py` (158), `common.py` (62: the user lookups,
+  report dates and the `invalid_period` error that several areas use) and `__init__.py` (146), which re-exports
+  every public name of the former module, so `api/admin.py`, `seed/seeder.py` and the tests keep working. The firm
+  row lock is `lock_firm` in the new `services/firm_lock.py`, imported by `admin/users.py` and
+  `legal_profiles.py`; `admin/settings.py` imports `legal_profiles` at the top, and the two function-level imports
+  are gone. The helpers shared between modules have public names now (`day_start`, `user_ref`, `users_by_id`,
+  `rowcount`, `invalid_period`, `lock_firm`); every other statement moved unchanged, except the `TYPE_CHECKING`
+  import of `InstalledDefaults`, now a normal import. One more change keeps a test meaningful:
+  `api/admin.py` passes `batch_size=service.EXPORT_BATCH_SIZE` to the CSV export, as it already passed
+  `EXPORT_MAX_ROWS`, so a test that sets the package's batch size still pages through the log (the value is the
+  same). Checked: an AST comparison of the 87 top-level statements (equal after the renames, apart from the
+  `TYPE_CHECKING` block); no module of the package, `firm_lock.py` or `legal_profiles.py` imports a name that
+  starts with `_` from another module or imports inside a function; each module imports on its own in a fresh
+  interpreter; the `test_admin_*` modules (unchanged), `test_legal_profiles.py` and `test_seed.py` pass (382
+  passed); mypy `--strict` and ruff pass. `test_postgres_profiles.py` called the private `admin_service._lock_firm`
+  and now calls `admin_service.lock_firm`; it runs on PostgreSQL only and was not run here.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** administration (`backend/verdictum/services/admin/`, `services/firm_lock.py`,
+  `services/legal_profiles.py`, `api/admin.py`).
+- **Priority:** Low.
+- **Before:** `services/admin.py` had 1,571 lines and about 60 functions in eight sections: helpers, users,
+  invitations, settings, AI model settings, usage, audit log, jobs and taxonomy. There was also a cycle:
+  `services/legal_profiles.py` imported the private helper `_lock_firm` from `services/admin.py`, which imported
+  `legal_profiles` inside two functions to avoid a circular import at load time.
+- **Why it matters:** each admin change meant working in one long module, and a private helper used across modules
+  hid a dependency.
+- **What was done:** the proposal as written, with `common.py` for the helpers several areas share.
+- **Size:** Medium.
+- **Where it is referenced:** [api.md](api.md), [architecture.md](architecture.md),
+  [building-blocks.md](building-blocks.md) (the technical-debt row on the shared private helper was removed),
+  [data-model.md](data-model.md), [development.md](development.md),
+  [requirements-traceability.md](requirements-traceability.md), [security.md](security.md) and
+  [workflows.md](workflows.md) name the new modules.
+
+### FU-13: Move the shared demo text helpers out of `ai/demo/analysis.py`
+
+- **Status:** Done (2026-11-02, pull request #44). The shared helpers and constants moved unchanged into the
+  new `ai/demo/text.py`, which imports nothing from the three generator modules: `INDIA_PROFILE`,
+  `legal_profile`, the sentence split (`sentence_spans`, `split_sentences`), `find_verbatim`, `window_span`,
+  `shorten`, `DEVA_DIGITS` and the India keyword terms (`IN_STOPWORDS`, `TERM_GLOSSARY`, `term_key`,
+  `term_counts`, `term_keys`, `cluster_prefix`). `qa.py` and `drafting.py` import them from there; `analysis.py`
+  re-exports the names its callers and tests use, so no test changed. Checked: `qa.py` and `drafting.py` import
+  nothing from `analysis.py`; the golden snapshots are unchanged and the demo tests (`test_demo_*`,
+  `test_drafts_demo.py`, `test_ai_demo.py`, `test_text_scripts.py`, `test_seed.py`) pass; a before-and-after
+  comparison of about 490 demo outputs of both profiles (analysis, drafting with revise mode, Q&A) was
+  byte-identical; mypy `--strict` and ruff pass.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository; it reports the import cycle).
+- **Area:** offline demo provider (`backend/verdictum/ai/demo/`).
+- **Priority:** Low.
+- **Before:** `ai/demo/__init__.py` imports `analysis`, `drafting` and `qa` at its end so that their generators
+  register themselves; that import is intended and stays. But `qa.py` also imported `INDIA_PROFILE`,
+  `legal_profile`, `sentence_spans`, `shorten` and `term_counts` from `analysis.py`, and `drafting.py` imported
+  `DEVA_DIGITS`, `INDIA_PROFILE`, `legal_profile`, `term_keys` and `split_sentences` from it. `analysis.py` marked
+  these parts as shared ("text helpers (shared with qa)", "India keyword terms (shared)"). So the Q&A and drafting
+  generators depended on the analysis generator's module, and the graph reported the cycle `ai/demo/__init__.py`
+  → `qa.py` → `analysis.py` → `ai/demo/__init__.py`.
+- **Why it matters:** a change to the analysis generator could break Q&A and drafting, and the helpers were hard
+  to find.
+- **What was done:** the proposal as written: the shared helpers and constants in `ai/demo/text.py`, imported
+  by `analysis.py`, `qa.py` and `drafting.py`; the registration import in `__init__.py` kept.
+- **Size:** Small.
+- **Where it is referenced:** FU-12; [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode) and
+  [building-blocks.md](building-blocks.md) name `ai/demo/text.py`.
+
+### FU-12: Split the demo provider's drafting and analysis modules
+
+- **Status:** Done (2026-11-02, pull request #44). Both modules are packages now, with every top-level
+  statement moved unchanged (only imports, module docstrings and section comments are new):
+  - `ai/demo/analysis/`: `__init__.py` (registers the three generators and re-exports the names callers and
+    tests use, 207 lines), `fixtures.py` (228), `samples.py` (251), `heuristics_hu.py` (610), `heuristics_in.py`
+    (680), `guidance.py` (the notes and the lawyer's guidance, 175) and `common.py` (passages per document,
+    sentences and limits shared by the others, 157).
+  - `ai/demo/drafting/`: `__init__.py` (the registered entry point `draft_section` and `draft_section_in`,
+    143 lines), `corpus.py` (302), `writer.py` (the output builder, 65), `hu_facts.py` (441), `hu.py` (the
+    Hungarian composers, 793), `india_facts.py` (564), `india.py` (the India composers, 800) and `revise.py`
+    (revise mode of both profiles, 114).
+
+  Names with a leading underscore are shared only between the modules of their package. The fixture files stay
+  in `ai/demo/fixtures/` (the Dockerfile's build check reads them there). One test line changed:
+  `test_demo_sample_fixtures_in.py` found the fixture directory next to `analysis.py`, so it now takes it from
+  the `verdictum.ai.demo` package and also asserts that the directory holds the documents fixture. Checked: an
+  AST comparison of the top-level statements (164 of the analysis module, 163 of the drafting module) found each
+  one unchanged in the new modules; a before-and-after comparison of about 490 demo outputs of both profiles
+  (analysis, drafting with revise mode, Q&A) was byte-identical; the golden snapshots `hu_demo_analysis.json`,
+  `hu_demo_drafts.json` and `hu_demo_qa.json` are unchanged; the `test_demo_*`, `test_drafts_demo.py`,
+  `test_ai_demo.py`, `test_text_scripts.py`, `test_ocr_selftest.py` and `test_seed.py` tests pass, and every
+  module of both packages imports on its own in a fresh interpreter; mypy `--strict` and ruff pass; no module has
+  more than 800 lines.
+- **Raised:** 2026-10-30, code structure review (knowledge graph of the repository).
+- **Area:** offline demo provider (`backend/verdictum/ai/demo/drafting/`, `ai/demo/analysis/`).
+- **Priority:** Low. Code hygiene; the demo output does not change.
+- **Before:** the two largest modules of the backend. `ai/demo/drafting.py` had 3,024 lines: helpers, the
+  corpus, the Hungarian facts (`Facts`), the output builder, three Hungarian composers (payment demand, statement
+  of claim, defence and opinion), revise mode, the India-profile composers (`InFacts`, `InSection`; about 1,250
+  lines) and the entry point. `ai/demo/analysis.py` had 2,419 lines (2,077 after FU-13): the sample fixtures,
+  sample case recognition and outputs, the generic heuristics, the India heuristics and the registered
+  generators. The knowledge graph found the Hungarian facts, the India facts, the India sections and the date
+  parsing as separate groups inside them.
+- **Why it matters:** a change to one profile meant reading a file that is mostly about the other, and two
+  modules of this size are slow to review.
+- **What was done:** the proposal, with the parts named above; the names the tests import from
+  `verdictum.ai.demo.analysis` and `verdictum.ai.demo.drafting` are re-exported. FU-13 was done first.
+- **Size:** Medium.
+- **Where it is referenced:** [ai-pipeline.md §15](ai-pipeline.md#15-demo-mode),
+  [building-blocks.md](building-blocks.md), [glossary.md](glossary.md) and
+  [ADR 0012](adr/0012-offline-demo-provider.md) name the new paths.
+
+### FU-11: Make the slow template-language test reliable under load
+
+- **Status:** Done (2026-11-02, pull request #44). The cause was the typing, not the test's size: `user.type`
+  sends one input event per character, and each one re-rendered the whole template editor (every section card,
+  the placeholder card, the three category selects, the autosizing text areas). In jsdom that cost about 0.1 s per
+  character, several times that on a loaded machine, and the editor tests typed 10 to 40 characters each. The
+  tests now put each text into its field in one input event (`enter`: click the field, then `user.paste`);
+  nothing in the editor depends on single keystrokes, and every assertion is unchanged. The timeout stays at 15
+  seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded machine, before
+  and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India template-language
+  test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test` runs with the
+  default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s, 351.1 s and
+  437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON report).
+  Other tests are now the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
+  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout).
+- **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
+- **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
+- **Priority:** Low.
+- **Before:** a test of `TemplatePages.test.tsx` went over its 15-second timeout in two full local Vitest runs on a
+  loaded machine. On 2026-10-28 it was the India template-language test, in a run with the default number of
+  workers (`maxWorkers: '50%'` in `frontend/vite.config.ts`); the suite passed with `--maxWorkers=3`, and the file
+  passed alone (21 of 21 in 5.7 seconds). On 2026-10-27 one test of the file (not named in the record) timed out
+  and passed when the file was run again. In the work on pull request #43 (2026-11-02) a test of the file
+  timed out once more, at 15.45 s.
+- **Why it matters:** a red local run that is not a real failure costs a rerun and trust in the suite.
+- **What was done:** render less: one render per entered text instead of one per character.
+- **Size:** Small.
+- **Where it is referenced:** the frontend row of the test table in [testing.md](testing.md) (the two runs and the
+  fix); [testing.md §9](testing.md#9-how-to-run-the-tests) (practical notes) and `CLAUDE.md` (Local pitfalls) give
+  the rule for typing into large forms. The row of [testing.md §13](testing.md#13-gaps-and-next-steps) was removed.
 
 ### FU-10: Small clean-ups in the AI model settings code
 

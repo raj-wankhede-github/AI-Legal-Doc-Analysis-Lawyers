@@ -204,7 +204,7 @@ def test_profile_switch_and_concurrent_install_serialise(profile_env: ProfileEnv
 
     with profile_env.factory() as switch_db:
         set_tenant(switch_db, firm.id)
-        admin_service._lock_firm(switch_db, firm.id)  # session A holds the firm row lock first
+        admin_service.lock_firm(switch_db, firm.id)  # session A holds the firm row lock first
         worker = threading.Thread(target=install_in_other_session)
         worker.start()
         deadline = time.monotonic() + 30

@@ -277,7 +277,7 @@ page puts it the same way from the other side: caching "pays off after one cache
   and admin job retries are not checked again and can go over the budget.
 - Each user may start at most **30 AI requests per hour** (analysis, Q&A, draft and revise share this limit; a draft
   with many sections counts as one request). Vision OCR is not counted.
-- **Demo seed rows.** The demo seed (`backend/verdictum/seed.py`) writes illustrative usage rows labelled
+- **Demo seed rows.** The demo seed (`backend/verdictum/seed/`) writes illustrative usage rows labelled
   `claude-opus-5-5 (illustrative)` and priced at Opus 5.5 rates. No API was called for them, but rows in the current
   month count towards the demo firms' budgets ($50 for the Hungarian firm, $30 for the Indian one).
 

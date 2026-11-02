@@ -425,7 +425,7 @@ sessions".
 | `role` | varchar(20) | `admin` · `lawyer` · `assistant` |
 | `token_hash` | varchar(64) | Unique. SHA-256 of the 256-bit token, which is shown to the admin once |
 | `invited_by_id` | uuid, null | FK → `users` (SET NULL) |
-| `expires_at` | timestamptz | Creation time + 72 h (`services/admin.py`, `INVITATION_TTL`) |
+| `expires_at` | timestamptz | Creation time + 72 h (`services/admin/invitations.py`, `INVITATION_TTL`) |
 | `accepted_at`, `revoked_at` | timestamptz, null | Acceptance claims the row with a conditional UPDATE, so each link works only once |
 | `created_at` | timestamptz | |
 
