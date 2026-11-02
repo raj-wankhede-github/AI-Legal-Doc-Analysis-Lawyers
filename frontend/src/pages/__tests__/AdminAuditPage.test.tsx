@@ -180,7 +180,9 @@ describe('AdminAuditPage', () => {
   });
 
   it('paginates with limit/offset', async () => {
-    const items = Array.from({ length: 50 }, (_, index) =>
+    // The pages come from `total` alone. Two entries per page, not a full page of 50: rendering 50 rows, and again
+    // on every page change, took most of the time of this test (FU-18).
+    const items = Array.from({ length: 2 }, (_, index) =>
       makeAuditEntry({ id: `88888888-8888-4888-8888-${String(index).padStart(12, '0')}` }),
     );
     const api = setup(items, 120);

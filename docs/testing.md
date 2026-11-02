@@ -465,13 +465,16 @@ Practical notes:
   layer, the Shree-Lipi text layer of a Marathi proof page, the three Hindi/Marathi OCR proof pages and the OCR
   self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar`, as in the Docker image, so all seven run there.
 - Tests never need network access or an API key.
-- `user.type` re-renders a controlled form once per character. In the template editor that took about 0.1 s per
-  character in jsdom and several times that on a loaded machine, so its tests ran close to the 15-second timeout
-  and sometimes over it ([FU-11](follow-ups.md#fu-11-make-the-slow-template-language-test-reliable-under-load),
-  fixed on 2026-11-02). Enter long text into a large form in one event (click the field, then `user.paste`, as
-  the `enter` helper of `TemplatePages.test.tsx` does). If a test still times out on a loaded machine, rerun its
-  file alone, or the suite with fewer workers (`cd frontend && npx vitest run --maxWorkers=3`), before treating
-  it as a failure.
+- `user.type` re-renders a controlled form, in most tests the whole page, once per character: about 0.1 s per
+  character in the template editor and the draft editor, about 40 ms on the sign-in page and in the account and
+  new-draft forms, several times that on a loaded machine. That took the template editor tests over the 15-second
+  timeout ([FU-11](follow-ups.md#fu-11-make-the-slow-template-language-test-reliable-under-load)) and the
+  sign-in tests to 13 s ([FU-18](follow-ups.md#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout)), both
+  fixed on 2026-11-02. Enter text in one input event with `enterText(user, field, text)` from
+  `frontend/src/test/utils.tsx` (it clicks the field, then pastes); keep `user.type` or `user.keyboard` only where
+  the keys themselves are under test (Enter that submits, a code field that moves on or submits by itself, a
+  number field that refuses a key). If a test still times out on a loaded machine, rerun its file alone, or the
+  suite with fewer workers (`cd frontend && npx vitest run --maxWorkers=3`), before treating it as a failure.
 - In a git worktree, run the backend tests with `PYTHONPATH` set to the worktree's `backend/`
   ([Development §14.3](development.md#143-working-in-a-git-worktree)).
 

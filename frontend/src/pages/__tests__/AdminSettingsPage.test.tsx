@@ -12,7 +12,7 @@ import {
 import i18n, { setLanguage } from '../../i18n';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeIndiaFirm, makeMeta } from '../../test/fixtures';
-import { renderWithProviders } from '../../test/utils';
+import { enterText, renderWithProviders } from '../../test/utils';
 import AdminSettingsPage from '../AdminSettingsPage';
 
 function setup(settings: FirmSettings = makeSettings(), taxonomy: AdminTaxonomyItem[] = makeTaxonomyItems()): FetchMock {
@@ -83,7 +83,7 @@ describe('AdminSettingsPage — firm settings', () => {
     await user.click(save);
     expect(await screen.findByText('Adja meg az iroda nevét.')).toBeInTheDocument();
 
-    await user.type(name, 'Kovács Iroda');
+    await enterText(user, name, 'Kovács Iroda');
     await user.clear(budget);
     await user.type(budget, '100001');
     expect(await screen.findByText('A keret 0 és 100 000 USD között lehet.')).toBeInTheDocument();
@@ -385,9 +385,9 @@ describe('AdminSettingsPage — taxonomy of an India-profile firm', () => {
     // Only the English label is required.
     expect(within(form).getAllByText('The label must be 1–100 characters.')).toHaveLength(1);
 
-    await user.type(within(form).getByLabelText('English label'), 'Arbitration');
+    await enterText(user, within(form).getByLabelText('English label'), 'Arbitration');
     expect(within(form).getByLabelText(/^Key/)).toHaveValue('arbitration');
-    await user.type(within(form).getByLabelText('Hindi label'), 'मध्यस्थता');
+    await enterText(user, within(form).getByLabelText('Hindi label'), 'मध्यस्थता');
     await user.click(within(form).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(api.callsTo('POST', '/api/admin/taxonomy')).toHaveLength(1));
     expect(api.callsTo('POST', '/api/admin/taxonomy')[0]?.body).toEqual({
@@ -411,7 +411,7 @@ describe('AdminSettingsPage — taxonomy of an India-profile firm', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText('Hungarian label')).not.toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText('Hindi label'));
-    await user.type(within(dialog).getByLabelText('Marathi label'), 'फौजदारी');
+    await enterText(user, within(dialog).getByLabelText('Marathi label'), 'फौजदारी');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(api.callsTo('PATCH', '/api/admin/taxonomy/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12')[0]?.body).toEqual({
@@ -464,9 +464,9 @@ describe('AdminSettingsPage — taxonomy', () => {
     expect(within(form).getAllByText('A megnevezés 1–100 karakter lehet.')).toHaveLength(2);
     expect(within(form).getByText(/Az azonosító 2–40 karakteres lehet/)).toBeInTheDocument();
 
-    await user.type(within(form).getByLabelText('Magyar megnevezés'), 'Gazdasági jog');
+    await enterText(user, within(form).getByLabelText('Magyar megnevezés'), 'Gazdasági jog');
     expect(within(form).getByLabelText(/^Azonosító/)).toHaveValue('gazdasagi_jog');
-    await user.type(within(form).getByLabelText('Angol megnevezés'), 'Commercial law');
+    await enterText(user, within(form).getByLabelText('Angol megnevezés'), 'Commercial law');
     await user.click(add);
 
     await waitFor(() => expect(api.callsTo('POST', '/api/admin/taxonomy')).toHaveLength(1));
@@ -491,8 +491,8 @@ describe('AdminSettingsPage — taxonomy', () => {
     const panel = await screen.findByTestId('taxonomy-panel-case_type');
     expect(within(panel).getByRole('switch', { name: 'Employment law active' })).toBeInTheDocument();
     const form = within(panel).getByRole('form', { name: 'Add a new item' });
-    await user.type(within(form).getByLabelText('Hungarian label'), 'Gazdasági jog');
-    await user.type(within(form).getByLabelText('English label'), 'Commercial law');
+    await enterText(user, within(form).getByLabelText('Hungarian label'), 'Gazdasági jog');
+    await enterText(user, within(form).getByLabelText('English label'), 'Commercial law');
     await user.click(within(form).getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('New item added: Commercial law')).toBeInTheDocument();
   });
@@ -513,10 +513,10 @@ describe('AdminSettingsPage — taxonomy', () => {
     const { user } = render();
     const panel = await screen.findByTestId('taxonomy-panel-case_type');
     const form = within(panel).getByRole('form', { name: 'Új elem hozzáadása' });
-    await user.type(within(form).getByLabelText('Magyar megnevezés'), 'Polgári');
+    await enterText(user, within(form).getByLabelText('Magyar megnevezés'), 'Polgári');
     await user.clear(within(form).getByLabelText(/^Azonosító/));
-    await user.type(within(form).getByLabelText(/^Azonosító/), 'polgari');
-    await user.type(within(form).getByLabelText('Angol megnevezés'), 'Civil');
+    await enterText(user, within(form).getByLabelText(/^Azonosító/), 'polgari');
+    await enterText(user, within(form).getByLabelText('Angol megnevezés'), 'Civil');
     await user.click(within(form).getByRole('button', { name: 'Hozzáadás' }));
     expect(await within(form).findByText('Ilyen azonosítójú elem már létezik.')).toBeInTheDocument();
   });
@@ -535,7 +535,7 @@ describe('AdminSettingsPage — taxonomy', () => {
     await user.clear(english);
     await user.click(within(dialog).getByRole('button', { name: 'Mentés' }));
     expect(await within(dialog).findByText('A megnevezés 1–100 karakter lehet.')).toBeInTheDocument();
-    await user.type(english, 'Civil law (general)');
+    await enterText(user, english, 'Civil law (general)');
     const order = within(dialog).getByLabelText('Sorrend');
     await user.clear(order);
     await user.type(order, '5');

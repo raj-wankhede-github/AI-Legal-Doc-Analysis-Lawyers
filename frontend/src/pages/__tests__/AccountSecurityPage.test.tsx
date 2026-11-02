@@ -4,7 +4,7 @@ import type { Me, SessionInfo } from '../../api/types';
 import i18n, { setLanguage } from '../../i18n';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeFirm, makeIndiaFirm, makeMe } from '../../test/fixtures';
-import { renderWithProviders } from '../../test/utils';
+import { enterText, renderWithProviders } from '../../test/utils';
 import AccountSecurityPage from '../AccountSecurityPage';
 
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -206,14 +206,14 @@ describe('AccountSecurityPage — password', () => {
     const api = setup();
     const { user } = render();
     const card = screen.getByTestId('password-card');
-    await user.type(within(card).getByLabelText(/^Jelenlegi jelszó/), 'Regi-Jelszo-2025!');
-    await user.type(within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'Hosszu-Jelmondat-2026');
-    await user.type(within(card).getByLabelText(/^Új jelszó megerősítése/), 'Hosszu-Jelmondat-2027');
+    await enterText(user, within(card).getByLabelText(/^Jelenlegi jelszó/), 'Regi-Jelszo-2025!');
+    await enterText(user, within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'Hosszu-Jelmondat-2026');
+    await enterText(user, within(card).getByLabelText(/^Új jelszó megerősítése/), 'Hosszu-Jelmondat-2027');
     await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
     expect(await within(card).findByText('A két jelszó nem egyezik.')).toBeInTheDocument();
 
     await user.clear(within(card).getByLabelText(/^Új jelszó\s*\*?$/));
-    await user.type(within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'rovid');
+    await enterText(user, within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'rovid');
     await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
     expect(await within(card).findByText('Az új jelszó nem felel meg a követelményeknek.')).toBeInTheDocument();
     expect(within(card).getByTestId('password-policy').querySelector('[data-ok="false"]')).not.toBeNull();
@@ -225,9 +225,9 @@ describe('AccountSecurityPage — password', () => {
     api.once('POST', '/api/auth/password', () => errorResponse(400, 'invalid_current_password'));
     const { user } = render();
     const card = screen.getByTestId('password-card');
-    await user.type(within(card).getByLabelText(/^Jelenlegi jelszó/), 'rossz-jelszo');
-    await user.type(within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'Hosszu-Jelmondat-2026');
-    await user.type(within(card).getByLabelText(/^Új jelszó megerősítése/), 'Hosszu-Jelmondat-2026');
+    await enterText(user, within(card).getByLabelText(/^Jelenlegi jelszó/), 'rossz-jelszo');
+    await enterText(user, within(card).getByLabelText(/^Új jelszó\s*\*?$/), 'Hosszu-Jelmondat-2026');
+    await enterText(user, within(card).getByLabelText(/^Új jelszó megerősítése/), 'Hosszu-Jelmondat-2026');
     await user.click(within(card).getByRole('button', { name: 'Jelszó módosítása' }));
     expect(await within(card).findByText('A jelenlegi jelszó nem megfelelő.')).toBeInTheDocument();
 
@@ -273,8 +273,8 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(within(form).getAllByText('Adja meg a jelszavát és a kódot.')).toHaveLength(2);
     expect(api.callsTo('POST', '/api/auth/mfa/disable')).toHaveLength(0);
 
-    await user.type(within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
-    await user.type(within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), 'AB12-CD34');
+    await enterText(user, within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
+    await enterText(user, within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), 'AB12-CD34');
     await user.click(within(form).getByRole('button', { name: 'Kikapcsolás' }));
     await waitFor(() =>
       expect(api.callsTo('POST', '/api/auth/mfa/disable')[0]?.body).toEqual({
@@ -296,8 +296,8 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     const { user } = render(makeMe({ mfa_enabled: true, mfa_verified: true }));
     await user.click(screen.getByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' }));
     const form = screen.getByRole('form', { name: 'Kétlépcsős azonosítás kikapcsolása' });
-    await user.type(within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
-    await user.type(within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), '123456');
+    await enterText(user, within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
+    await enterText(user, within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), '123456');
     await user.click(within(form).getByRole('button', { name: 'Kikapcsolás' }));
     expect(await screen.findByText('A kétlépcsős azonosítás kikapcsolva.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('mfa-status')).toHaveTextContent('Kikapcsolva'));
@@ -329,7 +329,7 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     await user.click(save);
     expect(within(card).getByRole('button', { name: 'Profil mentése' })).toBeEnabled();
     expect(await within(card).findByText('Adja meg a nevét.')).toBeInTheDocument();
-    await user.type(name, 'Dr. Szabó Péter Pál');
+    await enterText(user, name, 'Dr. Szabó Péter Pál');
     const language = within(card).getByLabelText('A felület nyelve');
     // English first; all four languages can be chosen; the machine translations are marked MT, as
     // in the header and sign-in dropdowns.

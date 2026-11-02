@@ -47,11 +47,9 @@ OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31)
 test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11. FU-4 to FU-7 and FU-10 were done on 2026-11-02
-(pull request #43), FU-11 to FU-16 the same day (pull request #44); they are under "Done".
-
-FU-19 came up on 2026-11-02 in the work on FU-17. FU-17 and FU-19 were done the same day (pull request #PRNUM);
-they are under "Done".
+on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17. FU-4 to FU-7 and
+FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19
+too (pull request #46); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -114,30 +112,60 @@ they are under "Done".
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
+## Done
+
 ### FU-18: Keep the slowest frontend tests clear of the timeout
 
-- **Status:** Open.
+- **Status:** Done (2026-11-02, pull request #46). Measured per step (the time of each `await` of the slow tests,
+  and a CPU profile of the slowest): as in FU-11, most of the time was typing. `user.type` sends one input event per
+  character, and each one re-rendered the whole page around the field: about 40 ms per character on the sign-in page
+  (the e-mail address and the password, 43 characters, 1.7 s of the 2 s of each sign-in test run alone), in the
+  password and two-step forms of the account page and in the new-draft dialog, about 0.12 s in the draft editor (13
+  characters, 1.6 s of the conflict test). The tests now enter each text in one input event with
+  `enterText(user, field, text)` from `frontend/src/test/utils.tsx` (it clicks the field, then pastes; the `enter`
+  helper of `TemplatePages.test.tsx` from FU-11 moved there), also in the invitation form of `AdminUsersPage.test.tsx`
+  and the firm name and category labels of `AdminSettingsPage.test.tsx`. `user.type` stays where the keys are under
+  test: the six-digit codes, the budget and order number fields (they format and refuse keys) and the live e-mail
+  check of the invitation form; Enter that saves a draft title or submits the new-draft form is now pressed with
+  `user.keyboard` after the text. The pagination test of `AdminAuditPage.test.tsx` rendered a full page of 50 audit
+  rows, and again on each page change; the pages come from `total` alone, so its server answers with two entries per
+  page. No assertion was changed or removed, no test was split or added, and no timeout was raised. The slowest tests
+  left are those whose cost is the page itself, rendered again on every click: the template editor's edit, reorder and
+  add test, the audit and usage date filters (each calendar click) and the draft editor; in React's development build,
+  which the tests use, creating the elements alone was about a quarter of the CPU time of the template editor test.
+  Checked: (1) the eight changed files run one after another in one worker, the old and the new version in turn, twice
+  each (best of the two): the eight sign-in tests that submit the form from between 2.5 and 3.0 s to between 0.5 and
+  0.8 s, the two password tests of the account page from 2.7 and 2.4 s to 0.7 and 0.8 s, the new-draft test from 2.3 s
+  to 0.9 s, the audit pagination from 2.1 s to 0.9 s, the draft editor's conflict test from 3.2 s to 2.1 s, all 159
+  tests of the eight files from 137 s to 111 s. (2) The full suite with one worker per CPU thread (`--maxWorkers=8`,
+  harsher than the default): the slowest test from 10.4 s (the template editor test; the sign-in tests 9.9, 9.7, 8.2
+  and 8.1 s, the draft editor's conflict test 8.8 s) to 8.2 s (the audit date filters). (3) Three full local
+  `npm test` runs with the default number of workers, one after another, on the same machine (busier than in the run
+  before the change): each 1,004 of 1,004 passed without a timeout (229.7 s, 203.7 s and 217.2 s); the slowest test
+  took 5.1 s, 4.8 s and 5.2 s (the template editor test twice, the audit date filters once), the slowest sign-in test
+  1.4 s, 1.0 s and 2.2 s. The run before the change on that machine: 1,004 passed in 206 s, the slowest test 3.9 s,
+  eight sign-in tests between 3.2 and 3.9 s.
 - **Raised:** 2026-11-02, the three full frontend runs that checked FU-11.
 - **Area:** frontend tests (`frontend/src/pages/__tests__/LoginPage.test.tsx`, `AdminAuditPage.test.tsx`,
-  `DraftEditorPage.test.tsx`, `features/drafts/__tests__/DraftsTab.test.tsx`).
+  `DraftEditorPage.test.tsx`, `features/drafts/__tests__/DraftsTab.test.tsx`; also `AccountSecurityPage.test.tsx`,
+  `AdminUsersPage.test.tsx`, `AdminSettingsPage.test.tsx` and `TemplatePages.test.tsx`).
 - **Priority:** Low.
-- **Today:** after FU-11 these are the slowest tests of the suite. In the third of the three runs (default number
-  of workers, a loaded machine, 437 s in all) `LoginPage.test.tsx` took 13.3 s and 12.7 s for two tests, and tests
-  of `DraftEditorPage.test.tsx`, `DraftsTab.test.tsx` and `AdminAuditPage.test.tsx` about 8.5 s, against the
-  15-second timeout. None timed out; why they are slow was not examined.
-- **Why it matters:** the next red local run that is not a real failure would come from one of them.
-- **Proposal:** measure them as FU-11 did (time per step), and render less where the cost is in typing or in
-  re-rendering a large page; raise a timeout only as the last step.
+- **Before:** after FU-11 these were the slowest tests of the suite. In the third of the three runs (default number of
+  workers, a loaded machine, 437 s in all) `LoginPage.test.tsx` took 13.3 s and 12.7 s for two tests, and tests of
+  `DraftEditorPage.test.tsx`, `DraftsTab.test.tsx` and `AdminAuditPage.test.tsx` about 8.5 s, against the 15-second
+  timeout. None timed out; why they were slow was not examined.
+- **Why it matters:** the next red local run that is not a real failure would have come from one of them.
+- **What was done:** render less, as proposed: one render per entered text instead of one per character, and a smaller
+  audit page in the pagination test. No timeout was raised.
 - **Size:** Small.
-- **How to check it once done:** in three full local runs with the default number of workers no test takes more
-  than about 8 seconds.
-- **Where it is referenced:** FU-11.
-
-## Done
+- **Where it is referenced:** FU-11; [testing.md §9](testing.md#9-how-to-run-the-tests) (practical notes) and
+  `CLAUDE.md` (Local pitfalls) give the rule;
+  [development.md §13.4](development.md#134-adding-a-frontend-page-or-feature),
+  [building-blocks.md](building-blocks.md) and `frontend/README.md` name the helper.
 
 ### FU-19: Keep the job lock fresh during one vision OCR call
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). Checked with
+- **Status:** Done (2026-11-02, pull request #46). Checked with
   `test_ingestion_pipeline.py::test_one_vision_call_longer_than_the_stale_window_keeps_the_job_lock`: one vision
   OCR call takes 20 minutes on the test clock inside the `document.ingest` job, and a second worker runs
   `requeue_stale` after 10 and after 20 minutes. Without the heartbeat the second check re-queued the job
@@ -163,7 +191,7 @@ they are under "Done".
 
 ### FU-17: Keep the job lock fresh during one long AI call
 
-- **Status:** Done (2026-11-02, pull request #PRNUM). The gap was confirmed first: the five new job tests below
+- **Status:** Done (2026-11-02, pull request #46). The gap was confirmed first: the five new job tests below
   (analysis twice, draft, revision, and the vision OCR test of FU-19) all failed while the calls ran without the
   heartbeat (the lock was not refreshed during the call, and in the vision OCR test a second worker re-queued the
   running job after 20 minutes). After the change they pass. Checked with:
@@ -395,19 +423,19 @@ they are under "Done".
 
 ### FU-11: Make the slow template-language test reliable under load
 
-- **Status:** Done (2026-11-02, pull request #44). The cause was the typing, not the test's size: `user.type`
-  sends one input event per character, and each one re-rendered the whole template editor (every section card,
-  the placeholder card, the three category selects, the autosizing text areas). In jsdom that cost about 0.1 s per
-  character, several times that on a loaded machine, and the editor tests typed 10 to 40 characters each. The
-  tests now put each text into its field in one input event (`enter`: click the field, then `user.paste`);
-  nothing in the editor depends on single keystrokes, and every assertion is unchanged. The timeout stays at 15
-  seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded machine, before
-  and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India template-language
-  test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test` runs with the
-  default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s, 351.1 s and
-  437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON report).
-  Other tests are now the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
-  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout).
+- **Status:** Done (2026-11-02, pull request #44). The cause was the typing, not the test's size: `user.type` sends one
+  input event per character, and each one re-rendered the whole template editor (every section card, the placeholder
+  card, the three category selects, the text areas). In jsdom that cost about 0.1 s per character, several times that on
+  a loaded machine, and the editor tests typed 10 to 40 characters each. The tests now put each text into its field in
+  one input event (`enter`: click the field, then `user.paste`; since FU-18 the shared `enterText` of
+  `frontend/src/test/utils.tsx`); nothing in the editor depends on single keystrokes, and every assertion is unchanged.
+  The timeout stays at 15 seconds and the test is not split. Checked: `TemplatePages.test.tsx` alone, on the same loaded
+  machine, before and after: the slowest test (edit, reorder and add sections) from 14.8 s to 4.0 s, the India
+  template-language test from 6.4 s to 1.5 s, creating a template from 6.5 s to 0.9 s; then three full local `npm test`
+  runs with the default number of workers, one after another, each 1,000 of 1,000 passed without a timeout (325.8 s,
+  351.1 s and 437.2 s; the slowest `TemplatePages.test.tsx` test took 5.0 s and 8.0 s in the two runs with a JSON
+  report). Other tests were then the slowest of the suite (up to 13.3 s for `LoginPage.test.tsx` in the third run):
+  [FU-18](#fu-18-keep-the-slowest-frontend-tests-clear-of-the-timeout), done the same day.
 - **Raised:** 2026-10-27 and again 2026-10-28, full frontend test runs.
 - **Area:** frontend tests (`frontend/src/pages/__tests__/TemplatePages.test.tsx`).
 - **Priority:** Low.
@@ -528,7 +556,7 @@ they are under "Done".
   right after). The analysis job calls it before and after its AI call (`services/analysis.py`); draft generation
   and revision set it with every committed section (`_persist_partial` in `services/drafting.py`), without an extra
   commit. Not covered then: one AI call that itself runs longer than 15 minutes, which became follow-up
-  [FU-17](#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call), done the same day (pull request #PRNUM: a
+  [FU-17](#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call), done the same day (pull request #46: a
   heartbeat during every AI call of a job).
 - **Size:** Small.
 - **How to check it:** the tests above: a job running for longer than `STALE_AFTER` is not re-queued while it makes

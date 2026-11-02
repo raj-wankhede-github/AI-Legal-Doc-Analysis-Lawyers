@@ -135,7 +135,7 @@ Fields of an entry:
 
 ### OB-6: A run whose job was taken over still wrote the job's final state
 
-- **Status:** Fixed (2026-11-02, pull request #PRNUM). Found and fixed in the work on follow-up
+- **Status:** Fixed (2026-11-02, pull request #46). Found and fixed in the work on follow-up
   [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call). `run_job` in
   `backend/verdictum/jobs.py` now writes a run's final state with one conditional update that matches only while
   the job is still `running` with the worker id and attempt number the run started with; otherwise it leaves the
@@ -205,7 +205,7 @@ Fields of an entry:
   [ai-costs.md §3, "Retries"](ai-costs.md#retries).
 - **Proposed fix:** done as described. One AI call that itself runs longer than 15 minutes was not covered by this
   fix; that was follow-up [FU-17](follow-ups.md#fu-17-keep-the-job-lock-fresh-during-one-long-ai-call), done the
-  same day (pull request #PRNUM: a heartbeat keeps the lock fresh during every AI call of a job).
+  same day (pull request #46: a heartbeat keeps the lock fresh during every AI call of a job).
 - **Revisit:** not needed; FU-17 covered the rest.
 
 ### OB-4: VERDICTUM_USD_INR_RATE in .env does not reach the Docker stack

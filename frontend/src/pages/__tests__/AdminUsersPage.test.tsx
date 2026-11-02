@@ -10,7 +10,7 @@ import {
 } from '../../features/admin/__tests__/adminFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin } from '../../test/fixtures';
-import { renderWithProviders } from '../../test/utils';
+import { enterText, renderWithProviders } from '../../test/utils';
 import AdminUsersPage from '../AdminUsersPage';
 
 const INVITE_TOKEN = 'k3Jx9QpZ-T0ken_Only-Shown-Once_aBcDeFgHiJkLmNoPqRsT';
@@ -184,7 +184,7 @@ describe('AdminUsersPage — invitations', () => {
     await screen.findByTestId('invitation-row');
 
     const form = screen.getByRole('form', { name: 'Új meghívó' });
-    await user.type(within(form).getByLabelText('E-mail-cím'), 'gipsz.jakab@kovacs-tarsai.hu');
+    await enterText(user, within(form).getByLabelText('E-mail-cím'), 'gipsz.jakab@kovacs-tarsai.hu');
     await user.selectOptions(within(form).getByLabelText('Szerepkör'), 'assistant');
     await user.click(within(form).getByRole('button', { name: 'Meghívó létrehozása' }));
 

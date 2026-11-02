@@ -207,10 +207,11 @@ behave exactly as before any multilingual change.
 - **No Prettier** in this repository: never run `npx prettier` (it would reformat every file). Python is 110
   columns (ruff); Markdown in `README.md`, `CLAUDE.md` and `docs/` is wrapped at 120 columns, tables excepted.
 - **Vitest** runs with `maxWorkers: '50%'` and a 15-second timeout per test (`frontend/vite.config.ts`). In a
-  test of a large form, enter long text in one event (click the field, then `user.paste`) rather than with
-  `user.type`, which re-renders the form once per character (FU-11, `TemplatePages.test.tsx`). If a test
-  still times out on a loaded machine, rerun its file alone or the suite with `npx vitest run --maxWorkers=3`
-  before calling it a failure.
+  component test, enter text with `enterText(user, field, text)` from `frontend/src/test/utils.tsx` (one input
+  event: it clicks the field, then pastes) rather than with `user.type`, which re-renders the form, usually the
+  whole page, once per character (FU-11, FU-18); keep `user.type` only where the keys themselves are tested
+  (Enter that submits, a code or number field that reacts to each key). If a test still times out on a loaded
+  machine, rerun its file alone or the suite with `npx vitest run --maxWorkers=3` before calling it a failure.
 - **Dated test counts** live in `README.md`, `docs/testing.md` §1, `docs/requirements-traceability.md` (NF-13) and
   `docs/vision.md`; update them together, after a full run, in a commit of their own.
 - **Local SQLite dev database:** `create_dev_schema` adds missing tables, not columns. A `backend/data/verdictum.db`

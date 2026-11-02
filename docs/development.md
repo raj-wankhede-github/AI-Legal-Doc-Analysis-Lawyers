@@ -714,7 +714,9 @@ Responsibilities, interfaces and owner tests of each package are described in
 2. Feature components and query hooks in `frontend/src/features/<feature>/`.
 3. Strings in all four locale files (`en`, `hu`, `hi`, `mr`; the parity test fails otherwise).
 4. Tests with `renderWithProviders` / `renderWithRouter` (`frontend/src/test/utils.tsx`) and the fetch mock
-   (`frontend/src/test/fetchMock.ts`).
+   (`frontend/src/test/fetchMock.ts`). Enter text into fields with `enterText` from the same `utils.tsx` (one
+   input event); `user.type` re-renders the form once per character and is for tests of the keys themselves
+   ([Testing §9](testing.md#9-how-to-run-the-tests)).
 
 ### 13.5 Changing a prompt
 
