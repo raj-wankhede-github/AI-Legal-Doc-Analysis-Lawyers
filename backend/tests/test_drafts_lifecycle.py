@@ -136,6 +136,7 @@ def test_full_lifecycle(world, owner_client, make_client, app, db, monkeypatch):
         "template_id": str(template.id),
         "template_version": 1,
         "has_instructions": True,
+        "batch": False,  # batch drafting (FU-8) is off by default
     }
 
     # ---------------------------------------------------------------- manual edit → v2

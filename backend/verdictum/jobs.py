@@ -17,6 +17,9 @@
   own heartbeat during OCR) and while one long step runs (:func:`lock_heartbeat`: every AI provider call of
   a job, from a background thread with its own session). A run whose job was re-queued and taken over by
   another run meanwhile leaves the job row to that run when it ends (:func:`run_job` returns ``lost``).
+* Waiting: a handler that waits for something outside Verdictum (a Message Batches result, FU-8) raises
+  :class:`JobDeferred`. Its changes are committed, the job goes back to ``queued`` with ``run_after`` that
+  far in the future, and the attempt is not counted. It holds no worker and no lock while it waits.
 * :func:`run_pending_jobs` processes due jobs synchronously (tests, embedded dev worker,
   ``verdictum.worker``).
 """
@@ -60,6 +63,7 @@ HANDLER_MODULES: tuple[str, ...] = (
     "verdictum.services.analysis",
     "verdictum.services.drafting",
     "verdictum.services.budget_alerts",
+    "verdictum.services.draft_emails",
 )
 _CODE_RE = re.compile(r"^[a-z][a-z0-9_.]{0,63}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
@@ -82,6 +86,19 @@ class JobFailure(Exception):
     def __init__(self, code: str, message: str = "") -> None:
         super().__init__(message or code)
         self.code = code
+
+
+class JobDeferred(Exception):
+    """Raised by a handler that has to wait (for example for a Message Batches result): run the job again in
+    ``delay_s`` seconds. :func:`run_job` commits the handler's changes, puts the job back to ``queued`` with
+    ``run_after = now + delay_s`` and does not count the attempt; the job holds no lock while it waits."""
+
+    def __init__(self, delay_s: float, reason: str = "waiting") -> None:
+        if delay_s < 0:
+            raise ValueError("delay_s must not be negative")
+        super().__init__(reason)
+        self.delay_s = delay_s
+        self.reason = reason
 
 
 JobHandler = Callable[[Session, Job], None]
@@ -457,7 +474,8 @@ def run_job(session_factory: sessionmaker[Session], job_id: uuid.UUID) -> str:
     """Execute a claimed (``running``) job. Returns the resulting status: succeeded / queued / failed, or
     ``lost`` when the job was re-queued (stale lock) and taken over by another run before this one ended: the
     job row is then left to that run, and the failure hook does not run (OB-6). The handler's own changes are
-    kept, as before (handlers are idempotent)."""
+    kept, as before (handlers are idempotent). A handler that raises :class:`JobDeferred` leaves the job
+    ``queued`` (returned as such) until its ``run_after``, with the attempt not counted."""
     failure: BaseException | None = None
     with session_factory() as db:
         job = db.get(Job, job_id)
@@ -481,6 +499,8 @@ def run_job(session_factory: sessionmaker[Session], job_id: uuid.UUID) -> str:
                     return "lost"
                 logger.info("job succeeded", extra={"job_id": str(job_id), "kind": kind})
                 return "succeeded"
+            except JobDeferred as deferral:
+                return _defer(db, job_id, kind, held, deferral)
             except Exception as exc:
                 db.rollback()
                 failure = exc
@@ -524,6 +544,33 @@ def run_job(session_factory: sessionmaker[Session], job_id: uuid.UUID) -> str:
             exc_info=None if _is_own_exception(failure) else (type(failure), failure, failure.__traceback__),
         )
         return "failed"
+
+
+def _defer(
+    db: Session, job_id: uuid.UUID, kind: str, held: tuple[str | None, int], deferral: JobDeferred
+) -> str:
+    """Commit a waiting handler's work and queue its job again at ``now + delay`` without counting the attempt
+    (see :class:`JobDeferred`); ``lost`` when another run took the job over meanwhile."""
+    db.flush()
+    run_after = utcnow() + timedelta(seconds=deferral.delay_s)
+    values: dict[str, Any] = {
+        "status": "queued",
+        "run_after": run_after,
+        "attempts": max(held[1] - 1, 0),
+        "locked_at": None,
+        "locked_by": None,
+        "last_error": None,
+    }
+    finished = _finish(db, job_id, held, values)
+    db.commit()
+    if not finished:
+        _log_lock_lost(job_id, kind)
+        return "lost"
+    logger.info(
+        "job waiting",
+        extra={"job_id": str(job_id), "kind": kind, "reason": deferral.reason, "delay_s": deferral.delay_s},
+    )
+    return "queued"
 
 
 def run_pending_jobs(

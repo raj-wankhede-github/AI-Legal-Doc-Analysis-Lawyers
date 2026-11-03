@@ -102,6 +102,9 @@ class MetaResponse(BaseModel):
     # Fixed rupees per US$ (VERDICTUM_USD_INR_RATE): the English, Hindi and Marathi interface show the
     # stored US$ amounts in rupees at this rate. API amounts and CSV exports stay in US$.
     usd_inr_rate: float
+    # Whether this deployment sends e-mail (VERDICTUM_SMTP_HOST set): a lawyer is told that a batch draft
+    # (FU-8) is ready by e-mail only then.
+    email_enabled: bool = False
 
 
 class HealthResponse(BaseModel):

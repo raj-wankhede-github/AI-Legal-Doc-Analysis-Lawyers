@@ -113,6 +113,14 @@ export function makeAiSettings(
       { model: 'claude-sonnet-5-5', efforts: ALL_EFFORTS, server_fallback: false },
       { model: 'claude-haiku-5-5', efforts: ALL_EFFORTS, server_fallback: false },
     ],
+    // Batch drafting: off, available (the demo provider simulates batches), e-mail not configured.
+    batch_drafting: {
+      enabled: false,
+      available: true,
+      unavailable_reason: null,
+      poll_seconds: 60,
+      email_enabled: false,
+    },
     ...rest,
   };
 }

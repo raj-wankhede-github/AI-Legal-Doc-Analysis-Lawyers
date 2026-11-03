@@ -38,6 +38,22 @@ export interface AiModelOption {
   server_fallback: boolean;
 }
 
+/** Why a deployment cannot draft in batch mode: Amazon Bedrock, or `VERDICTUM_AI_BATCH_ENABLED=false`. */
+export type BatchUnavailableReason = 'bedrock' | 'disabled_by_deployment';
+
+/** Draft generation through the Message Batches API at half price (follow-up FU-8). */
+export interface BatchDraftingSettings {
+  /** The firm's setting (off by default). */
+  enabled: boolean;
+  /** Whether this deployment can draft in batch mode. */
+  available: boolean;
+  unavailable_reason: BatchUnavailableReason | null;
+  /** How often a waiting draft checks its batch (`VERDICTUM_AI_BATCH_POLL_SECONDS`). */
+  poll_seconds: number;
+  /** Whether this deployment sends e-mail; without it the lawyer is not mailed. */
+  email_enabled: boolean;
+}
+
 /** `GET /api/admin/ai-settings` (firm administrators only; nothing of it reaches other roles). */
 export interface AiModelSettings {
   /** `demo`, `anthropic` or `bedrock`; the demo provider never calls Claude. */
@@ -45,11 +61,16 @@ export interface AiModelSettings {
   features: AiFeatureSettings[];
   /** The models a firm may choose. */
   models: AiModelOption[];
+  batch_drafting: BatchDraftingSettings;
 }
 
-/** Partial update: `{model, effort}` sets a feature, `null` returns it to the deployment default. */
+/**
+ * Partial update: `{model, effort}` sets a feature, `null` returns it to the deployment default;
+ * `batch_drafting` switches batch drafting on or off (409 `ai_batch_unavailable` where it is not available).
+ */
 export interface UpdateAiModelSettingsRequest {
-  features: Partial<Record<AiFeature, AiChoice | null>>;
+  features?: Partial<Record<AiFeature, AiChoice | null>>;
+  batch_drafting?: boolean;
 }
 
 export const aiSettingsApi = {

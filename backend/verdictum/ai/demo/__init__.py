@@ -18,6 +18,13 @@ Registering generators (in ``verdictum.ai.demo.analysis`` / ``qa`` / ``drafting`
 
 Usage reported by the demo provider: provider ``demo``, model ``demo-offline``, zero tokens, zero cost.
 
+Batches (draft generation in batch mode, follow-up FU-8) are simulated offline so the feature can be shown and
+tested without Claude: :meth:`DemoProvider.submit_structured_batch` runs the generator at once and keeps the
+result in this process under a ``demo_batch_…`` id; the batch has ended at the first check
+(:meth:`DemoProvider.batch_state`) and its result is the output the direct call would have given, with
+``usage.batch`` set. A batch id this process does not know (the worker restarted) counts as expired, so the
+job submits the section again, as for a real expired batch.
+
 The generators read the firm's legal profile and the output language from ``DemoContext.extras``
 (``legal_profile``, ``output_language``; design Appendix C): Hungarian calls, and calls without the keys, get
 the Hungarian output; India-profile calls get English, Hindi or Marathi output.
@@ -26,15 +33,21 @@ the Hungarian output; India-profile calls get English, Hindi or Marathi output.
 from __future__ import annotations
 
 import logging
+import threading
 import time
+import uuid
+from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
 from verdictum.ai.provider import (
+    AIBatchExpiredError,
     AIConfigurationError,
     AIRequestError,
+    BatchState,
     CitationDocument,
     CitedAnswer,
     CitedTextBlock,
@@ -47,6 +60,10 @@ logger = logging.getLogger("verdictum.ai.demo")
 
 DEMO_PROVIDER = "demo"
 DEMO_MODEL = "demo-offline"
+# Simulated batches of this process: batch id -> (custom_id, result). Bounded; the oldest are dropped first.
+DEMO_BATCH_LIMIT = 1000
+_demo_batches: OrderedDict[str, tuple[str, StructuredResult[Any]]] = OrderedDict()
+_demo_batches_lock = threading.Lock()
 
 T = TypeVar("T", bound=BaseModel)
 StructuredGenerator = Callable[[DemoContext, str], BaseModel]
@@ -88,10 +105,12 @@ def _elapsed_ms(started: float) -> int:
 
 
 class DemoProvider:
-    """:class:`verdictum.ai.provider.LLMProvider` that never touches the network."""
+    """:class:`verdictum.ai.provider.LLMProvider` (and :class:`~verdictum.ai.provider.BatchProvider`, with
+    simulated batches) that never touches the network."""
 
     name = DEMO_PROVIDER
     model = DEMO_MODEL
+    batch_supported = True
 
     def generate_structured(
         self,
@@ -153,6 +172,70 @@ class DemoProvider:
     ) -> tuple[str, LLMUsage]:
         logger.warning("ai.demo.vision_ocr_unavailable", extra={"bytes": len(png_bytes)})
         return "", demo_usage()
+
+    # ------------------------------------------------------------------ simulated batches (FU-8)
+    def submit_structured_batch(
+        self,
+        *,
+        custom_id: str,
+        purpose: str,
+        system: str,
+        bundle: str,
+        instruction: str,
+        output_model: type[BaseModel],
+        effort: str,
+        max_tokens: int,
+        demo_hint: DemoContext | None = None,
+        legal_profile: str = "hu",
+    ) -> str:
+        result = self.generate_structured(
+            purpose=purpose,
+            system=system,
+            bundle=bundle,
+            instruction=instruction,
+            output_model=output_model,
+            effort=effort,
+            max_tokens=max_tokens,
+            demo_hint=demo_hint,
+            legal_profile=legal_profile,
+        )
+        batch_id = f"demo_batch_{uuid.uuid4().hex}"
+        usage = replace(result.usage, batch=True, request_id=batch_id)
+        with _demo_batches_lock:
+            _demo_batches[batch_id] = (custom_id, StructuredResult(output=result.output, usage=usage))
+            while len(_demo_batches) > DEMO_BATCH_LIMIT:
+                _demo_batches.popitem(last=False)
+        logger.info("ai.demo.batch_submitted", extra={"purpose": purpose, "batch_id": batch_id})
+        return batch_id
+
+    def batch_state(self, batch_id: str) -> BatchState:
+        with _demo_batches_lock:
+            known = batch_id in _demo_batches
+        if not known:
+            raise AIBatchExpiredError("The demo batch is not known to this process")
+        return "ended"
+
+    def structured_batch_result(
+        self,
+        *,
+        batch_id: str,
+        custom_id: str,
+        purpose: str,
+        output_model: type[T],
+        legal_profile: str = "hu",
+    ) -> StructuredResult[T]:
+        with _demo_batches_lock:
+            entry = _demo_batches.pop(batch_id, None)
+        if entry is None:
+            raise AIBatchExpiredError("The demo batch is not known to this process")
+        stored_id, result = entry
+        if stored_id != custom_id or not isinstance(result.output, output_model):
+            raise AIRequestError("The demo batch has no result for this request")
+        return StructuredResult(output=result.output, usage=result.usage)
+
+    def cancel_batch(self, batch_id: str) -> None:
+        with _demo_batches_lock:
+            _demo_batches.pop(batch_id, None)
 
 
 # Generators register themselves on import (modules owned by the analysis / Q&A / drafting features).

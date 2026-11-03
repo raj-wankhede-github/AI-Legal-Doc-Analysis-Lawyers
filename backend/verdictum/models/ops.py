@@ -7,7 +7,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     ForeignKey,
@@ -94,6 +96,9 @@ class AIUsage(Base):
     status: Mapped[str] = mapped_column(String(20), default="ok")
     error_code: Mapped[str | None] = mapped_column(String(64), default=None)
     request_id: Mapped[str | None] = mapped_column(String(200), default=None)
+    # The call ran through the Message Batches API (draft generation in batch mode, migration 0006): its cost
+    # is half the normal price, and ``request_id`` holds the batch id.
+    batch: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
 

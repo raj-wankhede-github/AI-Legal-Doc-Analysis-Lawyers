@@ -260,6 +260,8 @@ export interface Meta {
    * the stored US$ amounts in rupees at this rate.
    */
   usd_inr_rate?: number;
+  /** Whether this deployment sends e-mail (a batch draft's lawyer is mailed only then). */
+  email_enabled?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------

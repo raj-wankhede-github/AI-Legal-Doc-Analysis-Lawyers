@@ -109,7 +109,14 @@ def test_meta_in_demo_mode(client, db):
         "ocr_content_languages": [],
         "ocr_vision_fallback": False,
         "usd_inr_rate": 95.95,
+        "email_enabled": False,
     }
+
+
+def test_meta_says_whether_email_is_on(make_settings):
+    """The lawyer's notice of a batch draft promises an e-mail only where one is sent (FU-8)."""
+    smtp = {"smtp_host": "smtp.example.test", "smtp_from": "Verdictum <noreply@verdictum.example.test>"}
+    assert _meta(make_settings, **smtp)["email_enabled"] is True
 
 
 def test_meta_reports_the_configured_rupee_rate(make_settings):

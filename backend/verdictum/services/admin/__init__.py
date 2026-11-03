@@ -20,7 +20,9 @@ Notable rules:
   same request sets it. A switch never turns vision on (``firm.legal_profile_changed``).
 * The Claude model and effort per AI feature (``firms.ai_model_settings``, :mod:`verdictum.ai.model_choice`)
   are changed by firm administrators only; each feature whose stored choice changes is audited separately as
-  ``firm.ai_model_settings_changed`` with the previous and the new model and effort.
+  ``firm.ai_model_settings_changed`` with the previous and the new model and effort. Batch drafting
+  (``firms.ai_batch_drafting``, :mod:`verdictum.ai.batch`) is switched in the same place, only where the
+  deployment allows it, and audited as ``firm.ai_batch_drafting_changed``.
 * Taxonomy labels: Hungarian-profile firms need ``label_hu`` and ``label_en``; other profiles need
   ``label_en``, and ``label_hu`` mirrors it. ``label_hi``/``label_mr`` are optional everywhere.
 

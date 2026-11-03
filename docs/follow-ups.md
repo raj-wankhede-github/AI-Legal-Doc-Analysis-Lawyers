@@ -47,9 +47,10 @@ OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31)
 test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17. FU-4 to FU-7 and
-FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19
-too (pull request #46); they are under "Done".
+on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
+the work on FU-8. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day
+(pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the
+same day (pull request #53); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -76,29 +77,10 @@ too (pull request #46); they are under "Done".
   firms follows it.
 - **Where it is referenced:** [ai-costs.md §5.5](ai-costs.md#55-model-options-per-feature-and-their-cost).
 
-### FU-8: Use the Batch API for analysis and drafting at half price
-
-- **Status:** Open (optional; it was the optional fifth step of the plan of 2026-10-28 and not chosen then).
-- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
-- **Area:** AI calls of analysis and drafting; job queue.
-- **Priority:** Low.
-- **Today:** every call goes to the Messages API at the normal price. Verdictum has no batch code.
-- **Why it matters:** Anthropic's Message Batches cost half the normal price, so for work that can wait, the
-  analysis and drafting part of the bill would halve.
-- **Proposal:** an opt-in "overnight" mode per firm or per job: the job submits its calls as a batch and the worker
-  collects the results. Limits to design around (Anthropic's documentation, read on 2026-10-28): most batches finish
-  within an hour but may take up to 24 hours; a batch cannot use the server-side refusal fallback; the Batch API is
-  not covered by zero data retention. The calls of a draft and of a full analysis run one after another, so one
-  draft needs one batch round per AI section and a full analysis one per step. Add batch prices to `pricing.py`.
-- **Size:** Large.
-- **How to check it once done:** a draft and an analysis run through the batch mode give the same results as the
-  normal mode and are recorded at half price.
-- **Where it is referenced:** [ai-costs.md §4](ai-costs.md#4-prices) ("Not used by Verdictum") and
-  [§5.5](ai-costs.md#55-model-options-per-feature-and-their-cost).
-
 ### FU-9: Native-speaker review of the new Hindi and Marathi texts
 
-- **Status:** Open.
+- **Status:** Open; skipped for now by the product owner on 2026-11-03 ("FU-9 - skip for now.",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#batch-api-fu-9-and-ob-1-2026-11-03)).
 - **Raised:** 2026-10-28, pull request #29.
 - **Area:** the Hindi and Marathi interface.
 - **Priority:** Medium (part of the review already planned for the whole Hindi and Marathi interface).
@@ -113,6 +95,110 @@ too (pull request #46); they are under "Done".
   profile").
 
 ## Done
+
+### FU-20: Retry a section refused in a batch on the normal API with the server-side fallback
+
+- **Status:** Done (2026-11-03, pull request #53), chosen by the product owner the same day ("please implement FU-20
+  as well.", [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#batch-api-fu-9-and-ob-1-2026-11-03)). Built with FU-8
+  below. No paid call was made. Checked with `test_drafts_batch.py` (fake batch provider, scripted direct calls):
+  `::test_a_section_refused_in_its_batch_is_written_once_by_a_direct_call_with_the_fallback` (Opus 5.5: the batch
+  refusal and one direct call with the same instruction and effort; the draft succeeds; the refusal row is flagged
+  `batch` at half price, $0.0124, and the direct row costs the same tokens at the normal price, $0.0248; both rows are
+  in the version's usage ids; the section's first paragraph carries the review note and no other section does),
+  `::test_a_refusal_in_a_batch_fails_a_required_section_on_a_model_without_a_fallback` (Claude Haiku 5.5: no direct
+  call, the draft fails with `ai_refused`), `::test_no_direct_retry_when_the_deployment_has_the_fallback_off`
+  (`VERDICTUM_AI_FALLBACKS=false`), `::test_a_direct_retry_that_is_refused_again_fails_the_section_as_before` (one
+  direct attempt, then today's failure path, both refusal rows) and
+  `::test_an_optional_section_refused_in_its_batch_and_again_directly_becomes_a_marker`. Two FU-8 tests of the refusal
+  path now run on Claude Haiku 5.5, so that they keep testing the path without a retry.
+- **Raised:** 2026-11-03, in the work on FU-8.
+- **Area:** draft generation in batch mode (`services/drafting.py`, `_section_output`).
+- **Priority:** Low.
+- **Before:** a section the model declined in its batch failed like a refused direct call without a fallback: a
+  required section failed the draft, an optional one became a missing-data marker. The same section in the
+  normal mode would have been retried server-side on Claude Opus 5 or Opus 4.8 (Opus 5.5) or Claude Sonnet 5
+  (Sonnet 5.5).
+- **Why it matters:** a batch draft that fails after hours is worse for the lawyer than a direct one that falls
+  back. Anthropic suggests resubmitting refused batch items "on a fallback model as a new batch or as direct
+  requests" (*Refusals and fallback*, "Refusals in Message Batches", read 2026-11-03).
+- **What was built:** when a batch result is a refusal and a direct call of the model would have the server-side
+  fallback (the Claude API with `VERDICTUM_AI_FALLBACKS` on and a model that has it, `model_choice.
+  supports_server_fallback`: Opus 5.5 and Sonnet 5.5, not Haiku 5.5), the section is written once by a direct call
+  (`_Run.call`, with the fallback, at the normal price) instead of failing. The batch refusal keeps its usage row
+  (half price, flagged `batch`; billed only in the categories Anthropic bills), the direct call gets its own. The
+  section's first paragraph gets the review note `DraftTexts.batch_retry_note` in the draft's language. Without
+  the fallback, or when the direct call is refused too, the refusal follows today's path.
+- **Size:** Small.
+- **How to check it once done:** the tests above.
+- **Where it is referenced:** FU-8 below; [ai-pipeline.md §12](ai-pipeline.md#12-drafting-and-revision) (batch
+  mode); [ai-costs.md §5.6](ai-costs.md#56-batch-drafting);
+  [ADR 0016](adr/0016-batch-drafting-with-waiting-jobs.md).
+
+### FU-8: Use the Batch API for analysis and drafting at half price
+
+- **Status:** Done (2026-11-03, pull request #53, with FU-20 above), for **drafting only**: the product owner decided
+  on 2026-11-03 "Implement only for draft and not for analysis"
+  ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#batch-api-fu-9-and-ob-1-2026-11-03)); the guided analysis, *Revise
+  with AI*, Q&A and vision OCR stay on the normal Messages API. No paid call was made (the owner: "I do not want to
+  spend money as of now, please test it yourself"). Checked with: `test_ai_batch_provider.py`, a real
+  `anthropic.Anthropic` client on a mock HTTP transport (the request the SDK puts on the wire is the direct request's
+  parameters without `fallbacks` and its beta, not streamed even above 21,333 output tokens, with both cache breakpoints
+  on the 1-hour lifetime; `processing_status`, the JSON Lines results, `succeeded`, `errored` by error type, `expired`,
+  `canceled`, refusal without fallback, truncation, unusable output, a missing result, an unreachable or gone batch,
+  cancel; Bedrock refuses; the demo provider's simulated batch gives the direct output; every price is half, cache
+  writes, reads and the Haiku 5.5 long-prompt tier included, Opus 5.5 at $2 / $10 per MTok); `test_drafts_batch.py`, 22
+  tests through the job queue (with FU-20): the whole flow with the demo provider (the administrator switches it on, a
+  lawyer creates a draft, the job submits each AI section, waits without a lock or a counted attempt, collects and goes
+  on; the draft equals the same template's draft in the normal mode: texts, sources, review counts, missing
+  information), never a second submission for a pending section (also after a stale-lock re-queue), an unreachable Batch
+  API (waits, gives up as expired after 25 hours and cancels), expiry and server errors submitted again within the job's
+  attempts, a batch that keeps expiring (failed draft, `ai_batch_expired`, e-mail), a refusal on a model without a
+  fallback (no direct call, a `refusal` usage row flagged batch; the retry of FU-20 above is tested there too), optional
+  sections, a deleted draft (its batch canceled), the deployment switch turned off mid-way, a provider without batches,
+  Bedrock, the budget check (402), usage rows at half price with the real SDK on the mock transport, and an
+  administrator's retry through the API
+  ([OB-7](open-bugs.md#ob-7-an-administrators-retry-of-a-failed-draft-job-kept-the-model-the-job-had-pinned));
+  `test_draft_emails.py` (one e-mail to the lawyer who started the draft, in each of the four interface languages, Hindi
+  sentences ending with the danda and Marathi ones with the full stop, no case or draft title, the creator when the
+  requester is inactive, nobody of another firm, nothing when e-mail is off, a retry when the mail server is down, a
+  refused address fails only the e-mail job); `test_admin_ai_settings.py` (admin only, CSRF, per firm, audited, 409
+  `ai_batch_unavailable` on Bedrock and with `VERDICTUM_AI_BATCH_ENABLED=false`, nothing in other roles' responses);
+  `test_jobs.py` (`JobDeferred`); `test_ai_context.py` (a recorded passage selection keeps its refs after the documents
+  change); `test_migrations.py` (migration `0006` offline, on SQLite and on PostgreSQL); the frontend tests
+  `BatchDraftingCard.test.tsx` and `GenerationIndicator.test.tsx`. A smoke run with the demo provider on a scratch
+  SQLite database (migrations up to `0006`, the demo seed, the API and the worker as processes, the poll interval at 5
+  seconds, a local SMTP sink): the administrator switched batch drafting on through the API (audited), a lawyer started
+  a payment demand of 10 sections (`generation_mode: "batch"`), the worker submitted and collected its 7 AI sections one
+  after another (7 usage rows flagged `batch`, latency 5 to 9 seconds each, cost 0 with the demo provider), the version
+  was stored, and the lawyer got one English e-mail with the draft link and no case or draft title; the worker log held
+  no address.
+- **Raised:** 2026-10-28, cost analysis for the model choice per feature.
+- **Area:** draft generation; job queue; AI prices; firm settings; outgoing e-mail.
+- **Priority:** Low.
+- **Before:** every call went to the Messages API at the normal price. Verdictum had no batch code.
+- **Why it matters:** Anthropic's Message Batches cost half the normal price, so for drafts that can wait the
+  drafting part of the bill halves (about 48% less per draft with the 1-hour cache,
+  [ai-costs.md §5.6](ai-costs.md#56-batch-drafting)).
+- **What was built** ([ADR 0016](adr/0016-batch-drafting-with-waiting-jobs.md)): the firm setting
+  `firms.ai_batch_drafting` (migration `0006`, off by default), switched only by a firm administrator in *Admin >
+  Settings > Batch drafting* (`PATCH /api/admin/ai-settings` with `batch_drafting`, audited as
+  `firm.ai_batch_drafting_changed`); the card explains the trade-offs (half price; usually within an hour, at most
+  24 hours; an e-mail; no refusal fallback; no zero data retention) and is disabled with the reason on Bedrock or
+  with `VERDICTUM_AI_BATCH_ENABLED=false`. A draft started in batch mode submits each AI section as a batch of one
+  request (`custom_id` `draft-<draft id>-<section index>`), stores the pending batch with the passage selection's
+  chunk ids and waits with `JobDeferred` (queued again every `VERDICTUM_AI_BATCH_POLL_SECONDS`, no worker, no
+  lock, no attempt used). The result goes through the same verification as a direct answer; the usage row is
+  flagged `batch` and priced at half (`pricing.BATCH_PRICE_FACTOR`); `latency_ms` is the time from submission to
+  result. The lawyer sees "being prepared in batch mode" with the progress and gets an e-mail (`draft.email`)
+  when the draft is ready or failed. The offline demo provider simulates batches.
+- **Size:** Large.
+- **How to check it once done:** the tests above; a batch draft gives the same result as the normal mode and is
+  recorded at half price. Not checked against the real Batch API (no paid call): see
+  [testing.md §13](testing.md#13-gaps-and-next-steps).
+- **Where it is referenced:** [ai-costs.md §4](ai-costs.md#4-prices) and
+  [§5.5](ai-costs.md#55-model-options-per-feature-and-their-cost)
+  (updated), [§5.6](ai-costs.md#56-batch-drafting) (new); [ADR 0016](adr/0016-batch-drafting-with-waiting-jobs.md);
+  FU-20 above.
 
 ### FU-18: Keep the slowest frontend tests clear of the timeout
 

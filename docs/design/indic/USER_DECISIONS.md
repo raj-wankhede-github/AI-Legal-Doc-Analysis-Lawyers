@@ -131,3 +131,28 @@ What that means (`.github/workflows/ci.yml`;
 3. The full suite on PostgreSQL runs on pushes to `main` and on manual runs, not on pull requests; pull requests
    keep the PostgreSQL-only tests (migrations, RLS, roles) in the `Backend` job.
 4. Fewer pushes per pull request: the commit that only records a pull request number carries `[skip ci]`.
+
+## Batch API, FU-9 and OB-1 (2026-11-03)
+
+The product owner's answers on follow-ups FU-8 and FU-9 and on defect OB-1, verbatim:
+
+> "FU-8 - Yes please implement it. Let the setting be for admin and email will be sent to lawyer once the draft is ready. Implement only for draft and not for analysis. I do not want to spend money as of now, please test it yourself. do not ask me for money."
+
+> "FU-9 - skip for now."
+
+> "OB-1 - implement (b) now, then decide (c) from the result yourself."
+
+Later the same day, on follow-up FU-20 (a section that the model declines in a batch), verbatim:
+
+> "please implement FU-20 as well."
+
+What that means:
+- **FU-8 (Batch API):** only draft generation can use the Message Batches API (half price, slower); the guided
+  analysis, *Revise with AI*, Q&A and vision OCR stay on the normal Messages API. Only a firm administrator can turn
+  it on (*Admin > Settings*); it is off by default. When a draft prepared in batch mode is ready, or could not be
+  finished, the lawyer who started it gets an e-mail (when e-mail is configured). Tested without any paid call:
+  with the offline demo provider, fake SDK clients and the real SDK on a mock transport.
+- **FU-9:** stays open; the native-speaker review of the Hindi and Marathi texts is not done for now.
+- **OB-1:** option (b) first; whether (c) follows is decided from its result.
+- **FU-20:** a section that the model declines in a batch is written once more by a direct request with the
+  server-side fallback, at the normal price, when the model has the fallback; both calls are recorded.

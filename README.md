@@ -26,8 +26,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 | | |
 |---|---|
 | **API** | 75 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 2,621 pytest tests in 78 modules: on SQLite 2,548 passed and 73 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
-| **Frontend tests** | 1,004 Vitest tests in 63 files, all passing |
+| **Backend tests** | 2,730 pytest tests in 81 modules: on SQLite 2,656 passed and 74 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
+| **Frontend tests** | 1,033 Vitest tests in 65 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface: English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Content: Hungarian, English, Hindi and Marathi, chosen per document at upload and changeable later; the firm's legal profile sets which ones it can use (Hungarian profile: Hungarian and English; India profile: English, Hindi and Marathi). OCR, search and page labels follow the document's language; analyses, answers, drafts and the Word export are written in the case's or the template's language (always Hungarian for a Hungarian firm). Exception in the offline demo mode: an India-profile firm's analyses are written in English whatever the case language ([Demo (offline) mode](#demo-offline-mode)) |
 | **Legal profiles** | Hungary (`hu`) and India (`in`), one per firm, set in the firm settings. A profile brings its categories, default templates and prompts, the allowed document and output languages, and the timezone of the dates in drafts |
@@ -47,6 +47,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 - [Demo (offline) mode](#demo-offline-mode)
 - [Using the real Claude API or Amazon Bedrock](#using-the-real-claude-api-or-amazon-bedrock)
 - [AI model and effort per feature (firm admins only)](#ai-model-and-effort-per-feature-firm-admins-only)
+- [Batch drafting at half price (firm admins only)](#batch-drafting-at-half-price-firm-admins-only)
 - [Repository structure](#repository-structure)
 - [Documentation](#documentation)
 - [Status and roadmap](#status-and-roadmap)
@@ -260,9 +261,9 @@ independent penetration test. Before production use, work through the
 
 | Suite | Scope | Result (2026-10-17, updated 2026-10-28) |
 |---|---|---|
-| Backend, `backend/tests/` (78 test modules, 2,621 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,548 passed, 73 skipped, 0 failed** on SQLite (2026-11-02, after the job lock heartbeat of FU-17, FU-19 and OB-6, run in parallel with pytest-xdist; in the CI `backend` job, with Tesseract, 2,555 passed and 66 skipped, and in the full suite on PostgreSQL 17 2,613 passed and 8 skipped; earlier that day 2,531 passed and 70 skipped of 2,601 after the AI cost follow-ups and the code structure follow-ups of FU-4 to FU-16, run in parallel with pytest-xdist; in the CI `backend` job the same day, with Tesseract, 2,538 passed and 63 skipped, and in the full suite on PostgreSQL 17 2,593 passed and 8 skipped; earlier that day 2,449 passed and 70 skipped of 2,519 after the AI budget notices and alerts of FU-1 and FU-2; on 2026-10-28 2,343 passed and 63 skipped in the gate of the AI model settings (model and effort per feature, separate efforts for revision and vision OCR, the 1-hour Q&A cache, corrected prices); earlier that day 2,217 passed and 62 skipped in the gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 66 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
+| Backend, `backend/tests/` (81 test modules, 2,730 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,656 passed, 74 skipped, 0 failed** on SQLite (2026-11-03, after batch drafting, FU-8 and FU-20, and the fix of OB-7, run in parallel with pytest-xdist in 12.5 min; on 2026-11-02 2,548 passed and 73 skipped of 2,621 after the job lock heartbeat of FU-17, FU-19 and OB-6, in the CI `backend` job, with Tesseract, 2,555 passed and 66 skipped, and in the full suite on PostgreSQL 17 2,613 passed and 8 skipped; earlier that day 2,531 passed and 70 skipped of 2,601 after the AI cost follow-ups and the code structure follow-ups of FU-4 to FU-16, run in parallel with pytest-xdist; in the CI `backend` job the same day, with Tesseract, 2,538 passed and 63 skipped, and in the full suite on PostgreSQL 17 2,593 passed and 8 skipped; earlier that day 2,449 passed and 70 skipped of 2,519 after the AI budget notices and alerts of FU-1 and FU-2; on 2026-10-28 2,343 passed and 63 skipped in the gate of the AI model settings (model and effort per feature, separate efforts for revision and vision OCR, the 1-hour Q&A cache, corrected prices); earlier that day 2,217 passed and 62 skipped in the gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 67 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
 | Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,613 passed, 8 skipped** (2026-11-02, CI job `backend-postgres` on `main` after FU-17 to FU-19, in 12 min 12 s, and a local `deploy/scripts/test-pg.sh` run; 2,593 passed and 8 skipped earlier that day, after the AI cost and code structure follow-ups of FU-4 to FU-16; 2,511 passed and 8 skipped earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; with the 66 `postgres`-marked tests passing in the `backend` job (63 before the job lock heartbeat tests); on 2026-10-27 2,264 passed and 8 skipped, local `deploy/scripts/test-pg.sh`, after the fixes of the UI test campaign; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 55 `postgres`-marked tests (RLS, roles, migrations including `0002` with its UTF-8 guard and `0003`, per-language search plans, concurrent profile and language changes) all pass. At the phase 4 close-out the same day (2,228 tests, 54 of them `postgres`-marked), 2,220 passed and 8 skipped. On 2026-10-28 (gate of the AI model settings) all 56 `postgres`-marked tests passed, now with the round trip of migration `0004`, and 459 tests of 17 modules (migrations, RLS, administration including the AI settings, Q&A, draft lifecycle, analysis job) passed on PostgreSQL; the full suite was not rerun on PostgreSQL then. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **1,004 tests in 63 files**, all passing (2026-11-02, after the faster frontend tests of FU-18, in three full runs with the default number of workers in 229.7, 203.7 and 217.2 s, the slowest test 5.1, 4.8 and 5.2 s; earlier that day, after the code structure follow-ups of FU-11 to FU-16, locally and in CI, with the default number of workers; 1,000 in 63 files earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; 968 in 61 files on 2026-10-28, gate of the AI model settings, with three workers; a first full run with the default number of workers had 967 passed, because one `TemplatePages.test.tsx` test hit the 15-second timeout on the loaded machine and passed when its file was run alone, 21 of 21; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **1,033 tests in 65 files**, all passing (2026-11-03, after batch drafting, FU-8, with the default number of workers in 217 s; 1,004 in 63 files on 2026-11-02, after the faster frontend tests of FU-18, in three full runs with the default number of workers in 229.7, 203.7 and 217.2 s, the slowest test 5.1, 4.8 and 5.2 s; earlier that day, after the code structure follow-ups of FU-11 to FU-16, locally and in CI, with the default number of workers; 1,000 in 63 files earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; 968 in 61 files on 2026-10-28, gate of the AI model settings, with three workers; a first full run with the default number of workers had 967 passed, because one `TemplatePages.test.tsx` test hit the 15-second timeout on the loaded machine and passed when its file was run alone, 21 of 21; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 94 tests (39 + 55), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
@@ -519,7 +520,7 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
 - **1-hour Q&A cache:** Q&A keeps a case's documents in Claude's prompt cache for an hour instead of 5 minutes
   (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the default; `5m` goes back). A follow-up question asked 5 to 60 minutes after
   the previous one then reads the cache instead of paying a new cache write. Analysis, drafting and revision keep
-  the 5-minute cache.
+  the 5-minute cache (batch drafting, below, uses the 1-hour one).
 - **Cost:** each call is priced at the rates of the model that answered, so *Admin > Usage and costs* shows the
   cost of the mix the firm chose. The prices, the estimated cost of each option (for example drafting, revision
   and Q&A on Sonnet 5.5 and vision OCR on Haiku 5.5: about 44% below all Opus 5.5 for a sample workload) and the
@@ -527,6 +528,37 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
   and §5.5). What lawyers can and cannot do once the firm's monthly budget is used up is in
   [docs/ai-costs.md](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up).
 - **Demo mode:** with the offline demo provider the setting is saved, but nothing calls Claude.
+
+## Batch drafting at half price (firm admins only)
+
+Since 2026-11-03 a firm administrator can let new drafts be generated through Anthropic's **Message Batches API**,
+which costs **half the normal price** but returns results later (the product owner's decision: drafting only, set
+by the administrator, an e-mail to the lawyer when the draft is ready). Background and costs:
+[docs/ai-costs.md §5.6](docs/ai-costs.md#56-batch-drafting),
+[ADR 0016](docs/adr/0016-batch-drafting-with-waiting-jobs.md).
+
+- **Where:** *Admin > Settings*, card *Batch drafting (half price)*, below the model card. API: `batch_drafting`
+  of `GET` and `PATCH /api/admin/ai-settings` ([docs/api.md §2.11](docs/api.md#211-administration-apiadmin)).
+  Off by default. Lawyers and assistants do not see the card or the value.
+- **What changes:** drafting costs half (input, output and cache); a draft is usually ready within an hour and at
+  the latest within 24 hours, instead of within minutes (each AI section is one batch, submitted when the previous
+  one has ended); the lawyer who started the draft gets an e-mail when it is ready or could not be finished (only
+  where e-mail is configured, `VERDICTUM_SMTP_HOST`); the draft page and list show *Batch* with the progress.
+- **What it costs besides money:** a batch has no server-side refusal fallback, so a section the model declines
+  in its batch is written once more by a direct request with the fallback, at the normal price (Opus 5.5 and
+  Sonnet 5.5; with Haiku 5.5 the refusal stands), and its review note says so; and the Batch API is not covered
+  by zero data retention (Anthropic keeps batch requests and results for 29 days). The card says both before it
+  is switched on.
+- **Only drafting:** the guided analysis, *Revise with AI*, Q&A and the reading of scanned pages stay on the normal
+  API. Drafts already started keep their mode; the result of a batch draft is the same as the normal mode's, and
+  every check (verified quotes, flags, missing-data markers) runs the same way.
+- **Where it is not available:** on Amazon Bedrock (its batch inference is a different API), and where the
+  operator sets `VERDICTUM_AI_BATCH_ENABLED=false`; the card then shows why. With the offline demo provider the
+  batches are simulated and free. `VERDICTUM_AI_BATCH_POLL_SECONDS` (default 60) sets how often a waiting draft
+  checks its batch; a waiting draft holds no worker.
+- **Audit and usage:** each change writes *Batch drafting switched on or off* (`firm.ai_batch_drafting_changed`);
+  *Admin > Usage and costs* marks batch calls *Batch*, already at half price. The monthly budget is checked when a
+  draft is started, as before.
 
 ## Repository structure
 
@@ -552,7 +584,7 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
 │   │                             0002 (legal profile, content languages, hi/mr locales, per-language FTS),
 │   │                             0003 (search index for the stem-prefix match),
 │   │                             0004 (the firm's AI model and effort per feature)
-│   ├── tests/                    pytest suite (78 test modules plus shared helpers and fixtures)
+│   ├── tests/                    pytest suite (81 test modules plus shared helpers and fixtures)
 │   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun, eng, hin, mar)
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
@@ -602,12 +634,13 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   visible to administrators only) and taxonomy, usage and costs, the audit log with CSV export, the job monitor
   with retry. When the firm's monthly AI budget is nearly or fully used, administrators see a notice on every
   page (2026-10-30), and the moment 90% and 100% are first reached in a month is audited and e-mailed to them
-  (2026-11-02; e-mail over SMTP, off unless configured).
+  (2026-11-02; e-mail over SMTP, off unless configured). Batch drafting at half price through the Message Batches
+  API, switched on by the firm's administrator, with an e-mail to the lawyer when the draft is ready (2026-11-03).
 - **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
   translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migrations (`0001_initial` with PostgreSQL RLS, `0002` for legal profiles and
   content languages, `0003` for the search index of the stem-prefix match, `0004` for the firm's AI model and
-  effort per feature, `0005` for the AI budget alerts); Dockerfiles, Docker Compose and
+  effort per feature, `0005` for the AI budget alerts, `0006` for batch drafting); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
@@ -717,10 +750,7 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
-- a higher output cap;
-- a smaller passage budget for Haiku 5.5;
-- a fresh job lock for long drafts;
-- the Batch API.
+- the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

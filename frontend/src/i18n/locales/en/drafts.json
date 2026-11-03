@@ -40,7 +40,13 @@
     "failed_no_version": "The first version of the draft was not created. Create a new draft, or ask an administrator to retry the job.",
     "failed_has_version": "The previous version is unchanged; you can start the revision again.",
     "finished": "The new version is ready (v{{version}}).",
-    "no_version_yet": "The first version is not ready yet."
+    "no_version_yet": "The first version is not ready yet.",
+    "batch_badge": "Batch",
+    "batch_tooltip": "Prepared in batch mode at half price: usually within an hour, at the latest within 24 hours.",
+    "batch_title": "The draft is being prepared in batch mode",
+    "batch_text": "Prepared at half price: usually ready within an hour, at the latest within 24 hours. {{done}} / {{total}} sections done.",
+    "batch_email": "You will get an e-mail when it is ready. You can close this page meanwhile.",
+    "batch_no_email": "You can close this page meanwhile; the draft is prepared in the background. Check back later."
   },
   "new": {
     "title": "Create a new draft",

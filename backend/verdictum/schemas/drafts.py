@@ -127,6 +127,10 @@ class DraftSummary(APIModel):
     generation_state: GenerationState
     generation_progress: GenerationProgress
     generation_error_code: str | None
+    generation_mode: Literal["standard", "batch"] = Field(
+        description="batch: the pending generation runs through the Message Batches API (half price, usually "
+        "within an hour, at most 24 hours; an e-mail when it is done); standard otherwise, also when idle."
+    )
     created_at: datetime
     updated_at: datetime
 

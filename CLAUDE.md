@@ -33,15 +33,15 @@ demo provider by default (no API key, no cost), or Claude through the direct API
   others are standing instructions): the product name stays Verdictum, the repository stays private, the
   Hungarian screenshot set is locked, and the AI efforts stay as they are (below).
 - **Before starting an entry,** check its status and priority. Some cannot be finished by an agent alone: FU-3
-  needs paid API calls and a lawyer, FU-8 was not chosen by the owner, and FU-9 needs a native speaker.
+  needs paid API calls and a lawyer, and FU-9 needs a native speaker.
 - Which documents a change also touches: "Keeping the documentation current" in `docs/README.md`.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
-| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`; `mail.py` outgoing e-mail over SMTP, off unless `VERDICTUM_SMTP_HOST` is set, used by the AI budget alerts of `budget_alerts.py`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed/` (demo data, `python -m verdictum.seed`) |
-| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`, `0005_firm_budget_alerts`; the next one is `0006`): schema, PostgreSQL RLS, grants, triggers, search indexes |
+| `backend/verdictum/` | Python 3.12 package: FastAPI `api/` (thin routers, `deps.py` for auth, tenancy, case roles), `services/` (domain logic, `ingestion/`; `mail.py` outgoing e-mail over SMTP, off unless `VERDICTUM_SMTP_HOST` is set, used by the AI budget alerts of `budget_alerts.py` and the batch-draft e-mails of `draft_emails.py`), `ai/` (`provider.py` interface, `anthropic_provider.py` for the Claude API and Bedrock, `batch.py` batch drafting, `demo/` offline provider, `model_choice.py` model and effort per feature, `pricing.py` US$ prices per model, `context.py` passage selection, `prompts/*.md`, `schemas/`, quote `verification.py`), `models/` (SQLAlchemy), `schemas/` (Pydantic), `security/`, `languages.py` (registry of content languages, legal profiles and UI locales) and `text/` (Unicode and Devanagari text utilities, word lists), `legal_content/` (taxonomies of both profiles, India starter templates), `ocr_selftest.py` (Tesseract check of the OCR proof pages; not a `cli.py` subcommand), `config.py` (every `VERDICTUM_*` setting and its default), `db.py` (engine, sessions, `set_tenant`), `main.py` (FastAPI app), `worker.py`, `jobs.py`, `cli.py`, `seed/` (demo data, `python -m verdictum.seed`) |
+| `backend/alembic/versions/` | Migrations (`0001_initial`, `0002_languages_and_legal_profile`, `0003_prefix_search_index`, `0004_firm_ai_model_settings`, `0005_firm_budget_alerts`, `0006_batch_drafting`; the next one is `0007`): schema, PostgreSQL RLS, grants, triggers, search indexes |
 | `backend/tests/` | pytest suite; shared helpers in `factories.py` and `conftest.py`; golden snapshots in `golden/` (Hungarian demo outputs; search statements and results without Devanagari digits) |
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
 | `frontend/e2e/` | Playwright screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`; not a functional suite; not run in CI) |
@@ -74,7 +74,7 @@ on Windows (Git for Windows does not include it): then run the target's recipe f
 | OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). Without make: `docker build -t verdictum-indic-verify/api:indic backend`, then `MSYS_NO_PATHCONV=1 docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges:true -v "$(cd samples/ocr-smoke && pwd -W):/fixtures:ro" verdictum-indic-verify/api:indic python -m verdictum.ocr_selftest --fixtures /fixtures`; remove the image afterwards if it was not there before. With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
 | Language smoke test | `python deploy/scripts/smoke_languages.py --base-url http://localhost:8080 --email … --hu-email …` against a running stack (passwords from `VERDICTUM_SMOKE_PASSWORD` and `VERDICTUM_SMOKE_HU_PASSWORD`; it leaves two cases behind) |
 
-The full backend suite takes several minutes (2,621 tests on 2026-11-02; on SQLite only the 66 PostgreSQL-only
+The full backend suite takes several minutes (2,730 tests on 2026-11-03; on SQLite only the 67 PostgreSQL-only
 and 7 Tesseract-only tests skip, and any other skip needs a reason). Use `-k` or a test file while iterating, and
 run the full suites before declaring work done.
 
@@ -88,8 +88,8 @@ run the full suites before declaring work done.
   per tenant, `RLS_EXEMPT_TABLES`) in `backend/tests/test_migrations.py`. Never rely on only one of the two layers.
 - **Every schema change has an Alembic migration** (a new revision; never edit a released one), with a working
   `downgrade()`. Update `HEAD` in `backend/tests/test_migrations.py` and add the revision's own tests there,
-  following those of `0004` and `0005` (`test_offline_sql_of_0005_…`, `test_sqlite_0005_round_trip_…`,
-  `test_postgres_downgrade_0005_…`). The `-m postgres` tests of `test_migrations.py` and the CI Backend job run
+  following those of `0005` and `0006` (`test_offline_sql_of_0006_…`, `test_sqlite_0006_round_trip_…`,
+  `test_postgres_downgrade_0006_…`). The `-m postgres` tests of `test_migrations.py` and the CI Backend job run
   upgrade, check and downgrade on PostgreSQL, so `make test-pg ARGS="-m postgres"` is the minimum. For a manual
   run from `backend/` (`alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head`, `alembic check`
   for drift against the ORM), point `VERDICTUM_MIGRATION_DATABASE_URL` at a throwaway PostgreSQL database
@@ -161,6 +161,12 @@ behave exactly as before any multilingual change.
 - **The default efforts stay as they are:** analysis, draft and revise `high`, qa `medium`, ocr `low` (the owner:
   "use these effort as usual please. do not change all to HIGH."). Q&A uses the 1-hour prompt cache
   (`VERDICTUM_AI_QA_CACHE_TTL=1h`); analysis, drafting and revision the 5-minute one.
+- **Batch drafting** (FU-8, the owner's decision of 2026-11-03: drafting only, admin only, an e-mail to the lawyer):
+  where a firm administrator switched it on (`firms.ai_batch_drafting`, migration `0006`; `batch_drafting` of
+  `PATCH /api/admin/ai-settings`), draft generation submits each AI section to the Message Batches API at half
+  price (`ai/batch.py`, `ai_usage.batch`, `pricing.BATCH_PRICE_FACTOR`, the 1-hour cache) and the job waits with
+  `jobs.JobDeferred`; `services/draft_emails.py` mails the lawyer. Not on Bedrock; `VERDICTUM_AI_BATCH_ENABLED`
+  forbids it per deployment; the demo provider simulates batches. Analysis and revisions never use batches.
 - Prices per model are in `ai/pricing.py`; costs, budgets and model trade-offs in `docs/ai-costs.md`; the admin
   setting in the README section "AI model and effort per feature (firm admins only)".
 

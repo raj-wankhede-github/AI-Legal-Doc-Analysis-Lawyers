@@ -219,12 +219,34 @@ class AIModelOption(BaseModel):
     )
 
 
+class BatchDraftingSettings(BaseModel):
+    """Draft generation through the Message Batches API at half price (follow-up FU-8)."""
+
+    enabled: bool = Field(
+        description="The firm's setting: new drafts are generated in batch mode (half price, usually within "
+        "an hour, at most 24 hours; the lawyer gets an e-mail when the draft is ready). Off by default."
+    )
+    available: bool = Field(description="Whether this deployment can draft in batch mode.")
+    unavailable_reason: Literal["bedrock", "disabled_by_deployment"] | None = Field(
+        description="Why not: bedrock (Amazon Bedrock has no Message Batches API) or disabled_by_deployment "
+        "(VERDICTUM_AI_BATCH_ENABLED=false); null when available."
+    )
+    poll_seconds: int = Field(
+        description="How often a waiting draft checks its batch (VERDICTUM_AI_BATCH_POLL_SECONDS)."
+    )
+    email_enabled: bool = Field(
+        description="Whether this deployment sends e-mail (VERDICTUM_SMTP_HOST); without it none is sent."
+    )
+
+
 class AIModelSettings(BaseModel):
-    """``GET/PATCH /api/admin/ai-settings``: model and effort per AI feature (firm administrators only)."""
+    """``GET/PATCH /api/admin/ai-settings``: model and effort per AI feature, and batch drafting (firm
+    administrators only)."""
 
     llm_provider: str = Field(description="demo, anthropic or bedrock; the demo provider never calls Claude.")
     features: list[AIFeatureSettings]
     models: list[AIModelOption] = Field(description="The models a firm may choose, with their effort levels.")
+    batch_drafting: BatchDraftingSettings
 
 
 class AIChoiceIn(StrictRequest):
@@ -234,11 +256,19 @@ class AIChoiceIn(StrictRequest):
 
 class AIModelSettingsUpdate(StrictRequest):
     """Partial update: each listed feature gets ``{model, effort}`` or ``null`` (back to the deployment
-    default); features not listed keep their setting."""
+    default); features not listed keep their setting. ``batch_drafting`` switches batch drafting on or off.
+    At least one of the two."""
 
-    features: dict[Annotated[str, StringConstraints(max_length=40)], AIChoiceIn | None] = Field(
-        min_length=1, max_length=20
+    features: dict[Annotated[str, StringConstraints(max_length=40)], AIChoiceIn | None] | None = Field(
+        default=None, min_length=1, max_length=20
     )
+    batch_drafting: bool | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> AIModelSettingsUpdate:
+        if self.features is None and self.batch_drafting is None:
+            raise ValueError("provide features or batch_drafting")
+        return self
 
 
 # =========================================================================== usage
@@ -316,6 +346,10 @@ class UsageCall(BaseModel):
     user: UserRef | None
     case: CaseRef | None
     error_code: str | None
+    batch: bool = Field(
+        description="The call ran through the Message Batches API (batch drafting): its cost is half the "
+        "normal price, and latency_ms is the time from submission to the result."
+    )
 
 
 class UsageReport(BaseModel):

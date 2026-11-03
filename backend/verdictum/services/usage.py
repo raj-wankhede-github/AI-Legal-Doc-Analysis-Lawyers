@@ -2,7 +2,8 @@
 
 * :func:`record_usage` writes one ``AIUsage`` row per provider call — successful or not — with the cost
   computed by :mod:`verdictum.ai.pricing`. Like ``audit.record`` it only adds to the caller's session (the
-  caller commits, so the usage row is atomic with the result it belongs to).
+  caller commits, so the usage row is atomic with the result it belongs to). A call made through the Message
+  Batches API (draft generation in batch mode, FU-8) is flagged ``batch`` and costs half.
 * :func:`check_budget` is called before starting AI work; it raises 402 ``ai_budget_exceeded`` once the firm's
   month-to-date spend reaches ``Firm.monthly_ai_budget_usd`` (``None`` = unlimited, ``0`` = AI disabled).
   :func:`budget_exceeded` is the same check as a boolean (``ai_available`` of ``/api/auth/me`` is its
@@ -110,11 +111,13 @@ def record_usage(
     error_code: str | None = None,
     provider: str | None = None,
     model: str | None = None,
+    batch: bool = False,
 ) -> AIUsage:
     """Add an ``AIUsage`` row to ``db`` (flushed, not committed) and return it.
 
     ``usage`` is ``None`` when the call failed before the provider answered; pass ``provider``/``model`` then
-    so the row still says what was attempted.
+    so the row still says what was attempted. ``batch`` flags a Message Batches call that has no usage (a
+    request that errored or expired in its batch); with ``usage`` the row takes ``usage.batch``.
     """
     if purpose not in AI_PURPOSES:
         raise ValueError(f"unknown AI usage purpose {purpose!r}")
@@ -137,6 +140,7 @@ def record_usage(
         status=status,
         error_code=error_code[:_MAX_ERROR_CODE] if error_code else None,
         request_id=usage.request_id[:_MAX_REQUEST_ID] if usage and usage.request_id else None,
+        batch=bool(batch or (usage.batch if usage else False)),
         created_at=timeutils.utcnow(),
     )
     db.add(row)
@@ -155,6 +159,7 @@ def record_failure(
     error: BaseException,
     provider: str | None = None,
     model: str | None = None,
+    batch: bool = False,
 ) -> AIUsage:
     """:func:`record_usage` for a failed call (status/code from ``error``, usage from ``error.usage``)."""
     status, code = status_for_error(error)
@@ -170,6 +175,7 @@ def record_failure(
         error_code=code,
         provider=provider,
         model=model,
+        batch=batch,
     )
 
 

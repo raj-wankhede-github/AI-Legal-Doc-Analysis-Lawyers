@@ -10,7 +10,9 @@ Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema. Rev
 (``ix_chunks_fts_simple``, the prefix arm of the Hungarian and English search) and nothing else. Revision 0004
 adds the nullable JSON column ``firms.ai_model_settings`` (model and effort per AI feature) and nothing else;
 ``firms`` stays RLS-exempt. Revision 0005 adds the tenant table ``firm_budget_alerts`` (AI budget alerts,
-FU-2) with RLS, its policy and grants, and a downgrade to 0004 leaves exactly the 0004 schema.
+FU-2) with RLS, its policy and grants, and a downgrade to 0004 leaves exactly the 0004 schema. Revision 0006
+adds the boolean columns ``firms.ai_batch_drafting`` and ``ai_usage.batch`` (batch drafting, FU-8), both
+``NOT NULL DEFAULT false``, and nothing else (no table, policy or grant).
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -46,7 +48,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0005"
+HEAD = "0006"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -512,6 +514,25 @@ def test_offline_sql_of_0005_adds_the_budget_alert_table_with_rls_and_grants() -
     assert "UPDATE alembic_version SET version_num='0004'" in sql
 
 
+def test_offline_sql_of_0006_adds_only_the_two_batch_columns() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0005:0006", sql=True)
+    sql = offline_sql(cfg)
+    assert "ALTER TABLE firms ADD COLUMN ai_batch_drafting BOOLEAN DEFAULT false NOT NULL;" in sql
+    assert "ALTER TABLE ai_usage ADD COLUMN batch BOOLEAN DEFAULT false NOT NULL;" in sql
+    assert sql.count("ALTER TABLE") == 2
+    for word in ("CREATE ", "GRANT", "POLICY", "ROW LEVEL SECURITY", "UPDATE firms", "UPDATE ai_usage"):
+        assert word not in sql
+    assert "UPDATE alembic_version SET version_num='0006'" in sql
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.downgrade(cfg, "0006:0005", sql=True)
+    sql = offline_sql(cfg)
+    assert "ALTER TABLE ai_usage DROP COLUMN batch;" in sql
+    assert "ALTER TABLE firms DROP COLUMN ai_batch_drafting;" in sql
+    assert sql.count("ALTER TABLE") == 2 and "REVOKE" not in sql and "DROP TABLE" not in sql
+    assert "UPDATE alembic_version SET version_num='0005'" in sql
+
+
 def test_offline_sql_downgrade_reverses_everything() -> None:
     cfg = alembic_config("postgresql+psycopg://user:pw@db.invalid/verdictum", app_role="app_role_x")
     command.downgrade(cfg, "head:base", sql=True)
@@ -737,6 +758,61 @@ def test_sqlite_0005_round_trip_adds_the_alert_table_and_restores_the_0004_schem
         with engine.connect() as conn:
             assert _flatten(metadata_diffs(conn)) == []
             assert conn.execute(text(f"SELECT count(*) FROM {BUDGET_ALERTS}")).scalar_one() == 0  # noqa: S608
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
+_USAGE_SQL = (
+    "INSERT INTO ai_usage (id, firm_id, purpose, provider, model, input_tokens, output_tokens, "
+    "cache_creation_input_tokens, cache_read_input_tokens, cost_usd, latency_ms, status, created_at) "
+    "VALUES (:id, :firm, 'draft.generate', 'anthropic', 'claude-opus-5-5', 1, 1, 0, 0, 0.000012, 5, 'ok', "
+    "'2026-11-03 09:00:00')"
+)
+
+
+def _insert_usage(conn: Connection) -> None:
+    conn.execute(
+        text(_USAGE_SQL).bindparams(bindparam("id", type_=Uuid()), bindparam("firm", type_=Uuid())),
+        {"id": uuid.uuid4(), "firm": SEED_IDS["firm"]},
+    )
+
+
+def test_sqlite_0006_round_trip_adds_the_batch_columns_and_restores_the_0005_schema(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0005.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0006.db")
+    try:
+        command.upgrade(reference_cfg, "0005")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "0005")
+        with engine.begin() as conn:
+            _insert_usage(conn)  # a usage row from before the upgrade
+        command.upgrade(cfg, "0006")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected)  # no new table
+            # existing rows: the firm keeps drafting the normal way, the usage row was no batch call
+            assert conn.execute(text("SELECT ai_batch_drafting FROM firms")).scalar_one() in (0, False)
+            assert conn.execute(text("SELECT batch FROM ai_usage")).scalar_one() in (0, False)
+            conn.execute(text("UPDATE firms SET ai_batch_drafting = 1"))
+            conn.execute(text("UPDATE ai_usage SET batch = 1"))
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(text("UPDATE firms SET ai_batch_drafting = NULL"))
+        command.downgrade(cfg, "0005")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            for table in ("firms", "users", "cases", "documents", "chunks", "ai_usage"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert conn.execute(text("SELECT ai_batch_drafting FROM firms")).scalar_one() in (
+                0,
+                False,
+            )  # lost
     finally:
         reference.dispose()
         engine.dispose()
@@ -1073,6 +1149,49 @@ def test_postgres_downgrade_0005_restores_the_exact_0004_schema() -> None:
             command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
             with engine.connect() as conn:
                 assert BUDGET_ALERTS in user_tables(conn)
+            command.check(cfg)
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0006_restores_the_exact_0005_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0005")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "0005")
+            with engine.begin() as conn:
+                _insert_usage(conn)
+            command.upgrade(cfg, "head")
+            with engine.begin() as conn:
+                for table, column in (("firms", "ai_batch_drafting"), ("ai_usage", "batch")):
+                    columns = {col["name"]: col for col in inspect(conn).get_columns(table)}
+                    assert columns[column]["nullable"] is False
+                    assert type(columns[column]["type"]).__name__ == "BOOLEAN"
+                    assert columns[column]["default"] == "false"
+                assert conn.execute(text("SELECT ai_batch_drafting FROM firms")).scalar_one() is False
+                assert conn.execute(text("SELECT batch FROM ai_usage")).scalar_one() is False
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert ("ai_usage", True, True) in catalog["rls"]  # still ENABLE + FORCE
+                assert ("firms", False, False) in catalog["rls"]  # still RLS-exempt by design
+            command.downgrade(cfg, "0005")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+                assert conn.execute(text("SELECT count(*) FROM ai_usage")).scalar_one() == 1
+            command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
             command.check(cfg)
         finally:
             reference.dispose()

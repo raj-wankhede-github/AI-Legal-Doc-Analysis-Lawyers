@@ -164,6 +164,7 @@ export function makeSummary(overrides: Partial<DraftSummary> = {}): DraftSummary
     generation_state: 'idle',
     generation_progress: { done: 2, total: 2 },
     generation_error_code: null,
+    generation_mode: 'standard',
     created_at: '2026-10-17T10:00:00Z',
     updated_at: '2026-10-17T11:00:00Z',
     ...overrides,

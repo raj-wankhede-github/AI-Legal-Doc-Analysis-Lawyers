@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature) and `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts) and `0006_batch_drafting.py` (revision `0006`, batch drafting) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 20 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02 |
+| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03 |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -111,6 +111,7 @@ erDiagram
         string default_content_language "hu, en, hi or mr"
         bool ocr_vision_fallback
         json ai_model_settings "null means deployment defaults"
+        bool ai_batch_drafting "batch drafting, off by default"
     }
     users {
         uuid id PK
@@ -346,6 +347,7 @@ before a tenant is known)
 | `default_content_language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_firms_default_content_language`). Default language of new cases. Existing firms were backfilled `hu` by migration `0002`; a new row without a value gets its profile's default (`hu` for `hu`, `en` for `in`). The default of new cases and uploads; set in the admin settings |
 | `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Ingestion uses vision only when both switches are on (never in demo mode) |
 | `ai_model_settings` | json (JSONB on PostgreSQL), null | The Claude model and effort per AI feature chosen by a firm administrator (migration `0004`): `{"qa": {"model": "claude-sonnet-5-5", "effort": "medium"}, …}` with the features `analysis`, `draft`, `revise`, `qa`, `ocr`. A missing feature, or `NULL` (every existing firm), runs on the deployment default. Validated by the application against an allow-list (`ai/model_choice.py`), not by the database; an entry that fails the check is ignored. Written only by `PATCH /api/admin/ai-settings` (§7.10 for its audit event) |
+| `ai_batch_drafting` | boolean, default false | Batch drafting (migration `0006`, follow-up FU-8): new drafts of the firm are generated through the Message Batches API at half price. Existing and new firms get `false`. Written only by `PATCH /api/admin/ai-settings` (`batch_drafting`, audited as `firm.ai_batch_drafting_changed`); it can be switched on only where the deployment allows batches (not on Bedrock, not with `VERDICTUM_AI_BATCH_ENABLED=false`) |
 | `created_at` | timestamptz | |
 
 #### `users`: firm members
@@ -672,10 +674,10 @@ session to `job.firm_id`)
 |---|---|---|
 | `id` | uuid | PK |
 | `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
-| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` |
+| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` · `draft.email` |
 | `payload` | JSON | Ids only, never document text. At most 4 KB (`jobs.MAX_PAYLOAD_BYTES`). See §7.8 |
 | `status` | varchar(20) | `queued` · `running` · `succeeded` · `failed` |
-| `attempts`, `max_attempts` | integer | `max_attempts` defaults to 3. Retries back off `30 s × 2^attempts` |
+| `attempts`, `max_attempts` | integer | `max_attempts` defaults to 3. Retries back off `30 s × 2^attempts`. A run that only waits (a draft job waiting for its Message Batches result, `jobs.JobDeferred`) goes back to `queued` with a later `run_after` and does not count as an attempt |
 | `run_after` | timestamptz | Indexed together with `status` (`ix_jobs_status_run_after`) for claiming |
 | `locked_at`, `locked_by` | timestamptz / varchar(100) | A `running` job whose lock is older than 15 min is re-queued, or failed if it has no attempts left |
 | `last_error` | varchar(500), null | `"<code>: <short message>"`. Only Verdictum's own exception messages are stored |
@@ -704,7 +706,8 @@ PostgreSQL claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`. SQLite uses a c
 | `latency_ms` | integer | |
 | `status` | varchar(20) | `ok` · `error` · `refusal` · `truncated` |
 | `error_code` | varchar(64), null | |
-| `request_id` | varchar(200), null | The provider's request id, for support cases |
+| `request_id` | varchar(200), null | The provider's request id, for support cases; for a batch call the batch id (`msgbatch_…`) |
+| `batch` | boolean, default false | The call ran through the Message Batches API (batch drafting, migration `0006`): `cost_usd` is already half the normal price (`ai/pricing.BATCH_PRICE_FACTOR`) and `latency_ms` is the time from submission to result. A request that expired or errored in its batch gets a row with status `error` and no tokens |
 | `created_at` | timestamptz | |
 
 #### `firm_budget_alerts`: the first time a firm reached 90% and 100% of its monthly AI budget in a month
@@ -1032,13 +1035,17 @@ feedback out of the 4 KB job payload.
 {
   "done": 3,
   "total": 10,
-  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid",
+  "request": {"id": "32-hex", "kind": "generate", "user_id": "uuid", "batch": false,
               "ai_choice": {"model": "claude-opus-5-5", "effort": "high"}},
   "partial": {
     "fingerprint": {"template_version": 2},
     "sections": {"fejlec": {"key": "fejlec", "title": "…", "kind": "fixed", "paragraphs": [], "missing_information": []}},
     "usage_ids": ["uuid"],
-    "truncated": true
+    "truncated": true,
+    "batch": {"section": "tenyallas", "batch_id": "msgbatch_…", "custom_id": "draft-<32 hex>-3",
+              "provider": "anthropic", "model": "claude-opus-5-5", "submitted_at": "2026-11-03T09:00:00+00:00",
+              "selection": {"passages": [["chunk uuid", "D1"], ["chunk uuid", "D1"]], "total": 40,
+                            "truncated": false, "estimated_tokens": 11200}}
   }
 }
 ```
@@ -1049,6 +1056,17 @@ feedback out of the 4 KB job payload.
   automatic retry or a stale-lock re-queue takes it up again while it is still allowed, so all sections of one
   draft come from one model; an administrator's retry of a failed job resolves the firm's current choice and
   overwrites it.
+* `request.batch` (generation only, since 2026-11-03) says whether the draft is generated through the Message
+  Batches API: set from the firm's `ai_batch_drafting` when the draft is created, kept through automatic
+  retries, and resolved again on an administrator's retry (which drops `ai_choice` and `batch` before the job
+  runs, [OB-7](open-bugs.md#ob-7-an-administrators-retry-of-a-failed-draft-job-kept-the-model-the-job-had-pinned)).
+  `DraftSummary.generation_mode` is `batch` while it is `true`.
+* `partial.batch` is the batch a generation job waits for: the section, the batch id and `custom_id`, the provider
+  and model it was submitted to, the submission time, and the passage selection as chunk ids with their document
+  refs (`ai/context.selection_record`), so the result's refs resolve to the passages the model saw
+  (`restore_selection`), even if documents changed meanwhile. A re-run with a pending batch for the section
+  checks that batch instead of submitting another; the key is removed when the result is collected or the
+  request failed.
 * A job whose `request_id` no longer matches `request.id` is obsolete (superseded) and does nothing.
 * **On success** the column is reset to `{"done": total, "total": total}`.
 * **On failure** the request and partial results are kept so an administrator can retry the job
@@ -1107,9 +1125,10 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 |---|---|---|
 | `document.ingest` | `{"document_id": "uuid"}` | `services/ingestion/pipeline.handle_ingest_job` |
 | `analysis.run` | `{"analysis_id": "uuid"}` | `services/analysis.run_analysis_job` |
-| `draft.generate` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_generation` |
+| `draft.generate` | `{"draft_id": "uuid", "request_id": "32-hex"}`, plus `"batch_id"` while a batch is pending (so the job can cancel it once the draft is deleted) | `services/drafting.run_generation` |
 | `draft.revise` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_revision` |
 | `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
+| `draft.email` | `{"draft_id": "uuid", "user_id": "uuid", "outcome": "ready" \| "failed"}` | `services/draft_emails.send_draft_email` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
 
@@ -1148,7 +1167,8 @@ appear only when the switch changed them) and `{"legal_profile": "in", "taxonomy
 […], "via": "cli"}` (`firm.defaults_installed` from the CLI; the demo seed writes `"via": "seed"`) and
 `{"feature": "qa", "previous_model": "claude-opus-5-5", "previous_effort": "medium", "previous_is_default": true,
 "new_model": "claude-sonnet-5-5", "new_effort": "medium", "new_is_default": false}`
-(`firm.ai_model_settings_changed`, one per changed feature).
+(`firm.ai_model_settings_changed`, one per changed feature) and `{"previous": false, "new": true}`
+(`firm.ai_batch_drafting_changed`); `draft.created` also records `"batch"`.
 
 ### 7.11 `users.mfa_recovery_hashes`
 
@@ -1251,7 +1271,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Five migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings) and `0005` (the AI budget alerts), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Six migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts) and `0006` (batch drafting), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
@@ -1269,6 +1289,7 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 | `0003_prefix_search_index.py` (`0003`, revises `0002`) | 2026-10-27 | PostgreSQL only: the GIN index `ix_chunks_fts_simple` for the prefix match of Hungarian and English search (§6). Nothing else; its downgrade drops the index |
 | `0004_firm_ai_model_settings.py` (`0004`, revises `0003`) | 2026-10-28 | The nullable column `firms.ai_model_settings` (JSON, JSONB on PostgreSQL); existing firms get `NULL`, so every feature keeps the deployment default. No table, policy or grant change (`firms` is RLS-exempt). Its downgrade drops the column, and with it every firm's choice |
 | `0005_firm_budget_alerts.py` (`0005`, revises `0004`) | 2026-11-02 | The tenant table `firm_budget_alerts` (§4.5) with its unique key and CHECKs, and on PostgreSQL ENABLE and FORCE RLS, the `tenant_isolation` policy and SELECT, INSERT, UPDATE and DELETE for the application role. Existing firms get no rows: the first charged call above a threshold after the upgrade creates the alert. Its downgrade revokes the grants, drops the policy and the table (the alerts are lost; their audit events stay) |
+| `0006_batch_drafting.py` (`0006`, revises `0005`) | 2026-11-03 | The boolean columns `firms.ai_batch_drafting` and `ai_usage.batch`, both `NOT NULL DEFAULT false`, so existing firms keep drafting the normal way and existing usage rows are no batch calls. No table, policy or grant change (`firms` stays RLS-exempt; the `tenant_isolation` policy of `ai_usage` covers the new column). Its downgrade drops both columns (the firms' setting is lost; usage rows keep their recorded cost) |
 
 ### 12.1 What migration `0002` changes
 

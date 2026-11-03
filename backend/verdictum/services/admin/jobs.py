@@ -167,7 +167,10 @@ def _plan_domain_reset(db: Session, job: Job) -> _DomainReset | None:
         raise _not_retryable("stale", "The draft has changed since this revision was requested")
 
     def reset_draft() -> None:
-        # ``generation_progress`` (pending request, partial results) stays untouched: the handler resumes.
+        # The partial results (and a pending batch) stay: the handler resumes after the last finished section.
+        # The model, effort and batch mode the job pinned are dropped: a retry by an administrator takes the
+        # firm's current choice (OB-7).
+        drafting.forget_pinned_choices(draft)
         draft.generation_state = "running"
         draft.generation_error_code = None
 
@@ -179,7 +182,8 @@ def retry_job(db: Session, auth: AuthContext, job_id: uuid.UUID, *, request: Req
 
     Domain resets: document → ``processing`` (error cleared); analysis → ``queued`` (errors and timestamps
     cleared); draft → ``generation_state = running`` (error cleared; the pending request and partial results
-    are kept, so generation resumes after the last finished section). Commits; audited as ``job.retried``.
+    are kept, so generation resumes after the last finished section; the model, effort and batch mode the job
+    had pinned are dropped, so it takes the firm's current ones). Commits; audited as ``job.retried``.
     """
     job = db.scalar(select(Job).where(Job.id == job_id, Job.firm_id == auth.firm_id))
     if job is None:

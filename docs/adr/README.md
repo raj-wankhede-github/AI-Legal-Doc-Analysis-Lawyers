@@ -4,7 +4,7 @@ An Architecture Decision Record (ADR) captures one significant decision: the sit
 decided, what it costs, and which alternatives were rejected and why. Together they explain *why* Verdictum is
 built the way it is; [architecture.md](../architecture.md) explains *what* it looks like.
 
-There are 15 records. All of them describe decisions that are implemented in this repository as of 2026-10-27:
+There are 16 records. All of them describe decisions that are implemented in this repository as of 2026-10-27:
 ADRs 0001 to 0014 were recorded on 2026-10-17, and ADR 0015 (2026-10-20) added legal profiles and a content
 language per document for the Hindi, Marathi and India work. ADR 0009 was amended on 2026-10-19: English became
 the default UI language, with Hungarian kept as a full translation. It was amended again on 2026-10-20: Hindi and
@@ -16,7 +16,8 @@ campaign on 2026-10-27, ADRs 0002 (prefix match in the Hungarian and English sea
 page badge uses the per-language OCR threshold; the product owner confirmed the Hindi and Marathi threshold of 83;
 the Hungarian search statement gained the prefix match). On 2026-10-28 ADR 0011 got a dated amendment: the
 model and effort per AI feature, chosen per firm by its administrator (migration `0004`), and no server-side
-fallback for Claude Haiku 5.5.
+fallback for Claude Haiku 5.5. ADR 0016 (2026-11-03) added batch drafting: draft generation through the Message
+Batches API at half price, with jobs that wait for their batch (migration `0006`).
 
 ## Index
 
@@ -37,6 +38,7 @@ fallback for Claude Haiku 5.5.
 | [0013](0013-single-host-docker-compose-behind-caddy.md) | Single-host Docker Compose deployment behind Caddy | Accepted | Deployment |
 | [0014](0014-section-based-drafting-with-immutable-versions.md) | Section-based drafting with immutable versions and optimistic concurrency | Accepted (amended 2026-10-20) | Drafting |
 | [0015](0015-legal-profiles-and-per-document-content-language.md) | Legal profiles and a content language per document | Accepted | Languages, ingestion, search, AI |
+| [0016](0016-batch-drafting-with-waiting-jobs.md) | Batch drafting through the Message Batches API, with jobs that wait | Accepted | AI, jobs, drafting |
 
 ## How the decisions fit together
 
@@ -58,6 +60,8 @@ flowchart TB
     a15 --> a5
     a15 --> a6
     a15 --> a7
+    a16["0016 Batch drafting with<br/>jobs that wait"] --> a2
+    a16 --> a14
     a15 --> a9
     a15 --> a12
     a15 --> a14

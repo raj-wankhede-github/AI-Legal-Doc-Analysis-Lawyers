@@ -302,4 +302,14 @@ describe('AdminUsagePage', () => {
     expect(alert).toHaveTextContent('A használati adatokat nem sikerült betölteni.');
     expect(alert).toHaveTextContent('Érvénytelen időszak.');
   });
+
+  it('marks batch calls in the recent calls', async () => {
+    const report = makeUsageReport();
+    const [first, second] = report.recent;
+    setup({ ...report, recent: [{ ...first!, purpose: 'draft.generate', batch: true }, second!] });
+    render();
+    const rows = await screen.findAllByTestId('usage-call-row');
+    expect(within(rows[0]!).getByTestId('usage-call-batch')).toHaveTextContent('Köteg');
+    expect(within(rows[1]!).queryByTestId('usage-call-batch')).not.toBeInTheDocument();
+  });
 });

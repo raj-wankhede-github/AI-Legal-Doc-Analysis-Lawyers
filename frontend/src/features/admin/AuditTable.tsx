@@ -5,7 +5,15 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { AuditEntry } from '../../api/admin';
 import { useFormatters } from '../../i18n/format';
-import { aiModelChange, aiModelLabel, auditActionKey, codeKey, formatDetails, type AiAuditSide } from './adminUtils';
+import {
+  aiBatchChange,
+  aiModelChange,
+  aiModelLabel,
+  auditActionKey,
+  codeKey,
+  formatDetails,
+  type AiAuditSide,
+} from './adminUtils';
 
 const COLUMN_COUNT = 6;
 
@@ -32,6 +40,19 @@ function AiModelChangeSummary({ action, details }: { action: string; details: Au
   );
 }
 
+/** "Batch drafting: off → on". */
+function AiBatchChangeSummary({ action, details }: { action: string; details: AuditEntry['details'] }) {
+  const { t } = useTranslation('admin');
+  const change = aiBatchChange(action, details);
+  if (!change) return null;
+  const state = (value: boolean): string => t(value ? 'batch_drafting.state_on' : 'batch_drafting.state_off');
+  return (
+    <Text size="xs" data-testid="audit-batch-change">
+      {t('batch_drafting.audit_change', { from: state(change.previous), to: state(change.next) })}
+    </Text>
+  );
+}
+
 function ActionCell({ action, details }: { action: string; details: AuditEntry['details'] }) {
   const { t, i18n } = useTranslation('admin');
   const key = auditActionKey(action, details);
@@ -44,6 +65,7 @@ function ActionCell({ action, details }: { action: string; details: AuditEntry['
         </Text>
       )}
       <AiModelChangeSummary action={action} details={details} />
+      <AiBatchChangeSummary action={action} details={details} />
       <Code fz="xs" style={{ alignSelf: 'flex-start' }}>
         {action}
       </Code>

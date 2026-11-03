@@ -57,7 +57,7 @@ describe('AiModelSettingsCard', () => {
   it('saves a changed feature after confirmation and sends only that feature', async () => {
     const api = setup();
     api.on('PATCH', '/api/admin/ai-settings', (request) => {
-      const qa = (request.body as UpdateAiModelSettingsRequest).features.qa ?? { model: '', effort: '' };
+      const qa = (request.body as UpdateAiModelSettingsRequest).features?.qa ?? { model: '', effort: '' };
       return jsonResponse(makeAiSettings({ features: [{ feature: 'qa', override: qa, effective: qa }] }));
     });
     const { user } = renderCard();

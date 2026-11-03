@@ -262,6 +262,7 @@ def usage_report(db: Session, firm: Firm, *, start: date, end: date) -> UsageRep
                 user=user_ref(recent_users.get(row.user_id)) if row.user_id else None,
                 case=CaseRef(id=case_obj.id, title=case_obj.title) if case_obj else None,
                 error_code=row.error_code,
+                batch=bool(row.batch),
             )
         )
 

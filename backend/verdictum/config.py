@@ -125,6 +125,14 @@ class Settings(BaseSettings):
     ai_max_output_tokens_revise: int | None = Field(default=None, ge=256)
     ai_max_output_tokens_qa: int | None = Field(default=None, ge=256)
     ai_max_output_tokens_ocr: int | None = Field(default=None, ge=256)
+    # Batch drafting (follow-up FU-8, verdictum.ai.batch): whether a firm administrator may let draft
+    # generation use the Message Batches API (half price; results usually within an hour, at most 24 hours).
+    # Off here: no new batch is submitted and the firm setting cannot be switched on; a batch already
+    # submitted is still collected. Batches need the Claude API or the demo provider (never Amazon Bedrock).
+    ai_batch_enabled: bool = True
+    # How often a draft job that waits for its batch checks it (seconds). The job does not hold a worker or a
+    # job lock while it waits.
+    ai_batch_poll_seconds: int = Field(default=60, ge=5, le=3600)
     bedrock_region: str = "eu-central-1"
 
     ocr_engine: Literal["tesseract", "none"] = "tesseract"
@@ -140,8 +148,9 @@ class Settings(BaseSettings):
     usd_inr_rate: Decimal = Field(default=Decimal("95.95"), gt=0, le=1000, max_digits=8, decimal_places=4)
 
     # Outgoing e-mail over SMTP (services/mail.py). An empty host turns e-mail off (the default): nothing is
-    # sent. Used for the AI budget alerts to a firm's administrators (services/budget_alerts.py); invitation
-    # links are still copied by hand. "starttls" upgrades a plain connection (port 587), "tls" connects with
+    # sent. Used for the AI budget alerts to a firm's administrators (services/budget_alerts.py) and for the
+    # e-mail to the lawyer whose batch draft is ready or failed (services/draft_emails.py); invitation links
+    # are still copied by hand. "starttls" upgrades a plain connection (port 587), "tls" connects with
     # TLS from the start (port 465), "none" sends in clear text (a relay on the same host only).
     smtp_host: str = ""
     smtp_port: int = Field(default=587, ge=1, le=65535)

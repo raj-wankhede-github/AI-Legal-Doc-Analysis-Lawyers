@@ -92,6 +92,8 @@ export interface UsageCall {
   user: UserRef | null;
   case: CaseRef | null;
   error_code: string | null;
+  /** Run through the Message Batches API (batch drafting): half price; the latency is submission to result. */
+  batch?: boolean;
 }
 
 export interface UsageReport {
