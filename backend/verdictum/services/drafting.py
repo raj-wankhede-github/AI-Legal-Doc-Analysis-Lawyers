@@ -27,9 +27,12 @@ and waits with :class:`verdictum.jobs.JobDeferred`, which puts it back to ``queu
 it has ended, the result goes through exactly the steps of a direct answer (verification, flags, markers,
 usage at half price) and the job goes on with the next section. A re-run never submits a second batch for a
 section with a pending one; an expired request (24 hours) or a server error of the request is submitted again
-as a retry of the job, within its attempts; a refusal has no fallback in a batch. Deleting the draft cancels a
-pending batch at the job's next run. When the draft is ready or has failed, the lawyer who started it gets an
-e-mail (``draft.email``, :mod:`verdictum.services.draft_emails`). Revisions always use the normal API.
+as a retry of the job, within its attempts. A batch has no server-side refusal fallback: a section the model
+declines in its batch is written once more by a direct call with the fallback, at the normal price, when the
+model has the fallback on this deployment (FU-20; both usage rows are kept and the section's review note says
+so); otherwise the refusal is handled like a direct one. Deleting the draft cancels a pending batch at the
+job's next run. When the draft is ready or has failed, the lawyer who started it gets an e-mail
+(``draft.email``, :mod:`verdictum.services.draft_emails`). Revisions always use the normal API.
 
 Failure handling: :class:`AIRetryableError` → the job is retried with backoff (state stays ``running``);
 other AI errors and permanent problems → ``generation_state = "failed"`` with ``generation_error_code``. AI
@@ -93,6 +96,7 @@ from verdictum.ai.provider import (
     AIBatchPollError,
     AIConfigurationError,
     AIError,
+    AIRefusalError,
     AIRetryableError,
     BatchProvider,
     LLMProvider,
@@ -1460,6 +1464,26 @@ def _collect_batch(
     return result.output, selection
 
 
+def _direct_fallback_available(run: _Run, model: object) -> bool:
+    """Whether a direct call of ``model`` here would retry a refusal server-side on another model: the Claude
+    API with ``VERDICTUM_AI_FALLBACKS`` on and a model that has the fallback (not Claude Haiku 5.5), the same
+    rule as :class:`~verdictum.ai.anthropic_provider.AnthropicProvider`."""
+    return (
+        run.provider.name == "anthropic"
+        and run.settings.ai_fallbacks
+        and isinstance(model, str)
+        and model_choice.supports_server_fallback(model)
+    )
+
+
+@dataclass
+class _SectionOutput:
+    output: DraftSectionOutput
+    selection: PassageSelection
+    # The batch request was declined and the section was written by a direct call with the fallback (FU-20).
+    retried_directly: bool = False
+
+
 def _section_output(
     run: _Run,
     *,
@@ -1471,14 +1495,32 @@ def _section_output(
     partial: dict[str, Any],
     done: int,
     total: int,
-) -> tuple[DraftSectionOutput, PassageSelection]:
+) -> _SectionOutput:
     """The model output of one AI section and the selection its sources are verified against: a pending batch
-    is collected (or waited for), a section in batch mode is submitted, otherwise one direct call."""
+    is collected (or waited for), a section in batch mode is submitted, otherwise one direct call.
+
+    A batch request has no server-side refusal fallback. When the model declines the section in its batch and
+    a direct call of that model would have the fallback, the section is written once more by a direct call (at
+    the normal price; the batch's refusal keeps its own usage row). Without the fallback, or when the direct
+    call is refused as well, the refusal is raised as for any direct call (FU-20)."""
     pending = partial.get(PENDING_BATCH_KEY)
     if pending is not None:
         collector = _collector(run, pending, key)
         if collector is not None and isinstance(pending, Mapping):
-            return _collect_batch(run, collector, pending, partial=partial, done=done, total=total)
+            try:
+                output, restored = _collect_batch(
+                    run, collector, pending, partial=partial, done=done, total=total
+                )
+            except AIRefusalError:
+                if not _direct_fallback_available(run, pending.get("model")):
+                    raise
+                logger.warning(
+                    "draft.batch_refused_retried_directly",
+                    extra={"draft_id": str(run.draft.id), "section_index": index},
+                )
+                direct = run.call(instruction=instruction, selection=selection, extras=extras)
+                return _SectionOutput(direct, selection, retried_directly=True)
+            return _SectionOutput(output, restored)
         logger.warning("draft.batch_dropped", extra={"draft_id": str(run.draft.id), "section_index": index})
         _drop_pending_batch(run, partial)
     if run.batch is not None:
@@ -1494,7 +1536,18 @@ def _section_output(
             done=done,
             total=total,
         )
-    return run.call(instruction=instruction, selection=selection, extras=extras), selection
+    return _SectionOutput(run.call(instruction=instruction, selection=selection, extras=extras), selection)
+
+
+def _note_direct_retry(section: dict[str, Any], language: str) -> None:
+    """Say in the section's review note that its batch request was declined and a direct call wrote it."""
+    paragraphs = [p for p in section.get("paragraphs", []) if isinstance(p, dict)]
+    if not paragraphs:
+        return
+    note = draft_texts(language).batch_retry_note
+    first = paragraphs[0]
+    existing = first.get("review_note")
+    first["review_note"] = f"{existing} {note}" if existing else note
 
 
 def _cancel_orphaned_batch(db: Session, job: Job) -> None:
@@ -1593,7 +1646,7 @@ def run_generation(db: Session, job: Job) -> None:
                 **run.language_extras(),
             }
             try:
-                output, selection = _section_output(
+                result = _section_output(
                     run,
                     index=index,
                     key=key,
@@ -1610,7 +1663,12 @@ def run_generation(db: Session, job: Job) -> None:
                     raise
                 section = failed_optional_section(spec, exc.code, taken, language=run.output_language)
             else:
-                section = ai_section_from_output(spec, output, selection, taken, language=run.output_language)
+                selection = result.selection
+                section = ai_section_from_output(
+                    spec, result.output, selection, taken, language=run.output_language
+                )
+                if result.retried_directly:
+                    _note_direct_retry(section, run.output_language)
             if selection.truncated:
                 partial["truncated"] = True
         done_sections[key] = section

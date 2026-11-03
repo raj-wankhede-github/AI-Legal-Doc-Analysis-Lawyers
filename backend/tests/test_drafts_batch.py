@@ -47,7 +47,8 @@ class FakeBatchProvider:
     """A batch-capable provider double. Each submission gets a new batch id; ``states`` scripts what the
     checks of a batch answer (``"in_progress"``, ``"ended"`` or an exception, default ``"ended"``);
     ``outcomes`` scripts the results in order (an exception is raised, ``None`` gives the demo generator's
-    output for the submitted request). Direct calls (``generate_structured``) are recorded separately."""
+    output for the submitted request). Direct calls (``generate_structured``) are recorded separately and
+    scripted by ``direct_outcomes`` the same way."""
 
     name = "anthropic"
     model = "claude-opus-5-5"
@@ -58,6 +59,7 @@ class FakeBatchProvider:
         self.states: list[str | Exception] = []
         self.outcomes: list[Outcome] = []
         self.direct_calls: list[dict[str, Any]] = []
+        self.direct_outcomes: list[Outcome] = []
         self.checks: list[str] = []
         self.canceled: list[str] = []
         self._requests: dict[str, dict[str, Any]] = {}
@@ -65,6 +67,9 @@ class FakeBatchProvider:
 
     def generate_structured(self, **kwargs: Any) -> StructuredResult[Any]:
         self.direct_calls.append(kwargs)
+        outcome = self.direct_outcomes.pop(0) if self.direct_outcomes else None
+        if isinstance(outcome, Exception):
+            raise outcome
         return StructuredResult(output=self._demo.generate_structured(**kwargs).output, usage=usage())
 
     def submit_structured_batch(self, **kwargs: Any) -> str:
@@ -370,10 +375,13 @@ def test_a_server_error_of_the_request_is_retried(world, db, app, fake, frozen_t
     assert len(fake.submitted) == len(ai_keys(world)) + 1
 
 
-def test_a_refusal_in_a_batch_fails_a_required_section_without_any_fallback(
+def test_a_refusal_in_a_batch_fails_a_required_section_on_a_model_without_a_fallback(
     world, db, app, fake, frozen_time
 ):
-    refused_usage = usage(batch=True, stop_reason="refusal", output_tokens=0)
+    """Claude Haiku 5.5 has no server-side fallback, so a section it declines in its batch is not tried again
+    directly (FU-20): the required section fails the draft, as a direct refusal would."""
+    fake.model = "claude-haiku-5-5"
+    refused_usage = usage(batch=True, stop_reason="refusal", output_tokens=0, model="claude-haiku-5-5")
     fake.outcomes = [AIRefusalError("declined; no fallback", category="cyber", usage=refused_usage)]
     draft = new_draft(world, db)
     run_until_done(app, db, draft, frozen_time)
@@ -386,6 +394,7 @@ def test_a_refusal_in_a_batch_fails_a_required_section_without_any_fallback(
 
 
 def test_optional_sections_tolerate_a_refused_or_truncated_batch_request(world, db, app, fake, frozen_time):
+    fake.model = "claude-haiku-5-5"  # no fallback, so the refused section is not retried directly (FU-20)
     keys = ai_keys(world)
     outcomes: list[Outcome] = [None] * len(keys)
     outcomes[keys.index("kifogasok")] = AIRefusalError(
@@ -403,6 +412,91 @@ def test_optional_sections_tolerate_a_refused_or_truncated_batch_request(world, 
         assert paragraph["text"].startswith("[[HIÁNYZÓ:") and code in paragraph["review_note"]
     statuses = sorted((r.status, r.batch) for r in usage_rows(db))
     assert ("refusal", True) in statuses and ("truncated", True) in statuses
+
+
+# ------------------------------------------------------------------------- a refusal retried directly (FU-20)
+def _refused_in_batch() -> AIRefusalError:
+    # A refusal after some output: billed at its tokens, here at half price (batch).
+    return AIRefusalError("declined", category="cyber", usage=usage(batch=True, stop_reason="refusal"))
+
+
+def test_a_section_refused_in_its_batch_is_written_once_by_a_direct_call_with_the_fallback(
+    world, db, app, fake, frozen_time
+):
+    """Opus 5.5 has the server-side fallback on the Claude API: the section its batch request declined is
+    written by one direct call (normal price, with the fallback); the draft succeeds and both calls are
+    recorded, the batch refusal at half price."""
+    keys = ai_keys(world)
+    fake.outcomes = [_refused_in_batch()]  # the first AI section
+    draft = new_draft(world, db)
+    run_until_done(app, db, draft, frozen_time)
+    stored = reload(db, draft)
+    assert (stored.generation_state, stored.current_version_no) == ("idle", 1)
+    assert len(fake.submitted) == len(keys)  # the refused section was not submitted again
+    [direct] = fake.direct_calls
+    assert direct["instruction"] == fake.submitted[0]["instruction"]
+    assert direct["effort"] == fake.submitted[0]["effort"]
+    rows = usage_rows(db)
+    refused = [r for r in rows if r.status == "refusal"]
+    direct_rows = [r for r in rows if r.status == "ok" and not r.batch]
+    assert [(r.batch, r.error_code, r.cost_usd) for r in refused] == [
+        (True, "ai_refused", Decimal("0.012400"))
+    ]
+    assert [r.cost_usd for r in direct_rows] == [Decimal("0.024800")]  # the same tokens at the normal price
+    assert sum(1 for r in rows if r.status == "ok" and r.batch) == len(keys) - 1
+    content = db.scalar(select(DraftVersion)).content
+    first = section(content, keys[0])["paragraphs"][0]
+    assert drafting.DRAFT_TEXTS["hu"].batch_retry_note in first["review_note"]
+    assert all(
+        drafting.DRAFT_TEXTS["hu"].batch_retry_note not in (p["review_note"] or "")
+        for key in keys[1:]
+        for p in section(content, key)["paragraphs"]
+    )
+    version = db.scalar(select(DraftVersion))
+    assert {str(r.id) for r in refused + direct_rows} <= set(version.ai_usage_ids)
+    assert [j.payload["outcome"] for j in email_jobs(db)] == ["ready"]
+
+
+def test_no_direct_retry_when_the_deployment_has_the_fallback_off(
+    world, db, app, fake, frozen_time, settings: Settings
+):
+    settings.ai_fallbacks = False  # VERDICTUM_AI_FALLBACKS=false: a direct call would have no fallback either
+    fake.outcomes = [_refused_in_batch()]
+    draft = new_draft(world, db)
+    run_until_done(app, db, draft, frozen_time)
+    assert reload(db, draft).generation_error_code == "ai_refused"
+    assert fake.direct_calls == []
+
+
+def test_a_direct_retry_that_is_refused_again_fails_the_section_as_before(world, db, app, fake, frozen_time):
+    fake.outcomes = [_refused_in_batch()]
+    fake.direct_outcomes = [
+        AIRefusalError("declined again", category="cyber", usage=usage(stop_reason="refusal"))
+    ]
+    draft = new_draft(world, db)
+    run_until_done(app, db, draft, frozen_time)
+    stored = reload(db, draft)
+    assert (stored.generation_state, stored.generation_error_code) == ("failed", "ai_refused")
+    assert len(fake.direct_calls) == 1  # one direct attempt, no more
+    refused = sorted((r.batch, r.cost_usd) for r in usage_rows(db) if r.status == "refusal")
+    assert refused == [(False, Decimal("0.024800")), (True, Decimal("0.012400"))]
+    assert [j.payload["outcome"] for j in email_jobs(db)] == ["failed"]
+
+
+def test_an_optional_section_refused_in_its_batch_and_again_directly_becomes_a_marker(
+    world, db, app, fake, frozen_time
+):
+    keys = ai_keys(world)
+    outcomes: list[Outcome] = [None] * len(keys)
+    outcomes[keys.index("kifogasok")] = _refused_in_batch()
+    fake.outcomes = outcomes
+    fake.direct_outcomes = [AIRefusalError("declined again", usage=usage(stop_reason="refusal"))]
+    draft = new_draft(world, db)
+    run_until_done(app, db, draft, frozen_time)
+    assert reload(db, draft).current_version_no == 1
+    [paragraph] = section(db.scalar(select(DraftVersion)).content, "kifogasok")["paragraphs"]
+    assert paragraph["text"].startswith("[[HIÁNYZÓ:") and "ai_refused" in paragraph["review_note"]
+    assert len(fake.direct_calls) == 1
 
 
 # --------------------------------------------------------------------------- deletion, switch, provider
@@ -520,6 +614,7 @@ def test_an_administrators_retry_through_the_api_takes_the_current_model_and_bat
 
     def get_provider(settings: object = None, *, model: str | None = None) -> FakeBatchProvider:
         models.append(model)
+        fake.model = model or fake.model
         return fake
 
     monkeypatch.setattr(drafting, "get_provider", get_provider)

@@ -49,6 +49,8 @@ class DraftTexts:
     failed_section: str  # marker description of an optional AI section that failed ({title})
     failed_note: str  # its review note ({code})
     failed_missing: str  # its missing-information line ({title})
+    # review note of a section the model declined in a batch and a direct call wrote (FU-20)
+    batch_retry_note: str
 
 
 DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
@@ -61,6 +63,9 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         failed_section="{title} – a szakaszt az MI nem tudta elkészíteni, kézi kidolgozás szükséges",
         failed_note="Az MI-generálás sikertelen ({code}); a szakaszt kézzel kell elkészíteni.",
         failed_missing="{title}: a szakasz kidolgozása",
+        batch_retry_note=(
+            "A kötegelt kérést a modell elutasította; a szakaszt egy közvetlen kérés írta meg, szokásos áron."
+        ),
     ),
     "en": DraftTexts(
         marker_note="Contains missing information.",
@@ -71,6 +76,10 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         failed_section="{title} – the AI could not write this section; it must be drafted by hand",
         failed_note="AI generation failed ({code}); the section must be written by hand.",
         failed_missing="{title}: drafting of the section",
+        batch_retry_note=(
+            "The model declined this section in the batch request; a direct request wrote it, at the normal "
+            "price."
+        ),
     ),
     "hi": DraftTexts(
         marker_note="इसमें अनुपलब्ध जानकारी है।",
@@ -81,6 +90,7 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         failed_section="{title} – यह खंड AI नहीं लिख सका; इसे हाथ से तैयार करना होगा",
         failed_note="AI निर्माण विफल रहा ({code}); यह खंड हाथ से लिखना होगा।",
         failed_missing="{title}: खंड का प्रारूपण",
+        batch_retry_note="बैच अनुरोध में मॉडल ने यह खंड अस्वीकार किया; इसे सामान्य कीमत पर एक सीधे अनुरोध ने लिखा।",
     ),
     "mr": DraftTexts(
         marker_note="यात अनुपलब्ध माहिती आहे.",
@@ -91,6 +101,7 @@ DRAFT_TEXTS: Final[Mapping[str, DraftTexts]] = {
         failed_section="{title} – हा विभाग AI लिहू शकले नाही; तो हाताने तयार करावा लागेल",
         failed_note="AI निर्मिती अयशस्वी ({code}); हा विभाग हाताने लिहावा लागेल.",
         failed_missing="{title}: विभागाचा मसुदा तयार करणे",
+        batch_retry_note="बॅच विनंतीत मॉडेलने हा विभाग नाकारला; तो नेहमीच्या किमतीत थेट विनंतीने लिहिला.",
     ),
 }
 """Per draft language (``hu``, ``en``, ``hi``, ``mr``)."""
