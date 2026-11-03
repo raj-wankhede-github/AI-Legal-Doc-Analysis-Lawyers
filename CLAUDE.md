@@ -33,7 +33,7 @@ demo provider by default (no API key, no cost), or Claude through the direct API
   others are standing instructions): the product name stays Verdictum, the repository stays private, the
   Hungarian screenshot set is locked, and the AI efforts stay as they are (below).
 - **Before starting an entry,** check its status and priority. Some cannot be finished by an agent alone: FU-3
-  needs paid API calls and a lawyer, FU-8 was not chosen by the owner, and FU-9 needs a native speaker.
+  needs paid API calls and a lawyer, and FU-9 needs a native speaker.
 - Which documents a change also touches: "Keeping the documentation current" in `docs/README.md`.
 
 ## Repository layout

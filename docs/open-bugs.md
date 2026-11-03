@@ -47,6 +47,36 @@ None at the moment: every entry below is closed.
 
 ## Closed
 
+### OB-7: An administrator's retry of a failed draft job kept the model the job had pinned
+
+- **Status:** Fixed (2026-11-03, pull request #53). Found and fixed in the work on follow-up
+  [FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price). Before an administrator's
+  retry runs, `_plan_domain_reset` in `backend/verdictum/services/admin/jobs.py` now drops the model, effort and
+  batch mode the job had pinned from the draft's pending request (`drafting.forget_pinned_choices`); the partial
+  results stay, so the finished sections are not written again. Checked with
+  `test_drafts_batch.py::test_an_administrators_retry_through_the_api_takes_the_current_model_and_batch_mode`,
+  which goes through `POST /api/admin/jobs/{id}/retry`: it failed without the fix (the pinned `ai_choice` was still
+  in the request when the retried job ran) and passes with it (the retried job runs on the firm's new model and
+  effort and in its new mode). `test_admin_jobs.py` passes unchanged.
+- **Found:** 2026-11-03, in the work on FU-8 (how an administrator's retry treats the batch mode a draft job pinned).
+- **Area:** the administrators' job retry for draft jobs (`services/admin/jobs.py`, `services/drafting.py`).
+- **Severity:** Low. It needs a draft job that failed and a firm whose administrator changed the drafting model or
+  effort before retrying it.
+- **Description:** a draft generation or revision job keeps the model and effort it started with through automatic
+  retries (`ai_choice` in the pending request), and the documentation says that an administrator's retry of a failed
+  job is new work that takes the firm's current choice ([api.md](api.md),
+  [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature),
+  [data-model.md](data-model.md)). `_start_run` told the two apart by the draft's state (`failed`), but the retry
+  endpoint sets the draft back to `running` before the job runs, so the retried job took the pinned choice. The
+  existing test simulated the retry by changing the job row directly and did not see it.
+- **Impact:** an administrator who moved drafting to another model (for example away from Claude Haiku 5.5, whose
+  refusals have no fallback) and retried the failed job got the old model again.
+- **How to reproduce (before the fix):** the test above failed with `AssertionError: assert ('ai_choice' not in
+  {... 'ai_choice': {'model': 'claude-haiku-5-5', 'effort': 'low'}, ...})`.
+- **Workaround:** none needed after the fix; before it, a new draft instead of the retry.
+- **Where it is referenced:**
+  [follow-ups.md FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price).
+
 ### OB-1: Hindi OCR proof page misreads the cheque number
 
 - **Status:** Fixed (2026-11-03, pull request #52). Deferred by the product owner on 2026-10-27 ("thats ok for
@@ -170,36 +200,6 @@ None at the moment: every entry below is closed.
   new model (16 renders) was still separated at 83.
 - **Revisit:** whenever the OCR proof pages or the Tesseract models change, and when real Hindi scans can be
   measured ([testing.md §13](testing.md#13-gaps-and-next-steps)).
-
-### OB-7: An administrator's retry of a failed draft job kept the model the job had pinned
-
-- **Status:** Fixed (2026-11-03, pull request #PRNUM). Found and fixed in the work on follow-up
-  [FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price). Before an administrator's
-  retry runs, `_plan_domain_reset` in `backend/verdictum/services/admin/jobs.py` now drops the model, effort and
-  batch mode the job had pinned from the draft's pending request (`drafting.forget_pinned_choices`); the partial
-  results stay, so the finished sections are not written again. Checked with
-  `test_drafts_batch.py::test_an_administrators_retry_through_the_api_takes_the_current_model_and_batch_mode`,
-  which goes through `POST /api/admin/jobs/{id}/retry`: it failed without the fix (the pinned `ai_choice` was still
-  in the request when the retried job ran) and passes with it (the retried job runs on the firm's new model and
-  effort and in its new mode). `test_admin_jobs.py` passes unchanged.
-- **Found:** 2026-11-03, in the work on FU-8 (how an administrator's retry treats the batch mode a draft job pinned).
-- **Area:** the administrators' job retry for draft jobs (`services/admin/jobs.py`, `services/drafting.py`).
-- **Severity:** Low. It needs a draft job that failed and a firm whose administrator changed the drafting model or
-  effort before retrying it.
-- **Description:** a draft generation or revision job keeps the model and effort it started with through automatic
-  retries (`ai_choice` in the pending request), and the documentation says that an administrator's retry of a failed
-  job is new work that takes the firm's current choice ([api.md](api.md),
-  [ai-costs.md §2](ai-costs.md#2-model-and-effort-per-feature),
-  [data-model.md](data-model.md)). `_start_run` told the two apart by the draft's state (`failed`), but the retry
-  endpoint sets the draft back to `running` before the job runs, so the retried job took the pinned choice. The
-  existing test simulated the retry by changing the job row directly and did not see it.
-- **Impact:** an administrator who moved drafting to another model (for example away from Claude Haiku 5.5, whose
-  refusals have no fallback) and retried the failed job got the old model again.
-- **How to reproduce (before the fix):** the test above failed with `AssertionError: assert ('ai_choice' not in
-  {... 'ai_choice': {'model': 'claude-haiku-5-5', 'effort': 'low'}, ...})`.
-- **Workaround:** none needed after the fix; before it, a new draft instead of the retry.
-- **Where it is referenced:**
-  [follow-ups.md FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price).
 
 ### OB-6: A run whose job was taken over still wrote the job's final state
 

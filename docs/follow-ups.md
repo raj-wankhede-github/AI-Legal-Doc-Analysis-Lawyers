@@ -50,7 +50,7 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
 the work on FU-8. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day
 (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the
-same day (pull request #PRNUM); they are under "Done".
+same day (pull request #53); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -98,7 +98,7 @@ same day (pull request #PRNUM); they are under "Done".
 
 ### FU-20: Retry a section refused in a batch on the normal API with the server-side fallback
 
-- **Status:** Done (2026-11-03, pull request #PRNUM), chosen by the product owner the same day ("please implement FU-20
+- **Status:** Done (2026-11-03, pull request #53), chosen by the product owner the same day ("please implement FU-20
   as well.", [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#batch-api-fu-9-and-ob-1-2026-11-03)). Built with FU-8
   below. No paid call was made. Checked with `test_drafts_batch.py` (fake batch provider, scripted direct calls):
   `::test_a_section_refused_in_its_batch_is_written_once_by_a_direct_call_with_the_fallback` (Opus 5.5: the batch
@@ -136,7 +136,7 @@ same day (pull request #PRNUM); they are under "Done".
 
 ### FU-8: Use the Batch API for analysis and drafting at half price
 
-- **Status:** Done (2026-11-03, pull request #PRNUM, with FU-20 above), for **drafting only**: the product owner decided
+- **Status:** Done (2026-11-03, pull request #53, with FU-20 above), for **drafting only**: the product owner decided
   on 2026-11-03 "Implement only for draft and not for analysis"
   ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#batch-api-fu-9-and-ob-1-2026-11-03)); the guided analysis, *Revise
   with AI*, Q&A and vision OCR stay on the normal Messages API. No paid call was made (the owner: "I do not want to
