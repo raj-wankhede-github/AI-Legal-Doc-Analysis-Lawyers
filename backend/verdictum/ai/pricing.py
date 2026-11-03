@@ -19,6 +19,9 @@ Refusals (follow-up FU-7): on the Claude API a refusal that came before any outp
 category is in :data:`BILLED_REFUSAL_CATEGORIES`; any other such refusal is priced at 0
 (:func:`unbilled_refusal`). An attempt that declined after producing output, a refusal on Amazon Bedrock and
 an attempt whose outcome the response does not tell are priced at their tokens, as before.
+
+Message Batches (follow-up FU-8): a call answered through the Batch API (``LLMUsage.batch``) costs
+:data:`BATCH_PRICE_FACTOR` (half) of what the same tokens cost otherwise, cache writes and reads included.
 """
 
 from __future__ import annotations
@@ -50,6 +53,13 @@ BILLED_REFUSAL_CATEGORIES: frozenset[str] = frozenset({"bio", "frontier_llm", "r
 # Providers whose refusals follow that rule. Amazon Bedrock bills by AWS's own terms, so a refusal there is
 # still counted at its tokens (the safe side for the budget).
 REFUSAL_RULE_PROVIDERS = frozenset({"anthropic"})
+# Share of the normal price that a Message Batches call costs. Source: "Pricing",
+# https://platform.claude.com/docs/en/build-with-claude/batch-processing#pricing (read 2026-11-03): "All usage
+# is charged at 50 percent of the standard API prices" (Claude Opus 5.5: batch input $2, batch output $10 per
+# MTok), and "The pricing discounts from prompt caching and Message Batches can stack". Applied to the whole
+# cost of the call, so it covers input, output, both cache-write lifetimes and cache reads, and the tier of
+# a model priced by prompt length is still chosen from the call's own prompt.
+BATCH_PRICE_FACTOR = Decimal("0.5")
 
 
 @dataclass(frozen=True)
@@ -236,7 +246,8 @@ def cost(usage: LLMUsage | None) -> Decimal:
     When ``usage.iterations`` is present (server-side refusal fallback) each attempt is priced at the rates of
     the model that ran it. A model priced by prompt length picks its tier per attempt, as each attempt is one
     request. Cache writes are priced per lifetime (:func:`split_cache_writes`). A refused attempt that
-    Anthropic does not bill (:func:`unbilled_refusal`) costs 0; the attempts around it keep their price.
+    Anthropic does not bill (:func:`unbilled_refusal`) costs 0; the attempts around it keep their price. A
+    batch call (``usage.batch``) costs :data:`BATCH_PRICE_FACTOR` of that.
     """
     zero = Decimal("0").quantize(COST_QUANTUM)
     if usage is None or usage.provider in FREE_PROVIDERS:
@@ -280,4 +291,6 @@ def cost(usage: LLMUsage | None) -> Decimal:
             cache_write_1h=write_1h,
             cache_read=usage.cache_read_input_tokens,
         )
+    if usage.batch:
+        total *= BATCH_PRICE_FACTOR
     return total.quantize(COST_QUANTUM, rounding=ROUND_HALF_UP)

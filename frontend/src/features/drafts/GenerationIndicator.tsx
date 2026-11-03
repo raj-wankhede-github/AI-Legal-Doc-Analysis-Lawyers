@@ -1,6 +1,7 @@
 import { Alert, Badge, Group, Loader, Progress, Stack, Text, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconCircleCheck } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCircleCheck, IconClockHour4 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
+import { useMeta } from '../../api/auth';
 import type { DraftSummary } from '../../api/drafts';
 
 function percent(done: number, total: number): number {
@@ -36,9 +37,18 @@ export function GenerationCell({ draft }: GenerationCellProps) {
           size="sm"
           aria-label={t('generation.progress_label')}
         />
-        <Text size="xs" c="dimmed">
-          {t('generation.progress', { done, total })}
-        </Text>
+        <Group gap={6} wrap="nowrap">
+          <Text size="xs" c="dimmed">
+            {t('generation.progress', { done, total })}
+          </Text>
+          {draft.generation_mode === 'batch' && (
+            <Tooltip label={t('generation.batch_tooltip')} multiline w={260}>
+              <Badge size="xs" variant="light" color="grape" data-testid="draft-generation-batch">
+                {t('generation.batch_badge')}
+              </Badge>
+            </Tooltip>
+          )}
+        </Group>
       </Stack>
     );
   }
@@ -70,6 +80,33 @@ export interface GenerationBannerProps {
   draft: DraftSummary;
 }
 
+/** The banner of a draft prepared in batch mode (half price, up to 24 hours; an e-mail when it is ready). */
+function BatchBanner({ draft }: GenerationBannerProps) {
+  const { t } = useTranslation('drafts');
+  const { data: meta } = useMeta();
+  const { done, total } = draft.generation_progress;
+  return (
+    <Alert
+      role="status"
+      color="grape"
+      variant="light"
+      icon={<IconClockHour4 size={18} aria-hidden="true" />}
+      title={t('generation.batch_title')}
+      data-testid="generation-banner"
+      data-mode="batch"
+      aria-live="polite"
+    >
+      <Stack gap={6}>
+        <Text size="sm">{t('generation.batch_text', { done, total })}</Text>
+        <Text size="sm" c="dimmed" data-testid="generation-batch-email">
+          {meta?.email_enabled ? t('generation.batch_email') : t('generation.batch_no_email')}
+        </Text>
+        <Progress value={percent(done, total)} striped aria-label={t('generation.progress_label')} />
+      </Stack>
+    </Alert>
+  );
+}
+
 /** Editor banner while a generation / revision runs, or after it failed. */
 export function GenerationBanner({ draft }: GenerationBannerProps) {
   const { t } = useTranslation('drafts');
@@ -77,6 +114,9 @@ export function GenerationBanner({ draft }: GenerationBannerProps) {
   const { done, total } = draft.generation_progress;
   const hasVersion = draft.current_version_no > 0;
 
+  if (draft.generation_state === 'running' && draft.generation_mode === 'batch') {
+    return <BatchBanner draft={draft} />;
+  }
   if (draft.generation_state === 'running') {
     return (
       <Alert role="status"

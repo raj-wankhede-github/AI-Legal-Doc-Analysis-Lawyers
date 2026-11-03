@@ -1,6 +1,11 @@
 """The Claude model and effort per AI feature (``firms.ai_model_settings``,
 :mod:`verdictum.ai.model_choice`), changed by firm administrators only; each feature whose stored
 choice changes is audited separately as ``firm.ai_model_settings_changed``.
+
+Batch drafting (``firms.ai_batch_drafting``, :mod:`verdictum.ai.batch`, follow-up FU-8) is set in the same
+place: draft generation through the Message Batches API at half price. Only an administrator can switch it;
+it can be switched on only where the deployment allows it (not on Amazon Bedrock, not with
+``VERDICTUM_AI_BATCH_ENABLED=false``), and a change is audited as ``firm.ai_batch_drafting_changed``.
 """
 
 from __future__ import annotations
@@ -11,10 +16,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
+from verdictum.ai import batch as ai_batch
 from verdictum.ai import model_choice
 from verdictum.api.deps import AuthContext
 from verdictum.config import Settings
-from verdictum.errors import not_found, validation_failed
+from verdictum.errors import conflict, not_found, validation_failed
 from verdictum.models import Firm
 from verdictum.schemas.admin import (
     AIChoiceOut,
@@ -22,6 +28,7 @@ from verdictum.schemas.admin import (
     AIModelOption,
     AIModelSettings,
     AIModelSettingsUpdate,
+    BatchDraftingSettings,
 )
 from verdictum.services import audit
 
@@ -62,12 +69,25 @@ def ai_model_settings(firm: Firm, settings: Settings) -> AIModelSettings:
             )
             for model in model_choice.FIRM_MODELS
         ],
+        batch_drafting=batch_drafting_settings(firm, settings),
+    )
+
+
+def batch_drafting_settings(firm: Firm, settings: Settings) -> BatchDraftingSettings:
+    """The firm's batch drafting setting and whether this deployment can use it."""
+    reason = ai_batch.unavailable_reason(settings)
+    return BatchDraftingSettings(
+        enabled=bool(firm.ai_batch_drafting),
+        available=reason is None,
+        unavailable_reason=reason,
+        poll_seconds=settings.ai_batch_poll_seconds,
+        email_enabled=settings.mail_enabled,
     )
 
 
 def _ai_settings_errors(body: AIModelSettingsUpdate) -> dict[str, list[str]]:
     errors: dict[str, list[str]] = {}
-    for feature, choice in body.features.items():
+    for feature, choice in (body.features or {}).items():
         if not model_choice.is_feature(feature):
             errors[f"features.{feature}"] = [model_choice.UNKNOWN_FEATURE]
         elif choice is not None:
@@ -93,10 +113,22 @@ def update_ai_settings(
     Every feature whose stored choice changes gets one ``firm.ai_model_settings_changed`` event with the
     previous and the new model and effort and whether each side is the deployment default; an unchanged
     feature gets none. New AI work of every user of the firm uses the new values; running jobs keep theirs.
+
+    ``batch_drafting``: switches batch drafting on or off (``firm.ai_batch_drafting_changed`` with the
+    previous and the new value when it changes). Switching it on where the deployment cannot use it is 409
+    ``ai_batch_unavailable`` (``reason``: ``bedrock`` or ``disabled_by_deployment``), and nothing is stored;
+    switching it off is always possible. New drafts use the new value; drafts already started keep theirs.
     """
     errors = _ai_settings_errors(body)
     if errors:
         raise validation_failed(errors)
+    reason = ai_batch.unavailable_reason(settings)
+    if body.batch_drafting is True and reason is not None:
+        raise conflict(
+            "ai_batch_unavailable",
+            "Batch drafting is not available in this deployment",
+            {"reason": reason},
+        )
     firm = db.scalar(
         select(Firm)
         .where(Firm.id == auth.firm_id)
@@ -106,7 +138,7 @@ def update_ai_settings(
     if firm is None:  # the firm of an authenticated user always exists
         raise not_found()
     stored: dict[str, Any] = dict(firm.ai_model_settings or {})
-    for feature, choice in body.features.items():
+    for feature, choice in (body.features or {}).items():
         if not model_choice.is_feature(feature):  # rejected above; narrows the type
             continue
         previous = model_choice.firm_override(stored, feature)
@@ -138,5 +170,17 @@ def update_ai_settings(
             },
         )
     firm.ai_model_settings = stored or None
+    if body.batch_drafting is not None and body.batch_drafting != bool(firm.ai_batch_drafting):
+        audit.record(
+            db,
+            action="firm.ai_batch_drafting_changed",
+            actor=auth.user,
+            firm_id=auth.firm_id,
+            target_type="firm",
+            target_id=firm.id,
+            request=request,
+            details={"previous": bool(firm.ai_batch_drafting), "new": body.batch_drafting},
+        )
+        firm.ai_batch_drafting = body.batch_drafting
     db.commit()
     return firm

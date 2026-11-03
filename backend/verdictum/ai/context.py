@@ -469,6 +469,97 @@ def _finalize(chosen: list[_Candidate], *, total: int, truncated: bool, estimate
     return PassageSelection(passages=passages, total=total, truncated=truncated, estimated_tokens=estimated)
 
 
+def selection_record(selection: PassageSelection) -> dict[str, Any]:
+    """A small JSON record of ``selection`` (chunk id and document ref per passage, in ref order) from which
+    :func:`restore_selection` rebuilds the same refs later, e.g. when a batch result arrives hours after its
+    request was built and the case's documents may have changed in between."""
+    return {
+        "passages": [[str(p.chunk_id), p.document_ref] for p in selection.passages],
+        "total": selection.total,
+        "truncated": selection.truncated,
+        "estimated_tokens": selection.estimated_tokens,
+    }
+
+
+def restore_selection(
+    db: Session, case_id: uuid.UUID, record: Mapping[str, Any], *, firm_id: uuid.UUID | str | None = None
+) -> PassageSelection:
+    """The selection of :func:`selection_record` with the refs it had (``S<n>``: the n-th recorded passage).
+
+    The texts are read again from the case's ``ready`` documents (tenant-filtered like
+    :func:`select_passages`). A passage whose chunk no longer exists (document deleted or processed again) is
+    left out, so its ref no longer resolves and a source citing it is not verified; the other refs keep their
+    numbers.
+    """
+    raw = record.get("passages") if isinstance(record, Mapping) else None
+    entries: list[tuple[int, uuid.UUID, str]] = []
+    for index, item in enumerate(raw if isinstance(raw, list) else [], start=1):
+        try:
+            chunk_id, document_ref = uuid.UUID(str(item[0])), str(item[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        entries.append((index, chunk_id, document_ref))
+    rows: dict[uuid.UUID, Any] = {}
+    if entries:
+        stmt = (
+            select(
+                Chunk.id,
+                Chunk.document_id,
+                Chunk.page_no,
+                Chunk.chunk_index,
+                Chunk.text,
+                Document.filename,
+                Document.mime_type,
+                Document.page_count,
+                DocumentPage.label,
+            )
+            .join(Document, Document.id == Chunk.document_id)
+            .join(DocumentPage, DocumentPage.id == Chunk.page_id)
+            .where(
+                Chunk.id.in_([chunk_id for _, chunk_id, _ in entries]),
+                Chunk.case_id == case_id,
+                Document.case_id == case_id,
+                Document.status == "ready",
+            )
+        )
+        tenant = _resolve_firm_id(db, firm_id)
+        if tenant is not None:
+            stmt = stmt.where(Chunk.firm_id == tenant, Document.firm_id == tenant)
+        rows = {row.id: row for row in db.execute(stmt)}
+    passages: list[SelectedPassage] = []
+    for index, chunk_id, document_ref in entries:
+        row = rows.get(chunk_id)
+        if row is None:
+            continue
+        text = row.text or ""
+        passages.append(
+            SelectedPassage(
+                ref=f"S{index}",
+                document_ref=document_ref,
+                chunk_id=row.id,
+                document_id=row.document_id,
+                filename=row.filename,
+                kind=document_kind(row.mime_type),
+                document_pages=row.page_count,
+                page_no=row.page_no,
+                page_label=row.label,
+                chunk_index=row.chunk_index,
+                text=text,
+                token_estimate=estimate_tokens(escape_xml(text)) + PASSAGE_OVERHEAD_TOKENS,
+            )
+        )
+
+    def as_int(value: object) -> int:
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+    return PassageSelection(
+        passages=passages,
+        total=as_int(record.get("total")),
+        truncated=record.get("truncated") is True,
+        estimated_tokens=as_int(record.get("estimated_tokens")),
+    )
+
+
 # --------------------------------------------------------------------------- rendering
 def render_bundle(selection: PassageSelection) -> str:
     """The ``<case_documents>`` block (deterministic for a given selection, so it caches across calls)."""

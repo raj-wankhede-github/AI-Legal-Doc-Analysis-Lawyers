@@ -261,7 +261,9 @@ def test_recent_calls_are_newest_first_with_full_precision(world, dataset):
         "user",
         "case",
         "error_code",
+        "batch",
     }
+    assert {r["batch"] for r in recent} == {False}
     assert first["status"] == "truncated" and first["user"] == _ref(world.admin)
     assert first["case"] == {"id": str(dataset["case_a"].id), "title": dataset["case_a"].title}
     assert last["cost_usd"] == 0.123456 and last["cache_read_input_tokens"] == 500
@@ -418,3 +420,16 @@ def test_resolve_usage_period_unit():
         date(2027, 2, 1),
         date(2027, 2, 10),
     )
+
+
+def test_batch_calls_are_marked_in_the_recent_calls(world, frozen_time):
+    """A batch drafting call (FU-8) is shown as such; its cost is already the halved one."""
+    from tests.test_admin_support import make_usage
+
+    row = make_usage(
+        world.db, world.firm, created_at=frozen_time.now, purpose="draft.generate", cost="0.123000"
+    )
+    row.batch = True
+    world.db.commit()
+    [call] = world.admin_client.get("/api/admin/usage").json()["recent"]
+    assert (call["batch"], call["cost_usd"], call["purpose"]) == (True, 0.123, "draft.generate")

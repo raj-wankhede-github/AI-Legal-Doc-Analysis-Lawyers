@@ -35,7 +35,9 @@ from verdictum.ai.context import (
     format_case_metadata,
     normalize_ref,
     render_bundle,
+    restore_selection,
     select_passages,
+    selection_record,
 )
 from verdictum.ai.provider import RawCitation
 from verdictum.db import set_tenant
@@ -537,3 +539,58 @@ def test_output_texts_cover_every_language() -> None:
     assert output_text.draft_texts("xx") is hungarian
     for mapping in (output_text.NOTHING, output_text.NOT_PROVIDED, output_text.NO_GUIDANCE):
         assert set(mapping) == {"hu", "en"} and mapping["en"].isascii()
+
+
+# --------------------------------------------------------------------------- restoring a selection (FU-8)
+def test_a_recorded_selection_keeps_its_refs_after_the_documents_change(db: Session, world) -> None:  # type: ignore[no-untyped-def]
+    """A batch result arrives hours after its request was built: the refs it cites must point to the passages
+    the model saw, even when a document was added in front of them or one was deleted meanwhile."""
+    firm, owner, case = world
+    first = add_doc(db, case, owner, ["Első bekezdés.\n\nMásodik bekezdés."], minutes=1, filename="a.pdf")
+    add_doc(db, case, owner, ["Harmadik bekezdés a szerződésről."], minutes=2, filename="b.pdf")
+    selection = select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id)
+    record = selection_record(selection)
+    assert json_safe(record)
+    assert [p[1] for p in record["passages"]] == ["D1", "D1", "D2"]
+
+    # a document that sorts first shifts every ref of a new selection ...
+    add_doc(db, case, owner, ["Korábbi irat szövege."], minutes=-5, filename="0.pdf")
+    assert select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id).ref_map()["S1"].chunk_id != (
+        selection.passages[0].chunk_id
+    )
+    # ... but the restored one keeps the recorded refs, texts and document refs
+    restored = restore_selection(db, case.id, record, firm_id=firm.id)
+    assert [(p.ref, p.chunk_id, p.document_ref, p.text) for p in restored.passages] == [
+        (p.ref, p.chunk_id, p.document_ref, p.text) for p in selection.passages
+    ]
+    assert restored.ref_map().to_dict() == selection.ref_map().to_dict()
+    assert (restored.total, restored.truncated, restored.estimated_tokens) == (
+        selection.total,
+        selection.truncated,
+        selection.estimated_tokens,
+    )
+
+    # a deleted document drops its passages; the other refs keep their numbers
+    db.delete(first)
+    db.commit()
+    restored = restore_selection(db, case.id, record, firm_id=firm.id)
+    assert [p.ref for p in restored.passages] == ["S3"]
+    assert "S1" not in restored.ref_map() and "S3" in restored.ref_map()
+
+
+def test_a_restored_selection_never_reads_another_case_or_firm(db: Session, world) -> None:  # type: ignore[no-untyped-def]
+    firm, owner, case = world
+    add_doc(db, case, owner, ["Saját irat."], minutes=1)
+    record = selection_record(select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id))
+    other_firm = make_firm(db)
+    other_case = make_case(db, other_firm, make_user(db, other_firm))
+    assert restore_selection(db, other_case.id, record, firm_id=other_firm.id).passages == []
+    assert restore_selection(db, case.id, record, firm_id=other_firm.id).passages == []
+    malformed = {"passages": [["not-a-uuid", "D1"], 7]}
+    assert restore_selection(db, case.id, malformed, firm_id=firm.id).passages == []
+
+
+def json_safe(value: object) -> bool:
+    import json
+
+    return json.loads(json.dumps(value)) == value

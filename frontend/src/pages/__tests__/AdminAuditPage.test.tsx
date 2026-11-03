@@ -384,4 +384,31 @@ describe('AdminAuditPage', () => {
     expect(alert).toHaveTextContent('A naplót nem sikerült betölteni.');
     expect(alert).toHaveTextContent('A megadott adatok hibásak vagy hiányosak.');
   });
+
+  it.each([
+    ['en', 'Batch drafting switched on or off', 'Batch drafting: off → on'],
+    ['hu', 'Kötegelt tervezetkészítés be- vagy kikapcsolva', 'Kötegelt tervezetkészítés: ki → be'],
+    ['hi', 'बैच में मसौदा निर्माण चालू या बंद किया गया', 'बैच में मसौदा निर्माण: बंद → चालू'],
+    ['mr', 'बॅचमधील मसुदा निर्मिती सुरू किंवा बंद केली', 'बॅचमधील मसुदा निर्मिती: बंद → सुरू'],
+  ] as const)('[%s] renders a batch drafting change readably', async (locale, label, summary) => {
+    setup([
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888831',
+        action: 'firm.ai_batch_drafting_changed',
+        target_type: 'firm',
+        details: { previous: false, new: true },
+      }),
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888832',
+        action: 'firm.ai_batch_drafting_changed',
+        details: { previous: 'no' },
+      }),
+    ]);
+    await ensureLanguageLoaded(locale);
+    renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale }) });
+    const rows = await screen.findAllByTestId('audit-row');
+    expect(within(rows[0]!).getByText(label)).toBeInTheDocument();
+    expect(within(rows[0]!).getByTestId('audit-batch-change')).toHaveTextContent(summary);
+    expect(within(rows[1]!).queryByTestId('audit-batch-change')).not.toBeInTheDocument();
+  });
 });

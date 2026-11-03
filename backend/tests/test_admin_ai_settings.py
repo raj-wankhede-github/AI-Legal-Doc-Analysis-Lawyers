@@ -337,3 +337,119 @@ def test_audit_entries_are_listed_and_filterable_for_admins(world):
     listed = world.admin_client.get("/api/admin/audit", params={"action": "firm."}).json()
     (item,) = [i for i in listed["items"] if i["action"] == ACTION]
     assert item["details"]["feature"] == "revise" and item["details"]["new_effort"] == "xhigh"
+
+
+# --------------------------------------------------------------------------- batch drafting (FU-8)
+BATCH_ACTION = "firm.ai_batch_drafting_changed"
+
+
+def _batch(world: World, value: object, client=None):
+    return (client or world.admin_client).patch("/api/admin/ai-settings", json={"batch_drafting": value})
+
+
+def test_batch_drafting_is_off_by_default_and_available_with_the_demo_provider(world):
+    body = world.admin_client.get("/api/admin/ai-settings").json()
+    assert body["batch_drafting"] == {
+        "enabled": False,
+        "available": True,
+        "unavailable_reason": None,
+        "poll_seconds": 60,
+        "email_enabled": False,
+    }
+    assert _firm(world).ai_batch_drafting is False
+
+
+def test_an_admin_switches_batch_drafting_and_each_change_is_audited(world):
+    response = _batch(world, True)
+    assert response.status_code == 200, response.text
+    assert response.json()["batch_drafting"]["enabled"] is True
+    assert _firm(world).ai_batch_drafting is True
+    assert _batch(world, True).status_code == 200  # unchanged: no second entry
+    assert _batch(world, False).json()["batch_drafting"]["enabled"] is False
+    events = audit_events(world.db, BATCH_ACTION)
+    assert [e.details for e in events] == [{"previous": False, "new": True}, {"previous": True, "new": False}]
+    assert all(e.actor_user_id == world.admin.id and e.target_type == "firm" for e in events)
+    assert audit_events(world.db, ACTION) == []  # the model settings are untouched
+
+
+def test_batch_drafting_and_models_in_one_request(world):
+    response = world.admin_client.patch(
+        "/api/admin/ai-settings",
+        json={"features": {"draft": {"model": SONNET, "effort": "high"}}, "batch_drafting": True},
+    )
+    assert response.status_code == 200, response.text
+    firm = _firm(world)
+    assert firm.ai_batch_drafting is True and firm.ai_model_settings == {
+        "draft": {"model": SONNET, "effort": "high"}
+    }
+    assert len(audit_events(world.db, ACTION)) == 1 and len(audit_events(world.db, BATCH_ACTION)) == 1
+
+
+@pytest.mark.parametrize("role", ["lawyer", "assistant"])
+def test_only_firm_admins_can_switch_batch_drafting(world, role):
+    response = _batch(world, True, client=world.client(getattr(world, role)))
+    assert response.status_code == 403 and error_code(response) == "forbidden"
+    assert _firm(world).ai_batch_drafting is False
+    assert audit_events(world.db, BATCH_ACTION) == []
+
+
+def test_batch_drafting_needs_csrf_and_a_session(world, make_client):
+    client = world.admin_client
+    client.auto_csrf = False
+    assert error_code(_batch(world, True)) == "csrf_failed"
+    assert make_client().patch("/api/admin/ai-settings", json={"batch_drafting": True}).status_code in (
+        401,
+        403,
+    )
+    assert _firm(world).ai_batch_drafting is False
+
+
+def test_batch_drafting_is_per_firm(world):
+    assert _batch(world, True).status_code == 200
+    other = world.client(world.other_admin)
+    assert other.get("/api/admin/ai-settings").json()["batch_drafting"]["enabled"] is False
+    assert _batch(world, False, client=other).status_code == 200  # changes the other firm only
+    assert _firm(world).ai_batch_drafting is True
+    assert _firm(world, world.other_firm).ai_batch_drafting is False
+    assert [e.details for e in audit_events(world.db, BATCH_ACTION, firm=world.firm)] == [
+        {"previous": False, "new": True}
+    ]
+    assert audit_events(world.db, BATCH_ACTION, firm=world.other_firm) == []  # no change there
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [({"llm_provider": "bedrock"}, "bedrock"), ({"ai_batch_enabled": False}, "disabled_by_deployment")],
+)
+def test_batch_drafting_cannot_be_switched_on_where_the_deployment_cannot_use_it(
+    world, settings: Settings, overrides, reason
+):
+    world.firm.ai_batch_drafting = True  # switched on before the deployment changed
+    world.db.commit()
+    for key, value in overrides.items():
+        setattr(settings, key, value)
+    body = world.admin_client.get("/api/admin/ai-settings").json()["batch_drafting"]
+    assert (body["available"], body["unavailable_reason"]) == (False, reason)
+    world.firm.ai_batch_drafting = False
+    world.db.commit()
+    response = _batch(world, True)
+    assert response.status_code == 409 and error_code(response) == "ai_batch_unavailable"
+    assert response.json()["error"]["details"] == {"reason": reason}
+    assert _firm(world).ai_batch_drafting is False
+    assert audit_events(world.db, BATCH_ACTION) == []
+    assert _batch(world, False).status_code == 200  # switching off is always possible
+
+
+@pytest.mark.parametrize(
+    "body", [{"batch_drafting": "maybe"}, {"batch_drafting": None}, {"batch_drafting": []}, {"batch": True}]
+)
+def test_malformed_batch_drafting_bodies_are_rejected(world, body):
+    response = world.admin_client.patch("/api/admin/ai-settings", json=body)
+    assert response.status_code == 422 and error_code(response) == "validation_error"
+
+
+def test_the_batch_setting_reaches_no_non_admin_response(world):
+    assert _batch(world, True).status_code == 200
+    lawyer = world.client(world.lawyer)
+    for path in ("/api/meta", "/api/auth/me", "/api/users/directory", "/api/taxonomy"):
+        assert "batch" not in json.dumps(lawyer.get(path).json()), path

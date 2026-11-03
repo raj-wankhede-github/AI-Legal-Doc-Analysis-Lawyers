@@ -219,6 +219,26 @@ def test_compose_passes_the_rupee_rate_with_its_default():
     assert _compose_env()["VERDICTUM_USD_INR_RATE"] == "${VERDICTUM_USD_INR_RATE:-95.95}"
 
 
+def test_batch_drafting_settings_default_and_env(monkeypatch):
+    """FU-8: firms may switch batch drafting on by default; a waiting draft checks its batch every minute."""
+    s = Settings(_env_file=None)
+    assert (s.ai_batch_enabled, s.ai_batch_poll_seconds) == (True, 60)
+    monkeypatch.setenv("VERDICTUM_AI_BATCH_ENABLED", "false")
+    monkeypatch.setenv("VERDICTUM_AI_BATCH_POLL_SECONDS", "300")
+    s = Settings(_env_file=None)
+    assert (s.ai_batch_enabled, s.ai_batch_poll_seconds) == (False, 300)
+    env = _compose_env()
+    assert env["VERDICTUM_AI_BATCH_ENABLED"] == "${VERDICTUM_AI_BATCH_ENABLED:-true}"
+    assert env["VERDICTUM_AI_BATCH_POLL_SECONDS"] == "${VERDICTUM_AI_BATCH_POLL_SECONDS:-60}"
+
+
+@pytest.mark.parametrize("seconds", ["4", "0", "-1", "3601", "soon"])
+def test_invalid_batch_poll_interval_is_rejected(monkeypatch, seconds):
+    monkeypatch.setenv("VERDICTUM_AI_BATCH_POLL_SECONDS", seconds)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 @pytest.mark.parametrize("rate", ["0", "-1", "abc", "1000.01", "88.12345"])
 def test_invalid_rupee_rate_is_rejected(monkeypatch, rate):
     monkeypatch.setenv("VERDICTUM_USD_INR_RATE", rate)

@@ -39,6 +39,8 @@ export const MAX_PARAGRAPH_TEXT = 20_000;
 export const MAX_REVISE_SECTIONS = 20;
 /** Poll interval while a draft is being generated or revised. */
 export const DRAFT_POLL_INTERVAL_MS = 2000;
+/** Poll interval while only batch drafts are pending: a batch takes minutes to hours, so polling slows down. */
+export const BATCH_DRAFT_POLL_INTERVAL_MS = 30_000;
 
 // ---------------------------------------------------------------------------------------------
 // Types (field names mirror the backend JSON)
@@ -46,6 +48,8 @@ export const DRAFT_POLL_INTERVAL_MS = 2000;
 
 export type DraftStatus = 'draft' | 'in_review' | 'final';
 export type GenerationState = 'idle' | 'running' | 'failed';
+/** `batch`: the pending generation runs through the Message Batches API (half price, up to 24 hours). */
+export type GenerationMode = 'standard' | 'batch';
 export type VersionSource = 'ai_generate' | 'ai_revise' | 'manual_edit';
 
 export interface GenerationProgress {
@@ -64,6 +68,8 @@ export interface DraftSummary {
   generation_state: GenerationState;
   generation_progress: GenerationProgress;
   generation_error_code: string | null;
+  /** How the pending generation runs; `standard` when idle. */
+  generation_mode: GenerationMode;
   created_at: IsoDateTime;
   updated_at: IsoDateTime;
 }
@@ -180,6 +186,20 @@ export function isGenerating(draft: Pick<DraftSummary, 'generation_state'> | nul
   return draft?.generation_state === 'running';
 }
 
+/**
+ * How often to poll drafts: every 2 s while any normal generation or revision runs, every 30 s while only
+ * batch drafts are pending (they take minutes to hours), not at all otherwise.
+ */
+export function draftPollInterval(
+  drafts: readonly Pick<DraftSummary, 'generation_state' | 'generation_mode'>[] | null | undefined,
+): number | false {
+  const running = (drafts ?? []).filter((draft) => isGenerating(draft));
+  if (running.length === 0) return false;
+  return running.every((draft) => draft.generation_mode === 'batch')
+    ? BATCH_DRAFT_POLL_INTERVAL_MS
+    : DRAFT_POLL_INTERVAL_MS;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Keys and endpoints
 // ---------------------------------------------------------------------------------------------
@@ -247,8 +267,7 @@ export function useCaseDrafts(caseId: Id, options: { enabled?: boolean } = {}) {
     queryKey: draftKeys.list(caseId),
     queryFn: ({ signal }) => draftsApi.list(caseId, signal),
     enabled: options.enabled ?? true,
-    refetchInterval: (query) =>
-      query.state.data?.some((draft) => isGenerating(draft)) ? DRAFT_POLL_INTERVAL_MS : false,
+    refetchInterval: (query) => draftPollInterval(query.state.data),
   });
 }
 
@@ -268,7 +287,7 @@ export function useDraft(draftId: Id | undefined) {
       return detail;
     },
     enabled: !!draftId,
-    refetchInterval: (query) => (isGenerating(query.state.data) ? DRAFT_POLL_INTERVAL_MS : false),
+    refetchInterval: (query) => draftPollInterval(query.state.data ? [query.state.data] : null),
   });
 }
 

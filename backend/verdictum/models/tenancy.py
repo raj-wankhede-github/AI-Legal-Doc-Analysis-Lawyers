@@ -81,6 +81,9 @@ class Firm(Base):
     # {"qa": {"model": "claude-sonnet-5-5", "effort": "medium"}, ...}. A missing feature (or NULL) runs on the
     # deployment default. Validated by services/admin.update_ai_settings; replaced, never mutated in place.
     ai_model_settings: Mapped[dict[str, Any] | None] = mapped_column(JSONType, default=None)
+    # Draft generation through the Message Batches API at half price (verdictum.ai.batch, migration 0006),
+    # switched on by a firm administrator only. Off for existing and new firms.
+    ai_batch_drafting: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     def __repr__(self) -> str:

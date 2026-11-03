@@ -40,7 +40,13 @@
     "failed_no_version": "A tervezet első változata nem készült el. Hozzon létre új tervezetet, vagy kérje az adminisztrátort a feladat újraindítására.",
     "failed_has_version": "A korábbi verzió változatlanul megmaradt; az átdolgozás újra indítható.",
     "finished": "Elkészült az új verzió (v{{version}}).",
-    "no_version_yet": "Az első verzió még nem készült el."
+    "no_version_yet": "Az első verzió még nem készült el.",
+    "batch_badge": "Köteg",
+    "batch_tooltip": "Kötegelt módban, fél áron készül: általában egy órán belül, legkésőbb 24 órán belül.",
+    "batch_title": "A tervezet kötegelt módban készül",
+    "batch_text": "Fél áron készül: általában egy órán belül, legkésőbb 24 órán belül lesz kész. {{done}} / {{total}} szakasz elkészült.",
+    "batch_email": "E-mailt kap, amikor elkészült. Addig nyugodtan bezárhatja ezt az oldalt.",
+    "batch_no_email": "Addig nyugodtan bezárhatja ezt az oldalt; a tervezet a háttérben készül. Nézzen vissza később."
   },
   "new": {
     "title": "Új tervezet készítése",

@@ -487,3 +487,69 @@ def test_a_run_that_lost_its_job_leaves_it_to_the_run_that_took_it_over(
     assert calls == [{"kind": "test.overtaken", "attempt": 1}]  # no failure hook
     [record] = [r for r in caplog.records if r.getMessage().startswith("job lock lost: another run")]
     assert (record.job_id, record.kind) == (str(job.id), "test.overtaken")
+
+
+# --------------------------------------------------------------------------- waiting (JobDeferred, FU-8)
+def test_a_waiting_handler_commits_its_work_and_is_queued_again_without_using_an_attempt(
+    app, db, frozen_time
+):
+    """A handler that waits (for a Message Batches result) raises JobDeferred: its changes are kept, the job
+    is queued again at now + delay with no lock and no error, and the attempt does not count."""
+    firm = make_firm(db)
+    rounds: list[int] = []
+
+    def waiting(db, job):
+        rounds.append(job.attempts)
+        job.payload = {**job.payload, "round": len(rounds)}  # the handler's own change, kept
+        if len(rounds) < 4:
+            raise jobs.JobDeferred(60, reason="ai_batch")
+
+    jobs.register_handler("test.waiting")(waiting)
+    try:
+        job = jobs.enqueue(db, firm_id=firm.id, kind="test.waiting", payload={}, max_attempts=1)
+        db.commit()
+        for expected_round in (1, 2, 3):
+            assert run_jobs(app) == 1
+            stored = _reload(db, job)
+            assert (stored.status, stored.attempts, stored.locked_at, stored.locked_by) == (
+                "queued",
+                0,
+                None,
+                None,
+            )
+            assert stored.last_error is None and stored.finished_at is None
+            assert stored.run_after == frozen_time.now + timedelta(seconds=60)
+            assert stored.payload == {"round": expected_round}
+            assert run_jobs(app) == 0  # not due while it waits
+            frozen_time.advance(seconds=61)
+        assert run_jobs(app) == 1
+    finally:
+        jobs.unregister_handler("test.waiting")
+    stored = _reload(db, job)
+    assert (stored.status, stored.attempts, stored.payload) == ("succeeded", 1, {"round": 4})
+    assert rounds == [1, 1, 1, 1]  # each run is its first attempt, even with max_attempts=1
+
+
+def test_a_waiting_run_that_lost_its_job_leaves_it_to_the_other_run(app, db, frozen_time):
+    factory = app.state.session_factory
+
+    def overtaken(db, job):
+        frozen_time.advance(minutes=16)
+        assert requeue_from_another_worker(factory) == 1
+        with factory() as other:
+            assert jobs.claim_next(other, "worker-2") is not None
+        raise jobs.JobDeferred(60)
+
+    jobs.register_handler("test.waiting_lost")(overtaken)
+    try:
+        job = _enqueue(db, make_firm(db), "test.waiting_lost")
+        assert jobs.run_pending_jobs(factory, max_jobs=1, worker_id="worker-1") == 1
+    finally:
+        jobs.unregister_handler("test.waiting_lost")
+    stored = _reload(db, job)
+    assert (stored.status, stored.locked_by, stored.attempts) == ("running", "worker-2", 2)
+
+
+def test_a_negative_wait_is_rejected():
+    with pytest.raises(ValueError):
+        jobs.JobDeferred(-1)

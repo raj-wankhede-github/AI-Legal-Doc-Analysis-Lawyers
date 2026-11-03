@@ -279,6 +279,16 @@ export function aiModelChange(action: string, details: Record<string, unknown> |
   return previous && next ? { feature: feature as AiFeature, previous, next } : null;
 }
 
+/** The previous and the new value of a `firm.ai_batch_drafting_changed` entry; `null` for anything else. */
+export function aiBatchChange(
+  action: string,
+  details: Record<string, unknown> | null,
+): { previous: boolean; next: boolean } | null {
+  if (action !== 'firm.ai_batch_drafting_changed' || !details) return null;
+  const { previous, new: next } = details;
+  return typeof previous === 'boolean' && typeof next === 'boolean' ? { previous, next } : null;
+}
+
 /** Percentage thresholds for the budget bar (spec: 75 % warning, 90 % critical). */
 export const BUDGET_WARNING_PERCENT = 75;
 export const BUDGET_CRITICAL_PERCENT = 90;

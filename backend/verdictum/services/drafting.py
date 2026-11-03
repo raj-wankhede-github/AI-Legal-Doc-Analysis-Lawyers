@@ -17,6 +17,20 @@ and effort it runs with, ``"ai_choice"``) lives in ``Draft.generation_progress``
 carries ids: lawyer feedback (up to 4000 characters) would exceed the 4 KB payload limit and does not belong
 in the queue. The API exposes nothing but ``done``/``total`` from that column.
 
+Batch mode (follow-up FU-8; :mod:`verdictum.ai.batch`): when the firm's administrator has switched batch
+drafting on, a new draft's request says ``"batch": true`` and every AI section of the generation job goes
+through the Message Batches API at half price instead of one direct call: the job submits the section as a
+batch of one request, stores the batch (``partial["batch"]``: section key, batch id, ``custom_id``, provider,
+model, submission time and the passage selection's chunk ids, so the refs resolve to the same passages later)
+and waits with :class:`verdictum.jobs.JobDeferred`, which puts it back to ``queued`` for
+``VERDICTUM_AI_BATCH_POLL_SECONDS`` without holding a worker or a lock. Each later run checks the batch; once
+it has ended, the result goes through exactly the steps of a direct answer (verification, flags, markers,
+usage at half price) and the job goes on with the next section. A re-run never submits a second batch for a
+section with a pending one; an expired request (24 hours) or a server error of the request is submitted again
+as a retry of the job, within its attempts; a refusal has no fallback in a batch. Deleting the draft cancels a
+pending batch at the job's next run. When the draft is ready or has failed, the lawyer who started it gets an
+e-mail (``draft.email``, :mod:`verdictum.services.draft_emails`). Revisions always use the normal API.
+
 Failure handling: :class:`AIRetryableError` → the job is retried with backoff (state stays ``running``);
 other AI errors and permanent problems → ``generation_state = "failed"`` with ``generation_error_code``. AI
 sections marked ``required: false`` tolerate refusals, truncation and unusable output: they get a single
@@ -42,12 +56,14 @@ import secrets
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from datetime import datetime
+from typing import Any, Literal, NoReturn
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from verdictum import jobs
+from verdictum.ai import batch as ai_batch
 from verdictum.ai import model_choice
 from verdictum.ai.context import (
     PassageSelection,
@@ -56,7 +72,9 @@ from verdictum.ai.context import (
     demo_context,
     format_case_metadata,
     render_bundle,
+    restore_selection,
     select_passages,
+    selection_record,
 )
 from verdictum.ai.output_text import (
     DEFAULT_MARKER_NOTE,
@@ -71,10 +89,15 @@ from verdictum.ai.output_text import (
 )
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
+    AIBatchExpiredError,
+    AIBatchPollError,
     AIConfigurationError,
     AIError,
     AIRetryableError,
+    BatchProvider,
     LLMProvider,
+    LLMUsage,
+    batch_provider,
     get_provider,
 )
 from verdictum.ai.schemas.drafting import (
@@ -115,14 +138,23 @@ from verdictum.services.templates import (
     template_sections,
 )
 from verdictum.services.usage import record_failure, record_usage
-from verdictum.timeutils import utcnow
+from verdictum.timeutils import ensure_utc, utcnow
 
 logger = logging.getLogger("verdictum.drafting")
 
 GENERATE_KIND = "draft.generate"
 REVISE_KIND = "draft.revise"
+# The e-mail job that tells the lawyer a batch draft is ready or has failed (services/draft_emails.py).
+DRAFT_EMAIL_JOB = "draft.email"
+DRAFT_EMAIL_JOB_ATTEMPTS = 5
 # Key of the pending request that keeps the model and effort a generation/revision job started with.
 AI_CHOICE_KEY = "ai_choice"
+# Key of the pending generation request that says whether it runs in batch mode (FU-8); set when the draft is
+# created, kept through automatic retries, resolved again on an administrator's retry like the model.
+BATCH_KEY = "batch"
+# Key of the partial results that holds the batch a generation job waits for.
+PENDING_BATCH_KEY = "batch"
+_MAX_LATENCY_MS = 2**31 - 1
 MAX_PARAGRAPHS_PER_SECTION = 60
 MAX_PARAGRAPH_CHARS = 20_000
 MAX_REVIEW_NOTE = 1000
@@ -429,6 +461,31 @@ def pending_request(draft: Draft) -> dict[str, Any] | None:
     return dict(request) if isinstance(request, Mapping) else None
 
 
+GenerationMode = Literal["standard", "batch"]
+
+
+def generation_mode(draft: Draft) -> GenerationMode:
+    """``"batch"`` while the draft's pending request is a generation in batch mode (FU-8), else
+    ``"standard"`` (also for an idle draft: the mode belongs to the pending work)."""
+    request = pending_request(draft)
+    if request is not None and request.get("kind") == "generate" and request.get(BATCH_KEY) is True:
+        return "batch"
+    return "standard"
+
+
+def forget_pinned_choices(draft: Draft) -> None:
+    """Before an administrator's retry of a failed job: drop the model, effort and batch mode the job pinned,
+    so the run takes the firm's current ones (an administrator's retry is new work, OB-7). The partial results
+    and a pending batch are kept, so finished sections are not written (and paid for) again."""
+    progress = draft.generation_progress
+    request = progress.get("request") if isinstance(progress, Mapping) else None
+    if not isinstance(progress, Mapping) or not isinstance(request, Mapping):
+        return
+    value = copy.deepcopy(dict(progress))
+    value["request"] = {k: v for k, v in request.items() if k not in (AI_CHOICE_KEY, BATCH_KEY)}
+    draft.generation_progress = value
+
+
 def _set_progress(
     draft: Draft,
     *,
@@ -475,10 +532,14 @@ def create_draft(
     user_id: uuid.UUID,
     title: str | None,
     instructions: str | None,
+    batch: bool = False,
 ) -> Draft:
-    """Create a draft and enqueue its generation (caller commits — the job exists iff the draft does)."""
+    """Create a draft and enqueue its generation (caller commits — the job exists iff the draft does).
+
+    ``batch``: generate it through the Message Batches API (the firm's setting, :func:`verdictum.ai.batch.
+    drafting_in_batch`)."""
     sections = template_sections(template)
-    request = _new_request("generate", user_id)
+    request = _new_request("generate", user_id, **{BATCH_KEY: batch})
     now = utcnow()
     draft = Draft(
         id=uuid.uuid4(),
@@ -970,6 +1031,10 @@ class _Run:
     legal_profile: str = "hu"
     output_language: ContentLanguage = "hu"
     fixed_language: str = "hu"
+    # Batch mode (FU-8): the provider new AI sections are submitted to as batches (``None``: direct calls),
+    # and how long the job waits between two checks of a batch.
+    batch: BatchProvider | None = None
+    poll_seconds: int = 60
 
     @property
     def prompt_labels(self) -> MetadataLabels:
@@ -1048,30 +1113,39 @@ class _Run:
                     legal_profile=self.legal_profile,
                 )
         except AIError as exc:
-            row = record_failure(
-                self.db,
-                firm_id=self.case.firm_id,
-                user_id=self.user_id,
-                case_id=self.case.id,
-                purpose=self.purpose,
-                error=exc,
-                provider=self.provider.name,
-                model=self.provider.model,
-            )
-            self.usage_ids.append(str(row.id))
+            self.record_failure(exc)
             raise
+        self.record_success(result.usage)
+        return result.output
+
+    def record_success(self, usage: LLMUsage) -> None:
+        """The usage row of a call that answered (committed with the section it belongs to)."""
         row = record_usage(
             self.db,
             firm_id=self.case.firm_id,
             user_id=self.user_id,
             case_id=self.case.id,
             purpose=self.purpose,
-            usage=result.usage,
+            usage=usage,
             status="ok",
         )
         self.usage_ids.append(str(row.id))
-        self.model = result.usage.model
-        return result.output
+        self.model = usage.model
+
+    def record_failure(self, exc: AIError, *, batch: bool = False) -> None:
+        """The usage row of a failed call (with its usage when the provider answered)."""
+        row = record_failure(
+            self.db,
+            firm_id=self.case.firm_id,
+            user_id=self.user_id,
+            case_id=self.case.id,
+            purpose=self.purpose,
+            error=exc,
+            provider=self.provider.name,
+            model=self.provider.model,
+            batch=batch,
+        )
+        self.usage_ids.append(str(row.id))
 
 
 def _case_meta(db: Session, case: Case, language: str) -> dict[str, str]:
@@ -1116,6 +1190,19 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
     choice = choice or model_choice.resolve(settings, firm.ai_model_settings, feature)
     request[AI_CHOICE_KEY] = model_choice.as_record(choice)  # stored with the progress before the first call
     provider = get_provider(settings, model=choice.model)
+    batch: BatchProvider | None = None
+    if kind == "generate":
+        if retried_by_admin or not isinstance(request.get(BATCH_KEY), bool):
+            request[BATCH_KEY] = ai_batch.drafting_in_batch(settings, firm.ai_batch_drafting)
+        if request[BATCH_KEY] is True:
+            batch = batch_provider(provider) if ai_batch.unavailable_reason(settings) is None else None
+            if batch is None:
+                # Switched off by the deployment or not possible with this provider: the sections still to
+                # be written use the normal API (a batch already submitted is still collected).
+                logger.warning(
+                    "draft.batch_unavailable",
+                    extra={"draft_id": str(draft.id), "provider": provider.name},
+                )
     budget_tokens = model_choice.context_token_budget(settings, choice.model)
     logger.info(
         "draft.context_budget",
@@ -1159,6 +1246,8 @@ def _start_run(db: Session, job: Job, kind: str, purpose: str) -> _Run | None:
         job=job,
         max_tokens=model_choice.max_output_tokens(settings, feature),
         budget_tokens=budget_tokens,
+        batch=batch,
+        poll_seconds=settings.ai_batch_poll_seconds,
     )
 
 
@@ -1214,9 +1303,240 @@ def _load_partial(run: _Run, *, fingerprint: Mapping[str, Any]) -> dict[str, Any
     return {"fingerprint": dict(fingerprint), "sections": {}, "usage_ids": []}
 
 
+# =========================================================================== batch mode (FU-8)
+def _remember_job_batch(run: _Run, batch_id: str | None) -> None:
+    """Keep the pending batch id on the job too, so the job can cancel it once the draft is gone."""
+    job = run.job
+    if job is None:
+        return
+    payload = {k: v for k, v in (job.payload or {}).items() if k != "batch_id"}
+    if batch_id is not None:
+        payload["batch_id"] = batch_id
+    job.payload = payload  # new object: JSON columns do not track in-place mutation
+
+
+def _drop_pending_batch(run: _Run, partial: dict[str, Any]) -> None:
+    partial.pop(PENDING_BATCH_KEY, None)
+    _remember_job_batch(run, None)
+
+
+def _wait_for_batch(run: _Run, partial: dict[str, Any], *, done: int, total: int) -> NoReturn:
+    """Commit the progress and let the job wait ``poll_seconds`` without a worker or a lock."""
+    _persist_partial(run, done=done, total=total, partial=partial)
+    raise jobs.JobDeferred(run.poll_seconds, reason="ai_batch")
+
+
+def _submitted_at(pending: Mapping[str, Any]) -> datetime | None:
+    value = pending.get("submitted_at")
+    try:
+        return ensure_utc(datetime.fromisoformat(value)) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _collector(run: _Run, pending: object, key: str) -> BatchProvider | None:
+    """The provider that can collect ``pending`` for section ``key``: the run's provider, when it can do
+    batches and is the one the batch was submitted to; ``None`` when the batch cannot be collected here."""
+    if not isinstance(pending, Mapping) or pending.get("section") != key:
+        return None
+    if not isinstance(pending.get("batch_id"), str) or not isinstance(pending.get("custom_id"), str):
+        return None
+    provider = batch_provider(run.provider)
+    if provider is None or pending.get("provider") != provider.name:
+        return None
+    return provider
+
+
+def _submit_batch(
+    run: _Run,
+    provider: BatchProvider,
+    *,
+    index: int,
+    key: str,
+    instruction: str,
+    selection: PassageSelection,
+    extras: dict[str, Any],
+    partial: dict[str, Any],
+    done: int,
+    total: int,
+) -> NoReturn:
+    """Submit one AI section as a batch of one request, record it as pending and wait."""
+    system = load_prompt(run.prompt_id("system_legal_analyst")).text
+    custom_id = ai_batch.custom_id(run.draft.id, index)
+    try:
+        with jobs.lock_heartbeat(run.db, run.job):
+            batch_id = provider.submit_structured_batch(
+                custom_id=custom_id,
+                purpose=run.purpose,
+                system=system,
+                bundle=render_bundle(selection),
+                instruction=instruction,
+                output_model=DraftSectionOutput,
+                effort=run.effort,
+                max_tokens=run.max_tokens,
+                demo_hint=demo_context(selection, case=run.meta, extras=extras),
+                legal_profile=run.legal_profile,
+            )
+    except AIError as exc:
+        run.record_failure(exc, batch=True)
+        raise
+    partial[PENDING_BATCH_KEY] = {
+        "section": key,
+        "batch_id": batch_id,
+        "custom_id": custom_id,
+        "provider": provider.name,
+        "model": provider.model,
+        "submitted_at": utcnow().isoformat(),
+        "selection": selection_record(selection),
+    }
+    _remember_job_batch(run, batch_id)
+    logger.info(
+        "draft.batch_submitted",
+        extra={"draft_id": str(run.draft.id), "section_index": index, "batch_id": batch_id},
+    )
+    _wait_for_batch(run, partial, done=done, total=total)
+
+
+def _collect_batch(
+    run: _Run,
+    provider: BatchProvider,
+    pending: Mapping[str, Any],
+    *,
+    partial: dict[str, Any],
+    done: int,
+    total: int,
+) -> tuple[DraftSectionOutput, PassageSelection]:
+    """Check the pending batch: wait while it runs; once it has ended, its output and the selection it was
+    built from (the same refs). A failed request raises like a direct call; the pending batch is dropped
+    first, so a retry of the job submits the section again."""
+    batch_id, custom_id = str(pending["batch_id"]), str(pending["custom_id"])
+    submitted = _submitted_at(pending)
+    now = utcnow()
+    overdue = submitted is None or now - submitted > ai_batch.BATCH_GIVE_UP_AFTER
+    log_extra = {"draft_id": str(run.draft.id), "batch_id": batch_id}
+    result = None
+    try:
+        with jobs.lock_heartbeat(run.db, run.job):
+            if provider.batch_state(batch_id) == "ended":
+                result = provider.structured_batch_result(
+                    batch_id=batch_id,
+                    custom_id=custom_id,
+                    purpose=run.purpose,
+                    output_model=DraftSectionOutput,
+                    legal_profile=run.legal_profile,
+                )
+    except AIBatchPollError:
+        if not overdue:
+            logger.warning("draft.batch_check_failed", extra=log_extra)
+            _wait_for_batch(run, partial, done=done, total=total)
+        result = None  # could not be checked for longer than a batch can run: given up below
+    except AIError as exc:
+        _drop_pending_batch(run, partial)
+        run.record_failure(exc, batch=True)
+        logger.warning("draft.batch_failed", extra={**log_extra, "error_code": exc.code})
+        raise
+    if result is None:
+        if not overdue:
+            _wait_for_batch(run, partial, done=done, total=total)
+        try:
+            provider.cancel_batch(batch_id)
+        except AIError:
+            logger.warning("draft.batch_cancel_failed", extra=log_extra)
+        _drop_pending_batch(run, partial)
+        expired = AIBatchExpiredError("The batch had no result 25 hours after it was submitted")
+        run.record_failure(expired, batch=True)
+        logger.warning("draft.batch_given_up", extra=log_extra)
+        raise expired
+    _drop_pending_batch(run, partial)
+    if submitted is not None:
+        elapsed_ms = int((now - submitted).total_seconds() * 1000)
+        result.usage.latency_ms = min(max(elapsed_ms, 0), _MAX_LATENCY_MS)
+    run.record_success(result.usage)
+    record = pending.get("selection")
+    selection = restore_selection(
+        run.db, run.case.id, record if isinstance(record, Mapping) else {}, firm_id=run.case.firm_id
+    )
+    logger.info("draft.batch_collected", extra=log_extra)
+    return result.output, selection
+
+
+def _section_output(
+    run: _Run,
+    *,
+    index: int,
+    key: str,
+    instruction: str,
+    selection: PassageSelection,
+    extras: dict[str, Any],
+    partial: dict[str, Any],
+    done: int,
+    total: int,
+) -> tuple[DraftSectionOutput, PassageSelection]:
+    """The model output of one AI section and the selection its sources are verified against: a pending batch
+    is collected (or waited for), a section in batch mode is submitted, otherwise one direct call."""
+    pending = partial.get(PENDING_BATCH_KEY)
+    if pending is not None:
+        collector = _collector(run, pending, key)
+        if collector is not None and isinstance(pending, Mapping):
+            return _collect_batch(run, collector, pending, partial=partial, done=done, total=total)
+        logger.warning("draft.batch_dropped", extra={"draft_id": str(run.draft.id), "section_index": index})
+        _drop_pending_batch(run, partial)
+    if run.batch is not None:
+        _submit_batch(
+            run,
+            run.batch,
+            index=index,
+            key=key,
+            instruction=instruction,
+            selection=selection,
+            extras=extras,
+            partial=partial,
+            done=done,
+            total=total,
+        )
+    return run.call(instruction=instruction, selection=selection, extras=extras), selection
+
+
+def _cancel_orphaned_batch(db: Session, job: Job) -> None:
+    """The draft of a waiting job is gone (deleted): cancel its pending batch, best effort."""
+    payload = job.payload if isinstance(job.payload, Mapping) else {}
+    batch_id = payload.get("batch_id")
+    if not isinstance(batch_id, str) or not batch_id:
+        return
+    try:
+        provider = batch_provider(get_provider(get_settings()))
+        if provider is not None:
+            provider.cancel_batch(batch_id)
+    except AIError:
+        logger.warning("draft.batch_cancel_failed", extra={"job_id": str(job.id), "batch_id": batch_id})
+    else:
+        logger.info("draft.batch_canceled", extra={"job_id": str(job.id), "batch_id": batch_id})
+    job.payload = {k: v for k, v in payload.items() if k != "batch_id"}
+
+
+def _queue_batch_email(db: Session, draft: Draft, request: Mapping[str, Any] | None, outcome: str) -> None:
+    """Queue the e-mail to the lawyer who started a batch draft (``ready`` or ``failed``); other drafts get
+    none. In the caller's transaction, so it is sent only if the outcome is committed."""
+    if request is None or request.get("kind") != "generate" or request.get(BATCH_KEY) is not True:
+        return
+    jobs.enqueue(
+        db,
+        firm_id=draft.firm_id,
+        kind=DRAFT_EMAIL_JOB,
+        payload={
+            "draft_id": str(draft.id),
+            "user_id": str(request.get("user_id") or draft.created_by_id),
+            "outcome": outcome,
+        },
+        case_id=draft.case_id,
+        max_attempts=DRAFT_EMAIL_JOB_ATTEMPTS,
+    )
+
+
 def run_generation(db: Session, job: Job) -> None:
     run = _start_run(db, job, "generate", "draft.generate")
     if run is None:
+        _cancel_orphaned_batch(db, job)
         return
     if run.template is None or not run.specs:
         raise jobs.JobFailure("invalid_template", "the draft's template is missing or has no sections")
@@ -1273,7 +1593,17 @@ def run_generation(db: Session, job: Job) -> None:
                 **run.language_extras(),
             }
             try:
-                output = run.call(instruction=instruction, selection=selection, extras=extras)
+                output, selection = _section_output(
+                    run,
+                    index=index,
+                    key=key,
+                    instruction=instruction,
+                    selection=selection,
+                    extras=extras,
+                    partial=partial,
+                    done=len(done_sections),
+                    total=total,
+                )
             except AIError as exc:
                 if not _optional_failure(spec, exc):
                     _persist_partial(run, done=len(done_sections), total=total, partial=partial)
@@ -1318,6 +1648,7 @@ def run_generation(db: Session, job: Job) -> None:
         error=jobs.JobFailure("version_conflict", "the draft changed while it was being generated"),
         total=total,
     )
+    _queue_batch_email(db, draft, run.request, "ready")
     db.commit()
     logger.info("draft generated", extra={"draft_id": str(draft.id), "sections": total})
 
@@ -1476,6 +1807,8 @@ def _mark_failed(db: Session, job: Job, exc: BaseException) -> None:
     draft.generation_state = "failed"
     draft.generation_error_code = jobs.error_code(exc)
     draft.updated_at = utcnow()
+    if job.kind == GENERATE_KIND:
+        _queue_batch_email(db, draft, request, "failed")
     logger.warning(
         "draft generation failed",
         extra={"draft_id": str(draft.id), "kind": job.kind, "error_code": draft.generation_error_code},
@@ -1487,7 +1820,9 @@ jobs.register_handler(REVISE_KIND, on_failure=_mark_failed)(run_revision)
 
 
 __all__ = [
+    "BATCH_KEY",
     "DEFAULT_MARKER_NOTE",
+    "DRAFT_EMAIL_JOB",
     "DRAFT_TEXTS",
     "GENERATE_KIND",
     "LAWYER_FLAG_NOTE",
@@ -1508,6 +1843,8 @@ __all__ = [
     "ensure_documents_ready",
     "ensure_not_final",
     "ensure_not_running",
+    "forget_pinned_choices",
+    "generation_mode",
     "get_version",
     "is_flagged",
     "merge_missing",

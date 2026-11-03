@@ -215,7 +215,10 @@ def update_ai_settings(
 ) -> AIModelSettings:
     """Set (``{model, effort}``) or clear (``null``) the model and effort of the listed features for every
     user of the firm. 422 ``validation_error`` (``unknown_feature``, ``unknown_model``,
-    ``unsupported_effort``); each changed feature is audited as ``firm.ai_model_settings_changed``."""
+    ``unsupported_effort``); each changed feature is audited as ``firm.ai_model_settings_changed``.
+    ``batch_drafting`` switches draft generation through the Message Batches API on or off (409
+    ``ai_batch_unavailable`` where the deployment cannot use it; audited as
+    ``firm.ai_batch_drafting_changed``)."""
     settings = get_settings(request)
     firm = service.update_ai_settings(db, auth, body, settings, request=request)
     return service.ai_model_settings(firm, settings)

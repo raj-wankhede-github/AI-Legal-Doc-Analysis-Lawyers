@@ -19,10 +19,20 @@ AIRefusalError           ``ai_refused``           the model declined (``stop_rea
 AITruncatedError         ``ai_output_truncated``  ``max_tokens`` / context window reached before completion
 AIConfigurationError     ``ai_misconfigured``     bad API key, missing permission, unknown model, AWS creds
 AIRequestError           ``ai_request_failed``    invalid request / unusable output (not retried)
+AIBatchExpiredError      ``ai_batch_expired``     batch request expired (24 h) or batch gone — retried
+AIBatchPollError         ``ai_unavailable``       the batch could not be checked; it stays pending
+AIBatchCanceledError     ``ai_batch_canceled``    batch request canceled outside Verdictum (not retried)
 =======================  =======================  =========================================================
 
 Every error carries ``usage`` when the provider answered (so failed calls are still costed) and messages
 never contain document text.
+
+Message Batches (follow-up FU-8, draft generation only): a provider that can submit one structured request
+as a batch and collect its result later implements :class:`BatchProvider` (:func:`batch_provider` tells).
+The Claude API and the demo provider do; Amazon Bedrock does not (its batch inference is a different,
+S3-based API). A batch result is handled like the answer of :meth:`LLMProvider.generate_structured` (same
+stop-reason checks and validation); its usage has ``batch=True``, which :func:`verdictum.ai.pricing.cost`
+prices at half.
 """
 
 from __future__ import annotations
@@ -83,6 +93,8 @@ class LLMUsage:
     otherwise, and for a refusal without a category). :func:`verdictum.ai.pricing.cost` charges a refusal that
     came before any output only when its category is one Anthropic bills
     (:data:`verdictum.ai.pricing.BILLED_REFUSAL_CATEGORIES`).
+
+    ``batch`` is true for a request answered through the Message Batches API (half price).
     """
 
     provider: str
@@ -99,6 +111,8 @@ class LLMUsage:
     cache_creation_1h_input_tokens: int | None = None
     cache_ttl: CacheTTL = "5m"
     refusal_category: str | None = None
+    # The call ran through the Message Batches API: every token is priced at half (verdictum.ai.pricing).
+    batch: bool = False
 
     @classmethod
     def empty(
@@ -256,6 +270,25 @@ class AIRequestError(AIError):
     code: ClassVar[str] = "ai_request_failed"
 
 
+class AIBatchExpiredError(AIRetryableError):
+    """A batch request expired before the model ran it (24 hours), or its batch no longer exists. Nothing is
+    billed; the job submits the request again (as a retry, within its attempts)."""
+
+    code: ClassVar[str] = "ai_batch_expired"
+
+
+class AIBatchPollError(AIRetryableError):
+    """The batch API could not be reached while a batch was checked or its result read. The batch itself is
+    unaffected: the waiting job checks it again later."""
+
+
+class AIBatchCanceledError(AIRequestError):
+    """A batch request was canceled before the model ran it, by someone other than Verdictum (for example in
+    the Claude Console). Not billed and not retried."""
+
+    code: ClassVar[str] = "ai_batch_canceled"
+
+
 # --------------------------------------------------------------------------- provider protocol
 @runtime_checkable
 class LLMProvider(Protocol):
@@ -306,6 +339,72 @@ class LLMProvider(Protocol):
         content language (``hu`` keeps today's Hungarian prompt).
         """
         ...
+
+
+BatchState = Literal["in_progress", "ended"]
+
+
+@runtime_checkable
+class BatchProvider(Protocol):
+    """A provider that can run one structured request through the Message Batches API (follow-up FU-8).
+
+    The request is the one :meth:`LLMProvider.generate_structured` would send (same system prompt, bundle,
+    instruction, schema, effort and output cap), without the server-side refusal fallback, which batches do
+    not have. ``custom_id`` must match ``^[a-zA-Z0-9_-]{1,64}$``.
+    """
+
+    name: str
+    model: str
+
+    @property
+    def batch_supported(self) -> bool:
+        """Whether this provider instance can submit batches (the Claude API: yes; Amazon Bedrock: no)."""
+        ...
+
+    def submit_structured_batch(
+        self,
+        *,
+        custom_id: str,
+        purpose: str,
+        system: str,
+        bundle: str,
+        instruction: str,
+        output_model: type[BaseModel],
+        effort: str,
+        max_tokens: int,
+        demo_hint: DemoContext | None = None,
+        legal_profile: str = "hu",
+    ) -> str:
+        """Submit the request as a batch of one; returns the batch id. Raises like ``generate_structured``."""
+        ...
+
+    def batch_state(self, batch_id: str) -> BatchState:
+        """``"ended"`` once the batch has a result, else ``"in_progress"``. Raises :class:`AIBatchPollError`
+        when the batch API cannot be reached and :class:`AIBatchExpiredError` when the batch is gone."""
+        ...
+
+    def structured_batch_result(
+        self, *, batch_id: str, custom_id: str, purpose: str, output_model: type[T], legal_profile: str = "hu"
+    ) -> StructuredResult[T]:
+        """The validated output of an ended batch's request, with ``usage.batch`` true.
+
+        Raises like ``generate_structured`` (refusal, truncation, unusable output, each with usage), and
+        :class:`AIBatchExpiredError` / :class:`AIBatchCanceledError` / :class:`AIRetryableError` (a server
+        error of that request) / :class:`AIRequestError` for a request the batch did not run, and
+        :class:`AIBatchPollError` when the results cannot be read (the batch stays as it is).
+        """
+        ...
+
+    def cancel_batch(self, batch_id: str) -> None:
+        """Ask the provider to cancel the batch (best effort; nothing is billed for requests not yet run)."""
+        ...
+
+
+def batch_provider(provider: LLMProvider) -> BatchProvider | None:
+    """``provider`` as a :class:`BatchProvider` when it can submit batches here, else ``None``."""
+    if isinstance(provider, BatchProvider) and provider.batch_supported:
+        return provider
+    return None
 
 
 def get_provider(settings: Settings | None = None, *, model: str | None = None) -> LLMProvider:

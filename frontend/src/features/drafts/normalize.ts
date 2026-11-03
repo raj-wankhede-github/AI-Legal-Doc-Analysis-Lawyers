@@ -19,6 +19,7 @@ import type {
   DraftSummary,
   DraftVersion,
   DraftVersionInfo,
+  GenerationMode,
   GenerationState,
   VersionSource,
 } from '../../api/drafts';
@@ -29,6 +30,7 @@ type JsonRecord = Record<string, unknown>;
 
 export const DRAFT_STATUSES: readonly DraftStatus[] = ['draft', 'in_review', 'final'];
 export const GENERATION_STATES: readonly GenerationState[] = ['idle', 'running', 'failed'];
+export const GENERATION_MODES: readonly GenerationMode[] = ['standard', 'batch'];
 export const VERSION_SOURCES: readonly VersionSource[] = ['ai_generate', 'ai_revise', 'manual_edit'];
 const SECTION_KINDS: readonly SectionKind[] = ['ai', 'fixed'];
 const SUPPORTS: readonly Support[] = ['supported', 'unverified', 'no_source'];
@@ -227,6 +229,7 @@ export function normalizeDraftSummary(value: unknown): DraftSummary | null {
     generation_state: asEnum(record['generation_state'], GENERATION_STATES, 'idle'),
     generation_progress: { done: Math.min(asCount(progress?.['done']), total), total },
     generation_error_code: asErrorCode(record['generation_error_code']),
+    generation_mode: asEnum(record['generation_mode'], GENERATION_MODES, 'standard'),
     created_at: asString(record['created_at']),
     updated_at: asString(record['updated_at']),
   };

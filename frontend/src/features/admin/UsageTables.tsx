@@ -1,4 +1,4 @@
-import { Anchor, Button, Card, Code, Group, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
+import { Anchor, Badge, Button, Card, Code, Group, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -283,7 +283,16 @@ export function RecentCallsTable({ calls }: { calls: UsageCall[] }) {
                   <Table.Tr key={call.id} data-testid="usage-call-row" data-status={call.status}>
                     <Table.Td style={{ whiteSpace: 'nowrap' }}>{format.dateTime(call.created_at)}</Table.Td>
                     <Table.Td>
-                      <PurposeLabel purpose={call.purpose} />
+                      <Group gap={6} wrap="nowrap">
+                        <PurposeLabel purpose={call.purpose} />
+                        {call.batch && (
+                          <Tooltip label={t('usage.recent.batch_hint')} multiline w={260}>
+                            <Badge size="xs" variant="light" color="grape" data-testid="usage-call-batch">
+                              {t('usage.recent.batch')}
+                            </Badge>
+                          </Tooltip>
+                        )}
+                      </Group>
                     </Table.Td>
                     <Table.Td>{call.user?.full_name ?? t('usage.recent.system_user')}</Table.Td>
                     <Table.Td>

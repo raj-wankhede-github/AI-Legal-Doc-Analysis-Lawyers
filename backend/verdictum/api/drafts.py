@@ -20,7 +20,16 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from verdictum.api.deps import AuthContext, CaseRole, get_auth, get_case_for_user, get_db, rate_limit
+from verdictum.ai.batch import drafting_in_batch
+from verdictum.api.deps import (
+    AuthContext,
+    CaseRole,
+    get_auth,
+    get_case_for_user,
+    get_db,
+    get_settings,
+    rate_limit,
+)
 from verdictum.errors import AppError, conflict, not_found, validation_failed
 from verdictum.models import Case, CaseMember, Draft, DraftVersion, Template, User
 from verdictum.schemas.common import UserRef
@@ -94,6 +103,7 @@ def _summary(draft: Draft, template_name: str | None) -> DraftSummary:
         generation_state=draft.generation_state,
         generation_progress=GenerationProgress(done=done, total=total),
         generation_error_code=draft.generation_error_code,
+        generation_mode=drafting.generation_mode(draft),
         created_at=draft.created_at,
         updated_at=draft.updated_at,
     )
@@ -137,7 +147,9 @@ def create_draft(
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> DraftSummary:
-    """Start generating a draft from a template (background job ``draft.generate``)."""
+    """Start generating a draft from a template (background job ``draft.generate``). With the firm's batch
+    drafting on (and available in the deployment) the draft is generated through the Message Batches API
+    (``generation_mode: "batch"``)."""
     case, _ = get_case_for_user(db, auth, case_id, min_role="editor")
     check_budget(db, auth.firm)
     template = db.scalar(
@@ -150,6 +162,7 @@ def create_draft(
     if not template.is_active:
         raise conflict("template_inactive", "The template has been deactivated")
     drafting.ensure_documents_ready(db, auth.firm_id, case.id)
+    batch = drafting_in_batch(get_settings(request), auth.firm.ai_batch_drafting)
     draft = drafting.create_draft(
         db,
         firm_id=auth.firm_id,
@@ -158,6 +171,7 @@ def create_draft(
         user_id=auth.user_id,
         title=body.title,
         instructions=body.instructions,
+        batch=batch,
     )
     audit.record(
         db,
@@ -172,6 +186,7 @@ def create_draft(
             "template_id": str(template.id),
             "template_version": template.version,
             "has_instructions": bool(body.instructions),
+            "batch": batch,
         },
     )
     db.commit()

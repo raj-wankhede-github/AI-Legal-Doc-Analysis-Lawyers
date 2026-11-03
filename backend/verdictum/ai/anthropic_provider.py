@@ -8,8 +8,8 @@ Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
 * Q&A (``answer_with_citations``) puts its two breakpoints (system block, last document block) on the
   lifetime ``VERDICTUM_AI_QA_CACHE_TTL``: ``"1h"`` (default) sends ``{"type": "ephemeral", "ttl": "1h"}`` on
   both, so the rule "longer TTL entries before shorter ones" holds; ``"5m"`` sends the bare
-  ``{"type": "ephemeral"}`` as before. Analysis and drafting always send the bare 5-minute form. ``ttl`` needs
-  no beta header;
+  ``{"type": "ephemeral"}`` as before. Direct analysis and drafting calls always send the bare 5-minute form
+  (a batch drafting request the 1-hour one, see below). ``ttl`` needs no beta header;
 * effort goes in ``output_config.effort``; no ``temperature``/``top_p``/``top_k``, no ``thinking`` (adaptive
   thinking is implicit on Claude Opus 5.5), no assistant prefill, no tools;
 * structured output uses ``output_config.format`` with the JSON schema produced by the SDK's own
@@ -36,7 +36,16 @@ Request shape (spec §7, verified against the installed ``anthropic`` 1.x SDK):
   the ``server-side-fallback-2026-07-01`` beta and ``fallbacks="default"`` (refusals are retried server-side
   on the recommended fallback model), but only for a model that has the server-side fallback
   (:func:`~verdictum.ai.model_choice.supports_server_fallback`; Claude Haiku 5.5 has none, so its requests go
-  through ``client.messages`` without beta or ``fallbacks``). Not available on Bedrock.
+  through ``client.messages`` without beta or ``fallbacks``). Not available on Bedrock;
+* Message Batches (draft generation in batch mode, follow-up FU-8;
+  :class:`~verdictum.ai.provider.BatchProvider`): ``submit_structured_batch`` sends the exact parameters of
+  ``generate_structured`` as a batch of one request (``client.messages.batches.create``), never with
+  ``fallbacks`` or the fallback beta (a batch has no server-side fallback), never streamed (whatever
+  ``max_tokens``) and with both cache breakpoints on the 1-hour lifetime (:data:`BATCH_CACHE_TTL`: the
+  sections of a batch draft are usually more than 5 minutes apart); ``batch_state`` reads
+  ``processing_status``; ``structured_batch_result`` reads the request's line of the results and handles a
+  ``succeeded`` message exactly like a direct answer (stop reason, then validation), with ``usage.batch`` set
+  and the batch id as request id. Claude API only: Amazon Bedrock's batch inference is a different API.
 
 SDK exceptions are mapped to the :class:`~verdictum.ai.provider.AIError` hierarchy; messages never contain
 document text and the API key is never logged.
@@ -59,12 +68,16 @@ from verdictum.ai.model_choice import EFFORT_LEVELS as _EFFORT_LEVELS
 from verdictum.ai.model_choice import bedrock_model_id, max_output_tokens, supports_server_fallback
 from verdictum.ai.prompts import load_prompt
 from verdictum.ai.provider import (
+    AIBatchCanceledError,
+    AIBatchExpiredError,
+    AIBatchPollError,
     AIConfigurationError,
     AIError,
     AIRefusalError,
     AIRequestError,
     AIRetryableError,
     AITruncatedError,
+    BatchState,
     CacheTTL,
     CitationDocument,
     CitedAnswer,
@@ -108,6 +121,13 @@ _TRUNCATION_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceed
 # Error types of an ``error`` event on a stream that had started (HTTP 200) that a new attempt can fix.
 _RETRYABLE_STREAM_ERRORS = frozenset({"overloaded_error", "api_error", "rate_limit_error", "timeout_error"})
 _EPHEMERAL: dict[str, str] = {"type": "ephemeral"}
+# Prompt-cache lifetime of batch requests (FU-8). The sections of a batch draft are submitted one after the
+# other, each once the previous batch has ended, so they are usually more than 5 minutes apart: with the
+# 5-minute cache every section would write the cache again (1.25x input) and read nothing. Anthropic's batch
+# page (read 2026-11-03): "Because batches can take longer than 5 minutes to process, consider using the
+# 1-hour cache duration with prompt caching for better cache hit rates when processing batches with shared
+# context." Direct analysis, drafting and revision calls keep the 5-minute cache.
+BATCH_CACHE_TTL: CacheTTL = "1h"
 
 
 def cache_control(ttl: CacheTTL) -> dict[str, str]:
@@ -190,6 +210,23 @@ def map_sdk_error(exc: Exception) -> AIError:
         # The SDK does not wrap network errors raised while a stream is being read.
         return AIRetryableError(f"The Claude API stream was interrupted ({type(exc).__name__})")
     return AIRequestError(f"Unexpected AI client error ({type(exc).__name__})")
+
+
+# ``error.type`` of an errored batch request (``anthropic.types.shared.ErrorType``). Server-side failures are
+# retried (the job submits the request again); a rejected request or a setup problem is not.
+_BATCH_CONFIG_ERRORS = frozenset(
+    {"authentication_error", "permission_error", "not_found_error", "billing_error"}
+)
+
+
+def _batch_item_error(error_type: str | None) -> AIError:
+    """The AI error of a batch request whose result is ``errored`` (no message, nothing billed)."""
+    detail = error_type or "error"
+    if error_type == "invalid_request_error":
+        return AIRequestError(f"The batch request was rejected ({detail})")
+    if error_type in _BATCH_CONFIG_ERRORS:
+        return AIConfigurationError(f"The batch request was refused by the Claude API ({detail})")
+    return AIRetryableError(f"The batch request failed on the Claude API side ({detail})")
 
 
 def _request_id_of(exc: Exception) -> str | None:
@@ -323,38 +360,17 @@ class AnthropicProvider:
         demo_hint: DemoContext | None = None,
         legal_profile: str = "hu",
     ) -> StructuredResult[T]:
-        content: list[dict[str, Any]] = []
-        if bundle.strip():
-            content.append({"type": "text", "text": bundle, "cache_control": dict(_EPHEMERAL)})
-        if instruction.strip():
-            content.append({"type": "text", "text": instruction})
-        if not content:
-            raise ValueError("bundle and instruction are both empty")
-        schema = schema_for(output_model, legal_profile)
-        params: dict[str, Any] = {
-            "model": self.model,
-            "max_tokens": max_tokens,
-            "system": self._system_blocks(system),
-            "messages": [{"role": "user", "content": content}],
-            "output_config": {
-                "effort": self._effort(effort),
-                "format": {"type": "json_schema", "schema": schema},
-            },
-        }
+        params = self._structured_params(
+            system=system,
+            bundle=bundle,
+            instruction=instruction,
+            output_model=output_model,
+            effort=effort,
+            max_tokens=max_tokens,
+            legal_profile=legal_profile,
+        )
         response, usage = self._send(purpose, params)
-        self._check_stop(purpose, usage)
-        text = _text_of(_get(response, "content"))
-        try:
-            output = output_model.model_validate_json(text)
-        except ValidationError:
-            logger.warning(
-                "ai.output.invalid",
-                extra={"purpose": purpose, "schema": output_model.__name__, "request_id": usage.request_id},
-            )
-            raise AIRequestError(
-                f"The AI response did not match the expected {output_model.__name__} format", usage=usage
-            ) from None
-        return StructuredResult(output=output, usage=usage)
+        return self._structured_output(purpose, response, usage, output_model)
 
     def answer_with_citations(
         self,
@@ -441,7 +457,215 @@ class AnthropicProvider:
             text = ""
         return text, usage
 
+    # ------------------------------------------------------------------ Message Batches (FU-8)
+    @property
+    def batch_supported(self) -> bool:
+        """Batches are a Claude API feature here; Amazon Bedrock's batch inference is not used."""
+        return self.name == "anthropic"
+
+    def _batches(self) -> Any:
+        if not self.batch_supported:
+            raise AIConfigurationError("The Message Batches API is not available on Amazon Bedrock")
+        return self._client.messages.batches
+
+    def submit_structured_batch(
+        self,
+        *,
+        custom_id: str,
+        purpose: str,
+        system: str,
+        bundle: str,
+        instruction: str,
+        output_model: type[BaseModel],
+        effort: str,
+        max_tokens: int,
+        demo_hint: DemoContext | None = None,
+        legal_profile: str = "hu",
+    ) -> str:
+        batches = self._batches()
+        params = self._structured_params(
+            system=system,
+            bundle=bundle,
+            instruction=instruction,
+            output_model=output_model,
+            effort=effort,
+            max_tokens=max_tokens,
+            legal_profile=legal_profile,
+            cache_ttl=BATCH_CACHE_TTL,
+        )
+        try:
+            batch = batches.create(requests=[{"custom_id": custom_id, "params": params}])
+        except (anthropic.AnthropicError, httpx2.TransportError) as exc:
+            error = map_sdk_error(exc)
+            logger.warning(
+                "ai.batch.submit_failed",
+                extra={
+                    "purpose": purpose,
+                    "provider": self.name,
+                    "model": self.model,
+                    "error_code": error.code,
+                    "error_class": type(exc).__name__,
+                    "request_id": _request_id_of(exc),
+                },
+            )
+            raise error from exc
+        batch_id = _get(batch, "id")
+        if not isinstance(batch_id, str) or not batch_id:
+            raise AIRequestError("The Claude API returned a batch without an id")
+        logger.info(
+            "ai.batch.submitted",
+            extra={
+                "purpose": purpose,
+                "provider": self.name,
+                "model": self.model,
+                "batch_id": batch_id,
+                "custom_id": custom_id,
+                "max_tokens": max_tokens,
+            },
+        )
+        return batch_id
+
+    def batch_state(self, batch_id: str) -> BatchState:
+        batches = self._batches()
+        try:
+            batch = batches.retrieve(batch_id)
+        except anthropic.NotFoundError as exc:
+            raise AIBatchExpiredError("The batch no longer exists") from exc
+        except (anthropic.AnthropicError, httpx2.TransportError) as exc:
+            raise self._poll_error("ai.batch.check_failed", batch_id, exc) from exc
+        return "ended" if _get(batch, "processing_status") == "ended" else "in_progress"
+
+    def structured_batch_result(
+        self,
+        *,
+        batch_id: str,
+        custom_id: str,
+        purpose: str,
+        output_model: type[T],
+        legal_profile: str = "hu",
+    ) -> StructuredResult[T]:
+        batches = self._batches()
+        try:
+            entry = next(
+                (item for item in batches.results(batch_id) if _get(item, "custom_id") == custom_id), None
+            )
+        except anthropic.NotFoundError as exc:
+            raise AIBatchExpiredError("The batch or its results no longer exist") from exc
+        except (anthropic.AnthropicError, httpx2.TransportError) as exc:
+            raise self._poll_error("ai.batch.results_failed", batch_id, exc) from exc
+        if entry is None:
+            raise AIRequestError("The batch has no result for this request")
+        result = _get(entry, "result")
+        kind = _get(result, "type")
+        if kind == "succeeded":
+            message = _get(result, "message")
+            usage = self._usage(message, 0, BATCH_CACHE_TTL, request_id=batch_id)
+            usage.batch = True
+            logger.info(
+                "ai.batch.result",
+                extra={
+                    "purpose": purpose,
+                    "provider": self.name,
+                    "model": usage.model,
+                    "batch_id": batch_id,
+                    "stop_reason": usage.stop_reason,
+                    "refusal_category": usage.refusal_category,
+                    "input_tokens": usage.input_tokens,
+                    "output_tokens": usage.output_tokens,
+                    "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+                    "cache_read_input_tokens": usage.cache_read_input_tokens,
+                },
+            )
+            return self._structured_output(purpose, message, usage, output_model, batch=True)
+        logger.warning(
+            "ai.batch.request_not_run",
+            extra={"purpose": purpose, "provider": self.name, "batch_id": batch_id, "result": kind},
+        )
+        if kind == "expired":
+            raise AIBatchExpiredError("The batch request expired before the model ran it (24 hours)")
+        if kind == "canceled":
+            raise AIBatchCanceledError("The batch request was canceled before the model ran it")
+        if kind == "errored":
+            error_type = _get(_get(_get(result, "error"), "error"), "type")
+            raise _batch_item_error(error_type if isinstance(error_type, str) else None)
+        raise AIRequestError("The batch returned an unknown result type")
+
+    def cancel_batch(self, batch_id: str) -> None:
+        batches = self._batches()
+        try:
+            batches.cancel(batch_id)
+        except anthropic.NotFoundError:
+            return  # gone already
+        except (anthropic.AnthropicError, httpx2.TransportError) as exc:
+            raise self._poll_error("ai.batch.cancel_failed", batch_id, exc) from exc
+        logger.info("ai.batch.canceled", extra={"provider": self.name, "batch_id": batch_id})
+
+    def _poll_error(self, event: str, batch_id: str, exc: Exception) -> AIBatchPollError:
+        mapped = map_sdk_error(exc)
+        logger.warning(
+            event,
+            extra={
+                "provider": self.name,
+                "batch_id": batch_id,
+                "error_code": mapped.code,
+                "error_class": type(exc).__name__,
+                "request_id": _request_id_of(exc),
+            },
+        )
+        return AIBatchPollError(f"The Claude batch API could not be reached ({mapped.code})")
+
     # ------------------------------------------------------------------ internals
+    def _structured_params(
+        self,
+        *,
+        system: str,
+        bundle: str,
+        instruction: str,
+        output_model: type[BaseModel],
+        effort: str,
+        max_tokens: int,
+        legal_profile: str,
+        cache_ttl: CacheTTL = "5m",
+    ) -> dict[str, Any]:
+        """The Messages API parameters of a structured call (direct: the 5-minute cache; one request of a
+        batch: :data:`BATCH_CACHE_TTL` on both breakpoints)."""
+        content: list[dict[str, Any]] = []
+        if bundle.strip():
+            content.append({"type": "text", "text": bundle, "cache_control": cache_control(cache_ttl)})
+        if instruction.strip():
+            content.append({"type": "text", "text": instruction})
+        if not content:
+            raise ValueError("bundle and instruction are both empty")
+        schema = schema_for(output_model, legal_profile)
+        return {
+            "model": self.model,
+            "max_tokens": max_tokens,
+            "system": self._system_blocks(system, cache_ttl),
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {
+                "effort": self._effort(effort),
+                "format": {"type": "json_schema", "schema": schema},
+            },
+        }
+
+    def _structured_output(
+        self, purpose: str, response: Any, usage: LLMUsage, output_model: type[T], *, batch: bool = False
+    ) -> StructuredResult[T]:
+        """Stop reason first, then the text validated against ``output_model``."""
+        self._check_stop(purpose, usage, batch=batch)
+        text = _text_of(_get(response, "content"))
+        try:
+            output = output_model.model_validate_json(text)
+        except ValidationError:
+            logger.warning(
+                "ai.output.invalid",
+                extra={"purpose": purpose, "schema": output_model.__name__, "request_id": usage.request_id},
+            )
+            raise AIRequestError(
+                f"The AI response did not match the expected {output_model.__name__} format", usage=usage
+            ) from None
+        return StructuredResult(output=output, usage=usage)
+
     @staticmethod
     def _system_blocks(system: str, ttl: CacheTTL = "5m") -> list[dict[str, Any]]:
         if not system.strip():
@@ -601,17 +825,24 @@ class AnthropicProvider:
             refusal_category=refusal_category,
         )
 
-    def _check_stop(self, purpose: str, usage: LLMUsage) -> None:
-        """Raise for refusals/truncation BEFORE any content is read."""
+    def _check_stop(self, purpose: str, usage: LLMUsage, *, batch: bool = False) -> None:
+        """Raise for refusals/truncation BEFORE any content is read. ``batch``: a batch result, whose refusal
+        was not retried on a fallback model (batches have no server-side fallback)."""
         stop_reason = usage.stop_reason
         if stop_reason == "refusal":
             category = usage.refusal_category
             logger.warning(
                 "ai.request.refused",
-                extra={"purpose": purpose, "category": category, "request_id": usage.request_id},
+                extra={
+                    "purpose": purpose,
+                    "category": category,
+                    "request_id": usage.request_id,
+                    "batch": batch,
+                },
             )
+            note = "; a batch request has no server-side fallback" if batch else ""
             raise AIRefusalError(
-                f"The AI model declined the request (category: {category or 'unspecified'})",
+                f"The AI model declined the request (category: {category or 'unspecified'}){note}",
                 category=category,
                 usage=usage,
             )
