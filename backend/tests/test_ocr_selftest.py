@@ -48,6 +48,13 @@ HINDI_LINES = tuple((OCR_SMOKE_DIR / "hi_clean.gt.txt").read_text(encoding="utf-
 MARATHI_LINES = tuple((OCR_SMOKE_DIR / "mr_clean.gt.txt").read_text(encoding="utf-8").splitlines())
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 ALL_MODELS = ("eng", "hin", "hun", "mar", "osd")
+# The Hindi model of CI (OB-1): the tessdata_best script/Devanagari model under the name hin, pinned by commit
+# and SHA-256 (the hin models read the Latin digit 1 of the cheque number on hi_clean wrongly).
+HINDI_MODEL_URL = (
+    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/"
+    "e12c65a915945e4c28e237a9b52bc4a8f39a0cec/script/Devanagari.traineddata"
+)
+HINDI_MODEL_SHA256 = "7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce"
 
 Readings = dict[str, Sequence[str]] | Callable[[str, str | None], Sequence[str]]
 
@@ -700,9 +707,21 @@ def test_ci_installs_the_models_and_runs_the_self_test_in_the_built_image():
     triggers = workflow["on"] if "on" in workflow else workflow[True]  # YAML 1.1 reads the key `on` as true
     assert triggers["push"]["branches"] == ["main", "master"]  # pull requests run CI (DESIGN.md 0.6)
     backend = {step.get("name"): step for step in workflow["jobs"]["backend"]["steps"]}
-    install = backend["Install OCR engine (Tesseract hun + eng + hin + mar, as in the image)"]["run"]
+    step = backend["Install OCR engine (Tesseract hun + eng + hin + mar; hin is the pinned Devanagari model)"]
+    install = step["run"]
     for code in ("hun", "eng", "hin", "mar"):
         assert f"tesseract-ocr-{code}" in install
+    # The Hindi model: downloaded from the pinned commit, checked by SHA-256 and installed over the file of
+    # Ubuntu's tesseract-ocr-hin package (found by dpkg, not by a hard-coded tessdata path).
+    assert step["env"] == {"HIN_MODEL_URL": HINDI_MODEL_URL, "HIN_MODEL_SHA256": HINDI_MODEL_SHA256}
+    assert re.fullmatch(r"[0-9a-f]{64}", HINDI_MODEL_SHA256)
+    assert "dpkg -L tesseract-ocr-hin" in install
+    assert 'curl -fsSL --retry 5 -o "$RUNNER_TEMP/hin.traineddata" "$HIN_MODEL_URL"' in install
+    assert install.count("| sha256sum -c -") == 2  # the download, then the installed file
+    lines = install.splitlines()
+    assert lines.index(next(line for line in lines if "sha256sum -c" in line)) < lines.index(
+        next(line for line in lines if line.startswith("sudo install "))
+    )
     names = [step.get("name") for step in workflow["jobs"]["docker"]["steps"]]
     smoke_name = "OCR language packs and Devanagari OCR smoke test (api image)"
     assert names.index(smoke_name) == names.index("Build backend image") + 1

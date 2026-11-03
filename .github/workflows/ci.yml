@@ -147,13 +147,24 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
 
       # The real-Tesseract tests (Hungarian invoice scan, Hindi/Marathi OCR proof pages, the fragmented Marathi
-      # text layer) run only where the models are installed.
-      - name: Install OCR engine (Tesseract hun + eng + hin + mar, as in the image)
+      # text layer) run only where the models are installed. The Hindi model is the tessdata_best
+      # script/Devanagari model under the name hin, pinned by commit and SHA-256 (OB-1: the hin models misread
+      # Latin digits); it replaces the file of Ubuntu's tesseract-ocr-hin package.
+      - name: Install OCR engine (Tesseract hun + eng + hin + mar; hin is the pinned Devanagari model)
         working-directory: .
+        env:
+          HIN_MODEL_URL: https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/script/Devanagari.traineddata
+          HIN_MODEL_SHA256: 7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar
+          hin_file="$(dpkg -L tesseract-ocr-hin | grep '/hin\.traineddata$')"
+          test "$(printf '%s\n' "$hin_file" | wc -l)" -eq 1
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/hin.traineddata" "$HIN_MODEL_URL"
+          echo "$HIN_MODEL_SHA256  $RUNNER_TEMP/hin.traineddata" | sha256sum -c -
+          sudo install -m 0644 "$RUNNER_TEMP/hin.traineddata" "$hin_file"
+          echo "$HIN_MODEL_SHA256  $hin_file" | sha256sum -c -
 
       - name: Install backend
         run: python -m pip install -e ".[dev]"

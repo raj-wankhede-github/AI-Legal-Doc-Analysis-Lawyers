@@ -165,7 +165,10 @@ real Tesseract binary and skip themselves when it, or a model they need, is miss
 
 They are skipped on a development machine without Tesseract (7 of the 62 local skips) and in the `backend-postgres`
 CI job. They run in the CI `backend` job, which installs Tesseract with `hun`, `eng`, `hin` and `mar`, and they
-passed inside the api image (the 373-test row of [§1](#1-summary)).
+passed inside the api image (the 373-test row of [§1](#1-summary)). For `hin` the job installs the `tessdata_best`
+`script/Devanagari` model (commit `e12c65a9`, SHA-256 `7ffe34c3…`, checked with `sha256sum -c`) over the file of
+Ubuntu's `tesseract-ocr-hin` package, because the `hin` models read the cheque number of `hi_clean` wrongly
+([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).
 
 **The proof pages.** `samples/ocr-smoke/` holds three fictional, image-only A4 pages of 15 lines each from a
 cheque-dishonour matter ([samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)): `hi_clean.pdf` (Hindi) and
@@ -465,7 +468,8 @@ Practical notes:
   machine). Use `-k` or a module path while iterating.
 - Without Tesseract, the seven real-OCR tests are skipped (the Hungarian invoice scan, the fragmented Marathi text
   layer, the Shree-Lipi text layer of a Marathi proof page, the three Hindi/Marathi OCR proof pages and the OCR
-  self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar`, as in the Docker image, so all seven run there.
+  self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar` (for `hin` the pinned `tessdata_best`
+  `script/Devanagari` model, [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)), so all seven run there.
 - Tests never need network access or an API key.
 - `user.type` re-renders a controlled form, in most tests the whole page, once per character: about 0.1 s per
   character in the template editor and the draft editor, about 40 ms on the sign-in page and in the account and
