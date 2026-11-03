@@ -750,8 +750,7 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
-- the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- retrying a section that was refused in a batch on the normal API with the refusal fallback.
+- the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and
