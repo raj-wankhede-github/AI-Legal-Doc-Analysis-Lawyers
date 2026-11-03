@@ -1243,7 +1243,8 @@ Verdictum deliberately does **not**:
 - 75 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`).
 - About 2,700 backend tests (2,730 collected): on SQLite 2,656 passed and 74 skipped on 2026-11-03, after
   batch drafting (FU-8). The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL full-text search,
-  concurrency, budget alerts, the job lock heartbeat; 67 tests, all passing on PostgreSQL 17 that day) or a
+  concurrency, budget alerts, the job lock heartbeat; 67 tests, all passing on PostgreSQL 17 that day, where the
+  full suite had 2,722 passed and 8 skipped in CI) or a
   local Tesseract binary (7 tests; six of them need the Marathi model, four of those also the Hindi one).
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
