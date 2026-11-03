@@ -83,11 +83,13 @@ each firm has its own switch as well). It is a quick way to confirm the running 
 
 ### 3.1 OCR language packs and the self-test
 
-The backend image contains the Tesseract models `hun`, `eng`, `hin` and `mar`, and its build fails without one of
-them. A model can still be missing when Tesseract runs outside the image or in a custom image. Tesseract 5.3.0 does
-not fail then: it reads the page with the remaining model (`eng`). For a Hindi or Marathi document that gives
-unusable Latin text with a low confidence, which ingestion stores with the warning `ocr_low_confidence`. Two
-checks catch it:
+The backend image contains the Tesseract models `hun`, `eng`, `hin` and `mar` (`hin` is the `tessdata_best`
+`script/Devanagari` model, pinned by commit and SHA-256;
+[Deployment §5.9](deployment.md#59-ocr-languages-and-language-packs)), and its build fails without one of them. A
+model can still be missing when Tesseract runs outside the image or in a custom image. Tesseract 5.3.0 does not
+fail then: it reads the page with the remaining model (`eng`). For a Hindi or Marathi document that gives unusable
+Latin text with a low confidence, which ingestion stores with the warning `ocr_low_confidence`. Two checks catch
+it:
 
 - **At worker start-up** the worker compares the allow-list (`VERDICTUM_OCR_LANGUAGES`) with the installed models
   and logs a warning `ocr.language_pack_missing` with the fields `missing` and `allowed` when one is missing

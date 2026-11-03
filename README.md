@@ -652,7 +652,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Hindi, Marathi and the India legal profile, phase 4** (2026-10-27):
   - OCR calibration on the Devanagari proof pages (character error rates of 0.15 % to 0.61 %, `max_cer` 0.03 for
     the clean pages, a low-confidence threshold of 83 for Hindi and Marathi, confirmed by the product owner on
-    2026-10-27; the larger `tessdata_best` models were not better, so the image keeps the Debian models);
+    2026-10-27; the larger `tessdata_best` models were not better, so the image kept the Debian models; since
+    2026-11-03 Hindi is read with the `tessdata_best` `script/Devanagari` model, open bug OB-1);
   - a functional run against the Docker stack (37 read-only API checks and the language smoke test), and the
     Indian screenshot set ([docs/images/screenshots-in/](docs/images/screenshots-in/): English, Hindi, Marathi).
 - **Hindi, Marathi and the India legal profile, phase 5** (2026-10-27): the documentation pass over this README
@@ -690,10 +691,10 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 - **Token calibration** for Devanagari: the context budget counts one token per Devanagari code point, an
   estimate still to be measured with the token-counting API.
 - **OCR measurements on real scans.** The Hindi and Marathi threshold of 83 (confirmed by the product owner on
-  2026-10-27) was calibrated on generated proof pages.
-- **Open bug [OB-1](docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number):** the Hindi OCR
-  proof page reads its cheque number `004512` as `004542`, so the OCR self-test does not enforce that page's
-  tokens (deferred by the product owner on 2026-10-27).
+  2026-10-27) was calibrated on generated proof pages. The Hindi model of the image since 2026-11-03, the
+  `tessdata_best` `script/Devanagari` model (it reads the cheque number of the Hindi proof page that the Debian
+  model misread; open bug [OB-1](docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed),
+  was checked on that page and 16 degraded renders of it only.
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):

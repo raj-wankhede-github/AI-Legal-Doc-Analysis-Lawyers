@@ -122,7 +122,11 @@ VISION_LANGUAGE_HINTS: Final[Mapping[ContentLanguage, str | None]] = {
 # skew, blur, grain, JPEG; 22 settings x 5 seeded noise draws = 220 readings) the mean confidence does not
 # separate readings within the 5 % target from worse ones: they overlap between 83.4 and 88.4, and a reading
 # that lost a whole line still scored 87.2 (CER 0.098). 83 misclassifies the fewest: no reading within 5 % is
-# flagged, 8 of the 68 worse ones (CER 0.05 to 0.10, confidence 83.6 to 88.4) are not.
+# flagged, 8 of the 68 worse ones (CER 0.05 to 0.10, confidence 83.6 to 88.4) are not. Since 2026-11-03
+# (OB-1) the image reads Hindi with the tessdata_best script/Devanagari model under the name hin: hi_clean
+# reads at 94.2 (gate CER 0.0058). The sweep above used the Debian "fast" hin model; on a small sample with
+# the Devanagari model (16 further degraded renders of hi_clean, 75-200 DPI) 83 still separated the readings:
+# none within 5 % below 92.4, all 4 worse ones (CER 0.055 to 0.24) at 82.1 or below.
 LOW_CONFIDENCE_THRESHOLDS: Final[Mapping[ContentLanguage, float]] = {
     "hu": 60.0,
     "en": 60.0,

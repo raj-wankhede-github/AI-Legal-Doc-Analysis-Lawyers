@@ -49,23 +49,34 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VERDICTUM_OCR_ENGINE=tesseract \
     VERDICTUM_OCR_LANGUAGES=hun+eng+hin+mar
 
-# OCR engine + Tesseract (hun, eng, hin, mar) models (Debian "fast" tessdata); each document is OCR'd only with
-# the models of its content language. No recommends (keeps compilers, docs and X11 out of the image). The build
-# fails when `tesseract --list-langs` lacks one of the four models.
+# OCR engine + Tesseract (hun, eng, hin, mar) models; each document is OCR'd only with the models of its content
+# language. hun, eng and mar are the Debian "fast" tessdata packages. No recommends (keeps compilers, docs and X11
+# out of the image).
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends \
-            tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar \
+            tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-mar \
  && apt-get clean \
- && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
- && langs="$(tesseract --list-langs 2>/dev/null)" \
- && for l in hun eng hin mar; do printf '%s\n' "$langs" | grep -qx "$l" || { echo "missing tessdata: $l" >&2; exit 1; }; done \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+# hin is the tessdata_best script/Devanagari model under the name hin (OB-1: the hin models misread Latin digits),
+# downloaded at build time from a pinned commit and checked by SHA-256 twice (ADD --checksum, then sha256sum -c);
+# nothing is downloaded at runtime. It goes into the tessdata directory apt created: directories that ADD creates
+# itself would get the file's --chmod mode (0644, which nobody can traverse without CAP_DAC_OVERRIDE).
+ADD --checksum=sha256:7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce --chmod=644 \
+    https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/script/Devanagari.traineddata \
+    /usr/share/tesseract-ocr/5/tessdata/hin.traineddata
+# The build fails when the Hindi model does not match its checksum, or when `tesseract --list-langs`, run as the
+# runtime user (uid 10001), lacks one of the four models.
+RUN echo "7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce  /usr/share/tesseract-ocr/5/tessdata/hin.traineddata" \
+    | sha256sum -c - \
  && python -m pip uninstall --yes --root-user-action=ignore pip \
  && groupadd --system --gid 10001 verdictum \
  && useradd --system --uid 10001 --gid verdictum --home-dir /nonexistent --no-create-home \
             --shell /usr/sbin/nologin verdictum \
  && mkdir -p /data/storage \
  && chown -R verdictum:verdictum /data \
- && chmod 0700 /data/storage
+ && chmod 0700 /data/storage \
+ && langs="$(setpriv --reuid=10001 --regid=10001 --clear-groups tesseract --list-langs 2>/dev/null)" \
+ && for l in hun eng hin mar; do printf '%s\n' "$langs" | grep -qx "$l" || { echo "missing tessdata: $l" >&2; exit 1; }; done
 
 COPY --from=build /opt/venv /opt/venv
 

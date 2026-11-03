@@ -117,7 +117,9 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
     every run): gate CER `hi_clean` 0.0058, `mr_clean` 0.0015, `mr_degraded` 0.0061; so `max_cer` is 0.03 for
     both clean pages. `enforce_must_contain` is true for `mr_clean` only: `hi_clean` reads the cheque number
     `004512` as `004542` (deferred by the product owner on 2026-10-27, open bug
-    [OB-1](../../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).
+    [OB-1](../../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)). *Later (2026-11-03):* OB-1
+    is fixed; the image reads Hindi with the `tessdata_best` `script/Devanagari` model under the name `hin`,
+    `hi_clean` reads every token (gate CER 0.0058, confidence 94.2) and its tokens are enforced too.
   - *Thresholds (D6):* the degraded page is read within the 5 % target (confidence 92.7, between the clean
     pages' 91.8 and 94.2), so no threshold puts it below without also flagging the clean demo memo (91.9).
     hi and mr were calibrated instead on further degraded renders of the two clean proof pages (22 settings,
@@ -164,6 +166,7 @@ Each wave is one phase: it is merged into `main` through a pull request when CI 
     `text_layer_suspect`).
   - *Legacy fonts (D10):* Shree-Lipi as the primary check and Kruti Dev as the second signal is confirmed.
   - *OCR proof:* the misread cheque number on `hi_clean` stays for now and is open bug
-    [OB-1](../../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), to be revisited.
+    [OB-1](../../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), to be revisited. *Later
+    (2026-11-03):* fixed with the `tessdata_best` `script/Devanagari` model for Hindi.
 - **Open manual check (product owner's team):** the fictional company and bank names against the MCA company
   register and the RBI bank lists (`samples/in/README.md`).

@@ -43,47 +43,84 @@ Fields of an entry:
 
 ## Open
 
+None at the moment: every entry below is closed.
+
+## Closed
+
 ### OB-1: Hindi OCR proof page misreads the cheque number
 
-- **Status:** Open, deferred by the product owner on 2026-10-27: "thats ok for now, but note it down somewhere in
-  any of the file for open bug. … We will revisit this later to fix it."
-  ([USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27), Q5). Still open
-  after the fix attempt of 2026-10-28 (branch `fix/ob1-hindi-ocr-proof`): no body size and no Latin font tried
-  made the page read `004512`; see "Fix attempt" below.
+- **Status:** Fixed (2026-11-03, pull request #52). Deferred by the product owner on 2026-10-27 ("thats ok for
+  now, but note it down somewhere in any of the file for open bug. … We will revisit this later to fix it.",
+  [USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27), Q5). On 2026-11-03 the
+  product owner answered: "OB-1 - implement (b) now, then decide (c) from the result yourself." (b) was the
+  measurement of the next step below, at no cost (see "Measurement" below); the choice of the model, (c), was made
+  by the agent under that instruction.
+
+  The fix: the api image reads Hindi with the `tessdata_best` `script/Devanagari` model, saved as
+  `hin.traineddata` (tesseract-ocr/tessdata_best commit `e12c65a915945e4c28e237a9b52bc4a8f39a0cec`, SHA-256
+  `7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce`, 28,561,664 bytes, Apache-2.0).
+  `backend/Dockerfile` no longer installs `tesseract-ocr-hin`; it adds the file with `ADD --checksum` after the
+  Debian packages, checks it again with `sha256sum -c` and lists the four models as the runtime user (uid 10001).
+  The CI `backend` job installs the same file over Ubuntu's `hin.traineddata` for its real-Tesseract tests (pull request
+  #51). `enforce_must_contain` is `true` for `hi_clean.pdf`, and `max_cer` stays 0.03.
+  Marathi, Hungarian and English keep their Debian models; the language codes and the allow-list
+  `hun+eng+hin+mar` are unchanged.
+
+  How it was checked (2026-11-03):
+  * the api image built from the branch (Docker Desktop with BuildKit accepted `ADD --checksum`; the file
+    matched); in it, as uid 10001, `tesseract --list-langs` lists `eng`, `hin`, `hun`, `mar` and `osd`, and
+    `hin.traineddata` has the pinned SHA-256;
+  * the gated self-test `python -m verdictum.ocr_selftest --fixtures /fixtures` in a read-only container without
+    network ended with "all gates passed (3 fixtures)": `hi_clean` found all five tokens at gate CER 0.0058 and
+    confidence 94.2; `mr_clean` (0.0015, 94.2) and `mr_degraded` (0.0061, 92.7) read as before;
+  * inside the image, the nine OCR-related test modules passed (411 passed, none skipped), among them the seven
+    real-Tesseract tests, `test_real_tesseract_reads_devanagari_scans[hi_clean]` with the tokens enforced;
+  * the CI job's install step, run as written in an `ubuntu:24.04` container (Tesseract 5.3.4, Ubuntu's
+    `tesseract-ocr-hin` replaced by the pinned file, both `sha256sum -c` checks OK): the same seven real-Tesseract
+    tests passed, and the gated self-test read all three pages exactly as in the api image;
+  * a first build of the change showed why the file is added after apt: when `ADD --chmod=644` created the
+    tessdata directories itself, they got mode 0644 too, so uid 10001 saw no model at all, while the build's
+    check, run as root, passed. The check now runs as uid 10001.
 - **Found:** 2026-10-27, in the phase 4 OCR calibration (WP11, PR #16) of the Hindi and Marathi work.
 - **Area:** the Devanagari OCR proof fixtures (`samples/ocr-smoke/`) and the OCR self-test
   (`python -m verdictum.ocr_selftest`); Hindi OCR with the Debian "fast" `hin` model.
-- **Severity:** Low. The page passes its gates and the product works as designed; the defect weakens the proof.
-  How often the same model misreads digits on real Hindi scans is not measured.
-- **Description:** `samples/ocr-smoke/hi_clean.pdf` is a fictional, image-only Hindi page (clean 300 DPI scan,
-  15 lines, body text 15 pt). Read with `hin+eng` by Tesseract 5.3.0 (Leptonica 1.82.0, Debian "fast" models
-  `1:4.1.0-2`) in the api image, it reads the cheque number `004512` (line 3 of `hi_clean.gt.txt`,
-  `चेक संख्या 004512 की राशि ₹ 4,50,000 थी।`) as `004542`. It also reads `138` (line 14, `धारा 138 …`) as `738` and
-  the rupee sign `₹` as `F`. Seven runs gave identical results. The page still reads at a gate character error
-  rate of 0.0058 (0.58 %, within its `max_cer` of 0.03 and the 5 % target), confidence 91.8.
-- **Impact:** `004512` is one of the page's `must_contain` tokens and is not found, so `enforce_must_contain` is
-  `false` for `hi_clean.pdf` in [`samples/ocr-smoke/manifest.json`](../samples/ocr-smoke/manifest.json). The
-  self-test (in CI and `make ocr-smoke`) and the real-Tesseract test of the proof pages therefore check the Hindi
-  page by its character error rate only and cannot assert the number or any other token on it. The cheque number
-  is still asserted on the Marathi page `mr_clean.pdf`, where the tokens are enforced. For users: if the same
-  model misreads a number on a real Hindi scan, the stored text holds the wrong number, a search for the right
-  number does not find the page, and quote verification cannot notice it, because it checks quotes against the
-  stored text.
-- **How to reproduce:** build the backend image and run the self-test with `make ocr-smoke` (Docker), or run
-  `python -m verdictum.ocr_selftest --fixtures <folder with samples/ocr-smoke>` inside the built api image. The
-  JSON record of `hi_clean.pdf` lists `004512` in `missing_tokens` and still passes. With
-  `enforce_must_contain` set to `true` for the page in a copy of the `samples/ocr-smoke` folder, the self-test
-  exits 1 with `FAILED hi_clean.pdf: tokens not found: ['004512']`.
-- **Workaround:** none needed for the product. The token check of `hi_clean` stays off; the number is checked on
-  `mr_clean`. On real documents, a lawyer should check important numbers against the original.
-- **Where it is referenced:** [`samples/ocr-smoke/manifest.json`](../samples/ocr-smoke/manifest.json) (the
-  `false` flag); [samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md) (phase 2 values);
-  [testing.md §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof) (measured numbers);
+- **Severity:** Low. The page passed its gates and the product worked as designed; the defect weakened the proof.
+  How often the same model misreads digits on real Hindi scans was not measured.
+- **Description (before the fix):** `samples/ocr-smoke/hi_clean.pdf` is a fictional, image-only Hindi page (clean
+  300 DPI scan, 15 lines, body text 15 pt). Read with `hin+eng` by Tesseract 5.3.0 (Leptonica 1.82.0, Debian
+  "fast" models `1:4.1.0-2`) in the api image, it read the cheque number `004512` (line 3 of `hi_clean.gt.txt`,
+  `चेक संख्या 004512 की राशि ₹ 4,50,000 थी।`) as `004542`. It also read `138` (line 14, `धारा 138 …`) as `738` and
+  the rupee sign `₹` on line 3 as `F`. Seven runs gave identical results. The page still read at a gate character
+  error rate of 0.0058 (0.58 %, within its `max_cer` of 0.03 and the 5 % target), confidence 91.8.
+- **Impact (before the fix):** `004512` is one of the page's `must_contain` tokens and was not found, so
+  `enforce_must_contain` was `false` for `hi_clean.pdf` in
+  [`samples/ocr-smoke/manifest.json`](../samples/ocr-smoke/manifest.json). The self-test (in CI and
+  `make ocr-smoke`) and the real-Tesseract test of the proof pages therefore checked the Hindi page by its
+  character error rate only. The cheque number was asserted on the Marathi page `mr_clean.pdf` only. For users: a
+  number misread on a real Hindi scan is stored wrongly, a search for the right number does not find the page,
+  and quote verification cannot notice it, because it checks quotes against the stored text.
+- **How to reproduce (before the fix):** build the backend image of a commit before the fix and run
+  `make ocr-smoke`, or `python -m verdictum.ocr_selftest --fixtures <folder with samples/ocr-smoke>` inside it:
+  the JSON record of `hi_clean.pdf` listed `004512` in `missing_tokens` and still passed. With the fix's manifest
+  (`enforce_must_contain` true) and the Debian `hin` model, the self-test exits 1 with
+  `FAILED hi_clean.pdf: tokens not found: ['004512']`.
+- **Workaround:** none needed after the fix. Before it, the number was checked on `mr_clean` only. On real
+  documents, a lawyer should still check important numbers against the original.
+- **Where it is referenced:** [`samples/ocr-smoke/manifest.json`](../samples/ocr-smoke/manifest.json) (the flag,
+  now `true`); [samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md) (phase 2 values);
+  [testing.md §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof) (measured numbers, "The Hindi model
+  compared") and [§13](testing.md#13-gaps-and-next-steps);
+  [deployment.md §5.9](deployment.md#59-ocr-languages-and-language-packs);
+  [development.md §9](development.md#9-ocr-tesseract-on-a-developer-machine) (the Hindi model on a developer
+  machine); [ADR 0007](adr/0007-tesseract-ocr-with-vision-fallback.md) (amendment of 2026-11-03) and
+  [ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md);
   [design/indic/README.md](design/indic/README.md) (phase 4 OCR calibration);
   [design/indic/USER_DECISIONS.md](design/indic/USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27) (Q5);
-  [testing.md §13](testing.md#13-gaps-and-next-steps) (intro); the open items of the
-  [project README](../README.md#status-and-roadmap). The flag is pinned by
-  `backend/tests/test_ocr_selftest.py::test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds` and
+  the comment above `LOW_CONFIDENCE_THRESHOLDS` in `backend/verdictum/languages.py`; the project
+  [README](../README.md#status-and-roadmap). Pinned by
+  `backend/tests/test_ocr_selftest.py::test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds`,
+  `test_the_image_installs_and_checks_the_four_models_and_imports_the_self_test`,
+  `test_ci_installs_the_models_and_runs_the_self_test_in_the_built_image` and
   `samples/source/tests/test_samples_in.py::test_ocr_smoke_manifest_has_the_phase_2_thresholds`.
 - **Fix attempt (2026-10-28, branch `fix/ob1-hindi-ocr-proof`; did not fix it):** step 1 of the proposed fix.
   The three pages were regenerated in a scratch folder with `build_ocr_smoke` of `build_in.py` (Chrome
@@ -106,32 +143,33 @@ Fields of an entry:
   documents are unchanged. Left to decide: whether the fix is a model change measured on this number (the
   `tessdata_best` `hin` model or the `script/Devanagari` model; whether they read `004512` was never recorded),
   or whether the defect stays accepted as deferred.
-- **Proposed fix:** one attempt, then decide (step 1 was tried on 2026-10-28 and did not fix it, see "Fix
-  attempt" above):
-  1. Regenerate the Hindi page with clearer digits, for example a larger or different body size. The text of the
-     pages is in `samples/source/in/ocr_smoke_sources.py`; the body size (15 pt, recorded there as
-     `BODY_FONT_PT`) is set in the shared template `samples/source/in/templates/ocr_smoke.html`, so changing it
-     there changes all three pages, and every source line must still render as exactly one line. Regenerate with
-     `samples/source/in/build_in.py` and check with `samples/source/verify_samples.py --set ocr-smoke` (commands
-     in [samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)).
-  2. Measure again in the api image, set `max_cer` by the phase 2 rule and, if all five tokens are found, set
-     `enforce_must_contain` to `true` for `hi_clean.pdf`.
-  3. Update the two tests that pin the manifest and the numbers that describe the page: testing.md §3.3,
-     `samples/ocr-smoke/README.md`, `docs/design/indic/README.md` and the comment above
-     `LOW_CONFIDENCE_THRESHOLDS` in `backend/verdictum/languages.py` (it quotes `hi_clean` at 91.8). The threshold
-     sweep of 2026-10-27 used renders of the old page and stays the record of how 83 was chosen.
-  4. If the number is still misread, keep the flag `false` and record the attempt here.
+- **Measurement (2026-11-03, (b) of the product owner's answer; no cost):** in the api image (Tesseract 5.3.0,
+  read-only container without network), `python -m verdictum.ocr_selftest --report-only --tessdata-dir DIR` and a
+  scratch script that runs the self-test's own `run_fixture` read the proof pages with copies of the image's
+  tessdata in which only `hin.traineddata` was replaced. A `script/Devanagari` model saved as `hin.traineddata`
+  reads exactly as `script/Devanagari+eng` (same text and confidence). Every run was identical. On `hi_clean`:
+  * Debian "fast" `hin` (the same file as tessdata_fast 4.1.0): line 3 `004542`, line 14 `738`, gate CER 0.0058,
+    confidence 91.8;
+  * `tessdata_best` `hin`: `00452`, `738`, 0.0073, 91.7; with the `tessdata_best` `eng` as well: `004572`, `38`,
+    0.0102, 91.3; `tessdata` 4.0.0 `hin`: `00452`, `738`, 0.0073, 91.1;
+  * `tessdata_best` `script/Devanagari`: `004512`, `138`, every token found, 0.0058, 94.2 (one of the two `₹`
+    read, as with the Debian model); `tessdata_fast` `script/Devanagari`: `004512`, `138`, every token found,
+    0.0044, 93.8 (no `₹` read).
 
-  Next step (step 1 failed; it needs the product owner's decision before any change to the api image): measure
-  whether the `tessdata_best` `hin` model or the `script/Devanagari` model reads `004512`, in a scratch image or
-  with `--tessdata-dir`. Measured on 2026-10-27, `tessdata_best` read `hi_clean` worse overall (gate character
-  error rate 0.0102 against 0.0058), 1.3 to 1.6 times slower and about 33 MB larger; whether it reads this cheque
-  number correctly was not recorded. The other choice is to keep the defect accepted as deferred. Not a fix:
-  changing the ground truth or dropping `004512` from `must_contain`, which would hide the defect.
-- **Revisit:** when the product owner schedules it, and whenever the OCR proof pages or the Tesseract models
-  change.
-
-## Closed
+  On 16 further degraded renders of `hi_clean` the Debian model read neither number; both script models read
+  `004512` in all 16 and `138` in 15. The `tessdata_best` script model had the lower gate CER than the Debian model
+  in 11 of 16 (median 0.0037 against 0.0109), the `tessdata_fast` one the higher in 11 of 16. Used for Marathi as
+  well, both script models read `mr_clean` worse (0.0046 and 0.0153 against 0.0015), so Marathi keeps its model.
+  The `tessdata_best` script model was chosen: it reads every token, reads the rest of the text better on degraded
+  copies and keeps one `₹`, for about 27 MB more and about 1.1 to 1.2 times the time per Hindi page. Details:
+  [testing.md §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof).
+- **Proposed fix:** done as described: the model change measured on this number (the next step of 2026-10-28,
+  after step 1, another body size or typeface, had not fixed it). Not done, because it would hide the defect:
+  changing the ground truth or dropping `004512` from `must_contain`. The hi/mr threshold 83 was kept; the sweep
+  of 2026-10-27 used the Debian `hin` model and stays the record of how 83 was chosen, and a small sample with the
+  new model (16 renders) was still separated at 83.
+- **Revisit:** whenever the OCR proof pages or the Tesseract models change, and when real Hindi scans can be
+  measured ([testing.md §13](testing.md#13-gaps-and-next-steps)).
 
 ### OB-6: A run whose job was taken over still wrote the job's final state
 

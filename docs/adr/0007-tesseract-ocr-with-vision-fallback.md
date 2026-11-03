@@ -4,7 +4,8 @@
 - **Date:** 2026-10-17
 - **Amended:** 2026-10-20, OCR language per document, allow-list, per-language thresholds,
   [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
-  ([amendment](#amendment-2026-10-20-adr-0015))
+  ([amendment](#amendment-2026-10-20-adr-0015)); 2026-11-03, the Hindi model
+  ([amendment](#amendment-2026-11-03-the-hindi-model-ob-1))
 
 ## Context
 
@@ -113,6 +114,24 @@ prompt and the labels `N. oldal`.
   pages, 0.15 percentage points of character error rate better on the degraded page, about 1.3 to 1.6 times
   slower and about 33 MB larger. The OCR self-test (`python -m verdictum.ocr_selftest`) checks the image's models
   on the proof pages in CI (maximum character error rate 0.03 on the clean pages).
+
+## Amendment (2026-11-03): the Hindi model (OB-1)
+
+This section records a later change to the image bullet of the amendment above, which stays as written.
+
+- **Hindi model.** The image reads Hindi with the `tessdata_best` `script/Devanagari` model, saved as
+  `hin.traineddata`, instead of the Debian package `tesseract-ocr-hin`. Every `hin` model measured (Debian "fast",
+  `tessdata_best`, `tessdata` 4.0.0) read the cheque number `004512` of the Hindi proof page wrongly; the
+  Devanagari script model read it and all other tokens at the same character error rate (0.0058) and a higher
+  confidence (94.2 against 91.8), and the number on all 16 further degraded renders. It is about 27 MB larger and
+  about 1.1 to 1.2 times as slow on a Hindi page. Marathi, Hungarian and English keep their Debian models: the
+  Devanagari model read the Marathi proof page worse (character error rate 0.0046 against 0.0015).
+- **Pinning.** The image build downloads the model from a pinned commit of tesseract-ocr/tessdata_best with
+  `ADD --checksum` (SHA-256) and checks the file again after the packages are installed; CI installs the same file
+  for its real-Tesseract tests. The language codes (`hin`, the allow-list `hun+eng+hin+mar`) are unchanged.
+- **Proof.** The OCR self-test now also enforces the tokens of the Hindi proof page. Details and measurements:
+  [open-bugs.md OB-1](../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number),
+  [testing.md §3.3](../testing.md#33-real-tesseract-tests-and-the-ocr-proof).
 
 ## References
 

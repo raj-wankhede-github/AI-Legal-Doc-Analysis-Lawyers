@@ -48,10 +48,12 @@ inside Chrome-printed Devanagari words and sometimes repeats a syllable, and pyp
   `true` when all the tokens were found. The degraded page keeps `max_cer: null`. Measured on 2026-10-27 in the
   api image (Tesseract 5.3.0, Debian "fast" models, read-only container without network; seven runs per page,
   identical in every run; the raw CER equals the gate CER on all three pages):
-  * `hi_clean`: gate CER 0.0058, confidence 91.8, so `max_cer` 0.03; `enforce_must_contain` stays `false`,
-    because the page reads the cheque number `004512` as `004542` (and `138` as `738`, the rupee sign as `F`;
-    deferred by the product owner on 2026-10-27, open bug
-    [OB-1](../../docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number));
+  * `hi_clean`: gate CER 0.0058, confidence 91.8, so `max_cer` 0.03; `enforce_must_contain` stayed `false`,
+    because the page read the cheque number `004512` as `004542` (and `138` as `738`, the rupee sign as `F`;
+    open bug [OB-1](../../docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)). Since
+    2026-11-03 the image reads Hindi with the `tessdata_best` `script/Devanagari` model under the name `hin`:
+    every token is found (gate CER 0.0058 again, confidence 94.2; 3 identical runs), so `max_cer` stays 0.03 and
+    `enforce_must_contain` is `true`;
   * `mr_clean`: gate CER 0.0015, confidence 94.2, so `max_cer` 0.03; all tokens found, so
     `enforce_must_contain` is `true`;
   * `mr_degraded`: gate CER 0.0061, confidence 92.7; `max_cer` `null`, `enforce_must_contain` `false`.
@@ -60,7 +62,8 @@ inside Chrome-printed Devanagari words and sometimes repeats a syllable, and pyp
   them; with it, only the sanity checks. The `tessdata_best` models (`--tessdata-dir`, a manual benchmark) were
   worse on the clean pages (gate CER 0.0102 and 0.0031) and only 0.15 percentage points better on the degraded
   one (0.0046), took about 1.3 to 1.6 times as long and would make the image about 33 MB larger, so the image keeps
-  the Debian models.
+  the Debian models, except for Hindi since 2026-11-03 (the comparison of the Hindi models is in
+  [testing.md §3.3](../../docs/testing.md#33-real-tesseract-tests-and-the-ocr-proof)).
 * `must_contain` holds tokens after `fold_search`: Latin digits and no danda.
 * **Gate CER:** Levenshtein distance / ground-truth length, after `fold_match` and whitespace collapsing on
   both sides, so a Devanagari digit read as the same Latin digit is not an error. The raw CER (without

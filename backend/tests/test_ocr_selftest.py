@@ -48,8 +48,8 @@ HINDI_LINES = tuple((OCR_SMOKE_DIR / "hi_clean.gt.txt").read_text(encoding="utf-
 MARATHI_LINES = tuple((OCR_SMOKE_DIR / "mr_clean.gt.txt").read_text(encoding="utf-8").splitlines())
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 ALL_MODELS = ("eng", "hin", "hun", "mar", "osd")
-# The Hindi model of CI (OB-1): the tessdata_best script/Devanagari model under the name hin, pinned by commit
-# and SHA-256 (the hin models read the Latin digit 1 of the cheque number on hi_clean wrongly).
+# The Hindi model of the image and CI (OB-1): the tessdata_best script/Devanagari model under the name hin,
+# pinned by commit and SHA-256 (the hin models read the Latin 1 of the cheque number on hi_clean wrongly).
 HINDI_MODEL_URL = (
     "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/"
     "e12c65a915945e4c28e237a9b52bc4a8f39a0cec/script/Devanagari.traineddata"
@@ -248,9 +248,11 @@ def test_ocr_punctuation_and_digits_are_judged_like_search_and_quote_verificatio
 def test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds(tesseract, capsys):
     # Measured in the api image on 2026-10-27 (gate CER hi_clean 0.0058, mr_clean 0.0015):
     # max_cer = min(0.05, ceil((gate CER + 0.02) * 100) / 100). The tokens are enforced only where the real
-    # reading found them all (hi_clean reads the cheque number 004512 as 004542); the degraded page has none.
+    # reading found them all; the degraded page has none. hi_clean's tokens since 2026-11-03 (OB-1): with the
+    # Debian hin model it read the cheque number 004512 as 004542, the image's Devanagari model reads every
+    # token (gate CER 0.0058 again, so max_cer stays 0.03).
     assert [(f["file"], f["max_cer"], f["enforce_must_contain"]) for f in COMMITTED_MANIFEST["fixtures"]] == [
-        ("hi_clean.pdf", 0.03, False),
+        ("hi_clean.pdf", 0.03, True),
         ("mr_clean.pdf", 0.03, True),
         ("mr_degraded.pdf", None, False),
     ]
@@ -273,7 +275,7 @@ def test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds(tessera
         "mr_degraded.pdf": True,
     }
     assert "FAILED hi_clean.pdf: gate CER" in err
-    assert "FAILED hi_clean.pdf: tokens not found" not in err
+    assert "FAILED hi_clean.pdf: tokens not found" in err
     assert "FAILED mr_clean.pdf: tokens not found" in err
     # --report-only keeps the phase-1 behaviour: the same reading passes the sanity gates.
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR), "--report-only")
@@ -512,7 +514,8 @@ def test_tessdata_dir_runs_again_with_that_tessdata_and_compares(tesseract, tmp_
     best = tmp_path / "tessdata_best"
     best.mkdir()
     prefix = str(best.resolve())
-    hindi_fast = [line.replace("शिकायत", "शिकायल") for line in HINDI_LINES]  # the fast model misreads a word
+    # The fast model misreads a word that is no must_contain token (hi_clean's tokens are enforced).
+    hindi_fast = [line.replace("सारांश", "सारांस") for line in HINDI_LINES]
 
     def reading(lang: str, tessdata: str | None) -> Sequence[str]:
         if lang == "hin+eng":
@@ -685,9 +688,23 @@ def test_the_allow_list_default_is_the_same_everywhere():
 
 def test_the_image_installs_and_checks_the_four_models_and_imports_the_self_test():
     dockerfile = _read("backend/Dockerfile")
-    for code in ("hun", "eng", "hin", "mar"):
+    for code in ("hun", "eng", "mar"):
         assert f"tesseract-ocr-{code}" in dockerfile
-    assert "for l in hun eng hin mar; do" in dockerfile  # the build fails when a model is missing
+    # hin is the pinned Devanagari model of CI (OB-1), not the Debian package: added with its checksum, made
+    # readable for uid 10001 (a downloaded file is 0600 otherwise) and checked again. It is added after apt,
+    # so that ADD creates no directory (it would get the file's mode 0644, which uid 10001 cannot traverse).
+    assert "tesseract-ocr-hin" not in dockerfile
+    tessdata_hin = "/usr/share/tesseract-ocr/5/tessdata/hin.traineddata"
+    added = re.findall(r"(?m)^ADD --checksum=(\S+) (--chmod=\S+) \\\n\s+(\S+) \\\n\s+(\S+)$", dockerfile)
+    assert added == [(f"sha256:{HINDI_MODEL_SHA256}", "--chmod=644", HINDI_MODEL_URL, tessdata_hin)]
+    assert dockerfile.index("tesseract-ocr-mar") < dockerfile.index("ADD --checksum")
+    check = f'RUN echo "{HINDI_MODEL_SHA256}  {tessdata_hin}" \\\n    | sha256sum -c -'
+    assert dockerfile.index("ADD --checksum") < dockerfile.index(check)
+    # The build fails when a model is missing or unreadable: the list comes from the runtime user.
+    listing = "setpriv --reuid=10001 --regid=10001 --clear-groups tesseract --list-langs 2>/dev/null"
+    assert f'langs="$({listing})"' in dockerfile
+    loop = "for l in hun eng hin mar; do"
+    assert dockerfile.index(check) < dockerfile.index(listing) < dockerfile.index(loop)
     assert 'python -c "import verdictum.ocr_selftest"' in dockerfile
     # The build-time smoke checks files by path: they must exist (a rename would break the image build).
     checked = re.findall(r"test -f /app/(\S+)", dockerfile)
