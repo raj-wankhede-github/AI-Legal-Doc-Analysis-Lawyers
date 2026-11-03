@@ -216,7 +216,10 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
   scanned PDF, and the ground truth comes from the source strings.
 - **`tessdata_best` models** (measured 2026-10-27). Not better on the clean proof pages, 0.15 percentage points of
   character error rate better on the degraded page, about 1.3 to 1.6 times slower and about 33 MB larger. The
-  image keeps the Debian "fast" models.
+  image keeps the Debian "fast" models. *Later change (2026-11-03):* for Hindi only, the image now uses the
+  `tessdata_best` `script/Devanagari` model under the name `hin`, because every `hin` model misread the cheque
+  number of the Hindi proof page (open bug OB-1; [ADR 0007](0007-tesseract-ocr-with-vision-fallback.md),
+  amendment of 2026-11-03).
 
 ## Revisit when
 

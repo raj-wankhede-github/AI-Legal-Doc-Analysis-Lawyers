@@ -463,8 +463,11 @@ language was at 60; the 2026-10-27 UI audit found the teal badge next to the war
 How 83 was chosen: Tesseract 5.3.0 with the Debian "fast" models read degraded renders of the Hindi and Marathi
 proof pages (220 seeded readings). The mean confidence does not separate the readings within 5 % character error
 rate from the worse ones: the two groups overlap between 83.4 and 88.4. At 83, none of the 152 good readings is
-flagged and 8 of the 68 worse ones are missed. No whole number from 70 to 92 gives fewer errors. The three proof
-pages and the demo memo read 8.8 to 11.2 points above 83. The measurement is described in
+flagged and 8 of the 68 worse ones are missed. No whole number from 70 to 92 gives fewer errors. Since 2026-11-03
+the image reads Hindi with the `tessdata_best` `script/Devanagari` model instead of the Debian `hin` model
+([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)); on a small sample of 16 further
+degraded renders of the Hindi page read with it, 83 still flagged none of the 12 good readings and all 4 worse
+ones. The three proof pages and the demo memo read 8.9 to 11.2 points above 83. The measurement is described in
 [Testing](testing.md).
 
 The PNG is rendered at decreasing DPI (200, 150, 110, 80) until it fits `MAX_VISION_PNG_BYTES`. Before each

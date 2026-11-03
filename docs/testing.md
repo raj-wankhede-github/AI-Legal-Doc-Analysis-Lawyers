@@ -165,10 +165,11 @@ real Tesseract binary and skip themselves when it, or a model they need, is miss
 
 They are skipped on a development machine without Tesseract (7 of the 62 local skips) and in the `backend-postgres`
 CI job. They run in the CI `backend` job, which installs Tesseract with `hun`, `eng`, `hin` and `mar`, and they
-passed inside the api image (the 373-test row of [§1](#1-summary)). For `hin` the job installs the `tessdata_best`
-`script/Devanagari` model (commit `e12c65a9`, SHA-256 `7ffe34c3…`, checked with `sha256sum -c`) over the file of
-Ubuntu's `tesseract-ocr-hin` package, because the `hin` models read the cheque number of `hi_clean` wrongly
-([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).
+passed inside the api image (the 373-test row of [§1](#1-summary)). For `hin` the job installs, like the api
+image, the `tessdata_best` `script/Devanagari` model (commit `e12c65a9`, SHA-256 `7ffe34c3…`, checked with
+`sha256sum -c`) over the file of Ubuntu's `tesseract-ocr-hin` package, because the `hin` models read the cheque
+number of `hi_clean` wrongly ([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed on
+2026-11-03).
 
 **The proof pages.** `samples/ocr-smoke/` holds three fictional, image-only A4 pages of 15 lines each from a
 cheque-dishonour matter ([samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)): `hi_clean.pdf` (Hindi) and
@@ -196,13 +197,15 @@ look for (`must_contain`) and the gates of each page.
   token was found. The degraded page stays report-only (`max_cer` null). A clean page above 0.05 would have meant
   one better fixture and then a question to the product owner; neither was needed.
 
-**Measured numbers (2026-10-27).** In the api image (Tesseract 5.3.0, Leptonica 1.82.0, Debian "fast" models
-`1:4.1.0-2`), in a container with a read-only root, no network and no capabilities; 7 runs per page gave identical
-results.
+**Measured numbers.** In the api image (Tesseract 5.3.0, Leptonica 1.82.0), in a container with a read-only root,
+no network and no capabilities. The Marathi pages were measured on 2026-10-27 with the Debian "fast" `mar` model
+`1:4.1.0-2` (7 runs per page, identical). The Hindi page was measured again on 2026-11-03 with the
+`tessdata_best` `script/Devanagari` model that the image uses as `hin` since then (3 runs, identical; the Marathi
+numbers were unchanged in that run).
 
 | Page | Models | Gate CER | Raw CER | Confidence | Letters (Devanagari share) | `max_cer` | Tokens enforced |
 |---|---|---:|---:|---:|---|---|---|
-| `hi_clean.pdf` | `hin+eng` | 0.0058 | 0.0058 | 91.8 | 323 (0.848) | 0.03 | No: the page reads the cheque number `004512` as `004542` (also `138` as `738` and `₹` as `F`); open bug [OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number) |
+| `hi_clean.pdf` | `hin+eng` (`hin`: `tessdata_best` `script/Devanagari`) | 0.0058 | 0.0058 | 94.2 | 324 (0.849) | 0.03 | Yes, since 2026-11-03. With the Debian `hin` model (gate CER 0.0058, confidence 91.8) the page read the cheque number `004512` as `004542` (also `138` as `738` and `₹` as `F`), so the tokens were not enforced; [OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed |
 | `mr_clean.pdf` | `mar+eng` | 0.0015 | 0.0015 | 94.2 | 315 (0.86) | 0.03 | Yes |
 | `mr_degraded.pdf` | `mar+eng` | 0.0061 | 0.0061 | 92.7 | 316 (0.861) | none (report only) | No |
 
@@ -221,8 +224,8 @@ results.
 owner confirmed the 83 on 2026-10-27.
 
 - The design's rule was: the degraded page below the threshold, the clean pages above it. But the degraded page is
-  read within the 5 % target at 92.7, between the clean pages (91.8 and 94.2), so no threshold puts it below without
-  also flagging the clean Hindi page and the demo memo (91.9).
+  read within the 5 % target at 92.7, between the clean pages (91.8 and 94.2 with the Debian models of then), so no
+  threshold puts it below without also flagging the clean Hindi page and the demo memo (91.9).
 - The threshold was therefore calibrated on further degraded renders of `hi_clean` and `mr_clean`: 22 settings
   (75-200 DPI, rotation 1.2-2.5°, blur 0.8-1.5, grain σ 7-18, JPEG quality 25-55) × 2 pages × 5 seeded noise draws
   = **220 readings**, each read the way ingestion reads a scan. 152 were within the 5 % target, 68 worse.
@@ -234,8 +237,11 @@ owner confirmed the 83 on 2026-10-27.
   errors of the whole numbers 70 to 92.
 - Mean confidence cannot see a missing line: 23 of the 220 readings lost at least one of the 15 lines, and the
   worst miss at 83 (gate CER 0.0979) scored 87.2 with one line dropped.
-- The proof and demo pages stay well above 83: `hi_clean` by 8.8 points, the demo memo by 8.9, `mr_degraded` by
-  9.7 and `mr_clean` by 11.2.
+- The proof and demo pages stay well above 83: the demo memo by 8.9 points, `mr_degraded` by 9.7, `mr_clean` by
+  11.2 and `hi_clean` by 11.2 (8.8 with the Debian `hin` model of the sweep).
+- The sweep used the Debian `hin` model. With the Devanagari model that reads Hindi since 2026-11-03, a small sample
+  (16 further degraded renders of `hi_clean`, below) was still separated at 83: no reading within 5 % below 92.4,
+  all 4 worse ones at 82.1 or below. It is not a new calibration.
 - The sweep script is not part of the repository; its settings and results are recorded here and in the comment
   above `LOW_CONFIDENCE_THRESHOLDS`.
 
@@ -271,6 +277,35 @@ time with the larger `tessdata_best` models (`hin`, `mar` and `eng` of tesseract
 - 1.3 to 1.6 times slower per page (mean over the 44 renders: 3.93 s against 2.51 s).
 - About 33 MB larger (33,379,763 bytes for `hin`, `mar` and `eng`; 22,092,250 for `hin` and `mar` alone).
 - Decision: the image keeps the Debian fast models.
+
+**The Hindi model compared (2026-11-03, [OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).**
+Every `hin` model read the cheque number of `hi_clean` wrongly, so the candidates were read with `--report-only
+--tessdata-dir` in the api image (Tesseract 5.3.0; read-only container without network), each in a copy of the
+image's tessdata with only `hin.traineddata` replaced. A `script/Devanagari` model saved as `hin.traineddata` reads
+exactly as `script/Devanagari+eng` (same text and confidence on `hi_clean` and `mr_clean`). Every run was
+identical.
+
+| Model as `hin` | Line 3 (`004512`) | Line 14 (`138`) | `₹` read (of 2) | Gate CER | Confidence | Size |
+|---|---|---|---:|---:|---:|---:|
+| Debian "fast" `hin` (= tessdata_fast 4.1.0) | `004542` | `738` | 1 | 0.0058 | 91.8 | 1,122,751 |
+| `tessdata_best` `hin` | `00452` | `738` | 0 | 0.0073 | 91.7 | 11,895,564 |
+| `tessdata_best` `hin` and `eng` | `004572` | `38` | 0 | 0.0102 | 91.3 | 11,895,564 + 15,400,601 |
+| `tessdata` 4.0.0 `hin` | `00452` | `738` | 0 | 0.0073 | 91.1 | 1,651,010 |
+| **`tessdata_best` `script/Devanagari`** | `004512` | `138` | 1 | 0.0058 | 94.2 | 28,561,664 |
+| `tessdata_fast` `script/Devanagari` | `004512` | `138` | 0 | 0.0044 | 93.8 | 17,943,870 |
+
+- Only the two script models read every token. On 16 further degraded renders of `hi_clean` (75-200 DPI, rotation
+  1.2-2.5°, blur 0.8-1.5, grain σ 7-15, JPEG quality 30-55; 8 settings × 2 seeds) the Debian `hin` model read
+  `004512` and `138` in none, both script models `004512` in all 16 and `138` in 15. The `tessdata_best` model had
+  the lower gate CER than the Debian model in 11 of 16 (median 0.0037 against 0.0109), the `tessdata_fast` one the
+  higher in 11 of 16.
+- Time per Hindi page (median, models in memory, runs interleaved): about 1.1 to 1.2 times the Debian model for the
+  `tessdata_best` script model, about 0.85 times for the `tessdata_fast` one.
+- Used for Marathi as well, both script models read worse: `mr_clean` gate CER 0.0046 (`tessdata_best`) and 0.0153
+  (`tessdata_fast`) against 0.0015, and no `₹` on either Marathi page.
+- Decision (2026-11-03, under the product owner's instruction to decide from the measurement): Hindi uses the
+  `tessdata_best` `script/Devanagari` model as `hin` in the image and in CI, pinned by commit and SHA-256 (+27.4 MB);
+  Marathi, Hungarian and English keep the Debian models. `hi_clean`'s tokens are enforced since then.
 
 ## 4. Security test catalogue
 
@@ -468,8 +503,9 @@ Practical notes:
   machine). Use `-k` or a module path while iterating.
 - Without Tesseract, the seven real-OCR tests are skipped (the Hungarian invoice scan, the fragmented Marathi text
   layer, the Shree-Lipi text layer of a Marathi proof page, the three Hindi/Marathi OCR proof pages and the OCR
-  self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar` (for `hin` the pinned `tessdata_best`
-  `script/Devanagari` model, [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)), so all seven run there.
+  self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar` as in the Docker image (for `hin` the
+  pinned `tessdata_best` `script/Devanagari` model, [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)), so all
+  seven run there.
 - Tests never need network access or an API key.
 - `user.type` re-renders a controlled form, in most tests the whole page, once per character: about 0.1 s per
   character in the template editor and the draft editor, about 40 ms on the sign-in page and in the account and
@@ -588,9 +624,9 @@ Frontend coverage is not measured.
 
 ## 13. Gaps and next steps
 
-This table lists what is not tested or measured yet. Defects that were found but not fixed yet, such as the
-misread cheque number on the Hindi OCR proof page, are in [open-bugs.md](open-bugs.md); follow-up work, including
-test work, is in [follow-ups.md](follow-ups.md).
+This table lists what is not tested or measured yet. Defects that were found but not fixed yet are in
+[open-bugs.md](open-bugs.md) (the misread cheque number on the Hindi OCR proof page, OB-1, was fixed on 2026-11-03
+with another Hindi model); follow-up work, including test work, is in [follow-ups.md](follow-ups.md).
 
 | Gap | Why it matters | Next step |
 |---|---|---|
@@ -603,7 +639,7 @@ test work, is in [follow-ups.md](follow-ups.md).
 | Hungarian legal content not reviewed by a lawyer | Templates and demo fixtures are fictional and unreviewed | Review by a Hungarian lawyer |
 | Indian legal content not reviewed by an advocate | The India prompts, the nine starter templates, the taxonomy and the Indian demo fixtures are unreviewed; their statutory references carry "verify" tags, and the Hindi and Marathi texts are machine-written | Review by an Indian advocate (a Maharashtra advocate for the Marathi complaint) before any non-demo use |
 | No native-speaker review of Hindi and Marathi | The Hindi and Marathi UI bundles are machine translations (shown with the *MT* badge), and the word lists behind Devanagari search, chunking and the negation guard (`backend/verdictum/text/lexicon.py`) were written without a native speaker. Devanagari search (the `simple` configuration with a light stemmer) has not been evaluated on real queries | Native-speaker review per language before a client demo in India ([Translations](translations.md)); a search evaluation with native speakers |
-| No OCR benchmark on real scans | The OCR proof, the threshold sweep and the demo memo are synthetic renders of fictional text in one font ([§3.3](#33-real-tesseract-tests-and-the-ocr-proof)); stamps, handwriting, photocopies, phone photos and other fonts are unmeasured. The Hindi/Marathi threshold 83 (confirmed by the product owner on 2026-10-27) rests on that synthetic sweep, and mean confidence misses some poor readings (8 of 68 in the sweep, dropped lines among them) | A corpus of anonymised real Hindi and Marathi scans with ground truth; run the self-test and the sweep on it |
+| No OCR benchmark on real scans | The OCR proof, the threshold sweep and the demo memo are synthetic renders of fictional text in one font ([§3.3](#33-real-tesseract-tests-and-the-ocr-proof)); stamps, handwriting, photocopies, phone photos and other fonts are unmeasured. The Hindi/Marathi threshold 83 (confirmed by the product owner on 2026-10-27) rests on that synthetic sweep, and mean confidence misses some poor readings (8 of 68 in the sweep, dropped lines among them). The sweep used the Debian `hin` model; the Devanagari model that reads Hindi since 2026-11-03 was checked on only 16 degraded renders of one page | A corpus of anonymised real Hindi and Marathi scans with ground truth; run the self-test and the sweep on it |
 | Token estimate for Devanagari not calibrated | The context budget counts one token per Devanagari code point (and `ceil(len / 3)` for Latin text). The estimate is conservative, so a large Hindi or Marathi case may be truncated earlier than needed | Count the tokens of the Indian demo case with the token-counting API (needs an API key and the product owner's go-ahead) and adjust `estimate_tokens` |
 | Fragmented text layers stay fragmented without Tesseract | On a deployment without Tesseract (or with `VERDICTUM_OCR_ENGINE=none`), a fragmented or legacy-font Hindi or Marathi text layer is kept and only flagged `text_layer_suspect`, which hurts search and quoting on those pages; a re-read below the threshold also keeps the layer | Run the Docker image, which has Tesseract; a join heuristic for split clusters could be evaluated on real PDFs |
 | No real Shree-Lipi PDF yet | The Shree-Lipi check is calibrated on synthetic Shree-Dev-0714 encodings of the sample sentences (the fixture encoder holds only the codes they use); other Shree-Lipi fonts and real files may differ | Add a PDF typed with a real Shree-Lipi font by a Maharashtra office as a test fixture, with fictional (or fully anonymised) content |

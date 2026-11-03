@@ -14,7 +14,7 @@
         "न्यायालय",
         "शिकायत"
       ],
-      "enforce_must_contain": false,
+      "enforce_must_contain": true,
       "sha256": "b20abf1158971e40de3aa2056318f111fb841b9363d22160e15d91e4ea8fbc25",
       "size_bytes": 722964
     },

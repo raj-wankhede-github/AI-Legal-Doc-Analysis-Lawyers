@@ -491,8 +491,9 @@ is overwritten only with `E2E_OVERWRITE_HU_SET=1`.
 
 The ingestion pipeline OCRs image-only PDF pages with Tesseract (`backend/verdictum/services/ingestion/ocr.py`)
 through `pytesseract`, which looks for the `tesseract` executable on the `PATH`. The Docker image installs
-`tesseract-ocr`, `tesseract-ocr-hun`, `tesseract-ocr-eng`, `tesseract-ocr-hin` and `tesseract-ocr-mar`; on a
-developer machine it is optional.
+`tesseract-ocr`, `tesseract-ocr-hun`, `tesseract-ocr-eng` and `tesseract-ocr-mar`, and as `hin.traineddata` the
+`tessdata_best` `script/Devanagari` model, pinned by commit and SHA-256
+([Deployment §5.9](deployment.md#59-ocr-languages-and-language-packs)); on a developer machine it is optional.
 
 | Situation | Result |
 |---|---|
@@ -505,13 +506,20 @@ Installing Tesseract with all four models, as in the image:
 
 - **Windows:** the installer from the UB Mannheim build of Tesseract
   (<https://github.com/UB-Mannheim/tesseract/wiki>). In its component list, pick Hindi, Marathi and Hungarian among
-  the additional language data; for an existing installation, copy `hin.traineddata`,
-  `mar.traineddata` and `hun.traineddata` from <https://github.com/tesseract-ocr/tessdata_fast> into its `tessdata`
-  folder. The installer does not add Tesseract to the `PATH`: add the installation folder (by default
-  `C:\Program Files\Tesseract-OCR`) yourself and open a new terminal.
+  the additional language data; for an existing installation, copy `mar.traineddata` and `hun.traineddata` from
+  <https://github.com/tesseract-ocr/tessdata_fast> into its `tessdata` folder. The installer does not add
+  Tesseract to the `PATH`: add the installation folder (by default `C:\Program Files\Tesseract-OCR`) yourself and
+  open a new terminal.
 - **Debian/Ubuntu:** `sudo apt-get install tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-hin
-  tesseract-ocr-mar` (the packages of the Docker image and of CI).
+  tesseract-ocr-mar` (the packages of CI; the Docker image leaves out `tesseract-ocr-hin`).
 - **macOS:** `brew install tesseract tesseract-lang` (`tesseract-lang` holds every language model).
+- **Then, on every system, the Hindi model of the image:** download
+  <https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/script/Devanagari.traineddata>,
+  check that its SHA-256 is `7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce` (`sha256sum`, or
+  `Get-FileHash` in PowerShell) and save it as `hin.traineddata` in the `tessdata` folder, replacing the file
+  there. With the `hin` model of the packages, `hi_clean.pdf` reads its cheque number `004512` wrongly, and
+  `test_real_tesseract_reads_devanagari_scans[hi_clean]` and `test_real_tesseract_passes_the_self_test` fail
+  ([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).
 
 Then `tesseract --list-langs` must list `eng`, `hin`, `hun` and `mar`. Seven backend tests need a local Tesseract
 and are skipped without it; six of them also need the `mar` model, four of those `hin` too, and

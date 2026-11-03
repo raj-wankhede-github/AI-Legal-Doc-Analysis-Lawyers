@@ -320,11 +320,21 @@ after go-live.
 
 ### 5.9 OCR languages and language packs
 
-The backend image installs Tesseract 5.3.0 with four Debian language packages: `tesseract-ocr-hun`, `-eng`, `-hin`
-and `-mar` (version 1:4.1.0-2, the tessdata "fast" models, Apache-2.0; see
-[Third-party components §9](third-party.md#9-container-images-and-system-packages)). The Hindi and Marathi models
-add about 3.2 MB to the image (`hin.traineddata` 1,122,751 bytes, `mar.traineddata` 2,118,233 bytes). The image
-build fails when `tesseract --list-langs` lacks one of the four, and CI checks the list again in the built image.
+The backend image installs Tesseract 5.3.0 with four models, `hun`, `eng`, `hin` and `mar` (Apache-2.0; see
+[Third-party components §9](third-party.md#9-container-images-and-system-packages)):
+
+- `hun`, `eng` and `mar` are the Debian language packages `tesseract-ocr-hun`, `-eng` and `-mar` (version
+  1:4.1.0-2, the tessdata "fast" models).
+- `hin` is the `tessdata_best` `script/Devanagari` model, saved as `hin.traineddata` (since 2026-11-03,
+  [OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number): the `hin` models read Latin digits
+  wrongly). The image build downloads it from a pinned commit of tesseract-ocr/tessdata_best
+  (`e12c65a915945e4c28e237a9b52bc4a8f39a0cec`) with `ADD --checksum` (SHA-256
+  `7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce`) and checks it again with `sha256sum -c`
+  after the packages are installed. Nothing is downloaded at runtime.
+
+The Hindi and Marathi models add about 30.7 MB to the image (`hin.traineddata` 28,561,664 bytes,
+`mar.traineddata` 2,118,233 bytes). The image build fails when `tesseract --list-langs` lacks one of the four, and
+CI checks the list again in the built image.
 
 `VERDICTUM_OCR_LANGUAGES` is an allow-list (an upper bound), not the language of a document:
 
@@ -583,11 +593,12 @@ active provider, model and whether demo mode is on.
 
 ### 8.1 Scanned Hindi and Marathi documents and the vision fallback
 
-Tesseract reads Hindi and Marathi scans with the Debian "fast" models ([§5.9](#59-ocr-languages-and-language-packs)).
-On the synthetic OCR proof pages of `samples/ocr-smoke` it reached a character error rate of 0.58 % (Hindi),
-0.15 % (Marathi) and 0.61 % (a degraded Marathi page). On renders of the clean pages degraded further (low
-resolution, skew, blur, grain, JPEG artefacts), 68 of 220 readings were worse than 5 %, and the page confidence did
-not separate them cleanly from the good ones. Real Indian scans have not been measured yet. A Hindi or Marathi page
+Tesseract reads Marathi scans with the Debian "fast" model and Hindi scans with the `tessdata_best`
+`script/Devanagari` model ([§5.9](#59-ocr-languages-and-language-packs)). On the synthetic OCR proof pages of
+`samples/ocr-smoke` it reached a character error rate of 0.58 % (Hindi), 0.15 % (Marathi) and 0.61 % (a degraded
+Marathi page). On renders of the clean pages degraded further (low resolution, skew, blur, grain, JPEG artefacts),
+read with the Debian models, 68 of 220 readings were worse than 5 %, and the page confidence did not separate them
+cleanly from the good ones. Real Indian scans have not been measured yet. A Hindi or Marathi page
 whose mean confidence is below 83 (calibrated on 2026-10-27 and confirmed by the product owner; 60 for
 Hungarian and English) gets the warning `ocr_low_confidence`. In that measurement the threshold flagged 60 of the 68
 poor readings and none of the 152 good ones ([Testing](testing.md)).
