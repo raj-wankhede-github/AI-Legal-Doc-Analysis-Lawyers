@@ -49,7 +49,7 @@ None at the moment: every entry below is closed.
 
 ### OB-1: Hindi OCR proof page misreads the cheque number
 
-- **Status:** Fixed (2026-11-03, pull request #PRNUM). Deferred by the product owner on 2026-10-27 ("thats ok for
+- **Status:** Fixed (2026-11-03, pull request #52). Deferred by the product owner on 2026-10-27 ("thats ok for
   now, but note it down somewhere in any of the file for open bug. … We will revisit this later to fix it.",
   [USER_DECISIONS](design/indic/USER_DECISIONS.md#answers-after-phases-4-and-5-2026-10-27), Q5). On 2026-11-03 the
   product owner answered: "OB-1 - implement (b) now, then decide (c) from the result yourself." (b) was the
@@ -61,8 +61,8 @@ None at the moment: every entry below is closed.
   `7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce`, 28,561,664 bytes, Apache-2.0).
   `backend/Dockerfile` no longer installs `tesseract-ocr-hin`; it adds the file with `ADD --checksum` after the
   Debian packages, checks it again with `sha256sum -c` and lists the four models as the runtime user (uid 10001).
-  The CI `backend` job installs the same file over Ubuntu's `hin.traineddata` for its real-Tesseract tests (the
-  pull request below this one). `enforce_must_contain` is `true` for `hi_clean.pdf`, and `max_cer` stays 0.03.
+  The CI `backend` job installs the same file over Ubuntu's `hin.traineddata` for its real-Tesseract tests (pull request
+  #51). `enforce_must_contain` is `true` for `hi_clean.pdf`, and `max_cer` stays 0.03.
   Marathi, Hungarian and English keep their Debian models; the language codes and the allow-list
   `hun+eng+hin+mar` are unchanged.
 
