@@ -146,7 +146,14 @@ after शून्य डेटा प्रतिधारण (Hindi), शू�
 में मसौदा निर्माण (आधी कीमत)", Marathi "बॅचमध्ये मसुदा निर्मिती (निम्म्या किमतीत)", Hungarian "Kötegelt tervezetkészítés
 (fél áron)", and `drafts:generation.batch_title` Hindi "मसौदा बैच मोड में तैयार हो रहा है", Marathi "मसुदा बॅच पद्धतीने
 तयार होत आहे", Hungarian "A tervezet kötegelt módban készül". Hindi sentences end with the danda and Marathi ones
-with the full stop.
+with the full stop. On the same day (follow-up FU-20) `admin:batch_drafting.tradeoff_fallback` and
+`admin:batch_drafting.confirm_on_text` were reworded in all four languages (a section declined in its batch is
+written once more by a direct request at the normal price), machine-written in Hindi and Marathi, **native review
+pending**; and the drafting service got the review note `batch_retry_note` in `backend/verdictum/ai/output_text.py`
+(`DRAFT_TEXTS`, written into a draft in the draft's language): Hindi "बैच अनुरोध में मॉडल ने यह खंड अस्वीकार किया; इसे
+सामान्य कीमत पर एक सीधे अनुरोध ने लिखा।", Marathi "बॅच विनंतीत मॉडेलने हा विभाग नाकारला; तो नेहमीच्या किमतीत थेट विनंतीने
+लिहिला.", Hungarian "A kötegelt kérést a modell elutasította; a szakaszt egy közvetlen kérés írta meg, szokásos
+áron.", also machine-written in Hindi and Marathi, **native review pending**.
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

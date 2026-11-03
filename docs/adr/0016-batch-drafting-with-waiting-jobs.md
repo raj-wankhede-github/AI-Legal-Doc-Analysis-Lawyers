@@ -39,10 +39,12 @@ minutes.
   provider, model, submission time and the passage selection's chunk ids), and the batch id on the job. Each later
   run checks the batch; once it has ended, the result goes through the steps of a direct answer (verification,
   flags, markers, usage at half price) and the next section is submitted.
-- **Failures.** An expired request or a server error of the request is submitted again as a normal retry of the
-  job (within its attempts); a refusal is handled like a refused direct call, without a fallback; an unreachable
-  Batch API keeps the batch pending, up to 25 hours after submission. A deleted draft's batch is canceled at the
-  job's next run.
+- **Failures.** An expired request or a server error of the request is submitted again as a normal retry of the job
+  (within its attempts); a refusal has no server-side fallback in a batch, so a section the model declined in its batch
+  is written once more by a direct call with the fallback, at the normal price, when the model has the fallback (Claude
+  Opus 5.5 and Sonnet 5.5 on the Claude API; FU-20, the product owner's choice of 2026-11-03); otherwise, or when the
+  direct call is refused too, it is handled like a refused direct call; an unreachable Batch API keeps the batch
+  pending, up to 25 hours after submission. A deleted draft's batch is canceled at the job's next run.
 - **Prices.** `LLMUsage.batch` and `ai_usage.batch` (migration `0006`); `pricing.cost` multiplies the whole cost by
   `BATCH_PRICE_FACTOR` (0.5). The budget check at draft creation is unchanged.
 - **E-mail.** A `draft.email` job, queued in the transaction that stores the draft (or marks it failed), mails the
@@ -63,7 +65,8 @@ minutes.
 
 - A draft takes up to 24 hours (usually under an hour per section, so a draft of 7 AI sections can take several
   hours); lawyers rely on the e-mail or the page.
-- No refusal fallback, no zero data retention for batch requests: the administrator's card says so.
+- No refusal fallback and no zero data retention for batch requests: the administrator's card says so. A
+  section declined in its batch costs its batch refusal (half price) plus one direct call at the normal price.
 - A worker that dies between the submission and the commit that records it can submit a section a second time
   (the same small window as a direct call that completes after a crash).
 

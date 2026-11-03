@@ -734,7 +734,8 @@ lawyer's blind rating per section, the OCR character error rate, and the real to
 This comparison is follow-up
 [FU-3](follow-ups.md#fu-3-check-sonnet-55-and-haiku-55-per-feature-before-a-firm-moves-off-opus-55).
 Batch drafting halves the drafting figures above for a firm whose administrator switches it on (section 5.6); it
-cannot use the server-side fallback. The analysis has no batch mode, by the product owner's decision of 2026-11-03.
+has no server-side fallback (a section declined in its batch is written once more by a direct call, section
+5.6). The analysis has no batch mode, by the product owner's decision of 2026-11-03.
 
 ### 5.6 Batch drafting
 
@@ -758,10 +759,13 @@ half (section 4), and the system prompt and the passage bundle are cached for 1 
   1-hour one.
 
 What it costs besides money: a draft takes up to 24 hours (usually under an hour per section, so a draft of 7 AI
-sections can take a few hours); a refused section is not retried on a fallback model (on Opus 5.5 the normal mode would
-retry it on Opus 5 or Opus 4.8;
-[FU-20](follow-ups.md#fu-20-retry-a-section-refused-in-a-batch-on-the-normal-api-with-the-server-side-fallback)); and
-batch requests are not covered by zero data retention
+sections can take a few hours); a batch has no server-side refusal fallback, so a section the model declines in its
+batch is written once more by a direct call with the fallback, at the normal price, when the model has one (Opus 5.5 and
+Sonnet 5.5 on the Claude API;
+[FU-20](follow-ups.md#fu-20-retry-a-section-refused-in-a-batch-on-the-normal-api-with-the-server-side-fallback)): that
+section then costs its batch refusal at half price (when Anthropic bills the refusal) plus one normal call (section
+5.2, typical: $0.1330 when it reads the cache, $0.1868 when it writes it); on Haiku 5.5 the refusal stands; and batch
+requests are not covered by zero data retention
 ([security.md](security.md#batch-requests-and-zero-data-retention)). A request that expires (24 hours) or errors is not
 billed, and Verdictum submits it again within the job's attempts. The firm's budget is checked when the draft is
 started, as in the normal mode. Revisions and the analysis always use the normal mode. In the usage report a batch call

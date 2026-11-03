@@ -1122,7 +1122,9 @@ flowchart TD
     ST -- "ended" --> RES["structured_batch_result<br/>stop reason, then validation"]
     RES -->|succeeded| OK["usage row at half price (batch)<br/>restore the recorded selection"]
     RES -->|expired, server error| RT["drop partial.batch, failure row,<br/>job retry submits again"]
-    RES -->|refusal, truncation, unusable| FL["as a direct call<br/>(optional section: placeholder)"]
+    RES -->|refusal, model with a fallback| DR["one direct call with the fallback<br/>normal price, review note (FU-20)"]
+    RES -->|refusal without a fallback, truncation, unusable| FL["as a direct call<br/>(optional section: placeholder)"]
+    DR --> V
     OK --> V["ai_section_from_output, next section"]
 ```
 
@@ -1139,8 +1141,12 @@ flowchart TD
   (`ai/context.restore_selection`), so a document uploaded or deleted meanwhile cannot shift the refs.
 - **Failures.** `expired` (24 hours, not billed) and a server-side `errored` result raise retryable errors
   (`ai_batch_expired`, `ai_unavailable`): the pending batch is dropped and the job's retry submits the section
-  again, within the job's three attempts. An `invalid_request_error` is a request error. A refusal raises
-  `ai_refused` as a direct call would, but without the server-side fallback: the message says so. A batch still
+  again, within the job's three attempts. An `invalid_request_error` is a request error. A refusal is
+  recorded (half price) and has no server-side fallback in a batch, so when a direct call of the model would
+  have the fallback (the Claude API with `VERDICTUM_AI_FALLBACKS` on, Claude Opus 5.5 or Sonnet 5.5) the section
+  is written once more by one direct call with the fallback, at the normal price, and the section's first
+  paragraph gets the review note `DraftTexts.batch_retry_note` (FU-20). Without the fallback (Claude Haiku 5.5,
+  fallbacks off), or when the direct call is refused as well, it raises `ai_refused` as a direct call would. A batch still
   without a result 25 hours after submission is canceled and treated as expired; while the Batch API cannot be
   reached the job keeps waiting, up to the same limit. A batch canceled outside Verdictum fails the section
   (`ai_batch_canceled`).
@@ -1490,7 +1496,7 @@ deliberately simple.
 | Streaming | Since 2026-11-02 a call whose `max_tokens` is above 21,333 is streamed and collected (`messages.stream(...).get_final_message()`); with the default caps only analysis is ([§3](#3-models-effort-and-other-settings)). Nothing is streamed to the browser: a Q&A answer still arrives in one piece | Stream Q&A answers to the screen if waiting for long answers becomes a problem (roadmap) |
 | Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
 | Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |
-| Batch drafting | Not exercised against the real Message Batches API (no paid call; the SDK's request shape and the result parsing are tested on a mock HTTP transport). A section refused in a batch has no fallback. Not available on Bedrock | One real batch draft on a test key before a firm switches it on; retry a refused section directly with the fallback ([FU-20](follow-ups.md#fu-20-retry-a-section-refused-in-a-batch-on-the-normal-api-with-the-server-side-fallback)) |
+| Batch drafting | Not exercised against the real Message Batches API (no paid call; the SDK's request shape and the result parsing are tested on a mock HTTP transport). A section refused in a batch is written once more by a direct call with the fallback (FU-20), so it costs the refused batch request plus one call at the normal price. Not available on Bedrock | One real batch draft on a test key before a firm switches it on |
 | Pricing | Overrides only in code (`set_price`). Bedrock price tiers are not modelled | Add a `VERDICTUM_AI_PRICE_OVERRIDES` setting applied at start-up |
 | Budget | Soft limit; concurrent requests can overshoot | Reserve estimated cost before the call if hard caps are required |
 | Large cases | Lexical ranking only; no embeddings. Bundles differ per step for cases above the budget, which reduces cache reuse | Measure on real case sizes; consider embeddings or a cached per-case selection when needed |
@@ -1524,7 +1530,7 @@ are described in [Testing](testing.md).
 | `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 22 + 39 + 35 + 2 | Generation and revision jobs, resume, optional sections, flags (also flagging by hand and clearing a flag once the empty case field is filled in), demo drafting (page labels in the draft language, no passage quoted twice); the draft language (template before case language) and the notes in it (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |
 | `backend/tests/test_demo_analysis.py`, `test_demo_qa.py`, `test_demo_sample_fixtures.py`, `test_demo_sample_fixtures_in.py` | 35 + 24 + 6 + 8 | Demo generators for both profiles; English demo analyses in a Hindi or Marathi case; the seeded Indian questions; the English example questions on the Hungarian sample case; both sample-fixture sets quote their sample documents verbatim |
 | `backend/tests/test_admin_usage.py` | 29 | Usage report and budget status |
-| `backend/tests/test_ai_batch_provider.py`, `test_drafts_batch.py`, `test_draft_emails.py` | 39 + 18 + 18 (2026-11-03) | Batch drafting (FU-8): the request the SDK sends to the Message Batches API (real SDK on a mock transport), every result type, Bedrock, the demo batches, half prices; the generation job that submits, waits without a lock, collects, retries, cancels; the e-mail to the lawyer |
+| `backend/tests/test_ai_batch_provider.py`, `test_drafts_batch.py`, `test_draft_emails.py` | 39 + 22 + 18 (2026-11-03) | Batch drafting (FU-8): the request the SDK sends to the Message Batches API (real SDK on a mock transport), every result type, Bedrock, the demo batches, half prices; the generation job that submits, waits without a lock, collects, retries, cancels; the e-mail to the lawyer |
 
 The ten `tests/test_ai_*.py` files together collect 357 tests. Run only these AI-core tests from
 `backend/`:

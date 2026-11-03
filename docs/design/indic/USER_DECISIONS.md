@@ -142,6 +142,10 @@ The product owner's answers on follow-ups FU-8 and FU-9 and on defect OB-1, verb
 
 > "OB-1 - implement (b) now, then decide (c) from the result yourself."
 
+Later the same day, on follow-up FU-20 (a section that the model declines in a batch), verbatim:
+
+> "please implement FU-20 as well."
+
 What that means:
 - **FU-8 (Batch API):** only draft generation can use the Message Batches API (half price, slower); the guided
   analysis, *Revise with AI*, Q&A and vision OCR stay on the normal Messages API. Only a firm administrator can turn
@@ -150,3 +154,5 @@ What that means:
   with the offline demo provider, fake SDK clients and the real SDK on a mock transport.
 - **FU-9:** stays open; the native-speaker review of the Hindi and Marathi texts is not done for now.
 - **OB-1:** option (b) first; whether (c) follows is decided from its result.
+- **FU-20:** a section that the model declines in a batch is written once more by a direct request with the
+  server-side fallback, at the normal price, when the model has the fallback; both calls are recorded.

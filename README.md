@@ -544,9 +544,11 @@ by the administrator, an e-mail to the lawyer when the draft is ready). Backgrou
   the latest within 24 hours, instead of within minutes (each AI section is one batch, submitted when the previous
   one has ended); the lawyer who started the draft gets an e-mail when it is ready or could not be finished (only
   where e-mail is configured, `VERDICTUM_SMTP_HOST`); the draft page and list show *Batch* with the progress.
-- **What it costs besides money:** a batch has no server-side refusal fallback (a declined section is not retried
-  on another model), and the Batch API is not covered by zero data retention (Anthropic keeps batch requests and
-  results for 29 days). The card says both before it is switched on.
+- **What it costs besides money:** a batch has no server-side refusal fallback, so a section the model declines
+  in its batch is written once more by a direct request with the fallback, at the normal price (Opus 5.5 and
+  Sonnet 5.5; with Haiku 5.5 the refusal stands), and its review note says so; and the Batch API is not covered
+  by zero data retention (Anthropic keeps batch requests and results for 29 days). The card says both before it
+  is switched on.
 - **Only drafting:** the guided analysis, *Revise with AI*, Q&A and the reading of scanned pages stay on the normal
   API. Drafts already started keep their mode; the result of a batch draft is the same as the normal mode's, and
   every check (verified quotes, flags, missing-data markers) runs the same way.
