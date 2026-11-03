@@ -12,9 +12,10 @@ revision and vision OCR, and the 1-hour Q&A cache. Updated on **2026-11-02** for
 streaming of long requests ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)), the passage budget of
 Claude Haiku 5.5 ([FU-5](follow-ups.md#fu-5-a-smaller-passage-budget-when-haiku-55-is-chosen)), the job lock of long
 analysis and draft jobs ([FU-6](follow-ups.md#fu-6-keep-the-job-lock-fresh-during-long-analysis-and-draft-jobs)) and the
-pricing of refusals ([FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)). The estimates in
-section 5 are arithmetic from measured prompt sizes and assumed output sizes, not a measurement against the live API;
-section 6 says how to replace them with real numbers.
+pricing of refusals ([FU-7](follow-ups.md#fu-7-count-refused-attempts-only-when-anthropic-bills-them)). Updated on
+**2026-11-03** for batch drafting ([FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price),
+section 5.6). The estimates in section 5 are arithmetic from measured prompt sizes and assumed output sizes, not a
+measurement against the live API; section 6 says how to replace them with real numbers.
 
 ## Contents
 
@@ -24,7 +25,8 @@ section 6 says how to replace them with real numbers.
    [When the firm's AI budget is used up](#when-the-firms-ai-budget-is-used-up)
 4. [Prices](#4-prices)
 5. [Cost estimate for a sample workload](#5-cost-estimate-for-a-sample-workload), including
-   [Model options per feature and their cost](#55-model-options-per-feature-and-their-cost)
+   [Model options per feature and their cost](#55-model-options-per-feature-and-their-cost) and
+   [Batch drafting](#56-batch-drafting)
 6. [Cost drivers and how to get real numbers](#6-cost-drivers-and-how-to-get-real-numbers)
 
 ## 1. Summary: what costs money and what is free
@@ -39,7 +41,9 @@ With a real provider, only these actions call Claude:
   answers are not reused.
 - **Running a guided analysis step** (facts, issues, evidence), including "Run again" with lawyer guidance: one call
   per step and click. A full analysis is three clicks and three calls.
-- **Generating a draft** from a template: one call per AI section. Fixed-text sections are free.
+- **Generating a draft** from a template: one call per AI section. Fixed-text sections are free. Where a firm
+  administrator switched batch drafting on, the same calls go through the Message Batches API at half price and
+  the draft is ready within 24 hours instead of minutes (section 5.6).
 - **Revising a draft with AI**: one call per revised section. With no section selected, all AI sections of the
   current version are revised.
 - **Vision OCR fallback** (Claude reads the image of a scanned page): one call per qualifying page. It is off by
@@ -226,6 +230,9 @@ Verdictum marks two cache breakpoints per call (details in
 - Q&A caches the system prompt and the document blocks for **1 hour** (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the
   default; `5m` switches Q&A back to 5 minutes); the question is not cached.
 - Vision OCR has no caching.
+- Batch drafting (section 5.6) caches the system prompt and the passage bundle for **1 hour**: its sections are
+  submitted one after another, each when the previous batch has ended, so they are usually more than 5 minutes
+  apart, and a 5-minute entry would be gone before the next section reads it.
 
 A 5-minute cache write costs 1.25 times the normal input price, a 1-hour cache write 2 times, and a cache read
 0.05 times (on Opus 5.5). Every read restarts the entry's lifetime at no extra cost. Reads only happen within the
@@ -441,9 +448,14 @@ read on **2026-10-28**, in US$ per million tokens (MTok):
 - **Output:** $20.00. Thinking tokens are billed as output tokens: "You are billed for the full thinking process,
   not the thinking content visible in the response" (Anthropic, *Thinking: steering and cost*).
 - **Long context:** no surcharge; Opus 5.5 is billed at the same rate up to its 1M-token context window.
-- **Not used by Verdictum:** the Batch API (half price, but Verdictum has no batch code), fast mode and US-only data
-  residency (1.1 times). Using the Batch API is follow-up
-  [FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price).
+- **Batch API** (Message Batches): every price above at half, input, output, both cache writes and cache reads
+  ("All usage is charged at 50 percent of the standard API prices"; Claude Opus 5.5 batch input $2 and batch
+  output $10 per MTok; "The pricing discounts from prompt caching and Message Batches can stack",
+  https://platform.claude.com/docs/en/build-with-claude/batch-processing, read 2026-11-03). Verdictum uses it only
+  for draft generation, and only where a firm administrator switched batch drafting on (section 5.6,
+  [FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price)). Its usage rows are flagged
+  `batch` and priced at half (`BATCH_PRICE_FACTOR` in `pricing.py`). Not on Bedrock.
+- **Not used by Verdictum:** fast mode and US-only data residency (1.1 times).
 - **Bedrock** is priced on the AWS price page; regional endpoints cost 10% more than global ones. Verdictum
   estimates Bedrock calls with the Anthropic list prices.
 
@@ -453,7 +465,7 @@ document:
 
 ```
 cost in US$ = (input × 4 + 5-minute cache write × 5 + 1-hour cache write × 8 + cache read × 0.20
-               + output × 20) / 1,000,000
+               + output × 20) / 1,000,000            (× 0.5 for a batch call)
 ```
 
 The API reports a call's cache writes split by lifetime (`usage.cache_creation`), and `pricing.py` prices each
@@ -721,9 +733,39 @@ model, and compare facts and issues recall, dropped citations, schema-valid, tru
 lawyer's blind rating per section, the OCR character error rate, and the real tokens and cost per call (section 6).
 This comparison is follow-up
 [FU-3](follow-ups.md#fu-3-check-sonnet-55-and-haiku-55-per-feature-before-a-firm-moves-off-opus-55).
-Not available in Verdictum: the Batch API (half price for analysis and drafting; it would need a submit-and-collect
-job and cannot use the server-side fallback; follow-up
-[FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price)).
+Batch drafting halves the drafting figures above for a firm whose administrator switches it on (section 5.6); it
+cannot use the server-side fallback. The analysis has no batch mode, by the product owner's decision of 2026-11-03.
+
+### 5.6 Batch drafting
+
+Since 2026-11-03 a firm administrator can let draft generation use the Message Batches API (*Admin > Settings >
+Batch drafting*, [FU-8](follow-ups.md#fu-8-use-the-batch-api-for-analysis-and-drafting-at-half-price)). Each AI
+section is then one batch of one request, submitted when the previous section's batch has ended; every token costs
+half (section 4), and the system prompt and the passage bundle are cached for 1 hour instead of 5 minutes (section
+3). The same assumptions as sections 5.1 and 5.2, on Opus 5.5, low / typical / high:
+
+- **Section, 1-hour cache write**, at half price: (11,200 × 8 + 13,700 × 4 + output × 20) / 1M / 2 = $0.0862 /
+  $0.1102 / $0.1502.
+- **Section, cache read**, at half price: (11,200 × 0.20 + 13,700 × 4 + output × 20) / 1M / 2 = $0.0425 / $0.0665 /
+  $0.1065.
+- **One draft with 7 AI sections** (1 write + 6 reads, the sections less than an hour apart): **$0.34 / $0.51 /
+  $0.79** (₹33 / ₹49 / ₹76), against $0.65 / $0.99 / $1.55 in the normal mode: **47% to 49% less**.
+- **250 drafts:** **$85.33 / $127.33 / $197.33** (₹8,187 / ₹12,217 / ₹18,934), against $162.26 / $246.26 / $386.26;
+  $118.93 (₹11,411) less in the typical case.
+- **If every section's batch takes longer than an hour**, the cache is gone each time and every section writes:
+  $0.60 / $0.77 / $1.05 per draft, still 22% to 32% less than the normal mode (250 drafts: $150.85 / $192.85 /
+  $262.85). With the 5-minute cache every section would write in practice, which is why batch requests use the
+  1-hour one.
+
+What it costs besides money: a draft takes up to 24 hours (usually under an hour per section, so a draft of 7 AI
+sections can take a few hours); a refused section is not retried on a fallback model (on Opus 5.5 the normal mode would
+retry it on Opus 5 or Opus 4.8;
+[FU-20](follow-ups.md#fu-20-retry-a-section-refused-in-a-batch-on-the-normal-api-with-the-server-side-fallback)); and
+batch requests are not covered by zero data retention
+([security.md](security.md#batch-requests-and-zero-data-retention)). A request that expires (24 hours) or errors is not
+billed, and Verdictum submits it again within the job's attempts. The firm's budget is checked when the draft is
+started, as in the normal mode. Revisions and the analysis always use the normal mode. In the usage report a batch call
+is marked *Batch*; its latency is the time from submission to result.
 
 ## 6. Cost drivers and how to get real numbers
 

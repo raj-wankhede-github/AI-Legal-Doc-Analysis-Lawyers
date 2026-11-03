@@ -51,7 +51,7 @@ flowchart LR
     WK --> ST
     API -->|"outbound HTTPS<br/>questions and answers"| LLM["Claude API<br/>or Amazon Bedrock"]
     WK -->|"outbound HTTPS<br/>analysis, drafting, OCR fallback"| LLM
-    WK -.->|"SMTP, only when configured<br/>AI budget alerts"| MAIL["Mail server<br/>(the firm's or a provider's)"]
+    WK -.->|"SMTP, only when configured<br/>AI budget alerts, batch drafts"| MAIL["Mail server<br/>(the firm's or a provider's)"]
 ```
 
 | Service | Image | Role | Networks | Volumes |
@@ -59,7 +59,7 @@ flowchart LR
 | `db` | `postgres:17-alpine` | System of record, job queue, rate-limit counters, full-text search, Row-Level Security | `data` | `pgdata`, init scripts from `deploy/postgres/init` (read-only) |
 | `migrate` | backend image (`${VERDICTUM_IMAGE_PREFIX}/api:${VERDICTUM_IMAGE_TAG}`) | One-shot: `alembic upgrade head` as the schema-owner role, then exits | `data` | – |
 | `api` | backend image (built from `backend/Dockerfile`) | HTTP API on port 8000, internal only | `data`, `edge` | `storage` |
-| `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs, AI budget alert e-mails ([§5.10](#510-outgoing-e-mail-smtp)), housekeeping | `data`, `egress` | `storage` |
+| `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs (also the waiting jobs of batch drafting), AI budget alert and batch-draft e-mails ([§5.10](#510-outgoing-e-mail-smtp)), housekeeping | `data`, `egress` | `storage` |
 | `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
 | `seed` | backend image, profile `demo` | One-shot, on demand only: `python -m verdictum.seed` loads the fictional demo data ([§9.1](#91-demo-data-evaluation-only)). Refuses production mode | `data` | `storage`, `./samples` (read-only) |
 
@@ -204,12 +204,14 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` | `16000` | Maximum output tokens per AI call (thinking included) of a feature without a cap of its own | ≥ 256 |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS` | `32000` | `32000` when unset (`${VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS-32000}`: an empty value reaches the app) | Maximum output tokens per call of the guided analysis; empty means `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | ≥ 256 or empty. Above 21,333 the request is streamed ([AI costs §2](ai-costs.md#2-model-and-effort-per-feature)) |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS_DRAFT`, `_REVISE`, `_QA`, `_OCR` | empty | empty | Maximum output tokens per call of draft generation, *Revise with AI*, Q&A and vision OCR; empty means `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | ≥ 256 or empty; above 21,333 the request is streamed |
+| `VERDICTUM_AI_BATCH_ENABLED` | `true` | `true` | Whether a firm administrator may switch batch drafting on: draft generation through the Message Batches API at half price, results within 24 hours ([AI costs §5.6](ai-costs.md#56-batch-drafting)) | `true`, `false`. `false` stops new batches (a batch already submitted is still collected) and the firm setting cannot be switched on. Never available with `bedrock`; the demo provider simulates batches |
+| `VERDICTUM_AI_BATCH_POLL_SECONDS` | `60` | `60` | How often a draft job that waits for its batch checks it | 5 to 3600 seconds; the job holds no worker or lock while it waits |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider, and only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider |
 | `VERDICTUM_USD_INR_RATE` | `95.95` | `95.95` | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
-| `VERDICTUM_SMTP_HOST` | empty | empty | Mail server for outgoing e-mail; empty turns e-mail off ([§5.10](#510-outgoing-e-mail-smtp)) | Host name or IP address, no scheme or path. Today only the AI budget alerts to firm administrators use it; invitation links are still copied by hand |
+| `VERDICTUM_SMTP_HOST` | empty | empty | Mail server for outgoing e-mail; empty turns e-mail off ([§5.10](#510-outgoing-e-mail-smtp)) | Host name or IP address, no scheme or path. Today the AI budget alerts to firm administrators and the batch-draft e-mails to lawyers use it; invitation links are still copied by hand |
 | `VERDICTUM_SMTP_PORT` | `587` | `587` | Port of the mail server | 1–65535. Usually 587 with `starttls`, 465 with `tls` |
 | `VERDICTUM_SMTP_SECURITY` | `starttls` | `starttls` | How the connection is protected | `starttls` (upgrade a plain connection; refused if the server does not offer it), `tls` (TLS from the start), `none` (clear text, for a relay on the same host only). Certificates are verified. **Production: `none` together with a password is refused** |
 | `VERDICTUM_SMTP_USERNAME` / `VERDICTUM_SMTP_PASSWORD` | unset | empty | Sign-in at the mail server | Set both or neither. The password is a secret: keep it in `.env` only (compose has no default for it); it is never logged |
@@ -360,16 +362,26 @@ clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.m
 
 ### 5.10 Outgoing e-mail (SMTP)
 
-Verdictum sends one kind of e-mail: the AI budget alert. When a firm first reaches 90% and 100% of its monthly AI
-budget in a UTC month, each active administrator of the firm gets one e-mail per threshold, in their own interface
-language, with the spend and the budget and links to *Usage and costs* and the budget setting
-(`VERDICTUM_PUBLIC_URL`). A 90% alert that has not gone out yet when the budget is used up is replaced by the 100%
-one. The moment is also written to the audit log (`firm.ai_budget_threshold_reached`), with or without e-mail
-([AI costs](ai-costs.md#when-the-firms-ai-budget-is-used-up)). Invitation links are still copied by hand, and there
-is no password reset by e-mail.
+Verdictum sends two kinds of e-mail:
+
+- **The AI budget alert.** When a firm first reaches 90% and 100% of its monthly AI budget in a UTC month, each
+  active administrator of the firm gets one e-mail per threshold, in their own interface language, with the spend
+  and the budget and links to *Usage and costs* and the budget setting (`VERDICTUM_PUBLIC_URL`). A 90% alert that
+  has not gone out yet when the budget is used up is replaced by the 100% one. The moment is also written to the
+  audit log (`firm.ai_budget_threshold_reached`), with or without e-mail
+  ([AI costs](ai-costs.md#when-the-firms-ai-budget-is-used-up)).
+- **The batch-draft e-mail** (since 2026-11-03). A draft generated in batch mode ([AI costs
+  §5.6](ai-costs.md#56-batch-drafting)) can take up to 24 hours, so the lawyer who started it gets one e-mail when
+  it is ready or could not be finished, in their interface language, with a link to the draft
+  (`VERDICTUM_PUBLIC_URL/cases/<id>/drafts/<id>`). It names no case and no draft title. Drafts generated the normal
+  way send none.
+
+Invitation links are still copied by hand, and there is no password reset by e-mail.
 
 E-mail is **off by default** (`VERDICTUM_SMTP_HOST` empty): the alert is then recorded with the e-mail status
-`skipped_no_smtp` and nothing is sent. To turn it on, set in `.env` and run `docker compose up -d`:
+`skipped_no_smtp`, the batch-draft e-mail job logs `draft_email.email_off`, and nothing is sent; the lawyer's
+notice on a batch draft then says to check back instead of promising an e-mail. To turn it on, set in `.env` and
+run `docker compose up -d`:
 
 ```bash
 VERDICTUM_SMTP_HOST=smtp.your-provider.example
@@ -383,12 +395,13 @@ VERDICTUM_SMTP_FROM=Verdictum <noreply@your.domain.tld>
 - The `worker` container sends the e-mail (it is on the `egress` network); the `api` container never does. The
   host's firewall must let the worker reach the mail server's port.
 - The sender domain needs SPF and DKIM records for the mail server you use, or the e-mails may land in spam.
-- One connection per alert; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
+- One connection per alert or draft; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
 - A server that cannot be reached, times out or answers `4xx` is tried again with the job queue's back-off (five
   attempts over about 15 minutes). A refused sign-in, a TLS failure or a refused address fails the job; it shows
-  under Admin → Jobs as *AI budget alert e-mail*, and *Retry* e-mails only the administrators who did not get it.
-- Logs name the alert, the threshold and the number of recipients, never an address, a subject, a body, an
-  amount or the password ([Security](security.md#outgoing-e-mail)).
+  under Admin → Jobs as *AI budget alert e-mail* (*Retry* e-mails only the administrators who did not get it) or
+  *Draft e-mail* (*Retry* sends it again). A failed e-mail never changes the draft.
+- Logs name the alert, the threshold and the number of recipients, or the draft, the user and the outcome, never
+  an address, a subject, a body, an amount or the password ([Security](security.md#outgoing-e-mail)).
 
 To check the configuration without spending money, lower a test firm's budget to a few cents on a stack with a
 paid provider, or look at the e-mail status of the alerts in the database (`firm_budget_alerts.email_status`); the
@@ -541,6 +554,7 @@ To move such a database to UTF-8 (take a backup first, and stop `api` and `worke
 | Credentials | none | `ANTHROPIC_API_KEY` | AWS credentials in the environment or an instance/task role; `VERDICTUM_BEDROCK_REGION` |
 | Where document content goes | Nowhere | Anthropic's API | The chosen AWS region (default `eu-central-1`, Frankfurt); whether requests stay in its geography depends on the endpoint type (see *Residency* below; verify) |
 | Refusal fallback | – | Yes (`VERDICTUM_AI_FALLBACKS`), for Opus 5.5 and Sonnet 5.5, not for Haiku 5.5 | No |
+| Batch drafting (half price, within 24 hours) | Simulated offline | Yes, where a firm administrator switches it on (`VERDICTUM_AI_BATCH_ENABLED`); not covered by zero data retention | No (Bedrock's batch inference is a different API) |
 | Cost | 0 (usage rows still recorded) | Per token, see [AI pipeline §13](ai-pipeline.md#13-cost-tracking-and-budgets) | Billed by AWS. Verdictum estimates it with the Anthropic list prices of the same model in `backend/verdictum/ai/pricing.py`; Bedrock regional prices are not modelled |
 | Verification status | Used for all development and tests | Unit-tested with fake SDK clients; **no real API call was made during development** | Unit-tested; **not run against AWS** |
 

@@ -204,6 +204,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **What happens** | The `draft.generate` job walks the template's sections in order. **Fixed** sections are rendered from the template with allowlisted placeholders only (case title, reference number, client, opposing party, today, firm name); an empty case field becomes a `[[HIÁNYZÓ: …]]` marker (`[[MISSING: …]]` in English, Hindi and Marathi templates) and an unknown placeholder is kept verbatim and flagged. Each **AI** section is written by one Claude call that sees selected case passages, the latest succeeded analysis results (if any) and the sections written so far. The prompt (`backend/verdictum/ai/prompts/draft_section.md`, or `draft_section_in.md` for India-profile firms) requires sources with verbatim quotes for every paragraph that states facts, and a missing-data marker instead of invented data. Sources are verified on the server. |
 | **Language** | Hungarian firms draft in Hungarian. India-profile firms draft in the template's language (the nine India starter templates are in English, Hindi or Marathi), or in the case language if the profile does not allow the template's language. A revision keeps the draft's language. When the profile offers several languages, the template picker shows each template's language. |
 | **Progress** | `generation_progress {done, total}` is committed after every section. The editor polls every 2 s and shows a progress indicator. A retried job resumes after the last finished section, unless the template was replaced in the meantime (then it starts over). |
+| **Batch mode** | Where the firm's administrator switched batch drafting on ([6.7](#67-firm-settings-and-ai-budget)), the draft is created with `generation_mode: "batch"`: each AI section is submitted to the Message Batches API as a batch of one request (half price), and the job waits without a worker or a lock, checks the batch every `VERDICTUM_AI_BATCH_POLL_SECONDS` (default 60 s) and goes on with the next section once it has ended. The result goes through the same verification. The draft page and list show *Batch* with the progress ("Prepared at half price: usually ready within an hour, at the latest within 24 hours"), and poll every 30 s instead of 2 s. The lawyer who started the draft gets an e-mail when it is ready or could not be finished (`draft.email`, only where e-mail is configured). An expired request (24 hours) or a server error is submitted again within the job's attempts; a refused section has no fallback in a batch. Deleting the draft cancels its pending batch. Revisions always run the normal way. |
 | **Result** | Version 1 (`source: ai_generate`). The draft's `generation_state` returns to `idle`. |
 
 ### 2.9 Review, edit and revise
@@ -366,7 +367,8 @@ stateDiagram-v2
 - **Failed initial generation.** If the first generation fails, the draft has no version (`current_version_no = 0`) and cannot be revised (`409 conflict`). Recover by retrying the job from Admin → Jobs (it resumes after the last finished section), or create a new draft.
 - **Failed revision.** The current version stays untouched, and `generation_error_code` says why.
 - **Manual edits** do not change `generation_state`. They are refused while it is `running`.
-- **Stale jobs.** Each job carries a request id. A job whose request was superseded, or whose draft was deleted, finishes as a no-op.
+- **Stale jobs.** Each job carries a request id. A job whose request was superseded, or whose draft was deleted, finishes as a no-op (a pending batch of a deleted draft is canceled first).
+- **Batch mode.** While a batch draft waits for a section's batch, `generation_state` stays `running` and the job is `queued` with a later `run_after` ([3.5](#35-background-job)).
 
 ### 3.4 Draft review status
 
@@ -391,7 +393,7 @@ stateDiagram-v2
 
 ### 3.5 Background job
 
-`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate` and `draft.revise`.
+`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email` and `draft.email` (the e-mail about a batch draft).
 
 ```mermaid
 stateDiagram-v2
@@ -399,6 +401,7 @@ stateDiagram-v2
     queued --> running : claimed by a worker, SKIP LOCKED on PostgreSQL
     running --> succeeded : handler finished
     running --> queued : retryable error or stale lock, attempts left
+    running --> queued : waits for a batch result (JobDeferred), attempt not counted
     running --> failed : permanent error, or attempts exhausted
     failed --> queued : firm admin retries, attempts reset to 0
 ```
@@ -408,7 +411,8 @@ stateDiagram-v2
 | Attempts per job | 3 (`max_attempts`) |
 | Retry backoff | `30 s × 2^attempts`, i.e. 60 s after the first attempt and 120 s after the second |
 | Stale lock | A `running` job whose lock is older than 15 minutes is re-queued, or failed with `stale_lock` if it has no attempts left. Long jobs refresh their lock while they make progress: OCR runs during OCR, analysis jobs before and after their AI call, draft and revision jobs after every section, and every AI call of a job (vision OCR included) every minute while it runs, from a heartbeat thread that stops as soon as the job is no longer this run's. A run whose job another worker took over leaves the job's state to that run when it ends. |
-| Retryable errors | `RetryableJobError` (storage or database unavailable) and AI transient errors (`ai_unavailable`) |
+| Retryable errors | `RetryableJobError` (storage or database unavailable) and AI transient errors (`ai_unavailable`, and `ai_batch_expired` for a batch request that expired) |
+| Waiting | A handler that waits for something outside Verdictum (a draft job waiting for its Message Batches result) raises `JobDeferred`: its work is committed, the job goes back to `queued` with `run_after` that far ahead (`VERDICTUM_AI_BATCH_POLL_SECONDS`), its lock is cleared and the attempt does not count |
 | On permanent failure | The handler's failure hook marks the domain row `failed` with an error code, in a fresh transaction |
 | Payload | Ids only, at most 4 KB. Document text, questions and feedback never enter the queue. |
 
@@ -641,6 +645,7 @@ Use this when a user has lost both their authenticator and their recovery codes.
 | `default_content_language` | The default language of new cases and uploads; one of the profile's languages (`hu`; or `en`, `hi`, `mr`). |
 | `ocr_vision_fallback` | The firm's switch for vision OCR of scanned pages (it also needs the deployment switch `VERDICTUM_OCR_VISION_FALLBACK`); off by default for new India-profile firms. |
 | AI model and effort per feature | A separate card on the same page, `GET`/`PATCH /api/admin/ai-settings` (`frontend/src/features/admin/AiModelSettingsCard.tsx`). For each feature (guided analysis, draft generation, *Revise with AI*, questions and answers, AI reading of scanned pages) the administrator keeps the deployment default or picks Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5 and an effort (`low` to `max`). A Haiku choice shows a warning (cheaper, weaker legal reasoning, no fallback on refusal, five times the price above 100,000 prompt tokens, so at most 80,000 tokens of case passages per call); at the efforts `xhigh` and `max` a hint says that an answer can be cut off at the feature's output cap and shows that cap; with the demo provider a note says that nothing calls Claude. Saving asks for confirmation and lists every change as previous → new. From then on new AI work of every lawyer and assistant of the firm uses the choice; a running job keeps its model. Each changed feature is audited as `firm.ai_model_settings_changed` with the previous and new model and effort. Lawyers and assistants never see the card or the values. |
+| Batch drafting | A separate card below it (`frontend/src/features/admin/BatchDraftingCard.tsx`), `batch_drafting` of `GET`/`PATCH /api/admin/ai-settings`. Off by default. When on, new drafts of the firm are generated through the Message Batches API at half price, usually within an hour and at the latest within 24 hours, and the lawyer gets an e-mail when the draft is ready ([2.8](#28-generate-a-draft-from-a-template)). The card lists the trade-offs (no refusal fallback in a batch, not covered by zero data retention) and asks for a confirmation; it is disabled with the reason on Amazon Bedrock or with `VERDICTUM_AI_BATCH_ENABLED=false`. Each change is audited as `firm.ai_batch_drafting_changed`. Administrators only. |
 | `monthly_ai_budget_usd` | `null` means unlimited and `0` disables AI (0–100,000 USD, two decimals; stored in US$). The Hungarian interface takes it in US$; the English, Hindi and Marathi interface in whole rupees at the fixed rate `VERDICTUM_USD_INR_RATE` (saved as `round(rupees / rate, 2)` US$, shown back in whole rupees), with a hint naming the rate and that AI costs are billed in US$. Once the month-to-date spend (UTC calendar month) reaches the budget, new analysis, Q&A, draft and revision requests get `402 ai_budget_exceeded`. Raising the budget unblocks them immediately. The check runs when a request is made: jobs that are already queued still run, so the spend can overshoot the budget slightly. Vision OCR checks the budget page by page and is skipped once it is used up. What a lawyer sees then and what keeps working: [AI costs, "When the firm's AI budget is used up"](ai-costs.md#when-the-firms-ai-budget-is-used-up). |
 
 ### 6.8 Taxonomy

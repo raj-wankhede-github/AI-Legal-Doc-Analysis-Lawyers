@@ -52,18 +52,18 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 |---|---:|---|---|---|
 | `common` | 149 | navigation, roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 56 | sign-in, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 92 | API error codes, password rules | MT, review pending | MT, review pending |
+| `errors` | 95 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 158 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
 | `documents` | 132 | upload, document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
-| `drafts` | 187 | drafting, versions, review, revision, comparison | MT, review pending | MT, review pending |
+| `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 442 | users, invitations, usage (with the cut-off answers per AI feature), budget notice, audit log (with the AI budget alert), jobs, settings, AI model and effort per feature (with the output cap hint), categories | MT, review pending | MT, review pending |
+| `admin` | 471 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert), jobs, settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,555** | | | |
+| **Total** | **1,593** | | | |
 
-The 1,555 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,593 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -92,7 +92,11 @@ follow-up FU-1: the notice and tooltip of the AI buttons while the firm's AI bud
 keys of the AI budget alert of 2026-11-02 (FU-2: `admin:audit.actions.firm_ai_budget_threshold_reached` and
 `admin:jobs.kinds.budget_alert_email`), plus 7 keys of the output cap of 2026-11-02 (follow-up FU-4:
 `admin:ai_models.cap_hint` and the 6 `admin:usage.by_feature.*` keys of the table *Cut-off answers by feature*),
-minus `admin:ai_models.in_use`, which no component used and which was removed on 2026-11-02 (follow-up FU-10).
+minus `admin:ai_models.in_use`, which no component used and which was removed on 2026-11-02 (follow-up FU-10),
+plus 38 keys of batch drafting of 2026-11-03 (follow-up FU-8: the 25 `admin:batch_drafting.*` keys of the
+administrator's card, `admin:audit.actions.firm_ai_batch_drafting_changed`, `admin:jobs.kinds.draft_email`,
+`admin:usage.recent.batch` and `admin:usage.recent.batch_hint`, the 6 `drafts:generation.batch_*` keys of the
+lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and `errors:ai_batch_unavailable`).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -132,6 +136,27 @@ feature's output cap; Hindi "{{effort}} प्रयास स्तर पर C
 `admin:ai_models.haiku_warning`, which now says that Claude Haiku 5.5 gets at most 80,000 tokens of case passages
 per call (Hindi अंश and Marathi उतारे for *passages*, as in the analysis texts). Hindi sentences end with the danda
 and Marathi ones with the full stop. `admin:ai_models.in_use` was removed from all four bundles (FU-10).
+
+The Hindi and Marathi texts of the 38 batch drafting keys of 2026-11-03 (follow-up FU-8) are machine-written,
+**native review pending**; the Hungarian ones were written with the English ones. Terms: *batch* is बैच in Hindi
+and बॅच in Marathi (the Marathi *mode* is पद्धत, "बॅच पद्धतीने"; the Hindi one मोड), *kötegelt* / *köteg* in
+Hungarian (*kötegelt tervezetkészítés* for *batch drafting*); *zero data retention* is kept in English in brackets
+after शून्य डेटा प्रतिधारण (Hindi), शून्य डेटा जतन (Marathi) and *nulla adatmegőrzés* (Hungarian); *half price* is
+आधी कीमत (Hindi), निम्मी किंमत (Marathi) and *fél ár* (Hungarian). For example `admin:batch_drafting.title` Hindi "बैच
+में मसौदा निर्माण (आधी कीमत)", Marathi "बॅचमध्ये मसुदा निर्मिती (निम्म्या किमतीत)", Hungarian "Kötegelt tervezetkészítés
+(fél áron)", and `drafts:generation.batch_title` Hindi "मसौदा बैच मोड में तैयार हो रहा है", Marathi "मसुदा बॅच पद्धतीने
+तयार होत आहे", Hungarian "A tervezet kötegelt módban készül". Hindi sentences end with the danda and Marathi ones
+with the full stop.
+
+**Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
+or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
+`backend/verdictum/services/draft_emails.py` (`TEXTS`, one `DraftEmailTexts` per language): the titles (Hindi
+"आपका मसौदा तैयार है" / "आपका मसौदा पूरा नहीं हो सका", Marathi "तुमचा मसुदा तयार आहे" / "तुमचा मसुदा पूर्ण होऊ शकला नाही",
+Hungarian "Elkészült a tervezete" / "A tervezetét nem sikerült elkészíteni"), the main sentences, the labels *Firm*
+and *Open the draft*, a confidentiality note (the e-mail names no case and no document) and the closing line. The
+Hindi and Marathi texts are machine-written, **native review pending**; the greetings are those of the budget alert
+e-mail below. `backend/tests/test_draft_emails.py` checks that every Hindi text ends with the danda and has no
+full stop between sentences, and that no Marathi text has a danda.
 
 **Texts outside the interface bundles: the AI budget alert e-mail.** The e-mail that the worker sends to a firm's
 administrators when the firm first reaches 90% and 100% of its monthly AI budget in a month is written in the

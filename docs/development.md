@@ -228,7 +228,11 @@ empty means `VERDICTUM_ANTHROPIC_MODEL`, default `claude-opus-5-5`) and effort (
 administrator can override both per feature (Admin → Settings, `GET`/`PATCH /api/admin/ai-settings`, stored in
 `firms.ai_model_settings` since migration `0004`, audited as `firm.ai_model_settings_changed`);
 `backend/verdictum/ai/model_choice.py` (`resolve`) is the one place that decides. Q&A uses the 1-hour prompt cache
-(`VERDICTUM_AI_QA_CACHE_TTL=1h`). Prices and trade-offs: [AI costs](ai-costs.md#2-model-and-effort-per-feature).
+(`VERDICTUM_AI_QA_CACHE_TTL=1h`). Draft generation can run through the Message Batches API at half price where a firm
+administrator switched batch drafting on (`firms.ai_batch_drafting`, migration `0006`, `backend/verdictum/ai/batch.py`;
+the job waits with `jobs.JobDeferred`; [ADR 0016](adr/0016-batch-drafting-with-waiting-jobs.md)); the demo provider
+simulates batches, and the tests use a fake batch provider or the real SDK on a mock transport. Prices and
+trade-offs: [AI costs](ai-costs.md#2-model-and-effort-per-feature).
 Make no paid Claude API call without the product owner's go-ahead; the demo provider is enough for tests and gates.
 
 > **Status:** no real Claude API key was used during development. All AI behaviour in this repository was

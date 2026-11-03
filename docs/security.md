@@ -51,7 +51,8 @@ Security-relevant decisions: [ADR 0003 sessions and CSRF](adr/0003-server-side-s
 [ADR 0011 provider abstraction and Bedrock EU](adr/0011-claude-provider-abstraction-bedrock-eu.md) ·
 [ADR 0012 offline demo provider](adr/0012-offline-demo-provider.md) ·
 [ADR 0013 Docker Compose behind Caddy](adr/0013-single-host-docker-compose-behind-caddy.md) ·
-[ADR 0015 legal profiles and content languages](adr/0015-legal-profiles-and-per-document-content-language.md)
+[ADR 0015 legal profiles and content languages](adr/0015-legal-profiles-and-per-document-content-language.md) ·
+[ADR 0016 batch drafting](adr/0016-batch-drafting-with-waiting-jobs.md)
 
 ---
 
@@ -308,6 +309,23 @@ Since 2026-10-28 a firm administrator chooses the Claude model and effort of eac
 | Allow-lists, not free text: a firm can only pick `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5` and an effort that model accepts; anything else is `422` and nothing is stored. A stored entry that no longer passes the check is ignored (the deployment default applies) | `ai/model_choice.py` (`FIRM_MODELS`, `MODEL_EFFORTS`, `resolve`) | `test_admin_ai_settings.py::test_invalid_choices_are_rejected_with_field_codes`, `::test_a_stored_entry_that_is_no_longer_allowed_falls_back_to_the_default` |
 | Audited: one `firm.ai_model_settings_changed` per changed feature with the previous and new model and effort | `services/admin/ai_settings.py::update_ai_settings` | `test_admin_ai_settings.py::test_each_changed_feature_is_audited_with_previous_and_new_values` |
 | Claude Haiku 5.5 requests carry no server-side fallback parameter or beta (it has none) | `ai/anthropic_provider.py`, `ai/model_choice.py::supports_server_fallback` | `test_ai_anthropic_provider.py::test_haiku_requests_never_carry_fallbacks_or_the_beta` |
+
+### Batch drafting (Message Batches API)
+
+Since 2026-11-03 a firm administrator can let draft generation use Anthropic's Message Batches API at half price
+(`firms.ai_batch_drafting`, migration `0006`; [ADR 0016](adr/0016-batch-drafting-with-waiting-jobs.md)). The data
+sent is the same as for a direct drafting call, but batch requests are **not covered by zero data retention**
+([Batch requests and zero data retention](#batch-requests-and-zero-data-retention)).
+
+| Control | Code | Proving tests |
+|---|---|---|
+| Admin-only, like the model settings: `batch_drafting` of `GET`/`PATCH /api/admin/ai-settings`; lawyers and assistants get `403`, anonymous requests `401`; `PATCH` needs CSRF; the card renders and fetches nothing for other roles; nothing of it reaches other roles' responses | `api/admin.py`, `services/admin/ai_settings.py`, `frontend/src/features/admin/BatchDraftingCard.tsx` | `test_admin_ai_settings.py::test_only_firm_admins_can_switch_batch_drafting`, `::test_batch_drafting_needs_csrf_and_a_session`, `::test_the_batch_setting_reaches_no_non_admin_response`, `BatchDraftingCard.test.tsx` |
+| Firm-scoped and audited: stored on the caller's firm row; one `firm.ai_batch_drafting_changed` with the previous and new value per change; migration `0006` adds two columns, no table, policy or grant | `services/admin/ai_settings.py::update_ai_settings`, `backend/alembic/versions/0006_batch_drafting.py` | `test_admin_ai_settings.py::test_batch_drafting_is_per_firm`, `::test_an_admin_switches_batch_drafting_and_each_change_is_audited`, `test_migrations.py::test_offline_sql_of_0006_adds_only_the_two_batch_columns` |
+| The deployment decides where it is possible: never on Amazon Bedrock, never with `VERDICTUM_AI_BATCH_ENABLED=false` (409 `ai_batch_unavailable`); switching off is always possible | `ai/batch.py::unavailable_reason` | `test_admin_ai_settings.py::test_batch_drafting_cannot_be_switched_on_where_the_deployment_cannot_use_it` |
+| Batch requests carry no `fallbacks` parameter or beta, and the same prompts, schema and passages as a direct call | `ai/anthropic_provider.py::submit_structured_batch` | `test_ai_batch_provider.py::test_a_batch_request_is_the_direct_request_without_the_fallback` |
+| Tenant scope of a waiting job: the draft is loaded by id and the job's firm; the passages of a batch result are read again by chunk id within the draft's case and firm, `ready` documents only; the job payload and the draft's progress hold ids only (batch id, chunk ids) | `services/drafting.py`, `ai/context.py::restore_selection` | `test_ai_context.py::test_a_restored_selection_never_reads_another_case_or_firm`, `test_drafts_batch.py` |
+| A deleted draft's pending batch is canceled at the job's next run | `services/drafting.py::_cancel_orphaned_batch` | `test_drafts_batch.py::test_deleting_a_waiting_draft_cancels_its_batch` |
+| The e-mail to the lawyer holds ids only (see [Outgoing e-mail](#outgoing-e-mail)) | `services/draft_emails.py` | `test_draft_emails.py` |
 
 ### AI budget alerts and outgoing e-mail
 
@@ -733,7 +751,7 @@ maps the controls to the OWASP list.
 | Provider (`VERDICTUM_LLM_PROVIDER`) | Data sent | Where |
 |---|---|---|
 | `demo` (default) | Nothing; deterministic offline output, labelled as demo | Local |
-| `anthropic` | System prompt, case metadata, selected passages of one case (≤ context budget) labelled with their document file names and page labels, lawyer guidance or question, previous verified results (ids stripped by `prompt_view`); for drafting also the template outline and section instructions, and for a revision the current section text and the reviewer's feedback | Anthropic Claude API |
+| `anthropic` | System prompt, case metadata, selected passages of one case (≤ context budget) labelled with their document file names and page labels, lawyer guidance or question, previous verified results (ids stripped by `prompt_view`); for drafting also the template outline and section instructions, and for a revision the current section text and the reviewer's feedback. With batch drafting the same drafting requests go through the Message Batches API ([below](#batch-requests-and-zero-data-retention)) | Anthropic Claude API |
 | `bedrock` | Same as `anthropic` | AWS Bedrock in `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`). The default model, Claude Opus 5.5, is listed on the Global endpoint type, which can route requests across regions; whether requests from `eu-central-1` stay in the EU is not confirmed (status 2026-10-27, verify; [Residency options](#residency-options)) |
 | Vision OCR fallback (`VERDICTUM_OCR_VISION_FALLBACK=true`, off by default, **and** the firm's switch, off for new India-profile firms; never with `demo`) | Rendered **page images** of scanned PDFs | The configured provider |
 
@@ -759,10 +777,19 @@ Vision OCR is the only path on which images of client documents go to the AI pro
 5. **Back.** The returned text becomes the page text; the call is recorded in `ai_usage` (purpose `ocr.vision`,
    tokens, cost, status). A failed call leaves the page as Tesseract or the text layer left it, with a warning.
 
-Prompt caching uses ephemeral `cache_control` blocks on the provider side; the cached prefix (system prompt and
-case passages) lives there for 5 minutes after its last use, for Q&A for 1 hour (`VERDICTUM_AI_QA_CACHE_TTL`,
-`5m` shortens it). No Claude API key was used during development: all AI behaviour was exercised through the
-offline demo provider and fake clients.
+### Batch requests and zero data retention
+
+With batch drafting on ([Batch drafting](#batch-drafting-message-batches-api)), each AI section of a new draft is
+sent as a Message Batches request: the same system prompt, case passages, case metadata and instructions as a
+direct drafting call. Anthropic's batch page (read 2026-11-03) lists the feature as **not eligible for zero data
+retention** ("29-day retention; async storage required"): "Results are only available for a limited time (29
+days), and follow Anthropic's data retention policy". A firm whose agreement with Anthropic relies on zero data
+retention should leave batch drafting off; the administrator's card says so before it is switched on. Batch
+drafting is not available on Amazon Bedrock.
+Prompt caching uses ephemeral `cache_control` blocks on the provider side; the cached prefix (system prompt and case
+passages) lives there for 5 minutes after its last use, for Q&A and batch drafting requests for 1 hour
+(`VERDICTUM_AI_QA_CACHE_TTL`, `5m` shortens it for Q&A). No Claude API key was used during development: all AI
+behaviour was exercised through the offline demo provider and fake clients.
 
 ## Privacy and GDPR considerations
 
@@ -835,7 +862,9 @@ Which ones apply depends on the deployment:
 - **AWS**, when `bedrock` is selected;
 - the **mail provider**, when SMTP is configured: it receives the AI budget alerts, that is the administrators'
   names and e-mail addresses, the firm's name, the month's AI spend and the budget, and links to the instance
-  (no document content);
+  (no document content), and the batch-draft e-mails, that is the lawyer's name and e-mail address, the firm's
+  name, the day the draft was started and a link to the draft (ids only; no case or draft title, no document
+  content);
 - the ACME certificate authority (Let's Encrypt or ZeroSSL), which receives the domain name only.
 
 There are no analytics, CDNs or external fonts. See [Third-party components](third-party.md).
@@ -950,20 +979,27 @@ table) or a superuser could, so the owner credentials stay out of the running ap
 
 ### Outgoing e-mail
 
-Verdictum sends one kind of e-mail: the AI budget alert to a firm's active administrators (once per threshold, 90%
-and 100%, and UTC month; [Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)). It is off unless
-`VERDICTUM_SMTP_HOST` is set. Only the background job `budget_alert.email` sends it (`services/mail.py`, standard
-library `smtplib`), in the `worker` container; no API request opens an SMTP connection (in the development-only
-embedded-worker mode the job runs inside the API process).
+Verdictum sends two kinds of e-mail ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)), both off unless
+`VERDICTUM_SMTP_HOST` is set: the AI budget alert to a firm's active administrators (once per threshold, 90% and
+100%, and UTC month), and, since 2026-11-03, the batch-draft e-mail to the lawyer who started a draft in batch mode
+(once, when the draft is ready or could not be finished; drafts generated the normal way send none). Only the
+background jobs `budget_alert.email` and `draft.email` send them (`services/mail.py`, standard library `smtplib`),
+in the `worker` container; no API request opens an SMTP connection (in the development-only embedded-worker mode
+the job runs inside the API process).
 
-- **Content:** the administrator's name, the firm's name, the month, the spend and the budget (US$ or rupees, as
-  the interface shows them) and links to the usage page and the settings. No document content, case data or
-  sign-in link. Plain text, marked `Auto-Submitted: auto-generated`.
+- **Content:** budget alert: the administrator's name, the firm's name, the month, the spend and the budget (US$ or
+  rupees, as the interface shows them) and links to the usage page and the settings. Batch-draft e-mail: the
+  lawyer's name, the firm's name, the day the draft was started (UTC) and a link to the draft built from ids
+  (`VERDICTUM_PUBLIC_URL/cases/<id>/drafts/<id>`); no case or draft title, because a title can name a client. No
+  document content, case data or sign-in link in either. Plain text, marked `Auto-Submitted: auto-generated`.
+- **Recipient of a batch-draft e-mail:** the user who started the draft, else the draft's creator, only if the
+  account is active in the draft's firm (`services/draft_emails.py::recipient`); otherwise nothing is sent.
 - **Secret:** `VERDICTUM_SMTP_PASSWORD` comes from `.env` (compose has no default for it), is a `SecretStr`, and is
   only handed to `smtplib.SMTP.login`. Production refuses it with `VERDICTUM_SMTP_SECURITY=none`.
 - **Logs and job errors:** ids, the threshold, counts and error codes only (`budget_alert.sent`,
-  `budget_alert.recipient_refused` with the user id, `budget_alert.mail_unavailable`). Addresses, names,
-  subjects, bodies, amounts and the password are never logged, and a mail server's reply is never copied into a
+  `budget_alert.recipient_refused` with the user id, `budget_alert.mail_unavailable`; `draft_email.sent`,
+  `draft_email.mail_unavailable` and `draft_email.mail_refused` with the draft and user ids and the outcome). Addresses,
+  names, subjects, bodies, amounts and the password are never logged, and a mail server's reply is never copied into a
   log line or `jobs.last_error`.
 - **Records:** `firm_budget_alerts.emailed_user_ids` keeps the ids (not the addresses) of the administrators
   reached, so a retried job does not write to anyone twice.
@@ -1038,7 +1074,7 @@ through the real login form and capture screenshots; they test no security behav
 ## Known gaps and residual risks
 
 Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added;
-items 12, 25 and 26 on 2026-10-27).
+items 12, 25 and 26 on 2026-10-27; item 27 on 2026-11-03).
 "Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
@@ -1069,6 +1105,7 @@ items 12, 25 and 26 on 2026-10-27).
 | 24 | The demo seed (`python -m verdictum.seed`) creates eight demo accounts (`…@kovacs-tarsai.example`, `admin@horvath-legal.example`, `…@deshpande-advocates.example`; one with MFA on and a secret that is never shown) that share one password, by default the public `Verdictum-Demo-2026!` | Anyone who knows the public password can sign in to a seeded stack that is reachable from a network | The public password is used only when `VERDICTUM_PUBLIC_URL` is a localhost address; the seed refuses `VERDICTUM_ENV=production`, and a run without `VERDICTUM_ENV` against a non-SQLite database; `--allow-production` also requires a password of its own (`--password-stdin` or `VERDICTUM_SEED_PASSWORD`) and a configuration that passes the production checks; the password must pass the policy and is printed only when it is the public default outside production; the compose `seed` service is opt-in (profile `demo`); existing accounts are never taken over, and the seed runs no other firm's background jobs. Seed only local evaluation stacks bound to `127.0.0.1`, and never a database with client data ([Deployment §12](deployment.md#12-production-readiness-checklist)) |
 | 25 | With a non-demo provider, case passages (and, with vision OCR, page images) leave the host; Claude on Bedrock has no in-India inference endpoint (Mumbai and Hyderabad offer the Global endpoint type only; status 2026-10-27, verify) | For India-profile firms, a transfer of personal data outside India under the DPDP Act ([DPDP](#india-dpdp-act-2023-and-dpdp-rules-2025)) | `demo` sends nothing; vision OCR starts off for India-profile firms; provider, region and contracts are the firm's decision with Indian counsel |
 | 26 | The Hindi and Marathi word lists behind quote verification (negations, negating prefixes) and the India prompts and starter templates are machine-written and not yet reviewed by native speakers or an Indian advocate | A fabricated quote with a negation the lists do not know could pass fuzzy verification; statutory references may be wrong | Fuzzy matches also need every number of the quote; "verify" markers, starter-template flags and lawyer review. Next: the planned native-speaker and advocate review |
+| 27 | Batch drafting sends drafting requests through the Message Batches API, which is not covered by zero data retention (29-day retention at Anthropic) and has no server-side refusal fallback | A firm relying on zero data retention would have case passages kept by Anthropic for up to 29 days | Off by default; only a firm administrator can switch it on, after a dialog that says so; not available on Bedrock; `VERDICTUM_AI_BATCH_ENABLED=false` forbids it for the deployment |
 
 ## Production hardening checklist
 

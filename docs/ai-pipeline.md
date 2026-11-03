@@ -554,6 +554,7 @@ Verdictum uses two ephemeral cache breakpoints per request (the API allows four)
 | Call | Breakpoint 1 | Breakpoint 2 | Lifetime (TTL) | Not cached |
 |---|---|---|---|---|
 | Structured (analysis, drafting, revision) | system block | passage bundle (first user block) | 5 minutes (`{"type": "ephemeral"}`) | step instruction |
+| Batch drafting request (Message Batches) | system block | passage bundle | 1 hour (`"ttl": "1h"`): the sections are submitted one after another, usually more than 5 minutes apart | section instruction |
 | Citations (Q&A) | system block | last document block | `VERDICTUM_AI_QA_CACHE_TTL`: 1 hour by default (`"ttl": "1h"`), or 5 minutes | question prompt |
 | Vision OCR | none | none | none | everything |
 
@@ -1101,6 +1102,56 @@ result only if its fingerprint still matches: the template version for generatio
 for revision. The pending request, including feedback, lives in `Draft.generation_progress`, not in the job
 payload.
 
+### Batch mode (Message Batches, follow-up FU-8)
+
+Where the firm's administrator switched batch drafting on (`firms.ai_batch_drafting`; [ADR
+0016](adr/0016-batch-drafting-with-waiting-jobs.md); costs in [AI costs §5.6](ai-costs.md#56-batch-drafting)), a
+new draft's request says `"batch": true` and the AI sections of its generation job go through the Message Batches
+API instead of one direct call each. Everything else of the flow above stays: the same prompt, the same
+`DraftSectionOutput` schema, effort and output cap, the same post-processing and verification.
+
+```mermaid
+flowchart TD
+    N["AI section"] --> PB{"partial.batch pending<br/>for this section?"}
+    PB -- no --> SUB["submit_structured_batch<br/>one request, custom_id draft-id-index,<br/>no fallbacks, 1-hour cache"]
+    SUB --> REC["store partial.batch: batch id, custom_id,<br/>provider, model, time, selection chunk ids;<br/>batch id on the job"]
+    REC --> W["commit, JobDeferred(poll seconds)<br/>job queued, no lock, attempt not counted"]
+    PB -- yes --> ST["batch_state"]
+    ST -- in_progress --> W
+    ST -- unreachable --> W
+    ST -- "ended" --> RES["structured_batch_result<br/>stop reason, then validation"]
+    RES -->|succeeded| OK["usage row at half price (batch)<br/>restore the recorded selection"]
+    RES -->|expired, server error| RT["drop partial.batch, failure row,<br/>job retry submits again"]
+    RES -->|refusal, truncation, unusable| FL["as a direct call<br/>(optional section: placeholder)"]
+    OK --> V["ai_section_from_output, next section"]
+```
+
+- **Submission.** `AnthropicProvider.submit_structured_batch` sends the parameters of a direct structured call as
+  one request of a batch (`client.messages.batches.create`), without `fallbacks` or the fallback beta (a batch has
+  none), never streamed, with both cache breakpoints on the 1-hour lifetime (§5).
+- **Waiting.** The job raises `jobs.JobDeferred(VERDICTUM_AI_BATCH_POLL_SECONDS)`: the runner commits, puts the job
+  back to `queued` with a later `run_after`, clears the lock and does not count the attempt. No worker and no job
+  lock is held while the batch runs. Each later run checks `processing_status`; a re-run never submits a second
+  batch for a section that has one pending (also after a stale-lock re-queue or an administrator's retry).
+- **Result.** The request's line of the results is read like a direct answer (`_check_stop`, then validation). The
+  usage row has `batch = true`, the batch id as `request_id`, `latency_ms` from submission to result, and half
+  the price. The sources are verified against the passage selection recorded at submission
+  (`ai/context.restore_selection`), so a document uploaded or deleted meanwhile cannot shift the refs.
+- **Failures.** `expired` (24 hours, not billed) and a server-side `errored` result raise retryable errors
+  (`ai_batch_expired`, `ai_unavailable`): the pending batch is dropped and the job's retry submits the section
+  again, within the job's three attempts. An `invalid_request_error` is a request error. A refusal raises
+  `ai_refused` as a direct call would, but without the server-side fallback: the message says so. A batch still
+  without a result 25 hours after submission is canceled and treated as expired; while the Batch API cannot be
+  reached the job keeps waiting, up to the same limit. A batch canceled outside Verdictum fails the section
+  (`ai_batch_canceled`).
+- **Deletion and the switch.** A job whose draft was deleted cancels its pending batch (the batch id is on the
+  job) and ends. With `VERDICTUM_AI_BATCH_ENABLED=false`, or a provider without batches, the sections still to be
+  written run directly; a batch already submitted is still collected.
+- **E-mail.** When the version is stored, or the failure hook marks the draft failed, a `draft.email` job is
+  queued in the same transaction for the lawyer who started the draft (`services/draft_emails.py`).
+- **Demo provider.** `DemoProvider` simulates batches: it computes the output at submission, keeps it in the
+  process, reports the batch as ended at the first check, and returns the direct output with `usage.batch` set.
+
 ### Revision (`draft.revise`)
 
 - Only the targeted AI sections are regenerated. These are the `section_keys` the lawyer picked (at most
@@ -1214,8 +1265,10 @@ The result is rounded half-up to 6 decimals (`COST_QUANTUM`).
 - **Overrides.** `pricing.set_price(model, ModelPrice(...))` overrides a rate at runtime, for example for
   negotiated or Bedrock regional prices. This is currently possible **in code only**; there is no environment
   variable yet. An override without `cache_write_1h` prices 1-hour writes at 2 times its input price.
-- **Known gaps in the table.** Bedrock's partner pricing may differ, and the Batch API and US-only inference
-  (`inference_geo`, 1.1 times) are not priced because Verdictum does not use them. Check the table against your
+- **Batch calls.** A call through the Message Batches API (`LLMUsage.batch`) costs `BATCH_PRICE_FACTOR` (0.5) of
+  the same call: every token, both cache writes and cache reads, the Haiku 5.5 tier chosen as usual.
+- **Known gaps in the table.** Bedrock's partner pricing may differ, and US-only inference (`inference_geo`, 1.1
+  times) is not priced because Verdictum does not use it. Check the table against your
   contract before relying on budgets.
 
 **Illustrative arithmetic, not a measurement.** Take a case whose passages make a 60,000-token bundle, with a
@@ -1281,6 +1334,9 @@ error carries `usage` when the provider answered, and messages never contain doc
 | `AITruncatedError` | `ai_output_truncated` | `stop_reason` is `max_tokens` or `model_context_window_exceeded` | no |
 | `AIConfigurationError` | `ai_misconfigured` | bad key or permissions, unknown model or endpoint, AWS credentials, unknown provider, missing demo generator | no |
 | `AIRequestError` | `ai_request_failed` | 400, 413 or 422 request errors; output that does not match the schema; an unexpected stop reason; a bad image | no |
+| `AIBatchExpiredError` (an `AIRetryableError`) | `ai_batch_expired` | a batch request expired (24 hours), its batch is gone, or no result 25 hours after submission | **yes** (the section is submitted again) |
+| `AIBatchPollError` (an `AIRetryableError`) | `ai_unavailable` | the Batch API could not be reached while a batch was checked or read | the draft job keeps waiting instead |
+| `AIBatchCanceledError` (an `AIRequestError`) | `ai_batch_canceled` | a batch request was canceled outside Verdictum | no |
 
 ### SDK exception mapping (`map_sdk_error`)
 
@@ -1434,6 +1490,7 @@ deliberately simple.
 | Streaming | Since 2026-11-02 a call whose `max_tokens` is above 21,333 is streamed and collected (`messages.stream(...).get_final_message()`); with the default caps only analysis is ([§3](#3-models-effort-and-other-settings)). Nothing is streamed to the browser: a Q&A answer still arrives in one piece | Stream Q&A answers to the screen if waiting for long answers becomes a problem (roadmap) |
 | Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
 | Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |
+| Batch drafting | Not exercised against the real Message Batches API (no paid call; the SDK's request shape and the result parsing are tested on a mock HTTP transport). A section refused in a batch has no fallback. Not available on Bedrock | One real batch draft on a test key before a firm switches it on; retry a refused section directly with the fallback ([FU-20](follow-ups.md#fu-20-retry-a-section-refused-in-a-batch-on-the-normal-api-with-the-server-side-fallback)) |
 | Pricing | Overrides only in code (`set_price`). Bedrock price tiers are not modelled | Add a `VERDICTUM_AI_PRICE_OVERRIDES` setting applied at start-up |
 | Budget | Soft limit; concurrent requests can overshoot | Reserve estimated cost before the call if hard caps are required |
 | Large cases | Lexical ranking only; no embeddings. Bundles differ per step for cases above the budget, which reduces cache reuse | Measure on real case sizes; consider embeddings or a cached per-case selection when needed |
@@ -1467,6 +1524,7 @@ are described in [Testing](testing.md).
 | `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 22 + 39 + 35 + 2 | Generation and revision jobs, resume, optional sections, flags (also flagging by hand and clearing a flag once the empty case field is filled in), demo drafting (page labels in the draft language, no passage quoted twice); the draft language (template before case language) and the notes in it (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |
 | `backend/tests/test_demo_analysis.py`, `test_demo_qa.py`, `test_demo_sample_fixtures.py`, `test_demo_sample_fixtures_in.py` | 35 + 24 + 6 + 8 | Demo generators for both profiles; English demo analyses in a Hindi or Marathi case; the seeded Indian questions; the English example questions on the Hungarian sample case; both sample-fixture sets quote their sample documents verbatim |
 | `backend/tests/test_admin_usage.py` | 29 | Usage report and budget status |
+| `backend/tests/test_ai_batch_provider.py`, `test_drafts_batch.py`, `test_draft_emails.py` | 39 + 18 + 18 (2026-11-03) | Batch drafting (FU-8): the request the SDK sends to the Message Batches API (real SDK on a mock transport), every result type, Bedrock, the demo batches, half prices; the generation job that submits, waits without a lock, collects, retries, cancels; the e-mail to the lawyer |
 
 The ten `tests/test_ai_*.py` files together collect 357 tests. Run only these AI-core tests from
 `backend/`:

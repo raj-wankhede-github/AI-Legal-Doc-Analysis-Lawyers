@@ -47,6 +47,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 - [Demo (offline) mode](#demo-offline-mode)
 - [Using the real Claude API or Amazon Bedrock](#using-the-real-claude-api-or-amazon-bedrock)
 - [AI model and effort per feature (firm admins only)](#ai-model-and-effort-per-feature-firm-admins-only)
+- [Batch drafting at half price (firm admins only)](#batch-drafting-at-half-price-firm-admins-only)
 - [Repository structure](#repository-structure)
 - [Documentation](#documentation)
 - [Status and roadmap](#status-and-roadmap)
@@ -519,7 +520,7 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
 - **1-hour Q&A cache:** Q&A keeps a case's documents in Claude's prompt cache for an hour instead of 5 minutes
   (`VERDICTUM_AI_QA_CACHE_TTL=1h`, the default; `5m` goes back). A follow-up question asked 5 to 60 minutes after
   the previous one then reads the cache instead of paying a new cache write. Analysis, drafting and revision keep
-  the 5-minute cache.
+  the 5-minute cache (batch drafting, below, uses the 1-hour one).
 - **Cost:** each call is priced at the rates of the model that answered, so *Admin > Usage and costs* shows the
   cost of the mix the firm chose. The prices, the estimated cost of each option (for example drafting, revision
   and Q&A on Sonnet 5.5 and vision OCR on Haiku 5.5: about 44% below all Opus 5.5 for a sample workload) and the
@@ -527,6 +528,35 @@ every lawyer and assistant of the firm. No deployment change or restart is neede
   and §5.5). What lawyers can and cannot do once the firm's monthly budget is used up is in
   [docs/ai-costs.md](docs/ai-costs.md#when-the-firms-ai-budget-is-used-up).
 - **Demo mode:** with the offline demo provider the setting is saved, but nothing calls Claude.
+
+## Batch drafting at half price (firm admins only)
+
+Since 2026-11-03 a firm administrator can let new drafts be generated through Anthropic's **Message Batches API**,
+which costs **half the normal price** but returns results later (the product owner's decision: drafting only, set
+by the administrator, an e-mail to the lawyer when the draft is ready). Background and costs:
+[docs/ai-costs.md §5.6](docs/ai-costs.md#56-batch-drafting),
+[ADR 0016](docs/adr/0016-batch-drafting-with-waiting-jobs.md).
+
+- **Where:** *Admin > Settings*, card *Batch drafting (half price)*, below the model card. API: `batch_drafting`
+  of `GET` and `PATCH /api/admin/ai-settings` ([docs/api.md §2.11](docs/api.md#211-administration-apiadmin)).
+  Off by default. Lawyers and assistants do not see the card or the value.
+- **What changes:** drafting costs half (input, output and cache); a draft is usually ready within an hour and at
+  the latest within 24 hours, instead of within minutes (each AI section is one batch, submitted when the previous
+  one has ended); the lawyer who started the draft gets an e-mail when it is ready or could not be finished (only
+  where e-mail is configured, `VERDICTUM_SMTP_HOST`); the draft page and list show *Batch* with the progress.
+- **What it costs besides money:** a batch has no server-side refusal fallback (a declined section is not retried
+  on another model), and the Batch API is not covered by zero data retention (Anthropic keeps batch requests and
+  results for 29 days). The card says both before it is switched on.
+- **Only drafting:** the guided analysis, *Revise with AI*, Q&A and the reading of scanned pages stay on the normal
+  API. Drafts already started keep their mode; the result of a batch draft is the same as the normal mode's, and
+  every check (verified quotes, flags, missing-data markers) runs the same way.
+- **Where it is not available:** on Amazon Bedrock (its batch inference is a different API), and where the
+  operator sets `VERDICTUM_AI_BATCH_ENABLED=false`; the card then shows why. With the offline demo provider the
+  batches are simulated and free. `VERDICTUM_AI_BATCH_POLL_SECONDS` (default 60) sets how often a waiting draft
+  checks its batch; a waiting draft holds no worker.
+- **Audit and usage:** each change writes *Batch drafting switched on or off* (`firm.ai_batch_drafting_changed`);
+  *Admin > Usage and costs* marks batch calls *Batch*, already at half price. The monthly budget is checked when a
+  draft is started, as before.
 
 ## Repository structure
 
@@ -602,12 +632,13 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   visible to administrators only) and taxonomy, usage and costs, the audit log with CSV export, the job monitor
   with retry. When the firm's monthly AI budget is nearly or fully used, administrators see a notice on every
   page (2026-10-30), and the moment 90% and 100% are first reached in a month is audited and e-mailed to them
-  (2026-11-02; e-mail over SMTP, off unless configured).
+  (2026-11-02; e-mail over SMTP, off unless configured). Batch drafting at half price through the Message Batches
+  API, switched on by the firm's administrator, with an e-mail to the lawyer when the draft is ready (2026-11-03).
 - **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
   translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migrations (`0001_initial` with PostgreSQL RLS, `0002` for legal profiles and
   content languages, `0003` for the search index of the stem-prefix match, `0004` for the firm's AI model and
-  effort per feature, `0005` for the AI budget alerts); Dockerfiles, Docker Compose and
+  effort per feature, `0005` for the AI budget alerts, `0006` for batch drafting); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
@@ -717,10 +748,8 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
-- a higher output cap;
-- a smaller passage budget for Haiku 5.5;
-- a fresh job lock for long drafts;
-- the Batch API.
+- the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
+- retrying a section that was refused in a batch on the normal API with the refusal fallback.
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

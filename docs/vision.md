@@ -1270,8 +1270,9 @@ Verdictum deliberately does **not**:
   workflows and do not run in CI.
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
-- E-mail is sent only for the AI budget alerts to administrators (when SMTP is configured): invitation links are
-  still copied by hand. No password-reset flow and no malware scanning.
+- E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started
+  them (when SMTP is configured): invitation links are still copied by hand. No password-reset flow and no malware
+  scanning.
 - No independent security review or penetration test.
 - No lawyer review of the Hungarian legal content, and no advocate review of the India content.
 - No native-speaker review of the Hindi and Marathi interface texts and word lists, and the other open items
