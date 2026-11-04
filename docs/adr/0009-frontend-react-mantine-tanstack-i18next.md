@@ -172,6 +172,16 @@ rate set per deployment ([USER_DECISIONS](../design/indic/USER_DECISIONS.md#answ
   `settings.budget.errors.budget_range_inr`, `settings.budget.errors.budget_whole_rupees`), so the locales have
   1,507 keys each (with `drafts:review.deleted_sources` of open bug OB-3, added the same day).
 
+## Amendment (2026-11-04, ADR 0018): functional end-to-end journeys
+
+The Tests row of the decision ("functional specs not yet written") and the *Bundles* note of the 2026-10-27
+amendment ("still no functional spec") describe Playwright before 2026-11-04. Since then
+`frontend/playwright.config.ts` has two projects: `functional` (the default, `npm run e2e`), ten user journeys in
+`frontend/e2e/functional/` that drive the SPA in Chromium against a running, seeded stack with the demo provider,
+and `screenshots` (`default: false`, run only by the `screenshots*` npm scripts), the two screenshot specs. The
+frontend stack of this decision is unchanged by them: no new dependency and no new test id. The reasons and the
+set-up are in [ADR 0018](0018-functional-end-to-end-tests-with-playwright.md).
+
 ## References
 
 - `frontend/src/router.tsx`, `frontend/src/api/client.ts`, `frontend/src/api/queryClient.ts`,

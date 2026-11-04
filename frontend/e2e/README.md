@@ -1,19 +1,38 @@
 # Verdictum – end-to-end tests (Playwright)
 
-End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running
-stack; nothing is mocked.
+End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI in Chromium against a
+running stack; nothing is mocked. `../playwright.config.ts` has two projects:
 
-So far the specs are the two screenshot specs. They sign in and capture the screenshots shown in
-the [README](../../README.md#screenshots) and in [docs/screenshots.md](../../docs/screenshots.md):
-the Hungarian demo firm in English or Hungarian, the Indian demo firm in English, Hindi or Marathi
-(`E2E_FIRM`, `E2E_LANG`). They do not carry out the workflows (upload, analysis, Q&A, drafting,
-export). Functional end-to-end tests are not written yet, and Playwright does not run in CI.
+- **`functional`** (the default): ten user journeys in `functional/`, from sign-in with two-step
+  verification to the language switch ([Functional journeys](#functional-journeys)). They carry out
+  the workflows (upload, search, analysis, Q&A, drafting, the Word download, the account switcher),
+  change data, and write no screenshots. `npm run e2e` and `npm run e2e:functional` run this project
+  only.
+- **`screenshots`**: the two screenshot specs. They sign in and capture the screenshots shown in the
+  [README](../../README.md#screenshots) and in [docs/screenshots.md](../../docs/screenshots.md): the
+  Hungarian demo firm in English or Hungarian, the Indian demo firm in English, Hindi or Marathi
+  (`E2E_FIRM`, `E2E_LANG`). They check the seeded content of each screen and carry out no workflow.
+  The project has `default: false`: it runs only when selected with `--project=screenshots`, which
+  the `screenshots*` npm scripts do, so a plain `playwright test` never writes into `docs/images/`.
+
+Playwright does not run in CI yet
+([FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). What the
+journeys could cover next is
+[FU-23](../../docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
+Why the suite looks the way it does:
+[ADR 0018](../../docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 | File | Purpose |
 |---|---|
+| `functional/mfa.spec.ts` | Journey 01 (sign-in with two-step verification); a file of its own because it keeps no trace and no failure screenshot (Playwright allows these two options only per file) |
+| `functional/auth.spec.ts` | Journey 07 (the account switcher across tabs, including the stale tab) |
+| `functional/documents.spec.ts` | Journeys 02 (a PDF, a Word file and a scan uploaded until processed), 03 (search) and 04 (the facts analysis step) |
+| `functional/ai.spec.ts` | Journeys 05 (Q&A with the source drawer), 06 (drafting, a hand-edited version and the Word download) and 08 (the AI budget switched off and used up) |
+| `functional/access.spec.ts` | Journeys 09 (an admin page refused to a lawyer) and 10 (the language switch) |
+| `functional/support.ts` | Helpers of the journeys: signing in as any account (`signInAs`, `submitLogin`, `newSignedInPage`), unique names per run (`RUN_STAMP`, `uniqueName`), sample files (`samplePath`), clean-ups of firm-wide or account-wide state that also run after a timeout (`deferCleanup`, `settleCleanup`, `runDeferredCleanups`), notifications and the user menu, API calls from the page with the CSRF header (`api`, `apiJson`, `apiResponse`, `errorCodeOf`, `me`), clear failures on a used-up rate limit (`failOnRateLimit`), TOTP codes (`freshTotp`, `invalidTotp`), opening a case by its reference (`openCase`). Importing it fails unless the run is English against the Hungarian demo firm |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
-| `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer |
+| `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer; the demo password (`demoPassword()`) and `CONTENT_TIMEOUT`, which the journeys use too |
 | `support/demo.ts` | The demo seed contract of both firms (sample cases, file names, `DEMO_IN`) and read-only id lookups |
 | `support/firm.ts` | Demo firm of the run (`E2E_FIRM`), its screenshot languages and time zone |
 | `support/i18n.ts` | Run language (`E2E_LANG`); reads UI labels from `src/i18n/locales/*` so selectors match the app's own texts |
@@ -46,6 +65,12 @@ make stack-seed                   # = docker compose --profile demo run --rm see
    both proxy `/api` to the backend and use port 5173, which is in the backend's default
    `VERDICTUM_ALLOWED_ORIGINS`).
 
+The functional journeys need a worker for uploads, analyses and drafts (the compose `worker` service,
+or `VERDICTUM_WORKER_EMBEDDED=true` as above), the Hungarian demo firm with its sample case and the
+second Hungarian firm (Horváth Legal Kft.), which the default seed loads, and a stack nobody uses for
+the screenshots ([Data policy](#data-policy)). They do not need the India demo set, and Tesseract is
+optional ([the scan journey's two branches](#the-scan-journeys-two-branches)).
+
 The Indian spec (`E2E_FIRM=in`) also needs the India demo set of the seed, which the seed loads by default when
 `samples/in/` is present (`--only in` loads it alone), and Tesseract with the Marathi model (`mar`) for the
 scanned return memo (document 03, screenshot `05`). The Docker image has the Hindi and Marathi models; for a
@@ -56,7 +81,11 @@ Browsers (once per machine): `npx playwright install chromium`.
 ## Running
 
 ```bash
-npm run e2e                                          # all specs (default target: http://localhost:5173)
+npm run e2e                                          # the functional journeys (default target: http://localhost:5173)
+npm run e2e:functional                               # the same, by its explicit name
+npm run e2e -- --grep "07 switcher"                  # one journey (the title starts with its number)
+E2E_BASE_URL=http://localhost:8080 npm run e2e       # the journeys against the docker-compose stack (Caddy)
+npm run e2e -- --list                                # list the journeys without running them
 npm run screenshots                                  # e2e/screenshots.spec.ts only, English set
 E2E_OVERWRITE_HU_SET=1 npm run screenshots:hu        # Hungarian set (overwrites docs/images/screenshots/)
 E2E_BASE_URL=http://localhost:8080 npm run screenshots     # against the docker-compose stack (Caddy)
@@ -71,25 +100,38 @@ PowerShell: `$env:E2E_BASE_URL='http://localhost:8080'; npm run screenshots`.
 
 The npm scripts set `E2E_LANG` and `E2E_FIRM` themselves through `e2e/run-screenshots.js` (no
 shell; it also works in `cmd.exe`, where npm runs scripts on Windows), and they override values
-left in the shell: the script name alone decides which folder is written. Run directly
-(`npx playwright test e2e/screenshots.spec.ts`), the specs read both from the environment, and each
-spec skips itself for the other firm.
+left in the shell: the script name alone decides which folder is written. They also pass
+`--project screenshots`. Run directly, a screenshot spec needs its project
+(`npx playwright test --project=screenshots e2e/screenshots.spec.ts`; without `--project` Playwright
+finds no test in it); the specs then read both variables from the environment, and each spec skips
+itself for the other firm.
+
+A journey is picked with `--grep` and its number and title (`--grep "10 language switch"`). An
+anchored pattern such as `--grep "^10 "` finds nothing, because Playwright matches the pattern
+against the project name, the file and the title together.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `E2E_BASE_URL` | `http://localhost:5173` | Stack under test |
-| `E2E_FIRM` | `hu` | Demo firm: `hu` (Kovács & Társai, `screenshots.spec.ts`, time zone Europe/Budapest) or `in` (Deshpande & Associates, `screenshots-in.spec.ts`, time zone Asia/Kolkata); any other value fails at start-up |
-| `E2E_LANG` | `en` | UI language of the run and output folder. Hungarian firm: `en` → `docs/images/screenshots-en/`, `hu` → `docs/images/screenshots/`. Indian firm: `en`, `hi` or `mr` → `docs/images/screenshots-in/<lang>/`. Any other value or combination fails at start-up |
+| `E2E_FIRM` | `hu` | Demo firm: `hu` (Kovács & Társai, `screenshots.spec.ts`, time zone Europe/Budapest) or `in` (Deshpande & Associates, `screenshots-in.spec.ts`, time zone Asia/Kolkata); any other value fails at start-up. The functional journeys need `hu` |
+| `E2E_LANG` | `en` | UI language of the run and output folder. Hungarian firm: `en` → `docs/images/screenshots-en/`, `hu` → `docs/images/screenshots/`. Indian firm: `en`, `hi` or `mr` → `docs/images/screenshots-in/<lang>/`. Any other value or combination fails at start-up. The functional journeys need `en`: with another value their files fail to load |
 | `E2E_OVERWRITE_HU_SET` | unset | `1` allows a Hungarian run to overwrite the published Hungarian set in `docs/images/screenshots/`; without it `npm run screenshots:hu` stops before Playwright starts and `snap()` refuses to write there |
 | `E2E_PASSWORD` | `Verdictum-Demo-2026!` | Password of the demo accounts (set it when the seed ran with its own password) |
 
-Artifacts (traces, failure screenshots) go to `frontend/test-results/` (git-ignored). The README
-screenshots are meant to be committed. Each run writes only into its own language's folder:
-`snap()` refuses any path outside it, and an English run refuses to write into
+Artifacts (traces, failure screenshots, Playwright's `error-context.md`) go to
+`frontend/test-results/` (git-ignored; `--output <dir>` picks another folder, so two screenshot runs
+at the same time do not clear each other's). The functional journeys write nothing else. The traces
+hold what a failed journey typed and saw (the demo accounts' public password, session cookies of the
+stack); journey 01 keeps no trace and no screenshot, because they would hold the invitee's password,
+TOTP codes and key and the recovery codes, but its `error-context.md` (an accessibility snapshot of
+a page at the failure) can still show the key or the codes if it fails while they are on screen.
+Treat the folder as secret-bearing for a throwaway stack: do not share it, delete it after use. The
+README screenshots are meant to be committed. Each screenshot run writes only into its own
+language's folder: `snap()` refuses any path outside it, and an English run refuses to write into
 `docs/images/screenshots/`, so capturing the English set never touches the Hungarian one. The
-Hungarian set is kept as published (it predates the language dropdown): a Hungarian run writes
-there only with `E2E_OVERWRITE_HU_SET=1` (PowerShell: `$env:E2E_OVERWRITE_HU_SET='1'`), and
-re-capturing it replaces all 22 images, including the old HU/EN switch with the dropdown.
+Hungarian set is kept as published (it predates the language dropdown): a Hungarian run writes there
+only with `E2E_OVERWRITE_HU_SET=1` (PowerShell: `$env:E2E_OVERWRITE_HU_SET='1'`), and re-capturing
+it replaces all 22 images, including the old HU/EN switch with the dropdown.
 
 ## Demo accounts (seed)
 
@@ -120,6 +162,157 @@ for `junior@deshpande-advocates.example`), with the cheque dishonour case "Mulsh
 Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the five files of
 `samples/in/` in English, Hindi and Marathi). `screenshots-in.spec.ts` signs in as
 `admin@deshpande-advocates.example`, who must be a member of that case.
+
+## Functional journeys
+
+The ten journeys follow the product owner's list of 2026-11-04
+([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04)).
+Each is one test whose title starts with its number, signs in on its own and can run alone with
+`--grep`. What each one checks, in detail:
+[docs/testing.md §6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
+
+| # | Journey | Signs in as |
+|---|---|---|
+| 01 | Sign-in with two-step verification: an invitation accepted, TOTP enrolment with the recovery codes, a wrong code refused, the enrolment's code refused again (replay guard), a fresh code accepted | Firm B's admin, then the invited lawyer |
+| 02 | A PDF, a Word file and a scan uploaded on a new case until processed; the scan in the viewer | Firm A's admin |
+| 03 | Search of the sample case: hits, page labels and highlights as the API returns them; the empty state | Firm A's admin |
+| 04 | The facts analysis step on a new case: refused without documents, then run with guidance; the source verification summary, the parties table and the source drawer | Firm A's admin |
+| 05 | Q&A on the sample case with verified citations and the source drawer | Firm A's lawyer |
+| 06 | A draft from a firm template, a hand-edited version 2, version 1 kept read-only, the Word download of version 2 | Firm A's lawyer |
+| 07 | The account switcher across two tabs, and a stale tab without `BroadcastChannel` refused with `409 account_changed`; sign-out of all accounts | Firm A's admin and firm B's admin |
+| 08 | The "AI budget used up" screens. Firm B's budget set to 0 on *Admin > Settings* (AI switched off): the Q&A, facts step and new-draft buttons paused with the notice, `402 ai_budget_exceeded` past the UI. Firm A's budget set to US$0.01, used up by the month's spend: the administrators' "used up" notice on every page and the usage card, the issues and evidence steps and *Start revision* paused. Both budgets restored | Firm B's admin, then firm A's admin |
+| 09 | An admin page refused to a lawyer, in the navigation, the page and the API | Firm A's lawyer |
+| 10 | A language switch to Magyar saved on the account, kept after a reload, then back to English | Firm A's assistant |
+
+Firm A is Kovács & Társai, firm B Horváth Legal Kft. (the accounts are in the table above).
+
+### The stack
+
+- **Development stack:** the API with the embedded worker on `http://localhost:8000` (SQLite, the
+  demo provider, usually without Tesseract) and Vite on `http://localhost:5173`, seeded with
+  `python -m verdictum.seed` (see Prerequisites).
+- **Docker stack:** PostgreSQL 17, the worker with Tesseract, Caddy on `http://localhost:8080`
+  (`E2E_BASE_URL=http://localhost:8080`), seeded with `make stack-seed`.
+- The offline demo provider is required: journeys 04 to 06 rely on its outputs for the sample case
+  (the facts step recognises the sample case by four of its documents, `required` in
+  `backend/verdictum/ai/demo/fixtures/sample_case_documents.json`). No Claude API call is made.
+- Rate limiting can stay on (the default); the limits that repeated runs use up are listed under
+  [Data policy](#data-policy).
+- The project runs one test at a time (`workers: 1`) with 180 seconds per test; the background jobs
+  (ingestion, analysis, a draft) are waited for up to 120 seconds each, on what the page shows, never
+  with fixed sleeps. A whole run takes about 2½ minutes on a warm development stack.
+
+### Data policy
+
+The journeys **change data**: they create cases, documents, an analysis run, a question, a draft and
+a user per run, sign in and out, and change two firms' budgets and a user's language for a while.
+
+- Run them against **their own freshly seeded stack**, never against a stack used to capture the
+  published screenshots: the screenshot specs check the seeded content (for example three Q&A
+  exchanges on the sample case, or the audit log), and a run of the journeys adds to it. Reseed a
+  fresh database before capturing screenshots again.
+- **One run at a time per stack.** Journeys 08 and 10 change firm-wide and account-wide state for a
+  while (two firms' AI budgets, the assistant's language), so a second run against the same stack at
+  the same time can find AI paused, or reset a budget the first run is using, and fail. The firm split
+  below keeps the journeys of one run apart, not two runs.
+- Each journey changes as little as it can and puts back what it changes, with a soft check, so that
+  a failed clean-up does not hide the error that stopped the journey:
+  - 02 and 04 delete the case they created (with its documents and run), in `finally`;
+  - 06 deletes its draft, in `finally`;
+  - 08 restores firm B's monthly AI budget, read before the change (the seed: unlimited), then firm
+    A's (the seed: US$50.00), and deletes the case it had to create if firm B had no case with a
+    reference number that its admin may start AI work in (the seed has `HL/2026/0007`). A budget of 0
+    in firm B or of US$0.01 in firm A found at the start is taken as left over from a killed run,
+    reset to the seed's and noted as the annotation `cleanup`;
+  - 10 restores the assistant's interface language (English);
+  - 01 deactivates the user it invited, or revokes the invitation if it was never accepted, in
+    `finally`.
+- The restores of 08 and 10 are kept with `deferCleanup` (`functional/support.ts`) until the journey
+  has made them itself. Whatever is left runs in the spec file's `afterEach`, which Playwright runs
+  after a failure, a timeout and a first Ctrl+C alike: it closes the test's browsers (a timed-out
+  test body keeps running until then), signs in as the firm's admin or the assistant in a browser of
+  its own, and restores. A timed-out test's own `finally` comes too late for that: Playwright has
+  closed its page by then. Only a run killed outright (a second Ctrl+C, a closed terminal) can leave
+  firm B's budget at 0, firm A's at US$0.01 or the assistant in Hungarian. The next run of journey 08
+  resets both budgets and journey 10 starts by switching to English; until then journeys 04 to 06
+  find AI paused in firm A.
+- What stays behind after a run: one question on the sample case (05; questions cannot be deleted),
+  one deactivated user and its accepted invitation in firm B (01, `e2e-mfa-<stamp>-<n>@horvath-legal.example`),
+  audit entries, ended sign-in sessions and AI usage rows (US$0 with the demo provider). After a
+  timeout a `finally` comes too late (Playwright has closed the page), so a case of 02 or 04, the
+  draft of 06 or the still active invitee of 01 can stay behind as well; their names are unique to
+  their run, and no later run counts them.
+- The firms are split so that the journeys of one run keep apart: firm B for the two-step sign-in (a
+  new user per run) and the switched-off budget; firm A for documents, search, analysis, Q&A,
+  drafting, the switcher (with firm B's admin as the second account), the refused lawyer and the
+  language switch. Firm A's used-up budget of journey 08 lasts a few seconds, one test at a time
+  (`workers: 1`); firm A has the seed's illustrative AI spend of the month, which firm B lacks.
+- Re-runnable on a used stack: names are unique per run (`RUN_STAMP`, `Date.now()` in base 36 per
+  worker process, so a retry gets a new one), and no journey expects an exact global count.
+- **Limits that carry over between runs** (the counters are kept in the database, so restarting the
+  API does not reset them): 30 AI requests per hour and user. A run uses 2 of firm A's admin (04: the
+  refused start and the run), 2 of firm A's lawyer (05 and 06) and 2 of firm B's admin (08), so about 15
+  full runs fit in an hour on one stack; firm A's admin also uploads 7 files per run (the limit is 100
+  per hour). A journey refused with `429` fails with a message that names the limit and when it resets
+  (`failOnRateLimit`): wait, use a freshly seeded stack, or start a test stack's API with
+  `VERDICTUM_RATE_LIMIT_ENABLED=false`.
+
+### The scan journey's two branches
+
+Journey 02 never assumes whether the stack has Tesseract. It reads the branch from the processed
+scan (`samples/03_vegszamla_szkennelt.pdf`), asserts it, and records it as the test annotation `ocr`
+(in the HTML and JSON reports):
+
+- **With Tesseract** (the Docker stack): the page was read by OCR, its text in the API and in the
+  viewer contains the invoice number `EM-2026/0147`, the confidence badge shows the API's rounded
+  confidence, the viewer and the documents table show the OCR badge, and there is no
+  `ocr_unavailable` warning.
+- **Without Tesseract** (a development stack without it): the scan is processed with the translated
+  *Text recognition unavailable* warning in the viewer and the table (its tooltip shows the hint), the
+  page shows *This page has no extractable text.*, and there is no page text and no OCR badge.
+- Anything else (neither read by OCR nor flagged) fails with the scan's warnings; the journey never
+  skips.
+
+### Other annotations
+
+- `budget` (08): whether firm A's used-up state was reached. It needs AI spend in the current UTC
+  month, which the seed's illustrative usage of the last working days gives; a stack seeded with
+  `--no-history`, on the first working day of a month or in an earlier month has none, and then
+  only firm B's switched-off budget is checked (`used-up notice NOT checked`).
+- `replay-guard` (01): `checked` when the server's clock (the `Date` header of its answer) still had
+  the enrolment's time step inside its ±1-step window, so that only the replay guard can have
+  refused the reused code; `not conclusive` otherwise (a very slow run, or a server clock ahead).
+- `facts` (04): the counts of the facts run; `cleanup` (08): a budget left by a killed run was reset.
+
+### Results
+
+On 2026-11-04 all ten journeys passed twice in a row against the local development stack (SQLite,
+the embedded worker, the demo provider, no Tesseract, so journey 02 took the branch without it), in
+2.6 and 2.3 minutes, and each one passed alone (5.5 to 34 seconds); Playwright 1.64.1 with its
+Chromium on Windows. Journey 08 reached firm A's used-up state (annotation `budget`), and journey
+01's replay check ran inside the server's window (annotation `replay-guard`: checked). No
+application file was changed for them (no new test ids). `npx eslint .` and `npx tsc -b --noEmit`
+are clean.
+
+### Writing a journey
+
+- Import `test` and `expect` from `./support` (it refuses a run in another language or firm), sign in
+  with `signInAs()`, and open further browsers with `newPage()` or `newSignedInPage()`.
+- Check the server's side with `api()` / `apiJson()` from the page: they send the session's cookies
+  and, on unsafe methods, the `X-CSRF-Token` header, and refuse paths outside `/api/`.
+- Open the user menu with `openUserMenu()`: a notification can lie over the menu until it closes by
+  itself (about 8 seconds), and `dismissNotifications()` closes it the way a user would.
+- Give every name `uniqueName()`, delete what the journey made in `finally`, and turn a `429` into a
+  clear failure with `failOnRateLimit()`.
+- Never print passwords, TOTP secrets, codes or invitation links (no `console.log`, no value in an
+  assertion message); the TOTP code is computed in the test (RFC 6238 with `node:crypto`,
+  `freshTotp()` waits for a time step the server has not seen yet). Playwright's traces record typed
+  values: a journey that types or shows a real secret goes in a file with
+  `test.use({ trace: 'off', screenshot: 'off' })` at its top, like `mfa.spec.ts` (Playwright refuses
+  these two options inside a `describe`).
+- Firm-wide or account-wide state (a budget, a language, a firm setting) is restored with
+  `deferCleanup()` before the change and `settleCleanup()` after the journey's own restore, with
+  `test.afterEach(({ browser }) => runDeferredCleanups(browser))` in the file.
 
 ## Screenshot spec
 
@@ -232,9 +425,9 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   `[data-status]` on
   status badges, `[data-error-code]` on error alerts, `[data-step]`/`[data-state]` on workflow
   and analysis steps, `[data-chunk-id]`/`[data-highlighted]` in the document viewer.
-- Log in through the real login form (`signIn()` in `support/app.ts`; the session cookie `vd_session`
-  is HttpOnly, and it and the CSRF cookie `vd_csrf` are SameSite=Strict — do not try to inject
-  session cookies).
+- Log in through the real login form (`signIn()` in `support/app.ts`, `signInAs()` in
+  `functional/support.ts`; the session cookie `vd_session` is HttpOnly, and it and the CSRF cookie
+  `vd_csrf` are SameSite=Strict — do not try to inject session cookies).
 - Background work (ingestion, analysis, drafting) is asynchronous: wait for UI state
   (`StatusBadge` "Processed" / "Succeeded", in Hungarian "Feldolgozva" / "Sikeres", polling
   indicators gone) with `expect(...).toBeVisible({ timeout })`, never with fixed sleeps.

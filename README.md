@@ -19,8 +19,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 > development: all AI behaviour was exercised through the offline demo provider and fake SDK clients. There has
 > been no independent security review or penetration test. No lawyer has reviewed the legal content: the
 > Hungarian content has not been reviewed by a Hungarian lawyer, and the India content not by an Indian
-> advocate. Smaller open items (functional browser end-to-end tests, e-mail delivery of invitations, password
-> reset, malware scanning, the native-speaker review of the Hindi and Marathi texts) are listed under
+> advocate. Smaller open items (browser end-to-end tests in CI, e-mail delivery of invitations, password reset,
+> malware scanning, the native-speaker review of the Hindi and Marathi texts) are listed under
 > [Status and roadmap](#status-and-roadmap).
 
 | | |
@@ -42,7 +42,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 - [Requirement coverage](#requirement-coverage)
 - [Architecture](#architecture)
 - [Security highlights](#security-highlights)
-- [Testing and quality](#testing-and-quality)
+- [Testing and quality](#testing-and-quality), including the
+  [functional browser journeys (Playwright)](#functional-browser-journeys-playwright)
 - [Quickstart](#quickstart)
 - [Demo (offline) mode](#demo-offline-mode)
 - [Using the real Claude API or Amazon Bedrock](#using-the-real-claude-api-or-amazon-bedrock)
@@ -271,6 +272,7 @@ independent penetration test. Before production use, work through the
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium against a running, freshly seeded stack with the demo provider: ten user journeys through the real interface, API, worker and database ([below](#functional-browser-journeys-playwright)) | **10 passed**, twice in a row (2026-11-04, 2.6 and 2.3 min, `npm run e2e:functional` against the local development stack, without Tesseract), and each journey alone. Not in CI. |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 
@@ -297,17 +299,61 @@ compose smoke test). The first runs there surfaced two issues, both fixed: day b
 the runner's SQLite version, and Trivy secret-scan false positives inside installed third-party Python packages
 (allow-listed in `.github/trivy-secret.yaml`).
 
-**Gap:** functional browser end-to-end tests are not written yet. The two Playwright specs,
-`frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts`, capture the screenshots; they do not drive
-uploads, analyses, questions, drafting or the Word export through the browser, and Playwright does not run in
-CI. Details and run commands:
-[docs/testing.md](docs/testing.md) and [frontend/e2e/README.md](frontend/e2e/README.md).
-
 ```bash
 make test          # backend (SQLite) + frontend unit tests
 make test-pg       # backend against a throwaway PostgreSQL 17 container (needs Docker)
 make lint typecheck security
 ```
+
+Details and run commands: [docs/testing.md](docs/testing.md) and [frontend/e2e/README.md](frontend/e2e/README.md).
+
+### Functional browser journeys (Playwright)
+
+Since 2026-11-04 Playwright drives ten user journeys through the real interface in Chromium, against a running
+stack with the demo seed and the offline demo provider (no Claude API call). Each journey also checks the API's
+side, and the negative path of each feature:
+
+1. **Sign-in with two-step verification:** an administrator invites a lawyer, who accepts the one-time link, sets
+   up two-step verification with a code computed in the test, and signs in again; the password alone opens no data,
+   and a wrong code and the code already used for the enrolment are refused.
+2. **Uploading a PDF, a Word file and a scan** on a new case until all three are processed, and the scan in the
+   document viewer, with the text Tesseract read from it or, on a stack without Tesseract, the "Text recognition
+   unavailable" warning.
+3. **Search** in the sample case: hits, page labels and highlights as the API returns them; a passage opened from a
+   hit; the empty state.
+4. **The facts analysis step:** refused without processed documents, then run with the lawyer's guidance; the
+   source verification summary, the parties table and a source chip that opens the quote in the source drawer.
+5. **Q&A with the source drawer:** a question answered with verified citations, and a citation opened with its
+   quote highlighted in the passage.
+6. **Drafting:** a draft generated from a firm template, a paragraph edited and saved as version 2 (version 1 kept
+   read-only), and version 2 downloaded as a Word file whose content is checked.
+7. **The account switcher across two tabs:** a second account added, both tabs following the switch, a stale tab
+   refused with `409 account_changed` instead of showing data under the wrong account, and *Sign out of all
+   accounts* in every tab.
+8. **The "AI budget used up" screen:** a budget of 0 set by the administrator (AI switched off) and a budget the
+   month's spend has used up: the administrators' "used up" notice on every page, every button that starts AI work
+   (the question, the three analysis steps, a new draft, a revision) paused with the notice,
+   `402 ai_budget_exceeded` for a request forced past the interface, and both budgets restored.
+9. **An admin-only page refused to a lawyer:** no administration menu, the access-denied page, and `403 forbidden`
+   from the admin API.
+10. **A language switch:** Magyar picked in the header, saved on the account (still Hungarian after a reload), and
+    back to English.
+
+```bash
+cd frontend && npx playwright install chromium   # once
+npm run e2e                                      # = npm run e2e:functional (default target http://localhost:5173)
+npm run e2e -- --grep "07 switcher"              # one journey
+```
+
+The journeys change data (cases, a question, a draft, a user per run, two firms' budgets for a while), so they run
+against a freshly seeded stack of their own, never against the stack the screenshots are captured from, one run at a
+time; they put back what they change, also after a failure or a timeout. They do not run in CI yet: that would cost
+GitHub Actions minutes and needs the product owner's OK
+([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). What they could cover next is
+[FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite). Each journey in
+detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
+data policy and how to write one: [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision:
+[ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 ## Quickstart
 
@@ -626,7 +672,8 @@ signing out (the product owner's decisions of that day,
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
-│   ├── e2e/                      Playwright screenshot specs (Hungarian demo firm, Indian demo firm), helpers
+│   ├── e2e/                      Playwright: functional/ (ten user journeys), screenshot specs (Hungarian and
+│   │                             Indian demo firm), helpers
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
 ├── deploy/
@@ -683,6 +730,12 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   effort per feature, `0005` for the AI budget alerts, `0006` for batch drafting); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
+- **Functional browser tests** (2026-11-04). Ten Playwright journeys in `frontend/e2e/functional/`: sign-in with
+  two-step verification, the upload of a PDF, a Word file and a scan until processed, search, the facts analysis
+  step, Q&A with the source drawer, drafting with a hand-edited version and the Word download, the account
+  switcher across two tabs with the stale tab, the "AI budget used up" screens, an admin page refused to a lawyer,
+  and the language switch ([Functional browser journeys](#functional-browser-journeys-playwright),
+  [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md)). Run by hand, not in CI yet.
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
   `make stack-seed`) loads two fictional Hungarian firms (and, since phase 3, an Indian one), their users,
   categories, default templates and cases, and the sample case with its documents, analyses, questions and drafts,
@@ -774,8 +827,11 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 
 1. **Evaluate with the real Claude API** on representative Hungarian and Indian cases, and verify the Bedrock
    path against AWS (EU region).
-2. **Functional Playwright end-to-end tests** of the core workflows (sign-in with MFA, upload, analysis, Q&A,
-   drafting, Word export), run in CI.
+2. **Run the functional Playwright journeys in CI and extend them.** The ten journeys of the core workflows exist
+   since 2026-11-04 and run by hand; a CI job needs the product owner's OK for the Actions minutes
+   ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and the workflows they do not
+   cover yet are listed in
+   [FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
@@ -790,7 +846,9 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
-- the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner).
+- the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
+- further features the Playwright journeys could cover (accounts, administration, templates, draft review and
+  revision, the India profile, phone widths, accessibility, other browsers; FU-23) and a CI job for them (FU-24).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

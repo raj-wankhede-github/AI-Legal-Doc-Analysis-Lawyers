@@ -49,9 +49,10 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
 on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
 the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
-the work on FU-21. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day
-(pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same
-day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57); they are under "Done".
+the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite. FU-4 to FU-7 and
+FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19
+too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
+FU-22 on 2026-11-04 (pull request #57); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -94,6 +95,177 @@ day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57); they a
 - **Where it is referenced:** this file only. Related: the review status in [translations.md](translations.md) and
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
+
+### FU-23: Cover more of the application with the functional Playwright suite
+
+- **Status:** Open.
+- **Raised:** 2026-11-04, in the work on the functional Playwright suite
+  ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)), at the product owner's request ("Also add
+  in follow up or new feature that what additional features in application can be used for playwright.",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04)).
+- **Area:** browser tests (`frontend/e2e/functional/`).
+- **Priority:** Medium (each item guards a workflow that today is tested only through the API and in components;
+  nobody is blocked).
+- **Today:** the ten journeys of [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) cover the
+  owner's list of 2026-11-04 in desktop Chromium, in the English interface, against the Hungarian demo firm. The
+  rest of the application is tested only by the backend's API tests and the Vitest component tests (jsdom, a mocked
+  `fetch`).
+- **Why it matters:** the browser is where the cookies, the route guards, the messages between tabs, the downloads
+  and the real layout meet. A fault there passes the API and component tests: the user menu that lay outside phone
+  screens was found by hand on 2026-10-27 ([testing.md §13](testing.md#13-gaps-and-next-steps)).
+- **Proposal:** further journeys in the style of the existing ones (numbered from 11, unique names per run, the
+  clean-up in `finally`, and for firm-wide or account-wide state `deferCleanup` of `functional/support.ts`, which the
+  spec file's `afterEach` runs also after a timeout; the firm split of the
+  [data policy](../frontend/e2e/README.md#data-policy)), grouped by area. What each would prove:
+  - **Accounts and sign-in**
+    - *Invitation acceptance on its own:* an expired, revoked or used link shows the invalid-invitation page; a
+      weak or common password is refused by the password rules; a language picked on the accept page is kept after
+      sign-in. Journey 01 only accepts one valid invitation.
+    - *Password change and session revocation (Account security):* the old password is refused and the new one
+      works; another browser of the same user is signed out by the change (its next request gets `401`); a session
+      ended in the sessions list ends that browser. This proves that the server ends the sessions, not only the
+      page.
+    - *Recovery codes:* signing in with a recovery code (*Use a recovery code* on `/login/mfa`), the same code
+      refused a second time, and two-step verification turned off again.
+    - *Lockout:* repeated wrong passwords give the "too many attempts" message with its wait, and the admin's
+      *Unlock sign-in* lets the user in at once. It needs a user of its own, and the per-address and per-IP counters
+      apply to the whole stack, so it runs last or on a stack of its own.
+    - *Continue as and the three-account limit:* when the active account signs out or expires while others stay
+      signed in, the sign-in page offers *Continue as*; with three accounts *Add another account* is disabled and a
+      fourth sign-in is refused with `409 account_limit_reached`. Journey 07 uses two accounts only.
+  - **Administration**
+    - *User management:* changing a role (with the warning for one's own role), deactivating, resetting two-step
+      verification and unlocking, each with its audit entry and its effect at the user's next sign-in.
+    - *Firm settings:* the legal profile switch and *Install missing defaults* (the profile's categories and
+      templates appear; a second click changes nothing); *Require two-step verification for every user* holds a user
+      without it on the account security page until they set it up.
+    - *Audit log:* the filters (person, action, the app's own date fields) and *Export CSV* (the download, its header
+      row, only the filtered rows, the export itself audited).
+    - *Usage and costs:* the journeys' own AI requests appear per user, case and purpose (US$0 with the demo
+      provider), in rupees in the English interface and in US$ in the Hungarian one.
+    - *Job monitor:* the journeys' jobs with their states, and *Retry* of a failed job (it needs a reliable way to
+      make an ingest or draft job fail on a test stack).
+    - *The 90 % budget notice:* in firm A, whose month has the seed's illustrative spend (firm B has none, and the
+      demo provider's requests cost US$0, so its spend stays 0), a budget just above the month's spend (about spend
+      ÷ 0.95, read from `GET /api/admin/usage` first) makes every page show the administrators' "nearly used" notice
+      while AI still works; the budget is restored as in journey 08, which checks the "used up" notice the same
+      way with a budget of US$0.01. (A budget of 0 is AI switched off on purpose and gets no notice at all.)
+  - **Cases, documents and search**
+    - *Cases and case teams:* creating, editing, closing and archiving a case; a member added as editor or viewer (a
+      viewer can read a draft but cannot edit, revise or export it), an assistant who sees only the cases they were
+      added to, a member removed.
+    - *Tenant isolation in the browser:* a case or document URL of firm A opened by firm B's admin shows the
+      not-found page (`404`, no hint that it exists).
+    - *Document language change and re-processing:* a document whose content language is changed is processed again
+      (back to processing, then ready), its page labels and search follow the new language, and text in another
+      script shows the *Language may be wrong* warning (`language_mismatch`).
+    - *Upload refusals and deletion:* a file of another type and a Word file with macros are refused with the
+      translated reason; a deleted document leaves the list and the search results.
+  - **Analysis and drafting**
+    - *Analysis steps 2 and 3 (issues, evidence):* the runs after the facts step, the run history and a re-run with
+      other guidance. Journey 08 only checks that their run forms are paused while the budget is used up.
+    - *Template editor:* a new firm template with an AI section and fixed text, edited and deactivated; it is offered
+      in the new-draft dialog for its case type and stage while active, and not after.
+    - *Draft review, revision and comparison:* moving between the flagged paragraphs of a seeded draft and clearing
+      a flag; *Revise with AI* on a section, which creates a new version (demo provider; journey 08 only checks that
+      *Start revision* is paused while the budget is used up); the word diff of two
+      versions in the comparison dialog; the status workflow (in review, final and locked, reopened by an owner);
+      deleting a draft.
+    - *Batch drafting in demo mode:* an administrator switches batch drafting on, and a new draft waits for its
+      simulated batch (the job is deferred between checks) until it is ready. It needs a short
+      `VERDICTUM_AI_BATCH_POLL_SECONDS` on the test stack (default 60 seconds per AI section), and a mail catcher
+      such as Mailpit to see the lawyer's e-mail.
+  - **The India profile and the other interface languages**
+    - *The Indian demo firm with Hindi and Marathi documents:* documents of `samples/in/` uploaded with their content
+      languages, the scanned Marathi memo read by Tesseract `mar+eng` (Docker stack), search for `धनादेश` and for
+      the Devanagari-digit `००४५१२`, a Q&A answer and a draft in the case language. It needs the India demo set of
+      the seed and a spec or project for `E2E_FIRM=in` (`functional/support.ts` refuses that firm today).
+    - *The Hindi and Marathi interface:* the bundle loaded on demand, the *MT* badge, Devanagari in the navigation
+      and the tab titles.
+  - **Platforms and quality**
+    - *Phone width and the phone drawer:* a project at phone size (for example 390×844): no horizontal scroll on the
+      main pages, the user menu and the drawer reachable, the drawer's account entries
+      ([testing.md §13](testing.md#13-gaps-and-next-steps)).
+    - *Accessibility with axe:* `@axe-core/playwright` on the main pages, in each interface language and both colour
+      schemes, with no violations. A new development dependency (MPL-2.0, like other build tools; to be recorded in
+      [third-party.md](third-party.md)).
+    - *Firefox and WebKit:* the journeys in two more Playwright projects (`npx playwright install firefox webkit`):
+      cookies (`SameSite=Strict`, `Path=/api`), `BroadcastChannel` and downloads per browser engine. WebKit on
+      Windows is not Safari; a Safari check needs a Mac.
+    - *Visual comparison of key screens:* `toHaveScreenshot()` baselines of a few stable screens (the sign-in page,
+      the dashboard, the source drawer) with dates and names masked, kept next to the specs and never in
+      `docs/images/`. Baselines differ per operating system, so they belong to the machine or CI runner that checks
+      them.
+- **Size:** Large in all; each group is Small to Medium on its own and can go in a pull request of its own.
+- **How to check it once done:** each new journey is listed in
+  [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright), passes twice in a row against a freshly
+  seeded development stack and against the Docker stack, and alone with `--grep`; the rows of
+  [testing.md §13](testing.md#13-gaps-and-next-steps) that it closes are updated.
+- **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps),
+  [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
+  [frontend/e2e/README.md](../frontend/e2e/README.md), the [README](../README.md#status-and-roadmap) (roadmap),
+  [requirements-traceability.md](requirements-traceability.md) (NF-14),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04).
+
+### FU-24: Run the functional Playwright suite in CI
+
+- **Status:** Open; it needs the product owner's OK. The job costs GitHub Actions minutes (private repository, 2,000
+  free minutes a month; the owner's choice of
+  [2026-11-02](design/indic/USER_DECISIONS.md#ci-and-github-actions-minutes-2026-11-02)), and a change of `.github/`
+  goes in a pull request of its own.
+- **Raised:** 2026-11-04, in the work on the functional Playwright suite
+  ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
+- **Area:** CI (`.github/workflows/ci.yml`); browser tests.
+- **Priority:** Medium (nothing is wrong today, but a journey broken by a change is found only by a manual run).
+- **Today:** no CI job starts a browser. The journeys run when someone runs `npm run e2e` against a seeded stack.
+  The `Container images` job already builds both images (with the GitHub Actions cache) and starts a compose stack
+  for its smoke test, then removes it; that stack runs in production mode, where the seed needs `--allow-production`
+  and a password of its own, while the journeys expect the demo stack of the local evaluation profile of
+  `.env.example` (or the development stack).
+- **Why it matters:** a renamed label, a moved route, a cookie path or a broken message between tabs breaks a
+  journey without failing any job, and the Tesseract branch of journey 02 runs only where someone starts the Docker
+  stack.
+- **Proposal:** a job *Browser journeys* that, when the change has code (`code=true`), builds the api and web
+  images with the cache, starts the compose stack in the local evaluation profile of `.env.example` (demo provider,
+  generated secrets, a localhost public URL), seeds it (`docker compose --profile demo run --rm seed`), runs
+  `npm ci --ignore-scripts`, `npx playwright install --with-deps chromium` and
+  `E2E_BASE_URL=http://localhost:8080 npm run e2e` (with `CI` set: one retry, `forbidOnly`, the HTML report),
+  uploads `frontend/playwright-report/` and `frontend/test-results/` (the traces of failures) as artifacts for a few
+  days, and removes the stack with `down -v`. The artifacts hold what the failed journeys' pages showed and sent:
+  traces and screenshots with the demo accounts' public password, session cookies of the throwaway stack and the
+  fictional seed's case content, and for any failed journey Playwright's `error-context.md`, an accessibility
+  snapshot of a page at the failure. Journey 01 keeps no trace and no screenshot (`mfa.spec.ts` turns both off, as
+  they would hold the invitee's password, TOTP codes and key and recovery codes), but its `error-context.md` can
+  still show the TOTP key or the recovery codes if it fails while they are on screen; the invitee is a throwaway
+  account of a throwaway stack, deactivated at the end. Keep the artifacts short-lived and the repository private.
+  When it runs is the owner's choice:
+  1. on every push to `main` that has code, like `backend-postgres`;
+  2. nightly, only when `main` changed since the last run;
+  3. weekly and by hand (`workflow_dispatch`), for example before a release.
+- **Estimated minutes** (an estimate, not measured; Linux runners count one minute per minute, each job is rounded
+  up to whole minutes, and a cancelled run still costs what it used): about **10 minutes per run**. The image builds
+  with the cache 2 to 3 (the `Container images` job took 2 min 14 s on 2026-11-04), the stack start, migrations and
+  seed 1 to 2, `npm ci` about 1, Chromium with its system packages 1 to 2, the journeys 2.5 to 4 (2.3 to 2.6
+  minutes against the local development stack). Per month, against the 2,000 free minutes:
+  1. `main` had 51 runs on pushes from 2026-10-17 to 2026-11-04 (`gh run list`), about 80 a month at that pace;
+     with code in about half of them, about 40 runs, **about 400 minutes (20 %)**, and up to about 800 (40 %) if
+     every push had code;
+  2. nightly: at most about 30 runs, **about 300 minutes (15 %)**, fewer in weeks with fewer merges;
+  3. weekly and by hand: about 5 to 8 runs, **50 to 80 minutes (3 to 4 %)**.
+
+  In October the existing jobs alone used about 2,011 job-minutes in 102 runs, before the savings of 2026-11-02,
+  so option 1 needs the current monthly use measured first; options 2 and 3 fit more easily.
+- **Size:** Small (one job of about 40 lines and its documentation), once the owner has chosen.
+- **How to check it once done:** the job passes on `main` twice in a row; a deliberately broken label in a run by
+  hand fails it with a trace in the artifact; [testing.md §10](testing.md#10-ci-pipeline) lists the job with its
+  measured minutes per run.
+- **Where it is referenced:** the [README](../README.md#testing-and-quality) (Testing and quality, roadmap),
+  [testing.md §1, §6.1, §10 and §13](testing.md#13-gaps-and-next-steps),
+  [development.md §16](development.md#16-not-yet-implemented),
+  [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list) (NF-14),
+  [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
+  [frontend/e2e/README.md](../frontend/e2e/README.md),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04).
 
 ## Done
 

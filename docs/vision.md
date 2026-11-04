@@ -150,7 +150,7 @@ flowchart LR
   end
   subgraph RM["Roadmap - proposed"]
     direction TB
-    R1["Functional E2E tests"]
+    R1["Browser E2E tests in CI<br/>and for more workflows"]
     R2["E-mail invitations, malware scanning"]
     R3["Large-case retrieval<br/>embeddings or hybrid search"]
     R4["Firm letterhead and tables in DOCX"]
@@ -1206,7 +1206,7 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image. | A functional Playwright end-to-end suite in CI; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, ten functional Playwright journeys in a browser (run by hand). | The Playwright journeys in CI, and journeys for the other workflows, phone widths and other browsers; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1277,13 +1277,20 @@ Verdictum deliberately does **not**:
   follow-up pass the same day (category manager, draft deletion, manual paragraph flags, the AI-budget stop,
   colour contrast in both schemes) fixed seven more defects the same way, and the English and Indian screenshot
   sets were captured again afterwards.
+- Ten functional Playwright journeys (2026-11-04) that drive the core workflows in Chromium against a seeded
+  stack: sign-in with two-step verification, uploading a PDF, a Word file and a scan until processed, search, the
+  facts step, Q&A with the source drawer, drafting with a hand-edited version and the Word download, the account
+  switcher across tabs with a stale tab, the "AI budget used up" screens, an admin page refused to a lawyer and a
+  language switch. All ten passed twice in a row against the local development stack
+  ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
 
 **Not yet done**
 
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
-- No functional Playwright end-to-end tests. The only specs capture the screenshots; they do not drive the
-  workflows and do not run in CI.
+- The functional Playwright journeys run by hand, not in CI, and cover ten workflows: the others (for example
+  revision, version comparison, templates, user management, the India profile), phone widths and other browsers
+  have no journey yet ([follow-ups.md](follow-ups.md), FU-23 and FU-24).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started

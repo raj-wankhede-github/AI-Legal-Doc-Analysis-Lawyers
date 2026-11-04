@@ -489,7 +489,39 @@ passes without checking anything; `VERDICTUM_SAMPLES_STRICT=1` turns that into a
 The npm scripts set the firm themselves (`npm run screenshots:in`, `screenshots:in:hi` and `screenshots:in:mr` pass
 `--firm in`), so set `E2E_FIRM` only when you call Playwright directly. `E2E_LANG` picks the interface language,
 `E2E_BASE_URL` the stack (default `http://localhost:5173`) and `E2E_PASSWORD` the demo password; the Hungarian set
-is overwritten only with `E2E_OVERWRITE_HU_SET=1`.
+is overwritten only with `E2E_OVERWRITE_HU_SET=1`. The screenshot specs are the Playwright project `screenshots`,
+which runs only when selected (`--project=screenshots`; the npm scripts do it), so `npm run e2e` never writes
+screenshots.
+
+### 8.3 Functional browser journeys
+
+`frontend/e2e/functional/` holds ten Playwright journeys that carry out the main workflows in Chromium against a
+running stack: sign-in with two-step verification, the upload of a PDF, a Word file and a scan until processed,
+search, the facts analysis step, Q&A with the source drawer, drafting with a hand-edited version and the Word
+download, the account switcher across tabs with a stale tab, the "AI budget used up" screens, an admin page refused
+to a lawyer and the language switch ([Testing §6.1](testing.md#61-functional-browser-journeys-playwright),
+[ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
+
+```bash
+cd frontend
+npx playwright install chromium        # once per machine
+npm run e2e                            # = npm run e2e:functional; target http://localhost:5173
+npm run e2e -- --grep "05 Q&A"         # one journey, by its number and title
+E2E_BASE_URL=http://localhost:8080 npm run e2e   # the compose stack behind Caddy
+```
+
+They need the stack of [§4](#4-running-the-app-locally) with the demo provider, a worker
+(`VERDICTUM_WORKER_EMBEDDED=true` or `make dev-worker`) and the demo seed, and they run in English against the
+Hungarian demo firm (leave `E2E_LANG` and `E2E_FIRM` unset). They **change data**: run them against a freshly
+seeded stack of their own, never against the one you capture screenshots from, and reseed a fresh database before
+the next screenshot run. Run one at a time per stack: journeys 08 and 10 change two firms' AI budgets and a user's
+language for a while. They are re-runnable on a used stack (unique names per run, clean-up in `finally`, and the
+budgets and the language restored by the spec file's `afterEach` after a failure or a timeout too), but the
+per-user AI limit of 30 requests an hour, kept in the database, allows about 15 full runs an hour. Without
+Tesseract the scan journey checks the "Text recognition unavailable" branch, with it the recognised text. Details,
+the data policy and how to write a journey: [frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys).
+They do not run in CI ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)): run them before you
+merge a change to a screen, label, route or seed record that a journey uses.
 
 ## 9. OCR (Tesseract) on a developer machine
 
@@ -581,7 +613,8 @@ added.
 │   │   ├── layout/              authenticated shell
 │   │   ├── i18n/                i18next setup, formatters, locales/{en,hu,hi,mr}/<namespace>.json
 │   │   └── test/                Vitest setup, fetch mock, render helpers, fixtures
-│   ├── e2e/                     Playwright: screenshots.spec.ts, screenshots-in.spec.ts, support/ helpers, README
+│   ├── e2e/                     Playwright: functional/ journeys, screenshots.spec.ts, screenshots-in.spec.ts,
+│   │                            support/ helpers, README
 │   ├── Dockerfile               SPA build + Caddy runtime
 │   └── vite.config.ts           dev proxy, production CSP meta tag, Vitest config
 ├── deploy/                      Caddyfile, postgres/init/01-roles.sh, scripts/backup.sh, scripts/test-pg.sh, scripts/smoke_languages.py
@@ -757,12 +790,14 @@ make typecheck     # mypy --strict, tsc
 make test          # backend pytest (SQLite) + frontend Vitest
 make security      # bandit, pip-audit, npm audit
 make test-pg ARGS="-m postgres"   # if you touched models, migrations, queries or tenant scoping
+cd frontend && npm run e2e        # if you touched a screen, label, route or seed record a journey uses (§8.3)
 ```
 
 CI runs the same checks plus (on `main`) the full suite on PostgreSQL, image builds, the Tesseract language packs and
 the Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
-[Testing §10](testing.md#10-ci-pipeline)). Commit messages and PR descriptions should say which
-requirement or document the change relates to.
+[Testing §10](testing.md#10-ci-pipeline)); it does not run the browser journeys of
+[§8.3](#83-functional-browser-journeys). Commit messages and PR descriptions should say which requirement or document
+the change relates to.
 
 ### 14.1 Branches, pull requests and merging
 
@@ -854,5 +889,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests | The only specs are `frontend/e2e/screenshots.spec.ts`, which signs in and captures the screenshots (23 in English, 22 in Hungarian) against a seeded stack, and `screenshots-in.spec.ts` for the Indian demo firm (13 in English, 3 each in Hindi and Marathi; first run 2026-10-27, phase 4) ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). No spec drives the workflows (upload, analysis, Q&A, drafting, export) end to end, and Playwright does not run in CI |
+| Functional Playwright E2E tests in CI, and for the other workflows | Since 2026-11-04 ten functional journeys in `frontend/e2e/functional/` drive the main workflows end to end (sign-in with two-step verification, upload until processed, search, the facts step, Q&A, drafting and the Word export, the account switcher, the AI budget stop, an admin page refused, the language switch; [§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). Playwright does not run in CI ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and the other workflows, the Indian demo firm, phone widths and other browsers have no journey yet ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |

@@ -239,8 +239,12 @@ flowchart TD
 
 > **Browser tests:** `frontend/e2e/screenshots.spec.ts` (Playwright) signs in and captures the
 > [screenshots](screenshots.md) against a seeded stack; `frontend/e2e/screenshots-in.spec.ts` (`E2E_FIRM=in`)
-> captures the India set with the Indian demo firm. Functional end-to-end specs are **not implemented yet**.
-> See [Testing](testing.md).
+> captures the India set with the Indian demo firm. Since 2026-11-04 ten functional journeys in
+> `frontend/e2e/functional/` (`npm run e2e`) drive these pages through their workflows: the sign-in, two-step and
+> invitation pages, the dashboard, *Account security*, the case's documents, analysis, Q&A and drafts tabs, the
+> document viewer, the draft editor, *Admin > Users*, *Settings* and *Usage and costs*, the access-denied page, the
+> add-account page and the language switch. See
+> [Testing §6.1](testing.md#61-functional-browser-journeys-playwright).
 
 ---
 
