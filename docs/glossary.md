@@ -35,10 +35,14 @@ in the order a user meets them.
 | Használat és költségek | Usage and costs | Admin AI usage and cost report |
 | Naplózás | Audit log | Admin security and activity log |
 | Feladatok | (Background) jobs | Admin job monitor; *Újraindítás* retries a failed job |
-| Fiók | Account | Section of the menu drawer on a phone: account security, the dark/light switch and sign-out |
+| Fiók | Account | Section of the menu drawer on a phone: the other signed-in accounts, *Add another account*, account security, the dark/light switch, sign-out and sign-out of all accounts |
 | Beállítások | Settings | Firm settings and categories |
 | Fiók biztonsága | Account security | Profile, password, MFA, sessions |
-| Kijelentkezés | Sign out | |
+| Kijelentkezés | Sign out | With several accounts in the browser, ends the current account only; the next one takes over |
+| Fiókváltás | Switch account | User menu section listing the other accounts signed in in this browser (since 2026-11-04) |
+| Másik fiók hozzáadása | Add another account | Signs in one more account (`/login/add`) while the current one stays signed in; at most three per browser |
+| Kijelentkezés minden fiókból | Sign out of all accounts | Ends every account signed in in this browser |
+| Folytatás ezzel a fiókkal | Continue as | Sign-in page entry for an account that is still signed in in this browser |
 | DEMÓ MÓD | Demo mode | Header badge shown when the offline demo AI provider is active (on a phone, in the menu drawer) |
 | MI (mesterséges intelligencia) | AI (artificial intelligence) | The UI uses both "MI" and "AI" |
 | „Minden MI által generált tartalom ügyvédi felülvizsgálatot igényel.” | "All AI-generated content requires review by a lawyer." | The permanent notice in the navigation |
@@ -274,6 +278,8 @@ defects.
 | MT badge | Marks the Hindi and Marathi interface translations as machine translations awaiting native review. |
 | Job, worker | Background tasks (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`) stored in the `jobs` table of the database (PostgreSQL in production, claimed with `FOR UPDATE SKIP LOCKED`) and run by `python -m verdictum.worker`. Failed jobs can be retried in *Feladatok*. |
 | CSRF token, Origin check | Protections against cross-site request forgery on state-changing requests |
+| Active account, background account | With several accounts signed in in one browser (up to three), the active account is the one every tab uses (`vd_session`); the others wait in the background (`vd_accounts`) until the user switches to one. Background accounts are kept alive while the browser is used, up to their 12-hour limit |
+| Stale tab, `account_changed` | A browser tab that still shows an account the browser has switched away from. Its requests name that user in `X-Verdictum-User` and get `409 account_changed`, so it never acts as the other account; it then reloads as the account signed in |
 | TOTP | Time-based one-time password, used for two-step verification |
 | Argon2id | The password-hashing algorithm |
 | AES-256-GCM, HKDF | Authenticated encryption of stored files and secrets; key derivation from the master key |

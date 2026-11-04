@@ -1,6 +1,6 @@
 # ADR 0003: Server-side opaque sessions with signed CSRF tokens instead of JWTs
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-11-04, [ADR 0017](0017-multiple-signed-in-accounts-per-browser.md))
 - **Date:** 2026-10-17
 
 ## Context
@@ -86,6 +86,19 @@ endpoints needed to finish those steps (`backend/verdictum/api/deps.py`).
 - A firm requires single sign-on: add OIDC or SAML login that ends in the same server-side session.
 - Native or third-party API clients are planned: issue scoped OAuth2 tokens for them, keep cookies for the
   browser.
+
+## Amendment (2026-11-04, ADR 0017): several signed-in accounts per browser
+
+The decision above assumed one session per browser, and a new sign-in revoked the session the browser already
+held. Since 2026-11-04 a browser can be signed in to up to three accounts
+([ADR 0017](0017-multiple-signed-in-accounts-per-browser.md)): `vd_session` and `vd_csrf` stay as described above for
+the **active** account, and the tokens of up to two **background** accounts travel in a third cookie, `vd_accounts`
+(`HttpOnly`, `SameSite=Strict`, `Path=/api`). A sign-in with `add_account` keeps the previous account in the
+background instead of revoking it; a plain sign-in still revokes the active session. Switching makes a background
+session active without rotating its token. Each background session keeps its own idle and absolute expiry, but is
+refreshed whenever the browser's active session is (kept alive by use, never past its absolute expiry). A request
+whose `X-Verdictum-User` header names a user other than the active account's gets `409 account_changed`, before the
+CSRF check. Revocation, rotation and the CSRF rules above are unchanged.
 
 ## References
 

@@ -35,8 +35,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from verdictum.config import Settings
 from verdictum.db import get_db, set_tenant
-from verdictum.errors import AppError, forbidden, not_authenticated, not_found, too_many_requests
+from verdictum.errors import AppError, conflict, forbidden, not_authenticated, not_found, too_many_requests
 from verdictum.models import AuthSession, Case, CaseMember, Firm, User
+from verdictum.security.accounts import (
+    ACCOUNTS_COOKIE,
+    EXPECTED_USER_HEADER,
+    keep_background_alive,
+    names_another_user,
+)
 from verdictum.security.csrf import CSRF_HEADER, UNSAFE_METHODS, verify_csrf
 from verdictum.security.rate_limit import RateLimiter, RateLimitResult
 from verdictum.security.request_info import client_ip as _client_ip
@@ -146,6 +152,13 @@ class _AuthMode(StrEnum):
 
 
 def _resolve_auth(request: Request, db: Session, settings: Settings, mode: _AuthMode) -> AuthContext:
+    """Resolve the browser's active account (``vd_session``) and check it for ``mode``.
+
+    A request that names another user in ``X-Verdictum-User`` (a tab still showing the account the browser
+    has switched away from) gets ``409 account_changed`` before the CSRF check, so the tab learns why. When
+    the active session's ``last_seen_at`` is refreshed, the background accounts of ``vd_accounts`` are kept
+    alive with it (:mod:`verdictum.security.accounts`).
+    """
     token = request.cookies.get(SESSION_COOKIE)
     session, status = resolve_session(db, token, settings)
     if status is SessionStatus.EXPIRED and session is not None:
@@ -167,6 +180,9 @@ def _resolve_auth(request: Request, db: Session, settings: Settings, mode: _Auth
     set_tenant(db, user.firm_id)
     request.state.user_id = str(user.id)
 
+    if names_another_user(request.headers.get(EXPECTED_USER_HEADER), user.id):
+        raise conflict("account_changed", "This browser has switched to another account")
+
     if request.method in UNSAFE_METHODS and not verify_csrf(
         request.headers.get(CSRF_HEADER), session.id, settings
     ):
@@ -180,6 +196,14 @@ def _resolve_auth(request: Request, db: Session, settings: Settings, mode: _Auth
             raise forbidden("Your firm requires multi-factor authentication", code="mfa_enrollment_required")
 
     if touch_session(session):
+        # Kept alive by use: the other accounts signed in in this browser stay alive with this one.
+        keep_background_alive(
+            db,
+            request.cookies.get(ACCOUNTS_COOKIE),
+            settings,
+            active_token=token,
+            now=session.last_seen_at,
+        )
         db.commit()
     return ctx
 

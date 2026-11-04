@@ -3,22 +3,20 @@
  *
  * Uploads use `XMLHttpRequest` so the UI can show per-file progress (fetch has no upload
  * progress events). The request follows the same security rules as `client.ts`: the path is
- * built with `apiPath`, the `vd_csrf` cookie is echoed in `X-CSRF-Token`, errors are
- * normalised into `ApiError` and session loss raises the same auth events.
+ * built with `apiPath`, the headers the client manages (`X-CSRF-Token` from the `vd_csrf` cookie,
+ * `X-Verdictum-User`) come from `managedHeaders`, errors are normalised into `ApiError` and raise the
+ * same auth events (`dispatchApiErrorEvents`: session loss, `409 account_changed`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
   ApiError,
   apiPath,
-  AUTH_INVALID_EVENT,
-  AUTH_REFRESH_EVENT,
-  CSRF_COOKIE_NAME,
-  CSRF_HEADER_NAME,
+  dispatchApiErrorEvents,
+  hasErrorCode,
+  managedHeaders,
   parseErrorResponse,
-  readCookie,
   REQUEST_ID_HEADER,
-  type AuthEventDetail,
 } from './client';
 import { caseKeys } from './cases';
 import { isContentLanguage, type ContentLanguage, type Id, type IsoDateTime, type UserRef } from './types';
@@ -156,21 +154,16 @@ export interface UploadOptions {
    * content language; without it the server uses the case language.
    */
   language?: string | null;
+  /**
+   * The user the upload is made for (`X-Verdictum-User`), captured when the file was queued (`null`: none);
+   * default: the user the tab shows now. Once the browser has switched to another account, the server refuses the
+   * upload with `409 account_changed`, so a queued file is never stored as another account.
+   */
+  expectedUserId?: string | null;
 }
-
-const SESSION_INVALID_CODES = new Set(['not_authenticated', 'session_expired']);
-const AUTH_REFRESH_CODES = new Set(['mfa_required', 'mfa_enrollment_required']);
 
 function abortError(): DOMException {
   return new DOMException('Upload aborted', 'AbortError');
-}
-
-function dispatchAuthEvents(error: ApiError, path: string): void {
-  if (typeof window === 'undefined') return;
-  let type: string | null = null;
-  if (error.status === 401 && SESSION_INVALID_CODES.has(error.code)) type = AUTH_INVALID_EVENT;
-  else if (error.status === 403 && AUTH_REFRESH_CODES.has(error.code)) type = AUTH_REFRESH_EVENT;
-  if (type) window.dispatchEvent(new CustomEvent<AuthEventDetail>(type, { detail: { code: error.code, path } }));
 }
 
 /** Converts a finished non-2xx XHR into an `ApiError` using the shared envelope parser. */
@@ -190,7 +183,7 @@ async function xhrError(xhr: XMLHttpRequest): Promise<ApiError> {
 }
 
 function uploadWithXhr<T>(path: string, form: FormData, options: UploadOptions): Promise<T> {
-  const { onProgress, signal } = options;
+  const { onProgress, signal, expectedUserId } = options;
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
@@ -204,8 +197,9 @@ function uploadWithXhr<T>(path: string, form: FormData, options: UploadOptions):
     xhr.withCredentials = true;
     xhr.responseType = 'text';
     xhr.setRequestHeader('Accept', 'application/json');
-    const csrfToken = readCookie(CSRF_COOKIE_NAME);
-    if (csrfToken) xhr.setRequestHeader(CSRF_HEADER_NAME, csrfToken);
+    for (const [name, value] of Object.entries(managedHeaders('POST', { expectedUserId }))) {
+      xhr.setRequestHeader(name, value);
+    }
 
     xhr.upload.onprogress = (event: ProgressEvent) => {
       if (event.lengthComputable && event.total > 0) onProgress?.(Math.min(1, event.loaded / event.total));
@@ -229,7 +223,7 @@ function uploadWithXhr<T>(path: string, form: FormData, options: UploadOptions):
         return;
       }
       void xhrError(xhr).then((error) => {
-        dispatchAuthEvents(error, path);
+        dispatchApiErrorEvents(error, path);
         reject(error);
       });
     };
@@ -263,8 +257,9 @@ export async function uploadDocument(caseId: string, file: File, options: Upload
   const form = new FormData();
   form.append('file', file, file.name);
   if (isContentLanguage(options.language)) form.append('language', options.language);
+  const fetchOptions = { signal: options.signal, expectedUserId: options.expectedUserId };
   if (typeof XMLHttpRequest === 'undefined') {
-    const created = await api.upload<CaseDocument>(path, form, { signal: options.signal });
+    const created = await api.upload<CaseDocument>(path, form, fetchOptions);
     options.onProgress?.(1);
     return created;
   }
@@ -272,7 +267,7 @@ export async function uploadDocument(caseId: string, file: File, options: Upload
     return await uploadWithXhr<CaseDocument>(path, form, options);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'origin_rejected' && !options.signal?.aborted) {
-      const created = await api.upload<CaseDocument>(path, form, { signal: options.signal });
+      const created = await api.upload<CaseDocument>(path, form, fetchOptions);
       options.onProgress?.(1);
       return created;
     }
@@ -310,6 +305,14 @@ export const documentsApi = {
 // ---------------------------------------------------------------------------------------------
 // Hooks
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * True for the `409 conflict` of a document that is being processed (a concurrent request or the worker), not for
+ * the other 409s: `account_changed` (the browser switched to another account) says nothing about the document.
+ */
+export function isDocumentBusy(error: unknown): error is ApiError {
+  return hasErrorCode(error, 'conflict') && error.status === 409;
+}
 
 export function hasPendingDocuments(documents: readonly Pick<CaseDocument, 'status'>[] | undefined): boolean {
   return !!documents?.some((document) => DOCUMENT_PENDING_STATUSES.includes(document.status));
@@ -372,9 +375,10 @@ export function useCaseSearch(caseId: string, query: string) {
  * Changes a document's content language. The server re-processes the document, which replaces all
  * of its pages and passages (new chunk ids), so the document, the case's document list and search
  * are refreshed and cached passages are dropped (source links then open the page, see
- * `SourceDrawer`). A 409 means the document is being processed: the cached document is refreshed as
- * well, so the UI shows that. Only the detail is refreshed, not its cached pages (`exact`): the
- * worker has not replaced them yet, and the run that does gives the document a new `processed_at`,
+ * `SourceDrawer`). A 409 `conflict` means the document is being processed: the cached document is
+ * refreshed as well, so the UI shows that (a 409 `account_changed` is not about the document: the tab
+ * follows the browser's account instead). Only the detail is refreshed, not its cached pages (`exact`):
+ * the worker has not replaced them yet, and the run that does gives the document a new `processed_at`,
  * which fetches its pages afresh (`useDocumentPage`).
  */
 export function useUpdateDocumentLanguage(caseId: string, documentId: string) {
@@ -393,7 +397,7 @@ export function useUpdateDocumentLanguage(caseId: string, documentId: string) {
       await refresh();
     },
     onError: async (error) => {
-      if (error instanceof ApiError && error.status === 409) await refresh();
+      if (isDocumentBusy(error)) await refresh();
     },
   });
 }

@@ -1,9 +1,10 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { setMe } from '../api/auth';
 import type { Me } from '../api/types';
 import { routes } from '../router';
 import { installFetchMock } from '../test/fetchMock';
-import { makeAdmin, makeMe, makeMeta } from '../test/fixtures';
+import { makeAdmin, makeIndiaMe, makeMe, makeMeta } from '../test/fixtures';
 import { renderWithRouter } from '../test/utils';
 
 /**
@@ -65,6 +66,62 @@ describe('application routes', () => {
     const { router } = renderApp('/cases/abc/bogus', makeMe());
     expect(await screen.findByText('Áttekintés', {}, LAZY_PAGE)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/cases/abc');
+  });
+
+  it('renders /login/add as "Add another account" while signed in, and as the sign-in page when not', async () => {
+    const { unmount } = renderApp('/login/add', makeMe());
+    expect(
+      await screen.findByRole('heading', { name: 'Másik fiók hozzáadása' }, LAZY_PAGE),
+    ).toBeInTheDocument();
+    unmount();
+    renderApp('/login/add', null);
+    expect(await screen.findByRole('heading', { name: 'Bejelentkezés' }, LAZY_PAGE)).toBeInTheDocument();
+  });
+
+  describe('when another tab changes the account while this one passes through the sign-in pages', () => {
+    const SHOWN = makeMe();
+    const ADDED = makeIndiaMe({ mfa_enabled: true, mfa_verified: false });
+    const NOTICE = 'Most ezzel a fiókkal van bejelentkezve: Adv. Example Advocate (Example Legal LLP).';
+
+    it("follows an added account through its second factor to the dashboard, not to the previous account's page", async () => {
+      const { router, queryClient } = renderApp('/cases', SHOWN);
+      expect(await screen.findByRole('heading', { level: 2, name: 'Ügyek' }, LAZY_PAGE)).toBeInTheDocument();
+
+      // Another tab adds an account that still needs its second factor: this tab follows it to the MFA step …
+      act(() => setMe(queryClient, ADDED));
+      expect(await screen.findByRole('heading', { name: 'Kétlépcsős azonosítás' }, LAZY_PAGE)).toBeInTheDocument();
+      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/login/mfa?next=%2Fcases');
+
+      // … and once the other tab has verified it, to the new account's dashboard, saying who is signed in.
+      act(() => setMe(queryClient, { ...ADDED, mfa_verified: true }));
+      expect(await screen.findByText(NOTICE, {}, LAZY_PAGE)).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/');
+      expect(screen.getAllByText(/Most ezzel a fiókkal van bejelentkezve/)).toHaveLength(1);
+    });
+
+    it('sends another account signed in after a sign-out of every account to the dashboard too', async () => {
+      const { router, queryClient } = renderApp('/cases', SHOWN);
+      expect(await screen.findByRole('heading', { level: 2, name: 'Ügyek' }, LAZY_PAGE)).toBeInTheDocument();
+      act(() => setMe(queryClient, null));
+      expect(await screen.findByRole('heading', { name: 'Bejelentkezés' }, LAZY_PAGE)).toBeInTheDocument();
+      expect(router.state.location.search).toBe('?next=%2Fcases');
+
+      act(() => setMe(queryClient, makeIndiaMe()));
+      expect(await screen.findByText(NOTICE, {}, LAZY_PAGE)).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/');
+    });
+
+    it('returns the same account to its page, without a notice', async () => {
+      const { router, queryClient } = renderApp('/cases', SHOWN);
+      expect(await screen.findByRole('heading', { level: 2, name: 'Ügyek' }, LAZY_PAGE)).toBeInTheDocument();
+      act(() => setMe(queryClient, null));
+      expect(await screen.findByRole('heading', { name: 'Bejelentkezés' }, LAZY_PAGE)).toBeInTheDocument();
+
+      act(() => setMe(queryClient, SHOWN));
+      expect(await screen.findByRole('heading', { level: 2, name: 'Ügyek' }, LAZY_PAGE)).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/cases');
+      expect(screen.queryByText(/Most ezzel a fiókkal van bejelentkezve/)).not.toBeInTheDocument();
+    });
   });
 
   it('renders the public invitation page without a session', async () => {

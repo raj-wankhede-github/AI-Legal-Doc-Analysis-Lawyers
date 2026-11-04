@@ -305,6 +305,7 @@
       "auth_login_failure": "अयशस्वी साइन इन",
       "auth_login_locked": "खाते लॉक झाले (अयशस्वी साइन इन)",
       "auth_logout": "साइन आउट",
+      "auth_account_switched": "खाते बदलले",
       "auth_mfa_enabled": "द्वि-स्तरीय पडताळणी सक्षम केली",
       "auth_mfa_disabled": "द्वि-स्तरीय पडताळणी अक्षम केली",
       "auth_mfa_failure": "अयशस्वी द्वि-स्तरीय पडताळणी",

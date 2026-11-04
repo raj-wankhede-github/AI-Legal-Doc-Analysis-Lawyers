@@ -1,5 +1,5 @@
 /** Test data factories mirroring the backend seed (spec §10). */
-import type { ChunkDetail, Me, MeFirm, Meta, Taxonomy } from '../api/types';
+import type { BrowserAccount, BrowserAccounts, ChunkDetail, Me, MeFirm, Meta, Taxonomy } from '../api/types';
 
 /** The demo firm: Hungarian legal profile (drafts in Hungarian only, documents in Hungarian or English). */
 export function makeFirm(overrides: Partial<MeFirm> = {}): MeFirm {
@@ -70,6 +70,40 @@ export function makeAdmin(overrides: Partial<Me> = {}): Me {
 /** A user who passed the password step but still has to enter the TOTP code. */
 export function makeMfaPendingMe(overrides: Partial<Me> = {}): Me {
   return makeMe({ mfa_enabled: true, mfa_verified: false, ...overrides });
+}
+
+/**
+ * A user of the India-profile firm, the second account of a browser in the switch-account tests (Hungarian
+ * interface language, like the other fixtures, so a switch does not change the language of the assertions).
+ */
+export function makeIndiaMe(overrides: Partial<Me> = {}): Me {
+  return makeMe({
+    id: '44444444-4444-4444-8444-444444444444',
+    email: 'advocate@example-legal.in',
+    full_name: 'Adv. Example Advocate',
+    firm: makeIndiaFirm(),
+    ...overrides,
+  });
+}
+
+/** `me` as one entry of `GET /api/auth/accounts` (a background account unless `active` is given). */
+export function makeBrowserAccount(me: Me, overrides: Partial<BrowserAccount> = {}): BrowserAccount {
+  return {
+    session_id: `5e55${me.id.slice(4)}`,
+    user_id: me.id,
+    full_name: me.full_name,
+    email: me.email,
+    role: me.role,
+    firm: { id: me.firm.id, name: me.firm.name, legal_profile: me.firm.legal_profile },
+    active: false,
+    mfa_pending: false,
+    ...overrides,
+  };
+}
+
+/** `GET /api/auth/accounts`: the active account first, then the background ones. */
+export function makeBrowserAccounts(accounts: BrowserAccount[], maxAccounts = 3): BrowserAccounts {
+  return { accounts, max_accounts: maxAccounts };
 }
 
 export function makeMeta(overrides: Partial<Meta> = {}): Meta {

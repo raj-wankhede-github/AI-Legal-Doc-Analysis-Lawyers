@@ -32,6 +32,13 @@ def _non_empty(value: str) -> str:
 class LoginRequest(StrictRequest):
     email: Annotated[str, StringConstraints(min_length=1, max_length=320)]
     password: PasswordInput
+    # Sign in to one more account and keep the current one signed in in the background ("Switch account").
+    add_account: bool = False
+
+
+class SwitchAccountRequest(StrictRequest):
+    # The session id of one of the browser's background accounts (``GET /api/auth/accounts``).
+    session_id: uuid.UUID
 
 
 class MfaVerifyRequest(StrictRequest):
@@ -122,6 +129,34 @@ class SessionInfo(BaseModel):
     current: bool
 
 
+class AccountFirm(BaseModel):
+    id: uuid.UUID
+    name: str
+    legal_profile: LegalProfile
+
+
+class BrowserAccount(BaseModel):
+    """One account signed in in this browser (the switcher of the profile menu)."""
+
+    session_id: uuid.UUID
+    user_id: uuid.UUID
+    full_name: str
+    email: str
+    role: FirmRole
+    firm: AccountFirm
+    # The browser's active account (``vd_session``); the others wait in the background.
+    active: bool
+    # Only the active account can be MFA-pending (the password step of a sign-in).
+    mfa_pending: bool
+
+
+class BrowserAccounts(BaseModel):
+    """The active account first, then the background ones, most recently active first."""
+
+    accounts: list[BrowserAccount]
+    max_accounts: int
+
+
 class InvitationInfo(BaseModel):
     email: str
     firm_name: str
@@ -130,6 +165,9 @@ class InvitationInfo(BaseModel):
 
 
 __all__ = [
+    "AccountFirm",
+    "BrowserAccount",
+    "BrowserAccounts",
     "Email",
     "FirmBrief",
     "FirmRole",
@@ -146,5 +184,6 @@ __all__ = [
     "MfaVerifyRequest",
     "PasswordChangeRequest",
     "SessionInfo",
+    "SwitchAccountRequest",
     "UpdateMeRequest",
 ]

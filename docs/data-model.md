@@ -405,7 +405,7 @@ tenant is known)
 | `user_id` | uuid | FK → `users` (CASCADE), indexed |
 | `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
 | `token_hash` | varchar(64) | Unique. SHA-256 of the 256-bit token in the `vd_session` cookie. The token itself is never stored |
-| `created_at`, `last_seen_at` | timestamptz | `last_seen_at` is refreshed at most once a minute (idle timeout) |
+| `created_at`, `last_seen_at` | timestamptz | `last_seen_at` is refreshed at most once a minute (idle timeout). Since 2026-11-04 a session signed in in the background of a browser (one of up to two other accounts in the `vd_accounts` cookie) is refreshed together with the browser's active session, and set to now when the browser switches to it |
 | `expires_at` | timestamptz | Absolute expiry. Rotating the session never extends it |
 | `mfa_verified` | boolean | Second factor completed for this session |
 | `revoked_at` | timestamptz, null | Set on logout, revocation, password change and other events |
@@ -752,16 +752,19 @@ the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17, rechecked 2026-10-27; the `firm.*` and `document.language_changed`
-actions came with the India legal profile, `auth.login.mfa_pending` with the UI audit of 2026-10-27):
-`analysis.requested`, `audit.exported`, `auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`,
+Action names written by the code (2026-10-17, rechecked 2026-10-27 and 2026-11-04; the `firm.*` and
+`document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the UI audit of
+2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04):
+`analysis.requested`, `audit.exported`, `auth.account.switched`, `auth.login.failure`, `auth.login.locked`,
+`auth.login.mfa_pending`,
 `auth.login.success`, `auth.logout`, `auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.verified`,
 `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`,
 `case.created`, `case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`,
 `document.deleted`, `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`,
 `draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
 `firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02),
-`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
+`firm.ai_batch_drafting_changed`, `firm.ai_model_settings_changed`, `firm.defaults_installed`,
+`firm.legal_profile_changed`, `invitation.accepted`,
 `invitation.revoked`,
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
 `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,

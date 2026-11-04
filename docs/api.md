@@ -3,7 +3,13 @@
 This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
 
 - **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
-- **Size:** 75 operations, counted from the OpenAPI schema of `create_app()` on 2026-10-28. The Hindi, Marathi and India legal-profile work added two of them, `PATCH /api/documents/{document_id}` and `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones ([1.11](#111-languages-and-legal-profiles)); the firm's AI model settings added `GET` and `PATCH /api/admin/ai-settings` on 2026-10-28 ([2.11](#211-administration-apiadmin)).
+- **Size:** 78 operations, counted from the OpenAPI schema of `create_app()` on 2026-11-04. The Hindi, Marathi and India
+  legal-profile work added two of them, `PATCH /api/documents/{document_id}` and
+  `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones
+  ([1.11](#111-languages-and-legal-profiles)); the firm's AI model settings added `GET` and
+  `PATCH /api/admin/ai-settings` on 2026-10-28 ([2.11](#211-administration-apiadmin)); switching between several
+  signed-in accounts added `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and `POST /api/auth/logout-all` on
+  2026-11-04 ([2.2](#22-authentication-and-account-apiauth); 75 before).
 - **Interactive docs:** Swagger UI at `/api/docs` and the schema at `/api/openapi.json`. Both exist only when `VERDICTUM_ENV` is not `production` (`backend/verdictum/main.py`).
 - **Clients:** the React SPA is the only client. Its typed wrappers live in `frontend/src/api/*.ts`, and its request helper (cookies, CSRF header, error parsing) is `frontend/src/api/client.ts`.
 - **Same origin only:** the API sends no CORS headers. In development the Vite dev server proxies `/api` to the backend (`frontend/vite.config.ts`); in the Docker deployment Caddy serves the SPA and forwards `/api/*` to the API container (`deploy/Caddyfile`).
@@ -55,6 +61,17 @@ Authentication uses **server-side opaque sessions** carried in cookies. There ar
 |---|---|---|---|
 | `vd_session` | 256-bit random token. The database stores only `sha256(token)`. | `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` when `VERDICTUM_COOKIE_SECURE=true`, browser-session lifetime | Identifies the session |
 | `vd_csrf` | `base64url(HMAC-SHA256(csrf_key, session_id))` | readable by JavaScript, `SameSite=Strict`, `Path=/`, `Secure` as above | Echoed in the `X-CSRF-Token` header |
+| `vd_accounts` | The raw tokens of up to two **background** accounts, most recently active first, joined with `.`. Set only while the browser holds more than one account; deleted when none is left | `HttpOnly`, `SameSite=Strict`, **`Path=/api`** (sent with API requests only), `Secure` as above, browser-session lifetime | The other accounts signed in in this browser ("Switch account", since 2026-11-04) |
+
+`vd_session` and `vd_csrf` always belong to the browser's **active** account. A browser can be signed in to up to
+three accounts at once (`MAX_ACCOUNTS_PER_BROWSER` in `backend/verdictum/security/accounts.py`), also of different
+firms, with one active account for the whole browser: switching moves every tab to the other account
+([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)). The server never trusts `vd_accounts`: a value
+longer than 1,024 characters is ignored, tokens that do not look like session tokens, repeats and the active token
+are dropped, at most two are kept, and a token counts only while its session is valid, its user active and still in
+the session's firm, its second factor complete and its user not signed in already. Expired sessions and sessions of
+deactivated users found there are revoked; whatever was dropped leaves the cookie the next time a response rewrites
+it.
 
 Session lifetime:
 
@@ -64,8 +81,14 @@ Session lifetime:
 | Absolute lifetime, counted from login. Rotation keeps the original expiry. | 12 hours | `VERDICTUM_SESSION_ABSOLUTE_HOURS` |
 
 - **Rotation:** the session token is rotated after MFA verification, after MFA enrolment and after a password change.
-- **Other sessions:** MFA enrolment and a password change also revoke every *other* session of the user.
+- **Other sessions:** MFA enrolment and a password change also revoke every *other* session of the user. Background
+  accounts of other users in the same browser are not touched.
 - **Expiry response:** an expired session gets `401 session_expired` and is revoked. A missing or unknown session gets `401 not_authenticated`.
+- **Kept alive by use:** each background account keeps its own idle and absolute expiry, but whenever a request
+  refreshes the active session's `last_seen_at` (at most once a minute), every background session of `vd_accounts` that
+  is still valid gets the same `last_seen_at`. An idle-expired or revoked session is never revived, and the absolute
+  expiry never moves (the product owner's decision of 2026-11-04). Listing the accounts (`GET /api/auth/accounts`) is
+  not use.
 
 ### 1.2 Access levels
 
@@ -86,11 +109,20 @@ How a **Full** endpoint fails before it runs:
 
 The SPA reacts to these codes: the request helper broadcasts them (`frontend/src/api/client.ts`), the auth provider reloads `GET /api/auth/me`, and `RequireAuth` redirects to `/login`, `/login/mfa` or `/account/security` (`frontend/src/auth/RequireAuth.tsx`).
 
-Each authenticated request also does three more things:
+Each authenticated request (every level except **Public**) also does these things, in this order:
 
 - Scopes the database session to the caller's firm through `set_tenant`, which feeds PostgreSQL row-level security (see [Security](security.md)).
 - Records the user id for the access log.
+- **Stale-tab guard:** when the request carries `X-Verdictum-User` and its value is not the id of the active account's
+  user (a malformed or empty value counts as another user), it fails with `409 account_changed`, before the CSRF check,
+  so a tab that still shows an account the browser has switched away from learns why. A request without the header is
+  not checked. The SPA sends the id of the user it shows with every request except those that ask who is signed in (`GET
+  /api/auth/me`, `GET /api/auth/accounts`); on `409 account_changed` it reloads `me` and the account list and moves the
+  tab to the dashboard of the account now signed in. The header is a consistency check for the browser's tabs, not an
+  access control: it never grants anything.
 - Checks CSRF on unsafe methods (next section).
+- Refreshes `last_seen_at` (at most once a minute), and with it the background accounts of `vd_accounts`
+  ([1.1](#11-authentication-and-sessions)).
 
 ### 1.3 CSRF and Origin checks
 
@@ -106,7 +138,12 @@ Two independent layers protect state-changing requests (`POST`, `PUT`, `PATCH`, 
    - A token planted by an attacker, or copied from another session, never validates.
    - A `vd_csrf` cookie that is missing or no longer matches the session (damaged, or signed before a master-key rotation) is set again by `GET /api/auth/me`, so reloading the app repairs `403 csrf_failed` ([2.2](#22-authentication-and-account-apiauth)).
 
-The two public unsafe endpoints, `POST /api/auth/login` and `POST /api/invitations/{token}/accept`, have no session yet. They rely on the Origin check and on `SameSite=Strict` cookies. In the tables below, **CSRF = yes** means the `X-CSRF-Token` header is required.
+The two public unsafe endpoints, `POST /api/auth/login` and `POST /api/invitations/{token}/accept`, have no session yet.
+They rely on the Origin check and on `SameSite=Strict` cookies. `POST /api/auth/accounts/switch` and
+`POST /api/auth/logout-all` have no auth dependency either (they act only on the session cookies the request carries):
+they require the `X-CSRF-Token` of the active session while that session is valid, and otherwise rely on the Origin
+check and `SameSite=Strict`, like login. In the tables below, **CSRF = yes** means the `X-CSRF-Token` header is
+required.
 
 ### 1.4 Authorization and tenant isolation
 
@@ -305,6 +342,9 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 | POST | `/api/auth/login` | Public | no (Origin only) | `login:ip`, `login:unknown`, lockout | 200 |
 | POST | `/api/auth/mfa/verify` | Session (pending ok) | yes | `mfa:session`, `mfa:user` | 200 |
 | POST | `/api/auth/logout` | Session (pending ok) | yes | — | 204 |
+| POST | `/api/auth/logout-all` | Public (the browser's session cookies) | while signed in | — | 204 |
+| GET | `/api/auth/accounts` | Public (the browser's session cookies) | — | — | 200 |
+| POST | `/api/auth/accounts/switch` | Public (the browser's session cookies) | while signed in | — | 200 |
 | GET | `/api/auth/me` | Session (pending ok) | — | — | 200 |
 | PATCH | `/api/auth/me` | Full | yes | — | 200 |
 | POST | `/api/auth/password` | Full | yes | `password:user` | 204 |
@@ -316,15 +356,31 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`POST /api/auth/login`**
 
-- **Body:** `{email, password}`.
-- **Returns:** `{mfa_required: bool, user: Me | null}` and sets `vd_session` and `vd_csrf`. Any session the browser already held is revoked.
-- **MFA users:** when the user has MFA, `mfa_required` is `true`, `user` is `null`, and the new session can only call the "pending ok" endpoints until `POST /mfa/verify`.
+- **Body:** `{email, password, add_account?}`. `add_account` (default `false`) signs in to one more account and keeps
+  the current one signed in in the background ("Add another account", since 2026-11-04).
+- **Returns:** `{mfa_required: bool, user: Me | null}` and sets `vd_session` and `vd_csrf` for the new account, which
+  becomes the browser's active account.
+- **The session the browser already held:**
+  - without `add_account` (a plain sign-in), it is revoked, as before; background accounts stay signed in;
+  - with `add_account`, it moves to the front of `vd_accounts` when it is valid, has finished its second factor and
+    belongs to another user; otherwise (MFA still pending, the same user, expired) it is revoked as before;
+  - either way, a background session of the user who signs in is revoked and leaves `vd_accounts`, so no user is signed
+    in twice in one browser.
+- **MFA users:** when the user has MFA, `mfa_required` is `true`, `user` is `null`, and the new session can only call
+  the "pending ok" endpoints until `POST /mfa/verify`. With `add_account` the previous account waits in the background
+  meanwhile; cancelling the second step (`POST /logout`) makes it active again.
 - **Errors:**
+  - `409 account_limit_reached` with `details = {max_accounts: 3}`: `add_account` while the browser already holds three
+    valid accounts (the active one, MFA-pending or not, plus the background ones). It is checked **before** the
+    password: no Argon2 verification, no audit row, no rate-limit or lockout count, so a wrong password gets the same
+    answer; it reveals only the browser's own state. Signing out of one account frees a place.
   - `401 invalid_credentials`: unknown e-mail, inactive account or wrong password. The three cases give the same answer, and an Argon2 verification always runs so timing does not reveal accounts.
   - `429 too_many_attempts` with `Retry-After`: account locked, IP limit reached, or unknown-address limit reached.
 - **Audit:** `auth.login.success`, `auth.login.failure`, `auth.login.locked`. For an MFA user the correct password is
   recorded as `auth.login.mfa_pending` and does not change `last_login_at`; `auth.login.success` and `last_login_at`
   follow only after `POST /mfa/verify`, so a password used without the second factor never looks like a sign-in.
+  With `add_account`, the sign-in's own row (`auth.login.success`, or `auth.login.mfa_pending` for an MFA user) also
+  carries `add_account: true` in its details.
 
 **`POST /api/auth/mfa/verify`**
 
@@ -337,10 +393,59 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`POST /api/auth/logout`**
 
-- **Behaviour:** revokes the current session and clears both cookies.
-- **Errors:** `401` when the session had already ended, `403 csrf_failed`.
-- **SPA:** the sign-out is confirmed, and local state cleared, only after `204` or `401`. On `403 csrf_failed` the SPA calls `GET /api/auth/me` (which re-issues `vd_csrf`) and repeats the logout once. Any other failure (offline, `5xx`) keeps the user signed in and says that sign-out failed, because the session is still valid.
-- **Audit:** `auth.logout`.
+- **Behaviour:** signs out of the **active** account only: revokes its session. Then, if a valid background account is
+  left in `vd_accounts`, the first one becomes the active account (`vd_session` and `vd_csrf` are set to it,
+  `vd_accounts` is rewritten, and its `last_seen_at` is set to now); otherwise `vd_session`, `vd_csrf` and `vd_accounts`
+  are cleared. Background accounts that are no longer valid are skipped and pruned. The answer is `204` either way; the
+  SPA asks `GET /api/auth/me` which account, if any, is signed in now.
+- **Errors:** `401` when the session had already ended, `403 csrf_failed`, `409 account_changed` when `X-Verdictum-User`
+  names a user other than the active account's (a stale tab: nothing is signed out).
+- **SPA:** the sign-out is confirmed, and local state cleared, only after `204` or `401`. On `403 csrf_failed` the SPA
+  calls `GET /api/auth/me` (which re-issues `vd_csrf`) and repeats the logout once. Any other failure (offline, `5xx`)
+  keeps the user signed in and says that sign-out failed, because the session is still valid. When another account took
+  over, the SPA stays in the application as that account ("Signed out of {old}. You are now signed in as {new}.");
+  otherwise it goes to the sign-in page.
+- **Audit:** `auth.logout` in the signed-out account's firm; when the next account takes over, also
+  `auth.account.switched` in that account's firm, with `details = {accounts: n, reason: "sign_out"}` (`n` is the number
+  of accounts still signed in).
+
+**`POST /api/auth/logout-all`**
+
+- **Behaviour:** "Sign out of all accounts": revokes the active session and every background session the browser holds
+  (valid or not yet revoked) and clears `vd_session`, `vd_csrf` and `vd_accounts`. Sessions of the same users in other
+  browsers stay. Idempotent: `204` also when the browser held nothing.
+- **CSRF:** required while the active session is valid (`403 csrf_failed`); without a valid active session the Origin
+  check applies, as for login. No auth dependency, so nothing else can stand in the way of signing out.
+- **Audit:** one `auth.logout` per valid session it ends, in that account's own firm, with
+  `details = {all_accounts: true}`. An expired session it finds is revoked without an audit row, as the auth dependency
+  does.
+
+**`GET /api/auth/accounts`**
+
+- **Returns:** `{accounts: BrowserAccount[], max_accounts: 3}`, where `BrowserAccount` =
+  `{session_id, user_id, full_name, email, role, firm: {id, name, legal_profile}, active, mfa_pending}`. The active
+  account comes first (also while its second factor is pending, with `mfa_pending: true`), then the background accounts,
+  most recently active first. Without session cookies the list is empty (`200`, not `401`).
+- **Effects:** revokes the expired sessions, and the sessions of deactivated users, that it finds, and rewrites
+  `vd_accounts` when it dropped anything. It changes no `last_seen_at`: looking is not use.
+- **Use:** the user menu's *Switch account* entries and the "Continue as" entries of the sign-in page.
+
+**`POST /api/auth/accounts/switch`**
+
+- **Body:** `{session_id}`, the `session_id` of a background account from `GET /api/auth/accounts`.
+- **Behaviour:** makes that account the browser's active account, for every tab: `vd_session` gets its token and
+  `vd_csrf` its CSRF token (no token rotation), its `last_seen_at` is set to now, and the previous active account moves
+  to the front of `vd_accounts`. A previous active session whose second factor is still pending is revoked instead.
+- **Returns:** `{user: Me}` of the account switched to. Switching to the active account itself returns its `Me` and
+  changes nothing (no audit row).
+- **CSRF:** required while the active session is valid (`403 csrf_failed`); without one (the active account was signed
+  out or expired, background accounts are left) the Origin check applies, as for login. `X-Verdictum-User` is not
+  checked here.
+- **Errors:** `404 not_found` for any other `session_id`: an unknown id, a session of another browser, a revoked,
+  expired or MFA-pending one. That answer also prunes `vd_accounts`.
+- **Audit:** `auth.account.switched` in the target account's firm: actor the target user, `target_type` `session`,
+  `target_id` the target session, `details = {accounts: n}` (the number of accounts signed in after the switch). It
+  never names the other accounts, which may belong to another firm.
 
 **`GET /api/auth/me`**
 
@@ -396,7 +501,9 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`DELETE /api/auth/sessions/{session_id}`**
 
-- **Behaviour:** revokes one of the caller's own sessions. Revoking the current session also clears the cookies.
+- **Behaviour:** revokes one of the caller's own sessions. Revoking the current session also clears `vd_session` and
+  `vd_csrf`; `vd_accounts` stays, so the sign-in page offers the accounts still signed in in the browser ("Continue
+  as").
 - **Errors:** `404 not_found` for sessions of other users or already revoked ones.
 - **Audit:** `auth.session.revoked`.
 
@@ -1010,6 +1117,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `mfa_enrollment_required` | 403 | The firm requires MFA and the user has not enrolled | `deps._resolve_auth` |
 | `not_found` | 404 | Missing object, object of another firm, case content without membership, invalid invitation token or unknown route | everywhere |
 | `method_not_allowed` | 405 | Unsupported HTTP method | framework |
+| `account_changed` | 409 | The request names a user in `X-Verdictum-User` that is not the browser's active account (a tab still showing an account the browser has switched away from; a malformed value counts as another user). Checked before the CSRF token | `deps._resolve_auth` |
 | `conflict` | 409 | Generic conflict, e.g. revising a draft that has no version yet, or changing the language of a document that is `uploaded` or `processing` (or that a concurrent request changed first) | drafting, `PATCH /documents/{id}` |
 | `payload_too_large` | 413 | JSON or other body over `VERDICTUM_MAX_JSON_BODY_BYTES` | middleware |
 | `unsupported_media_type` | 415 | Framework-level media type rejection | framework |
@@ -1032,6 +1140,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `mfa_not_enabled` | 409 | Disable called without MFA |
 | `mfa_not_pending` | 409 | Verify called on a session that does not need it |
 | `mfa_setup_required` | 409 | Enable called without a (valid) pending secret; start setup again |
+| `account_limit_reached` | 409 | Login with `add_account` while the browser already holds the most accounts allowed at once; `details.max_accounts` (3). Checked before the password |
 
 ### 3.3 Users, invitations and cases
 
@@ -1141,7 +1250,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 
 | Area | Actions |
 |---|---|
-| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
+| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
@@ -1161,6 +1270,16 @@ The language, legal-profile, AI-model and AI-budget actions and their `details`:
 | `firm.ai_batch_drafting_changed` | `PATCH /api/admin/ai-settings` when `batch_drafting` changed | `{previous, new}` (booleans) |
 | `firm.ai_budget_threshold_reached` | No request of its own: the charged AI call (Q&A, analysis, drafting, revision, vision OCR) whose usage row first takes the firm's spend in a UTC month to 90% or 100% of a monthly budget above 0, once per threshold and month, in the same transaction as the usage row. `actor` is `null`, `target_type` `firm`. It also queues the job `budget_alert.email`, which e-mails the firm's active administrators when e-mail is configured | `{threshold, month, budget_usd, spent_usd, alert_id, usage_id}`: `threshold` 90 or 100, `month` `YYYY-MM` (UTC), amounts as decimal strings in US$ |
 
+Several accounts in one browser (since 2026-11-04, [2.2](#22-authentication-and-account-apiauth)). A request that ends
+or activates accounts of several firms writes each firm's row with the tenant set to that firm, and commits per firm
+(RLS):
+
+| Action | Written by | `details` |
+|---|---|---|
+| `auth.account.switched` | `POST /api/auth/accounts/switch`, and `POST /api/auth/logout` when the next account takes over. Written in the firm of the account switched to; actor its user, `target_type` `session`, `target_id` its session | `{accounts}`, the number of accounts signed in after the change; plus `reason: "sign_out"` from the logout. Never the other accounts' ids, e-mails or firms |
+| `auth.login.success`, `auth.login.mfa_pending` | `POST /api/auth/login` with `add_account` | `{mfa_pending, add_account: true}` |
+| `auth.logout` | `POST /api/auth/logout-all`, once per account it signs out, in that account's firm | `{all_accounts: true}` |
+
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
 ---
@@ -1174,6 +1293,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Middleware (Origin, body limits, headers, request id) | `test_middleware.py` |
 | Sessions, CSRF, auth dependencies | `test_sessions_csrf.py`, `test_deps.py` |
 | Login, lockout, MFA, account | `test_auth_login.py`, `test_mfa.py`, `test_account.py`, `test_passwords.py` |
+| Several accounts in one browser: add, list, switch, sign out with promotion, sign out of all, the 3-account limit, the tampered `vd_accounts` cookie, the stale-tab guard (`409 account_changed`), kept alive by use | `test_switch_account.py`; `test_postgres_switch_account.py` (marked `postgres`: switch, keep-alive, sign-out and sign-out of all across two firms as the RLS-bound application role) |
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
 | Cases and members | `test_cases_api.py` |

@@ -15,6 +15,8 @@
   },
   "not_authenticated": "You need to sign in.",
   "session_expired": "Your session has expired. Please sign in again.",
+  "account_changed": "This browser has switched to another account in the meantime. The page now shows the account that is signed in.",
+  "account_limit_reached": "This browser is already signed in to {{max}} accounts, the most allowed at once. Sign out of one of them first.",
   "invalid_credentials": "Incorrect email address or password.",
   "too_many_attempts": "Too many failed attempts. The account has been temporarily locked for security reasons; please try again later.",
   "rate_limited": "Too many requests in a short time. Please wait and try again.",

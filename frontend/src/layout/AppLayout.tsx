@@ -19,6 +19,7 @@ import {
   useMantineColorScheme,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
+import { notifications } from '@mantine/notifications';
 import {
   IconBriefcase,
   IconChartBar,
@@ -27,24 +28,39 @@ import {
   IconLayoutDashboard,
   IconListCheck,
   IconLogout,
+  IconLogout2,
   IconMoon,
   IconSettings,
   IconShieldCheck,
   IconShieldLock,
   IconSun,
   IconTemplate,
+  IconUserCheck,
+  IconUserPlus,
   IconUsers,
   type Icon,
 } from '@tabler/icons-react';
-import { lazy, Suspense } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useMatch, useNavigate } from 'react-router';
-import { useLogout, useMeta } from '../api/auth';
-import type { Me } from '../api/types';
+import {
+  DEFAULT_MAX_ACCOUNTS,
+  lastShownUser,
+  rememberShownUser,
+  useAccounts,
+  useLogout,
+  useLogoutAll,
+  useMeta,
+  useSwitchAccount,
+} from '../api/auth';
+import { hasErrorCode } from '../api/client';
+import type { BrowserAccount, Me } from '../api/types';
 import { useAuth } from '../auth/context';
+import { ADD_ACCOUNT_PATH } from '../auth/redirect';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
-import { notifySuccess, useNotifyError } from '../components/notify';
+import { notifySuccess, notifyWarning, useNotifyError } from '../components/notify';
 import { Wordmark } from '../components/Wordmark';
 
 /**
@@ -109,34 +125,146 @@ function ColorSchemeToggle() {
   );
 }
 
+/** Says that `userId` is the account signed in now, when the action that made it so has not said it itself. */
+type AnnounceIdentity = (userId: string) => void;
+
+function identityNoticeId(userId: string): string {
+  return `verdictum-identity-${userId}`;
+}
+
 /**
- * Signs out. The confirmation appears only once the server has ended the session. When that fails
- * the user stays signed in and on this page, and is told so: on a shared computer a false "signed
- * out" would leave the session open for the next person.
+ * Follows the browser's active account. When it changes from one user to another while the layout is shown (an
+ * account switch here or in another tab, a sign-out that handed over to the next account, a stale tab told by
+ * `409 account_changed`), the page shown belongs to the previous account: move to the dashboard and say who is
+ * signed in now. The switch itself therefore neither navigates nor notifies. The user shown is remembered beyond
+ * the layout (`rememberShownUser`), so a change made while the tab was on the sign-in pages (another tab added an
+ * account that still needed its second factor) is caught when the layout mounts again. Returns the function an
+ * action calls when it has told the user already (a sign-out names both accounts), so the notice is not shown
+ * twice.
  */
-function useSignOut() {
+function useIdentityChangeWatcher(me: Me | null | undefined): AnnounceIdentity {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const userId = me?.id ?? null;
+  const previousId = useRef(lastShownUser(queryClient) ?? userId);
+  const announced = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = previousId.current;
+    previousId.current = userId;
+    if (userId) rememberShownUser(queryClient, userId);
+    if (!previous || !me || previous === me.id) return;
+    const alreadyAnnounced = announced.current === me.id;
+    announced.current = null;
+    void navigate('/', { replace: true });
+    if (alreadyAnnounced) return;
+    notifications.show({
+      id: identityNoticeId(me.id),
+      color: 'teal',
+      icon: <IconUserCheck size={18} />,
+      message: t('nav.signed_in_as', { name: me.full_name, firm: me.firm.name }),
+      autoClose: 8_000,
+    });
+  }, [userId, me, navigate, queryClient, t]);
+  return useCallback((id: string) => {
+    announced.current = id;
+    notifications.hide(identityNoticeId(id));
+  }, []);
+}
+
+/**
+ * Signs out of the current account, or of every account of the browser. The confirmation appears only once the
+ * server has ended the session(s). When that fails the user stays signed in and on this page, and is told so: on
+ * a shared computer a false "signed out" would leave the session open for the next person. When another account
+ * of the browser takes over, the user stays in the application as that account and is told both names.
+ */
+function useSignOut(announce: AnnounceIdentity) {
   const { t } = useTranslation();
   const logout = useLogout();
+  const logoutAll = useLogoutAll();
   const navigate = useNavigate();
   const notifyError = useNotifyError();
   const signOut = (): void => {
     logout.mutate(undefined, {
+      onSuccess: ({ signedOut, next }) => {
+        if (!next) {
+          notifySuccess(t('auth:logged_out'));
+          void navigate('/login', { replace: true });
+          return;
+        }
+        announce(next.id);
+        notifySuccess(
+          signedOut
+            ? t('auth:logged_out_switched', { previous: signedOut.full_name, next: next.full_name })
+            : t('nav.signed_in_as', { name: next.full_name, firm: next.firm.name }),
+        );
+        void navigate('/', { replace: true });
+      },
+      onError: (error) => {
+        // Another tab switched the browser to another account: nothing was signed out, and this tab now
+        // follows the account the browser is signed in to (AuthProvider, identity watcher).
+        if (hasErrorCode(error, 'account_changed')) notifyWarning(t('auth:logout_account_changed'));
+        else notifyError(error, t('auth:logout_failed'));
+      },
+    });
+  };
+  const signOutAll = (): void => {
+    logoutAll.mutate(undefined, {
       onSuccess: () => {
-        notifySuccess(t('auth:logged_out'));
+        notifySuccess(t('auth:logged_out_all'));
         void navigate('/login', { replace: true });
       },
       onError: (error) => notifyError(error, t('auth:logout_failed')),
     });
   };
-  return { signOut, pending: logout.isPending };
+  return { signOut, signOutAll, pending: logout.isPending || logoutAll.isPending };
 }
 
-function UserMenu({ me }: { me: Me }) {
+/** The browser's other signed-in accounts and what the user may do with them. */
+function useAccountSwitcher() {
   const { t } = useTranslation();
-  const { signOut, pending } = useSignOut();
+  const accounts = useAccounts();
+  const switchAccount = useSwitchAccount();
+  const notifyError = useNotifyError();
+  const list = accounts.data?.accounts ?? [];
+  const maxAccounts = accounts.data?.max_accounts ?? DEFAULT_MAX_ACCOUNTS;
+  const switchTo = (account: BrowserAccount): void => {
+    if (switchAccount.isPending) return;
+    switchAccount.mutate(account.session_id, { onError: (error) => notifyError(error, t('nav.switch_failed')) });
+  };
+  return {
+    /** The accounts the user can switch to (the active one is the one shown). */
+    others: list.filter((account) => !account.active && !account.mfa_pending),
+    /** False once the browser holds the most accounts allowed at once. */
+    canAdd: list.length < maxAccounts,
+    maxAccounts,
+    /** "Sign out of all accounts" is offered only when there is more than one. */
+    several: list.length > 1,
+    switchTo,
+    switching: switchAccount.isPending,
+  };
+}
+
+function AccountLines({ account }: { account: BrowserAccount }) {
+  return (
+    <>
+      <Text size="sm" truncate="end">
+        {account.full_name}
+      </Text>
+      <Text size="xs" c="dimmed" truncate="end">
+        {account.email} · {account.firm.name}
+      </Text>
+    </>
+  );
+}
+
+function UserMenu({ me, announce }: { me: Me; announce: AnnounceIdentity }) {
+  const { t } = useTranslation();
+  const { signOut, signOutAll, pending } = useSignOut(announce);
+  const switcher = useAccountSwitcher();
 
   return (
-    <Menu position="bottom-end" width={260} withinPortal shadow="md">
+    <Menu position="bottom-end" width={280} withinPortal shadow="md">
       <Menu.Target>
         <UnstyledButton aria-label={t('nav.user_menu')} data-testid="user-menu">
           <Group gap="xs" wrap="nowrap">
@@ -165,13 +293,50 @@ function UserMenu({ me }: { me: Me }) {
             {t(`roles.${me.role}`)} · {me.firm.name}
           </Text>
         </Menu.Label>
+        {switcher.others.length > 0 && (
+          <>
+            <Menu.Divider />
+            <Menu.Label>{t('nav.switch_account')}</Menu.Label>
+            {switcher.others.map((account) => (
+              <Menu.Item
+                key={account.session_id}
+                data-testid="switch-account-item"
+                // The label is a flex child: without `minWidth: 0` the truncated lines keep their full width and
+                // a long e-mail or firm name pushes the menu (and the page) wider than the screen.
+                styles={{ itemLabel: { minWidth: 0 } }}
+                leftSection={<Avatar name={account.full_name} color="initials" radius="xl" size={28} />}
+                onClick={() => switcher.switchTo(account)}
+                disabled={switcher.switching}
+              >
+                <AccountLines account={account} />
+              </Menu.Item>
+            ))}
+          </>
+        )}
         <Menu.Divider />
+        {switcher.canAdd ? (
+          <Menu.Item component={Link} to={ADD_ACCOUNT_PATH} leftSection={<IconUserPlus size={16} />}>
+            {t('nav.add_account')}
+          </Menu.Item>
+        ) : (
+          <Menu.Item leftSection={<IconUserPlus size={16} />} disabled data-testid="add-account-disabled">
+            <Text size="sm">{t('nav.add_account')}</Text>
+            <Text size="xs" c="dimmed">
+              {t('nav.add_account_limit', { max: switcher.maxAccounts })}
+            </Text>
+          </Menu.Item>
+        )}
         <Menu.Item component={Link} to="/account/security" leftSection={<IconShieldLock size={16} />}>
           {t('nav.account_security')}
         </Menu.Item>
         <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={signOut} disabled={pending}>
           {t('nav.logout')}
         </Menu.Item>
+        {switcher.several && (
+          <Menu.Item color="red" leftSection={<IconLogout2 size={16} />} onClick={signOutAll} disabled={pending}>
+            {t('nav.logout_all')}
+          </Menu.Item>
+        )}
       </Menu.Dropdown>
     </Menu>
   );
@@ -186,17 +351,22 @@ interface PhoneDrawerSectionProps {
   showAccountSecurity: boolean;
   demoMode: boolean;
   onNavigate: () => void;
+  announce: AnnounceIdentity;
 }
+
+const DRAWER_LINK_STYLE = { borderRadius: 'var(--mantine-radius-md)' } as const;
 
 /**
  * Phone-width part of the burger drawer (hidden from `sm` up): what the header has no room for on
- * a phone (demo badge, colour scheme switch) plus account security and sign-out, so these stay
- * reachable even where the header row is cut off (narrow screens, enlarged text).
+ * a phone (demo badge, colour scheme switch) plus the user menu's entries (switch account, add another
+ * account, account security, sign-out), so these stay reachable even where the header row is cut off
+ * (narrow screens, enlarged text).
  */
-function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate }: PhoneDrawerSectionProps) {
+function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate, announce }: PhoneDrawerSectionProps) {
   const { t } = useTranslation();
   const scheme = useColorSchemeSwitch();
-  const { signOut, pending } = useSignOut();
+  const { signOut, signOutAll, pending } = useSignOut(announce);
+  const switcher = useAccountSwitcher();
   return (
     <Box hiddenFrom="sm" role="group" aria-labelledby="vd-drawer-account" data-testid="drawer-account">
       <Text id="vd-drawer-account" size="xs" fw={700} c="dimmed" tt="uppercase" mt="lg" mb={6} px="sm">
@@ -207,6 +377,49 @@ function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate }: P
           {me.full_name} · {me.firm.name}
         </Text>
       )}
+      {me && switcher.others.length > 0 && (
+        <>
+          <Text size="xs" c="dimmed" px="sm" mt="xs" mb={4}>
+            {t('nav.switch_account')}
+          </Text>
+          {switcher.others.map((account) => (
+            <NavLink
+              key={account.session_id}
+              component="button"
+              type="button"
+              data-testid="drawer-switch-account-item"
+              label={account.full_name}
+              description={`${account.email} · ${account.firm.name}`}
+              leftSection={<Avatar name={account.full_name} color="initials" radius="xl" size={26} />}
+              onClick={() => {
+                onNavigate();
+                switcher.switchTo(account);
+              }}
+              disabled={switcher.switching}
+              style={DRAWER_LINK_STYLE}
+              mb={2}
+            />
+          ))}
+        </>
+      )}
+      {me &&
+        (switcher.canAdd ? (
+          <NavItem to={ADD_ACCOUNT_PATH} label={t('nav.add_account')} icon={IconUserPlus} onNavigate={onNavigate} />
+        ) : (
+          <NavLink
+            component="button"
+            type="button"
+            label={t('nav.add_account')}
+            description={t('nav.add_account_limit', { max: switcher.maxAccounts })}
+            leftSection={<IconUserPlus size={18} stroke={1.6} aria-hidden="true" />}
+            // Mantine's NavLink marks `disabled` for styling only: no action is attached, and assistive
+            // technology is told it is unavailable.
+            disabled
+            aria-disabled
+            style={DRAWER_LINK_STYLE}
+            mb={2}
+          />
+        ))}
       {showAccountSecurity && (
         <NavItem to="/account/security" label={t('nav.account_security')} icon={IconShieldLock} onNavigate={onNavigate} />
       )}
@@ -216,7 +429,7 @@ function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate }: P
         label={scheme.label}
         leftSection={<scheme.Icon size={18} stroke={1.6} aria-hidden="true" />}
         onClick={scheme.toggle}
-        style={{ borderRadius: 'var(--mantine-radius-md)' }}
+        style={DRAWER_LINK_STYLE}
         mb={2}
       />
       {me && (
@@ -228,7 +441,20 @@ function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate }: P
           onClick={signOut}
           disabled={pending}
           styles={{ label: { color: 'var(--mantine-color-red-text)' } }}
-          style={{ borderRadius: 'var(--mantine-radius-md)' }}
+          style={DRAWER_LINK_STYLE}
+          mb={2}
+        />
+      )}
+      {me && switcher.several && (
+        <NavLink
+          component="button"
+          type="button"
+          label={t('nav.logout_all')}
+          leftSection={<IconLogout2 size={18} stroke={1.6} aria-hidden="true" />}
+          onClick={signOutAll}
+          disabled={pending}
+          styles={{ label: { color: 'var(--mantine-color-red-text)' } }}
+          style={DRAWER_LINK_STYLE}
           mb={2}
         />
       )}
@@ -251,6 +477,7 @@ export function AppLayout() {
   const [navbarOpened, { toggle: toggleNavbar, close: closeNavbar }] = useDisclosure(false);
   const meta = useMeta();
   const fullyAuthenticated = status === 'authenticated';
+  const announceIdentity = useIdentityChangeWatcher(me);
 
   return (
     <AppShell
@@ -293,7 +520,7 @@ export function AppLayout() {
             <Box visibleFrom="sm" lh={0} data-testid="header-color-scheme">
               <ColorSchemeToggle />
             </Box>
-            {me && <UserMenu me={me} />}
+            {me && <UserMenu me={me} announce={announceIdentity} />}
           </Group>
         </Group>
       </AppShell.Header>
@@ -343,6 +570,7 @@ export function AppLayout() {
             showAccountSecurity={fullyAuthenticated}
             demoMode={meta.data?.demo_mode === true}
             onNavigate={closeNavbar}
+            announce={announceIdentity}
           />
         </AppShell.Section>
         <AppShell.Section>

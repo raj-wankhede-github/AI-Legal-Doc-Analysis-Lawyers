@@ -156,3 +156,33 @@ What that means:
 - **OB-1:** option (b) first; whether (c) follows is decided from its result.
 - **FU-20:** a section that the model declines in a batch is written once more by a direct request with the
   server-side fallback, at the normal price, when the model has the fallback; both calls are recorded.
+
+## Switch account (2026-11-04)
+
+The product owner asked for a *Switch account* section in the profile drop-down at the top right, so that one
+browser can be signed in to several accounts at once (also of different firms, for example the Hungarian and the
+Indian demo firm) and switch between them without signing out. The owner answered four questions; each question,
+then the option chosen, verbatim:
+
+1. Scope: **"Whole browser (Recommended)"**. The option: one active account per browser; switching moves all tabs to
+   it (open tabs reload as the new account), like GitHub. Not per tab.
+2. Idle expiry of a background account: **"Kept alive by use"**. The option: using any account in the browser keeps
+   the other signed-in accounts alive too; the 12-hour absolute limit still applies.
+3. Maximum: **"3 accounts"** signed in at once in one browser.
+4. Sign out: **"Both options (Recommended)"**. The option: "Sign out" ends only the current account and switches to
+   the next signed-in one; "Sign out of all accounts" ends every account in this browser.
+
+What that means ([ADR 0017](../../adr/0017-multiple-signed-in-accounts-per-browser.md),
+[API §2.2](../../api.md#22-authentication-and-account-apiauth)):
+- **Whole browser:** the browser has one active account (`vd_session`); up to two others wait in the background
+  (`vd_accounts`). Every tab follows a switch; a tab that still shows the previous account gets `409 account_changed`
+  instead of acting as the new one, then reloads as the account signed in.
+- **Kept alive by use:** whenever the active account's session is refreshed (at most once a minute), the background
+  accounts' sessions are refreshed too; an expired or revoked one is never revived, and each still ends at its
+  12-hour absolute limit.
+- **3 accounts:** *Add another account* is disabled at three; the server refuses a fourth with
+  `409 account_limit_reached` before it checks the password.
+- **Both options:** *Sign out* ends the current account and the next signed-in one takes over; *Sign out of all
+  accounts* ends every account of the browser.
+- **Not done:** per-tab accounts (the owner chose the whole browser), a firm setting that forbids several accounts
+  per browser (not asked), and new screenshots (the Hungarian set is locked).

@@ -5,6 +5,8 @@
  */
 
 export const DEFAULT_AFTER_LOGIN = '/';
+/** Sign-in page in "add another account" mode: the current account stays signed in (an auth page: never a `next`). */
+export const ADD_ACCOUNT_PATH = '/login/add';
 const MAX_NEXT_LENGTH = 2048;
 const PROBE_ORIGIN = 'https://verdictum.invalid';
 
@@ -28,6 +30,16 @@ export function safeNextPath(raw: string | null | undefined, fallback: string = 
   if (url.origin !== PROBE_ORIGIN) return fallback;
   if (isAuthPath(url.pathname)) return fallback;
   return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/**
+ * Where the sign-in pages send `userId` once signed in: `next`, unless this tab last showed another user's pages
+ * (`shownUserId`, `lastShownUser` in `api/auth.ts`); then the dashboard. A return path is captured for the account
+ * the tab showed (the page it was on when its session ended or the browser changed account), and the next account
+ * may not see that page at all: it is never opened as another account.
+ */
+export function returnPathFor(next: string, userId: string | null | undefined, shownUserId: string | null): string {
+  return shownUserId !== null && !!userId && userId !== shownUserId ? DEFAULT_AFTER_LOGIN : next;
 }
 
 /** Auth pages are never valid return targets (prevents redirect loops). */

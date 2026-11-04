@@ -216,6 +216,7 @@ offline demo mode with fictional data, are in [screenshots.md](screenshots.md).
 **Routes:**
 
 - `/login` (`frontend/src/pages/LoginPage.tsx`)
+- `/login/add` (the same page in *Add another account* mode while signed in)
 - `/login/mfa` (`MfaPage.tsx`)
 - `/invite/:token` (`InviteAcceptPage.tsx`)
 
@@ -271,6 +272,10 @@ On small screens the brand panel is hidden, and the tagline appears above the si
 - **Session expiry.** By default a session ends after 30 minutes of inactivity or 12 hours in total
   (`VERDICTUM_SESSION_IDLE_MINUTES`, `VERDICTUM_SESSION_ABSOLUTE_HOURS`). The user then returns to the
   login page with the notice "A munkamenete lejárt. Kérjük, jelentkezzen be újra."
+- **Several accounts** (since 2026-11-04). *Másik fiók hozzáadása* (add another account, `/login/add`) signs in
+  one more account while the current one stays signed in, up to three accounts per browser, also of different
+  firms. When the browser still holds accounts but none is active (the active one was signed out or ended), the
+  login page lists them under *Folytatás ezzel a fiókkal* (continue as), one click each, above the form.
 
 ### 8.2 Application shell **[Built]**
 
@@ -285,13 +290,19 @@ The shell is `frontend/src/layout/AppLayout.tsx`, built on a Mantine AppShell.
   *MT* badge (machine translation, native review pending). The choice is saved to the user's profile and on
   the device;
 - a light/dark mode toggle;
-- the user menu, showing name, firm and role, with *Fiók biztonsága* (account security) and
-  *Kijelentkezés* (sign out). *Sikeresen kijelentkezett.* (signed out) appears only once the server has ended
-  the session; when that fails, the user stays signed in and a red notice says to try again.
+- the user menu, showing name, firm and role, with *Fiókváltás* (switch account: the other accounts signed in
+  in this browser, with name, e-mail and firm), *Másik fiók hozzáadása* (add another account; disabled with
+  *Legfeljebb 3 fiók* once three are signed in), *Fiók biztonsága* (account security), *Kijelentkezés* (sign out)
+  and, with more than one account, *Kijelentkezés minden fiókból* (sign out of all accounts). Switching moves every
+  tab of the browser to the other account's dashboard. *Kijelentkezés* ends the current account only; when another
+  account takes over, the notice names both, otherwise *Sikeresen kijelentkezett.* (signed out) appears. Either
+  appears only once the server has ended the session; when that fails, the user stays signed in and a red notice
+  says to try again.
 
 On a phone (below 768 px) the header keeps only the menu button, the wordmark, the language dropdown and the
 user menu (as an avatar). The demo badge and the light/dark switch move into a *Fiók* (account) section of the
-menu drawer, which also offers account security and sign-out, so they stay in reach.
+menu drawer, which also offers the account switcher, *Másik fiók hozzáadása*, account security, sign-out and, with
+several accounts, sign-out of all accounts, so they stay in reach.
 
 Each page sets its own browser tab title in the interface language, e.g. *Ügyek – Verdictum*. Pages about
 one case, document or draft use a generic name (*Ügy részletei*, *Dokumentum*), so client names do not end up in
@@ -1240,16 +1251,18 @@ Verdictum deliberately does **not**:
 
 **Verified**
 
-- 75 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`).
-- About 2,700 backend tests (2,730 collected): on SQLite 2,656 passed and 74 skipped on 2026-11-03, after
-  batch drafting (FU-8). The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL full-text search,
+- 78 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`, since
+  2026-11-04 `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and `POST /api/auth/logout-all`).
+- About 2,800 backend tests (2,782 collected): on SQLite 2,704 passed and 78 skipped on 2026-11-04, after
+  switching between signed-in accounts (71 PostgreSQL-only tests, all passing on PostgreSQL 17 that day); on
+  2026-11-03, after batch drafting (FU-8), 2,656 passed and 74 skipped. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL full-text search,
   concurrency, budget alerts, the job lock heartbeat; 67 tests, all passing on PostgreSQL 17 that day, where the
   full suite had 2,722 passed and 8 skipped in CI) or a
   local Tesseract binary (7 tests; six of them need the Marathi model, four of those also the Hindi one).
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
   skipped, then the 66 PostgreSQL-only tests passed.
-- 1,033 frontend tests in 65 files, and 94 sample-document tests.
+- 1,110 frontend tests in 66 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,

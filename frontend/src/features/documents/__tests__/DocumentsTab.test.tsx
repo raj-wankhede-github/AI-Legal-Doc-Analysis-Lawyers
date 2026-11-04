@@ -1,10 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setMe } from '../../../api/auth';
 import type { CaseDocument } from '../../../api/documents';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../../test/fetchMock';
-import { IN_SAMPLE_TEXT, makeIndiaFirm, makeMe, makeMeta } from '../../../test/fixtures';
+import { IN_SAMPLE_TEXT, makeIndiaFirm, makeIndiaMe, makeMe, makeMeta } from '../../../test/fixtures';
 import { renderWithProviders } from '../../../test/utils';
 import { DocumentsTab } from '../DocumentsTab';
 import { DOC_CASE_ID, makeDocument } from './documentFixtures';
@@ -279,6 +280,45 @@ describe('DocumentsTab – upload', () => {
     const item = await screen.findByTestId('upload-item');
     await waitFor(() => expect(item).toHaveAttribute('data-status', 'error'));
     expect(within(item).getByRole('alert')).toHaveTextContent('A fájl üres.');
+  });
+
+  it('never uploads a queued file as another account: after a switch the rest stop, with one notice', async () => {
+    const shown = makeMe();
+    const other = makeIndiaMe();
+    setup([]).on('GET', '/api/auth/me', other).on('GET', '/api/auth/accounts', { accounts: [], max_accounts: 3 });
+    const Xhr = installFakeXhr();
+    const { user, queryClient } = render();
+    await screen.findByText('Ehhez az ügyhöz még nem töltöttek fel dokumentumot.');
+    await user.upload(fileInput(), [pdf('elso.pdf'), pdf('masodik.pdf'), pdf('harmadik.pdf')]);
+    await waitFor(() => expect(Xhr.instances).toHaveLength(1));
+    expect(Xhr.instances[0]!.requestHeaders['x-verdictum-user']).toBe(shown.id);
+
+    // While the first file is on its way, the browser switches to the other account (here or in another tab). The
+    // server now holds the other account's cookie: it refuses a request named for another user, and would accept
+    // one that names nobody as the other account.
+    act(() => setMe(queryClient, other));
+    Xhr.onSend = (xhr) =>
+      setTimeout(() => {
+        const named = xhr.requestHeaders['x-verdictum-user'];
+        if (named !== undefined && named !== other.id) xhr.respondError(409, 'account_changed', 'req-stale');
+        else xhr.respond(201, makeDocument({ id: `as-other-${Xhr.instances.length}` }));
+      }, 0);
+    act(() => Xhr.instances[0]!.respond(201, makeDocument({ status: 'processing' })));
+
+    expect(
+      await screen.findByText(
+        'A feltöltés leállt, mert ez a böngésző másik fiókra váltott. Fel nem töltött fájlok: 2.',
+      ),
+    ).toBeInTheDocument();
+    expect(Xhr.instances).toHaveLength(2);
+    expect(Xhr.instances[1]!.requestHeaders['x-verdictum-user']).toBe(shown.id);
+    const items = screen.getAllByTestId('upload-item');
+    expect(items.map((item) => item.getAttribute('data-status'))).toEqual(['done', 'error', 'error']);
+    for (const item of items.slice(1)) {
+      expect(within(item).getByRole('alert')).toHaveTextContent('Ez a böngésző időközben másik fiókra váltott.');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(Xhr.instances).toHaveLength(2);
   });
 
   it('lets the user cancel an upload in progress', async () => {

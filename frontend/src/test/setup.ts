@@ -4,11 +4,14 @@
  * - jsdom polyfills Mantine needs (matchMedia, ResizeObserver, scrollIntoView)
  * - per-test reset: DOM cleanup, cookies, local/sessionStorage, notifications, language = hu (the app
  *   defaults to English; the suite asserts the Hungarian strings unless a test switches)
+ * - no `BroadcastChannel` (the cross-tab account sync) unless a test installs the in-memory one
+ *   (`installBroadcastChannelMock` in `broadcastChannel.ts`): Node's real one would carry one test
+ *   file's messages to the other files running in the same process
  */
 import '@testing-library/jest-dom/vitest';
 import { cleanNotifications } from '@mantine/notifications';
 import { cleanup, configure } from '@testing-library/react';
-import { afterEach, beforeEach } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import i18n from '../i18n';
 
 // findBy*/waitFor default to 1s, which flakes when the suite shares the CPU with other
@@ -70,6 +73,7 @@ export function clearCookies(): void {
 }
 
 beforeEach(async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
   await i18n.changeLanguage('hu');
 });
 

@@ -5,6 +5,7 @@
 import type { TFunction } from 'i18next';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEFAULT_MAX_ACCOUNTS } from '../api/auth';
 import { isApiError } from '../api/client';
 import { formatWaitDuration } from '../i18n/format';
 
@@ -21,6 +22,13 @@ export interface ErrorDescription {
 
 const PASSWORD_REASON_PATTERN = /^password_[a-z_]+$/;
 
+/** Values a code's message names (`{{max}}` of `account_limit_reached`). */
+function messageValues(code: string, details: Record<string, unknown> | null): Record<string, unknown> {
+  if (code !== 'account_limit_reached') return {};
+  const max = details?.['max_accounts'];
+  return { max: typeof max === 'number' && Number.isInteger(max) && max > 0 ? max : DEFAULT_MAX_ACCOUNTS };
+}
+
 /**
  * Builds a translated description of any thrown value. `language` (the UI language `t` belongs to)
  * formats numbers in the hints, such as the wait of a `Retry-After` ("15 minutes").
@@ -29,7 +37,10 @@ export function describeError(error: unknown, t: TFunction, language: string | u
   if (!isApiError(error)) {
     return { code: 'unknown', message: t('errors:unknown'), hints: [], requestId: null };
   }
-  const message = t(`errors:${error.code}`, { defaultValue: t('errors:unknown') });
+  const message = t(`errors:${error.code}`, {
+    defaultValue: t('errors:unknown'),
+    ...messageValues(error.code, error.details),
+  });
   const hints: string[] = [];
 
   if (error.code === 'weak_password') {

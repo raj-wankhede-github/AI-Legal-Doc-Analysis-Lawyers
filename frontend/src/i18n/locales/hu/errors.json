@@ -15,6 +15,8 @@
   },
   "not_authenticated": "Bejelentkezés szükséges.",
   "session_expired": "A munkamenete lejárt. Kérjük, jelentkezzen be újra.",
+  "account_changed": "Ez a böngésző időközben másik fiókra váltott. Az oldal most a bejelentkezett fiókot mutatja.",
+  "account_limit_reached": "Ebben a böngészőben már {{max}} fiókkal van bejelentkezve, ennél többel egyszerre nem lehet. Előbb jelentkezzen ki valamelyikből.",
   "invalid_credentials": "Hibás e-mail-cím vagy jelszó.",
   "too_many_attempts": "Túl sok sikertelen próbálkozás. A fiókot biztonsági okból ideiglenesen zároltuk, próbálja újra később.",
   "rate_limited": "Túl sok kérés rövid időn belül. Kérjük, várjon, majd próbálja újra.",

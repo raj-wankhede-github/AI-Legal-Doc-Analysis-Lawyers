@@ -1,10 +1,21 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { authKeys, useAccounts } from '../../api/auth';
+import { postAccountChanged } from '../../api/authBroadcast';
+import { AUTH_ACCOUNT_CHANGED_EVENT, getExpectedUserId } from '../../api/client';
 import i18n, { LANGUAGE_STORAGE_KEY, SIGN_IN_LANGUAGE_KEY, signInLanguage } from '../../i18n';
+import { installBroadcastChannelMock } from '../../test/broadcastChannel';
 import { errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
-import { makeMe, makeMfaPendingMe } from '../../test/fixtures';
+import {
+  makeBrowserAccount,
+  makeBrowserAccounts,
+  makeIndiaMe,
+  makeMe,
+  makeMfaPendingMe,
+} from '../../test/fixtures';
 import { renderWithProviders } from '../../test/utils';
 import type { Me } from '../../api/types';
+import { useAuth } from '../context';
 
 /** A language picked on the sign-in pages of this tab (what LanguageSwitch stores). */
 function pickBeforeSignIn(language: string): void {
@@ -112,5 +123,105 @@ describe('AuthProvider: UI language after sign-in', () => {
     renderWithProviders(<div>app</div>, { me: makeMe({ locale: 'mr' }) });
     await waitFor(() => expect(i18n.resolvedLanguage).toBe('mr'));
     expect(i18n.hasResourceBundle('mr', 'common')).toBe(true);
+  });
+});
+
+describe('AuthProvider: the browser switches to another account', () => {
+  const ME = makeMe();
+  const OTHER = makeIndiaMe();
+  const ACCOUNTS = makeBrowserAccounts([makeBrowserAccount(OTHER, { active: true }), makeBrowserAccount(ME)]);
+
+  /** Who the tab shows and how many accounts it lists. */
+  function Probe() {
+    const { me } = useAuth();
+    const accounts = useAccounts();
+    return (
+      <div>
+        <span data-testid="who">{me?.full_name ?? 'none'}</span>
+        <span data-testid="accounts">{accounts.data?.accounts.length ?? '-'}</span>
+      </div>
+    );
+  }
+
+  it('keeps the expected user equal to the me cache on every write, at once, and forgets it on unmount', async () => {
+    installFetchMock();
+    const { queryClient, unmount } = renderWithProviders(<div>app</div>, { me: ME });
+    await waitFor(() => expect(getExpectedUserId()).toBe(ME.id));
+    act(() => {
+      queryClient.setQueryData(authKeys.me, OTHER);
+      expect(getExpectedUserId()).toBe(OTHER.id);
+      queryClient.setQueryData(authKeys.me, null);
+      expect(getExpectedUserId()).toBeNull();
+      queryClient.setQueryData(authKeys.me, ME);
+    });
+    expect(getExpectedUserId()).toBe(ME.id);
+    unmount();
+    expect(getExpectedUserId()).toBeNull();
+  });
+
+  it("follows 409 account_changed: reloads me and the accounts, and drops the previous user's data", async () => {
+    const api = installFetchMock().on('GET', '/api/auth/me', OTHER).on('GET', '/api/auth/accounts', ACCOUNTS);
+    const { queryClient } = renderWithProviders(<Probe />, { me: ME });
+    await waitFor(() => expect(screen.getByTestId('accounts')).toHaveTextContent('2'));
+    queryClient.setQueryData(['cases', 'x'], { title: 'Bizalmas' });
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(AUTH_ACCOUNT_CHANGED_EVENT, { detail: { code: 'account_changed', path: '/api/cases' } }),
+      );
+    });
+    await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent(OTHER.full_name));
+    expect(getExpectedUserId()).toBe(OTHER.id);
+    await waitFor(() => expect(queryClient.getQueryData(['cases', 'x'])).toBeUndefined());
+    await waitFor(() => expect(api.callsTo('GET', '/api/auth/accounts').length).toBeGreaterThanOrEqual(2));
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
+  });
+
+  it("follows another tab's account change (BroadcastChannel) and ignores its own messages", async () => {
+    const bus = installBroadcastChannelMock();
+    const api = installFetchMock().on('GET', '/api/auth/me', OTHER).on('GET', '/api/auth/accounts', ACCOUNTS);
+    renderWithProviders(<Probe />, { me: ME });
+    await waitFor(() => expect(bus.openChannels('verdictum-auth')).toBe(1));
+
+    postAccountChanged(); // this tab's own notice: it already shows the new account
+    act(() => bus.deliver('verdictum-auth', { type: 'something-else', sender: 'another-tab' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(0);
+    expect(screen.getByTestId('who')).toHaveTextContent(ME.full_name);
+
+    act(() => bus.deliver('verdictum-auth', { type: 'account-changed', sender: 'another-tab' }));
+    await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent(OTHER.full_name));
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
+    expect(getExpectedUserId()).toBe(OTHER.id);
+  });
+
+  it("signs a signed-out tab in when another tab signs in", async () => {
+    const bus = installBroadcastChannelMock();
+    installFetchMock().on('GET', '/api/auth/me', ME).on('GET', '/api/auth/accounts', ACCOUNTS);
+    renderWithProviders(<Probe />, { me: null });
+    await waitFor(() => expect(bus.openChannels('verdictum-auth')).toBe(1));
+    act(() => bus.deliver('verdictum-auth', { type: 'account-changed', sender: 'another-tab' }));
+    await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent(ME.full_name));
+  });
+
+  it('closes its channel when unmounted', async () => {
+    const bus = installBroadcastChannelMock();
+    installFetchMock();
+    const { unmount } = renderWithProviders(<div>app</div>, { me: ME });
+    await waitFor(() => expect(bus.openChannels('verdictum-auth')).toBe(1));
+    unmount();
+    expect(bus.openChannels()).toBe(0);
+  });
+
+  it('works without BroadcastChannel: renders, and still follows 409 account_changed', async () => {
+    expect(typeof BroadcastChannel).toBe('undefined'); // setup.ts removes it
+    const api = installFetchMock().on('GET', '/api/auth/me', OTHER).on('GET', '/api/auth/accounts', ACCOUNTS);
+    renderWithProviders(<Probe />, { me: ME });
+    expect(screen.getByTestId('who')).toHaveTextContent(ME.full_name);
+    expect(() => postAccountChanged()).not.toThrow();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(AUTH_ACCOUNT_CHANGED_EVENT, { detail: { code: 'account_changed', path: '/' } }));
+    });
+    await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent(OTHER.full_name));
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(1);
   });
 });

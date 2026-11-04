@@ -22,6 +22,27 @@ describe('ErrorAlert', () => {
     expect(screen.getByRole('alert')).toHaveAttribute('data-error-code', 'ai_budget_exceeded');
   });
 
+  it('names the most accounts one browser may hold (409 account_limit_reached), from the server or the default', async () => {
+    const { unmount } = renderWithProviders(
+      <ErrorAlert
+        error={new ApiError({ status: 409, code: 'account_limit_reached', details: { max_accounts: 4 } })}
+      />,
+    );
+    expect(await screen.findByText(/Ebben a böngészőben már 4 fiókkal van bejelentkezve/)).toBeInTheDocument();
+    unmount();
+    renderWithProviders(
+      <ErrorAlert
+        error={new ApiError({ status: 409, code: 'account_limit_reached', details: { max_accounts: '<b>9</b>' } })}
+      />,
+    );
+    expect(await screen.findByText(/Ebben a böngészőben már 3 fiókkal van bejelentkezve/)).toBeInTheDocument();
+  });
+
+  it('explains 409 account_changed', async () => {
+    renderWithProviders(<ErrorAlert error={new ApiError({ status: 409, code: 'account_changed' })} />);
+    expect(await screen.findByText(/Ez a böngésző időközben másik fiókra váltott/)).toBeInTheDocument();
+  });
+
   it('lists password policy reasons for weak_password', async () => {
     renderWithProviders(
       <ErrorAlert

@@ -50,20 +50,20 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 149 | navigation, roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
-| `auth` | 56 | sign-in, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 95 | API error codes, password rules | MT, review pending | MT, review pending |
+| `common` | 155 | navigation (with the account switcher of the user menu), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
+| `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
+| `errors` | 97 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 158 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
-| `documents` | 132 | upload, document language, warnings, search, viewer | MT, review pending | MT, review pending |
+| `documents` | 133 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 471 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert), jobs, settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 472 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert and the account switch), jobs, settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,593** | | | |
+| **Total** | **1,611** | | | |
 
-The 1,593 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,611 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -96,7 +96,14 @@ minus `admin:ai_models.in_use`, which no component used and which was removed on
 plus 38 keys of batch drafting of 2026-11-03 (follow-up FU-8: the 25 `admin:batch_drafting.*` keys of the
 administrator's card, `admin:audit.actions.firm_ai_batch_drafting_changed`, `admin:jobs.kinds.draft_email`,
 `admin:usage.recent.batch` and `admin:usage.recent.batch_hint`, the 6 `drafts:generation.batch_*` keys of the
-lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and `errors:ai_batch_unavailable`).
+lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and `errors:ai_batch_unavailable`), plus
+16 keys of switching between signed-in accounts of 2026-11-04 (the 6 `common:nav.*` keys `switch_account`,
+`switch_failed`, `add_account`, `add_account_limit`, `signed_in_as` and `logout_all`; the 5 `auth:login.*` keys
+`add_title`, `add_subtitle`, `add_cancel`, `continue_as` and `other_account`; `auth:logged_out_switched`,
+`auth:logged_out_all` and `auth:logout_account_changed`; and `errors:account_changed` and
+`errors:account_limit_reached`), plus 2 keys of its review of the same day (`admin:audit.actions.auth_account_switched`,
+the audit log's label of a switch, and `documents:uploads.stopped_account_changed`, the notice that the uploads still
+waiting stopped because the browser switched to another account).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -154,6 +161,28 @@ pending**; and the drafting service got the review note `batch_retry_note` in `b
 सामान्य कीमत पर एक सीधे अनुरोध ने लिखा।", Marathi "बॅच विनंतीत मॉडेलने हा विभाग नाकारला; तो नेहमीच्या किमतीत थेट विनंतीने
 लिहिला.", Hungarian "A kötegelt kérést a modell elutasította; a szakaszt egy közvetlen kérés írta meg, szokásos
 áron.", also machine-written in Hindi and Marathi, **native review pending**.
+
+The Hindi and Marathi texts of the 16 switch-account keys of 2026-11-04 are machine-written, **native review
+pending**; the Hungarian ones were written with the English ones and have not been checked by a Hungarian speaker
+yet. *Account* is खाता in Hindi and खाते in Marathi, as in `common:nav.account`; *sign out* stays साइन आउट, as in
+`common:nav.logout`. For example `common:nav.switch_account` Hindi "खाता बदलें", Marathi "खाते बदला", Hungarian
+"Fiókváltás"; `common:nav.add_account` Hindi "दूसरा खाता जोड़ें", Marathi "दुसरे खाते जोडा", Hungarian "Másik fiók
+hozzáadása"; `common:nav.logout_all` Hindi "सभी खातों से साइन आउट करें", Marathi "सर्व खात्यांमधून साइन आउट करा",
+Hungarian
+"Kijelentkezés minden fiókból"; `auth:login.continue_as` Hindi "इस खाते से जारी रखें", Marathi "या खात्याने पुढे सुरू
+ठेवा",
+Hungarian "Folytatás ezzel a fiókkal". The sentences, such as `errors:account_changed` (Hindi "इस बीच यह ब्राउज़र किसी
+दूसरे खाते पर बदल गया है। पृष्ठ अब वह खाता दिखाता है जिसमें साइन इन किया गया है।", Marathi "दरम्यानच्या काळात हा ब्राउझर
+दुसऱ्या
+खात्यावर बदलला आहे. पृष्ठ आता साइन इन असलेले खाते दाखवते."), end with the danda in Hindi and the full stop in Marathi.
+The number in `errors:account_limit_reached` and `common:nav.add_account_limit` (`{{max}}`, 3) comes from the server:
+`details.max_accounts` of the error and `max_accounts` of `GET /api/auth/accounts`. The 2 keys of the review are
+machine-written in Hindi and Marathi too, **native review pending**: `admin:audit.actions.auth_account_switched` Hindi
+"खाता बदला गया", Marathi "खाते बदलले", Hungarian "Fiókváltás" (a label, without a sentence end, like the other audit
+actions); `documents:uploads.stopped_account_changed` Hindi "अपलोड रुक गए, क्योंकि यह ब्राउज़र किसी दूसरे खाते पर बदल गया
+है। अपलोड न हुई फ़ाइलें: {{count}}।", Marathi "अपलोड थांबले, कारण हा ब्राउझर दुसऱ्या खात्यावर बदलला आहे. अपलोड न झालेल्या
+फाइल: {{count}}.", Hungarian "A feltöltés leállt, mert ez a böngésző másik fiókra váltott. Fel nem töltött fájlok:
+{{count}}."
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

@@ -280,6 +280,55 @@ describe('AdminAuditPage', () => {
     }
   });
 
+  it('every sign-in and account action the server writes has a label in every interface language', async () => {
+    // `auth.*` actions of `backend/verdictum/api/auth.py` (docs/security.md, audit events).
+    const actions = [
+      'auth.login.success',
+      'auth.login.mfa_pending',
+      'auth.login.failure',
+      'auth.login.locked',
+      'auth.logout',
+      'auth.account.switched',
+      'auth.mfa.verified',
+      'auth.mfa.failure',
+      'auth.mfa.enabled',
+      'auth.mfa.disabled',
+      'auth.password.changed',
+      'auth.password.failure',
+      'auth.session.revoked',
+    ];
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const action of actions) {
+        const key = action.replace(/\./g, '_');
+        expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${action}`).toBe(true);
+      }
+    }
+  });
+
+  it('names an account switch, also one made by signing out of the account before', async () => {
+    setup([
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888821',
+        action: 'auth.account.switched',
+        target_type: 'session',
+        details: { accounts: 2 },
+      }),
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888822',
+        action: 'auth.account.switched',
+        target_type: 'session',
+        details: { accounts: 1, reason: 'sign_out' },
+      }),
+    ]);
+    render();
+    const rows = await screen.findAllByTestId('audit-row');
+    for (const row of rows) {
+      expect(within(row).getByText('Fiókváltás')).toBeInTheDocument();
+      expect(within(row).getByText('auth.account.switched')).toBeInTheDocument();
+    }
+  });
+
   it('tells a password step that waits for two-step verification apart from a completed sign-in', async () => {
     setup([
       makeAuditEntry({ id: '88888888-8888-4888-8888-888888888811', action: 'auth.login.mfa_pending', details: { mfa_pending: true } }),
