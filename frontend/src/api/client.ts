@@ -5,6 +5,9 @@
  * - Cookie-based auth only (`vd_session` is HttpOnly, never readable here); `credentials: 'include'`.
  * - CSRF double-submit: the non-HttpOnly `vd_csrf` cookie is echoed in `X-CSRF-Token` on every
  *   unsafe method (POST/PUT/PATCH/DELETE) and never on safe ones.
+ * - Stale-tab guard: `X-Verdictum-User` names the user the tab shows. Both headers are managed here only
+ *   ({@link managedHeaders}); the upload with progress (`api/documents.ts`, `XMLHttpRequest`) takes them from here
+ *   too, and raises the same auth events ({@link dispatchApiErrorEvents}).
  * - `referrerPolicy: 'same-origin'` on every request: the document itself uses `no-referrer`
  *   (protects invite tokens in URLs), but with that policy browsers send `Origin: null` on POST,
  *   which the backend Origin check would rightly reject.
@@ -19,6 +22,12 @@ import type { ApiErrorBody } from './types';
 export const CSRF_COOKIE_NAME = 'vd_csrf';
 export const CSRF_HEADER_NAME = 'X-CSRF-Token';
 export const REQUEST_ID_HEADER = 'X-Request-ID';
+/**
+ * The user this tab shows (`me.id`), sent with every request: a browser can be signed in to several accounts and
+ * switch between them in any tab, so a tab that still shows the previous account gets `409 account_changed`
+ * instead of acting as the account the browser has switched to.
+ */
+export const EXPECTED_USER_HEADER = 'X-Verdictum-User';
 
 /** Dispatched on `window` when the session is gone (401 not_authenticated / session_expired). */
 export const AUTH_INVALID_EVENT = 'verdictum:auth-invalid';
@@ -27,6 +36,11 @@ export const AUTH_INVALID_EVENT = 'verdictum:auth-invalid';
  * (403 MFA pending / enrollment) or the firm's AI budget (402 `ai_budget_exceeded`, `me.firm.ai_available`).
  */
 export const AUTH_REFRESH_EVENT = 'verdictum:auth-refresh';
+/**
+ * Dispatched on `window` on `409 account_changed`: the browser switched to another account (in another tab) since
+ * this tab loaded its user, so `me` and the list of signed-in accounts are reloaded.
+ */
+export const AUTH_ACCOUNT_CHANGED_EVENT = 'verdictum:account-changed';
 
 export interface AuthEventDetail {
   code: string;
@@ -40,6 +54,10 @@ const SESSION_INVALID_CODES = new Set(['not_authenticated', 'session_expired']);
 const AUTH_REFRESH_CODES = new Set(['mfa_required', 'mfa_enrollment_required']);
 /** The firm's AI budget is used up: `me.firm.ai_available` is out of date, so `me` is reloaded too. */
 const BUDGET_EXCEEDED_CODE = 'ai_budget_exceeded';
+/** The request named a user ({@link EXPECTED_USER_HEADER}) that is no longer the browser's active account. */
+const ACCOUNT_CHANGED_CODE = 'account_changed';
+/** User ids are UUIDs; anything else is never put into a header. */
+const USER_ID_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
 const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -181,6 +199,26 @@ export function readCookie(name: string): string | null {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Expected user (stale-tab guard)
+// ---------------------------------------------------------------------------------------------
+
+let expectedUserId: string | null = null;
+
+/**
+ * Sets the user this tab shows, sent as {@link EXPECTED_USER_HEADER} with every later request (`null`: none, for
+ * signed-out tabs). Called synchronously wherever the `me` cache is written (`setMe` in `api/auth.ts`, and the
+ * `AuthProvider` for every other write), so no request made for a new identity carries the previous one.
+ */
+export function setExpectedUserId(id: string | null): void {
+  expectedUserId = id !== null && USER_ID_PATTERN.test(id) ? id : null;
+}
+
+/** The user id sent as {@link EXPECTED_USER_HEADER}, or `null` when none is sent. */
+export function getExpectedUserId(): string | null {
+  return expectedUserId;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Request execution
 // ---------------------------------------------------------------------------------------------
 
@@ -196,13 +234,66 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Do not broadcast auth events for this request (used by the `me` probe). */
   skipAuthEvents?: boolean;
-  /** Extra request headers (CSRF/Accept/Content-Type are managed by the client). */
+  /**
+   * Do not send {@link EXPECTED_USER_HEADER}: requests that ask which account is signed in (the `me` probe, the
+   * list of the browser's accounts) must work whichever account the tab shows.
+   */
+  skipUserCheck?: boolean;
+  /**
+   * The user to send as {@link EXPECTED_USER_HEADER} instead of the one the tab shows now (`null`: none). For
+   * work bound to the account it was started under, such as a queued upload: once the browser has switched to
+   * another account, the server refuses it with `409 account_changed` instead of doing it as that account.
+   */
+  expectedUserId?: string | null;
+  /** Extra request headers (CSRF/expected user/Accept/Content-Type are managed by the client). */
   headers?: Record<string, string>;
+}
+
+/**
+ * The request headers the client manages itself: {@link CSRF_HEADER_NAME} on unsafe methods (from the `vd_csrf`
+ * cookie, when there is one) and {@link EXPECTED_USER_HEADER} (the user the tab shows, or
+ * {@link RequestOptions.expectedUserId}; none with {@link RequestOptions.skipUserCheck}). {@link apiFetch} sends
+ * them, and so does every request that cannot go through it (the upload with progress, `api/documents.ts`).
+ */
+export function managedHeaders(
+  method: HttpMethod,
+  options: Pick<RequestOptions, 'skipUserCheck' | 'expectedUserId'> = {},
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (UNSAFE_METHODS.has(method)) {
+    const csrfToken = readCookie(CSRF_COOKIE_NAME);
+    if (csrfToken) headers[CSRF_HEADER_NAME] = csrfToken;
+  }
+  const userId = options.expectedUserId === undefined ? expectedUserId : options.expectedUserId;
+  if (userId !== null && USER_ID_PATTERN.test(userId) && !options.skipUserCheck) {
+    headers[EXPECTED_USER_HEADER] = userId;
+  }
+  return headers;
 }
 
 function dispatchAuthEvent(type: string, detail: AuthEventDetail): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent<AuthEventDetail>(type, { detail }));
+}
+
+/**
+ * Raises the window event an API failure stands for: {@link AUTH_INVALID_EVENT} (401 session gone),
+ * {@link AUTH_REFRESH_EVENT} (403 MFA pending or enrolment, 402 AI budget used up) or
+ * {@link AUTH_ACCOUNT_CHANGED_EVENT} (409 `account_changed`); nothing for any other error. {@link apiFetch} calls
+ * it, and so does every request that cannot go through it (the upload with progress).
+ */
+export function dispatchApiErrorEvents(error: ApiError, path: string): void {
+  const detail: AuthEventDetail = { code: error.code, path };
+  if (error.status === 401 && SESSION_INVALID_CODES.has(error.code)) {
+    dispatchAuthEvent(AUTH_INVALID_EVENT, detail);
+  } else if (
+    (error.status === 403 && AUTH_REFRESH_CODES.has(error.code)) ||
+    (error.status === 402 && error.code === BUDGET_EXCEEDED_CODE)
+  ) {
+    dispatchAuthEvent(AUTH_REFRESH_EVENT, detail);
+  } else if (error.status === 409 && error.code === ACCOUNT_CHANGED_CODE) {
+    dispatchAuthEvent(AUTH_ACCOUNT_CHANGED_EVENT, detail);
+  }
 }
 
 function fallbackCodeForStatus(status: number): string {
@@ -313,12 +404,9 @@ export async function apiFetch(path: string, options: RequestOptions = {}): Prom
     headers.set('Content-Type', 'application/json');
     body = JSON.stringify(options.json);
   }
-  if (UNSAFE_METHODS.has(method)) {
-    const csrfToken = readCookie(CSRF_COOKIE_NAME);
-    if (csrfToken) headers.set(CSRF_HEADER_NAME, csrfToken);
-  } else {
-    headers.delete(CSRF_HEADER_NAME);
-  }
+  if (!UNSAFE_METHODS.has(method)) headers.delete(CSRF_HEADER_NAME);
+  headers.delete(EXPECTED_USER_HEADER);
+  for (const [name, value] of Object.entries(managedHeaders(method, options))) headers.set(name, value);
 
   const controller = new AbortController();
   const callerSignal = options.signal;
@@ -360,16 +448,7 @@ export async function apiFetch(path: string, options: RequestOptions = {}): Prom
   if (response.ok) return response;
 
   const apiError = await parseErrorResponse(response);
-  if (!options.skipAuthEvents) {
-    if (apiError.status === 401 && SESSION_INVALID_CODES.has(apiError.code)) {
-      dispatchAuthEvent(AUTH_INVALID_EVENT, { code: apiError.code, path });
-    } else if (
-      (apiError.status === 403 && AUTH_REFRESH_CODES.has(apiError.code)) ||
-      (apiError.status === 402 && apiError.code === BUDGET_EXCEEDED_CODE)
-    ) {
-      dispatchAuthEvent(AUTH_REFRESH_EVENT, { code: apiError.code, path });
-    }
-  }
+  if (!options.skipAuthEvents) dispatchApiErrorEvents(apiError, path);
   throw apiError;
 }
 

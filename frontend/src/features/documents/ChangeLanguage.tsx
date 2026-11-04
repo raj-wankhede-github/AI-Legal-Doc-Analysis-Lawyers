@@ -9,19 +9,13 @@ import { IconLanguage, IconRefresh } from '@tabler/icons-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFirm } from '../../api/auth';
-import { ApiError } from '../../api/client';
-import { useUpdateDocumentLanguage, type CaseDocument } from '../../api/documents';
+import { isDocumentBusy, useUpdateDocumentLanguage, type CaseDocument } from '../../api/documents';
 import { isContentLanguage, type ContentLanguage } from '../../api/types';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { notifySuccess, notifyWarning } from '../../components/notify';
 
 type DocumentRef = Pick<CaseDocument, 'id' | 'case_id' | 'content_language'>;
-
-/** 409 `conflict`: the document is being processed (a concurrent request or the worker). */
-function isBusy(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409;
-}
 
 function ChangeLanguageForm({ document, onDone }: { document: DocumentRef; onDone: () => void }) {
   const { t } = useTranslation('documents');
@@ -41,7 +35,8 @@ function ChangeLanguageForm({ document, onDone }: { document: DocumentRef; onDon
       notifySuccess(t('change_language.done'));
       onDone();
     } catch {
-      // Shown below (`mutation.error`); a 409 refreshed the document already.
+      // Shown below (`mutation.error`): "being processed" for a 409 `conflict` (which refreshed the document
+      // already), the translated error otherwise (a 409 `account_changed` included).
     }
   };
 
@@ -64,7 +59,7 @@ function ChangeLanguageForm({ document, onDone }: { document: DocumentRef; onDon
           disabled={mutation.isPending}
           data-autofocus
         />
-        {isBusy(mutation.error) ? (
+        {isDocumentBusy(mutation.error) ? (
           <Alert color="orange" variant="light" data-testid="change-language-busy">
             {t('change_language.busy')}
           </Alert>
@@ -133,7 +128,7 @@ export function RerunAsButton({ document, language }: { document: DocumentRef; l
           notifySuccess(t('change_language.done'));
         } catch (error) {
           // Already being processed (for example after a double click): the document was refreshed.
-          if (isBusy(error)) notifyWarning(t('change_language.busy'));
+          if (isDocumentBusy(error)) notifyWarning(t('change_language.busy'));
           else throw error;
         }
       }}

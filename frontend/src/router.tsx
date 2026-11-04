@@ -7,6 +7,7 @@
  */
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
+import { ADD_ACCOUNT_PATH } from './auth/redirect';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { LoadingState } from './components/LoadingState';
@@ -44,6 +45,8 @@ export const CASE_TABS = ['overview', 'documents', 'analysis', 'qa', 'drafts', '
 
 export const routes: RouteObject[] = [
   { path: '/login', element: page(LoginPage, true), errorElement: <RouteErrorPage /> },
+  // "Add another account": the sign-in page while signed in (the current account stays signed in).
+  { path: ADD_ACCOUNT_PATH, element: page(LoginPage, true), errorElement: <RouteErrorPage /> },
   { path: '/login/mfa', element: page(MfaPage, true), errorElement: <RouteErrorPage /> },
   { path: '/invite/:token', element: page(InviteAcceptPage, true), errorElement: <RouteErrorPage /> },
   {

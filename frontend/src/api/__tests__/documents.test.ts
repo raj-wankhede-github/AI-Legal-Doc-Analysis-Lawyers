@@ -1,13 +1,26 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installFakeXhr } from '../../features/documents/__tests__/fakeXhr';
 import { errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import { makeIndiaFirm, makeMe } from '../../test/fixtures';
 import { createTestQueryClient, TestProviders } from '../../test/utils';
 import { authKeys } from '../auth';
-import { AUTH_INVALID_EVENT, isApiError } from '../client';
-import { documentKeys, documentsApi, hasPendingDocuments, uploadDocument, useUpdateDocumentLanguage } from '../documents';
+import {
+  AUTH_ACCOUNT_CHANGED_EVENT,
+  AUTH_INVALID_EVENT,
+  EXPECTED_USER_HEADER,
+  isApiError,
+  setExpectedUserId,
+} from '../client';
+import {
+  documentKeys,
+  documentsApi,
+  hasPendingDocuments,
+  isDocumentBusy,
+  uploadDocument,
+  useUpdateDocumentLanguage,
+} from '../documents';
 import { chunkKeys } from '../sources';
 
 const CASE = 'c0ffee00-0000-4000-8000-000000000001';
@@ -115,6 +128,60 @@ describe('uploadDocument', () => {
   });
 });
 
+describe('uploadDocument: the account it is made for (stale-tab guard)', () => {
+  const USER_A = '11111111-1111-4111-8111-111111111111';
+  const USER_B = '44444444-4444-4444-8444-444444444444';
+
+  afterEach(() => setExpectedUserId(null));
+
+  it('sends the user the tab shows as X-Verdictum-User, like every other request', () => {
+    const Xhr = installFakeXhr();
+    void uploadDocument(CASE, pdf()).catch(() => {});
+    setExpectedUserId(USER_A);
+    void uploadDocument(CASE, pdf()).catch(() => {});
+    expect(Xhr.instances.map((xhr) => xhr.requestHeaders['x-verdictum-user'])).toEqual([undefined, USER_A]);
+  });
+
+  it('sends the user the file was queued for, not the one the tab shows by now', () => {
+    const Xhr = installFakeXhr();
+    setExpectedUserId(USER_B);
+    void uploadDocument(CASE, pdf(), { expectedUserId: USER_A }).catch(() => {});
+    void uploadDocument(CASE, pdf(), { expectedUserId: null }).catch(() => {});
+    void uploadDocument(CASE, pdf(), { expectedUserId: 'a\r\nX-Injected: 1' }).catch(() => {});
+    expect(Xhr.instances.map((xhr) => xhr.requestHeaders['x-verdictum-user'])).toEqual([USER_A, undefined, undefined]);
+    expect(Xhr.instances[2]!.requestHeaders['x-injected']).toBeUndefined();
+  });
+
+  it('keeps the queued user on the fetch fallbacks too', async () => {
+    setExpectedUserId(USER_B);
+    const Xhr = installFakeXhr();
+    const api = installFetchMock().on('POST', PATH, () => jsonResponse({ id: 'doc-4' }, { status: 201 }));
+    const retried = uploadDocument(CASE, pdf(), { expectedUserId: USER_A });
+    Xhr.instances[0]!.respondError(403, 'origin_rejected');
+    await expect(retried).resolves.toEqual({ id: 'doc-4' });
+    vi.stubGlobal('XMLHttpRequest', undefined);
+    await uploadDocument(CASE, pdf(), { expectedUserId: USER_A });
+    expect(api.callsTo('POST', PATH).map((call) => call.headers.get(EXPECTED_USER_HEADER))).toEqual([USER_A, USER_A]);
+  });
+
+  it('raises the account-changed event on 409 account_changed, as the fetch client does', async () => {
+    const Xhr = installFakeXhr();
+    const changed = vi.fn();
+    const invalid = vi.fn();
+    window.addEventListener(AUTH_ACCOUNT_CHANGED_EVENT, changed);
+    window.addEventListener(AUTH_INVALID_EVENT, invalid);
+    const promise = uploadDocument(CASE, pdf(), { expectedUserId: USER_A });
+    Xhr.instances[0]!.respondError(409, 'account_changed', 'req-stale');
+    const error = await promise.catch((caught: unknown) => caught);
+    window.removeEventListener(AUTH_ACCOUNT_CHANGED_EVENT, changed);
+    window.removeEventListener(AUTH_INVALID_EVENT, invalid);
+    expect(isApiError(error) && [error.status, error.code]).toEqual([409, 'account_changed']);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect((changed.mock.calls[0]![0] as CustomEvent).detail).toEqual({ code: 'account_changed', path: PATH });
+    expect(invalid).not.toHaveBeenCalled();
+  });
+});
+
 describe('document language change', () => {
   const DOCUMENT = 'd0c00000-0000-4000-8000-000000000004';
   const DOCUMENT_PATH = `/api/documents/${DOCUMENT}`;
@@ -186,6 +253,25 @@ describe('document language change', () => {
     expect(isApiError(result.current.error) && result.current.error.status).toBe(409);
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual(documentKeys.detail(DOCUMENT));
     expect(queryClient.getQueryData(chunkKeys.detail('chunk-1'))).toEqual({ id: 'chunk-1' });
+  });
+
+  it('does not take 409 account_changed for "being processed" (the browser switched to another account)', async () => {
+    queryClient = createTestQueryClient();
+    queryClient.setQueryData(authKeys.me, makeMe({ firm: makeIndiaFirm() }));
+    installFetchMock()
+      .on('PATCH', DOCUMENT_PATH, () => errorResponse(409, 'account_changed'))
+      .on('GET', '/api/auth/me', makeMe({ firm: makeIndiaFirm() }))
+      .on('GET', '/api/auth/accounts', { accounts: [], max_accounts: 3 });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useUpdateDocumentLanguage(CASE, DOCUMENT), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync('hi').catch(() => undefined);
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(isDocumentBusy(result.current.error)).toBe(false);
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).not.toContainEqual(documentKeys.detail(DOCUMENT));
+    expect(keys).not.toContainEqual(documentKeys.list(CASE));
   });
 
   it('does not refresh on other errors', async () => {

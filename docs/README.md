@@ -30,7 +30,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | [architecture.md](architecture.md) | arc42 and C4 overview: quality goals, constraints, system context, containers, and sequence diagrams for login with MFA, ingestion and OCR, analysis, Q&A, drafting, revision and DOCX export. Also deployment, cross-cutting concepts, **why this architecture fits Verdictum** (with the alternatives considered), and risks and technical debt. |
 | [building-blocks.md](building-blocks.md) | The building-block view at three levels: containers; backend and frontend packages; and the ingestion pipeline, AI layer, drafting and auth/security in detail. For each block: its responsibility, key files, interfaces, dependencies and owning tests. |
 | [data-model.md](data-model.md) | ER diagrams for all 20 tables, a catalogue of every table, tenant scoping and Row-Level Security, the shapes of the JSON columns (analysis results, draft versions and more), and retention and deletion behaviour. |
-| [adr/README.md](adr/README.md) | 15 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
+| [adr/README.md](adr/README.md) | 17 Architecture Decision Records. Each gives the context, the decision, its consequences and the alternatives that were considered. |
 | [design/indic/README.md](design/indic/README.md) | The design of the Hindi, Marathi and India legal profile work (decisions, schema, test plan, work packages) and its status per phase. A planning document: where it disagrees with the code or these docs, the code and these docs are right. |
 
 ### AI
@@ -46,7 +46,7 @@ New here? Read the [project README](../README.md) first. It covers the overview,
 | Document | What it covers |
 |---|---|
 | [development.md](development.md) | Local setup on Windows, macOS and Linux; running the API, worker and web app; demo mode; creating the first firm and admin with the real CLI; Tesseract OCR on a developer machine (with the Hindi and Marathi models); project structure; coding conventions; i18n rules; checklists for common changes. |
-| [api.md](api.md) | The HTTP API reference (75 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
+| [api.md](api.md) | The HTTP API reference (78 operations) grouped by area, with the access level for each. Conventions for cookies, CSRF, the error envelope, pagination and rate limits. The error-code catalogue and the audit actions. |
 | [testing.md](testing.md) | Test strategy, what each suite covers, the catalogue of security tests, and how to run everything (SQLite, PostgreSQL with RLS and migrations, frontend, linters and scanners). Also the Hindi and Marathi OCR proof, the CI pipeline, test data, coverage and known gaps. |
 | [open-bugs.md](open-bugs.md) | Open bugs and known defects whose fix was deferred, each with a stable id (OB-n), its status, impact, how to reproduce it, a workaround and the proposed fix. What is not tested yet is in [testing.md §13](testing.md#13-gaps-and-next-steps), planned work in the [roadmap](../README.md#status-and-roadmap). |
 | [follow-ups.md](follow-ups.md) | Follow-ups of finished work: features, improvements and clean-ups that were proposed or found in a review or test but not built yet, each with a stable id (FU-n), what happens today, why it matters, a proposal, a rough size and how to check it once done. |

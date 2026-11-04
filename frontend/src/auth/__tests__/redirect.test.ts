@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeRecoveryCode, RECOVERY_CODE_PATTERN, TOTP_CODE_PATTERN } from '../codes';
 import { allChecksPass, checkPassword } from '../passwordPolicy';
-import { loginPath, mfaPath, safeNextPath } from '../redirect';
+import { loginPath, mfaPath, returnPathFor, safeNextPath } from '../redirect';
 
 describe('safeNextPath (open-redirect protection)', () => {
   it.each([
@@ -40,6 +40,21 @@ describe('safeNextPath (open-redirect protection)', () => {
     expect(loginPath('/')).toBe('/login');
     expect(loginPath('//evil.example')).toBe('/login');
     expect(mfaPath('/admin/users')).toBe('/login/mfa?next=%2Fadmin%2Fusers');
+  });
+});
+
+describe('returnPathFor (a return path belongs to the account it was captured for)', () => {
+  const A = '11111111-1111-4111-8111-111111111111';
+  const B = '44444444-4444-4444-8444-444444444444';
+
+  it('keeps next for the account the tab showed, and when it showed none', () => {
+    expect(returnPathFor('/cases/1', A, A)).toBe('/cases/1');
+    expect(returnPathFor('/cases/1', B, null)).toBe('/cases/1');
+    expect(returnPathFor('/cases/1', undefined, A)).toBe('/cases/1');
+  });
+
+  it("sends another account to the dashboard instead of the previous account's page", () => {
+    expect(returnPathFor('/cases/1', B, A)).toBe('/');
   });
 });
 

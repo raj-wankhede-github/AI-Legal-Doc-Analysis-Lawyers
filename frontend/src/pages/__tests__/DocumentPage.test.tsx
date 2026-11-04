@@ -258,6 +258,37 @@ describe('DocumentPage', () => {
     await waitFor(() => expect(api.callsTo('GET', DOC_PATH).length).toBeGreaterThan(1));
   });
 
+  it('says that the browser switched accounts, not "being processed", on 409 account_changed', async () => {
+    const api = setupIndia(marathiAsEnglish());
+    const me = makeMe({ locale: 'en', firm: makeIndiaFirm() });
+    api
+      .on('PATCH', DOC_PATH, () => errorResponse(409, 'account_changed'))
+      .on('GET', '/api/auth/me', me)
+      .on('GET', '/api/auth/accounts', { accounts: [], max_accounts: 3 });
+    const { user } = renderIndia();
+    // The dialog …
+    await user.click(await screen.findByRole('button', { name: 'Change language…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change document language' });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'New language' }), 'mr');
+    await user.click(within(dialog).getByRole('button', { name: 'Process again' }));
+    expect(
+      await within(dialog).findByText(/This browser has switched to another account in the meantime\./),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('change-language-busy')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // … and the one-click re-run.
+    await user.click(screen.getByRole('button', { name: 'Re-run OCR as Marathi' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Change document language' });
+    await user.click(within(confirm).getByRole('button', { name: 'Process again' }));
+    await waitFor(() => expect(api.callsTo('PATCH', DOC_PATH)).toHaveLength(2));
+    expect(await screen.findByText(/This browser has switched to another account in the meantime\./)).toBeInTheDocument();
+    expect(screen.queryByText('The document is being processed. Try again when it is ready.')).not.toBeInTheDocument();
+    // Not a reason to reload the document: it was not being processed.
+    expect(api.callsTo('GET', DOC_PATH)).toHaveLength(1);
+  });
+
   it('hides the language actions from viewers and while the document is processed', async () => {
     setupIndia(marathiAsEnglish(), 'viewer');
     const { unmount } = renderIndia();

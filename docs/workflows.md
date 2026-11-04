@@ -17,7 +17,16 @@ Every rule here was taken from the code. The main sources are:
 
 The endpoints mentioned below are documented in detail in the [API reference](api.md). For the security reasoning behind the rules, see [Security](security.md). Hungarian UI terms are explained in the [Glossary](glossary.md).
 
-> **Status (2026-10-27).** Every workflow in sections 2–6 is implemented in the backend and the frontend (unless it is marked as not available), and is covered by backend API tests and frontend component tests. This includes the language workflows of the India legal profile, which was built and merged into `main` in phases. They are **not** yet covered by functional end-to-end browser tests: the only Playwright specs sign in and capture screenshots of seeded data (see [section 8](#8-not-yet-implemented)). On 2026-10-27 they were tested by hand in a browser against the seeded Docker stack; the 61 confirmed bug reports of that campaign were fixed, a follow-up pass the same day covered the category manager (§6.8), draft deletion (§2.12), manual paragraph flags (§2.9) and the AI-budget stop (§6.7) and fixed seven more defects, and this document describes the behaviour after those fixes. Gaps that affect workflows are listed in [section 8](#8-not-yet-implemented).
+> **Status (2026-10-27).** Every workflow in sections 2–6 is implemented in the backend and the frontend (unless it is
+> marked as not available), and is covered by backend API tests and frontend component tests. This includes the language
+> workflows of the India legal profile, which was built and merged into `main` in phases. They are **not** yet covered
+> by functional end-to-end browser tests: the only Playwright specs sign in and capture screenshots of seeded data (see
+> [section 8](#8-not-yet-implemented)). On 2026-10-27 they were tested by hand in a browser against the seeded Docker
+> stack; the 61 confirmed bug reports of that campaign were fixed, a follow-up pass the same day covered the category
+> manager (§6.8), draft deletion (§2.12), manual paragraph flags (§2.9) and the AI-budget stop (§6.7) and fixed seven
+> more defects, and this document describes the behaviour after those fixes. Switching between several signed-in
+> accounts (2026-11-04, [section 5](#5-account-workflows)) is covered by backend and component tests and has not been
+> tried by hand in a browser yet. Gaps that affect workflows are listed in [section 8](#8-not-yet-implemented).
 
 ---
 
@@ -465,12 +474,26 @@ user's last sign-in. `auth.login.success` and `users.last_login_at` follow the s
 
 **Revocation** happens when:
 
-- the user logs out;
+- the user signs out (of the current account, or of all accounts of the browser);
 - the user revokes one of their own sessions;
 - an admin uses "revoke sessions";
 - the user is deactivated;
 - an admin resets the user's MFA;
 - the user changes their password or enables MFA (this revokes their *other* sessions).
+
+**Several accounts in one browser** (since 2026-11-04, [ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)).
+A browser can hold up to three sign-in sessions of different users at once, each with the states above. One of them
+is the browser's **active** account, used by every tab; the others wait in the background:
+
+- *Add another account* signs in a further user and keeps the previous account in the background (only once its
+  second factor is done; a sign-in still waiting for its second factor is revoked instead).
+- *Switch account* makes a background account active; the previous one goes to the background. A previous account
+  still waiting for its second factor is revoked instead.
+- *Sign out* ends the active account; the next background account, if any, becomes active. *Sign out of all
+  accounts* ends every account of the browser.
+- A background account keeps its own 12-hour absolute limit, but does not idle out while any account of the
+  browser is used (kept alive by use, the product owner's choice); it is refreshed whenever the active account is.
+  Revocation (a password change elsewhere, deactivation, an admin's *revoke sessions*) ends it as any other session.
 
 ### 3.8 Case status
 
@@ -524,8 +547,11 @@ All of these live on Fiók biztonsága (Account security, `/account/security`, `
 
 | Workflow | Steps | API |
 |---|---|---|
-| **Sign in** | E-mail and password on `/login`. If MFA is enabled, a TOTP or recovery code follows on `/login/mfa`. | `POST /auth/login`, `POST /auth/mfa/verify` |
-| **Sign out** | User menu → Sign out (on a phone, in the menu drawer). "You have been signed out" appears only once the server has ended the session. If that fails (offline, a server error), the user stays signed in on the same page and is told to try again; a `403 csrf_failed` is repaired once on its own (`GET /auth/me` issues a fresh CSRF cookie) and the sign-out is repeated. | `POST /auth/logout` |
+| **Sign in** | E-mail and password on `/login`. If MFA is enabled, a TOTP or recovery code follows on `/login/mfa`. When other accounts are still signed in in this browser (the active one was signed out, revoked or reached its 12-hour limit), the sign-in page lists them under "Continue as": one click switches to that account without a password. | `POST /auth/login`, `POST /auth/mfa/verify`; `GET /auth/accounts`, `POST /auth/accounts/switch` |
+| **Add another account** | User menu → *Add another account* (on a phone, in the menu drawer) opens `/login/add`, the sign-in page with "You stay signed in as {name}." and a Cancel link. Signing in there keeps the current account signed in in the background, and the new account becomes the active one; with MFA, the code page follows, and *Cancel* there returns to the previous account. At most three accounts per browser: once three are signed in, the entry is disabled ("Up to 3 accounts"), and the server answers `409 account_limit_reached` before it checks the password. | `POST /auth/login` with `add_account: true` |
+| **Switch account** | User menu → *Switch account* → one of the other accounts (name, e-mail and firm; on a phone, in the menu drawer). The whole browser switches: this tab moves to the dashboard of that account and says "You are now signed in as {name} ({firm})", and every other open tab does the same (at once where the browser supports `BroadcastChannel`, otherwise with its next request). Accounts of different firms can be signed in together, e.g. the Hungarian and the Indian demo firm; each one sees only its own firm's data. | `POST /auth/accounts/switch`; `GET /auth/accounts` for the list |
+| **Sign out** | User menu → Sign out (on a phone, in the menu drawer). It ends the current account only. If another account is still signed in in the browser, it takes over and the message says "Signed out of {old}. You are now signed in as {new}."; otherwise "You have been signed out" and the sign-in page. Either message appears only once the server has ended the session. If that fails (offline, a server error), the user stays signed in on the same page and is told to try again; a `403 csrf_failed` is repaired once on its own (`GET /auth/me` issues a fresh CSRF cookie) and the sign-out is repeated. A tab that still showed an account the browser had switched away from signs nothing out (`409 account_changed`) and says so. | `POST /auth/logout` |
+| **Sign out of all accounts** | User menu → *Sign out of all accounts*, shown when more than one account is signed in. Ends every account of this browser (not the same users' sessions in other browsers) and goes to the sign-in page ("Signed out of all accounts."). Use it on a shared computer. | `POST /auth/logout-all` |
 | **Enrol MFA** | Start setup (QR code and secret) → scan with an authenticator app → enter a code → save the 10 recovery codes, which are shown once | `POST /auth/mfa/setup`, `POST /auth/mfa/enable` |
 | **Disable MFA** | Password and a current TOTP or an unused recovery code. Not possible when the firm requires MFA (`400 mfa_required_by_firm`). | `POST /auth/mfa/disable` |
 | **Change password** | Current and new password. The policy: 12–128 characters, not equal to the e-mail or containing its local part, not a common password, not one repeated character, and different from the current one. Other sessions are signed out. | `POST /auth/password` |
@@ -767,6 +793,8 @@ The India starter templates and categories are flagged for review: every statuto
 | The CSRF cookie is missing or does not match the session (deleted, damaged, or the master key was rotated) | `403 csrf_failed` | Reload the page: `GET /auth/me` issues a fresh CSRF cookie. Sign-out repairs it on its own and tries once more |
 | Sign-out fails (offline, server error) | The session stays valid | The user stays signed in and is told so; sign out again |
 | Session idle for 30 minutes | `401 session_expired` | Sign in again; the SPA returns to the same page |
+| A tab still shows an account after the browser switched to another one (in another tab) | `409 account_changed`; nothing is done | None: the tab reloads as the account now signed in, moves to the dashboard and says so |
+| Adding a fourth account in one browser | `409 account_limit_reached` (checked before the password) | Sign out of one of the three accounts first |
 
 ---
 

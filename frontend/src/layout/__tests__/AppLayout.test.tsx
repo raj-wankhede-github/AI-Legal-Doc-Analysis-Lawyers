@@ -1,10 +1,18 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { RouteObject } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import { getExpectedUserId } from '../../api/client';
 import type { Me } from '../../api/types';
 import i18n from '../../i18n';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
-import { makeAdmin, makeMe, makeMeta } from '../../test/fixtures';
+import {
+  makeAdmin,
+  makeBrowserAccount,
+  makeBrowserAccounts,
+  makeIndiaMe,
+  makeMe,
+  makeMeta,
+} from '../../test/fixtures';
 import { LocationDisplay, renderWithRouter } from '../../test/utils';
 import { AppLayout } from '../AppLayout';
 
@@ -230,5 +238,257 @@ describe('AppLayout', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent('/login');
     expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
     expect(screen.queryByText('A kijelentkezés nem sikerült. Még be van jelentkezve; kérjük, próbálja újra.')).toBeNull();
+  });
+});
+
+describe('AppLayout: several accounts in one browser', () => {
+  const ME = makeMe();
+  const OTHER = makeIndiaMe();
+  const THIRD = makeAdmin();
+  const OTHER_NOTICE = 'Most ezzel a fiókkal van bejelentkezve: Adv. Example Advocate (Example Legal LLP).';
+
+  /** `GET /api/auth/accounts` of a browser whose active account is `active`. */
+  function browser(active: Me, ...background: Me[]) {
+    return makeBrowserAccounts([
+      makeBrowserAccount(active, { active: true }),
+      ...background.map((account) => makeBrowserAccount(account)),
+    ]);
+  }
+
+  async function openUserMenu(user: ReturnType<typeof renderLayout>['user']) {
+    await user.click(screen.getByTestId('user-menu'));
+    return within(await screen.findByRole('menu'));
+  }
+
+  function drawer() {
+    return within(screen.getByRole('group', { name: 'Fiók' }));
+  }
+
+  it('lists the other accounts, "Add another account" and "Sign out of all accounts" in the user menu', async () => {
+    installFetchMock().on('GET', '/api/meta', makeMeta()).on('GET', '/api/auth/accounts', browser(ME, OTHER));
+    const { user } = renderLayout(ME);
+    await screen.findByText('HOME CONTENT');
+    const menu = await openUserMenu(user);
+    const items = await menu.findAllByTestId('switch-account-item');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('Adv. Example Advocate');
+    expect(items[0]).toHaveTextContent('advocate@example-legal.in · Example Legal LLP');
+    // The label may shrink, so a long e-mail or firm name is truncated instead of widening the menu and the page.
+    expect(items[0]?.querySelector('[data-menu-item-label]')).toHaveStyle({ minWidth: '0px' });
+    expect(menu.getByText('Fiókváltás')).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Másik fiók hozzáadása' })).toHaveAttribute('href', '/login/add');
+    expect(menu.getByRole('menuitem', { name: 'Kijelentkezés' })).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Kijelentkezés minden fiókból' })).toBeInTheDocument();
+    // The account shown is not offered as a switch target.
+    expect(menu.queryAllByText('Dr. Szabó Péter')).toHaveLength(0);
+  });
+
+  it('offers no switch and no "Sign out of all accounts" while only one account is signed in', async () => {
+    installFetchMock().on('GET', '/api/meta', makeMeta()).on('GET', '/api/auth/accounts', browser(ME));
+    const { user, queryClient } = renderLayout(ME);
+    await screen.findByText('HOME CONTENT');
+    await waitFor(() => expect(queryClient.getQueryData(['auth', 'accounts'])).toBeDefined());
+    const menu = await openUserMenu(user);
+    expect(menu.getByRole('menuitem', { name: 'Másik fiók hozzáadása' })).toHaveAttribute('href', '/login/add');
+    expect(menu.queryByText('Fiókváltás')).not.toBeInTheDocument();
+    expect(menu.queryAllByTestId('switch-account-item')).toHaveLength(0);
+    expect(menu.queryByRole('menuitem', { name: 'Kijelentkezés minden fiókból' })).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('drawer-switch-account-item')).toHaveLength(0);
+    expect(drawer().queryByRole('button', { name: 'Kijelentkezés minden fiókból' })).not.toBeInTheDocument();
+  });
+
+  it('disables adding a fourth account, with the hint, once the browser holds three', async () => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, OTHER, THIRD));
+    const { user } = renderLayout(ME);
+    await screen.findByText('HOME CONTENT');
+    const menu = await openUserMenu(user);
+    expect(await menu.findAllByTestId('switch-account-item')).toHaveLength(2);
+    const add = menu.getByTestId('add-account-disabled');
+    expect(add).toBeDisabled();
+    expect(add).toHaveTextContent('Másik fiók hozzáadása');
+    expect(add).toHaveTextContent('Legfeljebb 3 fiók');
+    expect(document.querySelector('a[href="/login/add"]')).toBeNull();
+    // The phone drawer says the same.
+    const drawerAdd = drawer().getByRole('button', { name: /Másik fiók hozzáadása/ });
+    expect(drawerAdd).toHaveAttribute('aria-disabled', 'true');
+    expect(drawerAdd).toHaveAttribute('data-disabled', 'true');
+    expect(drawerAdd).toHaveTextContent('Legfeljebb 3 fiók');
+    expect(drawer().queryByRole('link', { name: 'Másik fiók hozzáadása' })).not.toBeInTheDocument();
+  });
+
+  it('switches to another account: the tab moves to the dashboard and says who is signed in, once', async () => {
+    let active = ME;
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', () => jsonResponse(active === ME ? browser(ME, OTHER) : browser(OTHER, ME)))
+      .on('POST', '/api/auth/accounts/switch', () => {
+        active = OTHER;
+        return jsonResponse({ user: OTHER });
+      });
+    const { user, queryClient } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    queryClient.setQueryData(['cases', 'x'], { title: 'Bizalmas' });
+    const menu = await openUserMenu(user);
+    const [item] = await menu.findAllByTestId('switch-account-item');
+    await user.click(item!);
+
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(await screen.findByText(OTHER_NOTICE)).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/accounts/switch')).toHaveLength(1);
+    expect(api.callsTo('POST', '/api/auth/accounts/switch')[0]?.body).toEqual({
+      session_id: makeBrowserAccount(OTHER).session_id,
+    });
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(OTHER);
+    expect(getExpectedUserId()).toBe(OTHER.id);
+    expect(queryClient.getQueryData(['cases', 'x'])).toBeUndefined();
+    expect(screen.getAllByText(/Most ezzel a fiókkal van bejelentkezve/)).toHaveLength(1);
+
+    // The menu now offers the account switched away from.
+    const after = await openUserMenu(user);
+    await waitFor(() => expect(after.getByTestId('switch-account-item')).toHaveTextContent('Dr. Szabó Péter'));
+  });
+
+  it('says so when the account cannot be switched to (gone meanwhile) and reloads the list', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, OTHER))
+      .on('POST', '/api/auth/accounts/switch', () => errorResponse(404, 'not_found'));
+    const { user, queryClient } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    const menu = await openUserMenu(user);
+    await user.click((await menu.findAllByTestId('switch-account-item'))[0]!);
+    expect(await screen.findByText('A fiókváltás nem sikerült.')).toBeInTheDocument();
+    await waitFor(() => expect(api.callsTo('GET', '/api/auth/accounts').length).toBeGreaterThanOrEqual(2));
+    expect(screen.getByText('CASES CONTENT')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(ME);
+  });
+
+  it('signs out of the current account and continues as the next one, named in one notice', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, OTHER))
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', OTHER);
+    const { user, queryClient } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    queryClient.setQueryData(['cases', 'x'], { title: 'Bizalmas' });
+    const menu = await openUserMenu(user);
+    await user.click(menu.getByRole('menuitem', { name: 'Kijelentkezés' }));
+
+    expect(
+      await screen.findByText(
+        'Kijelentkezett ebből a fiókból: Dr. Szabó Péter. Most ezzel a fiókkal van bejelentkezve: Adv. Example Advocate.',
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(OTHER);
+    expect(queryClient.getQueryData(['cases', 'x'])).toBeUndefined();
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sikeresen kijelentkezett.')).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(OTHER_NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('signs out of all accounts', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, OTHER))
+      .on('POST', '/api/auth/logout-all', () => emptyResponse());
+    const { user, queryClient } = renderLayout(ME);
+    await screen.findByText('HOME CONTENT');
+    queryClient.setQueryData(['cases', 'x'], { title: 'Bizalmas' });
+    const menu = await openUserMenu(user);
+    await user.click(await menu.findByRole('menuitem', { name: 'Kijelentkezés minden fiókból' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/login');
+    expect(await screen.findByText('Minden fiókból kijelentkezett.')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/logout-all')).toHaveLength(1);
+    expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(0);
+    expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
+    expect(queryClient.getQueryData(['cases', 'x'])).toBeUndefined();
+  });
+
+  it('does not claim a sign-out of all accounts that failed', async () => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, OTHER))
+      .on('POST', '/api/auth/logout-all', () => errorResponse(503, 'service_unavailable'));
+    const { user, queryClient } = renderLayout(ME);
+    await screen.findByText('HOME CONTENT');
+    const menu = await openUserMenu(user);
+    await user.click(await menu.findByRole('menuitem', { name: 'Kijelentkezés minden fiókból' }));
+    expect(
+      await screen.findByText('A kijelentkezés nem sikerült. Még be van jelentkezve; kérjük, próbálja újra.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Minden fiókból kijelentkezett.')).not.toBeInTheDocument();
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(ME);
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
+  });
+
+  it('a stale tab signs nothing out (409 account_changed) and then shows the account the browser switched to', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(OTHER, ME))
+      .on('POST', '/api/auth/logout', () => errorResponse(409, 'account_changed'))
+      .on('GET', '/api/auth/me', OTHER);
+    const { user, queryClient } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    const menu = await openUserMenu(user);
+    await user.click(menu.getByRole('menuitem', { name: 'Kijelentkezés' }));
+
+    expect(
+      await screen.findByText('Nem történt kijelentkezés: ez a böngésző időközben másik fiókra váltott.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(OTHER_NOTICE)).toBeInTheDocument();
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    const logouts = api.callsTo('POST', '/api/auth/logout');
+    expect(logouts).toHaveLength(1);
+    expect(logouts[0]?.headers.get('X-Verdictum-User')).toBe(ME.id);
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(OTHER);
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sikeresen kijelentkezett.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('A kijelentkezés nem sikerült. Még be van jelentkezve; kérjük, próbálja újra.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('follows an account change made elsewhere; an update of the same account does not move the page', async () => {
+    installFetchMock().on('GET', '/api/meta', makeMeta());
+    const { queryClient } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    act(() => {
+      queryClient.setQueryData(['auth', 'me'], { ...ME, full_name: 'Dr. Szabó Péter Pál' });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByText('CASES CONTENT')).toBeInTheDocument();
+    expect(screen.queryByText(/Most ezzel a fiókkal van bejelentkezve/)).not.toBeInTheDocument();
+
+    act(() => {
+      queryClient.setQueryData(['auth', 'me'], OTHER);
+    });
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(await screen.findByText(OTHER_NOTICE)).toBeInTheDocument();
+  });
+
+  it('offers the same entries in the phone drawer', async () => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, OTHER))
+      .on('POST', '/api/auth/accounts/switch', { user: OTHER });
+    const { user } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    const [item] = await screen.findAllByTestId('drawer-switch-account-item');
+    expect(item).toHaveTextContent('Adv. Example Advocate');
+    expect(item).toHaveTextContent('advocate@example-legal.in · Example Legal LLP');
+    expect(drawer().getByText('Fiókváltás')).toBeInTheDocument();
+    expect(drawer().getByRole('link', { name: 'Másik fiók hozzáadása' })).toHaveAttribute('href', '/login/add');
+    expect(drawer().getByRole('button', { name: 'Kijelentkezés' })).toBeInTheDocument();
+    expect(drawer().getByRole('button', { name: 'Kijelentkezés minden fiókból' })).toBeInTheDocument();
+
+    await user.click(item!);
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/accounts/switch')).toHaveLength(1);
   });
 });

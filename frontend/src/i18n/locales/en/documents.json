@@ -89,7 +89,8 @@
     "clear": "Hide finished uploads",
     "max_size": "The maximum file size is {{max}} MB.",
     "progress_label": "Uploading {{name}}",
-    "failed_title": "Uploading {{name}} failed"
+    "failed_title": "Uploading {{name}} failed",
+    "stopped_account_changed": "The uploads stopped because this browser switched to another account. Files not uploaded: {{count}}."
   },
   "list": {
     "title": "Case documents",

@@ -305,6 +305,7 @@
       "auth_login_failure": "Sikertelen bejelentkezés",
       "auth_login_locked": "Fiók zárolva (sikertelen bejelentkezések)",
       "auth_logout": "Kijelentkezés",
+      "auth_account_switched": "Fiókváltás",
       "auth_mfa_enabled": "Kétlépcsős azonosítás bekapcsolva",
       "auth_mfa_disabled": "Kétlépcsős azonosítás kikapcsolva",
       "auth_mfa_failure": "Sikertelen kétlépcsős azonosítás",

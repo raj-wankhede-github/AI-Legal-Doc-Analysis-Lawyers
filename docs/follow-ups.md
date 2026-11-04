@@ -48,9 +48,10 @@ test in Docker, the completeness check, and the cost analysis before it. FU-11 c
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
 on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
-the work on FU-8. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day
-(pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the
-same day (pull request #53); they are under "Done".
+the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts. FU-4 to FU-7 and FU-10
+were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull
+request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53); they are under
+"Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -93,6 +94,29 @@ same day (pull request #53); they are under "Done".
 - **Where it is referenced:** this file only. Related: the review status in [translations.md](translations.md) and
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
+
+### FU-21: Show the account switcher in the screenshots
+
+- **Status:** Open.
+- **Raised:** 2026-11-04, in the work on switching between signed-in accounts
+  ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)).
+- **Area:** documentation screenshots (`frontend/e2e/`).
+- **Priority:** Low (the feature works and is tested; only the pictures are missing).
+- **Today:** the user menu with *Switch account*, *Add another account* and *Sign out of all accounts*, the
+  *Add another account* page (`/login/add`) and the "Continue as" entries of the sign-in page appear in no
+  screenshot. The screenshot specs (`frontend/e2e/screenshots.spec.ts`, `screenshots-in.spec.ts`) sign in one
+  account only, and new screenshots were left out of the feature on purpose: the Hungarian set
+  (`docs/images/screenshots/`) is locked.
+- **Why it matters:** the README and [screenshots.md](screenshots.md) show the product to clients; a firm with
+  accounts in two firms, or the Hungarian and Indian demo firms side by side, is easier to see than to describe.
+- **Proposal:** in the English set of the Hungarian demo firm (and, if wanted, the Indian set), sign in a second
+  demo account with *Add another account* (for example the Indian firm's lawyer), open the user menu and capture it,
+  then capture the switch notice. Add the captions to screenshots.md and the README. Never write into the locked
+  Hungarian set (`E2E_OVERWRITE_HU_SET` stays unset).
+- **Size:** Small.
+- **How to check it once done:** the new images exist in `docs/images/screenshots-en/` (and `screenshots-in/` if
+  added), screenshots.md lists them, and `docs/images/screenshots/` is unchanged.
+- **Where it is referenced:** [requirements-traceability.md](requirements-traceability.md) (FR-38).
 
 ## Done
 

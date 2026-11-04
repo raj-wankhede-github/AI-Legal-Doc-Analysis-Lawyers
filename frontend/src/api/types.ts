@@ -138,11 +138,49 @@ export interface ApiErrorBody {
 export interface LoginRequest {
   email: string;
   password: string;
+  /**
+   * "Add another account": the account this browser is signed in to stays signed in as a background account
+   * instead of being signed out (`409 account_limit_reached` once the browser holds the maximum).
+   */
+  add_account?: boolean;
 }
 
 export interface LoginResponse {
   mfa_required: boolean;
   user: Me | null;
+}
+
+/** The firm of an account signed in to this browser (`GET /api/auth/accounts`). */
+export interface BrowserAccountFirm {
+  id: Id;
+  name: string;
+  legal_profile: LegalProfile;
+}
+
+/** One account signed in to this browser: the active one or a background one it can switch to. */
+export interface BrowserAccount {
+  /** The session to pass to `POST /api/auth/accounts/switch`. */
+  session_id: Id;
+  user_id: Id;
+  full_name: string;
+  email: string;
+  role: FirmRole;
+  firm: BrowserAccountFirm;
+  /** The account the browser's requests run as (`vd_session`). */
+  active: boolean;
+  /** Password entered, second factor not yet (only ever the active account). */
+  mfa_pending: boolean;
+}
+
+/** `GET /api/auth/accounts`: the active account first, then the background ones (most recently used first). */
+export interface BrowserAccounts {
+  accounts: BrowserAccount[];
+  /** How many accounts one browser may be signed in to at once. */
+  max_accounts: number;
+}
+
+export interface SwitchAccountRequest {
+  session_id: Id;
 }
 
 export interface MfaVerifyRequest {

@@ -121,6 +121,8 @@ const REQUIRED_ERROR_CODES = [
   'too_many_pages',
   'mfa_required_by_firm',
   'weak_password',
+  'account_changed',
+  'account_limit_reached',
   'network_error',
   'timeout',
   'unknown',

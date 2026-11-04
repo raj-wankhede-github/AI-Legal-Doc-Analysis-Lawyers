@@ -305,6 +305,7 @@
       "auth_login_failure": "Failed sign-in",
       "auth_login_locked": "Account locked (failed sign-ins)",
       "auth_logout": "Sign-out",
+      "auth_account_switched": "Account switched",
       "auth_mfa_enabled": "Two-step verification enabled",
       "auth_mfa_disabled": "Two-step verification disabled",
       "auth_mfa_failure": "Failed two-step verification",

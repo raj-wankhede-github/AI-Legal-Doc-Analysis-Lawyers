@@ -1,13 +1,14 @@
 import { Alert, Anchor, Box, Button, Center, Group, Paper, PinInput, Stack, Text, TextInput, ThemeIcon, Title } from '@mantine/core';
 import { IconAlertCircle, IconShieldLock } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
-import { useLogout, useVerifyMfa } from '../api/auth';
+import { lastShownUser, useLogout, useVerifyMfa } from '../api/auth';
 import { isApiError } from '../api/client';
 import { normalizeRecoveryCode, RECOVERY_CODE_PATTERN, TOTP_CODE_PATTERN } from '../auth/codes';
 import { useAuth } from '../auth/context';
-import { loginPath, safeNextPath } from '../auth/redirect';
+import { loginPath, returnPathFor, safeNextPath } from '../auth/redirect';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
@@ -27,9 +28,13 @@ function isWrongCodeError(error: unknown): boolean {
 /** Second sign-in step: TOTP code (or a single-use recovery code) for MFA-enabled accounts. */
 export default function MfaPage() {
   const { t } = useTranslation('auth');
-  const { status } = useAuth();
+  const { me, status } = useAuth();
   const [searchParams] = useSearchParams();
   const next = safeNextPath(searchParams.get('next'));
+  const queryClient = useQueryClient();
+  // `next` is the page of the account this tab showed before: when another tab added an account and this tab
+  // followed it here, that account goes to the dashboard instead of a page of the previous one.
+  const nextFor = (userId: string | null | undefined): string => returnPathFor(next, userId, lastShownUser(queryClient));
   const navigate = useNavigate();
   const verify = useVerifyMfa();
   const logout = useLogout();
@@ -42,8 +47,8 @@ export default function MfaPage() {
 
   if (status === 'loading') return <LoadingState fullScreen />;
   if (status === 'anonymous') return <Navigate to={loginPath(next)} replace />;
-  if ((status === 'authenticated' || status === 'enrollment_required') && !verify.isPending) {
-    return <Navigate to={next} replace />;
+  if ((status === 'authenticated' || status === 'enrollment_required') && !verify.isPending && !logout.isPending) {
+    return <Navigate to={nextFor(me?.id)} replace />;
   }
 
   const submitCode = (value: string): void => {
@@ -52,7 +57,7 @@ export default function MfaPage() {
     verify.mutate(
       { code: value },
       {
-        onSuccess: () => void navigate(next, { replace: true }),
+        onSuccess: (data) => void navigate(nextFor(data.user.id), { replace: true }),
         onError: () => {
           setCode('');
           setRecoveryCode('');
@@ -87,9 +92,12 @@ export default function MfaPage() {
     verify.reset();
   };
 
+  // Cancelling while adding another account hands the browser back to the account signed in before
+  // (the server makes it the active one again): back to the application, not to the sign-in page.
   const cancel = (): void => {
+    if (logout.isPending) return;
     logout.mutate(undefined, {
-      onSuccess: () => void navigate('/login', { replace: true }),
+      onSuccess: ({ next: takenOverBy }) => void navigate(takenOverBy ? '/' : '/login', { replace: true }),
       onError: (error) => notifyError(error, t('logout_failed')),
     });
   };

@@ -25,13 +25,13 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 
 | | |
 |---|---|
-| **API** | 75 HTTP operations under `/api` ([reference](docs/api.md)) |
+| **API** | 78 HTTP operations under `/api` ([reference](docs/api.md)) |
 | **Backend tests** | 2,730 pytest tests in 81 modules: on SQLite 2,656 passed and 74 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
 | **Frontend tests** | 1,033 Vitest tests in 65 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface: English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Content: Hungarian, English, Hindi and Marathi, chosen per document at upload and changeable later; the firm's legal profile sets which ones it can use (Hungarian profile: Hungarian and English; India profile: English, Hindi and Marathi). OCR, search and page labels follow the document's language; analyses, answers, drafts and the Word export are written in the case's or the template's language (always Hungarian for a Hungarian firm). Exception in the offline demo mode: an India-profile firm's analyses are written in English whatever the case language ([Demo (offline) mode](#demo-offline-mode)) |
 | **Legal profiles** | Hungary (`hu`) and India (`in`), one per firm, set in the firm settings. A profile brings its categories, default templates and prompts, the allowed document and output languages, and the timezone of the dates in drafts |
-| **Decisions** | 15 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
+| **Decisions** | 17 Architecture Decision Records ([docs/adr](docs/adr/README.md)) |
 
 ---
 
@@ -133,7 +133,7 @@ flowchart LR
 
 | Client need | What Verdictum delivers |
 |---|---|
-| **A secure, separate workspace for each firm** | Each firm is a tenant. Firm roles are *admin*, *lawyer* and *assistant*; each case also has its own team with the roles *owner*, *editor* and *viewer*. Onboarding is by invitation only. Firm admins manage case teams but **cannot read case content without being a member**. An admin can add themselves to a case, and that is audited. Isolation is enforced in the application and again by PostgreSQL Row-Level Security. |
+| **A secure, separate workspace for each firm** | Each firm is a tenant. Firm roles are *admin*, *lawyer* and *assistant*; each case also has its own team with the roles *owner*, *editor* and *viewer*. Onboarding is by invitation only. Firm admins manage case teams but **cannot read case content without being a member**. An admin can add themselves to a case, and that is audited. Isolation is enforced in the application and again by PostgreSQL Row-Level Security. One browser can be signed in to up to three accounts, also of different firms, and switch between them from the user menu without signing out; each account sees only its own firm. |
 | **Take in case documents, including scans** | PDF and DOCX upload with strict validation. Each document has a content language (Hungarian, English, Hindi or Marathi), chosen at upload; changing it later processes the document again. Text is extracted per page; near-empty pages are OCR'd with Tesseract using the document's language (`hun+eng` for Hungarian; `eng`, `hin+eng` or `mar+eng` for English, Hindi or Marathi documents), with an optional Claude vision fallback. A Hindi or Marathi PDF whose text layer is unusable, because Devanagari words come apart or a legacy font stores no real Devanagari (Shree-Lipi is checked first, Kruti Dev second), is read again with Tesseract only, never with vision; if that does not help, the layer is kept and the document is flagged. Page labels are stored in the document's language (*3. oldal*, *Page 3*, *पृष्ठ 3*), and the interface shows them in its own language. Search uses PostgreSQL full-text search in each passage's language: `hungarian`, `english`, and for Hindi and Marathi a Devanagari-folded `simple` configuration with light stemming. Hungarian and English words also match by the prefix of their stem, so *kötbér* finds *kötbért* and the phrase *"műszaki átadás"* finds *műszaki átadás-átvételi*. A number typed in Devanagari digits (००४५१२) also finds it written in Latin digits (004512). |
 | **Legal profiles for Hungary and India** | Each firm has a legal profile. The Hungarian profile works as before: Hungarian and English documents, Hungarian output, the Hungarian categories and templates. The India profile has English, Hindi and Marathi documents and output, India categories (8 case types, 9 procedural stages, 7 objectives), India prompts and starter templates, and AI vision OCR switched off for new firms. Analyses and answers are written in the case's language, drafts in the template's language (in the offline demo mode, analyses are written in English whatever the case language). Switching a firm's profile changes no existing case, category or template: it installs the missing defaults, resets a default document language the new profile does not allow, and for India switches vision OCR off. |
 | **Extract and organise the case** | Analysis step 1 (*tényállás*, the facts): parties, timeline, amounts, each side's claims, a document overview and open questions. Parties, timeline events, amounts and claims each cite the passages they come from. |
@@ -218,7 +218,9 @@ in-process. In local development the same code runs without Docker, on SQLite wi
   (EU region by default) or the offline demo provider, behind one protocol
   ([ADR 0011](docs/adr/0011-claude-provider-abstraction-bedrock-eu.md), [ADR 0012](docs/adr/0012-offline-demo-provider.md)).
 - **Cookie sessions with CSRF protection, not JWTs in the browser.** Revocation is instant, idle timeouts are
-  real, and no script-readable credential exists ([ADR 0003](docs/adr/0003-server-side-sessions-and-csrf.md)).
+  real, and no script-readable credential exists ([ADR 0003](docs/adr/0003-server-side-sessions-and-csrf.md)). A
+  browser can hold up to three such sessions, of one active account for every tab and up to two background ones,
+  with no schema change ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)).
 - **Hungarian-first document processing.** That covers Tesseract `hun`, Hungarian-aware sentence splitting and
   search, Hungarian negations in quote verification, Hungarian prompts and DOCX output, and a full Hungarian
   translation of the UI, whose default language is English
@@ -244,7 +246,7 @@ gaps are in [docs/security.md](docs/security.md). Report vulnerabilities as desc
 |---|---|
 | **Tenant isolation** | `firm_id` scoping and case-membership checks on every query, with `404` for anything outside the caller's reach. PostgreSQL RLS (`ENABLE` + `FORCE`) on 13 tenant tables. The API and worker connect as a role with `NOBYPASSRLS` and no DDL rights. RLS is tested as the real database roles in `backend/tests/test_postgres_rls.py`. |
 | **Sign-in** | Argon2id password hashes; at least 12 characters and a common-password list. After 5 consecutive failures the account is locked for 15 minutes, doubling up to 4 hours, with IP and unknown-account limits. TOTP two-step verification with single-use recovery codes; firms can make MFA mandatory. |
-| **Sessions and CSRF** | Opaque 256-bit session tokens, stored only as hashes. The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` (mandatory in production). 30-minute idle and 12-hour absolute expiry. A session-bound CSRF token plus an Origin allow-list on unsafe methods. Users can list and revoke their sessions; admins can revoke a user's sessions. |
+| **Sessions and CSRF** | Opaque 256-bit session tokens, stored only as hashes. The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` (mandatory in production). 30-minute idle and 12-hour absolute expiry. A session-bound CSRF token plus an Origin allow-list on unsafe methods. Users can list and revoke their sessions; admins can revoke a user's sessions. Up to three accounts per browser: the background accounts' tokens sit in a second `HttpOnly` cookie that the server never trusts, a tab that still shows a previous account gets `409 account_changed` instead of acting as the new one, and *Sign out of all accounts* ends them all ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)). |
 | **Encryption at rest** | Original files and MFA secrets are encrypted with AES-256-GCM, using purpose-specific keys derived with HKDF-SHA256 from `VERDICTUM_MASTER_KEY`. Key ids support rotation (`VERDICTUM_PREVIOUS_MASTER_KEYS`). Extracted text, analyses and drafts are plain database rows behind RLS, so the database volume and backups should be encrypted by the operator. In production the API refuses to start with the public development key, insecure cookies, `http://` origins or SQLite. |
 | **Uploads** | PDF and DOCX only, checked by extension and magic bytes. Encrypted PDFs, macros, remote templates and zip bombs are rejected. Size and page caps (25 MB and 500 pages by default). Downloads are served as attachments with `nosniff`. |
 | **LLM safety** | Documents are passed as escaped evidence with request-local references, and the system prompt treats document text as evidence only. The model has no tools. Output must match a JSON schema. Quotes are verified on the server, and unverified statements are flagged in the UI and in the exported Word file. |
@@ -626,7 +628,9 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Backend core.** Configuration with refuse-to-start production checks, the PostgreSQL job queue and worker,
   JSON logging and the error envelope.
 - **Security and accounts.** Authentication, MFA and sessions; invitations; firm and case roles; the account
-  security page.
+  security page. Switching accounts (2026-11-04): up to three accounts signed in in one browser, also of different
+  firms, with *Switch account*, *Add another account* and *Sign out of all accounts* in the user menu
+  ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)); not yet tried by hand in a browser.
 - **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search.
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.

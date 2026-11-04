@@ -89,7 +89,8 @@
     "clear": "Befejezett feltöltések elrejtése",
     "max_size": "A megengedett legnagyobb fájlméret {{max}} MB.",
     "progress_label": "{{name}} feltöltése",
-    "failed_title": "{{name}} feltöltése sikertelen"
+    "failed_title": "{{name}} feltöltése sikertelen",
+    "stopped_account_changed": "A feltöltés leállt, mert ez a böngésző másik fiókra váltott. Fel nem töltött fájlok: {{count}}."
   },
   "list": {
     "title": "Az ügy dokumentumai",

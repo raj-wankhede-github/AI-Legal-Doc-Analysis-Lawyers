@@ -4,7 +4,7 @@ An Architecture Decision Record (ADR) captures one significant decision: the sit
 decided, what it costs, and which alternatives were rejected and why. Together they explain *why* Verdictum is
 built the way it is; [architecture.md](../architecture.md) explains *what* it looks like.
 
-There are 16 records. All of them describe decisions that are implemented in this repository as of 2026-10-27:
+There are 17 records. All of them describe decisions that are implemented in this repository as of 2026-11-04:
 ADRs 0001 to 0014 were recorded on 2026-10-17, and ADR 0015 (2026-10-20) added legal profiles and a content
 language per document for the Hindi, Marathi and India work. ADR 0009 was amended on 2026-10-19: English became
 the default UI language, with Hungarian kept as a full translation. It was amended again on 2026-10-20: Hindi and
@@ -17,7 +17,9 @@ page badge uses the per-language OCR threshold; the product owner confirmed the 
 the Hungarian search statement gained the prefix match). On 2026-10-28 ADR 0011 got a dated amendment: the
 model and effort per AI feature, chosen per firm by its administrator (migration `0004`), and no server-side
 fallback for Claude Haiku 5.5. ADR 0016 (2026-11-03) added batch drafting: draft generation through the Message
-Batches API at half price, with jobs that wait for their batch (migration `0006`).
+Batches API at half price, with jobs that wait for their batch (migration `0006`). ADR 0017 (2026-11-04) added
+several signed-in accounts per browser (up to three, one active account for the whole browser, no migration); ADR
+0003 got a dated amendment that points to it.
 
 ## Index
 
@@ -25,7 +27,7 @@ Batches API at half price, with jobs that wait for their batch (migration `0006`
 |---|---|---|---|
 | [0001](0001-modular-monolith.md) | Modular monolith with an API process and a worker process | Accepted | Structure |
 | [0002](0002-postgresql-system-of-record-fts-and-job-queue.md) | PostgreSQL as system of record, full-text search and job queue (no Redis or Celery) | Accepted (amended 2026-10-20, 2026-10-27) | Persistence, jobs |
-| [0003](0003-server-side-sessions-and-csrf.md) | Server-side opaque sessions with signed CSRF tokens instead of JWTs | Accepted | Security |
+| [0003](0003-server-side-sessions-and-csrf.md) | Server-side opaque sessions with signed CSRF tokens instead of JWTs | Accepted (amended 2026-11-04) | Security |
 | [0004](0004-tenant-isolation-app-level-and-rls.md) | Tenant isolation in the application plus PostgreSQL Row-Level Security | Accepted | Security, data |
 | [0005](0005-grounding-structured-outputs-quote-verification-citations.md) | Grounding through structured outputs and server-side quote verification; native citations for Q&A | Accepted (amended 2026-10-20) | AI |
 | [0006](0006-full-context-first-passage-selection.md) | Full-context-first passage selection without embeddings in v1 | Accepted (amended 2026-10-20) | AI |
@@ -39,6 +41,7 @@ Batches API at half price, with jobs that wait for their batch (migration `0006`
 | [0014](0014-section-based-drafting-with-immutable-versions.md) | Section-based drafting with immutable versions and optimistic concurrency | Accepted (amended 2026-10-20) | Drafting |
 | [0015](0015-legal-profiles-and-per-document-content-language.md) | Legal profiles and a content language per document | Accepted | Languages, ingestion, search, AI |
 | [0016](0016-batch-drafting-with-waiting-jobs.md) | Batch drafting through the Message Batches API, with jobs that wait | Accepted | AI, jobs, drafting |
+| [0017](0017-multiple-signed-in-accounts-per-browser.md) | Several signed-in accounts per browser, with one active account for the whole browser | Accepted | Security, sessions, frontend |
 
 ## How the decisions fit together
 
@@ -62,6 +65,8 @@ flowchart TB
     a15 --> a7
     a16["0016 Batch drafting with<br/>jobs that wait"] --> a2
     a16 --> a14
+    a17["0017 Several accounts<br/>per browser"] --> a3
+    a17 --> a4
     a15 --> a9
     a15 --> a12
     a15 --> a14

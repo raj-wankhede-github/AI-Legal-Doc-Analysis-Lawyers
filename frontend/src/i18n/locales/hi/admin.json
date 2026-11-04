@@ -305,6 +305,7 @@
       "auth_login_failure": "असफल साइन-इन",
       "auth_login_locked": "खाता लॉक (असफल साइन-इन)",
       "auth_logout": "साइन-आउट",
+      "auth_account_switched": "खाता बदला गया",
       "auth_mfa_enabled": "द्वि-चरणीय सत्यापन चालू किया गया",
       "auth_mfa_disabled": "द्वि-चरणीय सत्यापन बंद किया गया",
       "auth_mfa_failure": "असफल द्वि-चरणीय सत्यापन",

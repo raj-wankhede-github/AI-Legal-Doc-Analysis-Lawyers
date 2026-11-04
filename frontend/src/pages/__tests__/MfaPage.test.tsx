@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Me } from '../../api/types';
 import { emptyResponse, errorResponse, installFetchMock } from '../../test/fetchMock';
-import { makeMe, makeMfaPendingMe } from '../../test/fixtures';
+import { makeIndiaMe, makeMe, makeMfaPendingMe } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import MfaPage from '../MfaPage';
 
@@ -93,6 +93,18 @@ describe('MfaPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Mégse, kijelentkezés' }));
     expect(await screen.findByTestId('location')).toHaveTextContent('/login');
     expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
+  });
+
+  it('cancel while adding an account hands back to the account signed in before: to the application', async () => {
+    const previous = makeMe();
+    const api = installFetchMock()
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', previous);
+    const { user, queryClient } = renderMfa(makeIndiaMe({ mfa_enabled: true, mfa_verified: false }));
+    await user.click(await screen.findByRole('button', { name: 'Mégse, kijelentkezés' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent(/^\/$/);
+    expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
+    expect(queryClient.getQueryData(['auth', 'me'])).toEqual(previous);
   });
 
   it('sends visitors without a session back to the login page', async () => {

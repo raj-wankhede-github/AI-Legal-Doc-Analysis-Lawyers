@@ -23,6 +23,13 @@ Security properties (spec §4):
 * ``GET /me`` re-issues the ``vd_csrf`` cookie when the browser's copy does not match the session (deleted or
   damaged cookie, master-key rotation), so reloading the app repairs ``403 csrf_failed``. The token is derived
   from the server-side session id, so this gives a caller nothing it could not already read.
+* Switch account (the owner's decisions of 2026-11-04): one browser can be signed in to up to
+  ``MAX_ACCOUNTS_PER_BROWSER`` accounts, also of different firms, with one active account for the whole
+  browser (:mod:`verdictum.security.accounts`). ``login`` with ``add_account`` keeps the previous account in
+  the background (``409 account_limit_reached`` at the limit, checked before the password);
+  ``accounts/switch`` makes a background account active; ``logout`` ends the active account and promotes the
+  next one; ``logout-all`` ends every account of the browser. Each account's audit rows go to its own firm,
+  written with the tenant set to that firm.
 """
 
 from __future__ import annotations
@@ -49,10 +56,21 @@ from verdictum.api.deps import (
     user_agent,
 )
 from verdictum.db import TENANT_KEY, set_tenant
-from verdictum.errors import AppError, bad_request, conflict, not_found, too_many_requests
+from verdictum.errors import (
+    AppError,
+    bad_request,
+    conflict,
+    error_response,
+    forbidden,
+    not_found,
+    too_many_requests,
+)
 from verdictum.languages import profile_spec
 from verdictum.models import AuthSession, Firm, User
 from verdictum.schemas.auth import (
+    AccountFirm,
+    BrowserAccount,
+    BrowserAccounts,
     FirmBrief,
     LoginRequest,
     LoginResponse,
@@ -65,11 +83,24 @@ from verdictum.schemas.auth import (
     MfaVerifyRequest,
     PasswordChangeRequest,
     SessionInfo,
+    SwitchAccountRequest,
     UpdateMeRequest,
 )
 from verdictum.security import mfa
+from verdictum.security.accounts import (
+    ACCOUNTS_COOKIE,
+    MAX_ACCOUNTS_PER_BROWSER,
+    MAX_BACKGROUND_ACCOUNTS,
+    BrowserSessions,
+    SignedInAccount,
+    clear_accounts_cookie,
+    load_browser_sessions,
+    parse_accounts_cookie,
+    set_active_cookies,
+    write_accounts_cookie,
+)
 from verdictum.security.crypto import DecryptionError
-from verdictum.security.csrf import CSRF_COOKIE, csrf_token_for, verify_csrf
+from verdictum.security.csrf import CSRF_COOKIE, CSRF_HEADER, csrf_token_for, verify_csrf
 from verdictum.security.passwords import (
     dummy_verify,
     ensure_password_policy,
@@ -173,6 +204,75 @@ def revoke_cookie_session(request: Request, db: Session) -> None:
         revoke_session(session)
 
 
+def _account_limit_reached() -> AppError:
+    return conflict(
+        "account_limit_reached",
+        f"This browser is already signed in to {MAX_ACCOUNTS_PER_BROWSER} accounts",
+        {"max_accounts": MAX_ACCOUNTS_PER_BROWSER},
+    )
+
+
+def _background_after_login(
+    request: Request, db: Session, browser: BrowserSessions, user: User, *, add_account: bool
+) -> list[SignedInAccount]:
+    """The background accounts once ``user`` has signed in (the caller writes ``vd_accounts``).
+
+    With ``add_account`` the previous active account, if usable, MFA-complete and of another user, moves to
+    the front; otherwise it is revoked as before. A background session of ``user`` itself is revoked (no
+    duplicates), and so is one that would not fit (it would otherwise stay valid without a cookie).
+    """
+    previous = browser.active
+    background = list(browser.background)
+    if add_account and previous is not None and not previous.mfa_pending and previous.user.id != user.id:
+        background.insert(0, previous)
+    else:
+        revoke_cookie_session(request, db)
+    kept: list[SignedInAccount] = []
+    for account in background:
+        if account.user.id == user.id or len(kept) == MAX_BACKGROUND_ACCOUNTS:
+            revoke_session(account.session)
+        else:
+            kept.append(account)
+    return kept
+
+
+def _activate_account(
+    db: Session,
+    request: Request,
+    response: Response,
+    browser: BrowserSessions,
+    target: SignedInAccount,
+    background: list[SignedInAccount],
+    *,
+    reason: str | None = None,
+) -> None:
+    """Make ``target`` the browser's active account, ``background`` the rest; audit and commit.
+
+    The audit row goes to the target's firm with the tenant set to it (RLS), and names no other account: they
+    may belong to another firm. The session's tenant stays the target's firm afterwards.
+    """
+    settings = get_settings(request)
+    target.session.last_seen_at = utcnow()
+    details: dict[str, int | str] = {"accounts": 1 + len(background)}
+    if reason is not None:
+        details["reason"] = reason
+    set_tenant(db, target.firm.id)
+    audit.record(
+        db,
+        action="auth.account.switched",
+        actor=target.user,
+        firm_id=target.firm.id,
+        target_type="session",
+        target_id=target.session.id,
+        request=request,
+        details=details,
+    )
+    db.commit()
+    request.state.user_id = str(target.user.id)
+    set_active_cookies(response, target, settings)
+    write_accounts_cookie(response, [a.token for a in background], settings, current=browser.raw_accounts)
+
+
 def _verify_second_factor(user: User, code: str, request: Request) -> str | None:
     """Check a TOTP or recovery code; on success consume it and return the method name."""
     settings = get_settings(request)
@@ -201,6 +301,10 @@ def login(
     body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)
 ) -> LoginResponse:
     settings = get_settings(request)
+    browser = load_browser_sessions(db, request, settings)
+    if body.add_account and browser.count >= MAX_ACCOUNTS_PER_BROWSER:
+        # Before the password: no Argon2, no audit, no rate-limit hit. It describes only this browser.
+        raise _account_limit_reached()
     limiter = get_rate_limiter(request)
     ip_key = f"login:ip:{client_ip(request)}"
     ip_state = limiter.peek(ip_key, LOGIN_IP_LIMIT, LOGIN_WINDOW_S)
@@ -289,7 +393,7 @@ def login(
     if not mfa_pending:
         # An MFA user is signed in only after the second factor (``mfa_verify`` sets it then).
         user.last_login_at = now
-    revoke_cookie_session(request, db)
+    background = _background_after_login(request, db, browser, user, add_account=body.add_account)
     issued = create_session(
         db,
         user=user,
@@ -298,6 +402,9 @@ def login(
         ip=client_ip(request),
         user_agent=user_agent(request),
     )
+    details: dict[str, bool] = {"mfa_pending": mfa_pending}
+    if body.add_account:
+        details["add_account"] = True
     audit.record(
         db,
         action="auth.login.mfa_pending" if mfa_pending else "auth.login.success",
@@ -306,10 +413,11 @@ def login(
         target_type="user",
         target_id=user.id,
         request=request,
-        details={"mfa_pending": mfa_pending},
+        details=details,
     )
     db.commit()
     set_session_cookies(response, issued, settings)
+    write_accounts_cookie(response, [a.token for a in background], settings, current=browser.raw_accounts)
     if user.mfa_enabled:
         return LoginResponse(mfa_required=True, user=None)
     set_tenant(db, user.firm_id)  # signed in: ``me`` reads the firm's own AI usage (RLS)
@@ -388,6 +496,9 @@ def mfa_verify(
 def logout(
     request: Request, auth: AuthContext = Depends(get_auth_allow_pending), db: Session = Depends(get_db)
 ) -> Response:
+    """Sign out of the active account only. The next background account, if one is still signed in, becomes
+    active (the SPA re-probes ``GET /me`` to learn which); otherwise every session cookie is cleared."""
+    settings = get_settings(request)
     revoke_session(auth.session)
     audit.record(
         db,
@@ -400,8 +511,135 @@ def logout(
     )
     db.commit()
     response = Response(status_code=204)
-    clear_session_cookies(response, get_settings(request))
+    browser = load_browser_sessions(db, request, settings)
+    if browser.background:
+        target, *rest = browser.background
+        _activate_account(db, request, response, browser, target, rest, reason="sign_out")
+        return response
+    db.commit()  # expired background sessions the lookup revoked
+    set_tenant(db, None)
+    clear_session_cookies(response, settings)
+    clear_accounts_cookie(response, settings)
     return response
+
+
+@router.post("/logout-all", status_code=204, response_class=Response)
+def logout_all(request: Request, db: Session = Depends(get_db)) -> Response:
+    """Sign out of every account of this browser, the active and the background ones (idempotent).
+
+    No auth dependency, as nothing may stand in the way of signing out; while the active session is valid the
+    request still needs its CSRF token. One ``auth.logout`` per account, in that account's own firm.
+    """
+    settings = get_settings(request)
+    active_token = request.cookies.get(SESSION_COOKIE)
+    active, active_status = resolve_session(db, active_token, settings)
+    if (
+        active is not None
+        and active_status is SessionStatus.VALID
+        and not verify_csrf(request.headers.get(CSRF_HEADER), active.id, settings)
+    ):
+        raise forbidden("CSRF token missing or invalid", code="csrf_failed")
+    held = [(active, active_status)] + [
+        resolve_session(db, token, settings)
+        for token in parse_accounts_cookie(request.cookies.get(ACCOUNTS_COOKIE), active_token=active_token)
+    ]
+    for session, status in held:
+        if session is None:
+            continue
+        revoke_session(session)
+        if status is not SessionStatus.VALID:
+            continue  # expired: revoked without an audit row, as the auth dependency does
+        set_tenant(db, session.firm_id)
+        audit.record(
+            db,
+            action="auth.logout",
+            actor=session.user_id,
+            firm_id=session.firm_id,
+            target_type="session",
+            target_id=session.id,
+            request=request,
+            details={"all_accounts": True},
+        )
+        db.commit()
+    db.commit()
+    set_tenant(db, None)
+    response = Response(status_code=204)
+    clear_session_cookies(response, settings)
+    clear_accounts_cookie(response, settings)
+    return response
+
+
+# --------------------------------------------------------------------------- switch account
+def _browser_account(account: SignedInAccount, *, active: bool) -> BrowserAccount:
+    return BrowserAccount(
+        session_id=account.session.id,
+        user_id=account.user.id,
+        full_name=account.user.full_name,
+        email=account.user.email,
+        role=account.user.role,
+        firm=AccountFirm(
+            id=account.firm.id, name=account.firm.name, legal_profile=account.firm.legal_profile
+        ),
+        active=active,
+        mfa_pending=account.mfa_pending,
+    )
+
+
+@router.get("/accounts", response_model=BrowserAccounts)
+def list_accounts(request: Request, response: Response, db: Session = Depends(get_db)) -> BrowserAccounts:
+    """The accounts signed in in this browser: the active one first (also while MFA-pending), then the
+    background ones. Signed out: an empty list. Looking is not use, so no ``last_seen_at`` changes."""
+    settings = get_settings(request)
+    browser = load_browser_sessions(db, request, settings)
+    db.commit()  # expired sessions the lookup revoked
+    write_accounts_cookie(
+        response, [a.token for a in browser.background], settings, current=browser.raw_accounts
+    )
+    accounts = [_browser_account(a, active=False) for a in browser.background]
+    if browser.active is not None:
+        accounts.insert(0, _browser_account(browser.active, active=True))
+    return BrowserAccounts(accounts=accounts, max_accounts=MAX_ACCOUNTS_PER_BROWSER)
+
+
+@router.post("/accounts/switch", response_model=MeEnvelope)
+def switch_account(
+    body: SwitchAccountRequest, request: Request, response: Response, db: Session = Depends(get_db)
+) -> Response | MeEnvelope:
+    """Make one of the browser's background accounts the active one (for every tab; no token rotation).
+
+    While the active session is valid the request needs its CSRF token; without one (signed out of the active
+    account, the others still signed in) the Origin check is the defence, as for login. Anything but a valid
+    background account of this browser is ``404``; its own active account answers its ``Me`` unchanged.
+    """
+    settings = get_settings(request)
+    browser = load_browser_sessions(db, request, settings)
+    if (
+        browser.active_session is not None
+        and browser.active_status is SessionStatus.VALID
+        and not verify_csrf(request.headers.get(CSRF_HEADER), browser.active_session.id, settings)
+    ):
+        raise forbidden("CSRF token missing or invalid", code="csrf_failed")
+    background_tokens = [a.token for a in browser.background]
+    if browser.active is not None and browser.active.session.id == body.session_id:
+        db.commit()  # expired background sessions the lookup revoked
+        write_accounts_cookie(response, background_tokens, settings, current=browser.raw_accounts)
+        set_tenant(db, browser.active.firm.id)
+        return MeEnvelope(user=build_me(db, browser.active.user, browser.active.firm, browser.active.session))
+    target = browser.find_background(body.session_id)
+    if target is None:
+        db.commit()
+        missing = error_response("not_found", 404, "Not found")
+        write_accounts_cookie(missing, background_tokens, settings, current=browser.raw_accounts)
+        return missing
+    background = [a for a in browser.background if a is not target]
+    previous = browser.active
+    if previous is not None:
+        if previous.mfa_pending:
+            revoke_session(previous.session)  # a half-finished sign-in is not kept
+        else:
+            background.insert(0, previous)
+    _activate_account(db, request, response, browser, target, background)
+    return MeEnvelope(user=build_me(db, target.user, target.firm, target.session))
 
 
 # --------------------------------------------------------------------------- profile

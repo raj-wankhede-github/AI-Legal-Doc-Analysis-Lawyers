@@ -1,7 +1,10 @@
 import {
+  Anchor,
+  Avatar,
   Box,
   Button,
   Center,
+  Divider,
   Group,
   Paper,
   PasswordInput,
@@ -11,8 +14,10 @@ import {
   TextInput,
   ThemeIcon,
   Title,
+  UnstyledButton,
 } from '@mantine/core';
 import {
+  IconChevronRight,
   IconFileCheck,
   IconLock,
   IconQuote,
@@ -20,12 +25,14 @@ import {
   IconShieldLock,
   type Icon,
 } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
-import { useLogin } from '../api/auth';
+import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router';
+import { lastShownUser, useAccounts, useLogin, useSwitchAccount } from '../api/auth';
+import type { BrowserAccount } from '../api/types';
 import { useAuth } from '../auth/context';
-import { mfaPath, safeNextPath } from '../auth/redirect';
+import { ADD_ACCOUNT_PATH, mfaPath, returnPathFor, safeNextPath } from '../auth/redirect';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
@@ -59,24 +66,79 @@ function ValueProp({ icon: ValueIcon, title, text }: { icon: Icon; title: string
   );
 }
 
-/** Public sign-in page (no self-registration: accounts come from firm invitations). */
+/** One account still signed in to this browser, offered on the sign-in page ("Continue as"). */
+function ContinueAsItem({
+  account,
+  disabled,
+  onSelect,
+}: {
+  account: BrowserAccount;
+  disabled: boolean;
+  onSelect: (account: BrowserAccount) => void;
+}) {
+  return (
+    <UnstyledButton
+      onClick={() => onSelect(account)}
+      disabled={disabled}
+      data-testid="continue-as-item"
+      p="xs"
+      style={{ borderRadius: 'var(--mantine-radius-md)', border: '1px solid var(--mantine-color-default-border)' }}
+    >
+      <Group gap="sm" wrap="nowrap">
+        <Avatar name={account.full_name} color="initials" radius="xl" size={34} />
+        <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+          <Text size="sm" fw={600} truncate="end">
+            {account.full_name}
+          </Text>
+          <Text size="xs" c="dimmed" truncate="end">
+            {account.email} · {account.firm.name}
+          </Text>
+        </Stack>
+        <IconChevronRight size={16} aria-hidden="true" />
+      </Group>
+    </UnstyledButton>
+  );
+}
+
+/**
+ * Public sign-in page (no self-registration: accounts come from firm invitations). Signed out, it offers the
+ * accounts still signed in to this browser ("Continue as"). At `/login/add` while signed in it adds another
+ * account: the current one stays signed in in the background (signed out, `/login/add` is the normal page).
+ */
 export default function LoginPage() {
   const { t } = useTranslation('auth');
-  const { status } = useAuth();
+  const { me, status } = useAuth();
   const [searchParams] = useSearchParams();
   const next = safeNextPath(searchParams.get('next'));
+  const queryClient = useQueryClient();
+  // `next` is the page of the account this tab showed before; another account goes to the dashboard instead.
+  const nextFor = (userId: string | null | undefined): string => returnPathFor(next, userId, lastShownUser(queryClient));
   const navigate = useNavigate();
   const login = useLogin();
+  const switchAccount = useSwitchAccount();
+  const accounts = useAccounts();
+  const addRoute = useMatch(ADD_ACCOUNT_PATH) !== null;
+  const signedIn = status === 'authenticated' || status === 'enrollment_required';
+  const addMode = addRoute && signedIn && !!me;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  useDocumentTitle(t('login.title'));
+  useDocumentTitle(addMode ? t('login.add_title') : t('login.title'));
 
   if (status === 'loading') return <LoadingState fullScreen />;
   if (status === 'mfa_pending') return <Navigate to={mfaPath(next)} replace />;
-  if ((status === 'authenticated' || status === 'enrollment_required') && !login.isPending) {
-    return <Navigate to={next} replace />;
+  if (signedIn && !addMode && !login.isPending && !switchAccount.isPending) {
+    return <Navigate to={nextFor(me?.id)} replace />;
   }
+
+  // Signed out: the accounts still signed in to this browser (the active one is gone), one click away.
+  const continueAs = addMode ? [] : (accounts.data?.accounts ?? []).filter((account) => !account.mfa_pending);
+  const continueWith = (account: BrowserAccount): void => {
+    if (switchAccount.isPending) return;
+    switchAccount.mutate(account.session_id, {
+      onSuccess: (data) => void navigate(nextFor(data.user.id), { replace: true }),
+    });
+  };
 
   const validate = (): FieldErrors => {
     const errors: FieldErrors = {};
@@ -94,11 +156,11 @@ export default function LoginPage() {
     setFieldErrors(errors);
     if (errors.email || errors.password) return;
     login.mutate(
-      { email: email.trim(), password },
+      addMode ? { email: email.trim(), password, add_account: true } : { email: email.trim(), password },
       {
         onSuccess: (data) => {
           setPassword('');
-          void navigate(data.mfa_required ? mfaPath(next) : next, { replace: true });
+          void navigate(data.mfa_required ? mfaPath(next) : nextFor(data.user?.id), { replace: true });
         },
         onError: () => setPassword(''),
       },
@@ -159,12 +221,29 @@ export default function LoginPage() {
             <Stack gap="lg">
               <Stack gap={4}>
                 <Title order={2} id="login-title">
-                  {t('login.title')}
+                  {addMode ? t('login.add_title') : t('login.title')}
                 </Title>
                 <Text c="dimmed" size="sm">
-                  {t('login.subtitle')}
+                  {addMode && me ? t('login.add_subtitle', { name: me.full_name }) : t('login.subtitle')}
                 </Text>
               </Stack>
+              {continueAs.length > 0 && (
+                <Stack gap="xs" role="group" aria-labelledby="login-continue-as">
+                  <Text size="sm" fw={600} id="login-continue-as">
+                    {t('login.continue_as')}
+                  </Text>
+                  <ErrorAlert error={switchAccount.error} />
+                  {continueAs.map((account) => (
+                    <ContinueAsItem
+                      key={account.session_id}
+                      account={account}
+                      disabled={switchAccount.isPending}
+                      onSelect={continueWith}
+                    />
+                  ))}
+                  <Divider label={t('login.other_account')} labelPosition="center" mt="xs" />
+                </Stack>
+              )}
               <form onSubmit={handleSubmit} noValidate aria-labelledby="login-title">
                 <Stack gap="md">
                   <ErrorAlert error={login.error} />
@@ -201,9 +280,15 @@ export default function LoginPage() {
                   </Button>
                 </Stack>
               </form>
-              <Text size="xs" c="dimmed" ta="center">
-                {t('login.no_registration')}
-              </Text>
+              {addMode ? (
+                <Anchor component={Link} to="/" size="sm" ta="center">
+                  {t('login.add_cancel')}
+                </Anchor>
+              ) : (
+                <Text size="xs" c="dimmed" ta="center">
+                  {t('login.no_registration')}
+                </Text>
+              )}
             </Stack>
           </Paper>
           <Group gap={6} justify="center">

@@ -155,7 +155,7 @@ flowchart TB
 |---|---|---|---|---|
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
 | SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; English, Hungarian, Hindi and Marathi (the last two machine-translated) | `frontend/src/` | Static files |
-| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (75 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
+| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (78 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
 | `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `draft.email` (the e-mail about a batch draft), `budget_alert.email` (the AI budget alert e-mail, over SMTP when configured); recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
 | `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, full-text search per content language (Hungarian, English, Devanagari), RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
@@ -191,8 +191,11 @@ flowchart LR
   multipart cap (`VERDICTUM_MAX_UPLOAD_MB` + 1 MiB) enforced on the streamed bytes, CSP and other headers,
   last-resort 500 envelope, one JSON access-log line with the invitation token redacted.
 - `backend/verdictum/api/deps.py`: `get_auth` resolves the `vd_session` cookie, rejects inactive users, scopes
-  the database session to the firm (`set_tenant`), checks the CSRF token on unsafe methods and enforces MFA
-  state; `get_case_for_user` / `load_case_scoped` implement the case-role checks.
+  the database session to the firm (`set_tenant`), answers `409 account_changed` when the `X-Verdictum-User`
+  header names a user other than the session's (a tab that still shows an account the browser has switched away
+  from), checks the CSRF token on unsafe methods and enforces MFA state, and keeps the browser's background
+  accounts alive when it refreshes `last_seen_at` ([§6.9](#69-switching-between-signed-in-accounts));
+  `get_case_for_user` / `load_case_scoped` implement the case-role checks.
 - `backend/verdictum/errors.py`: every non-2xx response is
   `{"error": {"code", "message", "details"}, "request_id"}`; unexpected exceptions become a generic 500.
 
@@ -523,6 +526,51 @@ for Verdictum's own exceptions (third-party messages could echo document text). 
 the handler's `on_failure` hook runs in a fresh session and marks the domain row failed (document, analysis
 run or draft generation). `POST /api/admin/jobs/{job_id}/retry` resets the job and its domain object.
 
+### 6.9 Switching between signed-in accounts
+
+Since 2026-11-04 one browser can be signed in to up to three accounts, also of different firms, with one active
+account for the whole browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)). The active
+account's token stays in `vd_session`; the background accounts' tokens travel in `vd_accounts` (`HttpOnly`,
+`Path=/api`). Nothing new is stored: each account is an `auth_sessions` row.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Lawyer
+    participant T1 as Tab 1
+    participant T2 as Tab 2
+    participant A as API auth.py and deps.py
+    participant DB as PostgreSQL
+    U->>T1: user menu, Switch account, firm B account
+    T1->>A: POST /api/auth/accounts/switch with X-CSRF-Token of the active session
+    A->>DB: resolve vd_session and each token of vd_accounts by hash (auth_sessions has no RLS)
+    A->>A: the target must be a valid, MFA-complete background session of this browser, else 404
+    A->>DB: set target last_seen_at, set app.firm_id to firm B, audit auth.account.switched in firm B
+    A-->>T1: 200 Me of the target, Set-Cookie vd_session, vd_csrf, vd_accounts with the previous account first
+    T1->>T2: BroadcastChannel verdictum-auth, account-changed
+    opt a request of Tab 2 before the message arrives, or a browser without BroadcastChannel
+        T2->>A: request with X-Verdictum-User of the previous user
+        A-->>T2: 409 account_changed before the CSRF check, nothing done
+    end
+    T2->>A: GET /api/auth/me, without X-Verdictum-User
+    A-->>T2: Me of the firm B account
+    Note over T2: drops the cached data, moves to the dashboard, says who is signed in
+```
+
+- **Add another account:** `POST /api/auth/login` with `add_account` keeps the previous account in the background
+  (`409 account_limit_reached` at three accounts, before the password is checked).
+- **Sign out** ends the active account and promotes the next one; **sign out of all accounts** ends them all. A
+  request that writes audit rows for several firms sets the tenant to each firm before its row and commits per firm.
+- **Kept alive by use:** when `_resolve_auth` refreshes the active session's `last_seen_at`, it refreshes the
+  still-valid background sessions in the same commit; nothing is revived and no absolute expiry moves.
+
+Key code: `backend/verdictum/security/accounts.py`, `backend/verdictum/api/auth.py` (`login`, `list_accounts`,
+`switch_account`, `logout`, `logout_all`), `backend/verdictum/api/deps.py` (`_resolve_auth`),
+`frontend/src/api/client.ts` (`X-Verdictum-User`), `frontend/src/api/authBroadcast.ts`,
+`frontend/src/auth/AuthProvider.tsx`, `frontend/src/layout/AppLayout.tsx`. Tests:
+`backend/tests/test_switch_account.py`, `test_postgres_switch_account.py`, and the frontend tests named in
+[security.md](security.md#several-accounts-in-one-browser).
+
 ---
 
 ## 7. Deployment view
@@ -583,6 +631,9 @@ flowchart LR
 - `set_tenant` stores the firm id on the SQLAlchemy session; an `after_begin` hook in `backend/verdictum/db.py`
   runs `set_config('app.firm_id', …, true)` at the start of every transaction on PostgreSQL. Without a tenant,
   RLS tables return zero rows and reject writes (fail closed).
+- A browser signed in to accounts of several firms ([§6.9](#69-switching-between-signed-in-accounts)) still has
+  exactly one tenant per request: the active account's firm. Only the account endpoints that write audit rows for
+  several firms in one request switch the tenant, before each firm's row, and commit per firm.
 - Six tables are deliberately outside RLS because they are read before a tenant is known or across tenants by
   design (`firms`, `users`, `auth_sessions`, `invitations`, `rate_limit_buckets`, `jobs`); the application
   filters them explicitly. Thirteen tenant tables have RLS. Details: [data-model.md](data-model.md),
@@ -622,7 +673,7 @@ machine translations awaiting native review (an *MT* badge in the dropdown); the
 first use (`ensureLanguageLoaded`), and every font stack of the app (`frontend/src/theme.ts`, the document viewer's
 serif stack; `fontStacks.test.ts`) uses the self-hosted Noto Sans Devanagari font for Devanagari text
 (`@fontsource/noto-sans-devanagari`, OFL-1.1, loaded through a `unicode-range` only for Devanagari text, so CSP
-`font-src 'self'` holds). All four locales have the same 1,549 keys in eleven namespaces (`parity.test.ts`). The
+`font-src 'self'` holds). All four locales have the same 1,611 keys in eleven namespaces (`parity.test.ts`). The
 Hindi and Marathi texts were machine-translated on 2026-10-20; as of 2026-10-27 the review by native speakers and
 an Indian advocate had not started. Review status, glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for the UI to
 show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
@@ -710,6 +761,8 @@ calendar day in the time zone of the firm's legal profile (`local_today`): `Euro
 | [0013](adr/0013-single-host-docker-compose-behind-caddy.md) | Single-host Docker Compose deployment behind Caddy |
 | [0014](adr/0014-section-based-drafting-with-immutable-versions.md) | Section-based drafting with immutable versions and optimistic concurrency |
 | [0015](adr/0015-legal-profiles-and-per-document-content-language.md) | A legal profile per firm (`hu`, `in`) and a content language per case and document (`hu`, `en`, `hi`, `mr`) that selects OCR models, page labels, search configuration, prompts and output language; Hungarian behaviour unchanged (amends 0002, 0005, 0006, 0007, 0009, 0012 and 0014) |
+| [0016](adr/0016-batch-drafting-with-waiting-jobs.md) | Batch drafting through the Message Batches API at half price, with jobs that wait for their batch (`JobDeferred`) |
+| [0017](adr/0017-multiple-signed-in-accounts-per-browser.md) | Up to three signed-in accounts per browser, with one active account for the whole browser: background tokens in the `vd_accounts` cookie, a stale-tab guard (`X-Verdictum-User`, `409 account_changed`), kept alive by use; no schema change (amends 0003) |
 
 ---
 
@@ -802,6 +855,7 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 | Reliability | The model provider is rate-limited or overloaded during an analysis | The run goes back to `queued`, the job retries with backoff until attempts are exhausted, each failed call is recorded in `ai_usage` | `test_analysis_job.py` (`test_retryable_errors_requeue_until_attempts_are_exhausted`) |
 | Cost | A firm reaches its monthly budget | New AI requests answer `402 ai_budget_exceeded` before any job is queued | `test_ai_usage.py`, `test_analysis_api.py` |
 | Security | A cross-site page submits a POST to the API | `403 origin_rejected` before routing; the CSRF token check (`403 csrf_failed`) is a second barrier | `test_sessions_csrf.py` |
+| Security | A browser signed in to a Hungarian and an Indian firm switches accounts while another tab still shows the first account | The switch moves the tenant (the first firm's data answers `404` afterwards); the stale tab's next request gets `409 account_changed` and changes nothing; the tab reloads as the new account | `test_switch_account.py` (`test_switch_across_firms_moves_the_tenant`, `test_a_stale_tab_gets_account_changed`), `test_postgres_switch_account.py`, `frontend/src/auth/__tests__/AuthProvider.test.tsx` |
 | Operability | Production starts with the development master key | The API refuses to start and lists the problems | `test_config.py` |
 | Concurrency | Two lawyers save edits on the same base version | The second save gets `409 version_conflict`; nothing is overwritten | `test_drafts_api.py` |
 | Compatibility | A Hungarian firm works after the India profile was added | The same prompt files, schema and demo output as before; a case with only Hungarian documents still gets the Hungarian search statement without a language predicate (since 2026-10-27 with the prefix match added for every firm, a deliberate search fix) | `test_search_service.py` (`test_hu_only_case_compiles_to_the_hungarian_statement`), `test_ai_prompts.py` (SHA-256 of every Hungarian prompt), golden snapshots in `backend/tests/golden/` |

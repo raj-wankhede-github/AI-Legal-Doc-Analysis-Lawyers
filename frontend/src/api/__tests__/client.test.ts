@@ -4,14 +4,19 @@ import {
   api,
   ApiError,
   apiPath,
+  AUTH_ACCOUNT_CHANGED_EVENT,
   AUTH_INVALID_EVENT,
   AUTH_REFRESH_EVENT,
   buildQuery,
   CSRF_HEADER_NAME,
+  EXPECTED_USER_HEADER,
+  getExpectedUserId,
   hasErrorCode,
+  managedHeaders,
   parseContentDispositionFilename,
   readCookie,
   sanitizeFilename,
+  setExpectedUserId,
   type AuthEventDetail,
 } from '../client';
 
@@ -288,6 +293,99 @@ describe('api client: auth events', () => {
     await captureError(api.post('/api/cases/c1/drafts', {}));
     await captureError(api.post(qaPath, {}, { skipAuthEvents: true }));
     expect(listener.details()).toEqual([{ code: 'ai_budget_exceeded', path: qaPath }]);
+    listener.stop();
+  });
+});
+
+describe('api client: expected user (stale-tab guard)', () => {
+  const USER_A = '11111111-1111-4111-8111-111111111111';
+
+  afterEach(() => setExpectedUserId(null));
+
+  it('sends X-Verdictum-User with every request once the tab shows a user', async () => {
+    const mock = installFetchMock()
+      .on('GET', '/api/cases', { items: [], total: 0 })
+      .on('POST', '/api/cases', { id: 'c1' });
+    setExpectedUserId(USER_A);
+    expect(getExpectedUserId()).toBe(USER_A);
+    await api.get('/api/cases');
+    await api.post('/api/cases', { title: 'x' });
+    expect(mock.calls.map((call) => call.headers.get(EXPECTED_USER_HEADER))).toEqual([USER_A, USER_A]);
+  });
+
+  it('sends no X-Verdictum-User while no user is shown (signed out)', async () => {
+    const mock = installFetchMock().on('POST', '/api/auth/login', { mfa_required: false, user: null });
+    await api.post('/api/auth/login', {});
+    expect(getExpectedUserId()).toBeNull();
+    expect(mock.calls[0]?.headers.has(EXPECTED_USER_HEADER)).toBe(false);
+  });
+
+  it('leaves the header out with skipUserCheck (requests that ask which account is signed in)', async () => {
+    const mock = installFetchMock().on('GET', '/api/auth/me', { id: USER_A });
+    setExpectedUserId(USER_A);
+    await api.get('/api/auth/me', { skipUserCheck: true });
+    expect(mock.calls[0]?.headers.has(EXPECTED_USER_HEADER)).toBe(false);
+  });
+
+  it('manages the header itself: a caller cannot set or override it', async () => {
+    const mock = installFetchMock().on('GET', '/api/cases', { items: [], total: 0 });
+    await api.get('/api/cases', { headers: { [EXPECTED_USER_HEADER]: 'injected' } });
+    setExpectedUserId(USER_A);
+    await api.get('/api/cases', { headers: { [EXPECTED_USER_HEADER]: 'injected' } });
+    expect(mock.calls.map((call) => call.headers.get(EXPECTED_USER_HEADER))).toEqual([null, USER_A]);
+  });
+
+  it('never puts anything but an id into the header', () => {
+    setExpectedUserId('a\r\nX-Injected: 1');
+    expect(getExpectedUserId()).toBeNull();
+    setExpectedUserId('');
+    expect(getExpectedUserId()).toBeNull();
+    setExpectedUserId(USER_A);
+    setExpectedUserId(null);
+    expect(getExpectedUserId()).toBeNull();
+  });
+
+  it('dispatches the account-changed event on 409 account_changed only', async () => {
+    const listener = listen(AUTH_ACCOUNT_CHANGED_EVENT);
+    const invalid = listen(AUTH_INVALID_EVENT);
+    installFetchMock()
+      .on('GET', '/api/cases', () => errorResponse(409, 'account_changed'))
+      .on('PATCH', '/api/cases/c1', () => errorResponse(409, 'conflict'));
+    const error = await captureError(api.get('/api/cases'));
+    expect(error.code).toBe('account_changed');
+    await captureError(api.patch('/api/cases/c1', {}));
+    expect(listener.details()).toEqual([{ code: 'account_changed', path: '/api/cases' }]);
+    expect(invalid.handler).not.toHaveBeenCalled();
+    listener.stop();
+    invalid.stop();
+  });
+
+  it('sends the user a request was started for instead of the one shown now, when one is given', async () => {
+    const USER_B = '44444444-4444-4444-8444-444444444444';
+    const mock = installFetchMock().on('POST', '/api/cases', { id: 'c1' });
+    setExpectedUserId(USER_B);
+    await api.post('/api/cases', {}, { expectedUserId: USER_A });
+    await api.post('/api/cases', {}, { expectedUserId: null });
+    await api.post('/api/cases', {}, { expectedUserId: 'a\r\nX-Injected: 1' });
+    await api.post('/api/cases', {}, { expectedUserId: USER_A, skipUserCheck: true });
+    expect(mock.calls.map((call) => call.headers.get(EXPECTED_USER_HEADER))).toEqual([USER_A, null, null, null]);
+  });
+
+  it('gives the managed headers to requests that cannot use fetch (the upload with progress)', () => {
+    setCookie('vd_csrf=tok-managed');
+    expect(managedHeaders('GET')).toEqual({});
+    setExpectedUserId(USER_A);
+    expect(managedHeaders('GET')).toEqual({ [EXPECTED_USER_HEADER]: USER_A });
+    expect(managedHeaders('POST')).toEqual({ [CSRF_HEADER_NAME]: 'tok-managed', [EXPECTED_USER_HEADER]: USER_A });
+    expect(managedHeaders('POST', { skipUserCheck: true })).toEqual({ [CSRF_HEADER_NAME]: 'tok-managed' });
+    expect(managedHeaders('DELETE', { expectedUserId: null })).toEqual({ [CSRF_HEADER_NAME]: 'tok-managed' });
+  });
+
+  it('does not dispatch account-changed when skipAuthEvents is set', async () => {
+    const listener = listen(AUTH_ACCOUNT_CHANGED_EVENT);
+    installFetchMock().on('POST', '/api/auth/logout', () => errorResponse(409, 'account_changed'));
+    await captureError(api.post('/api/auth/logout', undefined, { skipAuthEvents: true }));
+    expect(listener.handler).not.toHaveBeenCalled();
     listener.stop();
   });
 });
