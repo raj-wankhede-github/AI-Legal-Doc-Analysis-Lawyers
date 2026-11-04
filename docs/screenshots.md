@@ -3,8 +3,9 @@
 This page has three screenshot galleries of Verdictum v0.1.0: two of the Hungarian demo firm, one for each of
 its interface languages, and one of the Indian demo firm:
 
-- **[English interface (default)](#english-interface-default)**: 23 screenshots in `docs/images/screenshots-en/`,
-  captured on 2026-10-28. English is the default language of the sign-in page and of new user accounts.
+- **[English interface (default)](#english-interface-default)**: 26 screenshots in `docs/images/screenshots-en/`,
+  captured on 2026-10-28 (24 to 26, switching between accounts, on 2026-11-04). English is the default language
+  of the sign-in page and of new user accounts.
 - **[Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)**: 19 screenshots in
   `docs/images/screenshots-in/`, captured on 2026-10-28: the full set of 13 with the English interface, and
   three each with the Hindi and the Marathi interface. The case has English, Hindi and Marathi documents.
@@ -35,6 +36,12 @@ rebuilt and reseeded stack (Playwright 1.64.1 with its Chromium on Windows), the
 [Indian gallery](#indian-demo-firm-india-legal-profile). The data comes from the demo seed
 (`python -m verdictum.seed`, see [Development §7.1](development.md#71-demo-data)). The signed-in user is
 **Dr. Kovács Anna** (`admin@kovacs-tarsai.example`), the firm's administrator and an owner of the sample case.
+
+Screenshots 24 to 26 ([switching between accounts](#11-switching-between-accounts)) were added on 2026-11-04 with
+the same spec, from the local development stack (a freshly seeded SQLite database, the API with the offline demo
+provider, the Vite dev server on `http://localhost:5173`). They sign in the Indian demo firm's administrator,
+Adv. Meera Deshpande (`admin@deshpande-advocates.example`), as a second account; 25 is a 576 × 380 px crop of the
+header captured at twice the resolution (1152 × 760 px image).
 
 **Only the interface is translated.** In the English and Hungarian sets the case content stays Hungarian,
 because it is the content of a Hungarian case (the Indian gallery has
@@ -384,6 +391,39 @@ dates (*2026. okt. 26.*). The Hungarian gallery [below](#hungarian-interface-mag
 Hungarian.
 
 ![The dashboard with the Hungarian interface, the language dropdown showing Magyar](images/screenshots-en/22-hungarian-ui.png)
+
+### 11. Switching between accounts
+
+Screenshots 24 to 26 show one browser signed in to two accounts of different firms: the Hungarian firm's
+administrator, Dr. Kovács Anna, adds the Indian demo firm's administrator, Adv. Meera Deshpande, and switches to
+that account without signing out ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)).
+
+#### Add another account
+
+*Add another account* in the user menu opens this page (`/login/add`). The account already signed in stays
+signed in (*You stay signed in as Dr. Kovács Anna.*); the new account goes through the full sign-in, two-step
+verification included when it is switched on. *Cancel* returns to the app. One browser holds at most three
+accounts.
+
+![The Add another account page with the e-mail and password fields, the line You stay signed in as Dr. Kovács Anna and a Cancel link](images/screenshots-en/24-add-account.png)
+
+#### User menu with the switch-account section
+
+The open user menu with two accounts signed in: the active account (e-mail, role and firm), *Switch account* with
+the other account (its name, its firm and its e-mail, each on a line of its own and shortened with an ellipsis
+when too long), *Add another account*, *Account security*, *Sign out* (this account only; the next signed-in
+account takes over) and *Sign out of all accounts*. A close-up of the header captured at twice the resolution;
+the page content behind the menu is hidden, as in the language menu above.
+
+![The open user menu of Dr. Kovács Anna with Switch account listing Adv. Meera Deshpande, Add another account, Account security, Sign out and Sign out of all accounts](images/screenshots-en/25-account-switcher.png)
+
+#### Switched to the account of another firm
+
+After a click on the other account: the dashboard of the Indian demo firm (its cases, its AI cost in rupees) and
+the notice *You are now signed in as Adv. Meera Deshpande (Deshpande & Associates, Advocates).* Every open tab of
+the browser follows the switch; a tab that still showed the previous account reloads as the new one.
+
+![The Indian demo firm's dashboard after the switch, with the notice You are now signed in as Adv. Meera Deshpande (Deshpande & Associates, Advocates)](images/screenshots-en/26-account-switched.png)
 
 ---
 

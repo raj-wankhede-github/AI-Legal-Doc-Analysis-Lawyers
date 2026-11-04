@@ -11,7 +11,7 @@ export). Functional end-to-end tests are not written yet, and Playwright does no
 
 | File | Purpose |
 |---|---|
-| `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `23-language-menu.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
+| `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
 | `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer |
 | `support/demo.ts` | The demo seed contract of both firms (sample cases, file names, `DEMO_IN`) and read-only id lookups |
@@ -153,6 +153,14 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
   (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-28
   (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19.
+- `24` to `26` (English set only) show switching between signed-in accounts: `24-add-account.png` (the
+  *Add another account* page), `25-account-switcher.png` (the open user menu with *Switch account*, a 2×
+  close-up like `23`) and `26-account-switched.png` (the Indian firm's dashboard with the switch notice; the
+  pointer rests on the notice, which pauses its auto-close timer, and `snap(..., { keepNotifications: true })`
+  keeps it). They share one browser context of their own (`test.describe.serial`; the second account is
+  added in `beforeAll`, so `--only 25` works too) and sign out of both accounts at the end. The second account
+  is the Indian demo firm's admin, so these three shots need the India demo set of the seed. Added on
+  2026-11-04, captured from the local development stack.
 - `19` checks the amount format of the UI language (English in rupees, `₹4,797.50` for the demo budget of
   US$50.00 at the default rate; Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`

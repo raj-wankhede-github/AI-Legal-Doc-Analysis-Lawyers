@@ -301,17 +301,20 @@ async function dismissNotifications(page: Page): Promise<void> {
 /**
  * Waits until the page is visually stable: no loading spinners or skeletons, no toasts, no
  * tooltips (the pointer is parked on an empty part of the navigation), fonts and images loaded,
- * no scrolling in progress.
+ * no scrolling in progress. With `keepNotifications` the toasts stay and the pointer is left where
+ * it is (a shot of a notification parks the pointer on it, which pauses its auto-close timer).
  */
-export async function settle(page: Page): Promise<void> {
+export async function settle(page: Page, options: { keepNotifications?: boolean } = {}): Promise<void> {
   await expect(page.locator('[aria-busy="true"]'), 'a loading indicator is still visible').toHaveCount(0, {
     timeout: CONTENT_TIMEOUT,
   });
   await expect(page.locator('.mantine-Skeleton-root[data-visible]'), 'a skeleton is still visible').toHaveCount(0, {
     timeout: CONTENT_TIMEOUT,
   });
-  await dismissNotifications(page);
-  await page.mouse.move(130, 640);
+  if (!options.keepNotifications) {
+    await dismissNotifications(page);
+    await page.mouse.move(130, 640);
+  }
   await expect(page.locator('.mantine-Tooltip-tooltip'), 'a tooltip is still open').toHaveCount(0);
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -365,6 +368,11 @@ export interface SnapOptions {
   cover?: Cover[];
   /** Expected UI language of the shot (default: the run's language, `E2E_LANG`). */
   language?: Language;
+  /**
+   * Keep the notification toasts (by default they are closed first) and leave the pointer where it
+   * is, e.g. on the toast the shot is about, so that its auto-close timer stays paused.
+   */
+  keepNotifications?: boolean;
 }
 
 const SCREENSHOT_NAME = /^\d{2}-[a-z0-9-]+\.png$/;
@@ -549,7 +557,8 @@ export async function snap(page: Page, name: string, options: SnapOptions = {}):
     'lang',
     options.language ?? RUN_LANGUAGE,
   );
-  await settle(page);
+  const settleOptions = { keepNotifications: options.keepNotifications };
+  await settle(page, settleOptions);
   const before = page.viewportSize() ?? { width: 1440, height: 900 };
   let resized = false;
   let uncover: (() => Promise<void>) | null = null;
@@ -562,7 +571,7 @@ export async function snap(page: Page, name: string, options: SnapOptions = {}):
       await page.setViewportSize({ width: before.width, height: options.height });
       resized = true;
     }
-    if (resized) await settle(page);
+    if (resized) await settle(page, settleOptions);
     let clip: { x: number; y: number; width: number; height: number } | undefined;
     if (options.clipTo) {
       const box = await options.clipTo.boundingBox();

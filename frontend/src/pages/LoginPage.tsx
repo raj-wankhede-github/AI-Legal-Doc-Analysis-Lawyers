@@ -33,6 +33,7 @@ import { lastShownUser, useAccounts, useLogin, useSwitchAccount } from '../api/a
 import type { BrowserAccount } from '../api/types';
 import { useAuth } from '../auth/context';
 import { ADD_ACCOUNT_PATH, mfaPath, returnPathFor, safeNextPath } from '../auth/redirect';
+import { AccountLines } from '../components/AccountLines';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
@@ -86,14 +87,9 @@ function ContinueAsItem({
     >
       <Group gap="sm" wrap="nowrap">
         <Avatar name={account.full_name} color="initials" radius="xl" size={34} />
-        <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
-          <Text size="sm" fw={600} truncate="end">
-            {account.full_name}
-          </Text>
-          <Text size="xs" c="dimmed" truncate="end">
-            {account.email} · {account.firm.name}
-          </Text>
-        </Stack>
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <AccountLines account={account} boldName />
+        </Box>
         <IconChevronRight size={16} aria-hidden="true" />
       </Group>
     </UnstyledButton>

@@ -272,7 +272,9 @@ describe('AppLayout: several accounts in one browser', () => {
     const items = await menu.findAllByTestId('switch-account-item');
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent('Adv. Example Advocate');
-    expect(items[0]).toHaveTextContent('advocate@example-legal.in · Example Legal LLP');
+    // The firm on a line of its own, apart from the e-mail (FU-22).
+    expect(within(items[0]!).getByTestId('account-firm')).toHaveTextContent('Example Legal LLP');
+    expect(within(items[0]!).getByTestId('account-email')).toHaveTextContent('advocate@example-legal.in');
     // The label may shrink, so a long e-mail or firm name is truncated instead of widening the menu and the page.
     expect(items[0]?.querySelector('[data-menu-item-label]')).toHaveStyle({ minWidth: '0px' });
     expect(menu.getByText('Fiókváltás')).toBeInTheDocument();
@@ -481,7 +483,8 @@ describe('AppLayout: several accounts in one browser', () => {
     await screen.findByText('CASES CONTENT');
     const [item] = await screen.findAllByTestId('drawer-switch-account-item');
     expect(item).toHaveTextContent('Adv. Example Advocate');
-    expect(item).toHaveTextContent('advocate@example-legal.in · Example Legal LLP');
+    expect(within(item!).getByTestId('account-firm')).toHaveTextContent('Example Legal LLP');
+    expect(within(item!).getByTestId('account-email')).toHaveTextContent('advocate@example-legal.in');
     expect(drawer().getByText('Fiókváltás')).toBeInTheDocument();
     expect(drawer().getByRole('link', { name: 'Másik fiók hozzáadása' })).toHaveAttribute('href', '/login/add');
     expect(drawer().getByRole('button', { name: 'Kijelentkezés' })).toBeInTheDocument();

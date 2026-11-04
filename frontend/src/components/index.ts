@@ -1,4 +1,5 @@
 /** Shared UI building blocks. Import from `'../components'` (or `'@/components'`-style relative path). */
+export { AccountLines, type AccountLinesProps } from './AccountLines';
 export { STATUS_COLORS, SUPPORT_COLORS } from './colors';
 export { ConfirmButton, type ConfirmButtonProps } from './ConfirmButton';
 export { CopyTextButton, type CopyTextButtonProps } from './CopyTextButton';

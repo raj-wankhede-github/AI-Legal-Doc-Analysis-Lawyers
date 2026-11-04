@@ -48,6 +48,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 - [Using the real Claude API or Amazon Bedrock](#using-the-real-claude-api-or-amazon-bedrock)
 - [AI model and effort per feature (firm admins only)](#ai-model-and-effort-per-feature-firm-admins-only)
 - [Batch drafting at half price (firm admins only)](#batch-drafting-at-half-price-firm-admins-only)
+- [Switching between accounts](#switching-between-accounts)
 - [Repository structure](#repository-structure)
 - [Documentation](#documentation)
 - [Status and roadmap](#status-and-roadmap)
@@ -114,8 +115,8 @@ rupees at a fixed rate (`VERDICTUM_USD_INR_RATE`, default 95.95, verify); costs 
 
 More in [docs/screenshots.md](docs/screenshots.md): documents with OCR, full-text search, questions and answers
 with citations, the draft editor with review flags, version comparison, templates, users, usage and costs, the
-audit log and the language menu. [docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes
-every screen in detail.
+audit log, the language menu and [switching between accounts](#switching-between-accounts).
+[docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes every screen in detail.
 
 ## What it does
 
@@ -562,6 +563,40 @@ by the administrator, an e-mail to the lawyer when the draft is ready). Backgrou
   *Admin > Usage and costs* marks batch calls *Batch*, already at half price. The monthly budget is checked when a
   draft is started, as before.
 
+## Switching between accounts
+
+Since 2026-11-04 one browser can be **signed in to up to three accounts at once**, also of different firms (for
+example the Hungarian and the Indian demo firm), and switch between them from the user menu at the top right without
+signing out (the product owner's decisions of that day,
+[USER_DECISIONS.md](docs/design/indic/USER_DECISIONS.md#switch-account-2026-11-04);
+[ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)).
+
+![The open user menu of Dr. Kovács Anna with Switch account listing Adv. Meera Deshpande of the Indian demo firm, Add another account, Account security, Sign out and Sign out of all accounts](docs/images/screenshots-en/25-account-switcher.png)
+
+- **Add an account:** *Add another account* in the user menu opens `/login/add`. The account already signed in stays
+  signed in; the new one goes through the full sign-in, two-step verification included, and becomes the active
+  account. With three accounts signed in the entry is disabled (*Up to 3 accounts*), and the server refuses a
+  fourth (`409 account_limit_reached`).
+- **Switch:** the other accounts are listed under *Switch account*, each with its name, firm and e-mail on lines of
+  their own; a click makes one of them active. One account
+  is active for the **whole browser**: every open tab follows the switch, goes to the dashboard and says which
+  account is now signed in. Each account sees only its own firm, as before.
+- **Sign out:** *Sign out* ends only the active account, and the next signed-in account takes over; *Sign out of all
+  accounts* ends every account of the browser. When the active account has expired but others are still signed in,
+  the sign-in page offers them under *Continue as*.
+- **Kept alive by use:** working in the active account keeps the other signed-in accounts alive (their 30-minute
+  idle timeout is refreshed with it); each still ends at its own 12-hour absolute limit.
+- **Safety:** the background accounts' session tokens are in a second `HttpOnly` cookie that page scripts cannot
+  read and the server never trusts. Every request names the account the tab shows (`X-Verdictum-User`); a tab
+  that still shows the previous account gets `409 account_changed` instead of acting as the new one, so nothing,
+  not even a queued upload, is ever done as the wrong account or in the wrong firm. Background processing (OCR,
+  analyses, drafts) is not affected by a switch. Each switch is audited (*Account switched*,
+  `auth.account.switched`) in the new account's own firm, without the other accounts' names or e-mails.
+- **API:** `add_account` of `POST /api/auth/login`, `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and
+  `POST /api/auth/logout-all` ([docs/api.md §2.2](docs/api.md#22-authentication-and-account-apiauth)); the security
+  details are in [docs/security.md](docs/security.md). The *Add another account* page and the switch notice are
+  screenshots 24 and 26 of the [English gallery](docs/screenshots.md#11-switching-between-accounts).
+
 ## Repository structure
 
 ```text
@@ -630,7 +665,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Security and accounts.** Authentication, MFA and sessions; invitations; firm and case roles; the account
   security page. Switching accounts (2026-11-04): up to three accounts signed in in one browser, also of different
   firms, with *Switch account*, *Add another account* and *Sign out of all accounts* in the user menu
-  ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)); not yet tried by hand in a browser.
+  ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)), tried by hand in a browser with both
+  demo firms and two tabs, and shown in [screenshots 24 to 26](docs/screenshots.md#11-switching-between-accounts).
 - **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search.
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.

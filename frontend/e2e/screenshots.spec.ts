@@ -6,7 +6,10 @@
  *
  * - `en` (default): `docs/images/screenshots-en/` — 01-login.png … 21-account-security.png,
  *   22-hungarian-ui.png (the app switched to Magyar) and 23-language-menu.png (the open language
- *   dropdown with all four languages, Hindi and Marathi marked "MT");
+ *   dropdown with all four languages, Hindi and Marathi marked "MT"), and three shots of switching
+ *   between signed-in accounts: 24-add-account.png ("Add another account"), 25-account-switcher.png
+ *   (the user menu with the switch-account section, a 2× close-up) and 26-account-switched.png (the
+ *   notice after switching to the Indian demo firm's admin);
  * - `hu`: `docs/images/screenshots/` — 01-login.png … 21-account-security.png and
  *   22-english-ui.png.
  *
@@ -34,7 +37,10 @@
  * Side effects on the demo account: the UI language is set to the run's language with the header
  * dropdown, switched to the other language for shot 22 and back (saved on the account), and the
  * MFA setup is opened and cancelled (no enrolment). The TOTP QR code and secret are hidden and
- * covered by labelled boxes in the image; they are never captured.
+ * covered by labelled boxes in the image; they are never captured. Shots 24 to 26 sign in the
+ * Indian demo firm's admin (`admin@deshpande-advocates.example`, so the India demo set of the seed
+ * must be loaded) as a second account in a browser context of their own, and sign out of both
+ * accounts at the end.
  */
 import type { Locator, Page } from '@playwright/test';
 import { RUN_FIRM } from './support/firm';
@@ -42,6 +48,7 @@ import { OTHER_LANGUAGE, RUN_LANGUAGE, escapeRegExp, tr, type Language } from '.
 import {
   CONTENT_TIMEOUT,
   closeSignedInPage,
+  demoPassword,
   ensureLanguage,
   expect,
   newSignedInPage,
@@ -55,6 +62,8 @@ import {
 } from './support/app';
 import {
   CONTRACT_FILE,
+  DEMO_ADMIN_EMAIL,
+  DEMO_IN,
   DEMO_USER_COUNT,
   INVOICE_FILE,
   ISSUES_GUIDANCE,
@@ -538,5 +547,117 @@ test.describe('signed in as the demo firm admin', () => {
     } finally {
       await closeSignedInPage(page);
     }
+  });
+});
+
+/**
+ * The second account of shots 24 to 26: the Indian demo firm's admin (English UI), signed in with
+ * "Add another account". Name as seeded (`backend/verdictum/seed/data.py`, `ADMIN_C`).
+ */
+const SECOND_ACCOUNT = { email: DEMO_ADMIN_EMAIL.in, name: 'Adv. Meera Deshpande', firm: DEMO_IN.firmName };
+
+test.describe('switching between signed-in accounts', () => {
+  // One browser context and session for the three shots, in order: the second account is added in
+  // `beforeAll`, so `--only 25` works as well, and the worker's signed-in page (shots 02 to 22)
+  // never holds two accounts. At 2×, for the close-up of shot 25; shots 24 and 26 are taken at 1×.
+  test.describe.configure({ mode: 'serial' });
+  test.skip(RUN_LANGUAGE !== 'en', 'English set only');
+
+  let page: Page;
+  let adminName = '';
+
+  test.beforeAll(async ({ browser }, testInfo) => {
+    page = await newSignedInPage(browser, testInfo.project.use, 2);
+    adminName = await page.evaluate(async () => {
+      const me = (await (await fetch('/api/auth/me')).json()) as { full_name: string };
+      return me.full_name;
+    });
+    expect(adminName, 'the demo admin has no name').not.toBe('');
+    // "Add another account" with the Indian firm's admin (the India demo set of the seed must be loaded).
+    await page.goto('/login/add');
+    await expect(page.getByRole('heading', { name: tr('auth:login.add_title') })).toBeVisible({
+      timeout: CONTENT_TIMEOUT,
+    });
+    await page.locator('input[name="email"]').fill(SECOND_ACCOUNT.email);
+    await page.locator('input[name="password"]').fill(demoPassword());
+    await page.locator('form button[type="submit"]').click();
+    await expect(
+      page.getByTestId('user-menu'),
+      `Adding ${SECOND_ACCOUNT.email} failed: is the India demo set of the seed loaded?`,
+    ).toContainText(SECOND_ACCOUNT.name, { timeout: CONTENT_TIMEOUT });
+    // Back to the demo admin: the menu of shot 25 then offers the Indian firm's admin.
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('switch-account-item').filter({ hasText: adminName }).click();
+    await expect(page.getByTestId('user-menu')).toContainText(adminName, { timeout: CONTENT_TIMEOUT });
+  });
+
+  test.afterAll(async () => {
+    if (!page) return;
+    // Sign out of both accounts; the context then closes (best effort, like every sign-out here).
+    try {
+      await page.goto('/');
+      await page.getByTestId('user-menu').click({ timeout: 5_000 });
+      await page.getByRole('menuitem', { name: tr('nav.logout_all') }).click({ timeout: 5_000 });
+      await page.waitForURL(/\/login/, { timeout: 10_000 });
+    } catch {
+      // The sessions expire on their own.
+    }
+    await closeSignedInPage(page);
+  });
+
+  test('24 add another account page', async () => {
+    await page.goto('/login/add');
+    await expect(page.getByRole('heading', { name: tr('auth:login.add_title') })).toBeVisible({
+      timeout: CONTENT_TIMEOUT,
+    });
+    await expect(page.getByText(tr('auth:login.add_subtitle', { name: adminName }))).toBeVisible();
+    await expect(page.locator('input[name="email"]')).toBeEditable();
+    await snap(page, '24-add-account.png');
+  });
+
+  test('25 user menu with the switch-account section', async () => {
+    await open(page, '/');
+    await expect(page.getByRole('article', { name: SAMPLE_CASE_TITLE })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+    await page.getByTestId('user-menu').click();
+    const menu = page.getByRole('menu');
+    try {
+      await expect(menu.getByText(tr('nav.switch_account'))).toBeVisible();
+      const other = menu.getByTestId('switch-account-item');
+      await expect(other).toHaveCount(1);
+      await expect(other).toContainText(SECOND_ACCOUNT.name);
+      await expect(other).toContainText(SECOND_ACCOUNT.firm);
+      await expect(menu.getByRole('menuitem', { name: tr('nav.add_account') })).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: tr('nav.logout_all') })).toBeVisible();
+      // The right-hand part of the header (demo badge, language dropdown, theme toggle, user menu) with
+      // the open menu; the page content behind it is hidden, as in shot 23.
+      const demoBadge = page.getByTestId('demo-badge');
+      const anchors = [page.getByTestId('language-switch'), page.getByTestId('user-menu'), menu];
+      if (await demoBadge.isVisible()) anchors.unshift(demoBadge);
+      await snap(page, '25-account-switcher.png', {
+        region: anchors,
+        regionMargin: 16,
+        hide: [page.locator('#main-content')],
+        scale: 'device',
+      });
+    } finally {
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+    }
+  });
+
+  test('26 switched to the account of another firm', async () => {
+    await open(page, '/');
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('switch-account-item').filter({ hasText: SECOND_ACCOUNT.name }).click();
+    const notice = page
+      .locator('.mantine-Notification-root')
+      .filter({ hasText: tr('nav.signed_in_as', { name: SECOND_ACCOUNT.name, firm: SECOND_ACCOUNT.firm }) });
+    await expect(notice).toBeVisible({ timeout: CONTENT_TIMEOUT });
+    // The pointer rests on the notice (not on its close button), which pauses its auto-close timer.
+    await notice.hover({ position: { x: 24, y: 16 } });
+    await expect(page.getByTestId('user-menu')).toContainText(SECOND_ACCOUNT.name);
+    await expect(page.getByRole('article', { name: DEMO_IN.caseTitle })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+    await snap(page, '26-account-switched.png', { keepNotifications: true });
+    await expect(notice, 'the notice closed before the screenshot').toBeVisible();
   });
 });
