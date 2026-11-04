@@ -58,6 +58,7 @@ import { hasErrorCode } from '../api/client';
 import type { BrowserAccount, Me } from '../api/types';
 import { useAuth } from '../auth/context';
 import { ADD_ACCOUNT_PATH } from '../auth/redirect';
+import { AccountLines } from '../components/AccountLines';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LoadingState } from '../components/LoadingState';
 import { notifySuccess, notifyWarning, useNotifyError } from '../components/notify';
@@ -245,26 +246,13 @@ function useAccountSwitcher() {
   };
 }
 
-function AccountLines({ account }: { account: BrowserAccount }) {
-  return (
-    <>
-      <Text size="sm" truncate="end">
-        {account.full_name}
-      </Text>
-      <Text size="xs" c="dimmed" truncate="end">
-        {account.email} · {account.firm.name}
-      </Text>
-    </>
-  );
-}
-
 function UserMenu({ me, announce }: { me: Me; announce: AnnounceIdentity }) {
   const { t } = useTranslation();
   const { signOut, signOutAll, pending } = useSignOut(announce);
   const switcher = useAccountSwitcher();
 
   return (
-    <Menu position="bottom-end" width={280} withinPortal shadow="md">
+    <Menu position="bottom-end" width={310} withinPortal shadow="md">
       <Menu.Target>
         <UnstyledButton aria-label={t('nav.user_menu')} data-testid="user-menu">
           <Group gap="xs" wrap="nowrap">
@@ -389,7 +377,7 @@ function PhoneDrawerSection({ me, showAccountSecurity, demoMode, onNavigate, ann
               type="button"
               data-testid="drawer-switch-account-item"
               label={account.full_name}
-              description={`${account.email} · ${account.firm.name}`}
+              description={<AccountLines account={account} withoutName />}
               leftSection={<Avatar name={account.full_name} color="initials" radius="xl" size={26} />}
               onClick={() => {
                 onNavigate();

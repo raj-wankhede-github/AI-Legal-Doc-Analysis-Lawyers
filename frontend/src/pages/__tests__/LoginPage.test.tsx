@@ -276,7 +276,8 @@ describe('LoginPage: several accounts in one browser', () => {
     const items = group.getAllByTestId('continue-as-item');
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent('Adv. Example Advocate');
-    expect(items[0]).toHaveTextContent('advocate@example-legal.in · Example Legal LLP');
+    expect(within(items[0]!).getByTestId('account-firm')).toHaveTextContent('Example Legal LLP');
+    expect(within(items[0]!).getByTestId('account-email')).toHaveTextContent('advocate@example-legal.in');
     expect(screen.getByText('vagy jelentkezzen be másik fiókkal')).toBeInTheDocument();
     // The form stays for any other account.
     expect(screen.getByLabelText(/^E-mail-cím/)).toBeInTheDocument();

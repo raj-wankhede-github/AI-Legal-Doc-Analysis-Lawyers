@@ -291,9 +291,10 @@ The shell is `frontend/src/layout/AppLayout.tsx`, built on a Mantine AppShell.
   the device;
 - a light/dark mode toggle;
 - the user menu, showing name, firm and role, with *Fiókváltás* (switch account: the other accounts signed in
-  in this browser, with name, e-mail and firm), *Másik fiók hozzáadása* (add another account; disabled with
-  *Legfeljebb 3 fiók* once three are signed in), *Fiók biztonsága* (account security), *Kijelentkezés* (sign out)
-  and, with more than one account, *Kijelentkezés minden fiókból* (sign out of all accounts). Switching moves every
+  in this browser, with name, firm and e-mail, each on its own line), *Másik fiók hozzáadása* (add another
+  account; disabled with *Legfeljebb 3 fiók* once three are signed in), *Fiók biztonsága* (account security),
+  *Kijelentkezés* (sign out) and, with more than one account, *Kijelentkezés minden fiókból* (sign out of all
+  accounts). Switching moves every
   tab of the browser to the other account's dashboard. *Kijelentkezés* ends the current account only; when another
   account takes over, the notice names both, otherwise *Sikeresen kijelentkezett.* (signed out) appears. Either
   appears only once the server has ended the session; when that fails, the user stays signed in and a red notice
@@ -1263,7 +1264,7 @@ Verdictum deliberately does **not**:
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
   skipped, then the 66 PostgreSQL-only tests passed.
-- 1,110 frontend tests in 66 files, and 94 sample-document tests.
+- 1,113 frontend tests in 67 files, and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,

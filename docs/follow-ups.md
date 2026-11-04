@@ -48,10 +48,10 @@ test in Docker, the completeness check, and the cost analysis before it. FU-11 c
 FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
 on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
-the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts. FU-4 to FU-7 and FU-10
-were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull
-request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53); they are under
-"Done".
+the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
+the work on FU-21. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day
+(pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same
+day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -95,30 +95,71 @@ request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull 
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
+## Done
+
+### FU-22: Show the firm of each account in the switcher
+
+- **Status:** Done (2026-11-04, pull request #57), asked for by the product owner the same day ("do fu-22 as well
+  please"). A new shared component `frontend/src/components/AccountLines.tsx` shows each signed-in account as its
+  name, then its **firm on a line of its own**, then its e-mail, each truncated with the full text as a native
+  tooltip; the user menu's switcher, the phone drawer and the sign-in page's *Continue as* entries use it. The user
+  menu is 310 px wide instead of 280, so a firm name like *Deshpande & Associates, Advocates* and the active
+  account's label fit without an ellipsis. Checked with `components/__tests__/AccountLines.test.tsx` (the line order,
+  the firm apart from the e-mail, truncation and tooltips, `withoutName` for the drawer) and the updated assertions
+  of `layout/__tests__/AppLayout.test.tsx` and `pages/__tests__/LoginPage.test.tsx` (firm and e-mail on separate
+  lines in the menu, the drawer and *Continue as*); screenshot 25 captured again (firm and e-mail in full); a phone
+  check at 360 px (the open menu spans x 34 to 344, the drawer entry shows the three lines, no horizontal scroll).
+- **Raised:** 2026-11-04, in the work on FU-21 (screenshot 25 of the English gallery).
+- **Area:** the user menu and the phone drawer (`frontend/src/layout/AppLayout.tsx`), the sign-in page
+  (`frontend/src/pages/LoginPage.tsx`).
+- **Priority:** Low (nobody was blocked; the name and e-mail already told the demo accounts apart).
+- **Before:** each other account under *Switch account* showed its name on the first line and "e-mail · firm" on
+  the second, truncated at the menu's width (280 px). With an e-mail of ordinary length the firm was cut off: the
+  first capture of screenshot 25 showed `admin@deshpande-advocates.exa…` and no firm.
+- **Why it matters:** the switcher exists for accounts of different firms, and the firm is what tells two accounts
+  of the same person apart.
+- **Size:** Small.
+- **How to check it:** screenshot 25 shows the other account's firm; the layout test finds the firm on its own line;
+  the page has no horizontal scroll with a long e-mail and firm name.
+- **Where it is referenced:** [FU-21](#fu-21-show-the-account-switcher-in-the-screenshots).
+
 ### FU-21: Show the account switcher in the screenshots
 
-- **Status:** Open.
+- **Status:** Done (2026-11-04, pull request #57). Three shots were added to the English gallery of the Hungarian
+  demo firm, in `docs/images/screenshots-en/`: `24-add-account.png` (the *Add another account* page),
+  `25-account-switcher.png` (the open user menu with *Switch account*, a 2× close-up) and `26-account-switched.png`
+  (the Indian demo firm's dashboard with the switch notice). They come from `frontend/e2e/screenshots.spec.ts`
+  (describe *switching between signed-in accounts*: its own browser context, the Indian firm's admin added as the
+  second account in `beforeAll`, both accounts signed out at the end; `snap()` got the option `keepNotifications`
+  for the notice). Checked with `node e2e/run-screenshots.js en --only 24,25,26` (3 passed) against a freshly
+  seeded local development stack, by looking at each image, and with `git status docs/images/screenshots/`
+  (the locked Hungarian set is unchanged; `E2E_OVERWRITE_HU_SET` stayed unset). Captions in
+  [screenshots.md](screenshots.md#11-switching-between-accounts) (section 11) and a new README section
+  ([Switching between accounts](../README.md#switching-between-accounts)) with screenshot 25. Not captured: the
+  *Continue as* entries of the sign-in page (they appear only when the active account has ended while others are
+  still signed in; `pages/__tests__/LoginPage.test.tsx` covers them) and an Indian-set copy (the shots already
+  show both firms). The firm cut off in the first capture of screenshot 25 became
+  [FU-22](#fu-22-show-the-firm-of-each-account-in-the-switcher), done in the same pull request.
 - **Raised:** 2026-11-04, in the work on switching between signed-in accounts
   ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)).
 - **Area:** documentation screenshots (`frontend/e2e/`).
-- **Priority:** Low (the feature works and is tested; only the pictures are missing).
-- **Today:** the user menu with *Switch account*, *Add another account* and *Sign out of all accounts*, the
-  *Add another account* page (`/login/add`) and the "Continue as" entries of the sign-in page appear in no
-  screenshot. The screenshot specs (`frontend/e2e/screenshots.spec.ts`, `screenshots-in.spec.ts`) sign in one
-  account only, and new screenshots were left out of the feature on purpose: the Hungarian set
-  (`docs/images/screenshots/`) is locked.
+- **Priority:** Low (the feature works and is tested; only the pictures were missing).
+- **Before:** the user menu with *Switch account*, *Add another account* and *Sign out of all accounts*, the
+  *Add another account* page (`/login/add`) and the "Continue as" entries of the sign-in page appeared in no
+  screenshot. The screenshot specs signed in one account only, and new screenshots were left out of the feature on
+  purpose: the Hungarian set (`docs/images/screenshots/`) is locked.
 - **Why it matters:** the README and [screenshots.md](screenshots.md) show the product to clients; a firm with
   accounts in two firms, or the Hungarian and Indian demo firms side by side, is easier to see than to describe.
-- **Proposal:** in the English set of the Hungarian demo firm (and, if wanted, the Indian set), sign in a second
-  demo account with *Add another account* (for example the Indian firm's lawyer), open the user menu and capture it,
-  then capture the switch notice. Add the captions to screenshots.md and the README. Never write into the locked
-  Hungarian set (`E2E_OVERWRITE_HU_SET` stays unset).
+- **Proposal (as raised):** in the English set of the Hungarian demo firm (and, if wanted, the Indian set), sign in a
+  second demo account with *Add another account* (for example the Indian firm's lawyer), open the user menu and
+  capture it, then capture the switch notice. Add the captions to screenshots.md and the README. Never write into
+  the locked Hungarian set. Done with the Indian firm's admin instead of its lawyer: the lawyer's account has the
+  Marathi interface, which would have switched the English set's language.
 - **Size:** Small.
-- **How to check it once done:** the new images exist in `docs/images/screenshots-en/` (and `screenshots-in/` if
-  added), screenshots.md lists them, and `docs/images/screenshots/` is unchanged.
-- **Where it is referenced:** [requirements-traceability.md](requirements-traceability.md) (FR-38).
-
-## Done
+- **How to check it:** the new images exist in `docs/images/screenshots-en/`, screenshots.md lists them, and
+  `docs/images/screenshots/` is unchanged.
+- **Where it is referenced:** [requirements-traceability.md](requirements-traceability.md) (FR-38),
+  [screenshots.md](screenshots.md#11-switching-between-accounts).
 
 ### FU-20: Retry a section refused in a batch on the normal API with the server-side fallback
 

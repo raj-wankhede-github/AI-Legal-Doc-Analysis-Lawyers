@@ -27,7 +27,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 |---|---|
 | **API** | 78 HTTP operations under `/api` ([reference](docs/api.md)) |
 | **Backend tests** | 2,782 pytest tests in 83 modules: on SQLite 2,704 passed and 78 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
-| **Frontend tests** | 1,110 Vitest tests in 66 files, all passing |
+| **Frontend tests** | 1,113 Vitest tests in 67 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface: English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Content: Hungarian, English, Hindi and Marathi, chosen per document at upload and changeable later; the firm's legal profile sets which ones it can use (Hungarian profile: Hungarian and English; India profile: English, Hindi and Marathi). OCR, search and page labels follow the document's language; analyses, answers, drafts and the Word export are written in the case's or the template's language (always Hungarian for a Hungarian firm). Exception in the offline demo mode: an India-profile firm's analyses are written in English whatever the case language ([Demo (offline) mode](#demo-offline-mode)) |
 | **Legal profiles** | Hungary (`hu`) and India (`in`), one per firm, set in the firm settings. A profile brings its categories, default templates and prompts, the allowed document and output languages, and the timezone of the dates in drafts |
@@ -48,6 +48,7 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 - [Using the real Claude API or Amazon Bedrock](#using-the-real-claude-api-or-amazon-bedrock)
 - [AI model and effort per feature (firm admins only)](#ai-model-and-effort-per-feature-firm-admins-only)
 - [Batch drafting at half price (firm admins only)](#batch-drafting-at-half-price-firm-admins-only)
+- [Switching between accounts](#switching-between-accounts)
 - [Repository structure](#repository-structure)
 - [Documentation](#documentation)
 - [Status and roadmap](#status-and-roadmap)
@@ -114,8 +115,8 @@ rupees at a fixed rate (`VERDICTUM_USD_INR_RATE`, default 95.95, verify); costs 
 
 More in [docs/screenshots.md](docs/screenshots.md): documents with OCR, full-text search, questions and answers
 with citations, the draft editor with review flags, version comparison, templates, users, usage and costs, the
-audit log and the language menu. [docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes
-every screen in detail.
+audit log, the language menu and [switching between accounts](#switching-between-accounts).
+[docs/vision.md §8](docs/vision.md#8-screen-by-screen-walkthrough) describes every screen in detail.
 
 ## What it does
 
@@ -265,7 +266,7 @@ independent penetration test. Before production use, work through the
 |---|---|---|
 | Backend, `backend/tests/` (83 test modules, 2,782 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,704 passed, 78 skipped, 0 failed** on SQLite (2026-11-04, after switching between signed-in accounts, one run in 34 min; the 78 skips are 71 PostgreSQL and 7 Tesseract tests, and the 71 PostgreSQL-only tests passed on PostgreSQL 17; in the CI `backend` job on `main` (commit 438a975), with Tesseract, 2,711 passed and 71 skipped, and in the full suite on PostgreSQL 17 2,774 passed and 8 skipped; on 2026-11-03 2,656 passed and 74 skipped after batch drafting, FU-8 and FU-20, and the fix of OB-7, run in parallel with pytest-xdist in 12.5 min; in the CI `backend` job on `main` (commit 86de6ed), with Tesseract, 2,663 passed and 67 skipped, and in the full suite on PostgreSQL 17 2,722 passed and 8 skipped; on 2026-11-02 2,548 passed and 73 skipped of 2,621 after the job lock heartbeat of FU-17, FU-19 and OB-6, in the CI `backend` job, with Tesseract, 2,555 passed and 66 skipped, and in the full suite on PostgreSQL 17 2,613 passed and 8 skipped; earlier that day 2,531 passed and 70 skipped of 2,601 after the AI cost follow-ups and the code structure follow-ups of FU-4 to FU-16, run in parallel with pytest-xdist; in the CI `backend` job the same day, with Tesseract, 2,538 passed and 63 skipped, and in the full suite on PostgreSQL 17 2,593 passed and 8 skipped; earlier that day 2,449 passed and 70 skipped of 2,519 after the AI budget notices and alerts of FU-1 and FU-2; on 2026-10-28 2,343 passed and 63 skipped in the gate of the AI model settings (model and effort per feature, separate efforts for revision and vision OCR, the 1-hour Q&A cache, corrected prices); earlier that day 2,217 passed and 62 skipped in the gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 67 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
 | Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,613 passed, 8 skipped** (2026-11-02, CI job `backend-postgres` on `main` after FU-17 to FU-19, in 12 min 12 s, and a local `deploy/scripts/test-pg.sh` run; 2,593 passed and 8 skipped earlier that day, after the AI cost and code structure follow-ups of FU-4 to FU-16; 2,511 passed and 8 skipped earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; with the 66 `postgres`-marked tests passing in the `backend` job (63 before the job lock heartbeat tests); on 2026-10-27 2,264 passed and 8 skipped, local `deploy/scripts/test-pg.sh`, after the fixes of the UI test campaign; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 55 `postgres`-marked tests (RLS, roles, migrations including `0002` with its UTF-8 guard and `0003`, per-language search plans, concurrent profile and language changes) all pass. At the phase 4 close-out the same day (2,228 tests, 54 of them `postgres`-marked), 2,220 passed and 8 skipped. On 2026-10-28 (gate of the AI model settings) all 56 `postgres`-marked tests passed, now with the round trip of migration `0004`, and 459 tests of 17 modules (migrations, RLS, administration including the AI settings, Q&A, draft lifecycle, analysis job) passed on PostgreSQL; the full suite was not rerun on PostgreSQL then. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **1,110 tests in 66 files**, all passing (2026-11-04, after switching between signed-in accounts, with the default number of workers in 298 s, and in the CI `frontend` job on `main`; 1,033 in 65 files on 2026-11-03, after batch drafting, FU-8, with the default number of workers in 217 s; 1,004 in 63 files on 2026-11-02, after the faster frontend tests of FU-18, in three full runs with the default number of workers in 229.7, 203.7 and 217.2 s, the slowest test 5.1, 4.8 and 5.2 s; earlier that day, after the code structure follow-ups of FU-11 to FU-16, locally and in CI, with the default number of workers; 1,000 in 63 files earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; 968 in 61 files on 2026-10-28, gate of the AI model settings, with three workers; a first full run with the default number of workers had 967 passed, because one `TemplatePages.test.tsx` test hit the 15-second timeout on the loaded machine and passed when its file was run alone, 21 of 21; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **1,113 tests in 67 files**, all passing (2026-11-04, after the account switcher's firm line of FU-22, with the default number of workers; 1,110 in 66 files earlier that day, after switching between signed-in accounts, with the default number of workers in 298 s, and in the CI `frontend` job on `main`; 1,033 in 65 files on 2026-11-03, after batch drafting, FU-8, with the default number of workers in 217 s; 1,004 in 63 files on 2026-11-02, after the faster frontend tests of FU-18, in three full runs with the default number of workers in 229.7, 203.7 and 217.2 s, the slowest test 5.1, 4.8 and 5.2 s; earlier that day, after the code structure follow-ups of FU-11 to FU-16, locally and in CI, with the default number of workers; 1,000 in 63 files earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; 968 in 61 files on 2026-10-28, gate of the AI model settings, with three workers; a first full run with the default number of workers had 967 passed, because one `TemplatePages.test.tsx` test hit the 15-second timeout on the loaded machine and passed when its file was run alone, 21 of 21; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 94 tests (39 + 55), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
@@ -562,6 +563,40 @@ by the administrator, an e-mail to the lawyer when the draft is ready). Backgrou
   *Admin > Usage and costs* marks batch calls *Batch*, already at half price. The monthly budget is checked when a
   draft is started, as before.
 
+## Switching between accounts
+
+Since 2026-11-04 one browser can be **signed in to up to three accounts at once**, also of different firms (for
+example the Hungarian and the Indian demo firm), and switch between them from the user menu at the top right without
+signing out (the product owner's decisions of that day,
+[USER_DECISIONS.md](docs/design/indic/USER_DECISIONS.md#switch-account-2026-11-04);
+[ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)).
+
+![The open user menu of Dr. Kovács Anna with Switch account listing Adv. Meera Deshpande of the Indian demo firm, Add another account, Account security, Sign out and Sign out of all accounts](docs/images/screenshots-en/25-account-switcher.png)
+
+- **Add an account:** *Add another account* in the user menu opens `/login/add`. The account already signed in stays
+  signed in; the new one goes through the full sign-in, two-step verification included, and becomes the active
+  account. With three accounts signed in the entry is disabled (*Up to 3 accounts*), and the server refuses a
+  fourth (`409 account_limit_reached`).
+- **Switch:** the other accounts are listed under *Switch account*, each with its name, firm and e-mail on lines of
+  their own; a click makes one of them active. One account
+  is active for the **whole browser**: every open tab follows the switch, goes to the dashboard and says which
+  account is now signed in. Each account sees only its own firm, as before.
+- **Sign out:** *Sign out* ends only the active account, and the next signed-in account takes over; *Sign out of all
+  accounts* ends every account of the browser. When the active account has expired but others are still signed in,
+  the sign-in page offers them under *Continue as*.
+- **Kept alive by use:** working in the active account keeps the other signed-in accounts alive (their 30-minute
+  idle timeout is refreshed with it); each still ends at its own 12-hour absolute limit.
+- **Safety:** the background accounts' session tokens are in a second `HttpOnly` cookie that page scripts cannot
+  read and the server never trusts. Every request names the account the tab shows (`X-Verdictum-User`); a tab
+  that still shows the previous account gets `409 account_changed` instead of acting as the new one, so nothing,
+  not even a queued upload, is ever done as the wrong account or in the wrong firm. Background processing (OCR,
+  analyses, drafts) is not affected by a switch. Each switch is audited (*Account switched*,
+  `auth.account.switched`) in the new account's own firm, without the other accounts' names or e-mails.
+- **API:** `add_account` of `POST /api/auth/login`, `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and
+  `POST /api/auth/logout-all` ([docs/api.md §2.2](docs/api.md#22-authentication-and-account-apiauth)); the security
+  details are in [docs/security.md](docs/security.md). The *Add another account* page and the switch notice are
+  screenshots 24 and 26 of the [English gallery](docs/screenshots.md#11-switching-between-accounts).
+
 ## Repository structure
 
 ```text
@@ -630,7 +665,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **Security and accounts.** Authentication, MFA and sessions; invitations; firm and case roles; the account
   security page. Switching accounts (2026-11-04): up to three accounts signed in in one browser, also of different
   firms, with *Switch account*, *Add another account* and *Sign out of all accounts* in the user menu
-  ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)); not yet tried by hand in a browser.
+  ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)), tried by hand in a browser with both
+  demo firms and two tabs, and shown in [screenshots 24 to 26](docs/screenshots.md#11-switching-between-accounts).
 - **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search.
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.
