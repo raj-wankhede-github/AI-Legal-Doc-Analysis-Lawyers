@@ -51,7 +51,7 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the wor
 the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
 the work on FU-21. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day
 (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same
-day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #PRNUM); they are under "Done".
+day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -99,7 +99,7 @@ day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #PRNUM); the
 
 ### FU-22: Show the firm of each account in the switcher
 
-- **Status:** Done (2026-11-04, pull request #PRNUM), asked for by the product owner the same day ("do fu-22 as well
+- **Status:** Done (2026-11-04, pull request #57), asked for by the product owner the same day ("do fu-22 as well
   please"). A new shared component `frontend/src/components/AccountLines.tsx` shows each signed-in account as its
   name, then its **firm on a line of its own**, then its e-mail, each truncated with the full text as a native
   tooltip; the user menu's switcher, the phone drawer and the sign-in page's *Continue as* entries use it. The user
@@ -125,7 +125,7 @@ day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #PRNUM); the
 
 ### FU-21: Show the account switcher in the screenshots
 
-- **Status:** Done (2026-11-04, pull request #PRNUM). Three shots were added to the English gallery of the Hungarian
+- **Status:** Done (2026-11-04, pull request #57). Three shots were added to the English gallery of the Hungarian
   demo firm, in `docs/images/screenshots-en/`: `24-add-account.png` (the *Add another account* page),
   `25-account-switcher.png` (the open user menu with *Switch account*, a 2× close-up) and `26-account-switched.png`
   (the Indian demo firm's dashboard with the switch notice). They come from `frontend/e2e/screenshots.spec.ts`
