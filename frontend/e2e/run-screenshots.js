@@ -81,8 +81,12 @@ if (firm === 'hu' && language === 'hu' && process.env.E2E_OVERWRITE_HU_SET !== '
 // against "<project> <file> <describe> <title>".
 const grep = only === undefined ? [] : ['--grep', ` (?:${only.split(',').join('|')}) `];
 
+// The `screenshots` project of playwright.config.ts (`default: false`: a plain `playwright test` runs
+// only the functional journeys, so it never writes docs/images/).
+const project = ['--project', 'screenshots'];
+
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
-const result = spawnSync(process.execPath, [cli, 'test', FIRMS[firm].spec, ...grep, ...playwrightArgs], {
+const result = spawnSync(process.execPath, [cli, 'test', FIRMS[firm].spec, ...project, ...grep, ...playwrightArgs], {
   stdio: 'inherit',
   env: { ...process.env, E2E_LANG: language, E2E_FIRM: firm },
 });

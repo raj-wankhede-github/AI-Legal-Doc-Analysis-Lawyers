@@ -19,14 +19,19 @@ The endpoints mentioned below are documented in detail in the [API reference](ap
 
 > **Status (2026-10-27).** Every workflow in sections 2–6 is implemented in the backend and the frontend (unless it is
 > marked as not available), and is covered by backend API tests and frontend component tests. This includes the language
-> workflows of the India legal profile, which was built and merged into `main` in phases. They are **not** yet covered
-> by functional end-to-end browser tests: the only Playwright specs sign in and capture screenshots of seeded data (see
-> [section 8](#8-not-yet-implemented)). On 2026-10-27 they were tested by hand in a browser against the seeded Docker
-> stack; the 61 confirmed bug reports of that campaign were fixed, a follow-up pass the same day covered the category
-> manager (§6.8), draft deletion (§2.12), manual paragraph flags (§2.9) and the AI-budget stop (§6.7) and fixed seven
-> more defects, and this document describes the behaviour after those fixes. Switching between several signed-in
-> accounts (2026-11-04, [section 5](#5-account-workflows)) is covered by backend and component tests and has not been
-> tried by hand in a browser yet. Gaps that affect workflows are listed in [section 8](#8-not-yet-implemented).
+> workflows of the India legal profile, which was built and merged into `main` in phases. On 2026-10-27 they were
+> tested by hand in a browser against the seeded Docker stack; the 61 confirmed bug reports of that campaign were
+> fixed, a follow-up pass the same day covered the category manager (§6.8), draft deletion (§2.12), manual paragraph
+> flags (§2.9) and the AI-budget stop (§6.7) and fixed seven more defects, and this document describes the behaviour
+> after those fixes. Since 2026-11-04 ten workflows are also
+> covered by functional end-to-end browser tests
+> ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)): sign-in with two-step verification,
+> uploads until processed, search, the facts step, Q&A with the source drawer, drafting with a hand-edited version
+> and the Word export, switching accounts across tabs, the AI-budget stop, an admin page refused to a lawyer and the
+> language switch; the others are not yet (see [section 8](#8-not-yet-implemented)). Switching between several signed-in
+> accounts (2026-11-04, [section 5](#5-account-workflows)) is covered by backend and component tests and, in Chromium,
+> by the functional journey 07 (two tabs, a stale tab and *Sign out of all accounts*). Gaps that affect workflows are
+> listed in [section 8](#8-not-yet-implemented).
 
 ---
 
@@ -806,7 +811,7 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 |---|---|---|
 | **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. The only e-mail is the AI budget alert to administrators (90% and 100% of the monthly budget, when SMTP is configured) | Send invitations and other notifications through the same SMTP delivery (`backend/verdictum/services/mail.py`) |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
-| **End-to-end browser tests** of these workflows | Workflows are verified by API and component tests. The only browser specs (`frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts`) sign in and capture screenshots of seeded data; they do not carry out the workflows | Functional Playwright specs for the workflows above, run in CI |
+| **End-to-end browser tests** of the other workflows, and in CI | Ten workflows are also driven in a browser by the functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04, run by hand), the others only by API and component tests: among them the issues and evidence steps, draft review, *Revise with AI*, version comparison and the status workflow, templates, case teams, user management and the other admin pages, password change and sessions, and the India profile's Hindi and Marathi documents | More journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), and the suite in CI ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)) |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |

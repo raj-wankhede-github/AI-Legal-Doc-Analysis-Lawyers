@@ -186,3 +186,34 @@ What that means ([ADR 0017](../../adr/0017-multiple-signed-in-accounts-per-brows
   accounts* ends every account of the browser.
 - **Not done:** per-tab accounts (the owner chose the whole browser), a firm setting that forbids several accounts
   per browser (not asked), and new screenshots (the Hungarian set is locked).
+
+## Functional Playwright suite (2026-11-04)
+
+The product owner's request, verbatim (the list in the middle was pasted into the request):
+
+> "go ahead with the playwright e2e suite."
+
+> "add a small functional Playwright suite of about 10 journeys:
+>   - sign-in, including two-step verification
+>   - uploading a PDF, a Word file and a scan until they are processed
+>   - search
+>   - the facts analysis step
+>   - Q&A with the source drawer
+>   - drafting, editing a version and downloading the Word file
+>   - the switcher across two tabs, including the stale-tab case
+>   - the "AI budget used up" screen
+>   - an admin-only page refused to a lawyer
+>   - a language switch"
+
+> "also update README and other md files that playwright is implement for so and so features.
+> Also add in follow up or new feature that what additional features in application can be used for playwright."
+
+What that means ([ADR 0018](../../adr/0018-functional-end-to-end-tests-with-playwright.md),
+[testing.md §6.1](../../testing.md#61-functional-browser-journeys-playwright)):
+- Ten journeys in `frontend/e2e/functional/`, one per item of the list, run by `npm run e2e` against a running,
+  freshly seeded stack with the offline demo provider (no paid API call).
+- The features the suite could cover next are follow-up
+  [FU-23](../../follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
+- **Not done:** running the suite in CI. It costs GitHub Actions minutes (the owner's choice of 2026-11-02 above)
+  and needs a change of `.github/` in a pull request of its own, so it waits for the owner's OK
+  ([FU-24](../../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)).

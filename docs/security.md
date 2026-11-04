@@ -15,7 +15,9 @@ what is **not** covered yet.
 > audit of MFA sign-ins); the DPDP notes are not legal advice either and are marked "verify". The controls of
 > switching between several signed-in accounts in one browser (2026-11-04,
 > [ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)) were checked against the code on that day; they
-> were tested with the backend and frontend suites, not yet by hand in a browser.
+> were tested with the backend and frontend suites and, later that day, in Chromium by functional browser journey 07
+> (two tabs following a switch, a stale tab refused with `409 account_changed`;
+> [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -1135,9 +1137,21 @@ make test-pg ARGS="-m postgres"    # RLS / roles / migration tests in a throwawa
 make test-frontend                 # Vitest
 ```
 
-**Not yet done:** an independent penetration test, a dedicated multi-lens security review, functional
-Playwright E2E specs (the only specs, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts`, sign in
-through the real login form and capture screenshots; they test no security behaviour), and evaluation runs against the real Claude API.
+**In a browser** (since 2026-11-04, run by hand, not in CI): the functional Playwright journeys ([testing.md
+§6.1](testing.md#61-functional-browser-journeys-playwright)) check some controls end to end in Chromium: two-step
+enrolment and sign-in (the password alone gets `403 mfa_required`, a wrong code `400 invalid_mfa_code`, and so does the
+code already used for the enrolment, refused by the TOTP replay guard while its time step is still inside the server's
+±1-step window; the journey records whether it was), the firm role check (a lawyer gets the access-denied page and
+`403 forbidden` from `/api/admin/*`, a forced write included, after the CSRF check), the stale-tab guard
+(`409 account_changed`, no data shown under the wrong account) and *Sign out of all accounts* in every tab, and the AI
+budget stop (`402 ai_budget_exceeded` with a budget of 0, and every AI start paused once the month's spend has used the
+budget up).
+
+**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser tests of the
+other controls (session revocation, lockout, tenant isolation in the browser, upload refusals:
+[FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and in CI
+([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs against the real Claude
+API.
 
 ## Known gaps and residual risks
 

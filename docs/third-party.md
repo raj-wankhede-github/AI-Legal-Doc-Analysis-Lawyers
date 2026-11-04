@@ -283,7 +283,7 @@ none of them is shipped to the browser.
 | @testing-library/dom | `^10.4.2` | 10.4.2 | MIT | Component tests |
 | @testing-library/jest-dom | `^7.0.1` | 7.0.1 | MIT | DOM assertions |
 | @testing-library/user-event | `^14.6.8` | 14.6.8 | MIT | Simulated user input |
-| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: so far the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. **Functional end-to-end specs are not written yet**, and Playwright does not run in CI. |
+| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: the ten functional journeys in `frontend/e2e/functional/` (since 2026-11-04) and the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. Playwright does not run in CI. |
 | eslint | `^10.13.0` | 10.13.0 | MIT | Lint |
 | @eslint/js | `^10.0.1` | 10.0.1 | MIT | ESLint base rules |
 | typescript-eslint | `^8.72.0` | 8.72.0 | MIT | TypeScript lint rules |

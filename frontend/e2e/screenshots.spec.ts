@@ -26,7 +26,9 @@
  *
  * PowerShell: `$env:E2E_BASE_URL='http://localhost:8080'; npm run screenshots`. The npm scripts
  * set `E2E_LANG` themselves (`e2e/run-screenshots.js`); run directly with
- * `npx playwright test e2e/screenshots.spec.ts`, the spec reads it from the environment.
+ * `npx playwright test --project=screenshots e2e/screenshots.spec.ts` (the `screenshots` project
+ * runs only when named; without `--project` Playwright finds no test here), the spec reads it from
+ * the environment.
  * Signs in through the login form as admin@kovacs-tarsai.example (password: E2E_PASSWORD, default
  * = the seed's non-production demo password). Every shot is its own test and starts with a full
  * page load, so one failure does not block the others (a failed test restarts the worker, which

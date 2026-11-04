@@ -18,7 +18,8 @@ downloads only for text with Devanagari characters.
 | `npm test` / `npm run test:watch` | Vitest + Testing Library (jsdom) |
 | `npm run lint` | ESLint (typescript-eslint, react-hooks, react-refresh, security rules) |
 | `npm run typecheck` | TypeScript only |
-| `npm run e2e` / `npm run screenshots` / `npm run screenshots:hu` | Playwright (all specs / English screenshot set / Hungarian set, which is only overwritten with `E2E_OVERWRITE_HU_SET=1`), see `e2e/README.md` |
+| `npm run e2e` / `npm run e2e:functional` | Playwright, the ten functional journeys of `e2e/functional/` (both scripts run the `functional` project only) against a running, freshly seeded stack; they change data, so never against the stack the screenshots are captured from; see `e2e/README.md` |
+| `npm run screenshots` / `npm run screenshots:hu` | Playwright, the `screenshots` project (English screenshot set / Hungarian set, which is only overwritten with `E2E_OVERWRITE_HU_SET=1`), see `e2e/README.md` |
 | `npm run screenshots:in` / `screenshots:in:hi` / `screenshots:in:mr` | the Indian demo firm's screenshot sets (`E2E_FIRM=in`, set by the script; English; the Hindi and Marathi subsets) in `docs/images/screenshots-in/`, see `e2e/README.md` |
 
 ## Layout
