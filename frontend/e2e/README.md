@@ -290,7 +290,11 @@ On 2026-11-04 all ten journeys passed twice in a row against the local developme
 the embedded worker, the demo provider, no Tesseract, so journey 02 took the branch without it), in
 2.6 and 2.3 minutes, and each one passed alone (5.5 to 34 seconds); Playwright 1.64.1 with its
 Chromium on Windows. Journey 08 reached firm A's used-up state (annotation `budget`), and journey
-01's replay check ran inside the server's window (annotation `replay-guard`: checked). No
+01's replay check ran inside the server's window (annotation `replay-guard`: checked).
+The same day all ten passed twice in a row against a freshly built and seeded Docker stack
+(`E2E_BASE_URL=http://localhost:8080`: PostgreSQL 17, Caddy, the worker with Tesseract), in 1.4
+and 1.5 minutes; journey 02 took the Tesseract branch (annotation `ocr`: Tesseract read the scan,
+no warnings), and the annotations of 08, 04 and 01 were as above. No
 application file was changed for them (no new test ids). `npx eslint .` and `npx tsc -b --noEmit`
 are clean.
 

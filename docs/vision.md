@@ -1281,8 +1281,8 @@ Verdictum deliberately does **not**:
   stack: sign-in with two-step verification, uploading a PDF, a Word file and a scan until processed, search, the
   facts step, Q&A with the source drawer, drafting with a hand-edited version and the Word download, the account
   switcher across tabs with a stale tab, the "AI budget used up" screens, an admin page refused to a lawyer and a
-  language switch. All ten passed twice in a row against the local development stack
-  ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
+  language switch. All ten passed twice in a row against the local development stack and against the Docker
+  stack with PostgreSQL and Tesseract ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
 
 **Not yet done**
 

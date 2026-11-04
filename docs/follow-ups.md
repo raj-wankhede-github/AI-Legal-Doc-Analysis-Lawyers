@@ -246,7 +246,8 @@ FU-22 on 2026-11-04 (pull request #57); they are under "Done".
   up to whole minutes, and a cancelled run still costs what it used): about **10 minutes per run**. The image builds
   with the cache 2 to 3 (the `Container images` job took 2 min 14 s on 2026-11-04), the stack start, migrations and
   seed 1 to 2, `npm ci` about 1, Chromium with its system packages 1 to 2, the journeys 2.5 to 4 (2.3 to 2.6
-  minutes against the local development stack). Per month, against the 2,000 free minutes:
+  minutes against the local development stack, 1.4 and 1.5 against the local Docker stack). Per month, against the
+  2,000 free minutes:
   1. `main` had 51 runs on pushes from 2026-10-17 to 2026-11-04 (`gh run list`), about 80 a month at that pace;
      with code in about half of them, about 40 runs, **about 400 minutes (20 %)**, and up to about 800 (40 %) if
      every push had code;
