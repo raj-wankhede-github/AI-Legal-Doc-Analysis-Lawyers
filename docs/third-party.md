@@ -283,7 +283,7 @@ none of them is shipped to the browser.
 | @testing-library/dom | `^10.4.2` | 10.4.2 | MIT | Component tests |
 | @testing-library/jest-dom | `^7.0.1` | 7.0.1 | MIT | DOM assertions |
 | @testing-library/user-event | `^14.6.8` | 14.6.8 | MIT | Simulated user input |
-| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: the ten functional journeys in `frontend/e2e/functional/` (since 2026-11-04) and the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. Playwright does not run in CI. |
+| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: the ten functional journeys in `frontend/e2e/functional/` (since 2026-11-04) and the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. In CI only the functional journeys run, weekly and by hand (`.github/workflows/browser-journeys.yml`, since 2026-11-05). |
 | eslint | `^10.13.0` | 10.13.0 | MIT | Lint |
 | @eslint/js | `^10.0.1` | 10.0.1 | MIT | ESLint base rules |
 | typescript-eslint | `^8.72.0` | 8.72.0 | MIT | TypeScript lint rules |
@@ -379,7 +379,7 @@ CycloneDX or SPDX SBOM per release, for example with `trivy image --format cyclo
 
 | Component | Licence | Role |
 |---|---|---|
-| GitHub Actions in `.github/workflows/ci.yml`: `actions/checkout` v7.0.1, `actions/setup-python` v7.0.0, `actions/setup-node` v7.1.0, `actions/upload-artifact` v7.0.2, `docker/setup-buildx-action` v4.4.1, `docker/build-push-action` v7.4.0, `aquasecurity/trivy-action` v0.36.0 | Publishers' licences | CI. Every action is pinned to a full commit SHA, with the version in a comment. The workflow token is read-only. |
+| GitHub Actions in `.github/workflows/ci.yml` and `browser-journeys.yml`: `actions/checkout` v7.0.1, `actions/setup-python` v7.0.0, `actions/setup-node` v7.1.0, `actions/upload-artifact` v7.0.2, `docker/setup-buildx-action` v4.4.1, `docker/build-push-action` v7.4.0, `aquasecurity/trivy-action` v0.36.0 | Publishers' licences | CI. Every action is pinned to a full commit SHA, with the version in a comment. The workflow token is read-only. |
 | Trivy (via `trivy-action`) | Apache-2.0 | Container vulnerability scan. It downloads its vulnerability database in CI. |
 | Dependabot (`.github/dependabot.yml`) | GitHub service | Weekly update PRs for pip, npm, GitHub Actions, the Dockerfile base images and the compose `postgres` image |
 | Docker Hub, PyPI, the npm registry and Debian mirrors | n/a | Package sources at build time only. A running stack does not contact them. |

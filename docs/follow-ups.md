@@ -52,7 +52,7 @@ the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in
 the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite. FU-4 to FU-7 and
 FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19
 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
-FU-22 on 2026-11-04 (pull request #57); they are under "Done".
+FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -207,47 +207,46 @@ FU-22 on 2026-11-04 (pull request #57); they are under "Done".
   [requirements-traceability.md](requirements-traceability.md) (NF-14),
   [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04).
 
+## Done
+
 ### FU-24: Run the functional Playwright suite in CI
 
-- **Status:** Open; it needs the product owner's OK. The job costs GitHub Actions minutes (private repository, 2,000
-  free minutes a month; the owner's choice of
-  [2026-11-02](design/indic/USER_DECISIONS.md#ci-and-github-actions-minutes-2026-11-02)), and a change of `.github/`
-  goes in a pull request of its own.
+- **Status:** Done (2026-11-05, pull request #60), with the product owner's choice of 2026-11-05 ("Weekly and by
+  hand please", [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#browser-journeys-in-ci-2026-11-05)). A workflow
+  of its own, `.github/workflows/browser-journeys.yml` (*Browser journeys*), runs the ten journeys against the Docker
+  Compose stack: weekly on Monday at 03:17 UTC on `main`, by hand (*Actions > Browser journeys > Run workflow* on any
+  branch, or `gh workflow run browser-journeys.yml`), and on a pull request that changes the workflow file, so a
+  change to it is tried before it is merged. `ci.yml` is unchanged, so no other run costs more minutes.
 - **Raised:** 2026-11-04, in the work on the functional Playwright suite
   ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
-- **Area:** CI (`.github/workflows/ci.yml`); browser tests.
-- **Priority:** Medium (nothing is wrong today, but a journey broken by a change is found only by a manual run).
-- **Today:** no CI job starts a browser. The journeys run when someone runs `npm run e2e` against a seeded stack.
-  The `Container images` job already builds both images (with the GitHub Actions cache) and starts a compose stack
-  for its smoke test, then removes it; that stack runs in production mode, where the seed needs `--allow-production`
-  and a password of its own, while the journeys expect the demo stack of the local evaluation profile of
-  `.env.example` (or the development stack).
+- **Area:** CI (`.github/workflows/browser-journeys.yml`); browser tests.
+- **Priority:** Medium (nothing was wrong, but a journey broken by a change was found only by a manual run).
+- **Before:** no CI job started a browser. The journeys ran when someone ran `npm run e2e` against a seeded stack,
+  and the Tesseract branch of journey 02 only where someone started the Docker stack.
 - **Why it matters:** a renamed label, a moved route, a cookie path or a broken message between tabs breaks a
-  journey without failing any job, and the Tesseract branch of journey 02 runs only where someone starts the Docker
-  stack.
-- **Proposal:** a job *Browser journeys* that, when the change has code (`code=true`), builds the api and web
-  images with the cache, starts the compose stack in the local evaluation profile of `.env.example` (demo provider,
-  generated secrets, a localhost public URL), seeds it (`docker compose --profile demo run --rm seed`), runs
-  `npm ci --ignore-scripts`, `npx playwright install --with-deps chromium` and
-  `E2E_BASE_URL=http://localhost:8080 npm run e2e` (with `CI` set: one retry, `forbidOnly`, the HTML report),
-  uploads `frontend/playwright-report/` and `frontend/test-results/` (the traces of failures) as artifacts for a few
-  days, and removes the stack with `down -v`. The artifacts hold what the failed journeys' pages showed and sent:
-  traces and screenshots with the demo accounts' public password, session cookies of the throwaway stack and the
-  fictional seed's case content, and for any failed journey Playwright's `error-context.md`, an accessibility
-  snapshot of a page at the failure. Journey 01 keeps no trace and no screenshot (`mfa.spec.ts` turns both off, as
-  they would hold the invitee's password, TOTP codes and key and recovery codes), but its `error-context.md` can
-  still show the TOTP key or the recovery codes if it fails while they are on screen; the invitee is a throwaway
-  account of a throwaway stack, deactivated at the end. Keep the artifacts short-lived and the repository private.
-  When it runs is the owner's choice:
-  1. on every push to `main` that has code, like `backend-postgres`;
-  2. nightly, only when `main` changed since the last run;
-  3. weekly and by hand (`workflow_dispatch`), for example before a release.
-- **Estimated minutes** (an estimate, not measured; Linux runners count one minute per minute, each job is rounded
-  up to whole minutes, and a cancelled run still costs what it used): about **10 minutes per run**. The image builds
-  with the cache 2 to 3 (the `Container images` job took 2 min 14 s on 2026-11-04), the stack start, migrations and
-  seed 1 to 2, `npm ci` about 1, Chromium with its system packages 1 to 2, the journeys 2.5 to 4 (2.3 to 2.6
-  minutes against the local development stack, 1.4 and 1.5 against the local Docker stack). Per month, against the
-  2,000 free minutes:
+  journey without failing any job of `ci.yml`.
+- **What the workflow does:** it builds the api and web images, reading (not writing) the layer cache of the
+  `Container images` job of `ci.yml`; starts the compose stack in the local evaluation profile of `.env.example`
+  (the demo provider, `http://localhost:8080`) with fresh random secrets for the run, masked in the log; seeds it
+  (`docker compose --profile demo run --rm seed`); runs `npm ci --ignore-scripts`,
+  `npx playwright install --with-deps chromium` and `E2E_BASE_URL=http://localhost:8080 npm run e2e` (with `CI`
+  set: one retry, `forbidOnly`, the HTML report); on a failure uploads `frontend/playwright-report/` and
+  `frontend/test-results/` (the traces of the failed journeys) as the artifact `browser-journeys-report` for 5 days
+  and prints the stack's logs; and always removes the stack with `down -v`. The production-mode stack of the
+  `Container images` smoke test was not reused: its seed needs `--allow-production` and a password of its own. The
+  artifact holds what the failed journeys' pages showed and sent: traces and screenshots with the demo accounts'
+  public password, session cookies of the throwaway stack and the fictional seed's case content, and for any failed
+  journey Playwright's `error-context.md`, an accessibility snapshot of a page at the failure. Journey 01 keeps no
+  trace and no screenshot (`mfa.spec.ts` turns both off, as they would hold the invitee's password, TOTP codes and
+  key and recovery codes), but its `error-context.md` can still show the TOTP key or the recovery codes if it fails
+  while they are on screen; the invitee is a throwaway account of a throwaway stack, deactivated at the end. Hence
+  the short retention and the private repository.
+- **The options and their estimated minutes** (2026-11-04, an estimate, not measured; Linux runners count one
+  minute per minute, each job is rounded up to whole minutes, and a cancelled run still costs what it used): about
+  **10 minutes per run**. The image builds with the cache 2 to 3 (the `Container images` job took 2 min 14 s on
+  2026-11-04), the stack start, migrations and seed 1 to 2, `npm ci` about 1, Chromium with its system packages 1
+  to 2, the journeys 2.5 to 4 (2.3 to 2.6 minutes against the local development stack, 1.4 and 1.5 against the
+  local Docker stack). Per month, against the 2,000 free minutes:
   1. `main` had 51 runs on pushes from 2026-10-17 to 2026-11-04 (`gh run list`), about 80 a month at that pace;
      with code in about half of them, about 40 runs, **about 400 minutes (20 %)**, and up to about 800 (40 %) if
      every push had code;
@@ -255,20 +254,20 @@ FU-22 on 2026-11-04 (pull request #57); they are under "Done".
   3. weekly and by hand: about 5 to 8 runs, **50 to 80 minutes (3 to 4 %)**.
 
   In October the existing jobs alone used about 2,011 job-minutes in 102 runs, before the savings of 2026-11-02,
-  so option 1 needs the current monthly use measured first; options 2 and 3 fit more easily.
-- **Size:** Small (one job of about 40 lines and its documentation), once the owner has chosen.
-- **How to check it once done:** the job passes on `main` twice in a row; a deliberately broken label in a run by
-  hand fails it with a trace in the artifact; [testing.md §10](testing.md#10-ci-pipeline) lists the job with its
-  measured minutes per run.
-- **Where it is referenced:** the [README](../README.md#testing-and-quality) (Testing and quality, roadmap),
+  so option 1 needs the current monthly use measured first; options 2 and 3 fit more easily. The owner chose
+  option 3, weekly and by hand.
+- **Size:** Small (one workflow of about 120 lines and its documentation).
+- **How to check it:** the workflow passes on its pull request and in a run by hand on `main`; a deliberately broken
+  label in a run by hand fails it with a trace in the artifact; [testing.md §10](testing.md#10-ci-pipeline) lists the
+  workflow with its measured minutes per run.
+- **Where it is referenced:** `.github/workflows/browser-journeys.yml`, the
+  [README](../README.md#testing-and-quality) (Testing and quality, roadmap),
   [testing.md §1, §6.1, §10 and §13](testing.md#13-gaps-and-next-steps),
-  [development.md §16](development.md#16-not-yet-implemented),
+  [development.md §14.1 and §16](development.md#16-not-yet-implemented),
   [requirements-traceability.md §10](requirements-traceability.md#10-not-yet-implemented-consolidated-list) (NF-14),
   [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
   [frontend/e2e/README.md](../frontend/e2e/README.md),
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04).
-
-## Done
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#browser-journeys-in-ci-2026-11-05).
 
 ### FU-22: Show the firm of each account in the switcher
 

@@ -1,0 +1,133 @@
+# Verdictum browser journeys: the ten functional Playwright journeys of frontend/e2e/functional/ (ADR 0018)
+# against the Docker Compose stack (PostgreSQL 17, the worker with Tesseract, Caddy) with the demo seed and the
+# offline demo provider (no Claude API call).
+#
+# When (the product owner's choice of 2026-11-05, "Weekly and by hand please"; FU-24):
+# * weekly, on Monday at 03:17 UTC (08:47 in India, 04:17 or 05:17 in Budapest), on main;
+# * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
+# * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
+# Not on other pushes or pull requests: about 10 minutes a run (GitHub Actions minutes are limited; FU-24).
+#
+# Third-party actions are pinned to full commit SHAs (tag in the trailing comment), as in ci.yml; Dependabot keeps
+# them current. The workflow token is read-only.
+
+name: Browser journeys
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/browser-journeys.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+  FORCE_COLOR: "1"
+
+jobs:
+  journeys:
+    name: Browser journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERDICTUM_IMAGE_PREFIX: verdictum-e2e
+      VERDICTUM_IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The images are built as in the CI job "Container images", reading (not writing) its layer cache.
+      - name: Build backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          load: true
+          push: false
+          tags: ${{ env.VERDICTUM_IMAGE_PREFIX }}/api:${{ env.VERDICTUM_IMAGE_TAG }}
+          cache-from: type=gha,scope=api
+
+      - name: Build web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          build-contexts: deploy=deploy
+          load: true
+          push: false
+          tags: ${{ env.VERDICTUM_IMAGE_PREFIX }}/web:${{ env.VERDICTUM_IMAGE_TAG }}
+          cache-from: type=gha,scope=web
+
+      # The local evaluation profile of .env.example (http://localhost:8080, the demo provider), with fresh random
+      # secrets for this run only; they are masked and never printed.
+      - name: Start the stack and load the demo seed
+        run: |
+          set -euo pipefail
+          umask 077
+          pg="$(openssl rand -hex 32)"; owner="$(openssl rand -hex 32)"; app="$(openssl rand -hex 32)"
+          key="$(openssl rand -base64 32)"
+          for s in "$pg" "$owner" "$app" "$key"; do echo "::add-mask::$s"; done
+          sed -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$pg|" \
+              -e "s|^POSTGRES_OWNER_PASSWORD=.*|POSTGRES_OWNER_PASSWORD=$owner|" \
+              -e "s|^POSTGRES_APP_PASSWORD=.*|POSTGRES_APP_PASSWORD=$app|" \
+              -e "s|^VERDICTUM_MASTER_KEY=.*|VERDICTUM_MASTER_KEY=$key|" \
+              -e "s|^VERDICTUM_IMAGE_PREFIX=.*|VERDICTUM_IMAGE_PREFIX=$VERDICTUM_IMAGE_PREFIX|" \
+              -e "s|^VERDICTUM_IMAGE_TAG=.*|VERDICTUM_IMAGE_TAG=$VERDICTUM_IMAGE_TAG|" \
+              .env.example > "$RUNNER_TEMP/e2e.env"
+          if grep -q '^[^#]*CHANGE_ME' "$RUNNER_TEMP/e2e.env"; then
+            echo "::error::a CHANGE_ME placeholder of .env.example was not replaced"; exit 1
+          fi
+          compose() { docker compose --env-file "$RUNNER_TEMP/e2e.env" -p verdictum-e2e "$@"; }
+          compose up -d --no-build --wait --wait-timeout 300
+          compose --profile demo run --rm seed
+          curl -fsS http://localhost:8080/api/ready
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install (lockfile, no install scripts) and Chromium
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      # CI is set by GitHub: one retry, forbidOnly and the HTML report (frontend/playwright.config.ts).
+      - name: Run the ten journeys
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://localhost:8080
+        run: npm run e2e
+
+      # The report and the traces of failed journeys hold what their pages showed and sent: the demo accounts'
+      # public password, session cookies of this throwaway stack and the fictional seed's content (journey 01 keeps
+      # no trace or screenshot, but its error-context.md can show its TOTP key or recovery codes). Kept briefly.
+      - name: Upload the Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-journeys-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Stack logs (on failure)
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/e2e.env" -p verdictum-e2e logs --no-color --tail=200 || true
+
+      - name: Remove the stack
+        if: always()
+        run: docker compose --env-file "$RUNNER_TEMP/e2e.env" -p verdictum-e2e down -v --remove-orphans || true

@@ -21,8 +21,9 @@ Batches API at half price, with jobs that wait for their batch (migration `0006`
 several signed-in accounts per browser (up to three, one active account for the whole browser, no migration); ADR
 0003 got a dated amendment that points to it. ADR 0018 (2026-11-04) added the functional end-to-end journeys with
 Playwright: a project of their own next to the screenshot specs, run serially against a freshly seeded stack with
-the demo provider, not in CI for now; ADR 0009, whose Tests row said that no functional spec existed, got a dated
-amendment that points to it.
+the demo provider, not in CI at first; ADR 0009, whose Tests row said that no functional spec existed, got a dated
+amendment that points to it. ADR 0018 got an amendment on 2026-11-05: the journeys run in CI weekly and by hand
+(`.github/workflows/browser-journeys.yml`).
 
 ## Index
 

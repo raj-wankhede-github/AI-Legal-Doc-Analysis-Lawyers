@@ -72,7 +72,8 @@ Constraints:
   off (Playwright allows these options only per file).
 - **Not in CI for now.** The suite is run by hand before merging changes to the screens it covers. A CI job needs
   the owner's OK for the minutes and a pull request of its own
-  ([FU-24](../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)).
+  ([FU-24](../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Changed on 2026-11-05: weekly and
+  by hand in CI ([amendment](#amendment-2026-11-05-weekly-and-by-hand-in-ci)).
 
 ## Consequences
 
@@ -116,15 +117,29 @@ Constraints:
 
 ## Revisit when
 
-- The product owner approves a CI job (FU-24).
+- The weekly run misses breakages too often, or the Actions minutes allow more: run the journeys on pushes to
+  `main` with code, or nightly (the options of FU-24).
 - The suite grows past about 20 journeys or about 10 minutes a run: parallel workers with one firm per worker, or a
   stack per worker.
 - Phone widths, other browsers or the Indian demo firm need to be covered (FU-23): more projects in the same config.
 
+## Amendment (2026-11-05): weekly and by hand in CI
+
+The product owner chose "Weekly and by hand please"
+([USER_DECISIONS.md](../design/indic/USER_DECISIONS.md#browser-journeys-in-ci-2026-11-05)). A workflow of its own,
+`.github/workflows/browser-journeys.yml` (*Browser journeys*), builds both images, starts the Docker Compose stack
+in the local evaluation profile of `.env.example` with fresh secrets, loads the demo seed and runs `npm run e2e`
+against it: weekly on Monday at 03:17 UTC on `main`, by hand on any branch, and on a pull request that changes the
+workflow file. `ci.yml` is unchanged, so a pull request still does not run the journeys: they are run by hand
+before merging a change to a screen they cover, and the weekly run catches what was missed. A failed run keeps
+the Playwright report and the traces as an artifact for 5 days (journey 01 keeps none of its secrets in them,
+above). Details: [testing.md §10](../testing.md#10-ci-pipeline),
+[FU-24](../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci).
+
 ## References
 
 - `frontend/playwright.config.ts`, `frontend/package.json` (`e2e`, `e2e:functional`, `screenshots*`),
-  `frontend/e2e/run-screenshots.js`
+  `frontend/e2e/run-screenshots.js`, `.github/workflows/browser-journeys.yml`
 - `frontend/e2e/functional/mfa.spec.ts` (01), `auth.spec.ts` (07), `documents.spec.ts` (02 to 04), `ai.spec.ts`
   (05, 06, 08), `access.spec.ts` (09, 10), `support.ts`; `frontend/e2e/support/`
 - [frontend/e2e/README.md](../../frontend/e2e/README.md#functional-journeys),
