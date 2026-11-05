@@ -523,7 +523,7 @@ the data policy and how to write a journey: [frontend/e2e/README.md](../frontend
 In CI they run only weekly and by hand (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
 [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on a pull request: run them before you
 merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with
-`gh workflow run browser-journeys.yml --ref <branch>` (about 10 Actions minutes).
+`gh workflow run browser-journeys.yml --ref <branch>` (about 5 Actions minutes).
 
 ## 9. OCR (Tesseract) on a developer machine
 
@@ -817,7 +817,7 @@ the change relates to.
   - `Backend (full suite on PostgreSQL)` runs on pushes to `main` and on manual runs, not on pull requests.
   - The functional Playwright journeys have a workflow of their own, `.github/workflows/browser-journeys.yml`
     (*Browser journeys*; the owner's choice of 2026-11-05): weekly on Monday on `main`, by hand on any branch, and
-    on a pull request that changes that file; about 10 minutes a run.
+    on a pull request that changes that file; about 5 minutes a run.
   - Push as few times as possible: every push starts a run, and a cancelled run still costs the minutes it used.
     A commit that only records a pull request number (for example in [follow-ups.md](follow-ups.md)) carries
     `[skip ci]` in its message; the run of the commit before it then counts.

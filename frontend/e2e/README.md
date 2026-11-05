@@ -306,7 +306,7 @@ the journeys against the Docker Compose stack, as above, with the demo seed and 
 secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request that changes the
 workflow file (the product owner's choice of 2026-11-05). It does not run on other pull requests,
 so run the journeys before merging a change to a screen they cover: locally, or in CI on the
-branch (about 10 Actions minutes):
+branch (about 5 Actions minutes):
 
 ```bash
 gh workflow run browser-journeys.yml --ref <branch>   # or Actions > Browser journeys > Run workflow

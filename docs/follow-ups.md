@@ -216,7 +216,9 @@ FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); 
   of its own, `.github/workflows/browser-journeys.yml` (*Browser journeys*), runs the ten journeys against the Docker
   Compose stack: weekly on Monday at 03:17 UTC on `main`, by hand (*Actions > Browser journeys > Run workflow* on any
   branch, or `gh workflow run browser-journeys.yml`), and on a pull request that changes the workflow file, so a
-  change to it is tried before it is merged. `ci.yml` is unchanged, so no other run costs more minutes.
+  change to it is tried before it is merged. `ci.yml` is unchanged, so no other run costs more minutes. Checked:
+  its first run, on pull request #60, passed in 4 min 32 s (10 journeys passed, no retry; about 5 billed minutes, half
+  the estimate below; [testing.md §10](testing.md#10-ci-pipeline)).
 - **Raised:** 2026-11-04, in the work on the functional Playwright suite
   ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 - **Area:** CI (`.github/workflows/browser-journeys.yml`); browser tests.

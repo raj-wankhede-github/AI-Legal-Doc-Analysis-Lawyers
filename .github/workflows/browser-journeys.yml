@@ -6,7 +6,7 @@
 # * weekly, on Monday at 03:17 UTC (08:47 in India, 04:17 or 05:17 in Budapest), on main;
 # * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
 # * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
-# Not on other pushes or pull requests: about 10 minutes a run (GitHub Actions minutes are limited; FU-24).
+# Not on other pushes or pull requests: about 5 minutes a run (4 min 32 s on 2026-11-05; Actions minutes are limited).
 #
 # Third-party actions are pinned to full commit SHAs (tag in the trailing comment), as in ci.yml; Dependabot keeps
 # them current. The workflow token is read-only.

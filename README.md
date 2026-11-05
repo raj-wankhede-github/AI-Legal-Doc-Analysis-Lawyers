@@ -290,7 +290,7 @@ The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 A second workflow, `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05), runs the ten
 [functional browser journeys](#functional-browser-journeys-playwright) against the Docker Compose stack with the
 demo seed: weekly on Monday, by hand (*Run workflow*), and on a pull request that changes the workflow itself, not
-on other pushes or pull requests (about 10 minutes a run; the product owner's choice of 2026-11-05).
+on other pushes or pull requests (about 5 minutes a run; the product owner's choice of 2026-11-05).
 
 The `backend` job installs Tesseract with the `hun`, `eng`, `hin` and `mar` models, so the real-OCR tests run
 there. The `docker` job also checks that the api image lists all four Tesseract models and runs the Hindi and
