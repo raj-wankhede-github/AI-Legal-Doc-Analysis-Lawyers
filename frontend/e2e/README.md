@@ -15,8 +15,9 @@ running stack; nothing is mocked. `../playwright.config.ts` has two projects:
   The project has `default: false`: it runs only when selected with `--project=screenshots`, which
   the `screenshots*` npm scripts do, so a plain `playwright test` never writes into `docs/images/`.
 
-Playwright does not run in CI yet
-([FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). What the
+In CI only the functional journeys run, weekly and by hand: the workflow *Browser journeys*
+(`.github/workflows/browser-journeys.yml`, [below](#in-ci-weekly-and-by-hand);
+[FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). What the
 journeys could cover next is
 [FU-23](../../docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
 Why the suite looks the way it does:
@@ -297,6 +298,25 @@ and 1.5 minutes; journey 02 took the Tesseract branch (annotation `ocr`: Tessera
 no warnings), and the annotations of 08, 04 and 01 were as above. No
 application file was changed for them (no new test ids). `npx eslint .` and `npx tsc -b --noEmit`
 are clean.
+
+### In CI (weekly and by hand)
+
+Since 2026-11-05 the workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*) runs
+the journeys against the Docker Compose stack, as above, with the demo seed and fresh random
+secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request that changes the
+workflow file (the product owner's choice of 2026-11-05). It does not run on other pull requests,
+so run the journeys before merging a change to a screen they cover: locally, or in CI on the
+branch (about 5 Actions minutes):
+
+```bash
+gh workflow run browser-journeys.yml --ref <branch>   # or Actions > Browser journeys > Run workflow
+gh run watch                                         # follow it
+```
+
+A failed run keeps the HTML report and the traces of the failed journeys as the artifact
+`browser-journeys-report` for 5 days (`gh run download <run-id>`); open a trace with
+`npx playwright show-trace <trace.zip>`. The artifact holds the demo accounts' public password and
+the throwaway stack's session cookies, and never journey 01's trace or screenshots.
 
 ### Writing a journey
 

@@ -1137,20 +1137,21 @@ make test-pg ARGS="-m postgres"    # RLS / roles / migration tests in a throwawa
 make test-frontend                 # Vitest
 ```
 
-**In a browser** (since 2026-11-04, run by hand, not in CI): the functional Playwright journeys ([testing.md
-§6.1](testing.md#61-functional-browser-journeys-playwright)) check some controls end to end in Chromium: two-step
-enrolment and sign-in (the password alone gets `403 mfa_required`, a wrong code `400 invalid_mfa_code`, and so does the
-code already used for the enrolment, refused by the TOTP replay guard while its time step is still inside the server's
-±1-step window; the journey records whether it was), the firm role check (a lawyer gets the access-denied page and
-`403 forbidden` from `/api/admin/*`, a forced write included, after the CSRF check), the stale-tab guard
+**In a browser** (since 2026-11-04; in CI weekly and by hand since 2026-11-05): the functional Playwright journeys
+([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)) check some controls end to end in Chromium:
+two-step enrolment and sign-in (the password alone gets `403 mfa_required`, a wrong code `400 invalid_mfa_code`, and so
+does the code already used for the enrolment, refused by the TOTP replay guard while its time step is still inside the
+server's ±1-step window; the journey records whether it was), the firm role check (a lawyer gets the access-denied page
+and `403 forbidden` from `/api/admin/*`, a forced write included, after the CSRF check), the stale-tab guard
 (`409 account_changed`, no data shown under the wrong account) and *Sign out of all accounts* in every tab, and the AI
 budget stop (`402 ai_budget_exceeded` with a budget of 0, and every AI start paused once the month's spend has used the
 budget up).
 
 **Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser tests of the
 other controls (session revocation, lockout, tenant isolation in the browser, upload refusals:
-[FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and in CI
-([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs against the real Claude
+[FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), the browser
+journeys on every pull request (they run weekly and by hand,
+[FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs against the real Claude
 API.
 
 ## Known gaps and residual risks

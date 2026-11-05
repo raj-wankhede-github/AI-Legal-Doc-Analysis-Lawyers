@@ -520,8 +520,10 @@ budgets and the language restored by the spec file's `afterEach` after a failure
 per-user AI limit of 30 requests an hour, kept in the database, allows about 15 full runs an hour. Without
 Tesseract the scan journey checks the "Text recognition unavailable" branch, with it the recognised text. Details,
 the data policy and how to write a journey: [frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys).
-They do not run in CI ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)): run them before you
-merge a change to a screen, label, route or seed record that a journey uses.
+In CI they run only weekly and by hand (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
+[FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on a pull request: run them before you
+merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with
+`gh workflow run browser-journeys.yml --ref <branch>` (about 5 Actions minutes).
 
 ## 9. OCR (Tesseract) on a developer machine
 
@@ -813,6 +815,9 @@ the change relates to.
     tests with the marker `docs`, which read `README.md` and `docs/`), about a minute. Give a new backend test
     that reads those files the marker `@pytest.mark.docs`.
   - `Backend (full suite on PostgreSQL)` runs on pushes to `main` and on manual runs, not on pull requests.
+  - The functional Playwright journeys have a workflow of their own, `.github/workflows/browser-journeys.yml`
+    (*Browser journeys*; the owner's choice of 2026-11-05): weekly on Monday on `main`, by hand on any branch, and
+    on a pull request that changes that file; about 5 minutes a run.
   - Push as few times as possible: every push starts a run, and a cancelled run still costs the minutes it used.
     A commit that only records a pull request number (for example in [follow-ups.md](follow-ups.md)) carries
     `[skip ci]` in its message; the run of the commit before it then counts.
@@ -889,5 +894,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests in CI, and for the other workflows | Since 2026-11-04 ten functional journeys in `frontend/e2e/functional/` drive the main workflows end to end (sign-in with two-step verification, upload until processed, search, the facts step, Q&A, drafting and the Word export, the account switcher, the AI budget stop, an admin page refused, the language switch; [§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). Playwright does not run in CI ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and the other workflows, the Indian demo firm, phone widths and other browsers have no journey yet ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) |
+| Functional Playwright E2E tests on every change, and for the other workflows | Since 2026-11-04 ten functional journeys in `frontend/e2e/functional/` drive the main workflows end to end (sign-in with two-step verification, upload until processed, search, the facts step, Q&A, drafting and the Word export, the account switcher, the AI budget stop, an admin page refused, the language switch; [§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). The journeys run in CI only weekly and by hand since 2026-11-05 ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request, and the other workflows, the Indian demo firm, phone widths and other browsers have no journey yet ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |

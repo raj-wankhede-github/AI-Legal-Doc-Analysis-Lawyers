@@ -1288,9 +1288,9 @@ Verdictum deliberately does **not**:
 
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
-- The functional Playwright journeys run by hand, not in CI, and cover ten workflows: the others (for example
-  revision, version comparison, templates, user management, the India profile), phone widths and other browsers
-  have no journey yet ([follow-ups.md](follow-ups.md), FU-23 and FU-24).
+- The functional Playwright journeys cover ten workflows and run in CI only weekly and by hand, not on every pull
+  request: the others (for example revision, version comparison, templates, user management, the India profile),
+  phone widths and other browsers have no journey yet ([follow-ups.md](follow-ups.md), FU-23).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started

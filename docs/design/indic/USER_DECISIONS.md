@@ -216,4 +216,23 @@ What that means ([ADR 0018](../../adr/0018-functional-end-to-end-tests-with-play
   [FU-23](../../follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
 - **Not done:** running the suite in CI. It costs GitHub Actions minutes (the owner's choice of 2026-11-02 above)
   and needs a change of `.github/` in a pull request of its own, so it waits for the owner's OK
-  ([FU-24](../../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)).
+  ([FU-24](../../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). The owner chose "weekly and by
+  hand" on 2026-11-05 ([below](#browser-journeys-in-ci-2026-11-05)).
+
+## Browser journeys in CI (2026-11-05)
+
+Asked when the functional Playwright journeys should run in CI (FU-24: on every push to `main` with code, about 400
+minutes a month; nightly when `main` changed, about 300; weekly and by hand, about 50 to 80; or not yet), the
+product owner answered, verbatim:
+
+> "Weekly and by hand please. does this cover FU-24 as well?"
+
+What that means (`.github/workflows/browser-journeys.yml`;
+[testing.md §10](../../testing.md#10-ci-pipeline)):
+- A workflow of its own, *Browser journeys*, runs the ten journeys against the Docker Compose stack with the demo
+  seed: weekly on Monday at 03:17 UTC on `main`, and by hand (*Run workflow*, any branch). It does not run on other
+  pushes or pull requests, so `ci.yml` and its minutes are unchanged.
+- It also runs on a pull request that changes the workflow file itself, so a change to it is tried before it is
+  merged (a few runs a year at most).
+- It completes [FU-24](../../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci) (yes, to the owner's
+  question).
