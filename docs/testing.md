@@ -742,8 +742,11 @@ Chromium with its system packages 55 s, the ten journeys 1 min 26 s (10 passed, 
   throwaway branch and the artifact were deleted afterwards;
 - the `main` run of `ci.yml` after the merge passed, the full suite on PostgreSQL included.
 
-With 47 journeys a run takes longer than these: the whole suite took 15.4 minutes locally on the Docker stack on
-2026-11-06; the minutes of the CI run are recorded with pull request #62.
+**First run of the 47 journeys (2026-11-06, on pull request #62): passed in 15 min 56 s**, about 16 billed minutes a
+run, so about 64 to 80 of the 2,000 free minutes a month when weekly (the question "23" estimated 130 to 170): the
+image builds 1.5 min (from the cache of `ci.yml`), the stack start and the demo seed 41 s, `npm ci` and Chromium with
+its system packages 58 s, the 49 tests 12.0 min (49 passed, no retry, journey 11's `expire-invitation` step through
+`E2E_CLI` included), the clean-up 1 s. Locally on the Docker stack the whole suite took 15.4 minutes the same day.
 
 The equivalent of each job was run locally during development (the numbers in [§1](#1-summary); the compose
 stack was brought up in production mode and checked by hand). Trivy runs only in CI. The screenshot specs run only

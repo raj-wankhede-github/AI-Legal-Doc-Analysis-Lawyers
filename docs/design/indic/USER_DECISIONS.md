@@ -380,7 +380,8 @@ What that means
   makes at most 20 two-step attempts; 2 with a shared user, as before.
 - **22a:** journey 28 keeps its own inactive test template per run (see 3a).
 - **23a:** the workflow *Browser journeys* stays weekly (Monday) and runs all 47 journeys; pull request #62 raises its
-  time limit from 30 to 60 minutes.
+  time limit from 30 to 60 minutes. Its first run of the 47 took 16 minutes (about 64 to 80 minutes a month), less
+  than the estimate in the question.
 - **Not done:** the gaps the journeys still leave are follow-ups FU-26 to FU-32 (a visual comparison of key screens,
   the batch-draft e-mail in a mail catcher, Safari on macOS, the second lockout and the 4-hour cap, the firm's AI
   vision switch, upload refusals that need special files, AI output on a Hindi case) and the rows of [testing.md

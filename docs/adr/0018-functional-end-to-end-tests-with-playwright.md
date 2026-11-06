@@ -183,13 +183,13 @@ stands, with these changes:
 - **Parallel runs:** Playwright empties its output folder at the start of a run, so two runs from one checkout need an
   `--output` folder each.
 
-Consequences: the suite covers most workflows of the application in a browser, and the work on it found fourteen
-defects (OB-8 to OB-21, [open-bugs.md](../open-bugs.md)); a run takes far longer than the ten journeys' 2½ minutes (to
-be recorded) and changes more data on its stack (fresh users, inactive templates and categories, firm B's India
-categories); the stack of the journeys must run without rate limits, so it must never be a shared or production stack.
-What the journeys still leave out is in [testing.md §13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-25 to
-FU-32. The "Revisit when" item on the size of the suite applies now: parallel workers with one firm per worker, or a
-stack per worker, would shorten a run.
+Consequences: the suite covers most workflows of the application in a browser, and the work on it found fourteen defects
+(OB-8 to OB-21, [open-bugs.md](../open-bugs.md)); a run takes far longer than the ten journeys' 2½ minutes (the 49 tests
+12.0 minutes in CI and 15.4 locally on the Docker stack on 2026-11-06) and changes more data on its stack (fresh users,
+inactive templates and categories, firm B's India categories); the stack of the journeys must run without rate limits,
+so it must never be a shared or production stack. What the journeys still leave out is in [testing.md
+§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-25 to FU-32. The "Revisit when" item on the size of the
+suite applies now: parallel workers with one firm per worker, or a stack per worker, would shorten a run.
 
 ## References
 

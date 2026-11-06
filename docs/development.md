@@ -861,7 +861,8 @@ the change relates to.
   - The functional Playwright journeys have a workflow of their own, `.github/workflows/browser-journeys.yml`
     (*Browser journeys*; the owner's choice of 2026-11-05): weekly on Monday on `main`, by hand on any branch, and
     on a pull request that changes that file, in Chromium (the ten journeys of 2026-11-04 took about 5 minutes a
-    run; the 47 of 2026-11-05 took 15.4 minutes locally on the Docker stack on 2026-11-06, a CI run somewhat more).
+    run; the 47 of 2026-11-05 took 15.4 minutes locally on the Docker stack on 2026-11-06, and a CI run 16
+    minutes, the tests 12 of them).
   - Push as few times as possible: every push starts a run, and a cancelled run still costs the minutes it used.
     A commit that only records a pull request number (for example in [follow-ups.md](follow-ups.md)) carries
     `[skip ci]` in its message; the run of the commit before it then counts.
