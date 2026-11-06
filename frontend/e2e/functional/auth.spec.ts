@@ -12,10 +12,11 @@
  * Data: 07 only signs in and out.
  */
 import type { Page } from '@playwright/test';
-import { CONTENT_TIMEOUT, demoPassword, ensureLanguage } from '../support/app';
+import { CONTENT_TIMEOUT, ensureLanguage } from '../support/app';
 import { DEMO_ADMIN_EMAIL } from '../support/demo';
 import { tr } from '../support/i18n';
 import {
+  addAccount,
   api,
   apiJson,
   apiResponse,
@@ -23,6 +24,7 @@ import {
   DASHBOARD_URL,
   errorCodeOf,
   expect,
+  expectShows,
   mainNavigation,
   me,
   newPage,
@@ -30,10 +32,10 @@ import {
   notificationWith,
   openUserMenu,
   pageHeading,
+  signedInAs,
   signInAs,
   test,
   trySignOut,
-  type Me,
 } from './support';
 
 /** Firm A (Kovács & Társai) and firm B (Horváth Legal) admins of the demo seed (`backend/verdictum/seed/data.py`). */
@@ -46,18 +48,6 @@ const LOGIN_URL = /\/login(?:[?#]|$)/;
 // ---------------------------------------------------------------------------------------------
 // Helpers of this file
 // ---------------------------------------------------------------------------------------------
-
-/** The identity notice of the layout after the tab's account changed (`AppLayout`, `nav.signed_in_as`). */
-function signedInAs(account: Pick<Me, 'full_name' | 'firm'>): string {
-  return tr('nav.signed_in_as', { name: account.full_name, firm: account.firm.name });
-}
-
-/** The header's user menu names `account` (its name and firm). */
-async function expectShows(page: Page, account: Pick<Me, 'full_name' | 'firm'>): Promise<void> {
-  const menu = page.getByTestId('user-menu');
-  await expect(menu).toContainText(account.full_name, { timeout: CONTENT_TIMEOUT });
-  await expect(menu).toContainText(account.firm.name);
-}
 
 /** The tab shows the sign-in page, signed out of every account (no "Continue as" entries, no user menu). */
 async function expectSignInPage(page: Page): Promise<void> {
@@ -78,26 +68,6 @@ interface SeenResponse {
   path: string;
   user: string | null;
   status: number;
-}
-
-/** Opens "Add another account" in the user menu and signs in as `email`; returns the added account. */
-async function addAccount(page: Page, email: string, current: Me): Promise<Me> {
-  await openUserMenu(page);
-  await page.getByRole('menuitem', { name: tr('nav.add_account'), exact: true }).click();
-  await expect(page).toHaveURL(/\/login\/add$/, { timeout: CONTENT_TIMEOUT });
-  await expect(pageHeading(page, tr('auth:login.add_title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
-  await expect(page.getByText(tr('auth:login.add_subtitle', { name: current.full_name }), { exact: true })).toBeVisible();
-  await page.locator('input[name="email"]').fill(email);
-  await page.locator('input[name="password"]').fill(demoPassword());
-  const [login] = await Promise.all([
-    apiResponse(page, 'POST', '/api/auth/login'),
-    page.locator('form button[type="submit"]').click(),
-  ]);
-  expect(login.status(), `adding ${email}`).toBe(200);
-  const body = (await login.json()) as { user?: Me | null; mfa_required?: boolean };
-  expect(body.mfa_required, `${email} must not need two-step verification`).toBe(false);
-  if (!body.user) throw new Error(`Adding ${email} returned no user`);
-  return body.user;
 }
 
 test('07 switcher across two tabs, including the stale tab', async ({ browser }) => {

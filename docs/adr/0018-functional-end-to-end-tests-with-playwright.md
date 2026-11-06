@@ -73,7 +73,9 @@ Constraints:
 - **Not in CI for now.** The suite is run by hand before merging changes to the screens it covers. A CI job needs
   the owner's OK for the minutes and a pull request of its own
   ([FU-24](../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Changed on 2026-11-05: weekly and
-  by hand in CI ([amendment](#amendment-2026-11-05-weekly-and-by-hand-in-ci)).
+  by hand in CI ([amendment](#amendment-2026-11-05-weekly-and-by-hand-in-ci)); and the same day: 47 journeys, Firefox
+  and WebKit by hand, axe-core, two phone sizes and a CLI step ([second
+  amendment](#amendment-2026-11-05-more-journeys-the-owners-answers-extra-browsers-axe-phone-sizes-the-cli-step)).
 
 ## Consequences
 
@@ -84,7 +86,8 @@ Constraints:
 - A renamed label changes the selectors with it (they come from the locale bundles); a removed key fails.
 - The screenshot specs and the journeys are separated: a plain `playwright test` cannot overwrite the published
   screenshots.
-- The suite runs against the stack a developer already has, in about 2½ minutes on a warm development stack.
+- The suite runs against the stack a developer already has, in about 2½ minutes on a warm development stack (the
+  ten journeys of 2026-11-04; see the second amendment for the 47 of 2026-11-05).
 
 **Harder**
 
@@ -136,12 +139,69 @@ the Playwright report and the traces as an artifact for 5 days (journey 01 keeps
 above). Details: [testing.md §10](../testing.md#10-ci-pipeline),
 [FU-24](../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci).
 
+## Amendment (2026-11-05): more journeys, the owner's answers, extra browsers, axe, phone sizes, the CLI step
+
+At the product owner's request of 2026-11-05 to "cover maximum of features available in the application"
+([FU-23](../follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), the suite grew
+from 10 to 47 journeys (49 tests) in 20 spec files, and the owner answered the questions it raised
+([USER_DECISIONS.md](../design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)). The decision above
+stands, with these changes:
+
+- **More journeys, grouped by number:** 11 to 19 accounts and sign-in, 20 to 29 administration, 30 to 38 cases,
+  documents, analysis and drafting, 40 to 48 the India profile, the Hindi and Marathi interface, phone width and
+  accessibility. Each group has a helper module of its own (`functional/support-g1.ts` to `support-g4.ts`); the shared
+  helpers in `functional/support.ts` grew (two-step sign-in, accounts, cases and documents through the API, the firm
+  and AI settings with their restores). Four files keep no trace and no screenshot, because their journeys type or
+  show a fresh user's secrets (`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`).
+- **English against the Hungarian demo firm, now with three firms:** the run language and firm stay `en` and `hu`, but
+  journeys 40 to 44 and 48 sign in to the Indian demo firm's own accounts, in their seeded interface languages (Hindi,
+  Marathi), and restore those languages; the default seed's three firms are needed.
+- **A fresh user for every journey that changes an account** (the answer "6b"): with the invitations this needs, a run
+  no longer fits the per-IP limits, so a test stack of the journeys runs with `VERDICTUM_RATE_LIMIT_ENABLED=false`
+  (never production; the per-account lockout stays on), the weekly CI run too since pull request #62. A one-line
+  switch (`SHARE_ACCOUNT_USER` in `support-g1.ts`) shares one fresh user per worker instead, and the suite then fits a
+  stack with the limits on, one run per 15 minutes.
+- **A test-only CLI step** (the answers "4b" and "19a"): journey 11 expires an invitation with `python -m
+  verdictum.cli expire-invitation` through the environment variable `E2E_CLI`, the command that runs the stack's CLI
+  (in CI the stack's `docker compose … exec -T api`); unset, the step is skipped with an annotation and the journey
+  passes. It is spawned without a shell, the same on Windows and Linux.
+- **Firefox and WebKit:** two more projects, `functional-firefox` and `functional-webkit`, with `default: false` and a
+  timeout of 360 seconds, started by hand with `npm run e2e:browsers` (the answer "13a"); neither `npm run e2e` nor
+  the weekly CI run starts them. The lockout journey runs in Chromium only ("5a").
+- **A new development dependency:** `@axe-core/playwright` 4.14.0 (MPL-2.0, [third-party.md](../third-party.md); the
+  answer "11a"), which revises "no new dependency" above. Journeys 47 and 48 run its WCAG 2.0 to 2.2 A and AA rules
+  next to their own checks, and fail on critical, serious and moderate violations ("12b") unless a documented
+  `ALLOW_LIST` entry accepts one; each entry is an open defect (OB-16 to OB-19).
+- **Phone sizes:** journeys 45 and 46 run at 390 × 844 and at 360 × 740 (`PHONE_SIZES`, "14b") with touch and a mobile
+  viewport.
+- **Application changes with the journeys:** the defects the journeys found were fixed in the same pull request with
+  their own tests ("1a", "15a"; OB-8 to OB-15), and new recovery codes were built ("2b"); test ids came only with the
+  new recovery-code form.
+- **Longer timeouts** for the journeys with the longest background work (35 and 37: 300 seconds; 38, which waits for
+  up to three batch polls of 60 seconds: 360 seconds; 47 and 48: twice the project's), the owner's "fine as of now"
+  ("9").
+- **Parallel runs:** Playwright empties its output folder at the start of a run, so two runs from one checkout need an
+  `--output` folder each.
+
+Consequences: the suite covers most workflows of the application in a browser, and the work on it found fourteen
+defects (OB-8 to OB-21, [open-bugs.md](../open-bugs.md)); a run takes far longer than the ten journeys' 2½ minutes (to
+be recorded) and changes more data on its stack (fresh users, inactive templates and categories, firm B's India
+categories); the stack of the journeys must run without rate limits, so it must never be a shared or production stack.
+What the journeys still leave out is in [testing.md §13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-25 to
+FU-32. The "Revisit when" item on the size of the suite applies now: parallel workers with one firm per worker, or a
+stack per worker, would shorten a run.
+
 ## References
 
-- `frontend/playwright.config.ts`, `frontend/package.json` (`e2e`, `e2e:functional`, `screenshots*`),
-  `frontend/e2e/run-screenshots.js`, `.github/workflows/browser-journeys.yml`
+- `frontend/playwright.config.ts`, `frontend/package.json` (`e2e`, `e2e:functional`, `e2e:browsers`, `screenshots*`;
+  the devDependency `@axe-core/playwright`), `frontend/e2e/run-screenshots.js`, `.github/workflows/browser-journeys.yml`
 - `frontend/e2e/functional/mfa.spec.ts` (01), `auth.spec.ts` (07), `documents.spec.ts` (02 to 04), `ai.spec.ts`
-  (05, 06, 08), `access.spec.ts` (09, 10), `support.ts`; `frontend/e2e/support/`
+  (05, 06, 08), `access.spec.ts` (09, 10), `accounts.spec.ts` (11 to 15, 19), `users.spec.ts` (16, 17),
+  `switcher.spec.ts` (18), `admin.spec.ts` (20, 22, 23, 29), `admin-mfa.spec.ts` (21), `admin-reports.spec.ts` (24
+  to 27), `isolation.spec.ts` (28), `cases.spec.ts` (30 to 32), `case-documents.spec.ts` (33, 34),
+  `analysis.spec.ts` (35), `drafting.spec.ts` (36 to 38), `india.spec.ts` (40 to 42), `languages.spec.ts` (43, 44),
+  `phone.spec.ts` (45, 46), `a11y.spec.ts` (47, 48), `support.ts`, `support-g1.ts` to `support-g4.ts`,
+  `support-cli.ts`; `frontend/e2e/support/`; `backend/verdictum/cli.py` (`expire-invitation`)
 - [frontend/e2e/README.md](../../frontend/e2e/README.md#functional-journeys),
   [testing.md §6.1](../testing.md#61-functional-browser-journeys-playwright),
   [ADR 0012](0012-offline-demo-provider.md), [ADR 0017](0017-multiple-signed-in-accounts-per-browser.md),

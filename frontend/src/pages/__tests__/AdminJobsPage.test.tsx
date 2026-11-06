@@ -114,6 +114,32 @@ describe('AdminJobsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('says so when the job no longer exists (404): the list refresh removes its row and the dialog with it', async () => {
+    const api = setup([FAILED, SUCCEEDED]);
+    api.on('POST', `/api/admin/jobs/${FAILED.id}/retry`, () => {
+      // Deleted with its document meanwhile: the fresh list no longer has it.
+      api.on('GET', '/api/admin/jobs', { items: [SUCCEEDED], total: 1 });
+      return errorResponse(404, 'not_found');
+    });
+    const { user } = render();
+    await screen.findAllByTestId('job-row');
+    const listLoads = api.callsTo('GET', '/api/admin/jobs').length;
+    await user.click(screen.getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Újraindítás' }));
+
+    expect(
+      await screen.findByText('A feladat már nem létezik, például mert a dokumentumát törölték. A lista frissült.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('A feladat nem indítható újra')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByTestId('job-row')).toHaveLength(1));
+    expect(api.callsTo('GET', '/api/admin/jobs').length).toBeGreaterThan(listLoads);
+    expect(screen.getByTestId('job-row')).toHaveAttribute('data-status', 'succeeded');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText('A feladat újra a várakozási sorba került.')).not.toBeInTheDocument();
+    expect(api.callsTo('POST', `/api/admin/jobs/${FAILED.id}/retry`)).toHaveLength(1);
+  });
+
   it('keeps the dialog open with the translated error for other failures', async () => {
     const api = setup([FAILED]);
     api.on('POST', `/api/admin/jobs/${FAILED.id}/retry`, () => errorResponse(403, 'forbidden'));

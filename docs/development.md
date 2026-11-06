@@ -197,7 +197,7 @@ The settings most useful in development (the complete table with every default a
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `true` to run the worker inside the API process |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `none` if Tesseract is not installed and you want to skip the attempt |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng` if your Tesseract has no Hindi and Marathi models: Hindi and Marathi scans then get `ocr_language_unavailable` instead of an English-only reading ([§9](#9-ocr-tesseract-on-a-developer-machine)) |
-| `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | `false` only while debugging repeated logins locally |
+| `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | `false` only while debugging repeated logins locally, and on a test stack of its own for the functional browser journeys ([§8.3](#83-functional-browser-journeys)); never in production. The per-account lockout stays on |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `DEBUG` for more detail (still JSON, still redacted) |
 | `VERDICTUM_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` | Add an origin if you serve the SPA from another host or port |
 
@@ -419,6 +419,36 @@ mode, `--only`, `--skip-ai`,
 password, `--password-stdin`, the password policy, configuration and validation errors without secrets, tampered
 sample files and existing accounts.
 
+### 7.2 Testing aid: expire an invitation
+
+`expire-invitation` (since 2026-11-05) makes a pending invitation expire now, so that the invalid-invitation page of
+an expired link can be checked in a browser without moving a clock (journey 11 of the browser journeys,
+[§8.3](#83-functional-browser-journeys)). It is a testing aid, and the product owner allowed it in every deployment
+(answer "19a" of 2026-11-05,
+[USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)): it does less than an
+administrator's *Revoke*, and it is audited.
+
+```bash
+cd backend
+.venv/Scripts/python.exe -m verdictum.cli expire-invitation --firm-slug horvath-legal --email invitee@horvath-legal.example
+.venv/Scripts/python.exe -m verdictum.cli expire-invitation --invitation-id <uuid>   # the id of GET /api/admin/invitations
+docker compose exec -T api python -m verdictum.cli expire-invitation --invitation-id <uuid>   # the compose stack
+```
+
+- **Selection:** `--invitation-id`, or `--firm-slug` together with `--email` (trimmed and lower-cased); given
+  together, all of them must match. Only pending invitations match (not accepted, not revoked, not expired);
+  inviting an address again revokes its earlier pending invitation, so a firm and an address normally match one.
+- **Effect:** `expires_at` is set to now. The link then shows the invalid-invitation page
+  (`GET /api/invitations/{token}` and the accept answer `404 not_found`), and *Admin > Users* no longer lists it.
+  The audit row is `invitation.expired` without an actor (shown as "System / unknown"), with
+  `{email, role, via: "cli"}`, written in the invitation's firm.
+- **Output:** exit code 0 and one line per invitation (`Expired invitation <id> for <email> in firm <slug>
+  (expires_at …; testing aid)`); exit code 2 and `error: …` on standard error when nothing matches (also on a
+  second run), for an unknown slug, an invalid address or incomplete options. The command never sees the token
+  (only its hash is stored), so it can print no link.
+- **Tests:** `backend/tests/test_cli_worker.py` and, on PostgreSQL as the RLS-bound application role,
+  `backend/tests/test_postgres_rls.py`.
+
 ## 8. Trying it with the sample case
 
 `samples/` contains five fictional Hungarian case documents (a construction-contract payment dispute), a
@@ -495,35 +525,48 @@ screenshots.
 
 ### 8.3 Functional browser journeys
 
-`frontend/e2e/functional/` holds ten Playwright journeys that carry out the main workflows in Chromium against a
-running stack: sign-in with two-step verification, the upload of a PDF, a Word file and a scan until processed,
-search, the facts analysis step, Q&A with the source drawer, drafting with a hand-edited version and the Word
-download, the account switcher across tabs with a stale tab, the "AI budget used up" screens, an admin page refused
-to a lawyer and the language switch ([Testing §6.1](testing.md#61-functional-browser-journeys-playwright),
-[ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
+`frontend/e2e/functional/` holds 47 Playwright journeys (49 tests, the two phone journeys at two sizes) that carry out
+the workflows in Chromium against a running stack: the ten core workflows of 2026-11-04 (sign-in with two-step
+verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
+switcher, the "AI budget used up" screens, an admin page refused, the language switch) and since 2026-11-05 accounts
+and sign-in (11 to 19), administration (20 to 29), cases, documents, analysis and drafting (30 to 38), and the India
+profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48) ([Testing
+§6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
+0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 
 ```bash
 cd frontend
-npx playwright install chromium        # once per machine
+npx playwright install chromium        # once per machine (firefox webkit too for e2e:browsers)
 npm run e2e                            # = npm run e2e:functional; target http://localhost:5173
 npm run e2e -- --grep "05 Q&A"         # one journey, by its number and title
 E2E_BASE_URL=http://localhost:8080 npm run e2e   # the compose stack behind Caddy
+npm run e2e:browsers                   # Chromium, Firefox and WebKit, by hand only
 ```
 
 They need the stack of [§4](#4-running-the-app-locally) with the demo provider, a worker
-(`VERDICTUM_WORKER_EMBEDDED=true` or `make dev-worker`) and the demo seed, and they run in English against the
-Hungarian demo firm (leave `E2E_LANG` and `E2E_FIRM` unset). They **change data**: run them against a freshly
-seeded stack of their own, never against the one you capture screenshots from, and reseed a fresh database before
-the next screenshot run. Run one at a time per stack: journeys 08 and 10 change two firms' AI budgets and a user's
-language for a while. They are re-runnable on a used stack (unique names per run, clean-up in `finally`, and the
-budgets and the language restored by the spec file's `afterEach` after a failure or a timeout too), but the
-per-user AI limit of 30 requests an hour, kept in the database, allows about 15 full runs an hour. Without
-Tesseract the scan journey checks the "Text recognition unavailable" branch, with it the recognised text. Details,
-the data policy and how to write a journey: [frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys).
-In CI they run only weekly and by hand (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
+(`VERDICTUM_WORKER_EMBEDDED=true` or `make dev-worker`), the demo seed with its three demo firms, and an API started
+with `VERDICTUM_RATE_LIMIT_ENABLED=false`: every journey that changes an account invites a fresh user, more than the
+invitation limits per IP allow (the product owner's answer "6b"; with `SHARE_ACCOUNT_USER = true` in
+`functional/support-g1.ts` one run per 15 minutes fits a stack with the limits on). Never switch the limits off on a
+shared or production stack. They run in English against the Hungarian demo firm (leave `E2E_LANG` and `E2E_FIRM`
+unset) and sign in to the Indian demo firm's accounts by name. Journey 11 also checks an expired invitation link when
+`E2E_CLI` holds the command that runs the stack's CLI ([§7.2](#72-testing-aid-expire-an-invitation)): for the compose
+stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`, for a local stack a script
+that runs `.venv/Scripts/python -m verdictum.cli "$@"` from `backend/`; unset, that step is skipped with an
+annotation.
+
+They **change data**: run them against a freshly seeded stack of their own, never against the one you capture
+screenshots from, and reseed a fresh database before the next screenshot run. Run one at a time per stack: journeys
+change firm-wide settings and users' languages for a while. Two runs from one checkout at the same time need an
+`--output` folder each, because a run empties its output folder when it starts. They are re-runnable on a used stack
+(unique names per run, clean-up in `finally` or through `deferCleanup`, which the spec file's `afterEach` runs after a
+failure or a timeout too). Without Tesseract the scan journeys 02 and 40 check the "Text recognition unavailable"
+branch, with it the recognised text. Details, the data policy, the defaults the owner can change and how to write a
+journey: [frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run only weekly and by
+hand, in Chromium (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
 [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on a pull request: run them before you
-merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with
-`gh workflow run browser-journeys.yml --ref <branch>` (about 5 Actions minutes).
+merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with `gh workflow run
+browser-journeys.yml --ref <branch>`.
 
 ## 9. OCR (Tesseract) on a developer machine
 
@@ -587,7 +630,7 @@ added.
 │   │   ├── db.py                engine/session factory, UTC datetimes, tenant (RLS) hook set_tenant()
 │   │   ├── jobs.py              PostgreSQL/SQLite job queue: enqueue, claim, retry, stale-lock recovery
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
-│   │   ├── cli.py               python -m verdictum.cli create-admin
+│   │   ├── cli.py               python -m verdictum.cli create-admin (and expire-invitation, a testing aid)
 │   │   ├── seed/                python -m verdictum.seed: fictional demo data (§7.1)
 │   │   ├── ocr_selftest.py      python -m verdictum.ocr_selftest: Hindi/Marathi OCR proof (§9)
 │   │   ├── languages.py         content languages, legal profiles, OCR models, thresholds, page labels
@@ -817,7 +860,8 @@ the change relates to.
   - `Backend (full suite on PostgreSQL)` runs on pushes to `main` and on manual runs, not on pull requests.
   - The functional Playwright journeys have a workflow of their own, `.github/workflows/browser-journeys.yml`
     (*Browser journeys*; the owner's choice of 2026-11-05): weekly on Monday on `main`, by hand on any branch, and
-    on a pull request that changes that file; about 5 minutes a run.
+    on a pull request that changes that file, in Chromium (the ten journeys of 2026-11-04 took about 5 minutes a
+    run; the 47 of 2026-11-05 took 15.4 minutes locally on the Docker stack on 2026-11-06, a CI run somewhat more).
   - Push as few times as possible: every push starts a run, and a cancelled run still costs the minutes it used.
     A commit that only records a pull request number (for example in [follow-ups.md](follow-ups.md)) carries
     `[skip ci]` in its message; the run of the commit before it then counts.
@@ -894,5 +938,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the other workflows | Since 2026-11-04 ten functional journeys in `frontend/e2e/functional/` drive the main workflows end to end (sign-in with two-step verification, upload until processed, search, the facts step, Q&A, drafting and the Word export, the account switcher, the AI budget stop, an admin page refused, the language switch; [§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). The journeys run in CI only weekly and by hand since 2026-11-05 ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request, and the other workflows, the Indian demo firm, phone widths and other browsers have no journey yet ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |

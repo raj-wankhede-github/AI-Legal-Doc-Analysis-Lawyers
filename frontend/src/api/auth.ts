@@ -30,6 +30,8 @@ import type {
   Meta,
   MfaDisableRequest,
   MfaEnableResponse,
+  MfaRecoveryCodesRequest,
+  MfaRecoveryCodesResponse,
   MfaSetupResponse,
   MfaVerifyRequest,
   SessionInfo,
@@ -102,6 +104,9 @@ export const authApi = {
   mfaSetup: () => api.post<MfaSetupResponse>('/api/auth/mfa/setup'),
   mfaEnable: (body: MfaVerifyRequest) => api.post<MfaEnableResponse>('/api/auth/mfa/enable', body),
   mfaDisable: (body: MfaDisableRequest) => api.post<void>('/api/auth/mfa/disable', body),
+  /** A new set of recovery codes (shown once); every earlier code stops working. */
+  mfaRecoveryCodes: (body: MfaRecoveryCodesRequest) =>
+    api.post<MfaRecoveryCodesResponse>('/api/auth/mfa/recovery-codes', body),
   listSessions: (signal?: AbortSignal) => api.get<SessionInfo[]>('/api/auth/sessions', { signal }),
   revokeSession: (sessionId: string) => api.delete<void>(apiPath`/api/auth/sessions/${sessionId}`),
   getInvitation: (token: string, signal?: AbortSignal) =>
@@ -196,14 +201,91 @@ export function takeCacheResetMark(queryClient: QueryClient): string | null | un
 const shownUserFor = new WeakMap<QueryClient, string>();
 
 /**
+ * Per client: present while the tab is signed out because it signed out itself and nobody was left
+ * ({@link markSignedOutHere}), until the layout shows a user again. The value is the account the tab showed before
+ * (`null`: none known).
+ */
+const signedOutHereFor = new WeakMap<QueryClient, string | null>();
+
+/**
+ * `sessionStorage` key (this tab only) of the account the tab's return paths belong to ({@link returnPathOwner}). It
+ * survives a new page load of the tab: Back to a page loaded before a reload, or a link typed in after a sign-out,
+ * reaches the sign-in page with a `next` but with none of the previous page load's memory.
+ */
+export const RETURN_PATH_OWNER_KEY = 'verdictum.auth.return-path-owner';
+
+function storeReturnPathOwner(userId: string): void {
+  try {
+    window.sessionStorage.setItem(RETURN_PATH_OWNER_KEY, userId);
+  } catch {
+    // Storage unavailable: the owner known in this page load still applies.
+  }
+}
+
+function storedReturnPathOwner(): string | null {
+  try {
+    return window.sessionStorage.getItem(RETURN_PATH_OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `sessionStorage` key (this tab only) of the tab's own sign-out ({@link markSignedOutHere}), so that it also covers
+ * a later page load of the tab reached with Back or Forward (the product owner's answer of 2026-11-05, "17b"): that
+ * page load, too, reaches the sign-in page without a `next`. A link typed or pasted into the tab starts a new page
+ * load that keeps its `next` for the account that signed out ("16a"). Removed when a user is shown again.
+ */
+export const SIGNED_OUT_HERE_KEY = 'verdictum.auth.signed-out-here';
+
+/** Set when the browser restores this page load from its back/forward cache (`pageshow` with `persisted`). */
+let restoredFromHistory = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) restoredFromHistory = true;
+  });
+}
+
+/** Whether this page load came from the tab's history (Back or Forward), not from a link, an address or a reload. */
+function reachedThroughHistory(): boolean {
+  if (restoredFromHistory) return true;
+  try {
+    const [entry] = window.performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    return entry?.type === 'back_forward';
+  } catch {
+    return false;
+  }
+}
+
+function storeSignedOutHere(signedOut: boolean): void {
+  try {
+    if (signedOut) window.sessionStorage.setItem(SIGNED_OUT_HERE_KEY, '1');
+    else window.sessionStorage.removeItem(SIGNED_OUT_HERE_KEY);
+  } catch {
+    // Storage unavailable: the sign-out of this page load still applies.
+  }
+}
+
+function storedSignedOutHere(): boolean {
+  try {
+    return window.sessionStorage.getItem(SIGNED_OUT_HERE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Remembers the user whose pages the application layout shows. It outlives the layout: a tab can pass through the
  * sign-in pages while the browser's account changes (another tab added an account that still needs its second
  * factor, or signed out of every account and signed in as someone else). The layout that mounts afterwards then
  * still sees the change, and the sign-in pages never open the previous account's page as the new one (`next`,
- * `returnPathFor` in `auth/redirect.ts`).
+ * `returnPathFor` in `auth/redirect.ts`). A user shown again ends the tab's own sign-out ({@link signedOutHere}).
  */
 export function rememberShownUser(queryClient: QueryClient, userId: string): void {
   shownUserFor.set(queryClient, userId);
+  signedOutHereFor.delete(queryClient);
+  storeSignedOutHere(false);
+  storeReturnPathOwner(userId);
 }
 
 /** The user whose pages this tab showed last (`null`: none since the tab was loaded or signed out here). */
@@ -211,9 +293,40 @@ export function lastShownUser(queryClient: QueryClient): string | null {
   return shownUserFor.get(queryClient) ?? null;
 }
 
-/** Forgets the shown user: this tab signed out and nobody is left, so the next sign-in starts afresh. */
-export function forgetShownUser(queryClient: QueryClient): void {
+/**
+ * This tab signed out of `signedOutId` and nobody is left (called before `me` becomes `null`). The shown user is
+ * forgotten, so the next sign-in starts afresh: the layout announces no account change. Until a user is shown
+ * again, the tab is marked as signed out here ({@link signedOutHere}) and the account it showed stays the owner
+ * of any return path ({@link returnPathOwner}).
+ */
+export function markSignedOutHere(queryClient: QueryClient, signedOutId: string | null): void {
+  const owner = shownUserFor.get(queryClient) ?? signedOutId;
+  signedOutHereFor.set(queryClient, owner);
   shownUserFor.delete(queryClient);
+  storeSignedOutHere(true);
+  if (owner) storeReturnPathOwner(owner);
+}
+
+/**
+ * True while this tab is signed out because it signed out itself ({@link markSignedOutHere}), in this page load or
+ * in an earlier one when this page load was reached with Back or Forward ({@link SIGNED_OUT_HERE_KEY}). The route
+ * guards then send it to the sign-in page without the page it was on (no `next`, also when Back leads to one of the
+ * previous account's pages): the address bar never keeps that account's page or case id, and nobody is sent back to
+ * it. A session that ended otherwise (expired, revoked, signed out in another tab) and a link typed or pasted into
+ * the tab keep their `next`.
+ */
+export function signedOutHere(queryClient: QueryClient): boolean {
+  return signedOutHereFor.has(queryClient) || (storedSignedOutHere() && reachedThroughHistory());
+}
+
+/**
+ * The account a return path (`next`) of this tab's sign-in pages belongs to: the user whose pages the tab showed
+ * last, else the account it signed out of itself, else the one an earlier page load of the tab showed
+ * ({@link RETURN_PATH_OWNER_KEY}); `null`: none (a link opened in a new tab). Only that account follows the return
+ * path (`returnPathFor` in `auth/redirect.ts`).
+ */
+export function returnPathOwner(queryClient: QueryClient): string | null {
+  return shownUserFor.get(queryClient) ?? signedOutHereFor.get(queryClient) ?? storedReturnPathOwner();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -360,7 +473,9 @@ async function nextSignedInAccount(signedOut: Me | null): Promise<Me | null> {
  * Signs out of the account this tab shows. Local state (the `me` probe and every cached query) is
  * changed only once the server has ended the session ({@link endSession}); when that fails the user
  * stays signed in, so the caller can say so instead of confirming a sign-out that did not happen. When
- * another account of the browser takes over, `me` becomes that account ({@link SignOutResult.next}).
+ * another account of the browser takes over, `me` becomes that account ({@link SignOutResult.next}). When
+ * nobody is left, the tab is marked as signed out here before `me` becomes `null` ({@link markSignedOutHere}), so
+ * the route guards that see it signed out send it to the sign-in page without the page it was on.
  */
 export function useLogout() {
   const queryClient = useQueryClient();
@@ -370,21 +485,21 @@ export function useLogout() {
       await endSession();
       return { signedOut, next: await nextSignedInAccount(signedOut) };
     },
-    onSuccess: async ({ next }) => {
-      if (!next) forgetShownUser(queryClient);
+    onSuccess: async ({ signedOut, next }) => {
+      if (!next) markSignedOutHere(queryClient, signedOut?.id ?? null);
       await replaceMe(queryClient, next);
       postAccountChanged();
     },
   });
 }
 
-/** Signs out of every account signed in to this browser. */
+/** Signs out of every account signed in to this browser (marked as signed out here, as {@link useLogout}). */
 export function useLogoutAll() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: endAllSessions,
     onSuccess: async () => {
-      forgetShownUser(queryClient);
+      markSignedOutHere(queryClient, queryClient.getQueryData<Me | null>(authKeys.me)?.id ?? null);
       await replaceMe(queryClient, null);
       postAccountChanged();
     },
@@ -432,6 +547,18 @@ export function useMfaDisable() {
   });
 }
 
+/**
+ * `POST /api/auth/mfa/recovery-codes` (password + TOTP or recovery code): a new set of recovery codes, which the
+ * caller shows once; every earlier code stops working. Two-step verification, `me` and the sessions stay as they
+ * are, so nothing is refreshed.
+ */
+export function useRegenerateRecoveryCodes() {
+  return useMutation({
+    mutationFn: (body: MfaRecoveryCodesRequest) => authApi.mfaRecoveryCodes(body),
+    gcTime: 0,
+  });
+}
+
 export function useSessions() {
   const { data: me } = useMe();
   return useQuery({
@@ -449,17 +576,29 @@ export function useRevokeSession() {
   });
 }
 
-/** Public invitation lookup; never retried (invalid tokens are a normal outcome). */
-export function useInvitation(token: string | undefined) {
+/**
+ * Public invitation lookup; never retried (invalid tokens are a normal outcome). Pass `enabled: false` while the
+ * invitation is being accepted and after it was: see {@link useAcceptInvitation}.
+ */
+export function useInvitation(token: string | undefined, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: authKeys.invitation(token ?? ''),
     queryFn: ({ signal }) => authApi.getInvitation(token ?? '', signal),
-    enabled: !!token,
+    enabled: enabled && !!token,
     retry: false,
     staleTime: Infinity,
   });
 }
 
+/**
+ * Accepts an invitation and signs the new user in. Signing in drops every cached query of the previous identity
+ * ({@link replaceMe}), the invitation lookup too, while the invitation page is still mounted (until the dashboard's
+ * code and texts have loaded, the router's transition keeps it). A lookup still enabled would then fetch the used
+ * invitation again: a `404` that counts as an invitation page view against the per-IP limit and shows the
+ * invalid-invitation page for a moment. So the page turns its lookup off from the moment it submits
+ * (`useInvitation(token, { enabled: !(accept.isPending || accept.isSuccess) })`); a failed attempt turns it on
+ * again, and the invitation already loaded is shown without a new request (`staleTime: Infinity`).
+ */
 export function useAcceptInvitation(token: string) {
   const queryClient = useQueryClient();
   return useMutation({

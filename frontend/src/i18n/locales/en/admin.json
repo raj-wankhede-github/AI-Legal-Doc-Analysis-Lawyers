@@ -310,6 +310,7 @@
       "auth_mfa_disabled": "Two-step verification disabled",
       "auth_mfa_failure": "Failed two-step verification",
       "auth_mfa_verified": "Successful two-step verification",
+      "auth_mfa_recovery_codes_regenerated": "New recovery codes made",
       "auth_password_changed": "Password changed",
       "auth_password_failure": "Failed password change",
       "auth_session_revoked": "Session revoked",
@@ -322,6 +323,7 @@
       "user_unlocked": "Sign-in lock removed",
       "invitation_accepted": "Invitation accepted",
       "invitation_revoked": "Invitation revoked",
+      "invitation_expired": "Invitation expired (testing command)",
       "case_created": "Case created",
       "case_updated": "Case updated",
       "case_deleted": "Case deleted",
@@ -408,6 +410,7 @@
     "retry_label": "Retry {{kind}} job",
     "retry_title": "Retry job",
     "retry_message": "The “{{kind}}” job is queued again and its attempt counter is reset. The related document, analysis or draft status is updated accordingly.",
+    "retry_gone": "The job no longer exists, for example because its document was deleted. The list has been refreshed.",
     "retried": "The job was queued again.",
     "not_retryable": {
       "title": "The job cannot be retried",

@@ -10,8 +10,8 @@ Setup (once per module, in a temporary database — never the shared test databa
 The tests then connect as the application role (as the API and the worker do in production) and check
 isolation, fail-closed behaviour without a tenant, cross-tenant write rejection, the audit-log rules, the
 full-text search plans per search profile (hungarian, english, deva) on the statement the search service
-builds, the ``verdictum.db`` ``after_begin`` hook, and finally an end-to-end API + worker flow on the RLS
-database.
+builds, the ``verdictum.db`` ``after_begin`` hook, an end-to-end API + worker flow on the RLS database, and
+the ``expire-invitation`` testing aid of the CLI.
 
 Requires ``VERDICTUM_TEST_DATABASE_URL`` with a role allowed to CREATE DATABASE / CREATE ROLE.
 """
@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, QueuePool
 
 from tests.conftest import ApiClient, build_test_settings
-from tests.factories import run_jobs
+from tests.factories import make_invitation, run_jobs
 from tests.test_admin_support import make_usage
 from tests.test_migrations import (
     RLS_EXEMPT_TABLES,
@@ -67,6 +67,7 @@ from verdictum.models import (
     DraftVersion,
     Firm,
     FirmBudgetAlert,
+    Invitation,
     Job,
     QAExchange,
     TaxonomyItem,
@@ -948,3 +949,49 @@ def test_ai_available_reads_the_firms_own_usage_under_rls(rls_env: RlsEnv, tmp_p
     finally:
         app.state.engine.dispose()
         override_settings(None)
+
+
+# --------------------------------------------------------------------------- expire-invitation (testing aid)
+def test_cli_expire_invitation_runs_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """``expire-invitation`` connected as the application role (as ``docker compose exec api`` runs it):
+    the invitation (no RLS) expires, and its audit row is written in the invitation's firm, visible only
+    there."""
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    a, b = rls_env.firm_a, rls_env.firm_b
+    factory = make_session_factory(rls_env.app_engine)
+    with factory() as db:
+        firm = db.get(Firm, a.firm_id)
+        assert firm is not None
+        email = f"invitee-{uuid.uuid4().hex[:8]}@rls.example.hu"
+        invitation, token = make_invitation(db, firm, email=email)
+        slug = firm.slug
+
+    def run(*args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(["expire-invitation", *args], settings=settings, stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    code, out, err = run("--firm-slug", slug, "--email", email)
+    assert code == 0, err
+    assert f"Expired invitation {invitation.id} for {email} in firm {slug}" in out
+    assert token not in out + err
+    with factory() as db:
+        stored = db.get(Invitation, invitation.id)
+        assert stored is not None and timeutils.ensure_utc(stored.expires_at) <= timeutils.utcnow()
+        assert stored.accepted_at is None and stored.revoked_at is None
+        expired = select(AuditEvent).where(
+            AuditEvent.action == "invitation.expired", AuditEvent.target_id == str(invitation.id)
+        )
+        assert db.scalars(expired).all() == []  # no tenant: no audit row is visible
+        set_tenant(db, b.firm_id)
+        assert db.scalars(expired).all() == []
+        db.rollback()
+        set_tenant(db, a.firm_id)
+        (event,) = db.scalars(expired).all()
+        assert (event.firm_id, event.actor_user_id) == (a.firm_id, None)
+        assert event.details == {"email": email, "role": "lawyer", "via": "cli"}
+
+    code, out, err = run("--invitation-id", str(invitation.id))
+    assert (code, out) == (2, "") and "no pending invitation matches" in err

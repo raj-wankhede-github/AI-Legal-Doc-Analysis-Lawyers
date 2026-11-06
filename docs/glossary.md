@@ -55,7 +55,7 @@ in the order a user meets them.
 | Meghívó | Invitation | One-time link, valid for 72 hours. There is no public registration. |
 | Kétlépcsős azonosítás | Two-step verification (MFA) | TOTP codes from an authenticator app |
 | Hitelesítő alkalmazás / hitelesítő kód | Authenticator app / verification code | A 6-digit code that changes every 30 seconds |
-| Helyreállítási kód | Recovery code | 10 single-use codes in the `xxxx-xxxx` format, shown once |
+| Helyreállítási kód | Recovery code | 10 single-use codes in the `xxxx-xxxx` format, shown once; *Új helyreállítási kódok készítése* (*Make new recovery codes*) replaces them with ten new ones |
 | Munkamenet / Aktív munkamenetek | Session / active sessions | Can be revoked per device |
 | Zárolva / Zárolás feloldása | Locked / unlock | Temporary lock after five failed sign-ins (15 minutes, doubling with each further failure up to 4 hours); an administrator can unlock |
 | Havi MI-keret | Monthly AI budget | In USD. Empty means unlimited; `0` disables AI. |

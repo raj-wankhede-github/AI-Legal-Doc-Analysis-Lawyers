@@ -57,6 +57,14 @@ export const BRAND_GOLD = '#B8964E';
 const FONT_STACK =
   "Inter, 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
+/**
+ * The element of a Modal's and a Drawer's title row (Mantine: `<header>`). Inside a dialog (`<section
+ * role="dialog">`) Chromium still maps a `<header>` to the banner landmark, so an open dialog gave the page two
+ * banners (journey 47's landmark check); a `div` keeps the row's look (Mantine styles it by class) and its
+ * contents (the title heading and the close button).
+ */
+export const DIALOG_HEADER_ELEMENT = 'div';
+
 export const theme = createTheme({
   primaryColor: 'navy',
   // Dark scheme: navy-5, not navy-4: white button text on navy-4 reached only 3.7:1 (axe), on
@@ -108,6 +116,10 @@ export const theme = createTheme({
     Tooltip: { defaultProps: { withArrow: true, openDelay: 150, multiline: true, maw: 360 } },
     Modal: { defaultProps: { centered: true, radius: 'md', overlayProps: { backgroundOpacity: 0.45, blur: 2 } } },
     Drawer: { defaultProps: { overlayProps: { backgroundOpacity: 0.35 } } },
+    // Mantine writes the title row of a Modal and a Drawer as <header>, which browsers expose as a second banner
+    // landmark while it is open: only the page header is one (see {@link DIALOG_HEADER_ELEMENT}).
+    ModalHeader: { defaultProps: { component: DIALOG_HEADER_ELEMENT } },
+    DrawerHeader: { defaultProps: { component: DIALOG_HEADER_ELEMENT } },
     TextInput: { defaultProps: { radius: 'md' } },
     PasswordInput: { defaultProps: { radius: 'md' } },
     Textarea: { defaultProps: { radius: 'md', autosize: true, minRows: 3 } },
@@ -170,6 +182,16 @@ export const FILLED_SHADES = { red: 9, teal: 9 } as const;
 /** Light-scheme meta line in a question bubble (navy-1): the dimmed grey reaches only 4.45:1 there. */
 export const QUESTION_META_TEXT = { light: DEFAULT_THEME.colors.gray[7], dark: DIMMED_TEXT.dark } as const;
 
+/**
+ * A meta line on a selected item's navy-light background (navy-1 in the light scheme: the version being viewed
+ * in a draft's history), where the dimmed grey reaches only 4.45:1 (axe color-contrast): the colours of
+ * {@link QUESTION_META_TEXT}, as the CSS variable `--vd-selected-meta` ({@link SELECTED_META_COLOR}).
+ */
+export const SELECTED_META_TEXT = QUESTION_META_TEXT;
+
+/** The colour of {@link SELECTED_META_TEXT} in the current colour scheme, for a `c` prop. */
+export const SELECTED_META_COLOR = 'var(--vd-selected-meta)';
+
 function filledVariables(): Record<string, string> {
   return Object.fromEntries(
     Object.entries(FILLED_SHADES).flatMap(([color, shade]) => [
@@ -192,6 +214,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     ),
     ...filledVariables(),
     '--vd-question-meta': QUESTION_META_TEXT.light,
+    '--vd-selected-meta': SELECTED_META_TEXT.light,
   },
   dark: {
     '--mantine-color-dimmed': DIMMED_TEXT.dark,
@@ -199,6 +222,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--mantine-color-navy-text': DARK_ANCHOR,
     ...filledVariables(),
     '--vd-question-meta': QUESTION_META_TEXT.dark,
+    '--vd-selected-meta': SELECTED_META_TEXT.dark,
   },
 });
 

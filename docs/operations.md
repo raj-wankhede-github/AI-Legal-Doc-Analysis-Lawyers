@@ -363,8 +363,8 @@ Rotate on a schedule agreed with the firm, and immediately if the key may have b
   re-issues the CSRF cookie. Doing the rotation in a quiet period and asking users to sign out first avoids
   confusion.
 - **MFA recovery codes stop working.** They are stored as HMACs under the active key only. TOTP codes keep
-  working. Users regain recovery codes by disabling and re-enabling MFA (needs password and a TOTP code; not
-  possible when the firm requires MFA) or after an admin **Reset MFA** followed by re-enrolment.
+  working. Users make new recovery codes on *Account security* (*Make new recovery codes*, with the password and
+  a TOTP code; since 2026-11-05, also when the firm requires MFA) or enrol again after an admin **Reset MFA**.
 - **Old data keeps the old key id.** There is no re-encryption tool yet: documents and MFA secrets encrypted
   under a retired key stay readable only while that key remains in `VERDICTUM_PREVIOUS_MASTER_KEYS`. Never
   remove a retired key while data encrypted with it may exist (including in backups you may restore).

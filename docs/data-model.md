@@ -368,7 +368,7 @@ application always filters by `firm_id`.
 | `mfa_enabled` | boolean | |
 | `mfa_secret_enc` | bytea, null | TOTP secret, AES-256-GCM with HKDF purpose `mfa-secrets` and AAD `mfa:<user id>` |
 | `mfa_pending_secret_enc` | bytea, null | Secret of an enrolment that has not been confirmed yet |
-| `mfa_recovery_hashes` | JSON, null | List of HMAC-SHA256 hashes (HKDF `tokens` key) of the 10 recovery codes. A used code is removed from the list |
+| `mfa_recovery_hashes` | JSON, null | List of HMAC-SHA256 hashes (HKDF `tokens` key) of the 10 recovery codes. A used code is removed from the list; new recovery codes (`POST /api/auth/mfa/recovery-codes`) replace the whole list |
 | `mfa_last_step` | integer, null | Last accepted TOTP time step (stops a code from being replayed) |
 | `failed_login_count` | integer | Lockout counter: 5 failures lock the account for 15 min, doubling up to 4 h (`api/auth.py`) |
 | `locked_until` | timestamptz, null | |
@@ -427,7 +427,7 @@ sessions".
 | `role` | varchar(20) | `admin` · `lawyer` · `assistant` |
 | `token_hash` | varchar(64) | Unique. SHA-256 of the 256-bit token, which is shown to the admin once |
 | `invited_by_id` | uuid, null | FK → `users` (SET NULL) |
-| `expires_at` | timestamptz | Creation time + 72 h (`services/admin/invitations.py`, `INVITATION_TTL`) |
+| `expires_at` | timestamptz | Creation time + 72 h (`services/admin/invitations.py`, `INVITATION_TTL`); set to now by the CLI testing aid `expire-invitation` (since 2026-11-05) |
 | `accepted_at`, `revoked_at` | timestamptz, null | Acceptance claims the row with a conditional UPDATE, so each link works only once |
 | `created_at` | timestamptz | |
 
@@ -752,20 +752,20 @@ the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17, rechecked 2026-10-27 and 2026-11-04; the `firm.*` and
+Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04 and 2026-11-05; the `firm.*` and
 `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the UI audit of
-2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04):
-`analysis.requested`, `audit.exported`, `auth.account.switched`, `auth.login.failure`, `auth.login.locked`,
-`auth.login.mfa_pending`,
-`auth.login.success`, `auth.logout`, `auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.verified`,
-`auth.password.changed`, `auth.password.failure`, `auth.session.revoked`,
-`case.created`, `case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`,
-`document.deleted`, `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`,
-`draft.deleted`, `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
-`firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02),
-`firm.ai_batch_drafting_changed`, `firm.ai_model_settings_changed`, `firm.defaults_installed`,
-`firm.legal_profile_changed`, `invitation.accepted`,
-`invitation.revoked`,
+2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
+`auth.mfa.recovery_codes_regenerated` with new recovery codes and `invitation.expired` with the CLI testing aid
+`expire-invitation` on 2026-11-05): `analysis.requested`, `audit.exported`, `auth.account.switched`,
+`auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`,
+`auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`,
+`auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`,
+`case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`, `document.deleted`,
+`document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`, `draft.deleted`,
+`draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
+`firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02), `firm.ai_batch_drafting_changed`,
+`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
+`invitation.expired` (a system event without actor, written by the CLI testing aid), `invitation.revoked`,
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
 `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,
 `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`, `user.unlocked`, `user.updated`.
@@ -1176,7 +1176,8 @@ appear only when the switch changed them) and `{"legal_profile": "in", "taxonomy
 ### 7.11 `users.mfa_recovery_hashes`
 
 A list of hex strings, one HMAC-SHA256 (HKDF-derived key) per unused recovery code. Codes are shown to the
-user once and never stored in plaintext.
+user once and never stored in plaintext. Enabling MFA writes ten; making new recovery codes (since 2026-11-05)
+replaces the list with ten new ones; disabling MFA or an administrator's reset clears it.
 
 ---
 

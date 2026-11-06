@@ -7,6 +7,7 @@ import { installFetchMock } from '../../test/fetchMock';
 import { renderWithProviders } from '../../test/utils';
 import {
   DARK_ANCHOR,
+  DIALOG_HEADER_ELEMENT,
   DIMMED_TEXT,
   FILLED_SHADES,
   gold,
@@ -15,6 +16,8 @@ import {
   navy,
   PRIMARY_SHADE_DARK,
   QUESTION_META_TEXT,
+  SELECTED_META_COLOR,
+  SELECTED_META_TEXT,
   theme,
 } from '../../theme';
 
@@ -199,6 +202,43 @@ describe('AppMantineProvider', () => {
     expect(contrast('#ffffff', DEFAULT_THEME.colors.red[5])).toBeLessThan(4.5);
     expect(contrast('#ffffff', DEFAULT_THEME.colors.teal[7])).toBeLessThan(4.5);
   });
+
+  it('gives the meta line of a selected item (the version being viewed) at least 4.5:1 on its background', () => {
+    installFetchMock();
+    renderWithProviders(<span>meta</span>);
+    const css = Array.from(document.querySelectorAll('style'), (style) => style.textContent).join('\n');
+    expect(css).toContain(`--vd-selected-meta: ${SELECTED_META_TEXT.light}`);
+    expect(css).toContain(`--vd-selected-meta: ${SELECTED_META_TEXT.dark}`);
+    expect(SELECTED_META_COLOR).toBe('var(--vd-selected-meta)');
+    // The selected version's background is the light primary colour: navy-1 in the light scheme.
+    expect(contrast(SELECTED_META_TEXT.light, navy[1])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(DIMMED_TEXT.light, navy[1])).toBeLessThan(4.5);
+  });
+
+  it.each(['Modal', 'Drawer'] as const)(
+    'writes the title row of an open %s as a div: the page keeps a single banner landmark',
+    async (kind) => {
+      installFetchMock();
+      const Overlay = kind === 'Modal' ? Modal : Drawer;
+      renderWithProviders(
+        <>
+          <header>Page header</header>
+          <Overlay opened onClose={() => undefined} title="Dialog title">
+            Body
+          </Overlay>
+        </>,
+      );
+      const dialog = await screen.findByRole('dialog');
+      expect(DIALOG_HEADER_ELEMENT).toBe('div');
+      expect(dialog.querySelector('header')).toBeNull();
+      const titleRow = dialog.querySelector(`.mantine-${kind}-header`);
+      expect(titleRow?.tagName).toBe('DIV');
+      // The row keeps the title heading and the close button.
+      expect(within(titleRow as HTMLElement).getByRole('heading', { name: 'Dialog title' })).toBeInTheDocument();
+      expect(within(titleRow as HTMLElement).getByRole('button')).toBeInTheDocument();
+      expect(document.querySelectorAll('header')).toHaveLength(1);
+    },
+  );
 
   it('gives the meta line of a question bubble at least 4.5:1 on the bubble', () => {
     installFetchMock();

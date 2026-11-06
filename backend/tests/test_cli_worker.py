@@ -1,4 +1,5 @@
-"""Bootstrap CLI (incl. legal profile and default installation) and background worker."""
+"""Bootstrap CLI (incl. legal profile and default installation), the ``expire-invitation`` testing aid and the
+background worker."""
 
 from __future__ import annotations
 
@@ -11,12 +12,22 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from tests.factories import login, make_firm, make_user
-from verdictum import cli, jobs, worker
+from tests.factories import login, make_firm, make_invitation, make_user
+from verdictum import cli, jobs, timeutils, worker
 from verdictum.errors import AppError
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
 from verdictum.legal_content.in_templates import IN_TEMPLATES
-from verdictum.models import AuditEvent, AuthSession, Firm, Job, RateLimitBucket, TaxonomyItem, Template, User
+from verdictum.models import (
+    AuditEvent,
+    AuthSession,
+    Firm,
+    Invitation,
+    Job,
+    RateLimitBucket,
+    TaxonomyItem,
+    Template,
+    User,
+)
 from verdictum.services.template_library import DEFAULT_TEMPLATES
 
 ADMIN_PASSWORD = "Iroda-Alapito-Jelszo-2026"
@@ -228,6 +239,151 @@ def test_create_admin_interactive_password_mismatch(settings, app, monkeypatch):
     args = [a for a in BASE_ARGS if a != "--password-stdin"]
     code, _, err = _run_cli(settings, *args)
     assert code == 2 and "do not match" in err
+
+
+# --------------------------------------------------------------------------- expire-invitation (testing aid)
+def _invitation_page(client, token: str) -> int:
+    return int(client.get(f"/api/invitations/{token}").status_code)
+
+
+def test_expire_invitation_by_firm_and_email_makes_the_link_invalid(settings, app, db, client, caplog):
+    caplog.set_level("DEBUG")
+    firm = make_firm(db, slug="horvath-legal")
+    admin = make_user(db, firm, role="admin")
+    invitation, token = make_invitation(db, firm, email="uj.ugyved@horvath-legal.example", invited_by=admin)
+    assert _invitation_page(client, token) == 200
+
+    caplog.clear()  # what the command logs (the test client's own request log names the token)
+    code, out, err = _run_cli(
+        settings,
+        "expire-invitation",
+        "--firm-slug",
+        "horvath-legal",
+        "--email",
+        " UJ.Ugyved@Horvath-Legal.example ",
+    )
+    assert code == 0, err
+    assert out.startswith(
+        f"Expired invitation {invitation.id} for uj.ugyved@horvath-legal.example in firm horvath-legal"
+    )
+    assert "testing aid" in out and err == ""
+    assert token not in out + err + caplog.text
+    assert invitation.token_hash not in out + err + caplog.text
+
+    db.expire_all()
+    stored = db.get(Invitation, invitation.id)
+    assert stored.expires_at is not None and stored.accepted_at is None and stored.revoked_at is None
+    assert timeutils.ensure_utc(stored.expires_at) <= timeutils.utcnow()
+    # The link now behaves like any expired one: the invalid-invitation page, no account.
+    assert _invitation_page(client, token) == 404
+    accept = client.post(
+        f"/api/invitations/{token}/accept",
+        json={"full_name": "Dr. Új Ügyvéd", "password": "Hosszu-Jelmondat-2026"},
+    )
+    assert accept.status_code == 404
+    assert db.scalar(select(User.id).where(User.email == "uj.ugyved@horvath-legal.example")) is None
+    login(client, admin)
+    assert client.get("/api/admin/invitations").json() == []
+
+    (event,) = db.scalars(select(AuditEvent).where(AuditEvent.action == "invitation.expired")).all()
+    assert (event.actor_user_id, event.firm_id, event.target_type, event.target_id) == (
+        None,
+        firm.id,
+        "invitation",
+        str(invitation.id),
+    )
+    assert event.details == {"email": "uj.ugyved@horvath-legal.example", "role": "lawyer", "via": "cli"}
+
+    # Expired is no longer pending: a second run finds nothing and changes nothing.
+    code, out, err = _run_cli(
+        settings,
+        "expire-invitation",
+        "--firm-slug",
+        "horvath-legal",
+        "--email",
+        "uj.ugyved@horvath-legal.example",
+    )
+    assert (code, out) == (2, "")
+    assert err.strip() == (
+        "error: no pending invitation matches (accepted, revoked and expired invitations are not pending)"
+    )
+    assert len(db.scalars(select(AuditEvent).where(AuditEvent.action == "invitation.expired")).all()) == 1
+
+
+def test_expire_invitation_by_id_and_every_filter_must_match(settings, app, db, client):
+    firm = make_firm(db, slug="kovacs-tarsai")
+    other_firm = make_firm(db, slug="horvath-legal")
+    invitation, token = make_invitation(db, firm, email="meghivott@kovacs-tarsai.example")
+    # The same address invited by another firm keeps its own, valid invitation.
+    _, other_token = make_invitation(db, other_firm, email="meghivott@kovacs-tarsai.example")
+
+    mismatched = _run_cli(
+        settings, "expire-invitation", "--invitation-id", str(invitation.id), "--firm-slug", "horvath-legal"
+    )
+    assert mismatched[0] == 2 and "no pending invitation matches" in mismatched[2]
+    wrong_email = _run_cli(
+        settings,
+        "expire-invitation",
+        "--invitation-id",
+        str(invitation.id),
+        "--email",
+        "masik@kovacs-tarsai.example",
+    )
+    assert wrong_email[0] == 2
+    unknown_firm = _run_cli(
+        settings, "expire-invitation", "--firm-slug", "nincs-ilyen", "--email", "a@b.example"
+    )
+    assert unknown_firm[0] == 2 and "no firm with the slug 'nincs-ilyen'" in unknown_firm[2]
+    unknown_id = _run_cli(settings, "expire-invitation", "--invitation-id", str(uuid.uuid4()))
+    assert unknown_id[0] == 2 and "no pending invitation matches" in unknown_id[2]
+    for incomplete in (("--email", "meghivott@kovacs-tarsai.example"), ("--firm-slug", "kovacs-tarsai"), ()):
+        code, _, err = _run_cli(settings, "expire-invitation", *incomplete)
+        assert code == 2 and "give --invitation-id, or --firm-slug together with --email" in err
+    bad_email = _run_cli(
+        settings, "expire-invitation", "--firm-slug", "kovacs-tarsai", "--email", "no-at-sign"
+    )
+    assert bad_email[0] == 2 and "invalid e-mail address" in bad_email[2]
+    assert _invitation_page(client, token) == 200  # nothing was changed so far
+
+    code, out, err = _run_cli(
+        settings,
+        "expire-invitation",
+        "--invitation-id",
+        str(invitation.id),
+        "--firm-slug",
+        "kovacs-tarsai",
+        "--email",
+        "meghivott@kovacs-tarsai.example",
+    )
+    assert code == 0, err
+    assert f"Expired invitation {invitation.id} " in out and out.count("Expired invitation") == 1
+    assert _invitation_page(client, token) == 404
+    assert _invitation_page(client, other_token) == 200
+
+    # A malformed id is refused by the argument parser (exit status 2 as well).
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["expire-invitation", "--invitation-id", "not-a-uuid"], settings=settings)
+    assert excinfo.value.code == 2
+
+
+def test_expire_invitation_leaves_accepted_and_revoked_invitations_alone(settings, app, db):
+    firm = make_firm(db, slug="kovacs-tarsai")
+    accepted, _ = make_invitation(db, firm, email="elfogadta@kovacs-tarsai.example")
+    revoked, _ = make_invitation(db, firm, email="visszavont@kovacs-tarsai.example")
+    accepted.accepted_at = timeutils.utcnow()
+    revoked.revoked_at = timeutils.utcnow()
+    db.commit()
+    before = {i.id: i.expires_at for i in (accepted, revoked)}
+    for invitation in (accepted, revoked):
+        by_id = _run_cli(settings, "expire-invitation", "--invitation-id", str(invitation.id))
+        by_address = _run_cli(
+            settings, "expire-invitation", "--firm-slug", "kovacs-tarsai", "--email", invitation.email
+        )
+        assert by_id[0] == by_address[0] == 2
+        assert "no pending invitation matches" in by_id[2]
+    db.expire_all()
+    assert {i.id: db.get(Invitation, i.id).expires_at for i in (accepted, revoked)} == before
+    assert db.scalars(select(AuditEvent).where(AuditEvent.action == "invitation.expired")).all() == []
 
 
 def test_run_maintenance_purges_expired_state(app, db, frozen_time):

@@ -23,15 +23,14 @@ The endpoints mentioned below are documented in detail in the [API reference](ap
 > tested by hand in a browser against the seeded Docker stack; the 61 confirmed bug reports of that campaign were
 > fixed, a follow-up pass the same day covered the category manager (§6.8), draft deletion (§2.12), manual paragraph
 > flags (§2.9) and the AI-budget stop (§6.7) and fixed seven more defects, and this document describes the behaviour
-> after those fixes. Since 2026-11-04 ten workflows are also
-> covered by functional end-to-end browser tests
-> ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)): sign-in with two-step verification,
-> uploads until processed, search, the facts step, Q&A with the source drawer, drafting with a hand-edited version
-> and the Word export, switching accounts across tabs, the AI-budget stop, an admin page refused to a lawyer and the
-> language switch; the others are not yet (see [section 8](#8-not-yet-implemented)). Switching between several signed-in
-> accounts (2026-11-04, [section 5](#5-account-workflows)) is covered by backend and component tests and, in Chromium,
-> by the functional journey 07 (two tabs, a stale tab and *Sign out of all accounts*). Gaps that affect workflows are
-> listed in [section 8](#8-not-yet-implemented).
+> after those fixes. Since 2026-11-04 the workflows are also covered by functional end-to-end browser tests
+> ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)): ten of the core workflows first, and
+> since 2026-11-05 47 journeys that cover most workflows of this document (accounts, administration, cases,
+> documents, analysis, Q&A, templates and drafting, the India profile and the Hindi and Marathi interface). Switching
+> between several signed-in accounts (2026-11-04, [section 5](#5-account-workflows)) is covered by backend and
+> component tests and, in Chromium, by journeys 07 (two tabs, a stale tab and *Sign out of all accounts*), 18
+> (*Continue as* and the three-account limit) and 46 (the phone drawer). Gaps that affect workflows are listed in
+> [section 8](#8-not-yet-implemented).
 
 ---
 
@@ -559,6 +558,7 @@ All of these live on Fiók biztonsága (Account security, `/account/security`, `
 | **Sign out of all accounts** | User menu → *Sign out of all accounts*, shown when more than one account is signed in. Ends every account of this browser (not the same users' sessions in other browsers) and goes to the sign-in page ("Signed out of all accounts."). Use it on a shared computer. | `POST /auth/logout-all` |
 | **Enrol MFA** | Start setup (QR code and secret) → scan with an authenticator app → enter a code → save the 10 recovery codes, which are shown once | `POST /auth/mfa/setup`, `POST /auth/mfa/enable` |
 | **Disable MFA** | Password and a current TOTP or an unused recovery code. Not possible when the firm requires MFA (`400 mfa_required_by_firm`). | `POST /auth/mfa/disable` |
+| **Make new recovery codes** (since 2026-11-05) | *Make new recovery codes* on *Account security* → password and a current TOTP or an unused recovery code → ten new codes, shown once (copy, download), that replace every earlier code; the notice says the previous ones no longer work. The other sessions stay signed in. Also when the firm requires MFA. | `POST /auth/mfa/recovery-codes` |
 | **Change password** | Current and new password. The policy: 12–128 characters, not equal to the e-mail or containing its local part, not a common password, not one repeated character, and different from the current one. Other sessions are signed out. | `POST /auth/password` |
 | **Forgotten password** | Not available: there is no self-service reset and an admin cannot set a password (see [section 8](#8-not-yet-implemented)). | none |
 | **Review sessions** | See active sessions (time, IP, browser) and revoke any of them | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` |
@@ -650,7 +650,9 @@ sequenceDiagram
 
 ### 6.4 Reset a user's MFA
 
-Use this when a user has lost both their authenticator and their recovery codes.
+Use this when a user has lost both their authenticator and their recovery codes. A user who still has the
+authenticator but used up or lost the recovery codes makes new ones on *Account security* instead
+([section 5](#5-account-workflows)).
 
 - `POST /api/admin/users/{id}/reset-mfa` clears the enrolment and signs the user out.
 - On the next sign-in, the user enrols again if the firm requires MFA.
@@ -811,7 +813,7 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 |---|---|---|
 | **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. The only e-mail is the AI budget alert to administrators (90% and 100% of the monthly budget, when SMTP is configured) | Send invitations and other notifications through the same SMTP delivery (`backend/verdictum/services/mail.py`) |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
-| **End-to-end browser tests** of the other workflows | Ten workflows are also driven in a browser by the functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04; in CI weekly and by hand since 2026-11-05, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), the others only by API and component tests: among them the issues and evidence steps, draft review, *Revise with AI*, version comparison and the status workflow, templates, case teams, user management and the other admin pages, password change and sessions, and the India profile's Hindi and Marathi documents | More journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) |
+| **End-to-end browser tests** of the remaining workflows | Most workflows are driven in a browser by the 47 functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04 and 2026-11-05; in CI weekly and by hand, in Chromium, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Not driven: the batch-draft e-mail, the second lockout, the firm's AI vision switch, upload refusals that need special files, AI output on a Hindi case, the retry of analysis and draft jobs, and Safari | Follow-ups FU-26 to FU-32 ([testing.md §13](testing.md#13-gaps-and-next-steps)) |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |

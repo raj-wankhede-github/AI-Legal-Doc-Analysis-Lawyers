@@ -3,6 +3,7 @@ import { IconArrowsDiff, IconHistory } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { DraftVersionInfo } from '../../api/drafts';
 import { useFormatters } from '../../i18n/format';
+import { SELECTED_META_COLOR } from '../../theme';
 import { VERSION_SOURCE_COLORS } from './draftUtils';
 
 export interface VersionHistoryProps {
@@ -94,7 +95,8 @@ export function VersionHistory({ versions, currentNo, selectedNo, onSelect, onCo
                       )}
                     </Group>
                   </Group>
-                  <Text size="xs" c="dimmed">
+                  {/* On the selected version's navy-light background the dimmed grey reaches only 4.45:1. */}
+                  <Text size="xs" c={selected ? SELECTED_META_COLOR : 'dimmed'}>
                     {t('history.by', {
                       name: version.created_by?.full_name || t('history.unknown_author'),
                       date: format.dateTime(version.created_at),

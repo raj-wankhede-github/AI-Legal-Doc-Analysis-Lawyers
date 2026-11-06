@@ -21,6 +21,7 @@ import {
   IconCheck,
   IconCopy,
   IconDownload,
+  IconKey,
   IconLockOpen,
   IconShieldCheck,
   IconShieldLock,
@@ -28,7 +29,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { authKeys } from '../../api/auth';
+import { authKeys, useRegenerateRecoveryCodes } from '../../api/auth';
 import { hasErrorCode, saveBlob } from '../../api/client';
 import type { Me } from '../../api/types';
 import { TOTP_CODE_PATTERN } from '../../auth/codes';
@@ -175,10 +176,12 @@ function MfaSetupFlow({ enrolment, onEnabled, onCancel }: MfaSetupFlowProps) {
 interface RecoveryCodesPanelProps {
   codes: string[];
   email: string;
+  /** A new set that replaced the earlier codes, which no longer work (the panel says so). */
+  replaced?: boolean;
   onDone: () => void;
 }
 
-function RecoveryCodesPanel({ codes, email, onDone }: RecoveryCodesPanelProps) {
+function RecoveryCodesPanel({ codes, email, replaced = false, onDone }: RecoveryCodesPanelProps) {
   const { t } = useTranslation('account');
   const { t: tc } = useTranslation();
   const plainList = codes.join('\n');
@@ -197,6 +200,11 @@ function RecoveryCodesPanel({ codes, email, onDone }: RecoveryCodesPanelProps) {
         title={t('mfa.recovery_title')}
         role="alert"
       >
+        {replaced && (
+          <Text size="sm" fw={600} mb={4} data-testid="mfa-old-codes-invalid">
+            {t('mfa.new_codes_replaced')}
+          </Text>
+        )}
         {t('mfa.recovery_warning')}
       </Alert>
       <SimpleGrid
@@ -240,65 +248,65 @@ function RecoveryCodesPanel({ codes, email, onDone }: RecoveryCodesPanelProps) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Disable
+// Password + code confirmation (new recovery codes, disable)
 // ---------------------------------------------------------------------------------------------
 
-function DisableMfaSection({ me }: { me: Me }) {
-  const { t, i18n } = useTranslation('account');
+interface PasswordAndCode {
+  password: string;
+  code: string;
+}
+
+interface PasswordAndCodeFormProps {
+  me: Me;
+  /** Form heading and accessible name. */
+  title: string;
+  text: string;
+  submitLabel: string;
+  submitColor?: string;
+  pending: boolean;
+  error: unknown;
+  testId: string;
+  onSubmit: (body: PasswordAndCode) => void;
+  onCancel: () => void;
+}
+
+/** Asks for the password and an authenticator or recovery code (sent trimmed, lower-case, without spaces). */
+function PasswordAndCodeForm({
+  me,
+  title,
+  text,
+  submitLabel,
+  submitColor,
+  pending,
+  error,
+  testId,
+  onSubmit,
+  onCancel,
+}: PasswordAndCodeFormProps) {
+  const { t } = useTranslation('account');
   const { t: tc } = useTranslation();
-  const queryClient = useQueryClient();
-  const disable = useMfaDisableAction();
-  const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [submitted, setSubmitted] = useState(false);
-
-  if (me.firm.mfa_required) {
-    return (
-      <Alert color="blue" variant="light" icon={<IconShieldLock size={18} />} data-testid="mfa-required-by-firm">
-        {t('mfa.required_by_firm')}
-      </Alert>
-    );
-  }
-
   const trimmedCode = code.trim();
   const missing = password.length === 0 || trimmedCode.length < 6;
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     setSubmitted(true);
-    if (missing || disable.isPending) return;
-    try {
-      await disable.mutateAsync({ password, code: trimmedCode.toLowerCase().replace(/\s+/g, '') });
-      disable.reset();
-      notifySuccess(i18n.t('account:mfa.disabled_success'));
-    } catch (error) {
-      // The firm may have started enforcing MFA after `me` was loaded: refresh the policy.
-      if (hasErrorCode(error, 'mfa_required_by_firm')) {
-        void queryClient.invalidateQueries({ queryKey: authKeys.me });
-      }
-    }
+    if (missing || pending) return;
+    onSubmit({ password, code: trimmedCode.toLowerCase().replace(/\s+/g, '') });
   };
 
-  if (!open) {
-    return (
-      <Group>
-        <Button variant="light" color="red" leftSection={<IconLockOpen size={16} />} onClick={() => setOpen(true)}>
-          {t('mfa.disable')}
-        </Button>
-      </Group>
-    );
-  }
-
   return (
-    <Paper withBorder p="md" radius="md">
-      <form onSubmit={(event) => void submit(event)} noValidate aria-label={t('mfa.disable')}>
+    <Paper withBorder p="md" radius="md" data-testid={testId}>
+      <form onSubmit={submit} noValidate aria-label={title}>
         <Stack gap="sm">
           <Text size="sm" fw={600}>
-            {t('mfa.disable')}
+            {title}
           </Text>
           <Text size="sm" c="dimmed">
-            {t('mfa.disable_text')}
+            {text}
           </Text>
           <input type="email" name="username" autoComplete="username" value={me.email} readOnly hidden />
           <PasswordInput
@@ -320,22 +328,12 @@ function DisableMfaSection({ me }: { me: Me }) {
             onChange={(event) => setCode(event.currentTarget.value)}
             error={submitted && trimmedCode.length < 6 ? t('mfa.disable_required') : undefined}
           />
-          <ErrorAlert error={disable.error} />
+          <ErrorAlert error={error} />
           <Group gap="sm">
-            <Button type="submit" color="red" loading={disable.isPending}>
-              {t('mfa.disable_submit')}
+            <Button type="submit" color={submitColor} loading={pending}>
+              {submitLabel}
             </Button>
-            <Button
-              variant="default"
-              disabled={disable.isPending}
-              onClick={() => {
-                setOpen(false);
-                setPassword('');
-                setCode('');
-                setSubmitted(false);
-                disable.reset();
-              }}
-            >
+            <Button variant="default" disabled={pending} onClick={onCancel}>
               {tc('actions.cancel')}
             </Button>
           </Group>
@@ -346,10 +344,156 @@ function DisableMfaSection({ me }: { me: Me }) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// New recovery codes
+// ---------------------------------------------------------------------------------------------
+
+interface NewRecoveryCodesFormProps {
+  me: Me;
+  onCreated: (recoveryCodes: string[]) => void;
+  onClose: () => void;
+}
+
+function NewRecoveryCodesForm({ me, onCreated, onClose }: NewRecoveryCodesFormProps) {
+  const { t, i18n } = useTranslation('account');
+  const queryClient = useQueryClient();
+  const regenerate = useRegenerateRecoveryCodes();
+
+  const submit = async (body: PasswordAndCode): Promise<void> => {
+    try {
+      // mutateAsync: the codes go to the card's state at once and do not stay in the mutation cache.
+      const result = await regenerate.mutateAsync(body);
+      const codes = sanitizeRecoveryCodes(result.recovery_codes);
+      regenerate.reset();
+      notifySuccess(i18n.t('account:mfa.new_codes_success'));
+      onCreated(codes);
+    } catch (error) {
+      // `me` was stale (two-step verification was turned off elsewhere): show the real state.
+      if (hasErrorCode(error, 'mfa_not_enabled')) void queryClient.invalidateQueries({ queryKey: authKeys.me });
+    }
+  };
+
+  return (
+    <PasswordAndCodeForm
+      me={me}
+      title={t('mfa.new_codes')}
+      text={t('mfa.new_codes_text')}
+      submitLabel={t('mfa.new_codes_submit')}
+      pending={regenerate.isPending}
+      error={regenerate.error}
+      testId="mfa-new-codes-form"
+      onSubmit={(body) => void submit(body)}
+      onCancel={() => {
+        regenerate.reset();
+        onClose();
+      }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Disable
+// ---------------------------------------------------------------------------------------------
+
+function DisableMfaForm({ me, onClose }: { me: Me; onClose: () => void }) {
+  const { t, i18n } = useTranslation('account');
+  const queryClient = useQueryClient();
+  const disable = useMfaDisableAction();
+
+  const submit = async (body: PasswordAndCode): Promise<void> => {
+    try {
+      await disable.mutateAsync(body);
+      disable.reset();
+      notifySuccess(i18n.t('account:mfa.disabled_success'));
+    } catch (error) {
+      // The firm may have started enforcing MFA after `me` was loaded: refresh the policy.
+      if (hasErrorCode(error, 'mfa_required_by_firm')) {
+        void queryClient.invalidateQueries({ queryKey: authKeys.me });
+      }
+    }
+  };
+
+  return (
+    <PasswordAndCodeForm
+      me={me}
+      title={t('mfa.disable')}
+      text={t('mfa.disable_text')}
+      submitLabel={t('mfa.disable_submit')}
+      submitColor="red"
+      pending={disable.isPending}
+      error={disable.error}
+      testId="mfa-disable-form"
+      onSubmit={(body) => void submit(body)}
+      onCancel={() => {
+        disable.reset();
+        onClose();
+      }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Two-step verification on: new recovery codes, disable
+// ---------------------------------------------------------------------------------------------
+
+type OpenForm = 'none' | 'new_codes' | 'disable';
+
+/**
+ * The actions of an enabled two-step verification: new recovery codes (also when the firm requires two-step
+ * verification) and disabling it (not then). One form is open at a time.
+ */
+function MfaEnabledSection({ me, onNewCodes }: { me: Me; onNewCodes: (recoveryCodes: string[]) => void }) {
+  const { t } = useTranslation('account');
+  const [open, setOpen] = useState<OpenForm>('none');
+  const close = (): void => setOpen('none');
+  const requiredByFirm = me.firm.mfa_required;
+
+  let actions;
+  if (open === 'new_codes') {
+    actions = <NewRecoveryCodesForm me={me} onCreated={onNewCodes} onClose={close} />;
+  } else if (open === 'disable' && !requiredByFirm) {
+    actions = <DisableMfaForm me={me} onClose={close} />;
+  } else {
+    actions = (
+      <Group gap="sm">
+        <Button variant="light" leftSection={<IconKey size={16} />} onClick={() => setOpen('new_codes')}>
+          {t('mfa.new_codes')}
+        </Button>
+        {!requiredByFirm && (
+          <Button
+            variant="light"
+            color="red"
+            leftSection={<IconLockOpen size={16} />}
+            onClick={() => setOpen('disable')}
+          >
+            {t('mfa.disable')}
+          </Button>
+        )}
+      </Group>
+    );
+  }
+
+  return (
+    <Stack gap="md">
+      <Text size="sm">{t('mfa.enabled_text')}</Text>
+      {actions}
+      {requiredByFirm && (
+        <Alert color="blue" variant="light" icon={<IconShieldLock size={18} />} data-testid="mfa-required-by-firm">
+          {t('mfa.required_by_firm')}
+        </Alert>
+      )}
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Card
 // ---------------------------------------------------------------------------------------------
 
-type FlowState = { step: 'idle' } | { step: 'setup'; enrolment: Enrolment } | { step: 'codes'; codes: string[] };
+type FlowState =
+  | { step: 'idle' }
+  | { step: 'setup'; enrolment: Enrolment }
+  /** `replaced`: a new set made on Account security; the earlier codes no longer work. */
+  | { step: 'codes'; codes: string[]; replaced: boolean };
 
 export interface MfaCardProps {
   me: Me;
@@ -357,8 +501,9 @@ export interface MfaCardProps {
 
 /**
  * Two-step verification: enrolment (setup → QR / manual key → confirm code → recovery codes shown
- * once) and disabling (password + code). The TOTP secret and recovery codes live only in this
- * component's state; the mutations are reset as soon as their data has been taken over.
+ * once), a new set of recovery codes (password + code; shown once, the earlier codes stop working)
+ * and disabling (password + code). The TOTP secret and recovery codes live only in this component's
+ * state; the mutations are reset as soon as their data has been taken over.
  */
 export function MfaCard({ me }: MfaCardProps) {
   const { t } = useTranslation('account');
@@ -400,22 +545,24 @@ export function MfaCard({ me }: MfaCardProps) {
 
   let body;
   if (flow.step === 'codes') {
-    body = <RecoveryCodesPanel codes={flow.codes} email={me.email} onDone={() => setFlow({ step: 'idle' })} />;
+    body = (
+      <RecoveryCodesPanel
+        codes={flow.codes}
+        email={me.email}
+        replaced={flow.replaced}
+        onDone={() => setFlow({ step: 'idle' })}
+      />
+    );
   } else if (flow.step === 'setup') {
     body = (
       <MfaSetupFlow
         enrolment={flow.enrolment}
-        onEnabled={(codes) => setFlow({ step: 'codes', codes })}
+        onEnabled={(codes) => setFlow({ step: 'codes', codes, replaced: false })}
         onCancel={() => setFlow({ step: 'idle' })}
       />
     );
   } else if (enabled) {
-    body = (
-      <Stack gap="md">
-        <Text size="sm">{t('mfa.enabled_text')}</Text>
-        <DisableMfaSection me={me} />
-      </Stack>
-    );
+    body = <MfaEnabledSection me={me} onNewCodes={(codes) => setFlow({ step: 'codes', codes, replaced: true })} />;
   } else {
     body = (
       <Stack gap="md">

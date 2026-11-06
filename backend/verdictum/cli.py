@@ -1,4 +1,4 @@
-"""Administrative command line: ``python -m verdictum.cli create-admin ...``.
+"""Administrative command line: ``python -m verdictum.cli create-admin ...`` (and ``expire-invitation``).
 
 ``create-admin`` bootstraps a firm and its first administrator. The password is never accepted as a
 command-line argument (it would end up in shell history and the process list): it is read with ``getpass``
@@ -9,6 +9,13 @@ profile's default document language and vision-OCR default, which is off for ``i
 adds the profile's default taxonomy and starter templates (audited ``firm.defaults_installed`` with
 ``via: "cli"``). The profile of an existing firm (``--use-existing-firm``) is changed in the admin settings,
 never here.
+
+``expire-invitation`` is a testing aid for the browser journeys (FU-23): it makes a pending invitation
+expire now, so the invalid-invitation page of an expired link can be checked without changing a clock. It
+selects the invitation by ``--invitation-id`` (as the admin API lists it), or by ``--firm-slug`` with
+``--email`` (the invitee's address); given together, all of them must match. It never sees the invitation
+token (only its hash is stored), audits ``invitation.expired`` (``via: "cli"``) in the invitation's firm, and
+exits 2 when no pending invitation matches (accepted, revoked and expired ones are not pending).
 """
 
 from __future__ import annotations
@@ -29,12 +36,12 @@ from verdictum.db import create_dev_schema, make_engine, make_session_factory, s
 from verdictum.errors import AppError
 from verdictum.languages import LEGAL_PROFILES, is_legal_profile, profile_spec
 from verdictum.logging import configure_logging
-from verdictum.models import DEFAULT_LOCALE, Firm, User
+from verdictum.models import DEFAULT_LOCALE, Firm, Invitation, User
 from verdictum.schemas.common import clean_text, normalize_email
 from verdictum.security.passwords import hash_password, password_policy_violations
 from verdictum.services import audit
 from verdictum.services.legal_profiles import install_profile_defaults
-from verdictum.timeutils import utcnow
+from verdictum.timeutils import isoformat, utcnow
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$")
 
@@ -140,6 +147,67 @@ def create_admin(
         return firm, user
 
 
+def expire_invitation(
+    session_factory: sessionmaker[Session],
+    *,
+    invitation_id: uuid.UUID | None = None,
+    firm_slug: str | None = None,
+    email: str | None = None,
+) -> tuple[Firm, list[Invitation]]:
+    """Make the pending invitations that match expire now (a testing aid); returns their firm and them.
+
+    Matches by ``invitation_id``, or by ``firm_slug`` together with ``email``; every filter given must match.
+    Pending means not accepted, not revoked and not expired. Re-inviting an address revokes its earlier
+    pending invitations, so ``firm_slug`` + ``email`` normally matches one; should it match more, all of them
+    expire. ``invitations`` and ``firms`` have no row-level security; the audit rows are written with the
+    session scoped to the invitation's firm.
+    """
+    if invitation_id is None and (firm_slug is None or email is None):
+        raise CLIError("give --invitation-id, or --firm-slug together with --email")
+    now = utcnow()
+    with session_factory() as db:
+        query = select(Invitation).where(
+            Invitation.accepted_at.is_(None),
+            Invitation.revoked_at.is_(None),
+            Invitation.expires_at > now,
+        )
+        if invitation_id is not None:
+            query = query.where(Invitation.id == invitation_id)
+        if firm_slug is not None:
+            firm_id = db.scalar(select(Firm.id).where(Firm.slug == firm_slug))
+            if firm_id is None:
+                raise CLIError(f"no firm with the slug {firm_slug!r}")
+            query = query.where(Invitation.firm_id == firm_id)
+        if email is not None:
+            try:
+                query = query.where(Invitation.email == normalize_email(email))
+            except ValueError as exc:
+                raise CLIError("invalid e-mail address") from exc
+        invitations = list(db.scalars(query.order_by(Invitation.created_at, Invitation.id)))
+        if not invitations:
+            raise CLIError(
+                "no pending invitation matches (accepted, revoked and expired invitations are not pending)"
+            )
+        firm = db.get(Firm, invitations[0].firm_id)
+        if firm is None or any(i.firm_id != firm.id for i in invitations):  # pragma: no cover - FK, filters
+            raise CLIError("the matching invitations do not belong to one firm")
+        # Row-level security: scope the session before the audit rows are written.
+        set_tenant(db, firm.id)
+        for invitation in invitations:
+            invitation.expires_at = now
+            audit.record(
+                db,
+                action="invitation.expired",
+                actor=None,
+                firm_id=firm.id,
+                target_type="invitation",
+                target_id=invitation.id,
+                details={"email": invitation.email, "role": invitation.role, "via": "cli"},
+            )
+        db.commit()
+        return firm, invitations
+
+
 def _read_password(from_stdin: bool, stdin: TextIO) -> str:
     if from_stdin:
         line = stdin.readline()
@@ -180,6 +248,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="install the legal profile's default categories and starter templates",
     )
+    expire = sub.add_parser(
+        "expire-invitation",
+        help="testing aid: make a pending invitation expire now",
+        description=(
+            "Testing aid for the browser journeys: make a pending invitation expire now, so that its link "
+            "shows the invalid-invitation page. Select it by --invitation-id, or by --firm-slug with --email "
+            "(given together, all must match). Exits 2 when no pending invitation matches."
+        ),
+    )
+    expire.add_argument("--invitation-id", type=uuid.UUID, help="id of the invitation (admin API)")
+    expire.add_argument("--firm-slug", help="the firm's slug, e.g. horvath-legal (with --email)")
+    expire.add_argument("--email", help="the invitee's e-mail address (with --firm-slug)")
     return parser
 
 
@@ -221,6 +301,17 @@ def main(
             )
             if args.install_defaults:
                 print("Default categories and starter templates of the legal profile are installed", file=out)
+            return 0
+        if args.command == "expire-invitation":
+            firm, invitations = expire_invitation(
+                factory, invitation_id=args.invitation_id, firm_slug=args.firm_slug, email=args.email
+            )
+            for invitation in invitations:
+                print(
+                    f"Expired invitation {invitation.id} for {invitation.email} in firm {firm.slug} "
+                    f"(expires_at {isoformat(invitation.expires_at)}; testing aid)",
+                    file=out,
+                )
             return 0
     except CLIError as exc:
         print(f"error: {exc}", file=err)

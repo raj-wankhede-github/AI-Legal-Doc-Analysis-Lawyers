@@ -1,36 +1,63 @@
 # Verdictum – end-to-end tests (Playwright)
 
-End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI in Chromium against a
-running stack; nothing is mocked. `../playwright.config.ts` has two projects:
+End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running stack;
+nothing is mocked. `../playwright.config.ts` has four projects:
 
-- **`functional`** (the default): ten user journeys in `functional/`, from sign-in with two-step
-  verification to the language switch ([Functional journeys](#functional-journeys)). They carry out
-  the workflows (upload, search, analysis, Q&A, drafting, the Word download, the account switcher),
-  change data, and write no screenshots. `npm run e2e` and `npm run e2e:functional` run this project
-  only.
-- **`screenshots`**: the two screenshot specs. They sign in and capture the screenshots shown in the
-  [README](../../README.md#screenshots) and in [docs/screenshots.md](../../docs/screenshots.md): the
-  Hungarian demo firm in English or Hungarian, the Indian demo firm in English, Hindi or Marathi
-  (`E2E_FIRM`, `E2E_LANG`). They check the seeded content of each screen and carry out no workflow.
-  The project has `default: false`: it runs only when selected with `--project=screenshots`, which
-  the `screenshots*` npm scripts do, so a plain `playwright test` never writes into `docs/images/`.
+- **`functional`** (the default, desktop Chromium): 47 user journeys in 20 spec files of `functional/`,
+  49 tests in all, because the two phone journeys run at two sizes ([Functional
+  journeys](#functional-journeys)). They carry out the workflows of accounts and sign-in,
+  administration, cases, documents, analysis, Q&A, drafting, the Indian demo firm and the Hindi and
+  Marathi interface, and check phone widths and accessibility; they change data and write no
+  screenshots. `npm run e2e` and `npm run e2e:functional` run this project only.
+- **`functional-firefox`** and **`functional-webkit`** (`default: false`): the same journeys in desktop
+  Firefox and WebKit, run by hand only with `npm run e2e:browsers`, which runs all three engines one
+  after the other ([Firefox and WebKit](#firefox-and-webkit-by-hand)).
+- **`screenshots`** (`default: false`): the two screenshot specs. They sign in and capture the
+  screenshots shown in the [README](../../README.md#screenshots) and in
+  [docs/screenshots.md](../../docs/screenshots.md): the Hungarian demo firm in English or Hungarian, the
+  Indian demo firm in English, Hindi or Marathi (`E2E_FIRM`, `E2E_LANG`). They check the seeded content
+  of each screen and carry out no workflow. The project runs only when selected with
+  `--project=screenshots`, which the `screenshots*` npm scripts do, so a plain `playwright test` never
+  writes into `docs/images/`.
 
-In CI only the functional journeys run, weekly and by hand: the workflow *Browser journeys*
-(`.github/workflows/browser-journeys.yml`, [below](#in-ci-weekly-and-by-hand);
-[FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). What the
-journeys could cover next is
-[FU-23](../../docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
-Why the suite looks the way it does:
-[ADR 0018](../../docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
+In CI only the `functional` project runs, in Chromium, weekly and by hand: the workflow *Browser
+journeys* (`.github/workflows/browser-journeys.yml`, [below](#in-ci-weekly-and-by-hand);
+[FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). The journeys of 11
+onwards came with
+[FU-23](../../docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)
+and the product owner's answers of 2026-11-05
+([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)).
+Why the suite looks the way it does: [ADR
+0018](../../docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 | File | Purpose |
 |---|---|
 | `functional/mfa.spec.ts` | Journey 01 (sign-in with two-step verification); a file of its own because it keeps no trace and no failure screenshot (Playwright allows these two options only per file) |
-| `functional/auth.spec.ts` | Journey 07 (the account switcher across tabs, including the stale tab) |
 | `functional/documents.spec.ts` | Journeys 02 (a PDF, a Word file and a scan uploaded until processed), 03 (search) and 04 (the facts analysis step) |
 | `functional/ai.spec.ts` | Journeys 05 (Q&A with the source drawer), 06 (drafting, a hand-edited version and the Word download) and 08 (the AI budget switched off and used up) |
+| `functional/auth.spec.ts` | Journey 07 (the account switcher across tabs, including the stale tab) |
 | `functional/access.spec.ts` | Journeys 09 (an admin page refused to a lawyer) and 10 (the language switch) |
-| `functional/support.ts` | Helpers of the journeys: signing in as any account (`signInAs`, `submitLogin`, `newSignedInPage`), unique names per run (`RUN_STAMP`, `uniqueName`), sample files (`samplePath`), clean-ups of firm-wide or account-wide state that also run after a timeout (`deferCleanup`, `settleCleanup`, `runDeferredCleanups`), notifications and the user menu, API calls from the page with the CSRF header (`api`, `apiJson`, `apiResponse`, `errorCodeOf`, `me`), clear failures on a used-up rate limit (`failOnRateLimit`), TOTP codes (`freshTotp`, `invalidTotp`), opening a case by its reference (`openCase`). Importing it fails unless the run is English against the Hungarian demo firm |
+| `functional/accounts.spec.ts` | Journeys 11 to 15 and 19 (invitation links, password change, sessions, recovery codes, lockout, the sign-in's return address and the profile); no trace and no failure screenshot |
+| `functional/users.spec.ts` | Journeys 16 and 17 (*Admin > Users*: roles and the last admin, deactivation and the two-step reset); no trace and no failure screenshot |
+| `functional/switcher.spec.ts` | Journey 18 (*Continue as* and the three-account limit) |
+| `functional/admin.spec.ts` | Journeys 20 (legal profile and *Install missing defaults*), 22 (AI model and effort, batch drafting), 23 (budget in rupees and US$) and 29 (categories) |
+| `functional/admin-mfa.spec.ts` | Journey 21 (two-step verification required for every user); no trace and no failure screenshot |
+| `functional/admin-reports.spec.ts` | Journeys 24 (the "nearly used" budget notice), 25 (audit log and CSV export), 26 (usage and costs) and 27 (job monitor and *Retry*) |
+| `functional/isolation.spec.ts` | Journey 28 (another firm's case, document, draft and template stay hidden) |
+| `functional/cases.spec.ts` | Journeys 30 (case lifecycle and the case list), 31 (the case team) and 32 (a viewer of a draft, an administrator outside a case) |
+| `functional/case-documents.spec.ts` | Journeys 33 (document language and processing again) and 34 (refused uploads, a duplicate, the download, deleted documents) |
+| `functional/analysis.spec.ts` | Journey 35 (analysis steps 2 and 3, the run history, a re-run) |
+| `functional/drafting.spec.ts` | Journeys 36 (a firm template), 37 (draft review, revision, word diff, statuses, deletion) and 38 (batch drafting) |
+| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi) and 42 (India starter templates, filters and rupee amounts) |
+| `functional/languages.spec.ts` | Journeys 43 (the Hindi interface loaded on demand) and 44 (the Marathi interface and the language picked on the sign-in page) |
+| `functional/phone.spec.ts` | Journeys 45 (the navigation drawer, the user menu and the main pages without sideways scrolling) and 46 (a case, the document viewer and the drawer's account entries), each at every size of `PHONE_SIZES` |
+| `functional/a11y.spec.ts` | Journeys 47 (accessibility of the main pages in English) and 48 (in Hungarian, Hindi and Marathi), light and dark, with axe-core and the journeys' own checks |
+| `functional/support.ts` | Shared helpers: signing in as any account, with a TOTP code too (`signInAs`, `submitLogin`, `newSignedInPage`, `addAccount`), unique names per run (`RUN_STAMP`, `uniqueName`), sample files (`samplePath`), clean-ups of firm-wide or account-wide state that also run after a timeout (`deferCleanup`, `settleCleanup`, `runCleanup`, `runDeferredCleanups`), notifications and the user menu, page helpers that several groups use (`nextFrames`, `flipSwitch`, `caseTab`, `selectCaseTab`, `documentRow`, `displayPageLabel`, `asciiDigits`), the requests a page sends (`recordRequests`, `countRequests`), API calls from the page with the CSRF header, JSON and multipart (`api`, `apiJson`, `apiResponse`, `errorCodeOf`, `me`), clear failures on a used-up rate limit (`failOnRateLimit`), TOTP codes (`freshTotp`, `invalidTotp`, `completeMfa`), accounts (`inviteUser`, `acceptInvitation`, `enrolMfa`, `createUser`, `deactivateUserByEmail`), cases and documents through the API (`createCaseViaApi`, `uploadDocuments`, `waitForDocuments`, `openCase`), downloads and ZIP reading, and firm settings, AI settings and the budget, each change with its restore (`changeFirmSettings`, `changeAiSettings`). Importing it fails unless the run is English against the Hungarian demo firm |
+| `functional/support-g1.ts` | Helpers of journeys 11 to 19: the account user of a journey (`accountUser`, one fresh firm B lawyer each while `SHARE_ACCOUNT_USER` is false), the rows, menus and dialogs of *Admin > Users*, the audit log from a mark, sign-in attempts, a browser whose session the server ended |
+| `functional/support-g2.ts` | Helpers of journeys 20 to 29: opening an administration page, the audit log, CSV parsing, a Word file that passes the upload checks but cannot be read (`unreadableDocx`), money and dates written as the app writes them, picking a day in a date field |
+| `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), a Word file with a macro project, drafts and templates through the API |
+| `functional/support-g4.ts` | Helpers of journeys 40 to 48: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
+| `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
 | `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer; the demo password (`demoPassword()`) and `CONTENT_TIMEOUT`, which the journeys use too |
@@ -41,13 +68,14 @@ Why the suite looks the way it does:
 
 ## Prerequisites
 
-The specs need the demo seed (`python -m verdictum.seed`) and the offline `demo` LLM provider
-(no Claude API calls, deterministic output). Either stack works:
+The specs need the demo seed (`python -m verdictum.seed`) and the offline `demo` LLM provider (no Claude
+API calls, deterministic output). Either stack works:
 
 **Docker (local evaluation profile of `.env.example`, Caddy on <http://localhost:8080>):**
 
 ```bash
 cp .env.example .env              # fill in the secrets as described in docs/deployment.md
+# for the functional journeys also: VERDICTUM_RATE_LIMIT_ENABLED=false in .env (a test stack only)
 docker compose up -d --build      # VERDICTUM_LLM_PROVIDER=demo is the .env.example default
 make stack-seed                   # = docker compose --profile demo run --rm seed
 ```
@@ -59,33 +87,43 @@ make stack-seed                   # = docker compose --profile demo run --rm see
    ```bash
    cd backend
    .venv/Scripts/python.exe -m verdictum.seed
-   VERDICTUM_LLM_PROVIDER=demo VERDICTUM_WORKER_EMBEDDED=true .venv/Scripts/python.exe -m uvicorn verdictum.main:app --port 8000
+   VERDICTUM_LLM_PROVIDER=demo VERDICTUM_WORKER_EMBEDDED=true VERDICTUM_RATE_LIMIT_ENABLED=false \
+       .venv/Scripts/python.exe -m uvicorn verdictum.main:app --port 8000
    ```
 
-2. Frontend on `http://localhost:5173` (`npm run dev`, or `npm run build && npm run preview` —
-   both proxy `/api` to the backend and use port 5173, which is in the backend's default
+2. Frontend on `http://localhost:5173` (`npm run dev`, or `npm run build && npm run preview` — both
+   proxy `/api` to the backend and use port 5173, which is in the backend's default
    `VERDICTUM_ALLOWED_ORIGINS`).
 
-The functional journeys need a worker for uploads, analyses and drafts (the compose `worker` service,
-or `VERDICTUM_WORKER_EMBEDDED=true` as above), the Hungarian demo firm with its sample case and the
-second Hungarian firm (Horváth Legal Kft.), which the default seed loads, and a stack nobody uses for
-the screenshots ([Data policy](#data-policy)). They do not need the India demo set, and Tesseract is
-optional ([the scan journey's two branches](#the-scan-journeys-two-branches)).
+The functional journeys need a worker for uploads, analyses and drafts (the compose `worker` service, or
+`VERDICTUM_WORKER_EMBEDDED=true` as above), all three demo firms of the default seed (the Hungarian demo
+firm with its sample case, the second Hungarian firm Horváth Legal Kft., and the Indian demo firm with
+the India demo set, which the seed loads when `samples/in/` is present), an API started with
+`VERDICTUM_RATE_LIMIT_ENABLED=false` ([The stack](#the-stack)), and a stack nobody uses for the
+screenshots ([Data policy](#data-policy)). The steps that need the stack's command line run only when
+`E2E_CLI` is set ([The test-only CLI step](#the-test-only-cli-step-e2e_cli)). Tesseract is optional
+([the scan journeys' two branches](#the-scan-journeys-two-branches)).
 
-The Indian spec (`E2E_FIRM=in`) also needs the India demo set of the seed, which the seed loads by default when
-`samples/in/` is present (`--only in` loads it alone), and Tesseract with the Marathi model (`mar`) for the
-scanned return memo (document 03, screenshot `05`). The Docker image has the Hindi and Marathi models; for a
-local backend, install them as described in [docs/development.md](../../docs/development.md).
+The Indian spec (`E2E_FIRM=in`) also needs the India demo set of the seed (`--only in` loads it alone)
+and Tesseract with the Marathi model (`mar`) for the scanned return memo (document 03, screenshot `05`).
+The Docker image has the Hindi and Marathi models; for a local backend, install them as described in
+[docs/development.md](../../docs/development.md).
 
-Browsers (once per machine): `npx playwright install chromium`.
+Browsers (once per machine): `npx playwright install chromium`, and `npx playwright install firefox
+webkit` for `npm run e2e:browsers`.
 
 ## Running
 
 ```bash
-npm run e2e                                          # the functional journeys (default target: http://localhost:5173)
+npm run e2e                                          # the functional journeys in Chromium (default target: http://localhost:5173)
 npm run e2e:functional                               # the same, by its explicit name
 npm run e2e -- --grep "07 switcher"                  # one journey (the title starts with its number)
+npm run e2e -- --grep "45 phone.*360"                # one size of a phone journey
 E2E_BASE_URL=http://localhost:8080 npm run e2e       # the journeys against the docker-compose stack (Caddy)
+E2E_CLI="docker compose -p verdictum --env-file ../.env exec -T api python -m verdictum.cli" \
+  E2E_BASE_URL=http://localhost:8080 npm run e2e     # with the test-only CLI step of journey 11
+npm run e2e:browsers                                 # the journeys in Chromium, Firefox and WebKit, one after the other
+npm run e2e -- --output=<folder>                     # artifacts in a folder of this run's own
 npm run e2e -- --list                                # list the journeys without running them
 npm run screenshots                                  # e2e/screenshots.spec.ts only, English set
 E2E_OVERWRITE_HU_SET=1 npm run screenshots:hu        # Hungarian set (overwrites docs/images/screenshots/)
@@ -99,40 +137,48 @@ node e2e/run-screenshots.js en --firm in --only 03,05   # a few shots of a set
 
 PowerShell: `$env:E2E_BASE_URL='http://localhost:8080'; npm run screenshots`.
 
-The npm scripts set `E2E_LANG` and `E2E_FIRM` themselves through `e2e/run-screenshots.js` (no
-shell; it also works in `cmd.exe`, where npm runs scripts on Windows), and they override values
-left in the shell: the script name alone decides which folder is written. They also pass
-`--project screenshots`. Run directly, a screenshot spec needs its project
-(`npx playwright test --project=screenshots e2e/screenshots.spec.ts`; without `--project` Playwright
-finds no test in it); the specs then read both variables from the environment, and each spec skips
-itself for the other firm.
+The npm scripts set `E2E_LANG` and `E2E_FIRM` themselves through `e2e/run-screenshots.js` (no shell; it
+also works in `cmd.exe`, where npm runs scripts on Windows), and they override values left in the shell:
+the script name alone decides which folder is written. They also pass `--project screenshots`. Run
+directly, a screenshot spec needs its project (`npx playwright test --project=screenshots
+e2e/screenshots.spec.ts`; without `--project` Playwright finds no test in it); the specs then read both
+variables from the environment, and each spec skips itself for the other firm.
 
-A journey is picked with `--grep` and its number and title (`--grep "10 language switch"`). An
-anchored pattern such as `--grep "^10 "` finds nothing, because Playwright matches the pattern
-against the project name, the file and the title together.
+A journey is picked with `--grep` and its number and title (`--grep "10 language switch"`). An anchored
+pattern such as `--grep "^10 "` finds nothing, because Playwright matches the pattern against the
+project name, the file and the title together. A spec file named on the command line is a pattern too:
+`mfa.spec.ts` also runs `admin-mfa.spec.ts`, and `documents.spec.ts` also `case-documents.spec.ts`;
+anchor it to run one file only (`'[/\\]mfa\.spec\.ts'`).
+
+**One `--output` per parallel run.** Every run empties its output folder (`frontend/test-results/`
+unless `--output` names another) when it starts. Two runs started from the same checkout at the same
+time, even against different stacks, therefore clear each other's traces, and a run can fail with
+`ENOENT` on a trace file although its steps passed. Give each parallel run its own `--output` folder
+(outside `docs/`), or run one at a time.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `E2E_BASE_URL` | `http://localhost:5173` | Stack under test |
-| `E2E_FIRM` | `hu` | Demo firm: `hu` (Kovács & Társai, `screenshots.spec.ts`, time zone Europe/Budapest) or `in` (Deshpande & Associates, `screenshots-in.spec.ts`, time zone Asia/Kolkata); any other value fails at start-up. The functional journeys need `hu` |
+| `E2E_CLI` | unset | The command that runs `python -m verdictum.cli` against the stack under test; the journeys append the subcommand and its arguments. Unset: the steps that need it are skipped with the annotation `E2E_CLI`, and the journey still passes ([below](#the-test-only-cli-step-e2e_cli)) |
+| `E2E_FIRM` | `hu` | Demo firm: `hu` (Kovács & Társai, `screenshots.spec.ts`, time zone Europe/Budapest) or `in` (Deshpande & Associates, `screenshots-in.spec.ts`, time zone Asia/Kolkata); any other value fails at start-up. The functional journeys need `hu` (they sign in to the Indian demo firm's accounts by name) |
 | `E2E_LANG` | `en` | UI language of the run and output folder. Hungarian firm: `en` → `docs/images/screenshots-en/`, `hu` → `docs/images/screenshots/`. Indian firm: `en`, `hi` or `mr` → `docs/images/screenshots-in/<lang>/`. Any other value or combination fails at start-up. The functional journeys need `en`: with another value their files fail to load |
 | `E2E_OVERWRITE_HU_SET` | unset | `1` allows a Hungarian run to overwrite the published Hungarian set in `docs/images/screenshots/`; without it `npm run screenshots:hu` stops before Playwright starts and `snap()` refuses to write there |
 | `E2E_PASSWORD` | `Verdictum-Demo-2026!` | Password of the demo accounts (set it when the seed ran with its own password) |
 
-Artifacts (traces, failure screenshots, Playwright's `error-context.md`) go to
-`frontend/test-results/` (git-ignored; `--output <dir>` picks another folder, so two screenshot runs
-at the same time do not clear each other's). The functional journeys write nothing else. The traces
-hold what a failed journey typed and saw (the demo accounts' public password, session cookies of the
-stack); journey 01 keeps no trace and no screenshot, because they would hold the invitee's password,
-TOTP codes and key and the recovery codes, but its `error-context.md` (an accessibility snapshot of
-a page at the failure) can still show the key or the codes if it fails while they are on screen.
-Treat the folder as secret-bearing for a throwaway stack: do not share it, delete it after use. The
-README screenshots are meant to be committed. Each screenshot run writes only into its own
-language's folder: `snap()` refuses any path outside it, and an English run refuses to write into
-`docs/images/screenshots/`, so capturing the English set never touches the Hungarian one. The
-Hungarian set is kept as published (it predates the language dropdown): a Hungarian run writes there
-only with `E2E_OVERWRITE_HU_SET=1` (PowerShell: `$env:E2E_OVERWRITE_HU_SET='1'`), and re-capturing
-it replaces all 22 images, including the old HU/EN switch with the dropdown.
+Artifacts (traces, failure screenshots, Playwright's `error-context.md`) go to `frontend/test-results/`
+(git-ignored; `--output <dir>` picks another folder). The functional journeys write nothing else. The
+traces hold what a failed journey typed and saw (the demo accounts' public password, session cookies of
+the stack). The files that type or show a fresh user's password, a TOTP key or code or recovery codes
+(`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`) keep no trace and no
+screenshot, but their `error-context.md` (an accessibility snapshot of a page at the failure) can still
+show a key or codes if a journey fails while they are on screen. Treat the folder as secret-bearing for
+a throwaway stack: do not share it, delete it after use. The README screenshots are meant to be
+committed. Each screenshot run writes only into its own language's folder: `snap()` refuses any path
+outside it, and an English run refuses to write into `docs/images/screenshots/`, so capturing the
+English set never touches the Hungarian one. The Hungarian set is kept as published (it predates the
+language dropdown): a Hungarian run writes there only with `E2E_OVERWRITE_HU_SET=1` (PowerShell:
+`$env:E2E_OVERWRITE_HU_SET='1'`), and re-capturing it replaces all 22 images, including the old HU/EN
+switch with the dropdown.
 
 ## Demo accounts (seed)
 
@@ -150,7 +196,7 @@ seed container only when handed over with
 | Kovács & Társai Ügyvédi Iroda | Lawyer | `lawyer@kovacs-tarsai.example` | Dr. Szabó Péter |
 | Kovács & Társai Ügyvédi Iroda | Assistant | `assistant@kovacs-tarsai.example` | Nagy Eszter |
 | Kovács & Társai Ügyvédi Iroda | Lawyer, MFA on (display only, cannot sign in) | `toth.marton@kovacs-tarsai.example` | Dr. Tóth Márton |
-| Horváth Legal Kft. (tenant-isolation checks) | Admin | `admin@horvath-legal.example` | Dr. Horváth Gábor |
+| Horváth Legal Kft. (firm B of the functional journeys) | Admin | `admin@horvath-legal.example` | Dr. Horváth Gábor |
 
 Firm A also has a pending invitation for `gyakornok@kovacs-tarsai.example` and the sample case
 "Építő-Mester Kft. kontra Lakóház Beruházó Zrt." (`KT/2026/0412`, the five files of `samples/`)
@@ -166,147 +212,363 @@ Supplies Pvt. Ltd. v. Vikram Kulkarni (Cheque No. 004512)" (`DA/2026/0138`, the 
 
 ## Functional journeys
 
-The ten journeys follow the product owner's list of 2026-11-04
-([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04)).
-Each is one test whose title starts with its number, signs in on its own and can run alone with
-`--grep`. What each one checks, in detail:
-[docs/testing.md §6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
+Journeys 01 to 10 follow the product owner's list of 2026-11-04
+([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04));
+journeys 11 to 48 came on 2026-11-05 with FU-23, to cover as many features of the application as
+possible, in four groups, and were shaped by the owner's answers of that day
+([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05);
+the place of each answer: [Defaults you can change](#defaults-you-can-change)). Each journey is one test
+whose title starts with its number, signs in on its own and can run alone with `--grep`; it proves its
+positive path and at least one negative or boundary check, and checks the server's side through the API
+where the page alone could mislead. What each one checks, in detail: [docs/testing.md
+§6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
+
+Firm A is Kovács & Társai (Hungarian profile), firm B Horváth Legal Kft., firm C Deshpande & Associates
+(India profile); the seeded accounts are in the table above. "A fresh user" is a user the journey
+invites itself and deactivates at the end.
+
+**The first ten (the owner's list of 2026-11-04)**
 
 | # | Journey | Signs in as |
 |---|---|---|
 | 01 | Sign-in with two-step verification: an invitation accepted, TOTP enrolment with the recovery codes, a wrong code refused, the enrolment's code refused again (replay guard), a fresh code accepted | Firm B's admin, then the invited lawyer |
-| 02 | A PDF, a Word file and a scan uploaded on a new case until processed; the scan in the viewer | Firm A's admin |
+| 02 | A PDF, a Word file and a scan uploaded on a new case until processed; the scan in the viewer, read by Tesseract or with the "unreadable page" explanation | Firm A's admin |
 | 03 | Search of the sample case: hits, page labels and highlights as the API returns them; the empty state | Firm A's admin |
 | 04 | The facts analysis step on a new case: refused without documents, then run with guidance; the source verification summary, the parties table and the source drawer | Firm A's admin |
 | 05 | Q&A on the sample case with verified citations and the source drawer | Firm A's lawyer |
 | 06 | A draft from a firm template, a hand-edited version 2, version 1 kept read-only, the Word download of version 2 | Firm A's lawyer |
 | 07 | The account switcher across two tabs, and a stale tab without `BroadcastChannel` refused with `409 account_changed`; sign-out of all accounts | Firm A's admin and firm B's admin |
-| 08 | The "AI budget used up" screens. Firm B's budget set to 0 on *Admin > Settings* (AI switched off): the Q&A, facts step and new-draft buttons paused with the notice, `402 ai_budget_exceeded` past the UI. Firm A's budget set to US$0.01, used up by the month's spend: the administrators' "used up" notice on every page and the usage card, the issues and evidence steps and *Start revision* paused. Both budgets restored | Firm B's admin, then firm A's admin |
+| 08 | The "AI budget used up" screens: firm B's budget set to 0 (AI switched off) and firm A's used up by the month's spend; the paused AI buttons, the administrators' notice, `402 ai_budget_exceeded` past the UI; both budgets restored | Firm B's admin, then firm A's admin |
 | 09 | An admin page refused to a lawyer, in the navigation, the page and the API | Firm A's lawyer |
 | 10 | A language switch to Magyar saved on the account, kept after a reload, then back to English | Firm A's assistant |
 
-Firm A is Kovács & Társai, firm B Horváth Legal Kft. (the accounts are in the table above).
+**Accounts and sign-in (11 to 19)**
+
+| # | Journey | Signs in as |
+|---|---|---|
+| 11 | Invitation links and the password rules: the invite form's checks; a revoked, a replaced, an expired (the CLI step) and a used link show the invalid-invitation page; the accept page's own password rules and the server's refusal of a common password, translated; the language picked on the accept page kept with the account; the used invitation not looked up again after the accept | Firm B's admin, then the invitee |
+| 12 | Password change: a wrong current, a common and an unchanged new password refused; the change keeps this browser signed in and ends the user's other one; the old password refused at sign-in | A fresh firm B lawyer |
+| 13 | The sessions list: *Sign out all other devices*, then one session ended from the list; each of those browsers signed out by the server | A fresh firm B lawyer |
+| 14 | Two-step verification: a wrong enrolment code, *Cancel and sign out* on the two-step page, a recovery code refused the second time, *Make new recovery codes* (bad input refused, ten codes shown once and downloaded, the user's other sessions kept), the old codes refused at sign-in, two-step verification turned off | A fresh firm B lawyer |
+| 15 | Lockout (Chromium only): five wrong passwords lock the account, the correct one gets the translated 15-minute wait, the admin's *Unlock sign-in* lets the user in at once | A fresh firm B lawyer, firm B's admin |
+| 16 | Roles on *Admin > Users*, each audited and in effect at the user's next page load; the last administrator kept (`409 last_admin`); *Revoke sessions* | Firm B's admin, a fresh firm B lawyer |
+| 17 | Deactivation, reactivation and *Reset two-step verification*, each with its effect at the next sign-in and its audit entry; none of them offered for the admin's own account | Firm B's admin, a fresh firm B lawyer |
+| 18 | *Continue as* and the three-account limit: a fourth sign-in refused with `409 account_limit_reached`, *Sign out* handing over to the next account, *Continue as* after the active session ended elsewhere, *Sign out of all accounts* | Firm A's lawyer, assistant and admin |
+| 19 | The sign-in's return address and the language picked on the sign-in page; *Sign out* on a deep page leaves no return address, also after Back, and a link typed in afterwards takes only that account back to the page; the profile's name and interface language | A fresh firm B lawyer, firm B's admin |
+
+**Administration (20 to 29)**
+
+| # | Journey | Signs in as |
+|---|---|---|
+| 20 | The legal profile switch to India and back, with exactly the missing India categories and starter templates installed and audited; *Install missing defaults* then installing nothing, and reinstalling a renamed Hungarian default template | Firm B's admin |
+| 21 | *Require two-step verification for every user*: a user without it is held on *Account security* (the API answers `403 mfa_enrollment_required`) until enrolled; disabling refused while the firm requires it; switched off again | Firm B's admin, a fresh firm B admin |
+| 22 | AI model and effort per feature (the audit entry with the previous and new values, invalid choices `422` past the UI) and the batch drafting switch | Firm B's admin |
+| 23 | The firm name's limits and the AI budget typed in whole rupees in English and saved in US$, shown in US$ in Hungarian; invalid budgets `422` past the UI | Firm B's admin |
+| 24 | The "nearly used" AI budget notice at 95 % of the budget (none at 85 %), while AI still works for the lawyer | Firm A's admin, firm A's lawyer |
+| 25 | The audit log's pages, filters (action, person, days) and *Export CSV* with exactly the filtered rows, the export itself audited | Firm A's admin |
+| 26 | Usage and costs per user, case and purpose (₹0.00 with the demo provider), the period picker, US$ in Hungarian | Firm A's lawyer, firm A's admin |
+| 27 | The job monitor: a processing job that fails for good, *Retry* (audited), a succeeded job not retryable, and the job of a deleted document (`404` and its notice) | Firm A's admin |
+| 28 | Tenant isolation: firm A's case, document, draft and template opened by firm B's admin show only "not found", and the API answers `404 not_found` as for an unknown id | Firm B's admin, firm A's admin |
+| 29 | Categories: a case type validated, added, offered in the new-case dialog, edited, deactivated | Firm B's admin |
+
+**Cases, documents, analysis and drafting (30 to 38)**
+
+| # | Journey | Signs in as |
+|---|---|---|
+| 30 | A case created, edited, closed, reopened and archived, found through the case list's search and status filters, deleted | Firm A's lawyer |
+| 31 | The case team: a viewer, then an editor, then removed (`404`), each role's screens and the API's `403`; the last owner kept; *Leave the case* | Firm A's lawyer and assistant |
+| 32 | A viewer of a draft reads and compares but cannot edit, revise, export or delete it (`403`); an administrator outside a case adds themselves (audited) | Firm A's assistant, firm A's admin |
+| 33 | A document's language: the `language_mismatch` warning, *Re-run OCR as English* with the labels and search following, back to Hungarian, Hindi refused in a Hungarian-profile firm | Firm A's lawyer |
+| 34 | Upload refusals in the browser and by the server (type, size, empty, macros), a duplicate, the download's bytes, deleted documents leaving the list and the search | Firm A's lawyer |
+| 35 | Analysis steps 2 and 3, the run history and a re-run of step 2 with other guidance | Firm A's lawyer |
+| 36 | A firm template with an AI section and fixed text: created, offered for its case type and stage, edited, deactivated (`409 template_inactive`) | Firm A's admin, firm A's lawyer |
+| 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
+| 38 | Batch drafting: a draft waits for its simulated batch until version 1 is ready; the switch restored | Firm A's admin |
+
+**India, languages and platforms (40 to 48)**
+
+| # | Journey | Signs in as |
+|---|---|---|
+| 40 | The documents of `samples/in/` in English, Hindi and Marathi, the scanned Marathi memo in two branches, Devanagari search (`धनादेश`, `००४५१२`) | Firm C's admin |
+| 41 | A Marathi question answered in Marathi with verified citations, the facts step across three languages, a draft in Marathi | Firm C's advocate (Marathi interface) |
+| 42 | The India starter templates and taxonomy filters, rupee amounts with lakh grouping | Firm C's admin |
+| 43 | The Hindi interface loaded on demand, with the *MT* badge and Devanagari titles; restored to Hindi | Firm C's clerk (Hindi interface) |
+| 44 | The Marathi interface, and a language picked on the sign-in page saved after sign-in; restored to Marathi | Firm C's advocate |
+| 45 | Phone width (390 × 844 and 360 × 740): the navigation drawer, the user menu and the main pages without sideways scrolling | Firm A's admin |
+| 46 | Phone width (both sizes): a case, the document viewer and the drawer's account entries | Firm A's lawyer, firm B's admin |
+| 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
+| 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
 
 ### The stack
 
-- **Development stack:** the API with the embedded worker on `http://localhost:8000` (SQLite, the
-  demo provider, usually without Tesseract) and Vite on `http://localhost:5173`, seeded with
-  `python -m verdictum.seed` (see Prerequisites).
+- **Development stack:** the API with the embedded worker on `http://localhost:8000` (SQLite, the demo
+  provider, usually without Tesseract) and Vite on `http://localhost:5173`, seeded with `python -m
+  verdictum.seed` (see Prerequisites).
 - **Docker stack:** PostgreSQL 17, the worker with Tesseract, Caddy on `http://localhost:8080`
   (`E2E_BASE_URL=http://localhost:8080`), seeded with `make stack-seed`.
-- The offline demo provider is required: journeys 04 to 06 rely on its outputs for the sample case
-  (the facts step recognises the sample case by four of its documents, `required` in
-  `backend/verdictum/ai/demo/fixtures/sample_case_documents.json`). No Claude API call is made.
-- Rate limiting can stay on (the default); the limits that repeated runs use up are listed under
-  [Data policy](#data-policy).
-- The project runs one test at a time (`workers: 1`) with 180 seconds per test; the background jobs
-  (ingestion, analysis, a draft) are waited for up to 120 seconds each, on what the page shows, never
-  with fixed sleeps. A whole run takes about 2½ minutes on a warm development stack.
+- **The offline demo provider is required:** journeys 04 to 06, 35, 37 and 41 rely on its outputs for
+  the sample cases (the facts step recognises the Hungarian sample case by four of its documents,
+  `required` in `backend/verdictum/ai/demo/fixtures/sample_case_documents.json`), and journey 38 on its
+  simulated batches. No Claude API call is made.
+- **The demo seed with all three demo firms** (the default): the journeys sign in to firm A's, firm B's
+  and firm C's seeded accounts and use both sample cases.
+- **Rate limits off: `VERDICTUM_RATE_LIMIT_ENABLED=false`** on the API of the test stack (never in
+  production). Every journey makes its own fresh user (the owner's answer "6b", `SHARE_ACCOUNT_USER =
+  false`), so a run accepts about 12 invitations, more than the 10 per 15 minutes per IP allow (and
+  firm B's admin creates about 13 of the 30 an hour). The per-account lockout (journey 15) is stored on
+  the user row and stays on. With the limits on, set `SHARE_ACCOUNT_USER = true`
+  ([Limits](#limits-when-the-rate-limits-are-on)).
+- **`E2E_CLI`** for journey 11's expired link ([below](#the-test-only-cli-step-e2e_cli)); without it
+  that step is skipped and annotated.
+- **Tesseract is optional:** journeys 02 and 40 read which branch applies
+  ([below](#the-scan-journeys-two-branches)).
+- **The batch poll may be the default:** journey 38 waits for up to three polls of
+  `VERDICTUM_AI_BATCH_POLL_SECONDS` (60 seconds on the Docker stack and in CI, often 5 on a development
+  stack) plus 120 seconds, but never longer than its 360 seconds leave after keeping 90 seconds for what
+  follows (`AFTER_BATCH_DRAFT`), so a batch that does not arrive fails with the wait's own message.
+- **Timing:** one test at a time (`workers: 1`) with 180 seconds per test; 300 seconds for journeys 35
+  and 37, 360 for 38, twice the project's timeout for 47 and 48, and 360 seconds per test in the Firefox
+  and WebKit projects. Background jobs are waited for on what the page shows, never with fixed sleeps.
+  A whole run takes about 15 minutes on the Docker stack ([Results](#results)).
 
 ### Data policy
 
-The journeys **change data**: they create cases, documents, an analysis run, a question, a draft and
-a user per run, sign in and out, and change two firms' budgets and a user's language for a while.
+The journeys **change data**: they create cases, documents, analysis runs, questions, drafts, templates,
+categories and fresh users, sign in and out, and change firm-wide settings (budgets, the legal profile,
+the two-step policy, the AI model, batch drafting) and users' interface languages for a while.
 
 - Run them against **their own freshly seeded stack**, never against a stack used to capture the
-  published screenshots: the screenshot specs check the seeded content (for example three Q&A
-  exchanges on the sample case, or the audit log), and a run of the journeys adds to it. Reseed a
-  fresh database before capturing screenshots again.
-- **One run at a time per stack.** Journeys 08 and 10 change firm-wide and account-wide state for a
-  while (two firms' AI budgets, the assistant's language), so a second run against the same stack at
-  the same time can find AI paused, or reset a budget the first run is using, and fail. The firm split
-  below keeps the journeys of one run apart, not two runs.
-- Each journey changes as little as it can and puts back what it changes, with a soft check, so that
-  a failed clean-up does not hide the error that stopped the journey:
-  - 02 and 04 delete the case they created (with its documents and run), in `finally`;
-  - 06 deletes its draft, in `finally`;
-  - 08 restores firm B's monthly AI budget, read before the change (the seed: unlimited), then firm
-    A's (the seed: US$50.00), and deletes the case it had to create if firm B had no case with a
-    reference number that its admin may start AI work in (the seed has `HL/2026/0007`). A budget of 0
-    in firm B or of US$0.01 in firm A found at the start is taken as left over from a killed run,
-    reset to the seed's and noted as the annotation `cleanup`;
-  - 10 restores the assistant's interface language (English);
-  - 01 deactivates the user it invited, or revokes the invitation if it was never accepted, in
-    `finally`.
-- The restores of 08 and 10 are kept with `deferCleanup` (`functional/support.ts`) until the journey
-  has made them itself. Whatever is left runs in the spec file's `afterEach`, which Playwright runs
-  after a failure, a timeout and a first Ctrl+C alike: it closes the test's browsers (a timed-out
-  test body keeps running until then), signs in as the firm's admin or the assistant in a browser of
-  its own, and restores. A timed-out test's own `finally` comes too late for that: Playwright has
-  closed its page by then. Only a run killed outright (a second Ctrl+C, a closed terminal) can leave
-  firm B's budget at 0, firm A's at US$0.01 or the assistant in Hungarian. The next run of journey 08
-  resets both budgets and journey 10 starts by switching to English; until then journeys 04 to 06
-  find AI paused in firm A.
-- What stays behind after a run: one question on the sample case (05; questions cannot be deleted),
-  one deactivated user and its accepted invitation in firm B (01, `e2e-mfa-<stamp>-<n>@horvath-legal.example`),
-  audit entries, ended sign-in sessions and AI usage rows (US$0 with the demo provider). After a
-  timeout a `finally` comes too late (Playwright has closed the page), so a case of 02 or 04, the
-  draft of 06 or the still active invitee of 01 can stay behind as well; their names are unique to
-  their run, and no later run counts them.
-- The firms are split so that the journeys of one run keep apart: firm B for the two-step sign-in (a
-  new user per run) and the switched-off budget; firm A for documents, search, analysis, Q&A,
-  drafting, the switcher (with firm B's admin as the second account), the refused lawyer and the
-  language switch. Firm A's used-up budget of journey 08 lasts a few seconds, one test at a time
-  (`workers: 1`); firm A has the seed's illustrative AI spend of the month, which firm B lacks.
-- Re-runnable on a used stack: names are unique per run (`RUN_STAMP`, `Date.now()` in base 36 per
-  worker process, so a retry gets a new one), and no journey expects an exact global count.
-- **Limits that carry over between runs** (the counters are kept in the database, so restarting the
-  API does not reset them): 30 AI requests per hour and user. A run uses 2 of firm A's admin (04: the
-  refused start and the run), 2 of firm A's lawyer (05 and 06) and 2 of firm B's admin (08), so about 15
-  full runs fit in an hour on one stack; firm A's admin also uploads 7 files per run (the limit is 100
-  per hour). A journey refused with `429` fails with a message that names the limit and when it resets
-  (`failOnRateLimit`): wait, use a freshly seeded stack, or start a test stack's API with
-  `VERDICTUM_RATE_LIMIT_ENABLED=false`.
+  published screenshots: the screenshot specs check the seeded content (for example three Q&A exchanges
+  on the sample case, or the audit log), and a run of the journeys adds to it. Reseed a fresh database
+  before capturing screenshots again.
+- **One run at a time per stack.** Journeys change firm-wide and account-wide state for a while (firm
+  B's settings, firm A's budget and batch drafting, users' languages), so a second run against the same
+  stack at the same time can find AI paused, a firm requiring two-step verification or a budget reset
+  under it, and fail. The firm split below keeps the journeys of one run apart, not two runs. Two runs
+  against two stacks from one checkout need an `--output` folder each ([Running](#running)).
+- **The firm split:**
+  - **firm A** (Kovács & Társai): documents, search, analysis, Q&A, drafting, templates, cases and case
+    teams, the switcher (with firm B's admin as a second account), the refused lawyer, the language
+    switch, the audit log, usage, the job monitor, the 90 % and 100 % budget notices, batch drafting,
+    the phone journeys and the English accessibility audit. Nothing changes the sample case
+    `KT/2026/0412` in a way journeys 03 to 06 depend on: every destructive journey makes its own case.
+  - **firm B** (Horváth Legal): sign-in and account self-service on fresh invited users, user management
+    on fresh users, the firm settings that change the whole firm (the legal profile and *Install missing
+    defaults*, the two-step policy, the AI model and batch switch, the budget, categories), the
+    switched-off budget (08) and the isolation journey's outsider. Every journey restores firm B's
+    settings before it ends, for 01, 07 and 08.
+  - **firm C** (Deshpande & Associates): the India journeys and the Hindi and Marathi interface, on the
+    seeded accounts; each user's **seeded** interface language is restored (the clerk Hindi, the
+    advocate Marathi), not English.
+- **Restores:** each journey changes as little as it can and puts back what it changes, with a soft
+  check, so that a failed clean-up does not hide the error that stopped the journey. What it made (a
+  case, a draft) it deletes at the end, in `finally` or through `deferCleanup`; firm-wide and
+  account-wide state (a budget, a setting, a language, a user to deactivate) is registered with
+  `deferCleanup` (`functional/support.ts`) before the change and settled after the journey's own
+  restore. Whatever is left runs in the spec file's `afterEach`, which Playwright runs after a failure,
+  a timeout and a first Ctrl+C alike: it closes the test's browsers, signs in as the account the restore
+  needs (a seeded account, or a fresh admin with its TOTP key) in a browser of its own, and restores.
+  Only a run killed outright (a second Ctrl+C, a closed terminal) can leave state behind; journeys 08,
+  16, 20 to 24, 29 and 38 repair what such a run left at their next start and note it as the annotation
+  `cleanup`.
+- **What stays behind after a run** (names unique to their run; no later run counts them):
+  - firm A: one question on the sample case (05; questions cannot be deleted), three deactivated templates
+    `E2E template <stamp>-<n>` (28, 36 and 38; templates can only be deactivated, the owner's answer "3a",
+    [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)), one ended session of
+    the seeded assistant (18);
+  - firm B: the deactivated fresh users with their accepted invitations (01, 11 to 17, 19 and 21), two
+    revoked invitations and one expired one (11), one more inactive renamed copy of the Hungarian
+    default template *Munkajogi jogi vélemény* (20) and one inactive case type (29) per run; after the
+    first run also the India categories and starter templates of journey 20's profile switch, which the
+    API cannot remove (the owner's answer "8a");
+  - every firm: audit entries, ended sign-in sessions and AI usage rows (US$0 with the demo provider).
 
-### The scan journey's two branches
+  After a timeout a `finally` comes too late (Playwright has closed the page), so a case of 02, 04, 19,
+  24 to 27, 40 or 41, the draft of 06 or a still active invitee of 01 can stay behind as well; journeys
+  28 and 30 to 38 delete their cases through `deferCleanup` and so clean up after a timeout too.
+- **Re-runnable on a used stack:** names are unique per run (`RUN_STAMP`, `Date.now()` in base 36 per
+  worker process, so a retry gets a new one), no journey expects an exact global count, and each journey
+  that needs a starting state checks it first.
 
-Journey 02 never assumes whether the stack has Tesseract. It reads the branch from the processed
-scan (`samples/03_vegszamla_szkennelt.pdf`), asserts it, and records it as the test annotation `ocr`
-(in the HTML and JSON reports):
+### Limits when the rate limits are on
 
-- **With Tesseract** (the Docker stack): the page was read by OCR, its text in the API and in the
-  viewer contains the invoice number `EM-2026/0147`, the confidence badge shows the API's rounded
-  confidence, the viewer and the documents table show the OCR badge, and there is no
-  `ocr_unavailable` warning.
+The counters are kept in the database, so restarting the API does not reset them. On a stack with
+`VERDICTUM_RATE_LIMIT_ENABLED=true`:
+
+- **Invitations** (10 acceptances, refused ones included, and 30 page views per 15 minutes per IP; 30
+  invitations per hour per admin): with `SHARE_ACCOUNT_USER = false` a run needs more than that. With
+  `true`, journeys 12 to 17 and 19 share one fresh lawyer per worker process, a run accepts about 6
+  invitations (01: 1, 11: 3 with the refused and the expired attempt, the shared user: 1, 21: 1), and
+  **one Chromium run per 15 minutes** fits.
+- **Failed password sign-ins:** at most 8 per Chromium run (12: 1, 15: 6, 17: 1), against 20 per 15
+  minutes per IP. Journey 15 runs in Chromium only, so `npm run e2e:browsers` adds 2 per extra browser.
+- **AI requests** (30 per hour and user, refused starts included): per run firm A's lawyer makes 9 (05,
+  06, 24, 26, 32 and the four steps of 35), firm A's admin 7 (04, 28, 36 to 38), firm C's advocate 4
+  (41), firm B's admin 2 (08), firm A's assistant 1 (32's refused revision), so about three runs an hour
+  fit on one stack.
+- **Uploads** (100 per hour and user, language changes included): about 21 per run of firm A's lawyer,
+  15 of firm A's admin, 6 of firm C's admin and 4 of its advocate.
+- **Two-step attempts** (20 per user and 10 per session per 15 minutes) and password changes (5 per 15
+  minutes per user) are spent on fresh users only; the audit CSV export (30 per hour per admin) once per
+  run.
+
+A journey refused with `429` fails with a message that names the limit and when it resets
+(`failOnRateLimit`): wait, use a freshly seeded stack, or start the test stack's API with
+`VERDICTUM_RATE_LIMIT_ENABLED=false`.
+
+### The test-only CLI step (`E2E_CLI`)
+
+Journey 11 checks an **expired** invitation link with the test-only command `python -m verdictum.cli
+expire-invitation` ([docs/development.md
+§7.2](../../docs/development.md#72-testing-aid-expire-an-invitation); the owner's answers "4b" and
+"19a"). `E2E_CLI` holds the command that runs the CLI against the stack under test; the journey appends
+`expire-invitation --invitation-id <id>`:
+
+- **Docker stack:** `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`
+  (the default project is `verdictum`, the env file the repository's `.env`).
+- **Development stack:** a command that runs the backend's Python with `-m verdictum.cli` and the API's
+  settings (its `VERDICTUM_DATABASE_URL` above all), for example `bash <script>` with a script of two
+  lines, `cd <repository>/backend` and `exec .venv/Scripts/python -m verdictum.cli "$@"` (macOS and
+  Linux: `.venv/bin/python`), for the default SQLite database `backend/data/verdictum.db`.
+
+`functional/support-cli.ts` splits the variable into words at white space (single or double quotes keep
+a word together; nothing else is special, a backslash stays a backslash) and starts the first word
+without a shell, with every argument as a word of its own, the same in Git Bash on Windows and on Linux.
+On Windows the program must be an executable that `PATH` finds (`bash`, `docker`, `python`), not a
+`.cmd` file. A call has `CLI_TIMEOUT` (120 seconds). When `E2E_CLI` is unset or blank, the step is
+skipped with the annotation `E2E_CLI` naming it, and the journey still passes. The command prints the
+invitation's id and address, never its link.
+
+### The scan journeys' two branches
+
+Journeys 02 and 40 never assume whether the stack has Tesseract. Each reads the branch from the
+processed scan (`samples/03_vegszamla_szkennelt.pdf`; the Marathi cheque return memo of `samples/in/`),
+asserts it, and records it as the test annotation `ocr` (in the HTML and JSON reports):
+
+- **With Tesseract** (the Docker stack): the page was read by OCR, its text in the API and in the viewer
+  contains the invoice number `EM-2026/0147` (02) or the cheque number `004512` with `lang=mr` (40), the
+  confidence badge shows the API's rounded confidence, the viewer and the documents table show the OCR
+  badge, there is no `ocr_unavailable` warning and no "unreadable page" explanation; in 40 the memo is
+  also a hit of the `००४५१२` search.
 - **Without Tesseract** (a development stack without it): the scan is processed with the translated
-  *Text recognition unavailable* warning in the viewer and the table (its tooltip shows the hint), the
-  page shows *This page has no extractable text.*, and there is no page text and no OCR badge.
-- Anything else (neither read by OCR nor flagged) fails with the scan's warnings; the journey never
-  skips.
+  *Text recognition unavailable* warning in the viewer and the table (its tooltip shows the hint), and
+  the page shows *This page has no extractable text.* together with the explanation *The text of this
+  scanned page could not be recognised, so the page is not included in analyses.*; there is no page text
+  and no OCR badge.
+- Anything else (neither read by OCR nor flagged) fails with the scan's warnings; the journeys never
+  skip.
+
+### The India journeys
+
+Journeys 40 to 44 sign in to the Indian demo firm's own accounts (firm C, India legal profile) in a run
+that is still English against the Hungarian demo firm (`E2E_LANG=en`, `E2E_FIRM=hu`): the admin in
+English (40, 42), the advocate in the seeded Marathi interface (41, 44) and the clerk in Hindi (43);
+journey 48 audits the Hindi and Marathi pages with the same two accounts. A journey that changes an
+account's language restores the seeded one (the clerk Hindi, the advocate Marathi), never English. They need the India demo set of
+the seed (`samples/in/`, the sample case `DA/2026/0138`). Journey 40 uploads the five files of
+`samples/in/` with their own document languages and compares the Devanagari searches with the API;
+journey 41 asks in Marathi, runs the facts step and drafts from the Marathi starter complaint (4 AI
+requests of the advocate per run). The demo provider writes analysis prose in English whatever the case
+language, so 41 checks the facts' sources and amounts, not the prose language. The scanned Marathi memo
+takes one of two branches (above).
+
+### Accessibility (axe)
+
+Journeys 47 and 48 audit the main pages, a few open dialogs and menus, in the light and the dark colour
+scheme, in English (47) and in Hungarian, Hindi and Marathi (48). Each audit has two parts:
+
+- **axe-core** through `@axe-core/playwright` 4.14 (a development dependency, MPL-2.0; the owner's
+  answer "11a"), with its WCAG 2.0 to 2.2 A and AA rules, colour contrast included. The package is
+  loaded at run time (`AXE_PACKAGE`) and required (`REQUIRE_AXE = true`): a missing or broken install
+  fails both journeys at their start with the reason. With `REQUIRE_AXE = false` they would instead
+  record the annotation `axe` ("could not be loaded") and run their own checks only.
+- **The journeys' own checks,** each named after the axe rule it stands for: `<html lang>` equals the
+  interface language, the tab title, one `main` landmark, a banner and the named main navigation, a skip
+  link that Tab reaches first and that moves the focus into the main content (WebKit, which leaves links
+  out of the Tab order like Safari, focuses it directly), an accessible name for every control, image
+  alternatives, id references that resolve to exactly one element, nothing focusable inside
+  `aria-hidden`, and zoom allowed.
+
+A violation fails the journey when its impact is in `FAIL_IMPACTS` (critical, serious and moderate; the
+owner's answer "12b"; minor ones are recorded as annotations `a11y`) and `ALLOW_LIST` does not accept
+it. The allow-list is per rule and, where an entry names one, per element (matched against the element
+as the page has it, since axe shortens long attributes), each entry with its reason; every entry is an
+open defect ([open-bugs.md OB-16 to OB-19](../../docs/open-bugs.md#open)). Today it accepts four
+`label-content-name-mismatch` cases (the user menu's initials, the analysis steps, the draft history's
+version buttons, the Hungarian *Törlés* of the documents table). Failures are soft: every page is
+audited and all violations are reported together. Remove an entry to make it fail again.
+
+### Phone width
+
+Journeys 45 and 46 run at every size of `PHONE_SIZES` in `functional/phone.spec.ts`: 390 × 844 and the
+small 360 × 740 CSS pixels (the owner's answer "14b"); the test title ends with the size, so `--grep "45
+phone.*360"` picks one. They use touch and a mobile viewport (`isMobile`) where the browser has one
+(Firefox has none and runs at the same size). They show most pages inside the running app (`openInApp`,
+as Back and Forward do) after a first full page load, which keeps them fast on the development server.
+
+### Firefox and WebKit (by hand)
+
+`npm run e2e:browsers` runs the journeys in Chromium (`functional`), then in desktop Firefox
+(`functional-firefox`) and WebKit (`functional-webkit`, Safari's engine; on Windows and Linux it is not
+Safari). Both extra projects have `default: false`, so neither `npm run e2e` nor the weekly CI run
+starts them (the owner's answer "13a"); install their browsers once with `npx playwright install firefox
+webkit`. One project alone: `npx playwright test --project=functional-firefox`.
+
+- Journey 15 (the lockout) runs in Chromium only (`test.skip` at its top; the owner's answer "5a"): it
+  uses 6 of the 20 failed sign-ins per IP per 15 minutes.
+- The Firefox project sets `network.http.fast-fallback-to-IPv4` to false: the development server listens
+  on `localhost` as IPv6 only, and Firefox's IPv4 race failed requests on a busy machine with
+  `NS_ERROR_CONNECTION_REFUSED`.
+- Three engines one after the other use three times the shared limits: run them against a stack with the
+  rate limits off.
 
 ### Other annotations
 
-- `budget` (08): whether firm A's used-up state was reached. It needs AI spend in the current UTC
-  month, which the seed's illustrative usage of the last working days gives; a stack seeded with
-  `--no-history`, on the first working day of a month or in an earlier month has none, and then
-  only firm B's switched-off budget is checked (`used-up notice NOT checked`).
-- `replay-guard` (01): `checked` when the server's clock (the `Date` header of its answer) still had
-  the enrolment's time step inside its ±1-step window, so that only the replay guard can have
-  refused the reused code; `not conclusive` otherwise (a very slow run, or a server clock ahead).
-- `facts` (04): the counts of the facts run; `cleanup` (08): a budget left by a killed run was reset.
+- `budget` (08, 24): whether firm A's used-up or nearly-used state was reached. It needs AI spend in the
+  current UTC month, which the seed's illustrative usage of the last working days gives; a stack seeded
+  with `--no-history`, on the first working day of a month or in an earlier month has none. Journey 08
+  then checks firm B's part only and says so here; journey 24, whose whole subject is the nearly-used
+  notice, is reported as **skipped** (below US$0.50 spent this month), with the spend in the reason.
+- `replay-guard` (01): `checked` when the server's clock (the `Date` header of its answer) still had the
+  enrolment's time step inside its ±1-step window, so that only the replay guard can have refused the
+  reused code; `not conclusive` otherwise.
+- `facts` (04): the counts of the facts run; `batch` (38): the batch poll interval the journey waited
+  for; `reinstall` (20): the reinstall step left out (`RENAMED_TEMPLATE` is null); `account-user` (12 to
+  17, 19): a shared account user replaced (only with `SHARE_ACCOUNT_USER = true`); `cleanup`: state left
+  by a killed run was repaired; `E2E_CLI`, `axe` and `a11y`: above.
 
 ### Results
 
-On 2026-11-04 all ten journeys passed twice in a row against the local development stack (SQLite,
-the embedded worker, the demo provider, no Tesseract, so journey 02 took the branch without it), in
-2.6 and 2.3 minutes, and each one passed alone (5.5 to 34 seconds); Playwright 1.64.1 with its
-Chromium on Windows. Journey 08 reached firm A's used-up state (annotation `budget`), and journey
-01's replay check ran inside the server's window (annotation `replay-guard`: checked).
-The same day all ten passed twice in a row against a freshly built and seeded Docker stack
-(`E2E_BASE_URL=http://localhost:8080`: PostgreSQL 17, Caddy, the worker with Tesseract), in 1.4
-and 1.5 minutes; journey 02 took the Tesseract branch (annotation `ocr`: Tesseract read the scan,
-no warnings), and the annotations of 08, 04 and 01 were as above. No
-application file was changed for them (no new test ids). `npx eslint .` and `npx tsc -b --noEmit`
-are clean.
+On 2026-11-04 the first ten journeys passed twice in a row against the local development stack (SQLite,
+the embedded worker, the demo provider, no Tesseract, so journey 02 took the branch without it), in 2.6
+and 2.3 minutes, and each one passed alone (5.5 to 34 seconds); Playwright 1.64.1 with its Chromium on
+Windows. The same day all ten passed twice in a row against a freshly built and seeded Docker stack
+(PostgreSQL 17, Caddy, the worker with Tesseract), in 1.4 and 1.5 minutes; journey 02 took the Tesseract
+branch.
+
+On 2026-11-05 each group's journeys passed twice in a row on a development stack of its own (SQLite, the
+embedded worker, the demo provider, no Tesseract, a batch poll of 5 seconds) and each journey passed
+alone with `--grep`; the journeys changed after the owner's answers passed again alone and together, and
+journeys 11 to 19 also passed with `SHARE_ACCOUNT_USER = true` on a stack with the rate limits on.
+Journeys 01 to 10, 21, 33, 34 and 40 to 48 also passed in Firefox and WebKit, before the changes that
+followed the answers, and journey 19 after them and after the fix of OB-21 (its Back pressed at once); the other
+journeys have not run in those engines yet. On 2026-11-06 the whole suite of 49 tests ran on the Docker
+stack (PostgreSQL 17, the worker with Tesseract, a batch poll of 60 seconds, the rate limits off): on a
+freshly seeded stack 48 passed in 14.9 minutes and journey 43 failed, because its bundle count included a
+page load whose bundles the browser took from its cache (see `trackLanguageBundles` in `support-g4.ts`);
+changed to stay within one page load, it passed twice alone, and all 49 then passed in 15.4 minutes on the
+same stack. On the development stack the suite has run per group only.
 
 ### In CI (weekly and by hand)
 
-Since 2026-11-05 the workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*) runs
-the journeys against the Docker Compose stack, as above, with the demo seed and fresh random
+The workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05) runs the
+`functional` project, in Chromium, against the Docker Compose stack with the demo seed and fresh random
 secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request that changes the
-workflow file (the product owner's choice of 2026-11-05). It does not run on other pull requests,
-so run the journeys before merging a change to a screen they cover: locally, or in CI on the
-branch (about 5 Actions minutes):
+workflow file (the product owner's choice of 2026-11-05). Since pull request #62 its stack runs with
+`VERDICTUM_RATE_LIMIT_ENABLED=false` and sets `E2E_CLI` to the stack's `docker compose … exec -T api
+python -m verdictum.cli`, so journey 11's CLI step runs too. Firefox and WebKit do not run there. It
+does not run on other pull requests, so run the journeys before merging a change to a screen they cover:
+locally, or in CI on the branch:
 
 ```bash
 gh workflow run browser-journeys.yml --ref <branch>   # or Actions > Browser journeys > Run workflow
@@ -314,29 +576,68 @@ gh run watch                                         # follow it
 ```
 
 A failed run keeps the HTML report and the traces of the failed journeys as the artifact
-`browser-journeys-report` for 5 days (`gh run download <run-id>`); open a trace with
-`npx playwright show-trace <trace.zip>`. The artifact holds the demo accounts' public password and
-the throwaway stack's session cookies, and never journey 01's trace or screenshots.
+`browser-journeys-report` for 5 days (`gh run download <run-id>`); open a trace with `npx playwright
+show-trace <trace.zip>`. The artifact holds the demo accounts' public password and the throwaway stack's
+session cookies, and never a trace or screenshot of the four files that keep none (above).
 
 ### Writing a journey
 
 - Import `test` and `expect` from `./support` (it refuses a run in another language or firm), sign in
-  with `signInAs()`, and open further browsers with `newPage()` or `newSignedInPage()`.
-- Check the server's side with `api()` / `apiJson()` from the page: they send the session's cookies
-  and, on unsafe methods, the `X-CSRF-Token` header, and refuse paths outside `/api/`.
+  with `signInAs()` (with `totpSecret` for a user with two-step verification), and open further browsers
+  with `newPage()` or `newSignedInPage()`. Put helpers that only one group needs in its
+  `support-g<n>.ts`, and a helper a second group needs in `support.ts` (one copy, not one per file).
+- Check the server's side with `api()` / `apiJson()` from the page: they send the session's cookies and,
+  on unsafe methods, the `X-CSRF-Token` header (multipart bodies too), and refuse paths outside `/api/`.
 - Open the user menu with `openUserMenu()`: a notification can lie over the menu until it closes by
   itself (about 8 seconds), and `dismissNotifications()` closes it the way a user would.
-- Give every name `uniqueName()`, delete what the journey made in `finally`, and turn a `429` into a
+- Give every name `uniqueName()`, make users with `createUser()` (it registers the deactivation at
+  once), delete what the journey made in `finally` or through `deferCleanup`, and turn a `429` into a
   clear failure with `failOnRateLimit()`.
-- Never print passwords, TOTP secrets, codes or invitation links (no `console.log`, no value in an
-  assertion message); the TOTP code is computed in the test (RFC 6238 with `node:crypto`,
-  `freshTotp()` waits for a time step the server has not seen yet). Playwright's traces record typed
-  values: a journey that types or shows a real secret goes in a file with
-  `test.use({ trace: 'off', screenshot: 'off' })` at its top, like `mfa.spec.ts` (Playwright refuses
-  these two options inside a `describe`).
-- Firm-wide or account-wide state (a budget, a language, a firm setting) is restored with
-  `deferCleanup()` before the change and `settleCleanup()` after the journey's own restore, with
-  `test.afterEach(({ browser }) => runDeferredCleanups(browser))` in the file.
+- Never print passwords, TOTP secrets, codes, recovery codes or invitation links (no `console.log`, no
+  value in an assertion message); the TOTP code is computed in the test (RFC 6238 with `node:crypto`;
+  `completeMfa()` uses a time step the server has not seen yet). Playwright's traces record typed
+  values: a journey that types or shows a real secret goes in a file with `test.use({ trace: 'off',
+  screenshot: 'off' })` at its top, like `mfa.spec.ts` (Playwright refuses these two options inside a
+  `describe`).
+- Firm-wide or account-wide state (a budget, a language, a firm setting, the AI settings) is changed
+  with `changeFirmSettings()`, `changeAiSettings()` or `deferCleanup()` before the change, with
+  `test.afterEach(({ browser }) => runDeferredCleanups(browser))` in the file; `runCleanup()` restores
+  early, `settleCleanup()` marks a restore the journey made itself.
+- A step that needs the stack's command line checks `cliAvailable()` first and calls `runCli()`.
+- Keep the shared limits, so that the suite still runs on a stack with the rate limits on: at most 8
+  failed password sign-ins per Chromium run for the whole suite and at most 15 AI requests of one user
+  per run ([Limits](#limits-when-the-rate-limits-are-on)), and spend lockouts, password changes and
+  two-step attempts only on a fresh user of the journey's own.
+
+### Defaults you can change
+
+Every choice the product owner made on 2026-11-05 and 2026-11-06 (the answer in the last column,
+[USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05))
+and every default the journeys took is one place to change, except where a row says otherwise:
+
+| Default | Where | What a change does | Set by |
+|---|---|---|---|
+| Every journey makes its own fresh user | `export const SHARE_ACCOUNT_USER = false;` in `functional/support-g1.ts` | `true`: journeys 12 to 17 and 19 share one fresh firm B lawyer per worker process (a run then fits a stack with the rate limits on, one Chromium run per 15 minutes) | 6b |
+| Journey 21 holds a fresh administrator, not firm B's own | journey 21 in `functional/admin-mfa.spec.ts`; **not a one-line change** and not covered by `SHARE_ACCOUNT_USER`: holding firm B's own admin would rewrite the journey (that admin enrols, the restore signs in with the demo password and a TOTP key, nobody is deactivated) | none needed to undo 6b: the fresh admin costs one invitation acceptance per run, which a stack with the rate limits on allows ([Limits](#limits-when-the-rate-limits-are-on)) | 6b |
+| The lockout journey 15 runs in Chromium only | `test.skip(test.info().project.name !== 'functional', …)` at the top of journey 15 in `functional/accounts.spec.ts` | delete the line to run it in Firefox and WebKit too (6 more failed sign-ins per IP and browser) | 5a |
+| Journey 38 (batch drafting switched on for firm A for a few minutes) is in the default run and the weekly CI run | `test('38 batch drafting…` in `functional/drafting.spec.ts` | `test.skip(` leaves it out | 7a |
+| Journey 20 switches firm B to India and back on every run | journey 20 in `functional/admin.spec.ts` | `test.skip` leaves it out (firm B then never gets the India categories and templates) | 8a |
+| One Hungarian default template is renamed and deactivated per run, so that *Install missing defaults* has something to reinstall | `const RENAMED_TEMPLATE = 'Munkajogi jogi vélemény';` in `functional/admin.spec.ts` | `null` leaves that step out (no more inactive renamed copies) | 8a |
+| Journeys 28, 36 and 38 leave one inactive test template each | `uniqueName('E2E template')` in journey 28 (`functional/isolation.spec.ts`) and in journeys 36 and 38 (`functional/drafting.spec.ts`) | a fixed name would reuse one template; deleting unused templates is [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses) | 3a, 22a |
+| Longer timeouts of journeys 35, 37 (300 s) and 38 (360 s) | the first line of the test body of 35 (`functional/analysis.spec.ts`) and 37 (`functional/drafting.spec.ts`); `const BATCH_JOURNEY_TIMEOUT = 360_000;` for 38 in `functional/drafting.spec.ts` | the project's 180 s otherwise | 9 |
+| The AI work of 37 and 38 runs as firm A's admin, of 35 as firm A's lawyer | `signInAs(page, FIRM_A_ADMIN)` in journey 37 of `functional/drafting.spec.ts` | another owner of the case (37's editor is firm A's lawyer: swap the two) | 10 |
+| The expired-link step of journey 11 | the environment variable `E2E_CLI`; `CLI_TIMEOUT = 120_000` in `functional/support-cli.ts` | unset: the step is skipped and annotated | 4b |
+| Old recovery codes tried at sign-in after new ones were made | `OLD_CODES_TRIED_AT_SIGN_IN` in `functional/accounts.spec.ts` (7 of the 8 with fresh users, so that journey 14 makes at most the 20 two-step attempts allowed per user, the authenticator code's one retry included; 2 with a shared user) | fewer: fewer two-step attempts; `Number.POSITIVE_INFINITY` tries all 8 (up to 21 attempts, only on a stack with the rate limits off) | 2b, 21b |
+| axe-core runs, and must | the devDependency `@axe-core/playwright` in `package.json`; `const REQUIRE_AXE = true;` in `functional/a11y.spec.ts` | `false`: where the package cannot be loaded, the journeys run their own checks only instead of failing | 11a |
+| axe impacts that fail | `const FAIL_IMPACTS = ['critical', 'serious', 'moderate'];` in `functional/a11y.spec.ts` | without `moderate`, moderate violations are only reported | 12b |
+| Accepted violations | `ALLOW_LIST` in `functional/a11y.spec.ts` (four element-targeted entries) | an entry removed fails again; a new entry needs a reason and an open bug | 11a |
+| Firefox and WebKit by hand only | `default: false` of `EXTRA_BROWSERS` in `playwright.config.ts`; the npm script `e2e:browsers` in `package.json` | `default: true` runs them with `npm run e2e` (and in CI, whose command is in `.github/workflows/browser-journeys.yml`) | 13a |
+| Their timeout | `timeout: 360_000` of the extra projects in `playwright.config.ts` | – | default |
+| Phone sizes 390 × 844 and 360 × 740 | `PHONE_SIZES` in `functional/phone.spec.ts` | one entry per size; each adds two tests | 14b |
+| Rate limits off on the test stack | `VERDICTUM_RATE_LIMIT_ENABLED=false` on the stack's API (CI: in `browser-journeys.yml` since pull request #62) | on: set `SHARE_ACCOUNT_USER = true` and run once per 15 minutes | 6b |
+| The application's side of the answers: the sign-out fixes (1a, 16a, 17b), new recovery codes that keep the other sessions (2b, 18a), `expire-invitation` in every deployment (19a), the unreadable scan's explanation (15a), no blank page after Sign out then Back (20a) | `markSignedOutHere`, `signedOutHere`, `returnPathOwner` in `src/api/auth.ts`; `mfa_recovery_codes` in `backend/verdictum/api/auth.py`; `expire-invitation` in `backend/verdictum/cli.py`; `PageTextView` in `src/features/documents/DocumentViewer.tsx`; `key={location.key}` of the redirects in `src/auth/RequireAuth.tsx` and `flushSync` of `useSignOut` in `src/layout/AppLayout.tsx` | application behaviour, with its own tests ([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)) | 1a, 2b, 15a, 16a, 17b, 18a, 19a, 20a |
+| Journey 19 presses Back at once after signing out, without waiting for the Documents tab or the sign-in page | the step after the sign-out in journey 19 of `functional/accounts.spec.ts` | waiting there again would no longer check the fix of [OB-21](../../docs/open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address) | 20a |
+| The weekly CI run of all 47 journeys (about 30 to 40 minutes) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 130 to 170 of the 2,000 free minutes a month when weekly) | 23a |
 
 ## Screenshot spec
 
@@ -369,7 +670,10 @@ the throwaway stack's session cookies, and never journey 01's trace or screensho
   (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
   (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-28
-  (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19.
+  (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19. Both, and the
+  Indian set, predate the darker colours of 2026-11-05 (OB-15: the sign-out entries in `25`, the current
+  page's method in the viewers, the selected version in `15`); see
+  [docs/screenshots.md](../../docs/screenshots.md#screenshots).
 - `24` to `26` (English set only) show switching between signed-in accounts: `24-add-account.png` (the
   *Add another account* page), `25-account-switcher.png` (the open user menu with *Switch account*, a 2×
   close-up like `23`) and `26-account-switched.png` (the Indian firm's dashboard with the switch notice; the
@@ -448,7 +752,9 @@ the throwaway stack's session cookies, and never journey 01's trace or screensho
   `tr('nav.language')`), `data-testid="passage-text"`, `[data-support]` on grounding badges,
   `[data-status]` on
   status badges, `[data-error-code]` on error alerts, `[data-step]`/`[data-state]` on workflow
-  and analysis steps, `[data-chunk-id]`/`[data-highlighted]` in the document viewer.
+  and analysis steps, `[data-chunk-id]`/`[data-highlighted]` in the document viewer; on *Account security*
+  `data-testid="mfa-card"`, the forms `mfa-disable-form` and `mfa-new-codes-form`, the panel `mfa-recovery-codes`
+  with its notice `mfa-old-codes-invalid`, and `mfa-required-by-firm`.
 - Log in through the real login form (`signIn()` in `support/app.ts`, `signInAs()` in
   `functional/support.ts`; the session cookie `vd_session` is HttpOnly, and it and the CSRF cookie
   `vd_csrf` are SameSite=Strict — do not try to inject session cookies).

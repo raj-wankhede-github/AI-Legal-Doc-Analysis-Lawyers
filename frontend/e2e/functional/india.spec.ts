@@ -1,0 +1,983 @@
+/**
+ * Journeys 40 to 42: the Indian demo firm (Deshpande & Associates, India legal profile; firm C of the
+ * data policy), its documents in English, Hindi and Marathi, Devanagari search, AI answers and drafts in
+ * the case language, the India taxonomy and starter templates, and rupee amounts.
+ *
+ * - 40 (the firm's admin, English interface): a case made in *New case* offers exactly the firm's India
+ *   case types and stages and the case languages English, Hindi and Marathi (no Hungarian; a Hungarian
+ *   case is refused by the API). The five files of `samples/in/` are uploaded with their own document
+ *   languages (the upload's language select offers the same three; Hindi and Marathi show the AI
+ *   re-reading hint; a Hungarian upload is refused). Processed, the table shows each document's language,
+ *   and the viewer marks the page text with it (`lang`), the Marathi reply's paragraph blocks and the
+ *   Hindi receipt's rupee amount included. The scanned Marathi cheque return memo takes one of two
+ *   branches, read from the processed document and recorded as the annotation `ocr`: read by Tesseract
+ *   (`mar+eng`, the Docker stack: its text holds the cheque number) or processed with the translated
+ *   "Text recognition unavailable" warning and the viewer's explanation of the unreadable page (no
+ *   Tesseract); anything else fails. Search finds `धनादेश`
+ *   (cheque, in Marathi) and the Devanagari-digit `००४५१२`, which also finds the Latin `004512` of the
+ *   English documents (and of the memo once OCR read it), with the hits, page labels, highlights and
+ *   `lang` of what the API returns; a Marathi word too common to search alone gets the translated hint.
+ * - 41 (the firm's advocate, in the Marathi interface he has): on a Marathi case, a question in Marathi
+ *   gets an answer framed in Marathi (ending with a full stop, not the danda) with verified citations of
+ *   the Marathi reply; an unanswerable question gets the explicit Marathi "no answer" without citations,
+ *   and an empty one is refused in the form. The facts step finds the parties and the rupee amounts (as
+ *   written, with lakh grouping) across the three languages, every statement backed by a quote verified
+ *   against the stored text, the Devanagari quotes of the Hindi receipt and the Marathi reply included. A
+ *   draft from the Marathi starter complaint is written in Marathi (`content.generation.output_language`,
+ *   the paragraphs' `lang`), with the cheque number and the amount from the documents.
+ * - 42 (the firm's admin, English interface): the starter templates in three languages with their
+ *   badges, the language and India case-type filters (a combination without templates shows the empty
+ *   state), a Marathi starter template opened; the AI costs in rupees at the deployment's rate
+ *   (`usd_inr_rate` of `/api/meta`) on the dashboard tile, the usage page and the budget field, whose
+ *   upper limit is shown with Indian (lakh) grouping when exceeded (nothing is saved).
+ *
+ * Data: 40 and 41 each create a case (unique title) with documents, and 41 two questions, an analysis run
+ * and a draft; the case is deleted in `finally` (best effort, a soft failure). 42 changes nothing. No
+ * account's language changes (the advocate keeps Marathi). AI requests: 41 makes 4 of the advocate's 30 per hour (two
+ * questions, the facts step, one draft); uploads: 6 of the admin's (40, one refused) and 4 of the
+ * advocate's (41) 100 per hour. Every test signs out at the end.
+ */
+import type { Locator, Page, Response } from '@playwright/test';
+import { CONTENT_TIMEOUT } from '../support/app';
+import { DEMO_IN } from '../support/demo';
+import { escapeRegExp, tr, type Language } from '../support/i18n';
+import {
+  answers,
+  api,
+  apiJson,
+  asciiDigits,
+  type CaseDocument,
+  caseTab,
+  cleanUpCase,
+  createCaseViaApi,
+  displayPageLabel,
+  documentRow,
+  expect,
+  failOnRateLimit,
+  JOB_TIMEOUT,
+  pageHeading,
+  samplePath,
+  selectCaseTab,
+  signInAs,
+  taxonomy,
+  test,
+  trySignOut,
+  uniqueName,
+  uploadDocument,
+  uploadDocuments,
+  waitForDocuments,
+} from './support';
+import { DANDA, hasDevanagari, IN_ADMIN, IN_ADVOCATE } from './support-g4';
+
+/** The sample files (`samples/in/manifest.json`), in upload order, with their document languages. */
+const FILES = DEMO_IN.files;
+const IN_FILES: readonly { name: string; language: 'en' | 'hi' | 'mr' }[] = [
+  { name: FILES.notice, language: 'en' },
+  { name: FILES.receipt, language: 'hi' },
+  { name: FILES.memo, language: 'mr' },
+  { name: FILES.reply, language: 'mr' },
+  { name: FILES.statement, language: 'en' },
+];
+
+/** The India profile's case and document languages, in the order the selects list them. */
+const IN_LANGUAGES = ['en', 'hi', 'mr'] as const;
+
+/** The cheque of the sample case: Latin digits in the English documents, Devanagari digits in the Marathi reply. */
+const CHEQUE_NO = '004512';
+const CHEQUE_NO_DEVANAGARI = '००४५१२';
+/** "Cheque" in Marathi (`DEMO_IN.searchTerm`). */
+const CHEQUE_MR = DEMO_IN.searchTerm;
+/** "And" in Marathi: a stop word, too common to be searched on its own. */
+const COMMON_MR_WORD = 'आणि';
+
+/** Verbatim sentences of the sample documents (`verbatim_sentences` of `samples/in/manifest.json`). */
+const REPLY_CHEQUE_SENTENCE = 'धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये केवळ सुरक्षा म्हणून कोरा व सही करून दिला होता.';
+const RECEIPT_TOTAL_SENTENCE = 'तीनों बिलों की कुल राशि ₹4,50,000 (चार लाख पचास हज़ार रुपये) है।';
+
+const CASE_PATH = /\/cases\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+// ---------------------------------------------------------------------------------------------
+// API shapes (the fields the journeys read)
+// ---------------------------------------------------------------------------------------------
+
+interface DocumentDetailRow extends CaseDocument {
+  pages: { page_no: number; label: string; method: string; ocr_confidence: number | null; char_count: number }[];
+}
+
+interface PageTextRow {
+  text: string;
+  method: string;
+}
+
+interface MetaRow {
+  ocr_engine: string;
+  ocr_content_languages: string[];
+  ocr_vision_fallback: boolean;
+  usd_inr_rate: number | string;
+}
+
+interface SearchHitRow {
+  chunk_id: string;
+  document_id: string;
+  filename: string;
+  label: string;
+  snippet: string;
+  language: string | null;
+}
+
+interface SearchBody {
+  items: SearchHitRow[];
+  ignored_words: string[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Helpers of these journeys
+// ---------------------------------------------------------------------------------------------
+
+/** The option texts of a native select. */
+async function optionTexts(select: Locator): Promise<string[]> {
+  return (await select.locator('option').allTextContents()).map((text) => text.trim());
+}
+
+/** Picks the option named `name` of a Mantine select (a combobox with a listbox). */
+async function chooseOption(page: Page, select: Locator, name: string): Promise<void> {
+  await select.click();
+  const listbox = page.getByRole('listbox').filter({ visible: true });
+  await expect(listbox).toHaveCount(1);
+  await listbox.getByRole('option', { name, exact: true }).click();
+  await expect(listbox).toHaveCount(0);
+  await expect(select).toHaveValue(name);
+}
+
+/** The option texts of a Mantine select's listbox (opened and closed again with Escape). */
+async function listboxOptions(page: Page, select: Locator): Promise<string[]> {
+  await select.click();
+  const listbox = page.getByRole('listbox').filter({ visible: true });
+  await expect(listbox).toHaveCount(1);
+  const options = (await listbox.getByRole('option').allTextContents()).map((text) => text.trim());
+  await page.keyboard.press('Escape');
+  await expect(listbox).toHaveCount(0);
+  return options;
+}
+
+/**
+ * Uploads `files` (names under `samples/in/`) on the open Documents tab with the document language
+ * `language` picked first, and waits until the upload list reports `doneCount` uploads done. A used-up
+ * upload limit is reported as such.
+ */
+async function uploadInLanguage(
+  page: Page,
+  caseId: string,
+  language: 'en' | 'hi' | 'mr',
+  files: readonly string[],
+  doneCount: number,
+): Promise<void> {
+  const select = page.getByRole('combobox', { name: tr('documents:upload_language.label'), exact: true });
+  await select.selectOption(language);
+  await expect(select).toHaveValue(language);
+  const uploadPath = `/api/cases/${caseId}/documents`;
+  const answered: Response[] = [];
+  const onResponse = (response: Response): void => {
+    if (response.request().method() === 'POST' && new URL(response.url()).pathname === uploadPath) answered.push(response);
+  };
+  page.on('response', onResponse);
+  const uploads = page.getByRole('list', { name: tr('documents:uploads.list_label'), exact: true }).getByTestId('upload-item');
+  try {
+    await page.locator('input[type="file"]').setInputFiles(files.map((name) => samplePath(`in/${name}`)));
+    await expect(uploads.and(page.locator('[data-status="done"], [data-status="error"]'))).toHaveCount(doneCount, {
+      timeout: JOB_TIMEOUT,
+    });
+  } finally {
+    page.off('response', onResponse);
+  }
+  const limited = answered.find((response) => response.status() === 429);
+  if (limited) failOnRateLimit('An upload', 'upload', limited.status(), limited.headers()['retry-after']);
+  for (const name of files) {
+    await expect(uploads.filter({ hasText: name }), `the upload of ${name}`).toHaveAttribute('data-status', 'done');
+  }
+  // What the upload sent: each file with the language picked (the API's answer, `uploaded`).
+  for (const response of answered) {
+    const body = (await response.json()) as CaseDocument;
+    expect(body.content_language, `the document language sent with ${body.filename}`).toBe(language);
+  }
+}
+
+/** The search form of the Documents tab and its parts. */
+function searchForm(page: Page, language: Language = 'en') {
+  const form = page.getByRole('search', { name: tr('documents:search.title', {}, language) });
+  return {
+    form,
+    input: form.getByRole('textbox', { name: tr('documents:search.label', {}, language) }),
+    // `exact`: the clear button ("Clear search") contains the submit label too.
+    submit: form.getByRole('button', { name: tr('documents:search.submit', {}, language), exact: true }),
+    summary: page.getByTestId('search-summary'),
+    results: page.getByRole('list', { name: tr('documents:search.results_label', {}, language) }).getByTestId('search-result'),
+  };
+}
+
+/**
+ * Searches `term` in the UI and checks the hits against `GET /api/cases/{id}/search` (one more than
+ * shown, as the UI asks): count, order, link name with document and page, the page badge, the snippet
+ * as returned, its `lang` attribute (the passage's content language) and the highlights (`highlighted`
+ * must hold for each). Returns the hits shown.
+ */
+async function searchAndCompare(
+  page: Page,
+  caseId: string,
+  term: string,
+  highlighted: (mark: string) => boolean,
+): Promise<SearchHitRow[]> {
+  const { input, submit, summary, results } = searchForm(page);
+  const expected = await apiJson<SearchBody>(page, `/api/cases/${caseId}/search?q=${encodeURIComponent(term)}&limit=21`);
+  expect(expected.items.length, `the case has hits for "${term}"`).toBeGreaterThan(0);
+  const shown = expected.items.slice(0, 20);
+  await input.fill(term);
+  await submit.click();
+  await expect(results.first()).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  await expect(results).toHaveCount(shown.length);
+  await expect(summary).toHaveText(
+    expected.items.length > 20
+      ? tr('documents:search.results_more', { limit: 20 })
+      : tr('documents:search.results', { count: shown.length }),
+  );
+  for (const [index, hit] of shown.entries()) {
+    const result = results.nth(index);
+    const label = displayPageLabel(hit.label, 'en');
+    await expect(result.getByRole('link', { name: tr('documents:search.open', { filename: hit.filename, page: label }), exact: true }))
+      .toHaveText(hit.filename);
+    await expect(result.getByText(label, { exact: true })).toBeVisible();
+    const snippet = result.getByTestId('search-snippet');
+    await expect(snippet).toHaveText(hit.snippet);
+    if (hit.language) await expect(snippet).toHaveAttribute('lang', hit.language);
+    await expect(snippet.locator('mark').first()).toBeVisible();
+    for (const mark of await snippet.locator('mark').allTextContents()) {
+      expect(highlighted(mark), `highlight "${mark}" of hit ${index + 1} (${hit.filename}) for "${term}"`).toBe(true);
+    }
+  }
+  return shown;
+}
+
+/** Creates a case through *Cases > New case* in the India taxonomy; checks the dialog's choices. Returns the case id. */
+async function createIndiaCase(page: Page, title: string): Promise<string> {
+  const items = await taxonomy(page);
+  const caseType = items.case_types.find((item) => item.key === 'cheque_dishonour');
+  const stage = items.procedural_stages.find((item) => item.key === 'pre_litigation');
+  if (!caseType || !stage) throw new Error('The India taxonomy lacks cheque_dishonour or pre_litigation');
+
+  await page.goto('/cases');
+  await expect(pageHeading(page, tr('cases:title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  await page.getByRole('button', { name: tr('cases:new_case'), exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: tr('cases:create.title') });
+  await expect(dialog).toBeVisible();
+  const titleField = dialog.getByRole('textbox', { name: new RegExp(`^${escapeRegExp(tr('cases:fields.title'))}`) });
+  // The India profile's examples in the placeholders.
+  await expect(titleField).toHaveAttribute('placeholder', tr('cases:form.title_placeholder_in'));
+  await titleField.fill(title);
+
+  // Exactly the firm's (India) case types and stages, by their English labels.
+  const typeSelect = dialog.getByRole('combobox', { name: tr('cases:fields.case_type'), exact: true });
+  const stageSelect = dialog.getByRole('combobox', { name: tr('cases:fields.procedural_stage'), exact: true });
+  expect(await listboxOptions(page, typeSelect)).toEqual(items.case_types.map((item) => item.label_en));
+  expect(await listboxOptions(page, stageSelect)).toEqual(items.procedural_stages.map((item) => item.label_en));
+  await chooseOption(page, typeSelect, caseType.label_en);
+  await chooseOption(page, stageSelect, stage.label_en);
+
+  // The case language: the three India languages, English (the firm's default) preselected; no Hungarian.
+  const language = dialog.getByTestId('case-language');
+  await expect(language).toHaveValue('en');
+  expect(await optionTexts(language)).toEqual(IN_LANGUAGES.map((code) => tr(`common:content_languages.${code}`)));
+  await dialog.getByRole('textbox', { name: tr('cases:fields.client_name'), exact: true }).fill('Mulshi Valley Building Supplies Pvt. Ltd.');
+  await dialog.getByRole('textbox', { name: tr('cases:fields.opposing_party'), exact: true }).fill('Vikram Kulkarni');
+  await dialog.getByRole('button', { name: tr('cases:create.submit'), exact: true }).click();
+  await expect(page).toHaveURL(CASE_PATH, { timeout: CONTENT_TIMEOUT });
+  await expect(dialog).toHaveCount(0);
+  await expect(pageHeading(page, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  const caseId = CASE_PATH.exec(new URL(page.url()).pathname)?.[1];
+  if (!caseId) throw new Error(`No case id in ${page.url()}`);
+  return caseId;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 40 Documents in three languages, the scanned Marathi memo and Devanagari search
+// ---------------------------------------------------------------------------------------------
+
+test('40 India documents in English, Hindi and Marathi with Devanagari search', async ({ page }) => {
+  await signInAs(page, IN_ADMIN);
+  let caseId: string | null = null;
+  try {
+    const me = await apiJson<{ firm: { legal_profile: string; document_languages: string[] } }>(page, '/api/auth/me');
+    expect(me.firm.legal_profile, 'firm C has the India legal profile').toBe('in');
+    expect(me.firm.document_languages).toEqual([...IN_LANGUAGES]);
+    const meta = await apiJson<MetaRow>(page, '/api/meta');
+    const title = uniqueName('E2E India documents');
+
+    await test.step('a case in the India taxonomy and languages', async () => {
+      caseId = await createIndiaCase(page, title);
+      await expect(page.getByTestId('case-language-row')).toContainText(tr('common:content_languages.en'));
+      const created = await apiJson<{ content_language: string; case_type: string; procedural_stage: string }>(
+        page,
+        `/api/cases/${caseId}`,
+      );
+      expect(created).toMatchObject({ content_language: 'en', case_type: 'cheque_dishonour', procedural_stage: 'pre_litigation' });
+      // Negative: a Hungarian case is refused for the India profile, and none is made.
+      const refusedTitle = uniqueName('E2E refused hu case');
+      const refused = await api(page, '/api/cases', {
+        method: 'POST',
+        json: { title: refusedTitle, case_type: 'cheque_dishonour', procedural_stage: 'pre_litigation', content_language: 'hu' },
+      });
+      expect(refused.status, 'POST /api/cases with content_language hu in the India firm').toBe(422);
+      expect(refused.code).toBe('validation_error');
+      expect(JSON.stringify(refused.body)).toContain('invalid_language');
+      const listed = await apiJson<{ items: { title: string }[] }>(page, `/api/cases?q=${encodeURIComponent(refusedTitle)}`);
+      expect(listed.items).toEqual([]);
+    });
+    if (caseId === null) throw new Error('No case was made');
+    const id: string = caseId;
+
+    await test.step('uploads with their own document languages', async () => {
+      await selectCaseTab(page, 'documents', 'en');
+      const select = page.getByRole('combobox', { name: tr('documents:upload_language.label'), exact: true });
+      await expect(select).toHaveValue('en', { timeout: CONTENT_TIMEOUT });
+      expect(await optionTexts(select)).toEqual(IN_LANGUAGES.map((code) => tr(`common:content_languages.${code}`)));
+      // The search card appears only once the case has documents; the India placeholder comes with it.
+      await expect(searchForm(page).form).toHaveCount(0);
+      let done = 0;
+      for (const language of IN_LANGUAGES) {
+        const files = IN_FILES.filter((file) => file.language === language).map((file) => file.name);
+        await select.selectOption(language);
+        // The hints under the select follow the deployment and the language (AI re-reading of scans: Hindi, Marathi).
+        const hint = (name: string) => page.locator(`[data-testid="upload-language-hint"][data-hint="${name}"]`);
+        await expect(hint('ocr_unavailable')).toHaveCount(meta.ocr_content_languages.includes(language) ? 0 : 1);
+        const vision = meta.ocr_vision_fallback ? 'vision_hint' : 'vision_off_hint';
+        await expect(hint(vision)).toHaveCount(language === 'en' ? 0 : 1);
+        if (language !== 'en' && !meta.ocr_vision_fallback) {
+          await expect(hint(vision)).toHaveText(tr('documents:upload_language.vision_off_hint'));
+        }
+        done += files.length;
+        await uploadInLanguage(page, id, language, files, done);
+      }
+      // Negative: a Hungarian document is refused for the India profile.
+      const refused = await uploadDocument(page, id, `in/${FILES.reply}`, { language: 'hu' });
+      expect(refused.status, 'an upload with the document language hu in the India firm').toBe(422);
+      expect(refused.code).toBe('validation_error');
+      expect(JSON.stringify(refused.body)).toContain('invalid_language');
+    });
+
+    const documents = await waitForDocuments(page, id, IN_FILES.map((file) => file.name));
+    const byName = new Map(documents.map((document) => [document.filename, document]));
+    const memo = byName.get(FILES.memo);
+    const reply = byName.get(FILES.reply);
+    const receipt = byName.get(FILES.receipt);
+    if (!memo || !reply || !receipt) throw new Error('An uploaded document is missing');
+
+    await test.step('the documents table with each document language', async () => {
+      // The refused upload made no document.
+      expect(documents).toHaveLength(IN_FILES.length);
+      await expect(page.getByTestId('document-row')).toHaveCount(IN_FILES.length, { timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('documents-polling')).toHaveCount(0, { timeout: CONTENT_TIMEOUT });
+      for (const file of IN_FILES) {
+        const document = byName.get(file.name);
+        expect(document?.content_language, `the stored language of ${file.name}`).toBe(file.language);
+        const row = documentRow(page, file.name);
+        await expect(row.locator('[data-status="ready"]')).toHaveText(tr('documents:status.ready'));
+        const badge = row.getByTestId('language-badge');
+        await expect(badge).toHaveAttribute('data-language', file.language);
+        await expect(badge).toHaveText(tr(`common:content_languages.${file.language}`));
+        if (file.name !== FILES.memo) {
+          // The text documents: the language ingestion detected agrees, so no "language may be wrong" warning.
+          expect(document?.detected_language, `the detected language of ${file.name}`).toBe(file.language);
+          expect(document?.warnings ?? []).not.toContain('language_mismatch');
+          await expect(row.locator('[data-warning="language_mismatch"]')).toHaveCount(0);
+        }
+      }
+      // The search card, with the India profile's examples (a Devanagari word and the cheque number).
+      await expect(searchForm(page).input).toHaveAttribute('placeholder', tr('documents:search.placeholder_in'));
+    });
+
+    let memoReadByOcr = false;
+    await test.step('the scanned Marathi cheque return memo: OCR or the translated warning', async () => {
+      const detail = await apiJson<DocumentDetailRow>(page, `/api/documents/${memo.id}`);
+      const firstPage = detail.pages[0];
+      if (!firstPage) throw new Error('The memo has no pages');
+      const pageText = await apiJson<PageTextRow>(page, `/api/documents/${memo.id}/pages/${firstPage.page_no}`);
+      const warnings = `ocr_engine=${meta.ocr_engine}, warnings: ${memo.warnings.join(', ') || 'none'}`;
+      const unavailable = '[data-warning="ocr_unavailable"]';
+      const ocrBadge = tr('documents:ocr_badge');
+      const memoRow = documentRow(page, FILES.memo);
+      await page.getByRole('link', { name: tr('documents:list.open', { name: FILES.memo }), exact: true }).click();
+      await expect(pageHeading(page, FILES.memo)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const languageBar = page.getByTestId('document-language-bar');
+      await expect(languageBar.getByTestId('language-badge')).toHaveAttribute('data-language', 'mr');
+      // The stored page label is Marathi ("पृष्ठ 1"); the English interface shows "Page 1".
+      expect(firstPage.label).toBe('पृष्ठ 1');
+      await expect(page.getByRole('heading', { level: 3, name: tr('documents:page_label', { page: 1 }) })).toBeVisible();
+      if (memo.ocr_used) {
+        memoReadByOcr = true;
+        test.info().annotations.push({ type: 'ocr', description: `Tesseract read the Marathi memo (${warnings})` });
+        expect(memo.warnings).not.toContain('ocr_unavailable');
+        expect(firstPage.method).toBe('ocr');
+        expect(pageText.text, 'the recognised text of the memo').toContain(CHEQUE_NO);
+        const text = page.getByTestId('page-text');
+        await expect(text).toHaveAttribute('lang', 'mr', { timeout: CONTENT_TIMEOUT });
+        await expect(text).toContainText(CHEQUE_NO);
+        await expect(page.getByText(tr('documents:viewer.empty_page_ocr'), { exact: true })).toHaveCount(0);
+        await expect(page.getByTestId('ocr-confidence').first()).toBeVisible();
+        await expect(languageBar.getByText(ocrBadge, { exact: true })).toBeVisible();
+        await expect(languageBar.locator(unavailable)).toHaveCount(0);
+        await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+        await expect(memoRow.getByText(ocrBadge, { exact: true })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      } else if (memo.warnings.includes('ocr_unavailable')) {
+        test.info().annotations.push({
+          type: 'ocr',
+          description: `no Tesseract: the memo was processed with the ocr_unavailable warning (${warnings})`,
+        });
+        expect(pageText.text.trim(), 'a scan without OCR has no text').toBe('');
+        const warningBadge = languageBar.locator(unavailable);
+        await expect(warningBadge).toHaveText(tr('documents:warnings.ocr_unavailable'));
+        await warningBadge.hover();
+        await expect(page.getByRole('tooltip')).toHaveText(tr('documents:warning_hints.ocr_unavailable'));
+        await expect(page.getByText(tr('documents:viewer.empty_page'), { exact: true }).first()).toBeVisible();
+        // The empty page says why: its scanned text could not be recognised (no Tesseract here).
+        await expect(page.getByText(tr('documents:viewer.empty_page_ocr'), { exact: true })).toBeVisible();
+        await expect(page.getByTestId('page-text')).toHaveCount(0);
+        await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+        await expect(memoRow.locator(unavailable)).toHaveText(tr('documents:warnings.ocr_unavailable'), {
+          timeout: CONTENT_TIMEOUT,
+        });
+        await expect(memoRow.getByText(ocrBadge, { exact: true })).toHaveCount(0);
+      } else {
+        throw new Error(`The memo was neither read by OCR nor flagged "ocr_unavailable" (${warnings})`);
+      }
+    });
+
+    await test.step('the Marathi reply and the Hindi receipt in the viewer', async () => {
+      // The reply: a Word file in paragraph blocks; the block with the cheque sentence, found through the API.
+      const detail = await apiJson<DocumentDetailRow>(page, `/api/documents/${reply.id}`);
+      let target: { index: number; label: string } | null = null;
+      for (const [index, info] of detail.pages.entries()) {
+        const text = await apiJson<PageTextRow>(page, `/api/documents/${reply.id}/pages/${info.page_no}`);
+        if (text.text.includes(REPLY_CHEQUE_SENTENCE)) target = { index, label: info.label };
+      }
+      if (!target) throw new Error('No block of the reply holds the cheque sentence');
+      expect(target.label, 'a Word block label').toMatch(/^¶ \d+–\d+$/);
+      await page.getByRole('link', { name: tr('documents:list.open', { name: FILES.reply }), exact: true }).click();
+      await expect(pageHeading(page, FILES.reply)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const firstLabel = detail.pages[0]?.label ?? '';
+      await expect(page.getByRole('heading', { level: 3, name: firstLabel, exact: true })).toBeVisible();
+      for (let step = 0; step < target.index; step += 1) {
+        await page.getByRole('button', { name: tr('documents:viewer.next'), exact: true }).click();
+      }
+      await expect(page.getByRole('heading', { level: 3, name: target.label, exact: true })).toBeVisible();
+      const text = page.getByTestId('page-text');
+      await expect(text).toHaveAttribute('lang', 'mr', { timeout: CONTENT_TIMEOUT });
+      await expect(text).toContainText(REPLY_CHEQUE_SENTENCE);
+      await expect(page.getByTestId('document-language-bar').getByTestId('language-badge')).toHaveText(
+        tr('common:content_languages.mr'),
+      );
+
+      // The Hindi receipt: Hindi text with its rupee amount, ending with the danda (its block opened with `?page=`).
+      const receiptDetail = await apiJson<DocumentDetailRow>(page, `/api/documents/${receipt.id}`);
+      let receiptPage: number | null = null;
+      for (const info of receiptDetail.pages) {
+        const text = await apiJson<PageTextRow>(page, `/api/documents/${receipt.id}/pages/${info.page_no}`);
+        if (text.text.includes(RECEIPT_TOTAL_SENTENCE)) receiptPage = info.page_no;
+      }
+      if (receiptPage === null) throw new Error('No block of the receipt holds the total');
+      await page.goto(`/cases/${id}/documents/${receipt.id}?page=${receiptPage}`);
+      await expect(pageHeading(page, FILES.receipt)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const receiptText = page.getByTestId('page-text');
+      await expect(receiptText).toHaveAttribute('lang', 'hi', { timeout: CONTENT_TIMEOUT });
+      await expect(receiptText).toContainText(RECEIPT_TOTAL_SENTENCE);
+      expect(RECEIPT_TOTAL_SENTENCE.endsWith(DANDA)).toBe(true);
+      await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+      await expect(caseTab(page, 'documents', 'en')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+    });
+
+    await test.step(`search for ${CHEQUE_MR} (cheque, in Marathi)`, async () => {
+      const hits = await searchAndCompare(page, id, CHEQUE_MR, (mark) => mark.includes(CHEQUE_MR));
+      expect(hits.map((hit) => hit.filename)).toContain(FILES.reply);
+      const replyHit = hits.find((hit) => hit.filename === FILES.reply);
+      expect(replyHit?.language).toBe('mr');
+      // A hit opens its passage in the viewer, marked as a search hit.
+      const index = hits.findIndex((hit) => hit.filename === FILES.reply);
+      await searchForm(page).results.nth(index).getByRole('link').click();
+      await expect(pageHeading(page, FILES.reply)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const passage = page.locator(`[data-highlighted="true"][data-chunk-id="${replyHit?.chunk_id ?? ''}"]`);
+      await expect(passage).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(passage).toContainText(tr('documents:viewer.highlighted_search'));
+      await expect(passage).toContainText(CHEQUE_MR);
+      await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+      await expect(searchForm(page).input).toHaveValue(CHEQUE_MR, { timeout: CONTENT_TIMEOUT });
+    });
+
+    await test.step(`search for the Devanagari digits ${CHEQUE_NO_DEVANAGARI}`, async () => {
+      const hits = await searchAndCompare(page, id, CHEQUE_NO_DEVANAGARI, (mark) => asciiDigits(mark).includes(CHEQUE_NO));
+      const files = hits.map((hit) => hit.filename);
+      // The Devanagari digits match the Marathi reply's own digits and the Latin ones of the English documents.
+      expect(files).toEqual(expect.arrayContaining([FILES.reply, FILES.notice, FILES.statement]));
+      const marks = await searchForm(page).results.locator('mark').allTextContents();
+      expect(marks, 'a Devanagari-digit highlight').toContain(CHEQUE_NO_DEVANAGARI);
+      expect(marks, 'a Latin-digit highlight').toContain(CHEQUE_NO);
+      // The memo is found only once OCR has read it.
+      if (memoReadByOcr) expect(files).toContain(FILES.memo);
+      else expect(files).not.toContain(FILES.memo);
+      // The same hits as for the Latin digits.
+      const latin = await apiJson<SearchBody>(page, `/api/cases/${id}/search?q=${CHEQUE_NO}&limit=21`);
+      expect(latin.items.map((hit) => hit.chunk_id).sort()).toEqual(hits.map((hit) => hit.chunk_id).sort());
+    });
+
+    await test.step('negative: a Marathi word too common to be searched alone', async () => {
+      const { input, submit, summary, results } = searchForm(page);
+      await input.fill(COMMON_MR_WORD);
+      await submit.click();
+      await expect(summary).toHaveText(tr('documents:search.no_results', { query: COMMON_MR_WORD }), { timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('search-common-words')).toHaveText(
+        tr('documents:search.common_words', { words: COMMON_MR_WORD }),
+      );
+      await expect(results).toHaveCount(0);
+      const body = await apiJson<SearchBody>(page, `/api/cases/${id}/search?q=${encodeURIComponent(COMMON_MR_WORD)}&limit=21`);
+      expect(body).toEqual({ items: [], ignored_words: [COMMON_MR_WORD] });
+    });
+  } finally {
+    await cleanUpCase(page, caseId);
+    await trySignOut(page);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 41 Q&A and a draft in the case language (Marathi), in the Marathi interface
+// ---------------------------------------------------------------------------------------------
+
+/** The Marathi framing of a demo answer (`ANSWER_TEXTS["mr"]` of `backend/verdictum/ai/demo/qa.py`). */
+const MR_ANSWER_INTRO = 'प्रश्नाशी संबंधित उतारे खाली दिले आहेत:';
+const MR_NO_ANSWER = 'अपलोड केलेल्या कागदपत्रांत या प्रश्नाचे उत्तर सापडले नाही.';
+
+/** A Marathi question the Marathi reply answers (the seed's question on the sample case: what the reply says about cash). */
+const MR_QUESTION = 'उत्तर नोटिशीत रोख रकमेबद्दल काय म्हटले आहे?';
+/** A Marathi question the documents cannot answer ("What is the weather forecast for the monsoon?"). */
+const MR_UNANSWERABLE = 'पावसाळ्यातील हवामानाचा अंदाज काय आहे?';
+/** The cash part-payment in the reply ("रोख", cash). */
+const CASH_MR = 'रोख';
+
+/** The Marathi starter complaint (`services/template_library.py`, template T5 of the India design). */
+const MR_COMPLAINT_TEMPLATE = 'फिर्याद – धनादेश अनादर (एनआय कायदा कलम 138/142) – मराठी';
+
+/** The documents the Marathi draft draws its facts from (no scan: nothing waits for OCR). */
+const DRAFT_FILES = [FILES.notice, FILES.receipt, FILES.reply, FILES.statement] as const;
+
+interface QACitation {
+  chunk_id: string;
+  document_id: string;
+  filename: string;
+  label: string;
+  cited_text: string;
+}
+
+interface QAExchangeBody {
+  id: string;
+  question: string;
+  answer: { blocks: { text: string; citations: QACitation[] }[] };
+}
+
+/** A source of an analysis result, verified against the stored passage text. */
+interface SourceRow {
+  quote: string;
+  verified: boolean;
+  filename: string | null;
+}
+
+/** `GET /api/analyses/{id}` of a facts run (the fields the journey reads). */
+interface FactsRunBody {
+  result: {
+    review: { items_total: number; supported: number; unverified: number; no_source: number };
+    parties: { name: string; sources: SourceRow[] }[];
+    amounts: { amount: string; currency: string; sources: SourceRow[] }[];
+  } | null;
+}
+
+interface DraftParagraph {
+  id: string;
+  text: string;
+}
+
+interface DraftDetailBody {
+  id: string;
+  title: string;
+  current_version_no: number;
+  current: {
+    content: {
+      generation?: { output_language?: string };
+      sections: { key: string; title: string; kind: string; paragraphs: DraftParagraph[] }[];
+    };
+  } | null;
+}
+
+/** Asks `question` on the open Q&A tab (Marathi interface) and returns the stored exchange. */
+async function ask(page: Page, caseId: string, question: string): Promise<QAExchangeBody> {
+  const qaPath = `/api/cases/${caseId}/qa`;
+  const tab = page.getByTestId('qa-tab');
+  await tab.getByRole('textbox', { name: tr('qa:question_label', {}, 'mr'), exact: true }).fill(question);
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) => answers(candidate, 'POST', qaPath), { timeout: JOB_TIMEOUT }),
+    tab.getByRole('button', { name: tr('qa:ask', {}, 'mr'), exact: true }).click(),
+  ]);
+  failOnRateLimit('The question', 'ai', response.status(), response.headers()['retry-after']);
+  expect(response.status(), 'POST /qa').toBe(200);
+  const exchange = (await response.json()) as QAExchangeBody;
+  expect(exchange.question).toBe(question);
+  await expect(page.getByTestId('qa-pending')).toHaveCount(0, { timeout: CONTENT_TIMEOUT });
+  return exchange;
+}
+
+test('41 India Q&A, facts and a draft in the case language (Marathi)', async ({ page }) => {
+  // The advocate keeps the Marathi interface he has (`language: null`): nothing to restore.
+  await signInAs(page, IN_ADVOCATE, { language: null });
+  let caseId: string | null = null;
+  try {
+    await expect(page.locator('html')).toHaveAttribute('lang', 'mr', { timeout: CONTENT_TIMEOUT });
+    const created = await createCaseViaApi(page, {
+      title: uniqueName('E2E Marathi case'),
+      case_type: 'cheque_dishonour',
+      procedural_stage: 'filing',
+      content_language: 'mr',
+      client_name: 'Mulshi Valley Building Supplies Pvt. Ltd.',
+      opposing_party: 'Vikram Kulkarni',
+    });
+    caseId = created.id;
+    expect(created.content_language).toBe('mr');
+    // The Marathi reply without a language (it gets the case's), the English and Hindi files with their own.
+    for (const name of DRAFT_FILES) {
+      const own = IN_FILES.find((file) => file.name === name)?.language ?? 'mr';
+      const [uploaded] = await uploadDocuments(page, created.id, [`in/${name}`], own === 'mr' ? {} : { language: own });
+      expect(uploaded?.content_language, `the document language of ${name}`).toBe(own);
+    }
+    await waitForDocuments(page, created.id, [...DRAFT_FILES]);
+
+    await test.step('a question in Marathi, answered in Marathi with verified citations', async () => {
+      await page.goto(`/cases/${created.id}/qa`);
+      await expect(caseTab(page, 'qa', 'mr')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+      const tab = page.getByTestId('qa-tab');
+      const send = tab.getByRole('button', { name: tr('qa:ask', {}, 'mr'), exact: true });
+      // Negative: an empty question is refused in the form, in Marathi, and never sent.
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === `/api/cases/${created.id}/qa`) sent.push(request.url());
+      });
+      await send.click();
+      await expect(tab.getByText(tr('qa:required', {}, 'mr'), { exact: true })).toBeVisible();
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(sent, 'an empty question was sent').toEqual([]);
+
+      const exchange = await ask(page, created.id, MR_QUESTION);
+      const blocks = exchange.answer.blocks;
+      expect(blocks[0]?.text.trim(), 'the answer is framed in Marathi').toBe(MR_ANSWER_INTRO);
+      const closing = blocks[blocks.length - 1]?.text.trim() ?? '';
+      expect(hasDevanagari(closing), 'the closing line is Marathi').toBe(true);
+      expect(closing.endsWith('.'), 'Marathi ends sentences with a full stop').toBe(true);
+      expect(closing.includes(DANDA), 'no danda in Marathi text').toBe(false);
+      const cited = blocks.filter((block) => block.citations.length > 0);
+      expect(cited.length, 'the answer cites the documents').toBeGreaterThan(0);
+      const citations = cited.flatMap((block) => block.citations);
+      expect(citations.map((citation) => citation.filename)).toContain(FILES.reply);
+      expect(cited.some((block) => block.text.includes(CASH_MR)), 'a cited quote about the cash payment').toBe(true);
+
+      const view = page.locator(`[data-testid="qa-exchange"][data-exchange-id="${exchange.id}"]`);
+      await expect(view.getByTestId('qa-question')).toContainText(MR_QUESTION);
+      const answerText = view.getByTestId('qa-answer-text');
+      await expect(answerText).toContainText(MR_ANSWER_INTRO);
+      await expect(answerText).toContainText(CASH_MR);
+      const chips = view.getByTestId('citation-chip');
+      await expect(chips.first()).toBeVisible();
+      await expect(view.locator('[data-testid="citation-chip"] button[data-verified="false"]')).toHaveCount(0);
+      await expect(view.locator('[data-testid="citation-chip"] button[data-verified="true"]').first()).toBeVisible();
+      // The source drawer, in Marathi, shows the cited Marathi passage.
+      await view.locator('[data-testid="citation-chip"] button').first().click();
+      const drawer = page.getByRole('dialog', { name: tr('source.drawer_title', {}, 'mr'), exact: true });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByTestId('passage-text')).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(drawer.getByText(tr('source.verified', {}, 'mr'), { exact: true }).first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+
+      // Negative: a question the documents cannot answer gets the explicit Marathi "no answer", without citations.
+      const none = await ask(page, created.id, MR_UNANSWERABLE);
+      expect(none.answer.blocks.map((block) => block.text.trim())).toEqual([MR_NO_ANSWER]);
+      expect(none.answer.blocks.flatMap((block) => block.citations)).toEqual([]);
+      const noneView = page.locator(`[data-testid="qa-exchange"][data-exchange-id="${none.id}"]`);
+      await expect(noneView.getByTestId('qa-answer-text')).toContainText(MR_NO_ANSWER);
+      await expect(noneView.getByTestId('citation-chip')).toHaveCount(0);
+    });
+
+    await test.step('the facts step: parties and rupee amounts, the Hindi and Marathi quotes verified', async () => {
+      await page.goto(`/cases/${created.id}/analysis`);
+      const panel = page.getByTestId('step-panel-facts');
+      const run = panel.getByRole('button', { name: tr('analysis:actions.run', {}, 'mr'), exact: true });
+      await expect(run).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const analysesPath = `/api/cases/${created.id}/analyses`;
+      const [started] = await Promise.all([
+        page.waitForResponse((candidate) => answers(candidate, 'POST', analysesPath), { timeout: CONTENT_TIMEOUT }),
+        run.click(),
+      ]);
+      failOnRateLimit('Starting the facts step', 'ai', started.status(), started.headers()['retry-after']);
+      expect(started.status(), 'POST /analyses').toBe(202);
+      const result = panel.getByTestId('run-result');
+      await expect(result).toBeVisible({ timeout: JOB_TIMEOUT });
+      const runs = await apiJson<{ id: string; status: string }[]>(page, `${analysesPath}?step=facts`);
+      expect(runs.map((item) => item.status)).toEqual(['succeeded']);
+      const facts = (await apiJson<FactsRunBody>(page, `/api/analyses/${runs[0]?.id ?? ''}`)).result;
+      if (!facts) throw new Error('The facts run has no result');
+      // Every statement has a verified quote, the Devanagari ones of the Hindi receipt and the Marathi reply included.
+      expect(facts.review.supported, 'supported statements').toBeGreaterThan(0);
+      const sources = [...facts.parties, ...facts.amounts].flatMap((item) => item.sources);
+      for (const file of [FILES.receipt, FILES.reply]) {
+        const quote = sources.find((source) => source.filename === file && hasDevanagari(source.quote));
+        expect(quote, `a quote from ${file}`).toBeDefined();
+        expect(quote?.verified, `the quote from ${file} is verified against the stored text`).toBe(true);
+      }
+      // The cheque amount as written in the documents: Indian (lakh) grouping, in rupees.
+      const cheque = facts.amounts.find((amount) => asciiDigits(amount.amount).replace(/\D/g, '') === '450000');
+      expect(cheque?.amount, 'the cheque amount').toMatch(/^[0-9०-९]{1,2}(,[0-9०-९]{2})+,[0-9०-९]{3}$/);
+      expect(cheque?.currency).toBe('INR');
+      await expect(result.getByTestId('review-banner').getByTestId('review-summary')).toHaveText(
+        tr(
+          'analysis:review.summary',
+          {
+            total: facts.review.items_total,
+            supported: facts.review.supported,
+            unverified: facts.review.unverified,
+            no_source: facts.review.no_source,
+          },
+          'mr',
+        ),
+      );
+      const amountRows = result.getByTestId('facts-amounts').locator('tbody tr');
+      await expect(amountRows).toHaveCount(facts.amounts.length);
+      await expect(amountRows.filter({ hasText: `${cheque?.amount ?? ''} INR` }).first()).toBeVisible();
+      const partyRows = result.getByTestId('facts-parties').locator('tbody tr');
+      await expect(partyRows).toHaveCount(facts.parties.length);
+      for (const [index, party] of facts.parties.entries()) {
+        await expect(partyRows.nth(index).locator('td').first()).toHaveText(party.name);
+      }
+    });
+
+    await test.step('a draft from the Marathi starter complaint, written in Marathi', async () => {
+      await page.goto(`/cases/${created.id}/drafts`);
+      const draftsTab = page.getByTestId('drafts-tab');
+      await draftsTab.getByRole('button', { name: tr('drafts:new_draft', {}, 'mr'), exact: true }).first().click();
+      const dialog = page.getByRole('dialog', { name: tr('drafts:new.title', {}, 'mr'), exact: true });
+      await expect(dialog).toBeVisible();
+      // Filtered to the case's type and stage: the English and the Marathi complaint, each with its language.
+      const options = dialog.getByTestId('template-option');
+      await expect(options.first()).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const template = dialog.getByRole('radio', { name: MR_COMPLAINT_TEMPLATE, exact: true });
+      await expect(template).toBeVisible();
+      await expect(
+        options.filter({ hasText: MR_COMPLAINT_TEMPLATE }).getByTestId('template-option-language'),
+      ).toHaveText(tr('templates:languages.mr', {}, 'mr'));
+      await template.click();
+      const title = uniqueName('e2e-mr-draft');
+      await dialog.getByRole('textbox', { name: tr('drafts:new.title_label', {}, 'mr'), exact: true }).fill(title);
+      const draftsPath = `/api/cases/${created.id}/drafts`;
+      const [response] = await Promise.all([
+        page.waitForResponse((candidate) => answers(candidate, 'POST', draftsPath), { timeout: CONTENT_TIMEOUT }),
+        dialog.getByRole('button', { name: tr('drafts:new.submit', {}, 'mr'), exact: true }).click(),
+      ]);
+      failOnRateLimit('Generating the draft', 'ai', response.status(), response.headers()['retry-after']);
+      expect(response.status(), 'POST /drafts').toBe(202);
+      const summary = (await response.json()) as { id: string };
+      const openName = { name: tr('drafts:list.open', { title }, 'mr'), exact: true };
+      const row = draftsTab.getByTestId('draft-row').filter({ has: page.getByRole('link', openName) });
+      await expect(row, 'waiting for the draft generation').toHaveAttribute('data-generation', /^(idle|failed)$/, {
+        timeout: JOB_TIMEOUT,
+      });
+      await expect(row, 'the draft generation failed').toHaveAttribute('data-generation', 'idle');
+
+      // Stored: written in Marathi, with the cheque number and the amount from the documents.
+      const draft = await apiJson<DraftDetailBody>(page, `/api/drafts/${summary.id}`);
+      const content = draft.current?.content;
+      expect(content?.generation?.output_language, 'the draft language').toBe('mr');
+      const paragraphs = (content?.sections ?? []).flatMap((section) => section.paragraphs.map((paragraph) => paragraph.text));
+      const text = paragraphs.join('\n');
+      expect(hasDevanagari(text)).toBe(true);
+      expect(asciiDigits(text), 'the cheque number').toContain(CHEQUE_NO);
+      expect(asciiDigits(text).replace(/[\s,]/g, ''), 'the cheque amount (₹ 4,50,000)').toContain('450000');
+      expect(text, 'a Hungarian missing-data marker in an India draft').not.toContain('[[HIÁNYZÓ');
+
+      // The editor shows the Marathi text marked as Marathi.
+      await row.getByRole('link', openName).click();
+      await expect(pageHeading(page, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const firstParagraph = page.getByTestId('draft-paragraph').first();
+      await expect(firstParagraph).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(firstParagraph.locator('[lang="mr"]').first()).toBeVisible();
+      await expect(page.locator('[data-testid="draft-paragraph"] [lang]:not([lang="mr"])')).toHaveCount(0);
+    });
+  } finally {
+    await cleanUpCase(page, caseId);
+    await trySignOut(page);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 42 The India taxonomy and starter templates, and AI costs in rupees
+// ---------------------------------------------------------------------------------------------
+
+/** A row of `GET /api/templates`. */
+interface TemplateRow {
+  id: string;
+  name: string;
+  case_type: string | null;
+  language: string | null;
+  is_starter: boolean;
+  sections: { key: string; kind: string }[];
+}
+
+/**
+ * A rupee amount as the interface shows it (`formatRupees` of `src/i18n/format.ts`): Latin digits,
+ * Indian (lakh) grouping and `₹` before the amount, in English, Hindi and Marathi alike.
+ */
+function rupees(amount: number, fractionDigits = 2): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(amount);
+}
+
+/** The rate as the hints show it (`formatRate`): `₹95.95`. */
+function rate(value: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(value);
+}
+
+/** The largest monthly budget the API accepts, in US$ (`MAX_BUDGET_USD` of `features/admin/adminUtils.ts`). */
+const MAX_BUDGET_USD = 100_000;
+
+test('42 India starter templates, taxonomy filters and rupee amounts', async ({ page }) => {
+  await signInAs(page, IN_ADMIN);
+  try {
+    await test.step('the starter templates in English, Hindi and Marathi', async () => {
+      const templates = await apiJson<TemplateRow[]>(page, '/api/templates');
+      const languages = [...new Set(templates.map((template) => template.language))].sort();
+      expect(languages, 'the starter templates of the India profile').toEqual(['en', 'hi', 'mr']);
+      await page.goto('/templates');
+      await expect(pageHeading(page, tr('templates:title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const rows = page.getByTestId('template-row');
+      await expect(rows).toHaveCount(templates.length, { timeout: CONTENT_TIMEOUT });
+      await expect(rows.getByTestId('starter-badge')).toHaveCount(templates.filter((template) => template.is_starter).length);
+      for (const template of templates) {
+        const row = rows.filter({
+          has: page.getByRole('link', { name: tr('templates:list.open', { name: template.name }), exact: true }),
+        });
+        const cell = row.getByTestId('template-language');
+        await expect(cell).toHaveAttribute('data-language', template.language ?? '');
+        await expect(cell).toHaveText(tr(`templates:languages.${template.language ?? 'en'}`));
+      }
+
+      // The language filter offers the profile's three languages (no Hungarian) and narrows the list.
+      const languageFilter = page.getByTestId('template-language-filter');
+      expect(await optionTexts(languageFilter)).toEqual([
+        tr('templates:list.any_language'),
+        ...IN_LANGUAGES.map((code) => tr(`templates:languages.${code}`)),
+      ]);
+      await languageFilter.selectOption('mr');
+      await expect(page).toHaveURL(/[?&]language=mr(&|$)/);
+      const marathi = await apiJson<TemplateRow[]>(page, '/api/templates?language=mr');
+      expect(marathi.length, 'Marathi starter templates').toBeGreaterThan(0);
+      await expect(rows).toHaveCount(marathi.length, { timeout: CONTENT_TIMEOUT });
+      await expect(rows.locator('[data-testid="template-language"]:not([data-language="mr"])')).toHaveCount(0);
+      await expect(
+        rows.getByRole('link', { name: tr('templates:list.open', { name: MR_COMPLAINT_TEMPLATE }), exact: true }),
+      ).toBeVisible();
+
+      // The case-type filter lists the India case types; there is no Marathi consumer template: the empty state.
+      const items = await taxonomy(page);
+      const typeFilter = page.getByRole('combobox', { name: tr('templates:fields.case_type'), exact: true });
+      expect(await optionTexts(typeFilter)).toEqual([
+        tr('templates:list.any'),
+        ...items.case_types.map((item) => item.label_en),
+      ]);
+      const consumerMarathi = await apiJson<TemplateRow[]>(page, '/api/templates?language=mr&case_type=consumer');
+      expect(consumerMarathi).toEqual([]);
+      await typeFilter.selectOption('consumer');
+      await expect(page.getByText(tr('templates:list.no_match'), { exact: true })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(rows).toHaveCount(0);
+      await page.getByRole('button', { name: tr('templates:list.clear_filters'), exact: true }).click();
+      await expect(rows).toHaveCount(templates.length, { timeout: CONTENT_TIMEOUT });
+      expect(new URL(page.url()).search).toBe('');
+
+      // A Marathi starter template opened: the starter notice, Marathi as its language (options: the profile's).
+      await page.getByRole('link', { name: tr('templates:list.open', { name: MR_COMPLAINT_TEMPLATE }), exact: true }).click();
+      await expect(pageHeading(page, MR_COMPLAINT_TEMPLATE)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('starter-notice')).toContainText(tr('templates:starter.title'));
+      // In the page (the header's interface language switch has the same name).
+      const language = page.getByRole('main').getByRole('combobox', { name: tr('templates:fields.language'), exact: true });
+      await expect(language).toHaveValue('mr');
+      expect(await optionTexts(language)).toEqual(IN_LANGUAGES.map((code) => tr(`templates:languages.${code}`)));
+    });
+
+    await test.step('AI costs in rupees at the deployment rate', async () => {
+      const meta = await apiJson<MetaRow>(page, '/api/meta');
+      const inrRate = Number(meta.usd_inr_rate);
+      expect(inrRate, 'usd_inr_rate of /api/meta').toBeGreaterThan(0);
+      const usage = await apiJson<{
+        totals: { cost_usd: number | string; runs: number };
+        budget: { monthly_usd: number | string | null; spent_this_month_usd: number | string };
+      }>(page, '/api/admin/usage');
+      expect(usage.budget.monthly_usd, 'firm C has a monthly budget (the seed: US$30)').not.toBeNull();
+      const budget = Number(usage.budget.monthly_usd);
+      const spent = Number(usage.budget.spent_this_month_usd);
+      const rateHint = tr('admin:money.rate_hint', { rate: rate(inrRate) });
+
+      // The dashboard's tile (admins only).
+      await page.goto('/');
+      const tile = page.getByTestId('ai-cost-tile');
+      await expect(tile).toContainText(tr('cases:dashboard.ai_cost.title'), { timeout: CONTENT_TIMEOUT });
+      await expect(tile).toContainText(rupees(spent * inrRate));
+      await expect(tile).toContainText(tr('cases:dashboard.ai_cost.budget', { amount: rupees(budget * inrRate) }));
+      await expect(tile).not.toContainText('US$');
+
+      // The usage page: the total, the budget card and the rate hint, all in rupees.
+      await page.goto('/admin/usage');
+      await expect(pageHeading(page, tr('admin:usage.title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('kpi-cost-value')).toHaveText(rupees(Number(usage.totals.cost_usd) * inrRate), {
+        timeout: CONTENT_TIMEOUT,
+      });
+      await expect(page.getByTestId('budget-card')).toContainText(
+        tr('admin:usage.budget.spent_of', { spent: rupees(spent * inrRate), limit: rupees(budget * inrRate) }),
+      );
+      await expect(page.getByTestId('usage-rate-hint')).toHaveText(rateHint);
+
+      // The budget field: whole rupees, with the rupee label and the rate.
+      await page.goto('/admin/settings');
+      await expect(pageHeading(page, tr('admin:settings.title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const field = page.getByRole('textbox', { name: tr('admin:settings.budget.label_inr'), exact: true });
+      const shown = rupees(Math.round(budget * inrRate), 0);
+      await expect(field).toHaveValue(shown, { timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('budget-rate-hint')).toHaveText(rateHint);
+      // Boundary: above the largest budget the error names the limit in rupees with Indian grouping
+      // (US$100,000 = ₹95,95,000 at the default rate), and nothing can be saved.
+      const save = page.getByRole('button', { name: tr('admin:settings.save'), exact: true });
+      await expect(save).toBeDisabled();
+      const limit = rupees(Math.floor(MAX_BUDGET_USD * inrRate + 1e-6), 0);
+      expect(limit, 'lakh grouping').toMatch(/^₹\d{1,2}(,\d{2})+,\d{3}$/);
+      const tooHigh = page.getByText(tr('admin:settings.budget.errors.budget_range_inr', { max: limit }), { exact: true });
+      await field.fill(String(Math.floor(MAX_BUDGET_USD * inrRate) + 1));
+      await expect(tooHigh).toBeVisible();
+      await expect(save).toBeDisabled();
+      await field.fill(String(Math.round(budget * inrRate)));
+      await expect(field).toHaveValue(shown);
+      await expect(tooHigh).toHaveCount(0);
+      await expect(save).toBeDisabled();
+      // Nothing was saved.
+      const after = await apiJson<{ monthly_ai_budget_usd: number | string | null }>(page, '/api/admin/settings');
+      expect(Number(after.monthly_ai_budget_usd)).toBe(budget);
+    });
+  } finally {
+    await trySignOut(page);
+  }
+});

@@ -1,9 +1,10 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { markSignedOutHere } from '../../api/auth';
 import type { Me } from '../../api/types';
 import { emptyResponse, errorResponse, installFetchMock } from '../../test/fetchMock';
 import { makeIndiaMe, makeMe, makeMfaPendingMe } from '../../test/fixtures';
-import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import { createTestQueryClient, LocationDisplay, renderWithProviders } from '../../test/utils';
 import MfaPage from '../MfaPage';
 
 function renderMfa(me: Me | null = makeMfaPendingMe(), route = '/login/mfa?next=%2Fcases') {
@@ -95,6 +96,17 @@ describe('MfaPage', () => {
     expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
   });
 
+  it('cancel with no account left: the sign-in page without the return path, which the next person must not get', async () => {
+    installFetchMock()
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'));
+    const { user, router } = renderMfa(makeMfaPendingMe(), '/login/mfa?next=%2Fcases%2F42');
+    await user.click(await screen.findByRole('button', { name: 'Mégse, kijelentkezés' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/login$/));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/login');
+  });
+
   it('cancel while adding an account hands back to the account signed in before: to the application', async () => {
     const previous = makeMe();
     const api = installFetchMock()
@@ -111,6 +123,21 @@ describe('MfaPage', () => {
     installFetchMock();
     renderMfa(null, '/login/mfa?next=%2Fcases');
     expect(await screen.findByTestId('location')).toHaveTextContent('/login?next=%2Fcases');
+  });
+
+  it('sends a tab that signed out itself to the login page without the return path', async () => {
+    installFetchMock();
+    const queryClient = createTestQueryClient();
+    markSignedOutHere(queryClient, makeMe().id);
+    const { router } = renderWithProviders(<MfaPage />, {
+      route: '/login/mfa?next=%2Fcases',
+      path: '/login/mfa',
+      me: null,
+      queryClient,
+      routes: [{ path: '/login', element: <LocationDisplay /> }],
+    });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/login$/));
+    expect(router.state.location.search).toBe('');
   });
 
   it('skips the page when the session is already verified', async () => {

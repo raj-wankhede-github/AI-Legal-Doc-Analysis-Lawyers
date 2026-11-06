@@ -67,7 +67,7 @@ follows three rules:
 | Backend runtime (closure of `verdictum`'s dependencies, as resolved on the Windows development machine; see §3 for the Linux differences) | 48 Python distributions (17 direct) | `psycopg` 3.3.6 and `psycopg-binary` 3.3.6: **LGPL-3.0-only** | Used unmodified, as a separately installed and replaceable Python package |
 | Backend dev environment (all of `backend/.venv`) | 92 distributions | `certifi` 2026.7.22 and `pathspec` 1.1.1: **MPL-2.0** | Development and test tooling only, not in the runtime closure (see §5) |
 | Frontend production closure (`package-lock.json`, non-dev) | 122 npm packages | none | All permissive, plus the OFL-1.1 Inter and Noto Sans Devanagari fonts |
-| Frontend installed tree (`node_modules`) | 361 installed packages (346 top-level, plus 15 nested copies) | `lightningcss` 1.33.0 and its platform binary: **MPL-2.0** | Build-time only, through Vite. Not shipped in the bundle. |
+| Frontend installed tree (`node_modules`) | 363 installed packages (348 top-level, plus 15 nested copies; the two axe packages of 2026-11-05 added to the scan of 2026-10-27) | `lightningcss` 1.33.0 and its platform binary, `@axe-core/playwright` 4.14.0 and `axe-core` 4.14.0: **MPL-2.0** | Build-time and test-time only (Vite; the browser journeys). Not shipped in the bundle. |
 | Backend image system packages | Debian 12 base + 58 packages from the Tesseract install, plus the `tessdata_best` Hindi model file | LGPL libraries and `libgomp` (GPL-3+ with the GCC Runtime Library Exception) | Unmodified distribution packages used by the separate `tesseract` program, not by Verdictum's code (see §9) |
 
 **No GPL or AGPL package is in the Python or npm runtime dependencies.**
@@ -283,7 +283,8 @@ none of them is shipped to the browser.
 | @testing-library/dom | `^10.4.2` | 10.4.2 | MIT | Component tests |
 | @testing-library/jest-dom | `^7.0.1` | 7.0.1 | MIT | DOM assertions |
 | @testing-library/user-event | `^14.6.8` | 14.6.8 | MIT | Simulated user input |
-| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: the ten functional journeys in `frontend/e2e/functional/` (since 2026-11-04) and the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build. In CI only the functional journeys run, weekly and by hand (`.github/workflows/browser-journeys.yml`, since 2026-11-05). |
+| @playwright/test | `^1.64.1` | 1.64.1 | Apache-2.0 | End-to-end runs against a live stack: the functional journeys in `frontend/e2e/functional/` (since 2026-11-04; 47 since 2026-11-05) and the two screenshot specs in `frontend/e2e/` (Hungarian and Indian demo firm). It downloads its own Chromium build (and Firefox and WebKit builds for `npm run e2e:browsers`, by hand). In CI only the functional journeys run, in Chromium, weekly and by hand (`.github/workflows/browser-journeys.yml`, since 2026-11-05). |
+| @axe-core/playwright | `^4.14.0` | 4.14.0 | MPL-2.0 | Since 2026-11-05 (the product owner's answer "11a"): the accessibility journeys 47 and 48 in `frontend/e2e/functional/a11y.spec.ts` run axe-core's WCAG 2.0 to 2.2 A and AA rules on the rendered pages. It brings `axe-core` 4.14.0 (MPL-2.0), which it injects into the page under test. Loaded at run time and required: if it cannot be loaded, journeys 47 and 48 fail at their start (`REQUIRE_AXE` in `a11y.spec.ts`). |
 | eslint | `^10.13.0` | 10.13.0 | MIT | Lint |
 | @eslint/js | `^10.0.1` | 10.0.1 | MIT | ESLint base rules |
 | typescript-eslint | `^8.72.0` | 8.72.0 | MIT | TypeScript lint rules |
@@ -301,6 +302,13 @@ none of them is shipped to the browser.
 **MPL-2.0 at build time.** Vite 8 uses `lightningcss` 1.33.0 (MPL-2.0), with a platform-specific binary such as
 `lightningcss-win32-x64-msvc`, to process CSS during the build. The tool runs only on the build machine. Its
 output, the processed CSS, is not covered by its licence, and the tool itself is not part of the delivered SPA.
+
+**MPL-2.0 at test time.** `@axe-core/playwright` 4.14.0 and `axe-core` 4.14.0 (both MPL-2.0, development
+dependencies since 2026-11-05) run only in the browser journeys: Playwright injects axe-core into the page under
+test in a test browser. Neither is imported by the application's code or included in the SPA bundle; the web
+image's build stage installs them with the other development dependencies (`npm ci --ignore-scripts`), but its final
+stage holds only the built SPA. Both are used unmodified. MPL-2.0 is file-level copyleft: it would
+matter only if their files were changed and distributed.
 The web image installs dependencies with `npm ci --ignore-scripts`, so dependency install scripts are not run.
 
 ---
@@ -442,7 +450,7 @@ internet. They are not yet restricted to the provider endpoints and, for the wor
 | Python runtime | Walked the dependency closure of the installed `verdictum` distribution through `importlib.metadata`, evaluating environment markers and extras, and read each distribution's `License-Expression`, `License` or classifier metadata. | 48 distributions. Copyleft: `psycopg` and `psycopg-binary` (LGPL-3.0-only). |
 | Python, whole dev environment | Licence metadata of every distribution in `backend/.venv` | Additionally `certifi` and `pathspec` (MPL-2.0), both development-only (§5) |
 | npm runtime | `frontend/package-lock.json`, with entries marked `dev` or `devOptional` excluded | 122 packages, all permissive or OFL (§6; recounted on 2026-10-27) |
-| npm, whole tree | A licence scan of the installed `node_modules`: 361 packages (346 top-level, plus 15 nested copies; again on 2026-10-27). The 25 lockfile entries for other platforms' optional binaries are not installed. | `lightningcss` and its platform binary (MPL-2.0), build-time only (§7) |
+| npm, whole tree | A licence scan of the installed `node_modules`: 361 packages (346 top-level, plus 15 nested copies; again on 2026-10-27), and on 2026-11-05 the two packages the lockfile gained (`@axe-core/playwright`, `axe-core`, read from `package-lock.json`). The 25 lockfile entries for other platforms' optional binaries are not installed. | `lightningcss` and its platform binary (MPL-2.0), build-time only; `@axe-core/playwright` and `axe-core` (MPL-2.0), test-time only (§7) |
 | Backend image OS packages | Simulated `apt-get install --no-install-recommends tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng` on `python:3.12-slim-bookworm`, followed by reading `/usr/share/doc/*/copyright` after a real install in a throwaway container; `tesseract-ocr-hin` and `tesseract-ocr-mar` (no dependencies, `dpkg-query` in the built image, 2026-10-26) added; `tesseract-ocr-hin` removed again on 2026-11-03 (the Hindi model is the `tessdata_best` file of §9) | 58 packages (59 until 2026-11-03). The LGPL and GCC-exception libraries listed in §9 are used by the separate `tesseract` process. |
 
 **No licence check runs in CI yet.** Adding an automated licence gate (for example a licence-report tool for pip

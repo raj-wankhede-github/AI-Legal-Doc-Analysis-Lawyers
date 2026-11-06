@@ -43,6 +43,14 @@ provider, the Vite dev server on `http://localhost:5173`). They sign in the Indi
 Adv. Meera Deshpande (`admin@deshpande-advocates.example`), as a second account; 25 is a 576 × 380 px crop of the
 header captured at twice the resolution (1152 × 760 px image).
 
+**Three colours changed after the capture.** On 2026-11-05 three texts got darker colours to reach the contrast
+ratio of WCAG AA ([OB-15](open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)), so the
+published images still show the old, lighter ones: *Sign out* and *Sign out of all accounts* in the user menu
+(English 25), the processing method of the current page in the document viewer's page list (English and Hungarian
+06, the Indian 04 and 05 in English and 04 in Marathi), and the author line of the selected version in a draft's
+history (behind the comparison dialog's overlay in English and Hungarian 15). The English and Indian sets take the
+new colours at their next capture; the Hungarian set stays as published.
+
 **Only the interface is translated.** In the English and Hungarian sets the case content stays Hungarian,
 because it is the content of a Hungarian case (the Indian gallery has
 [its own note](#indian-demo-firm-india-legal-profile)). That includes:

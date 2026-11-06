@@ -223,7 +223,7 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | `login:unknown` | 5 attempts per 15 min | hash of an e-mail with no active account | `POST /auth/login` | `too_many_attempts` |
 | Account lockout (user row) | 5 consecutive failures lock the account for 15 min. Each further failure doubles the lock, up to 4 h. | account | `POST /auth/login` | `too_many_attempts` |
 | `mfa:session` | 10 per 15 min | session | `POST /auth/mfa/verify` | `too_many_attempts` |
-| `mfa:user` | 20 per 15 min | user | `POST /auth/mfa/verify`; `/mfa/enable` and `/mfa/disable` use the same bucket | `too_many_attempts` (verify), `rate_limited` (enable, disable) |
+| `mfa:user` | 20 per 15 min | user | `POST /auth/mfa/verify`; `/mfa/enable`, `/mfa/disable` and `/mfa/recovery-codes` use the same bucket | `too_many_attempts` (verify), `rate_limited` (enable, disable, new recovery codes) |
 | `mfa-setup:user` | 10 per 15 min | user | `POST /auth/mfa/setup` | `rate_limited` |
 | `password:user` | 5 per 15 min (every request counts, successful changes included) | user | `POST /auth/password` | `rate_limited` |
 | `invite-view:ip` | 30 per 15 min | client IP | `GET /invitations/{token}` | `rate_limited` |
@@ -351,6 +351,7 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 | POST | `/api/auth/mfa/setup` | Session (enrolment ok) | yes | `mfa-setup:user` | 200 |
 | POST | `/api/auth/mfa/enable` | Session (enrolment ok) | yes | `mfa:user` | 200 |
 | POST | `/api/auth/mfa/disable` | Full | yes | `mfa:user` | 204 |
+| POST | `/api/auth/mfa/recovery-codes` | Full | yes | `mfa:user` | 200 |
 | GET | `/api/auth/sessions` | Full | — | — | 200 |
 | DELETE | `/api/auth/sessions/{session_id}` | Full | yes | — | 204 |
 
@@ -494,6 +495,31 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
   - `400 invalid_mfa_code`.
   - `429 rate_limited`.
 - **Audit:** `auth.mfa.disabled`, `auth.mfa.failure`.
+
+**`POST /api/auth/mfa/recovery-codes`** (since 2026-11-05)
+
+- **Body:** `{password, code}`, as for `mfa/disable`: the current password and a 6-digit TOTP or an unused recovery
+  code (`xxxx-xxxx`, any case). No other field is allowed.
+- **Returns:** `{recovery_codes: [10 codes]}`, shown once; only their hashes are stored.
+- **Effects:** the new set replaces every earlier recovery code at once, the one just used included; a TOTP code
+  used here is spent (replay guard). The session is not rotated, and the user's other sessions stay signed in (the
+  product owner's answer of 2026-11-05, "18a"): the TOTP secret and every session's second factor are unchanged. A
+  user who fears a stolen session ends it in the sessions list or changes the password. `GET /me` is unchanged.
+  Allowed when the firm requires MFA (MFA stays on).
+- **Errors**, in the order they are checked:
+  - `422 validation_error` for a body that is not JSON.
+  - As for every full-session call: `401`, `409 account_changed`, `403 csrf_failed`, `403 mfa_required` (a
+    password-only session) and `403 mfa_enrollment_required` (the firm requires MFA and the user has not set it up;
+    such a user gets this, not `409 mfa_not_enabled`).
+  - `422 validation_error` for a JSON body of the wrong shape (a missing or extra field, a malformed code).
+  - `409 mfa_not_enabled` (not counted against the limit, no audit row).
+  - `429 rate_limited` with `Retry-After`: the per-user MFA bucket (`mfa:user`, 20 per 15 min, shared with
+    `mfa/verify`, `mfa/enable` and `mfa/disable`); every request counts, successful or not.
+  - `400 invalid_password`.
+  - `400 invalid_mfa_code`.
+- **Audit:** `auth.mfa.recovery_codes_regenerated` with `{method: "totp" | "recovery_code", new_codes: 10,
+  unused_codes_replaced}` (the number of earlier codes still unused after this check); never a code. A refusal is
+  `auth.mfa.failure` with `{stage: "recovery_codes", reason: "bad_password" | "bad_code"}`.
 
 **`GET /api/auth/sessions`**
 
@@ -1123,7 +1149,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `unsupported_media_type` | 415 | Framework-level media type rejection | framework |
 | `validation_error` | 422 | Request or field validation failed; `details.fields` (and `details.errors` from request parsing). Service-level field codes include `invalid_key` and `invalid_language` (a language the firm's legal profile does not allow, [1.11](#111-languages-and-legal-profiles)) | framework, services |
 | `weak_password` | 422 | Password policy failed; `details = {field, reasons}` | password change, invitation accept |
-| `rate_limited` | 429 | Rate limit reached, including the password-change, MFA setup, enable and disable, and invitation-accept limits; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
+| `rate_limited` | 429 | Rate limit reached, including the password-change, MFA setup, enable, disable and new-recovery-code, and invitation-accept limits; `details.retry_after` and a `Retry-After` header | `rate_limit` / `enforce_rate_limit` |
 | `too_many_attempts` | 429 | Brute-force protection on the sign-in path (login lockout and limits, MFA verification); `details.retry_after` and `Retry-After` | auth |
 | `internal_error` | 500 | Unexpected error, or a stored file that fails its integrity check; internals are never exposed | error handlers, document download, Q&A |
 | `service_unavailable` | 503 | Database unavailable (readiness probe), or the API is unreachable behind Caddy (upstream 502–504) | `GET /ready`; Caddy edge |
@@ -1134,10 +1160,10 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 |---|---|---|
 | `invalid_mfa_code` | 400 | Wrong, reused or malformed TOTP or recovery code |
 | `invalid_current_password` | 400 | Current password wrong (password change) |
-| `invalid_password` | 400 | Password wrong (MFA disable) |
+| `invalid_password` | 400 | Password wrong (MFA disable, new recovery codes) |
 | `mfa_required_by_firm` | 400 | MFA cannot be disabled because the firm enforces it |
 | `mfa_already_enabled` | 409 | Setup or enable called while MFA is already active |
-| `mfa_not_enabled` | 409 | Disable called without MFA |
+| `mfa_not_enabled` | 409 | Disable or new recovery codes called without MFA |
 | `mfa_not_pending` | 409 | Verify called on a session that does not need it |
 | `mfa_setup_required` | 409 | Enable called without a (valid) pending secret; start setup again |
 | `account_limit_reached` | 409 | Login with `add_account` while the browser already holds the most accounts allowed at once; `details.max_accounts` (3). Checked before the password |
@@ -1250,8 +1276,8 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 
 | Area | Actions |
 |---|---|
-| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
-| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
+| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
+| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
@@ -1280,6 +1306,13 @@ or activates accounts of several firms writes each firm's row with the tenant se
 | `auth.login.success`, `auth.login.mfa_pending` | `POST /api/auth/login` with `add_account` | `{mfa_pending, add_account: true}` |
 | `auth.logout` | `POST /api/auth/logout-all`, once per account it signs out, in that account's firm | `{all_accounts: true}` |
 
+New recovery codes and the test-only CLI command (since 2026-11-05):
+
+| Action | Written by | `details` |
+|---|---|---|
+| `auth.mfa.recovery_codes_regenerated` | `POST /api/auth/mfa/recovery-codes`; actor and target the user | `{method, new_codes, unused_codes_replaced}`: the second factor used (`totp` or `recovery_code`), the number of new codes (10) and of earlier codes still unused; never a code (a key named `recovery_codes` would be redacted) |
+| `invitation.expired` | `python -m verdictum.cli expire-invitation`, a testing aid for the browser journeys ([Development §7.2](development.md#72-testing-aid-expire-an-invitation)); `actor` is `null`, `target_type` `invitation`, written in the invitation's firm | `{email, role, via: "cli"}` |
+
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
 ---
@@ -1307,6 +1340,6 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |
-| Bootstrap CLI and worker | `test_cli_worker.py` |
+| Bootstrap CLI (`create-admin`, the testing aid `expire-invitation`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` as the application role) |
 | Tenant isolation on PostgreSQL (RLS) | `test_postgres_rls.py` (marked `postgres`; skipped without `VERDICTUM_TEST_DATABASE_URL`) |
 | Migrations | `test_migrations.py` (SQLite and offline-SQL tests always run; the `postgres`-marked ones need PostgreSQL) |

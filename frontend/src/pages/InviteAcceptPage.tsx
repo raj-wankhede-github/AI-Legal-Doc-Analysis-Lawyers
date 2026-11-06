@@ -57,8 +57,11 @@ export default function InviteAcceptPage() {
   const format = useFormatters();
   const { token = '' } = useParams();
   const tokenValid = TOKEN_PATTERN.test(token);
-  const invitation = useInvitation(tokenValid ? token : undefined);
   const accept = useAcceptInvitation(token);
+  // Never looked up again once it is being accepted: a used invitation answers 404 (see useAcceptInvitation).
+  const invitation = useInvitation(tokenValid ? token : undefined, {
+    enabled: !(accept.isPending || accept.isSuccess),
+  });
   const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');

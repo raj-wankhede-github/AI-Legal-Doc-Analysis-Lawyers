@@ -1,9 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { RouteObject } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { getExpectedUserId } from '../../api/client';
+import { AUTH_INVALID_EVENT, getExpectedUserId } from '../../api/client';
 import type { Me } from '../../api/types';
+import { RequireAuth } from '../../auth/RequireAuth';
 import i18n from '../../i18n';
+import LoginPage from '../../pages/LoginPage';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse } from '../../test/fetchMock';
 import {
   makeAdmin,
@@ -13,7 +15,7 @@ import {
   makeMe,
   makeMeta,
 } from '../../test/fixtures';
-import { LocationDisplay, renderWithRouter } from '../../test/utils';
+import { enterText, LocationDisplay, renderWithRouter } from '../../test/utils';
 import { AppLayout } from '../AppLayout';
 
 const routes: RouteObject[] = [
@@ -96,6 +98,24 @@ describe('AppLayout', () => {
     await user.click(drawer.getByRole('button', { name: 'Kijelentkezés' }));
     expect(await screen.findByTestId('location')).toHaveTextContent('/login');
     expect(api.callsTo('POST', '/api/auth/logout')).toHaveLength(1);
+  });
+
+  it('names the user menu with the name and firm it shows, and writes the sign-out in the red text colour', async () => {
+    installFetchMock().on('GET', '/api/meta', makeMeta());
+    const me = makeMe();
+    const { user } = renderLayout(me);
+    await screen.findByText('HOME CONTENT');
+    const button = screen.getByTestId('user-menu');
+    // Label in name (WCAG 2.5.3): the name and the firm shown on the button start its accessible name.
+    expect(button).toHaveAccessibleName(`${me.full_name}, ${me.firm.name}: felhasználói menü`);
+    expect(within(button).getByText(me.full_name)).toBeInTheDocument();
+    expect(within(button).getByText(me.firm.name)).toBeInTheDocument();
+    // The avatar's initials repeat the name: hidden from assistive technology.
+    expect(button.querySelector('.mantine-Avatar-root')).toHaveAttribute('aria-hidden', 'true');
+    await user.click(button);
+    // Mantine's color="red" writes red-6 (3.3:1 on the white menu); the theme's red text colour reaches 5.5:1.
+    const signOut = await screen.findByRole('menuitem', { name: 'Kijelentkezés' });
+    expect(signOut.getAttribute('style')).toContain('color: var(--mantine-color-red-text)');
   });
 
   it('marks the active section', async () => {
@@ -493,5 +513,162 @@ describe('AppLayout: several accounts in one browser', () => {
     await user.click(item!);
     expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
     expect(api.callsTo('POST', '/api/auth/accounts/switch')).toHaveLength(1);
+  });
+});
+
+describe('AppLayout behind the route guard: what a sign-out leaves in the address bar', () => {
+  const ME = makeMe();
+  const OTHER = makeIndiaMe();
+  const CASE_PAGE = '/cases/7/documents';
+
+  /** The real guard and sign-in page around the layout, as in `router.tsx`. */
+  const guardedRoutes: RouteObject[] = [
+    { path: '/login', element: <LoginPage /> },
+    {
+      path: '/',
+      element: (
+        <RequireAuth>
+          <AppLayout />
+        </RequireAuth>
+      ),
+      children: [
+        { index: true, element: <div>HOME CONTENT</div> },
+        { path: 'cases', element: <div>CASES CONTENT</div> },
+        { path: 'cases/:caseId/documents', element: <div>CASE DOCUMENTS</div> },
+      ],
+    },
+  ];
+
+  function where(router: ReturnType<typeof renderWithRouter>['router']): string {
+    const { pathname, search } = router.state.location;
+    return `${pathname}${search}`;
+  }
+
+  /** Opens the dashboard, then the cases list, then a case's documents (three history entries). */
+  async function openCasePage(me: Me) {
+    const rendered = renderWithRouter(guardedRoutes, { route: '/', me });
+    await screen.findByText('HOME CONTENT');
+    await act(() => rendered.router.navigate('/cases'));
+    await act(() => rendered.router.navigate(CASE_PAGE));
+    await screen.findByText('CASE DOCUMENTS');
+    return rendered;
+  }
+
+  async function signInAs(user: ReturnType<typeof renderWithRouter>['user'], email: string) {
+    await enterText(user, await screen.findByLabelText(/^E-mail-cím/), email);
+    await enterText(user, screen.getByLabelText(/^Jelszó/), 'Verdictum-Demo-2026!');
+    await user.click(screen.getByRole('button', { name: 'Bejelentkezés' }));
+  }
+
+  it.each([
+    ['Sign out', 'Kijelentkezés', 'Sikeresen kijelentkezett.'],
+    ['Sign out of all accounts', 'Kijelentkezés minden fiókból', 'Minden fiókból kijelentkezett.'],
+  ])('%s with no account left: /login without the page it was on, also after Back', async (_case, item, notice) => {
+    let accounts = makeBrowserAccounts([makeBrowserAccount(ME, { active: true }), makeBrowserAccount(OTHER)]);
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', () => jsonResponse(accounts))
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'))
+      .on('POST', /^\/api\/auth\/logout(-all)?$/, () => {
+        accounts = makeBrowserAccounts([]);
+        return emptyResponse();
+      });
+    const { user, router } = await openCasePage(ME);
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: item }));
+
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    await waitFor(() => expect(where(router)).toBe('/login'));
+    // Both the guard and the sign-out itself move to the sign-in page: it stays without a return path.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(where(router)).toBe('/login');
+    expect(await screen.findByRole('heading', { name: 'Bejelentkezés' })).toBeInTheDocument();
+    // Back to a page of the account that signed out: the sign-in page again, still without that page.
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(where(router)).toBe('/login'));
+    expect(screen.queryByText('CASES CONTENT')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['another account goes to the dashboard', OTHER, '/'],
+    ['the account that signed out returns to its page', ME, CASE_PAGE],
+  ])('a return path left after a sign-out: %s', async (_case, account, landing) => {
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', makeBrowserAccounts([]))
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'))
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('POST', '/api/auth/login', { mfa_required: false, user: account });
+    const { user, router } = await openCasePage(ME);
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+    await screen.findByRole('heading', { name: 'Bejelentkezés' });
+
+    // However a `next` comes back to this tab's sign-in page, only the account it belongs to follows it.
+    await act(() => router.navigate(`/login?next=${encodeURIComponent(CASE_PAGE)}`));
+    await signInAs(user, account.email);
+    await waitFor(() => expect(where(router)).toBe(landing));
+    expect(api.callsTo('POST', '/api/auth/login')).toHaveLength(1);
+    // A sign-in after a sign-out is not an account change: no "now signed in as" notice.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByText(/Most ezzel a fiókkal van bejelentkezve/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['another account goes to the dashboard', OTHER, '/'],
+    ['the account that signed out returns to its page', ME, CASE_PAGE],
+  ])('a return path after the tab was reloaded (Back to a page loaded earlier): %s', async (_case, account, landing) => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', makeBrowserAccounts([]))
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'))
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('POST', '/api/auth/login', { mfa_required: false, user: account });
+    const before = await openCasePage(ME);
+    await before.user.click(screen.getByTestId('user-menu'));
+    await before.user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+    await screen.findByRole('heading', { name: 'Bejelentkezés' });
+    before.unmount();
+
+    // A new page load of the same tab: nothing of the previous page's memory is left.
+    const { user, router } = renderWithRouter(guardedRoutes, {
+      route: `/login?next=${encodeURIComponent(CASE_PAGE)}`,
+      me: null,
+    });
+    await signInAs(user, account.email);
+    await waitFor(() => expect(where(router)).toBe(landing));
+  });
+
+  it('a session that ends by itself still keeps the page for the same account', async () => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', makeBrowserAccounts([]))
+      .on('POST', '/api/auth/login', { mfa_required: false, user: ME });
+    const { user, router, queryClient } = await openCasePage(ME);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(AUTH_INVALID_EVENT, { detail: { code: 'session_expired' } }));
+    });
+    await waitFor(() => expect(where(router)).toBe(`/login?next=${encodeURIComponent(CASE_PAGE)}`));
+    expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
+    await signInAs(user, ME.email);
+    await waitFor(() => expect(where(router)).toBe(CASE_PAGE));
+  });
+
+  it('a sign-out that hands over to the next account still moves to the dashboard and names both', async () => {
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', makeBrowserAccounts([makeBrowserAccount(ME, { active: true }), makeBrowserAccount(OTHER)]))
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', OTHER);
+    const { user, router } = await openCasePage(ME);
+    await user.click(screen.getByTestId('user-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kijelentkezés' }));
+    expect(
+      await screen.findByText(
+        'Kijelentkezett ebből a fiókból: Dr. Szabó Péter. Most ezzel a fiókkal van bejelentkezve: Adv. Example Advocate.',
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(where(router)).toBe('/');
   });
 });
