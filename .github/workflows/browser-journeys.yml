@@ -1,12 +1,16 @@
-# Verdictum browser journeys: the ten functional Playwright journeys of frontend/e2e/functional/ (ADR 0018)
-# against the Docker Compose stack (PostgreSQL 17, the worker with Tesseract, Caddy) with the demo seed and the
-# offline demo provider (no Claude API call).
+# Verdictum browser journeys: the 47 functional Playwright journeys (49 tests) of frontend/e2e/functional/ (ADR
+# 0018) in Chromium against the Docker Compose stack (PostgreSQL 17, the worker with Tesseract, Caddy) with the demo
+# seed and the offline demo provider (no Claude API call). Every journey invites a fresh user (the owner's answer
+# "6b" of 2026-11-05), so this throwaway stack runs with VERDICTUM_RATE_LIMIT_ENABLED=false (never in production;
+# the per-account lockout stays on), and E2E_CLI lets journey 11 expire an invitation with the stack's command line.
 #
 # When (the product owner's choice of 2026-11-05, "Weekly and by hand please"; FU-24):
 # * weekly, on Monday at 03:17 UTC (08:47 in India, 04:17 or 05:17 in Budapest), on main;
 # * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
 # * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
-# Not on other pushes or pull requests: about 5 minutes a run (4 min 32 s on 2026-11-05; Actions minutes are limited).
+# Not on other pushes or pull requests (Actions minutes are limited): the ten journeys of 2026-11-05 took about 5
+# minutes a run; the 47 since pull request #61 take longer (15.4 minutes locally on 2026-11-06). Weekly stays the
+# schedule (the owner's answer "23a" of 2026-11-06).
 #
 # Third-party actions are pinned to full commit SHAs (tag in the trailing comment), as in ci.yml; Dependabot keeps
 # them current. The workflow token is read-only.
@@ -36,7 +40,7 @@ jobs:
   journeys:
     name: Browser journeys
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       VERDICTUM_IMAGE_PREFIX: verdictum-e2e
       VERDICTUM_IMAGE_TAG: ${{ github.sha }}
@@ -82,9 +86,13 @@ jobs:
               -e "s|^VERDICTUM_MASTER_KEY=.*|VERDICTUM_MASTER_KEY=$key|" \
               -e "s|^VERDICTUM_IMAGE_PREFIX=.*|VERDICTUM_IMAGE_PREFIX=$VERDICTUM_IMAGE_PREFIX|" \
               -e "s|^VERDICTUM_IMAGE_TAG=.*|VERDICTUM_IMAGE_TAG=$VERDICTUM_IMAGE_TAG|" \
+              -e "s|^VERDICTUM_RATE_LIMIT_ENABLED=.*|VERDICTUM_RATE_LIMIT_ENABLED=false|" \
               .env.example > "$RUNNER_TEMP/e2e.env"
           if grep -q '^[^#]*CHANGE_ME' "$RUNNER_TEMP/e2e.env"; then
             echo "::error::a CHANGE_ME placeholder of .env.example was not replaced"; exit 1
+          fi
+          if ! grep -qx 'VERDICTUM_RATE_LIMIT_ENABLED=false' "$RUNNER_TEMP/e2e.env"; then
+            echo "::error::the rate limits of the test stack were not switched off"; exit 1
           fi
           compose() { docker compose --env-file "$RUNNER_TEMP/e2e.env" -p verdictum-e2e "$@"; }
           compose up -d --no-build --wait --wait-timeout 300
@@ -104,15 +112,18 @@ jobs:
           npx playwright install --with-deps chromium
 
       # CI is set by GitHub: one retry, forbidOnly and the HTML report (frontend/playwright.config.ts).
-      - name: Run the ten journeys
+      - name: Run the 47 journeys
         working-directory: frontend
         env:
           E2E_BASE_URL: http://localhost:8080
+          E2E_CLI: docker compose --env-file ${{ runner.temp }}/e2e.env -p verdictum-e2e exec -T api python -m verdictum.cli
         run: npm run e2e
 
       # The report and the traces of failed journeys hold what their pages showed and sent: the demo accounts'
-      # public password, session cookies of this throwaway stack and the fictional seed's content (journey 01 keeps
-      # no trace or screenshot, but its error-context.md can show its TOTP key or recovery codes). Kept briefly.
+      # public password, session cookies of this throwaway stack and the fictional seed's content (the files that
+      # type fresh users' passwords or show TOTP keys and recovery codes, mfa.spec.ts, accounts.spec.ts,
+      # users.spec.ts and admin-mfa.spec.ts, keep no trace or screenshot, but their error-context.md can show such a
+      # value of this throwaway stack). Kept briefly.
       - name: Upload the Playwright report and traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
