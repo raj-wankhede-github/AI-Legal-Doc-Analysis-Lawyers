@@ -9,8 +9,8 @@
 # * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
 # * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
 # Not on other pushes or pull requests (Actions minutes are limited): the ten journeys of 2026-11-05 took about 5
-# minutes a run; the 47 since pull request #61 take longer (15.4 minutes locally on 2026-11-06). Weekly stays the
-# schedule (the owner's answer "23a" of 2026-11-06).
+# minutes a run; the 47 since pull request #61 take about 16 (15 min 56 s on 2026-11-06, the tests 12.0 min).
+# Weekly stays the schedule (the owner's answer "23a" of 2026-11-06).
 #
 # Third-party actions are pinned to full commit SHAs (tag in the trailing comment), as in ci.yml; Dependabot keeps
 # them current. The workflow token is read-only.

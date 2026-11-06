@@ -479,7 +479,8 @@ the same day (pull request #61); they are under "Done".
   `trace.zip`, the failure screenshot and `error-context.md`, and the throwaway branch and the artifact were deleted
   afterwards; the `main` run of `ci.yml` after the merge passed, the full suite on PostgreSQL included. Since pull
   request #62 the workflow runs the 47 journeys of FU-23 on a stack with `VERDICTUM_RATE_LIMIT_ENABLED=false` and
-  with `E2E_CLI` set ([testing.md §10](testing.md#10-ci-pipeline)).
+  with `E2E_CLI` set ([testing.md §10](testing.md#10-ci-pipeline)); its first run there, on that pull request, passed
+  in 15 min 56 s (the 49 tests in 12.0 min).
 - **Raised:** 2026-11-04, in the work on the functional Playwright suite
   ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 - **Area:** CI (`.github/workflows/browser-journeys.yml`); browser tests.
