@@ -238,7 +238,9 @@ paths are under `backend/tests/` and use `file::test_name`.
 | Pending-MFA sessions are restricted; attempts limited per session (10/15 min) and per user (20/15 min) | `api/deps.py`, `api/auth.py` | `test_mfa.py::test_login_with_mfa_requires_second_factor_and_restricts_pending_session`, `::test_mfa_verify_is_rate_limited_per_session`, `::test_mfa_attempt_budget_is_per_user_across_new_logins`, `test_admin_access.py::test_admin_with_pending_mfa_is_blocked` |
 | Firm-mandated MFA gates every endpoint except enrolment, and users of such a firm cannot disable MFA (`400 mfa_required_by_firm`) | `api/deps.py` (`mfa_enrollment_required`), `api/auth.py::mfa_disable` | `test_mfa.py::test_firm_mfa_enforcement_gates_everything_until_enrolled`, `test_admin_users.py::test_reset_mfa_in_mfa_enforcing_firm_forces_re_enrolment` |
 | Disabling MFA needs password + code; admins cannot reset their own MFA | `api/auth.py`, `services/admin/users.py` | `test_mfa.py::test_disable_mfa_requires_password_and_code`, `test_admin_users.py::test_admin_cannot_reset_own_mfa` |
+| New recovery codes need password + code and a full session, replace every earlier code, keep the other sessions, count against the per-user MFA limit, are allowed in a firm that requires MFA, and never reach the audit trail or the logs (since 2026-11-05) | `api/auth.py::mfa_recovery_codes` | `test_mfa.py::test_new_recovery_codes_replace_every_old_code`, `::test_new_recovery_codes_need_the_password_and_a_valid_code`, `::test_new_recovery_codes_need_two_step_verification_and_a_full_session`, `::test_a_recovery_code_can_prove_the_second_factor_for_new_codes`, `::test_new_recovery_codes_count_against_the_per_user_mfa_limit`, `::test_new_recovery_codes_in_a_firm_that_requires_two_step_verification` |
 | Invitation tokens: hash-only storage, single use, expiry, `404` for every invalid state, per-IP limits, never logged | `api/invitations.py`, `services/admin/invitations.py`, `security/middleware.py::redact_path` | `test_admin_invitations.py::test_create_invitation_returns_link_once_and_stores_only_the_hash`, `::test_invite_url_never_reaches_the_logs`, `test_invitations.py::test_expired_and_revoked_invitations_are_not_found`, `::test_malformed_or_unknown_tokens_are_not_found`, `::test_accept_is_rate_limited_per_ip`, `::test_lookup_is_rate_limited_per_ip`, `test_middleware.py::test_access_log_redacts_invitation_tokens` |
+| The testing aid `expire-invitation` expires pending invitations only, never prints or logs a token, and audits in the invitation's firm as the RLS-bound application role (since 2026-11-05) | `cli.py::expire_invitation` | `test_cli_worker.py::test_expire_invitation_by_firm_and_email_makes_the_link_invalid`, `::test_expire_invitation_by_id_and_every_filter_must_match`, `::test_expire_invitation_leaves_accepted_and_revoked_invitations_alone`, `test_postgres_rls.py::test_cli_expire_invitation_runs_as_the_app_role` |
 
 ### Several accounts in one browser
 
@@ -300,6 +302,7 @@ account for the whole browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-p
 | Search snippets are plain text | `services/search.py` | `test_search_service.py::test_snippet_contains_no_markup_and_html_is_literal` |
 | SPA renders untrusted text as inert text; lint bans HTML sinks | `frontend/eslint.config.js` (`FORBIDDEN_SYNTAX`, `no-eval`, `no-script-url`) | `frontend/src/components/__tests__/SourceDrawer.test.tsx`, `frontend/src/features/analysis/__tests__/AnalysisTab.test.tsx`, `frontend/src/features/qa/__tests__/QATab.test.tsx` ("renders markup … as inert text") |
 | Open-redirect-safe `next` parameter | `frontend/src/auth/redirect.ts::safeNextPath` | `frontend/src/auth/__tests__/redirect.test.ts` |
+| A tab's own sign-out leaves no return address, also after Back or Forward, and another account never follows the previous account's `next` (since 2026-11-05) | `frontend/src/api/auth.ts` (`markSignedOutHere`, `signedOutHere`, `returnPathOwner`), `auth/RequireAuth.tsx`, `pages/LoginPage.tsx`, `pages/MfaPage.tsx` | `layout/__tests__/AppLayout.test.tsx` (*what a sign-out leaves in the address bar*), `api/__tests__/auth.test.tsx`, `auth/__tests__/RequireAuth.test.tsx`, `pages/__tests__/MfaPage.test.tsx`; browser journey 19 |
 | Secrets (TOTP secret, recovery codes, passwords, invitation tokens) not kept in the query cache | `frontend/src/api/auth.ts`, `frontend/src/features/account/accountMutations.ts`, `frontend/src/api/admin/users.ts` (`useCreateInvitation`); all with `gcTime: 0` | `frontend/src/pages/__tests__/AccountSecurityPage.test.tsx`, `frontend/src/pages/__tests__/AdminUsersPage.test.tsx` |
 
 ### Languages and legal profiles
@@ -485,7 +488,7 @@ Cross-case search at scale would need a reviewed DBA decision.
 | Failed logins per IP | 20 / 15 min (failures only, so a firm behind one NAT is not locked out) | `429 too_many_attempts` |
 | MFA verify | 10 / 15 min per session **and** 20 / 15 min per user | `429 too_many_attempts` |
 | MFA setup | 10 / 15 min per user | `429 rate_limited` |
-| MFA enable and disable | Count against the per-user MFA limit (20 / 15 min) | `429 rate_limited` |
+| MFA enable, disable and new recovery codes | Count against the per-user MFA limit (20 / 15 min) | `429 rate_limited` |
 | Password change | 5 / 15 min per user | `429 rate_limited` |
 | Invitation lookup / accept | 30 and 10 / 15 min per IP | `429 rate_limited` |
 | Invitation creation, audit CSV export | 30 / hour per admin | `429 rate_limited` |
@@ -494,7 +497,10 @@ Cross-case search at scale would need a reviewed DBA decision.
 
 Rate limiting is a fixed-window counter in the database (`security/rate_limit.py`). It uses an atomic
 `INSERT … ON CONFLICT DO UPDATE … RETURNING` and commits in its own transaction, so it needs no Redis. It
-can be disabled with `VERDICTUM_RATE_LIMIT_ENABLED=false`; keep it enabled in production.
+can be disabled with `VERDICTUM_RATE_LIMIT_ENABLED=false`; keep it enabled in production. A test stack of its own
+for the functional browser journeys runs with it off (they invite a fresh user per journey, more than the invitation
+limits allow; the weekly CI run since pull request #62); never a production or shared stack. The per-account
+lockout is stored on the user row and stays on.
 
 ### Sessions
 
@@ -575,6 +581,15 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   `mfa/enable`.
 - Users disable MFA themselves with password + current code (`POST /api/auth/mfa/disable`). In a firm that
   requires MFA this is refused (`400 mfa_required_by_firm`).
+- **New recovery codes** (since 2026-11-05, `POST /api/auth/mfa/recovery-codes`, *Make new recovery codes* on
+  *Account security*): the same proof as disabling, the password and a current TOTP or unused recovery code, on a
+  fully signed-in session; allowed when the firm requires MFA. The ten new codes replace every earlier code at once
+  (the one just used included) and are shown once; a TOTP code used here is spent. The other sessions stay signed
+  in and the current one is not rotated (the product owner's answer "18a" of 2026-11-05): the TOTP secret and every
+  session's second factor are unchanged, as when MFA is disabled; a user who fears a stolen session ends it in the
+  sessions list or changes the password. Each request counts against the per-user MFA limit (20 per 15 minutes).
+  Audited as `auth.mfa.recovery_codes_regenerated` with counts only, never a code; a refusal as `auth.mfa.failure`
+  with `stage: "recovery_codes"`.
 - Admin **reset-mfa** clears all MFA columns and revokes the user's sessions. An admin cannot reset their own
   MFA (`409 cannot_modify_self`), because that would bypass the password + code check of
   `/api/auth/mfa/disable`.
@@ -592,6 +607,13 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   use under concurrency), applies the password policy, creates the user with the invited e-mail and role,
   revokes the browser's previous session and signs the new user in. Every invalid token state answers
   `404 not_found`.
+- **Testing aid `expire-invitation`** (since 2026-11-05, `python -m verdictum.cli expire-invitation`,
+  [development.md §7.2](development.md#72-testing-aid-expire-an-invitation)): lets a pending invitation expire now,
+  so the browser journeys can check an expired link. It needs a shell on the server (the CLI uses the API's
+  database settings), selects by invitation id or by firm and address, never sees or prints a token (only its hash
+  is stored), and writes `invitation.expired` without an actor in the invitation's firm. It is allowed in every
+  deployment (the product owner's answer "19a" of 2026-11-05): it only ends a pending invitation, which is less than
+  an administrator's *Revoke*.
 - **Not implemented:** e-mail delivery of invitations (the admin passes the link on; Verdictum e-mails only the
   AI budget alerts to administrators, see [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow,
   either self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
@@ -746,9 +768,9 @@ Outside production, the development key only produces a loud warning.
     reloaded (`GET /api/auth/me` then re-issues the CSRF cookie) or the user signs in again. Revoking all
     sessions at rotation time makes this explicit;
   - **existing MFA recovery codes stop matching**, because they are HMACs under the active key only. Users
-    must regenerate them by disabling and re-enabling MFA (with their still-working TOTP code), or an admin
-    runs reset-mfa. In a firm that requires MFA, self-service disabling is refused, so only the admin reset
-    works there. TOTP secrets keep working;
+    make new ones on *Account security* (*Make new recovery codes*, with the password and their still-working TOTP
+    code; since 2026-11-05, also in a firm that requires MFA), or an admin runs reset-mfa. TOTP secrets keep
+    working;
   - there is **no re-encryption tool** yet. A retired key must stay in `VERDICTUM_PREVIOUS_MASTER_KEYS` as
     long as any blob or MFA secret still uses it.
 
@@ -791,7 +813,14 @@ Other measures:
   the server answered. On login, logout, an account switch, invitation acceptance and session loss,
   `resetUserScopedCache` (`frontend/src/api/auth.ts`) removes every cached query except the `me` probe (the list
   of the browser's accounts included), so one user's data is never shown to the next user of the browser or to
-  the account switched to. The SPA never sees the background accounts' tokens (`vd_accounts` is `HttpOnly`); it
+  the account switched to. A tab's own sign-out with nobody left (*Sign out*, *Sign out of all accounts*, *Cancel*
+  on the two-step page) reaches the sign-in page without a return address (`next`), also when Back or Forward later
+  leads into the tab's earlier pages, and only the account a `next` belongs to follows one (a link typed into the
+  tab after a sign-out); any other account lands on its dashboard (since 2026-11-05, the product owner's answers
+  "16a" and "17b"; `markSignedOutHere`, `signedOutHere`, `returnPathOwner` in `frontend/src/api/auth.ts`;
+  [OB-8](open-bugs.md#ob-8-after-sign-out-the-next-account-to-sign-in-was-sent-to-the-previous-accounts-page),
+  [OB-9](open-bugs.md#ob-9-back-after-a-sign-out-still-reached-the-sign-in-page-with-the-previous-page-as-its-return-address)).
+  The SPA never sees the background accounts' tokens (`vd_accounts` is `HttpOnly`); it
   holds the shown user's id in memory for `X-Verdictum-User`, and the tabs' `BroadcastChannel` messages
   (`verdictum-auth`) carry only `{type: "account-changed", sender: <tab id>}`. Original files are only ever
   downloaded, never rendered in the page.
@@ -1029,8 +1058,8 @@ items, depth 4). Recorded actions:
 
 | Area | Actions |
 |---|---|
-| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor. Since 2026-11-04: `auth.account.switched` (a switch, or a sign-out that handed the browser to the next account, `reason: "sign_out"`) is written in the firm of the account switched to, with only the number of accounts signed in, never the other accounts; an added account's sign-in carries `add_account: true`; *Sign out of all accounts* writes one `auth.logout` with `all_accounts: true` per account, each in its own firm |
-| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked` |
+| Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated` (since 2026-11-05, counts only), `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor. Since 2026-11-04: `auth.account.switched` (a switch, or a sign-out that handed the browser to the next account, `reason: "sign_out"`) is written in the firm of the account switched to, with only the number of accounts signed in, never the other accounts; an added account's sign-in carries `add_account: true`; *Sign out of all accounts* writes one `auth.logout` with `all_accounts: true` per account, each in its own firm |
+| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `job.retried`, `audit.exported` |
@@ -1137,27 +1166,45 @@ make test-pg ARGS="-m postgres"    # RLS / roles / migration tests in a throwawa
 make test-frontend                 # Vitest
 ```
 
-**In a browser** (since 2026-11-04; in CI weekly and by hand since 2026-11-05): the functional Playwright journeys
-([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)) check some controls end to end in Chromium:
-two-step enrolment and sign-in (the password alone gets `403 mfa_required`, a wrong code `400 invalid_mfa_code`, and so
-does the code already used for the enrolment, refused by the TOTP replay guard while its time step is still inside the
-server's ±1-step window; the journey records whether it was), the firm role check (a lawyer gets the access-denied page
-and `403 forbidden` from `/api/admin/*`, a forced write included, after the CSRF check), the stale-tab guard
-(`409 account_changed`, no data shown under the wrong account) and *Sign out of all accounts* in every tab, and the AI
-budget stop (`402 ai_budget_exceeded` with a budget of 0, and every AI start paused once the month's spend has used the
-budget up).
+**In a browser** (since 2026-11-04; in CI weekly and by hand since 2026-11-05, in Chromium): the functional
+Playwright journeys ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)) check these controls end
+to end against the real server:
 
-**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser tests of the
-other controls (session revocation, lockout, tenant isolation in the browser, upload refusals:
-[FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), the browser
-journeys on every pull request (they run weekly and by hand,
-[FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs against the real Claude
-API.
+- **sign-in and two-step verification:** enrolment, the password alone refused (`403 mfa_required`), a wrong code and
+  the enrolment's code refused (the replay guard, recorded when the server's window allowed the check), recovery
+  codes single use, new recovery codes replacing every old one while the other sessions stay signed in, disabling
+  with the password and a code, and the firm-wide requirement holding a user on *Account security*
+  (`403 mfa_enrollment_required`, the admin API included) until enrolled (journeys 01, 14, 21);
+- **lockout:** five wrong passwords lock a fresh account, the correct password is refused while locked
+  (`429 too_many_attempts` with `Retry-After`), *Unlock sign-in* (journey 15);
+- **sessions:** a password change ends the user's other sessions, ending sessions from the sessions list and by an
+  administrator (*Revoke sessions*), deactivation ending the session and refusing the sign-in with the same message
+  as a wrong password, the two-step reset (journeys 12, 13, 16, 17);
+- **invitations:** revoked, replaced, expired and used links all answer `404`, the password policy at acceptance
+  (journey 11);
+- **authorization:** a lawyer refused the admin pages and API after the CSRF check, firm and case roles (an
+  assistant sees only their cases; a viewer cannot write; the last owner and the last administrator are kept), an
+  administrator outside a case sees no content until they add themselves, audited (journeys 09, 16, 31, 32);
+- **tenant isolation:** another firm's case, document, draft and template show only "not found", and every read and
+  write answers `404 not_found` exactly as for an unknown id (journey 28);
+- **the account switcher:** the stale-tab guard (`409 account_changed`), *Sign out of all accounts*, the
+  three-account limit (`409 account_limit_reached` before the password), *Continue as*, and no return address to the
+  previous account's page after a sign-out (journeys 07, 18, 19);
+- **uploads:** a wrong type, a renamed text file, macros and `.docm` refused, a duplicate warned (journey 34);
+- **the AI budget stop** (`402 ai_budget_exceeded`) and the audit trail of each of these actions, its filters and
+  the CSV export (journeys 08, 24, 25).
+
+**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser checks of the
+second lockout and the 4-hour cap ([FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser))
+and of upload refusals that need special files (encrypted PDFs, compression bombs, remote templates:
+[FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)), the browser journeys on every pull request
+(they run weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and
+evaluation runs against the real Claude API.
 
 ## Known gaps and residual risks
 
 Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added;
-items 12, 25 and 26 on 2026-10-27; item 27 on 2026-11-03; item 28 on 2026-11-04).
+items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-11-03; item 28 on 2026-11-04).
 "Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
@@ -1173,7 +1220,7 @@ items 12, 25 and 26 on 2026-10-27; item 27 on 2026-11-03; item 28 on 2026-11-04)
 | 9 | RLS exemptions and the pre-tenant audit insert policy | Bugs in queries on `users`, `firms`, `auth_sessions`, `invitations` or `jobs` are not caught by RLS | Explicit `firm_id` filters and isolation tests. Next: call `set_tenant` before pre-auth audit writes and narrow `audit_insert_untenanted` |
 | 10 | Code execution in the API or worker defeats RLS and exposes the master key | Full compromise of all tenants | Container hardening; parsers are kept up to date. Next: sandbox the parsing/OCR step, use a KMS-held key |
 | 11 | Extracted text, AI results and drafts are not encrypted by the application | Readable from a raw database volume or an unencrypted dump | Volume or disk encryption and `age`-encrypted backups (operator) |
-| 12 | Key rotation side effects | Recovery codes become invalid; users must reload the app (or sign in again) before they can make changes; retired keys must be kept | Documented procedure. Next: a re-encryption tool and recovery-code regeneration |
+| 12 | Key rotation side effects | Recovery codes become invalid; users must reload the app (or sign in again) before they can make changes; retired keys must be kept | Documented procedure; since 2026-11-05 users make new recovery codes themselves (`POST /api/auth/mfa/recovery-codes`). Next: a re-encryption tool |
 | 13 | The audit log is kept forever, holds personal data, and can be altered by a superuser or the schema-owner role (by dropping the triggers) | Conflicts with erasure requests; tampering by an operator | Append-only triggers. Next: retention policy, off-host log shipping, optional hash chaining |
 | 14 | Python dependencies are not hash-locked: the image installs the newest wheels that satisfy the `>=` ranges in `backend/pyproject.toml` (the frontend uses `package-lock.json` with `npm ci`) | Backend builds are not fully reproducible, and a compromised new release could be picked up | pip-audit, Trivy and Dependabot. Next: a hashed lock file (`uv` or `pip-tools`) |
 | 15 | No egress filtering: `api` and `worker` can reach any internet host | Easier exfiltration after a compromise | Next: firewall egress to the AI provider endpoints (and, for the worker, the configured mail server) only |

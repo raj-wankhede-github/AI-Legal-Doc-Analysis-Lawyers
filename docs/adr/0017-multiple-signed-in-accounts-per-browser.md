@@ -66,16 +66,19 @@ previous account would otherwise act as the new one. The SPA therefore sends the
 `X-Verdictum-User` with every request (`frontend/src/api/client.ts`; not on the requests that ask who is signed in),
 and `_resolve_auth` (`backend/verdictum/api/deps.py`) answers `409 account_changed` when the header names another
 user, before the CSRF check. The document upload with progress (`XMLHttpRequest`, `frontend/src/api/documents.ts`)
-takes the same headers and events from the client (`managedHeaders`, `dispatchApiErrorEvents`), and each file of
-the upload queue keeps the user it was added as (`frontend/src/features/documents/useUploadQueue.ts`): a file still
-waiting when the browser switches is refused, never stored as the other account, and the rest of that queue stops.
-The tab then reloads `me`, moves to the dashboard and says who is signed in now; the user it showed is remembered
-beyond the layout, so this also happens when the tab passed through the sign-in pages meanwhile (another tab added
-an account that still needed its second factor), and the sign-in pages never open the previous account's page
-(`next`) as another account. Tabs also tell each other through `BroadcastChannel('verdictum-auth')`
-(`frontend/src/api/authBroadcast.ts`) after a switch, a sign-in, an added account or a sign-out; without
-`BroadcastChannel` they catch up on their next request. A request without the header is not checked, so API clients
-and older SPA builds keep working.
+takes the same headers and events from the client (`managedHeaders`, `dispatchApiErrorEvents`), and each file of the
+upload queue keeps the user it was added as (`frontend/src/features/documents/useUploadQueue.ts`): a file still
+waiting when the browser switches is refused, never stored as the other account, and the rest of that queue stops. The
+tab then reloads `me`, moves to the dashboard and says who is signed in now; the user it showed is remembered beyond
+the layout, so this also happens when the tab passed through the sign-in pages meanwhile (another tab added an account
+that still needed its second factor), and the sign-in pages never open the previous account's page (`next`) as another
+account. Since 2026-11-05 (the product owner's answers "16a" and "17b", open bugs OB-8 and OB-9) a tab's own sign-out
+with nobody left reaches the sign-in page without a `next`, also when Back or Forward later leads into the tab's
+earlier pages, and the account the tab showed stays the owner of a `next` for that tab (`sessionStorage`), so a link
+typed into the tab after the sign-out takes only that account back to the page. Tabs also tell each other through
+`BroadcastChannel('verdictum-auth')` (`frontend/src/api/authBroadcast.ts`) after a switch, a sign-in, an added account
+or a sign-out; without `BroadcastChannel` they catch up on their next request. A request without the header is not
+checked, so API clients and older SPA builds keep working.
 
 **Kept alive by use.** When `_resolve_auth` refreshes the active session's `last_seen_at` (at most once a minute),
 it also refreshes every background session of `vd_accounts` that is still valid at that moment, in one query and the

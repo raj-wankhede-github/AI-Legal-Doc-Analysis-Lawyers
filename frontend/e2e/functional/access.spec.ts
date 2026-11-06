@@ -24,6 +24,7 @@ import {
   mainNavigation,
   me,
   pageHeading,
+  restoreUiLanguage,
   runDeferredCleanups,
   settleCleanup,
   signInAs,
@@ -118,12 +119,8 @@ async function expectDashboardIn(page: Page, language: Language): Promise<void> 
 const RESTORE_ASSISTANT_LANGUAGE = '10 assistant language';
 
 /** Sets the signed-in account's UI language back to English through the API; throws when that fails. */
-async function restoreEnglish(page: Page): Promise<void> {
-  if ((await me(page)).locale === 'en') return;
-  const restored = await api(page, '/api/auth/me', { method: 'PATCH', json: { locale: 'en' } });
-  if (restored.status !== 200) throw new Error(`PATCH /api/auth/me answered HTTP ${restored.status}`);
-  const after = (await me(page)).locale;
-  if (after !== 'en') throw new Error(`the UI language reads back as ${after}`);
+function restoreEnglish(page: Page): Promise<void> {
+  return restoreUiLanguage(page, 'en');
 }
 
 // Every test of this file: a failed, timed-out or interrupted journey 10 still gets the assistant's

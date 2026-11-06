@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
-import { lastShownUser, useLogout, useVerifyMfa } from '../api/auth';
+import { returnPathOwner, signedOutHere, useLogout, useVerifyMfa } from '../api/auth';
 import { isApiError } from '../api/client';
 import { normalizeRecoveryCode, RECOVERY_CODE_PATTERN, TOTP_CODE_PATTERN } from '../auth/codes';
 import { useAuth } from '../auth/context';
@@ -34,7 +34,7 @@ export default function MfaPage() {
   const queryClient = useQueryClient();
   // `next` is the page of the account this tab showed before: when another tab added an account and this tab
   // followed it here, that account goes to the dashboard instead of a page of the previous one.
-  const nextFor = (userId: string | null | undefined): string => returnPathFor(next, userId, lastShownUser(queryClient));
+  const nextFor = (userId: string | null | undefined): string => returnPathFor(next, userId, returnPathOwner(queryClient));
   const navigate = useNavigate();
   const verify = useVerifyMfa();
   const logout = useLogout();
@@ -46,7 +46,8 @@ export default function MfaPage() {
   useDocumentTitle(t('mfa.title'));
 
   if (status === 'loading') return <LoadingState fullScreen />;
-  if (status === 'anonymous') return <Navigate to={loginPath(next)} replace />;
+  // Cancelled here with nobody left (`signedOutHere`): the sign-in page without a return path, as after Sign out.
+  if (status === 'anonymous') return <Navigate to={loginPath(signedOutHere(queryClient) ? null : next)} replace />;
   if ((status === 'authenticated' || status === 'enrollment_required') && !verify.isPending && !logout.isPending) {
     return <Navigate to={nextFor(me?.id)} replace />;
   }

@@ -180,7 +180,11 @@ amendment ("still no functional spec") describe Playwright before 2026-11-04. Si
 `frontend/e2e/functional/` that drive the SPA in Chromium against a running, seeded stack with the demo provider,
 and `screenshots` (`default: false`, run only by the `screenshots*` npm scripts), the two screenshot specs. The
 frontend stack of this decision is unchanged by them: no new dependency and no new test id. The reasons and the
-set-up are in [ADR 0018](0018-functional-end-to-end-tests-with-playwright.md).
+set-up are in [ADR 0018](0018-functional-end-to-end-tests-with-playwright.md). Since 2026-11-05 the config has four
+projects (the journeys also in Firefox and WebKit, by hand), the journeys number 47, and one development dependency
+was added for them, `@axe-core/playwright` (MPL-2.0); the application's runtime dependencies are unchanged
+([ADR 0018, second
+amendment](0018-functional-end-to-end-tests-with-playwright.md#amendment-2026-11-05-more-journeys-the-owners-answers-extra-browsers-axe-phone-sizes-the-cli-step)).
 
 ## References
 

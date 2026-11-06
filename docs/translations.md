@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 472 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert and the account switch), jobs, settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
-| `account` | 84 | profile, password, two-step verification, sessions | MT, review pending | MT, review pending |
-| **Total** | **1,611** | | | |
+| `admin` | 475 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes and the expired invitation), jobs (with the job that no longer exists), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `account` | 89 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
+| **Total** | **1,619** | | | |
 
-The 1,611 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,619 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -103,7 +103,9 @@ lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and `
 `auth:logged_out_all` and `auth:logout_account_changed`; and `errors:account_changed` and
 `errors:account_limit_reached`), plus 2 keys of its review of the same day (`admin:audit.actions.auth_account_switched`,
 the audit log's label of a switch, and `documents:uploads.stopped_account_changed`, the notice that the uploads still
-waiting stopped because the browser switched to another account).
+waiting stopped because the browser switched to another account), plus 8 keys of 2026-11-05 (the five
+`account:mfa.new_codes*` keys of new recovery codes, `admin:audit.actions.auth_mfa_recovery_codes_regenerated`,
+`admin:audit.actions.invitation_expired` and `admin:jobs.retry_gone`).
 Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
 machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
@@ -183,6 +185,33 @@ actions); `documents:uploads.stopped_account_changed` Hindi "अपलोड र
 है। अपलोड न हुई फ़ाइलें: {{count}}।", Marathi "अपलोड थांबले, कारण हा ब्राउझर दुसऱ्या खात्यावर बदलला आहे. अपलोड न झालेल्या
 फाइल: {{count}}.", Hungarian "A feltöltés leállt, mert ez a böngésző másik fiókra váltott. Fel nem töltött fájlok:
 {{count}}."
+
+The Hindi and Marathi texts of the 8 keys of 2026-11-05 (FU-23 and the product owner's answers of that day) are
+machine-written, **native review pending**; the Hungarian ones were written with the English ones. *Recovery code*
+stays रिकवरी कोड in Hindi and पुनर्प्राप्ती कोड in Marathi, as in the existing `account:mfa.*` keys. They are:
+
+- `account:mfa.new_codes` ("Make new recovery codes"): Hindi "नए रिकवरी कोड बनाएँ", Marathi "नवीन पुनर्प्राप्ती कोड तयार
+  करा", Hungarian "Új helyreállítási kódok készítése"; `account:mfa.new_codes_submit` ("Make new codes"), Hindi "नए
+  कोड बनाएँ", Marathi "नवीन कोड तयार करा";
+- `account:mfa.new_codes_text`, `new_codes_success` and `new_codes_replaced`, sentences that end with the danda in
+  Hindi and the full stop in Marathi: `new_codes_replaced` ("Your previous recovery codes no longer work.") Hindi
+  "आपके पिछले रिकवरी कोड अब काम नहीं करते।", Marathi "आपले पूर्वीचे पुनर्प्राप्ती कोड आता चालत नाहीत.", Hungarian "A
+  korábbi helyreállítási kódjai már nem érvényesek.";
+- the audit labels (labels, without a sentence end): `admin:audit.actions.auth_mfa_recovery_codes_regenerated` ("New
+  recovery codes made") Hindi "नए रिकवरी कोड बनाए गए", Marathi "नवीन पुनर्प्राप्ती कोड तयार केले", Hungarian "Új
+  helyreállítási kódok készültek"; `admin:audit.actions.invitation_expired` ("Invitation expired (testing command)")
+  Hindi "आमंत्रण की अवधि समाप्त की गई (परीक्षण कमांड)", Marathi "आमंत्रणाची मुदत संपवली (चाचणी आदेश)", Hungarian
+  "Meghívó lejárttá téve (tesztparancs)";
+- `admin:jobs.retry_gone` ("The job no longer exists, for example because its document was deleted. The list has
+  been refreshed."): Hindi "यह कार्य अब मौजूद नहीं है, उदाहरण के लिए क्योंकि उसका दस्तावेज़ हटा दिया गया था।
+  सूची रीफ़्रेश कर दी गई है।", Marathi "हे कार्य आता अस्तित्वात नाही, उदाहरणार्थ त्याचा दस्तऐवज हटवला
+  गेल्यामुळे. यादी रीफ्रेश केली आहे.", Hungarian "A feladat már nem létezik, például mert a dokumentumát
+  törölték. A lista frissült.".
+
+One existing key changed its value the same day: `common:nav.user_menu`, the user menu's accessible name, now starts
+with the name and firm the button shows (WCAG 2.5.3 *Label in Name*, [OB-16](open-bugs.md#open)): English
+"{{name}}, {{firm}}: user menu", Hungarian "{{name}}, {{firm}}: felhasználói menü", Hindi "{{name}}, {{firm}}:
+उपयोगकर्ता मेनू", Marathi "{{name}}, {{firm}}: वापरकर्ता मेनू" (machine-written, **native review pending**).
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

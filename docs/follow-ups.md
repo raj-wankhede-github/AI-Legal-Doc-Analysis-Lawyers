@@ -49,10 +49,12 @@ FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a kn
 (graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
 on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
 the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
-the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite. FU-4 to FU-7 and
-FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19
-too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
-FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); they are under "Done".
+the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite, FU-25 to FU-32 on
+2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
+left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
+#44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
+request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60) and FU-23
+the same day (pull request #61); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -96,27 +98,280 @@ FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); 
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-23: Cover more of the application with the functional Playwright suite
+### FU-25: Delete a template that no draft uses
 
 - **Status:** Open.
-- **Raised:** 2026-11-04, in the work on the functional Playwright suite
-  ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)), at the product owner's request ("Also add
-  in follow up or new feature that what additional features in application can be used for playwright.",
+- **Raised:** 2026-11-05, in the work on FU-23, at the product owner's answer "3a" ("accept the leftovers and add a
+  follow-up for deleting templates that no draft uses",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)).
+- **Area:** templates (`backend/verdictum/api/templates.py`, `services/templates.py`; the template editor in
+  `frontend/src/features/templates/`).
+- **Priority:** Low (an inactive template is hidden unless *Include inactive templates* is on; nobody is blocked).
+- **Today:** `DELETE /api/templates/{template_id}` only deactivates a template (soft delete, `template.updated` with
+  `change: "deactivated"`), so that existing drafts keep it (`drafts.template_id` refers to it); there is no hard
+  delete. A template made by mistake, or by a test, stays in the firm for good. Browser journeys 28, 36 and 38 leave
+  one inactive `E2E template <stamp>-<n>` each per run in firm A ([frontend/e2e/README.md, Data
+  policy](../frontend/e2e/README.md#data-policy)).
+- **Why it matters:** the inactive list grows with every template that was tried and dropped, and with every journey
+  run on a test stack; a firm cannot tidy it.
+- **Proposal:** a permanent delete for a template that no draft refers to: for example `DELETE
+  /api/templates/{template_id}?permanent=true` (firm admin only), refused with `409 template_in_use` while any draft
+  of the firm refers to it, audited as a new action `template.deleted` (name, language, starter flag); a *Delete
+  permanently* button in the template editor for such a template, with a confirmation. A starter template deleted this
+  way comes back with *Install missing defaults*. Journeys 28, 36 and 38 then delete their templates at the end instead
+  of deactivating them. No schema change is needed (the foreign key already guards drafts).
+- **Size:** Small.
+- **How to check it once done:** pytest: the permanent delete of an unused template (`204`, the row gone, the audit
+  row), the refusal of one a draft uses (`409 template_in_use`, the template unchanged), another firm's template
+  (`404`), a lawyer (`403`); Vitest for the button and its confirmation; journeys 28, 36 and 38 leave no template
+  behind.
+- **Where it is referenced:** [frontend/e2e/README.md](../frontend/e2e/README.md#defaults-you-can-change), [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05).
+
+### FU-26: Compare a few key screens with screenshot baselines
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (the item *visual comparison of key screens* of its proposal, left
+  out).
+- **Area:** browser tests (`frontend/e2e/functional/`).
+- **Priority:** Low.
+- **Today:** the journeys check roles, names, texts and the server's answers, and the accessibility journeys check
+  contrast through axe-core, but nothing compares how a screen looks: a broken layout that keeps every label and role
+  (an overlapping panel, a missing icon, a theme colour gone wrong) passes. The screenshot specs write `docs/images/`
+  and compare nothing.
+- **Why it matters:** the published screenshots and the client demos depend on the layout, and a theme or CSS change
+  can break it without failing any test.
+- **Proposal:** `toHaveScreenshot()` baselines of a few stable screens (the sign-in page, the dashboard, the source
+  drawer, the draft editor), with dates, names and counts masked (`mask`) and animations off, kept next to the specs
+  (never in `docs/images/`), in a project of their own with `default: false` so that a plain run never needs them.
+  Baselines differ per operating system and browser build, so they belong to the machine or the CI runner that checks
+  them (for example the Linux runner of *Browser journeys*, updated with `--update-snapshots` in a run by hand).
+- **Size:** Small to Medium.
+- **How to check it once done:** a deliberate CSS change fails the comparison with a diff image in the report; an
+  unchanged run passes twice in a row.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-27: Check the batch-draft e-mail in a mail catcher
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 38 checks the batch draft but not its e-mail).
+- **Area:** browser tests; outgoing e-mail (`backend/verdictum/services/draft_emails.py`, `services/mail.py`).
+- **Priority:** Low.
+- **Today:** journey 38 waits for a batch draft in demo mode and checks the editor's line that says whether an e-mail
+  will be sent (`email_enabled` of `/api/meta`); the stacks of the journeys have no SMTP server, so no e-mail is sent
+  and none is read. The e-mail code is tested only against a fake `smtplib` ([testing.md
+  §13](testing.md#13-gaps-and-next-steps)). The AI budget alert e-mails need a charged usage row, which the demo
+  provider never writes (it costs nothing), so they cannot be reached from a browser without a paid call.
+- **Why it matters:** the lawyer learns that a batch draft is ready only from that e-mail; its link, language and
+  recipient are not checked end to end.
+- **Proposal:** a mail catcher such as Mailpit as an optional service of the test stack (`VERDICTUM_SMTP_HOST`
+  pointing at it, `VERDICTUM_SMTP_SECURITY=none`), and a step in journey 38 that reads the message through the
+  catcher's API when its address is given (an `E2E_MAIL_API` variable, skipped with an annotation when unset, like
+  `E2E_CLI`): the recipient is the lawyer who started the draft, the subject and text are in their interface language,
+  the link opens the draft, and no document text is in the message.
+- **Size:** Small.
+- **How to check it once done:** the step passes against a stack with the catcher and is skipped with its annotation
+  without it; a draft started by a Hungarian user gets a Hungarian e-mail.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-28: Run the journeys in Safari on macOS
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (the WebKit project).
+- **Area:** browser tests.
+- **Priority:** Low (most Indian and Hungarian firms use Chrome or Edge on Windows; a firm with Macs would use
+  Safari).
+- **Today:** `npm run e2e:browsers` runs the journeys in Playwright's WebKit (`functional-webkit`), which is Safari's
+  engine but not Safari: on Windows and Linux it lacks Safari's own networking, cookie and storage policies
+  (Intelligent Tracking Prevention among them), its fonts and its form controls. Firefox and WebKit run by hand only
+  (the owner's answer "13a"), and most journeys of 2026-11-05 have not run there yet.
+- **Why it matters:** the session cookies (`SameSite=Strict`, `vd_accounts` with `Path=/api`), `BroadcastChannel`,
+  downloads and the date fields are where browsers differ.
+- **Proposal:** a run by hand of `npm run e2e:browsers` (or the WebKit project) on a Mac, then a manual check in
+  Safari itself of sign-in with two-step verification, the account switcher across tabs, an upload, the Word download
+  and the audit log's date fields; record the result in [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) and fix or file what differs. A macOS runner in CI costs
+  ten times the Linux minutes, so only by hand.
+- **Size:** Small (a Mac is needed).
+- **How to check it once done:** a dated result per engine and the Safari check in testing.md.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-29: The second lockout and the 4-hour cap in a browser
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 15 covers the first lockout only).
+- **Area:** browser tests; sign-in (`backend/verdictum/api/auth.py`, `_lock_duration`).
+- **Priority:** Low (the backend tests freeze the clock and cover the doubling and the cap).
+- **Today:** five consecutive wrong passwords lock an account for 15 minutes; each further failure after the lock has
+  run out doubles it, up to 4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX`). While the account is locked, a sign-in is refused
+  without counting, so the next failure can only come after the first lock has expired: a browser journey would wait
+  15 minutes, and an administrator's *Unlock sign-in* resets the count instead. Journey 15 checks the first lock and
+  the unlock.
+- **Why it matters:** the message the user sees with a longer wait (30 minutes, then hours:
+  `errors:alert.retry_after`) and the badge in *Admin > Users* are checked in a browser for 15 minutes only.
+- **Proposal:** a second test-only CLI command next to `expire-invitation`, for example `expire-lock --email
+  <address>`, that lets a running lock end now and keeps the failure count (audited like `invitation.expired`); then a
+  step in journey 15: one more wrong password locks for 30 minutes (the translated wait), and with the count set high
+  enough the cap of 4 hours. It costs failed sign-ins of the IP, so it needs the rate limits off (as the suite does).
+- **Size:** Small.
+- **How to check it once done:** pytest for the command (as for `expire-invitation`), and the journey step shows
+  "Please try again in 30 minutes." and then the 4-hour wait.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-30: The firm's AI vision switch on a test stack
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 20 checks only the read-only state).
+- **Area:** browser tests; firm settings (`frontend/src/features/admin/FirmSettingsCard.tsx`); the demo provider.
+- **Priority:** Low.
+- **Today:** the firm's *AI vision for scans* switch can be changed only when the deployment switch is on, and
+  `/api/meta` reports the deployment switch as off whenever the provider is the demo provider (`ocr_vision_fallback =
+  settings.ocr_vision_fallback and settings.llm_provider != "demo"` in `backend/verdictum/api/users.py`), whatever
+  `VERDICTUM_OCR_VISION_FALLBACK` says; ingestion never calls vision with the demo provider either. So on every test
+  stack the switch is read-only, and journey 20 checks that state, its note and, through the API, the profile switch's
+  side effect on it.
+- **Why it matters:** saving the switch, its audit entry (`settings.updated`) and the upload hints that follow it are
+  tested only through the API and in components.
+- **Proposal:** let the demo provider simulate vision OCR (a deterministic text for the proof scans, marked as demo
+  output, at no cost) when `VERDICTUM_OCR_VISION_FALLBACK=true`, so that `/api/meta` may report it on with the demo
+  provider; then a journey switches the firm's setting on and off (audited), uploads a low-confidence scan and finds
+  its page read with method `vision`. Without such a simulation, a run by hand on a stack with the real provider is
+  the only way, and it costs money (the owner's go-ahead first).
+- **Size:** Medium.
+- **How to check it once done:** on a test stack with the setting on, the switch is editable, its change is audited,
+  and a page read by the simulated vision shows the vision badge; with the setting off nothing changes for the
+  existing journeys.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-31: Upload refusals that need special files
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 34 covers the refusals that need no special file).
+- **Area:** browser tests; upload validation (`backend/verdictum/services/ingestion/validate.py`).
+- **Priority:** Low (the backend tests cover each refusal with files made in memory by
+  `backend/tests/fixtures/ingestion/builders.py`).
+- **Today:** journey 34 checks in a browser the refusals of a wrong type, a size over the limit (in the browser only),
+  an empty file, a text file named `.pdf`, a Word file with macros and a `.docm`. Not checked in a browser: a
+  password-protected PDF (`pdf_encrypted`), a PDF with more pages than allowed (`too_many_pages`,
+  `VERDICTUM_MAX_PAGES`, 500 by default), a compression bomb (`archive_suspicious`), a Word file with a remote
+  template (`macro_not_allowed`), and the server's own size limit (it would upload 26 MB per run).
+- **Why it matters:** each refusal has its own translated reason in the upload list, which only the component tests
+  check against a mocked API.
+- **Proposal:** make those files in the test (as `docxWithMacros` and `unreadableDocx` do: a small encrypted PDF, a
+  PDF of blank pages one more than the stack's page limit, a DOCX whose parts inflate past the allowed ratio, a DOCX
+  with an external `attachedTemplate`) and upload them in one selection in journey 34 or a new journey, checking each
+  translated reason and that nothing reaches the case. The server's size limit can stay with the backend tests.
+- **Size:** Small.
+- **How to check it once done:** the journey shows each reason, and the case has no document of the refused files.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+### FU-32: AI output on a Hindi case
+
+- **Status:** Open.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 41 drives a Marathi case only).
+- **Area:** browser tests; the India profile.
+- **Priority:** Low.
+- **Today:** journey 41 checks a Q&A answer in Marathi (the Marathi frame, the full stop and no danda), the facts
+  step's verified Devanagari quotes and a draft written in Marathi. No journey asks a question on a Hindi case or
+  drafts from a Hindi starter template, where answers end with the danda (`।`). The demo analysis writes English prose
+  whatever the case language (`backend/verdictum/ai/demo/analysis/heuristics_in.py`), so analysis prose cannot be
+  checked for language.
+- **Why it matters:** the Hindi and Marathi rules differ exactly where a regression would be silent (the sentence end,
+  the "no answer" text, the output language of a draft).
+- **Proposal:** a journey as firm C's clerk (Hindi interface) or advocate on a Hindi case: a Hindi question answered
+  with the Hindi frame ending with `।` and verified citations, an unanswerable one with the Hindi "no answer", and a
+  draft from the Hindi s.138 legal notice with `output_language` `hi` and `lang=hi` paragraphs. It costs up to 3 AI
+  requests of that account per run.
+- **Size:** Small.
+- **How to check it once done:** the journey passes twice in a row and alone, and fails when the Hindi answer frame is
+  changed to end with a full stop.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+
+## Done
+
+### FU-23: Cover more of the application with the functional Playwright suite
+
+- **Status:** Done (2026-11-06, pull request #61), at the product owner's request of 2026-11-05 ("once FU-24 is done,
+  please start with FU-23 and cover maximum of features available in the application",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)). 37 more journeys in 15
+  new spec files of `frontend/e2e/functional/`, 47 in all (49 tests, the phone journeys at two sizes; [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright)), in four groups:
+  - **accounts and sign-in (11 to 19):** invitation links (revoked, replaced, expired, used) and the password rules;
+    password change ending the other sessions; the sessions list; recovery codes, new recovery codes and turning
+    two-step verification off; lockout and *Unlock sign-in*; roles and the last administrator; deactivation,
+    reactivation and the two-step reset; *Continue as* and the three-account limit; the sign-in's return address and
+    the profile;
+  - **administration (20 to 29):** the legal profile switch and *Install missing defaults*; *Require two-step
+    verification for every user*; the AI model and effort per feature and batch drafting; the AI budget in rupees and
+    US$ with its validation; the "nearly used" notice; the audit log's filters and CSV export; usage and costs; the
+    job monitor with *Retry* of a failed job; tenant isolation in the browser; categories;
+  - **cases, documents, analysis and drafting (30 to 38):** the case lifecycle and the case list; the case team
+    (viewer, editor, removed, *Leave the case*); a viewer of a draft and an administrator outside a case; the document
+    language with the mismatch warning and processing again; refused uploads, a duplicate, the download and deleted
+    documents; analysis steps 2 and 3 with the run history; a firm template; draft review, revision, word diff,
+    statuses and deletion; batch drafting in demo mode;
+  - **India, languages and platforms (40 to 48):** the Indian demo firm's documents in English, Hindi and Marathi with
+    Devanagari search; Q&A, facts and a draft in Marathi; the India starter templates and rupee amounts; the Hindi and
+    Marathi interface loaded on demand; phone width at 390 × 844 and 360 × 740; accessibility with axe-core in four
+    languages, light and dark; and the two opt-in projects `functional-firefox` and `functional-webkit` (`npm run
+    e2e:browsers`).
+
+  The owner's answers of 2026-11-05 added to it: the five application defects the journeys found fixed with their
+  tests and the journeys changed to assert the new behaviour ("1a", "15a";
+  [OB-8](open-bugs.md#ob-8-after-sign-out-the-next-account-to-sign-in-was-sent-to-the-previous-accounts-page),
+  [OB-10](open-bugs.md#ob-10-accepting-an-invitation-sent-one-more-invitation-lookup) to
+  [OB-13](open-bugs.md#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation)) and the
+  sign-out rules "16a" and "17b"
+  ([OB-9](open-bugs.md#ob-9-back-after-a-sign-out-still-reached-the-sign-in-page-with-the-previous-page-as-its-return-address));
+  new recovery codes, `POST /api/auth/mfa/recovery-codes` and *Make new recovery codes* on *Account security*, keeping
+  the other sessions ("2b", "18a"; [api.md §2.2](api.md#22-authentication-and-account-apiauth)); the test-only CLI
+  command `expire-invitation`, allowed in every deployment, and the journey step through `E2E_CLI` ("4b", "19a";
+  [development.md §7.2](development.md#72-testing-aid-expire-an-invitation)); the lockout journey in Chromium only
+  ("5a"); a fresh user for every journey, so the test stacks run with `VERDICTUM_RATE_LIMIT_ENABLED=false` ("6b");
+  `@axe-core/playwright` 4.14.0 installed, failing on critical, serious and moderate violations ("11a", "12b");
+  Firefox and WebKit by hand only ("13a"); the second phone size ("14b"). The axe triage fixed a second banner
+  landmark and three contrast failures in the application
+  ([OB-14](open-bugs.md#ob-14-an-open-dialog-or-drawer-gave-the-page-a-second-banner-landmark),
+  [OB-15](open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)) and allow-listed four
+  label-in-name cases as open defects (OB-16 to OB-19). The answers of 2026-11-06 kept the fix of a blank page after
+  *Sign out* followed at once by Back ("20a";
+  [OB-21](open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address)) and
+  let journey 14 try seven of the eight old recovery codes ("21b"). Where each answer and default can be changed:
+  [frontend/e2e/README.md, Defaults you can change](../frontend/e2e/README.md#defaults-you-can-change).
+
+  Checked: each group's journeys passed twice in a row on a development stack of its own (SQLite, the demo provider,
+  the embedded worker, no Tesseract) and each journey alone with `--grep`; the journeys changed after the answers
+  passed again alone and together, journeys 11 to 19 also with `SHARE_ACCOUNT_USER = true` on a stack with the rate
+  limits on, and journeys 01 to 10, 21, 33, 34 and 40 to 48 in Firefox and WebKit (before the answers' changes);
+  `npx playwright test --list` lists
+  only functional tests and the screenshot list still has 26; ESLint, `tsc -b --noEmit` and the full Vitest suite
+  pass, and so do the backend suite on SQLite and the PostgreSQL-only tests on PostgreSQL 17. On 2026-11-06 the
+  whole suite ran on the Docker stack (PostgreSQL 17, the worker with Tesseract, a batch poll of 60 seconds, the
+  rate limits off): on a freshly seeded stack 48 of the 49 tests passed in 14.9 minutes, and journey 43 failed
+  because its count of Hindi bundles included a page load whose bundles the browser took from its cache (the
+  built files are `immutable`); the journey now stays within one page load, passed twice alone, and then all 49
+  passed in one run of 15.4 minutes on the same stack. What is still not covered:
+  [testing.md §13](testing.md#13-gaps-and-next-steps) and FU-25 to FU-32.
+- **Raised:** 2026-11-04, in the work on the functional Playwright suite ([ADR
+  0018](adr/0018-functional-end-to-end-tests-with-playwright.md)), at the product owner's request ("Also add in follow
+  up or new feature that what additional features in application can be used for playwright.",
   [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04)).
 - **Area:** browser tests (`frontend/e2e/functional/`).
-- **Priority:** Medium (each item guards a workflow that today is tested only through the API and in components;
-  nobody is blocked).
-- **Today:** the ten journeys of [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) cover the
-  owner's list of 2026-11-04 in desktop Chromium, in the English interface, against the Hungarian demo firm. The
-  rest of the application is tested only by the backend's API tests and the Vitest component tests (jsdom, a mocked
-  `fetch`).
-- **Why it matters:** the browser is where the cookies, the route guards, the messages between tabs, the downloads
-  and the real layout meet. A fault there passes the API and component tests: the user menu that lay outside phone
-  screens was found by hand on 2026-10-27 ([testing.md §13](testing.md#13-gaps-and-next-steps)).
-- **Proposal:** further journeys in the style of the existing ones (numbered from 11, unique names per run, the
-  clean-up in `finally`, and for firm-wide or account-wide state `deferCleanup` of `functional/support.ts`, which the
-  spec file's `afterEach` runs also after a timeout; the firm split of the
-  [data policy](../frontend/e2e/README.md#data-policy)), grouped by area. What each would prove:
+- **Priority:** Medium (each item guards a workflow that was tested only through the API and in components; nobody was
+  blocked).
+- **Before:** the ten journeys of 2026-11-04 covered the owner's list of that day in desktop Chromium, in the English
+  interface, against the Hungarian demo firm. The rest of the application was tested only by the backend's API tests
+  and the Vitest component tests (jsdom, a mocked `fetch`).
+- **Why it matters:** the browser is where the cookies, the route guards, the messages between tabs, the downloads and
+  the real layout meet. A fault there passes the API and component tests: the user menu that lay outside phone screens
+  was found by hand on 2026-10-27 ([testing.md §13](testing.md#13-gaps-and-next-steps)), and the work of 2026-11-05
+  found the defects OB-8 to OB-21 ([open-bugs.md](open-bugs.md)): eight in the application's workflows, and eight
+  accessibility failures with axe-core.
+- **Proposal (as raised):** further journeys in the style of the existing ones (numbered from 11, unique names per
+  run, the clean-up in `finally`, and for firm-wide or account-wide state `deferCleanup` of `functional/support.ts`,
+  which the spec file's `afterEach` runs also after a timeout; the firm split of the [data
+  policy](../frontend/e2e/README.md#data-policy)), grouped by area. What each would prove:
   - **Accounts and sign-in**
     - *Invitation acceptance on its own:* an expired, revoked or used link shows the invalid-invitation page; a
       weak or common password is refused by the password rules; a language picked on the accept page is kept after
@@ -196,8 +451,8 @@ FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); 
       the dashboard, the source drawer) with dates and names masked, kept next to the specs and never in
       `docs/images/`. Baselines differ per operating system, so they belong to the machine or CI runner that checks
       them.
-- **Size:** Large in all; each group is Small to Medium on its own and can go in a pull request of its own.
-- **How to check it once done:** each new journey is listed in
+- **Size:** Large in all; each group was Small to Medium on its own. Done in one pull request.
+- **How to check it:** each new journey is listed in
   [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright), passes twice in a row against a freshly
   seeded development stack and against the Docker stack, and alone with `--grep`; the rows of
   [testing.md §13](testing.md#13-gaps-and-next-steps) that it closes are updated.
@@ -205,9 +460,8 @@ FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); 
   [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
   [frontend/e2e/README.md](../frontend/e2e/README.md), the [README](../README.md#status-and-roadmap) (roadmap),
   [requirements-traceability.md](requirements-traceability.md) (NF-14),
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04).
-
-## Done
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05),
+  [open-bugs.md](open-bugs.md) (OB-8 to OB-21), FU-25 to FU-32 (the gaps it left).
 
 ### FU-24: Run the functional Playwright suite in CI
 
@@ -218,7 +472,14 @@ FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60); 
   branch, or `gh workflow run browser-journeys.yml`), and on a pull request that changes the workflow file, so a
   change to it is tried before it is merged. `ci.yml` is unchanged, so no other run costs more minutes. Checked:
   its first run, on pull request #60, passed in 4 min 32 s (10 journeys passed, no retry; about 5 billed minutes, half
-  the estimate below; [testing.md §10](testing.md#10-ci-pipeline)).
+  the estimate below; [testing.md §10](testing.md#10-ci-pipeline)). After the merge (2026-11-05): a run by hand on
+  `main` passed in 5 min 34 s (the ten journeys in 1.7 min); a run by hand on a throwaway branch with one
+  deliberately broken label in journey 09 failed as intended (1 failed, 9 passed; the failing journey retried once)
+  and uploaded the artifact `browser-journeys-report` (8.9 MB) with the HTML report and, for both attempts,
+  `trace.zip`, the failure screenshot and `error-context.md`, and the throwaway branch and the artifact were deleted
+  afterwards; the `main` run of `ci.yml` after the merge passed, the full suite on PostgreSQL included. Since pull
+  request #62 the workflow runs the 47 journeys of FU-23 on a stack with `VERDICTUM_RATE_LIMIT_ENABLED=false` and
+  with `E2E_CLI` set ([testing.md §10](testing.md#10-ci-pipeline)).
 - **Raised:** 2026-11-04, in the work on the functional Playwright suite
   ([ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 - **Area:** CI (`.github/workflows/browser-journeys.yml`); browser tests.

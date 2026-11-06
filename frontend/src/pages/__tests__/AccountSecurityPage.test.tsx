@@ -304,6 +304,124 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(screen.getByRole('button', { name: 'Beállítás indítása' })).toBeInTheDocument();
   });
 
+  it('makes new recovery codes with password + code and shows them once, saying the old ones no longer work', async () => {
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/recovery-codes', () => jsonResponse({ recovery_codes: RECOVERY_CODES }));
+    const { user, queryClient } = render(makeMe({ mfa_enabled: true, mfa_verified: true }));
+    const card = screen.getByTestId('mfa-card');
+    // Both actions are offered; one form is open at a time.
+    expect(within(card).getByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' })).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Új helyreállítási kódok készítése' }));
+    const form = within(card).getByRole('form', { name: 'Új helyreállítási kódok készítése' });
+    expect(form).toHaveTextContent('Az új kódok az összes eddigi helyreállítási kódját felváltják.');
+    expect(within(card).queryByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' })).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Új kódok készítése' }));
+    expect(within(form).getAllByText('Adja meg a jelszavát és a kódot.')).toHaveLength(2);
+    expect(api.callsTo('POST', '/api/auth/mfa/recovery-codes')).toHaveLength(0);
+
+    await enterText(user, within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
+    await enterText(user, within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), ' AB12-CD34 ');
+    await user.click(within(form).getByRole('button', { name: 'Új kódok készítése' }));
+    const panel = await screen.findByTestId('mfa-recovery-codes');
+    expect(api.callsTo('POST', '/api/auth/mfa/recovery-codes')[0]?.body).toEqual({
+      password: 'Correct-Horse-Battery-42',
+      code: 'ab12-cd34',
+    });
+    expect(await screen.findByText('Elkészültek az új helyreállítási kódjai.')).toBeInTheDocument();
+    expect(within(panel).getByTestId('mfa-old-codes-invalid')).toHaveTextContent(
+      'A korábbi helyreállítási kódjai már nem érvényesek.',
+    );
+    expect(within(panel).getByText(/Ezek a kódok csak most jelennek meg/)).toBeInTheDocument();
+    const list = within(panel).getByRole('list', { name: 'Helyreállítási kódok listája' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    expect(screen.queryByRole('form', { name: 'Új helyreállítási kódok készítése' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('mfa-status')).toHaveTextContent('Bekapcsolva');
+
+    // The same copy and download as at enrolment.
+    await user.click(within(panel).getByRole('button', { name: 'Kódok másolása' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(RECOVERY_CODES.join('\n'));
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await user.click(within(panel).getByRole('button', { name: 'Letöltés (.txt)' }));
+    expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe('verdictum-helyreallitasi-kodok.txt');
+    const text = await (vi.mocked(URL.createObjectURL).mock.calls[0]?.[0] as Blob).text();
+    for (const recoveryCode of RECOVERY_CODES) expect(text).toContain(recoveryCode);
+
+    await user.click(within(panel).getByRole('button', { name: 'Elmentettem a kódokat' }));
+    expect(screen.queryByTestId('mfa-recovery-codes')).not.toBeInTheDocument();
+    expect(screen.queryByText('a1b2-c3d4')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Új helyreállítási kódok készítése' })).toBeInTheDocument();
+    // Nothing else changes, so nothing is re-read; the codes linger in no cache.
+    expect(api.callsTo('GET', '/api/auth/me')).toHaveLength(0);
+    await waitFor(() => {
+      const cached = JSON.stringify([
+        queryClient.getQueryCache().getAll().map((query) => query.state.data),
+        queryClient.getMutationCache().getAll().map((mutation) => mutation.state.data),
+      ]);
+      expect(cached).not.toContain('a1b2-c3d4');
+      expect(cached).not.toContain('Correct-Horse-Battery-42');
+    });
+  });
+
+  it('translates a wrong password or code for new recovery codes and keeps the old ones', async () => {
+    const api = setup();
+    api.once('POST', '/api/auth/mfa/recovery-codes', () => errorResponse(400, 'invalid_password'));
+    const { user } = render(makeMe({ mfa_enabled: true, mfa_verified: true }));
+    await user.click(screen.getByRole('button', { name: 'Új helyreállítási kódok készítése' }));
+    const form = screen.getByRole('form', { name: 'Új helyreállítási kódok készítése' });
+    await enterText(user, within(form).getByLabelText('Jelszó'), 'Wrong-Password-1');
+    await enterText(user, within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Új kódok készítése' }));
+    expect(await within(form).findByText('A megadott jelszó nem megfelelő.')).toBeInTheDocument();
+
+    api.once('POST', '/api/auth/mfa/recovery-codes', () => errorResponse(400, 'invalid_mfa_code'));
+    await user.click(within(form).getByRole('button', { name: 'Új kódok készítése' }));
+    expect(
+      await within(form).findByText('Érvénytelen vagy lejárt hitelesítési kód. Próbálja újra.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('mfa-recovery-codes')).not.toBeInTheDocument();
+
+    // Cancel closes the form and offers both actions again.
+    await user.click(within(form).getByRole('button', { name: 'Mégse' }));
+    expect(screen.queryByRole('form', { name: 'Új helyreállítási kódok készítése' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' })).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/auth/mfa/recovery-codes')).toHaveLength(2);
+  });
+
+  it('offers new recovery codes when the firm requires MFA, and follows a stale enabled state', async () => {
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/recovery-codes', () => {
+      // Two-step verification was turned off elsewhere (an administrator's reset).
+      api.on('GET', '/api/auth/me', makeMe({ mfa_enabled: false }));
+      return errorResponse(409, 'mfa_not_enabled');
+    });
+    const { user } = render(makeMe({ mfa_enabled: true, mfa_verified: true, firm: makeFirm({ mfa_required: true }) }));
+    expect(screen.getByTestId('mfa-required-by-firm')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kétlépcsős azonosítás kikapcsolása' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Új helyreállítási kódok készítése' }));
+    const form = screen.getByRole('form', { name: 'Új helyreállítási kódok készítése' });
+    await enterText(user, within(form).getByLabelText('Jelszó'), 'Correct-Horse-Battery-42');
+    await enterText(user, within(form).getByLabelText('Hitelesítő vagy helyreállítási kód'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Új kódok készítése' }));
+    // `me` is re-read: the card shows two-step verification as off and offers the setup.
+    expect(await screen.findByRole('button', { name: 'Beállítás indítása' })).toBeInTheDocument();
+    expect(screen.getByTestId('mfa-status')).toHaveTextContent('Kikapcsolva');
+  });
+
+  it.each(['en', 'hi', 'mr'] as const)('names the new recovery codes action in the %s interface', async (language) => {
+    await setLanguage(language);
+    const api = setup();
+    api.on('POST', '/api/auth/mfa/recovery-codes', () => jsonResponse({ recovery_codes: RECOVERY_CODES }));
+    const { user } = render(makeMe({ locale: language, mfa_enabled: true, mfa_verified: true }));
+    const t = i18n.getFixedT(language, 'account');
+    await user.click(screen.getByRole('button', { name: t('mfa.new_codes') }));
+    const form = screen.getByRole('form', { name: t('mfa.new_codes') });
+    await enterText(user, within(form).getByLabelText(t('mfa.disable_password')), 'Correct-Horse-Battery-42');
+    await enterText(user, within(form).getByLabelText(t('mfa.disable_code')), '123456');
+    await user.click(within(form).getByRole('button', { name: t('mfa.new_codes_submit') }));
+    const panel = await screen.findByTestId('mfa-recovery-codes');
+    expect(within(panel).getByTestId('mfa-old-codes-invalid')).toHaveTextContent(t('mfa.new_codes_replaced'));
+  });
+
   it('does not offer disabling when the firm requires MFA', () => {
     setup();
     render(

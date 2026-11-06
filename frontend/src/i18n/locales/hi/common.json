@@ -22,7 +22,7 @@
     "add_account_limit": "अधिकतम {{max}} खाते",
     "signed_in_as": "अब आप {{name}} ({{firm}}) के रूप में साइन इन हैं।",
     "toggle_navigation": "नेविगेशन खोलें या बंद करें",
-    "user_menu": "उपयोगकर्ता मेनू",
+    "user_menu": "{{name}}, {{firm}}: उपयोगकर्ता मेनू",
     "language": "भाषा",
     "dark_mode": "डार्क मोड",
     "light_mode": "लाइट मोड",

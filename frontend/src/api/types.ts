@@ -215,6 +215,14 @@ export interface MfaDisableRequest {
   code: string;
 }
 
+/** `POST /api/auth/mfa/recovery-codes`: the password and a TOTP or recovery code, as for disabling. */
+export type MfaRecoveryCodesRequest = MfaDisableRequest;
+
+/** The new recovery codes, shown once; every earlier code stops working. */
+export interface MfaRecoveryCodesResponse {
+  recovery_codes: string[];
+}
+
 export interface SessionInfo {
   id: Id;
   created_at: IsoDateTime;

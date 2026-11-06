@@ -195,11 +195,22 @@ export default function DocumentPage() {
   const document = documentQuery.data;
   const documentsTab = casePath(caseId, 'documents');
   const location = useLocation();
+  // When the case in the link is not accessible either (another firm's document, a deleted case, a case the user
+  // is not a member of), its documents page would only be a second not-found page: the ways back lead to the case
+  // list instead (as in the draft editor).
+  const caseGone = !caseId || (caseQuery.isError && isApiError(caseQuery.error) && caseQuery.error.status === 404);
+  const back = caseGone
+    ? { to: '/cases', label: t('cases:detail.back_to_list') }
+    : { to: documentsTab, label: t('viewer.back') };
 
   const breadcrumbs = [
     { label: t('cases:title'), to: '/cases' },
-    { label: caseQuery.data?.title ?? t('cases:detail_title'), to: casePath(caseId) },
-    { label: t('title'), to: documentsTab },
+    ...(caseGone
+      ? []
+      : [
+          { label: caseQuery.data?.title ?? t('cases:detail_title'), to: casePath(caseId) },
+          { label: t('title'), to: documentsTab },
+        ]),
     { label: document?.filename ?? t('document_title') },
   ];
 
@@ -230,8 +241,8 @@ export default function DocumentPage() {
       }
       actions={
         <>
-          <Button component={Link} to={documentsTab} variant="subtle" leftSection={<IconArrowLeft size={16} />}>
-            {t('viewer.back')}
+          <Button component={Link} to={back.to} variant="subtle" leftSection={<IconArrowLeft size={16} />}>
+            {back.label}
           </Button>
           {document && <DownloadOriginalButton document={document} />}
         </>
@@ -252,8 +263,8 @@ export default function DocumentPage() {
           icon={<IconAlertCircle size={28} stroke={1.5} />}
           title={t('errors:not_found')}
           action={
-            <Button component={Link} to={documentsTab} variant="light">
-              {t('viewer.back')}
+            <Button component={Link} to={back.to} variant="light">
+              {back.label}
             </Button>
           }
         />

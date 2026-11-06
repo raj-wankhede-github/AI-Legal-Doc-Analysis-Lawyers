@@ -29,7 +29,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router';
-import { lastShownUser, useAccounts, useLogin, useSwitchAccount } from '../api/auth';
+import { returnPathOwner, useAccounts, useLogin, useSwitchAccount } from '../api/auth';
 import type { BrowserAccount } from '../api/types';
 import { useAuth } from '../auth/context';
 import { ADD_ACCOUNT_PATH, mfaPath, returnPathFor, safeNextPath } from '../auth/redirect';
@@ -107,8 +107,9 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
   const next = safeNextPath(searchParams.get('next'));
   const queryClient = useQueryClient();
-  // `next` is the page of the account this tab showed before; another account goes to the dashboard instead.
-  const nextFor = (userId: string | null | undefined): string => returnPathFor(next, userId, lastShownUser(queryClient));
+  // `next` is the page of the account this tab showed (or signed out of) before; another account goes to the
+  // dashboard instead.
+  const nextFor = (userId: string | null | undefined): string => returnPathFor(next, userId, returnPathOwner(queryClient));
   const navigate = useNavigate();
   const login = useLogin();
   const switchAccount = useSwitchAccount();

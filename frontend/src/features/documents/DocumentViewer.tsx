@@ -18,17 +18,23 @@ export interface PageMetaProps {
    * and Marathi, as the backend's `ocr_low_confidence` warning uses).
    */
   language: string | null | undefined;
+  /**
+   * The method takes the colour around it instead of the dimmed grey: in the page list's entries, whose
+   * description is dimmed already and takes the active colour on the current page (the dimmed grey on the
+   * current page's navy-light background reached only 3.7:1; axe color-contrast).
+   */
+  inheritColor?: boolean;
 }
 
 /** Extraction method + OCR confidence of a page. */
-export function PageMeta({ method, confidence, language }: PageMetaProps) {
+export function PageMeta({ method, confidence, language, inheritColor = false }: PageMetaProps) {
   const { t } = useTranslation('documents');
   const percent = confidencePercent(confidence);
   const recognised = method === 'ocr' || method === 'vision';
   const low = isLowConfidence(confidence, language);
   return (
     <Group gap={4} wrap="wrap">
-      <Text span size="xs" c="dimmed">
+      <Text span size="xs" c={inheritColor ? undefined : 'dimmed'}>
         {KNOWN_METHODS.has(method) ? t(`viewer.method.${method}`) : method}
       </Text>
       {recognised && percent !== null && (
@@ -73,7 +79,9 @@ export function PageList({ pages, selected, onSelect, language }: PageListProps)
                 active={active}
                 aria-current={active ? 'page' : undefined}
                 label={pageLabel(page.label)}
-                description={<PageMeta method={page.method} confidence={page.ocr_confidence} language={language} />}
+                description={
+                  <PageMeta method={page.method} confidence={page.ocr_confidence} language={language} inheritColor />
+                }
                 rightSection={
                   page.char_count === 0 ? (
                     <Tooltip label={t('viewer.empty_page')}>
@@ -136,7 +144,11 @@ export interface PageTextViewProps {
   highlightChunkId: string | null;
   /** Why the chunk is highlighted (`?from=search`: a search hit; default: a cited passage), for screen readers. */
   highlightKind?: HighlightKind;
-  /** Document-level `ocr_unavailable` warning, used to explain empty scanned pages. */
+  /**
+   * The document has the `ocr_unavailable` or `ocr_language_unavailable` warning: an empty page of it is a scan OCR
+   * could not read, and is explained as such. Ingestion then keeps the page's empty text layer, so its method stays
+   * `text` (`ocr` or `vision` only when OCR read it), and the method alone cannot tell.
+   */
   ocrUnavailable: boolean;
   /** The document's content language (`lang` of the page text, so Devanagari gets its line height). */
   language?: string | null;
@@ -166,12 +178,11 @@ export function PageTextView({
   }, [highlightFound, highlightChunkId, page.page_no]);
 
   if (!page.text.trim()) {
-    const scanned = page.method === 'ocr' || page.method === 'vision';
     return (
       <EmptyState
         framed={false}
         title={t('viewer.empty_page')}
-        description={scanned && ocrUnavailable ? t('viewer.empty_page_ocr') : undefined}
+        description={ocrUnavailable ? t('viewer.empty_page_ocr') : undefined}
       />
     );
   }

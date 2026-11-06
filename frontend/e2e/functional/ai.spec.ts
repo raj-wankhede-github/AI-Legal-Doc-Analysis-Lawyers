@@ -33,31 +33,46 @@
  * run as firm A's lawyer and 04 as firm A's admin, so one run takes 2 of each account's 30; 08 takes 2
  * of firm B's admin. A request refused with 429 fails with a message that says so (`failOnRateLimit`).
  */
-import { readFile } from 'node:fs/promises';
-import { inflateRawSync } from 'node:zlib';
-import type { Browser, Locator, Page, Request, Response } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import { CONTENT_TIMEOUT } from '../support/app';
 import { DEMO_ADMIN_EMAIL, SAMPLE_CASE_REFERENCE } from '../support/demo';
 import { escapeRegExp, tr } from '../support/i18n';
 import {
+  aiAvailable,
+  answers,
   api,
   apiJson,
   type CaseSummary,
+  caseTab,
+  changeFirmSettings,
   closePage,
+  createCaseViaApi,
   deferCleanup,
+  deferFirmSettingsRestore,
+  deleteCase,
+  displayPageLabel,
   documentTitle,
+  downloadBytes,
   expect,
   failOnRateLimit,
   mainNavigation,
+  monthlyBudget,
+  monthToDateSpend,
   newSignedInPage,
+  nextFrames,
   openCase,
   pageHeading,
+  recordRequests,
+  runCleanup,
   runDeferredCleanups,
-  settleCleanup,
   signInAs,
   test,
   trySignOut,
   uniqueName,
+  updateFirmSettings,
+  waitForDownload,
+  zipEntries,
+  zipText,
 } from './support';
 
 /**
@@ -83,42 +98,6 @@ const AI_TIMEOUT = 120_000;
 // ---------------------------------------------------------------------------------------------
 // Shared helpers of this file
 // ---------------------------------------------------------------------------------------------
-
-/** Whether `response` answers `method path` (path without query). */
-function answers(response: Response, method: string, path: string): boolean {
-  return response.request().method() === method && new URL(response.url()).pathname === path;
-}
-
-/** Collects the `method path` requests the page sends from now on (to prove that none was sent). */
-function recordRequests(page: Page, method: string, path: string): string[] {
-  const sent: string[] = [];
-  page.on('request', (request: Request) => {
-    if (request.method() === method && new URL(request.url()).pathname === path) sent.push(request.url());
-  });
-  return sent;
-}
-
-/** Waits two animation frames: React has rendered whatever the last event changed. */
-async function nextFrames(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-  );
-}
-
-/** A case tab by its translated label (the label is followed by a count badge in the accessible name). */
-function caseTab(page: Page, tab: 'analysis' | 'qa' | 'drafts') {
-  return page.getByRole('tab', { name: new RegExp(`^${escapeRegExp(tr(`cases:tabs.${tab}`))}`) });
-}
-
-/**
- * The UI's text for a stored page label (`usePageLabel`): a PDF page label ("3. oldal") in the UI
- * language ("Page 3"), any other label (a DOCX paragraph range "¶ 1–12") as stored.
- */
-function displayPage(label: string): string {
-  const match = /^(\d{1,6})\. oldal$|^Page (\d{1,6})$/.exec(label);
-  const page = match?.[1] ?? match?.[2];
-  return page ? tr('documents:page_label', { page }) : label;
-}
 
 /** Letters and digits only, lower-cased: compares a quote with the passage words it highlights. */
 function fold(text: string): string {
@@ -197,7 +176,7 @@ test('05 Q&A with the source drawer', async ({ page }) => {
     // Citation 1: its chip names the document and the page, and the sources list repeats them.
     const block = citedBlocks[0]!;
     const source = block.citations[0]!;
-    const location = displayPage(source.label);
+    const location = displayPageLabel(source.label);
     const chip = view.getByRole('button', {
       name: tr('source.open_numbered', {
         number: 1,
@@ -251,52 +230,6 @@ test('05 Q&A with the source drawer', async ({ page }) => {
 // ---------------------------------------------------------------------------------------------
 // 06 Drafting, editing a version and downloading the Word file
 // ---------------------------------------------------------------------------------------------
-
-/** A file of a ZIP archive as its central directory lists it. */
-interface ZipEntry {
-  name: string;
-  method: number;
-  compressedSize: number;
-  localHeaderOffset: number;
-}
-
-/** The files of a ZIP archive (no ZIP64; a DOCX is far below its limits), from its central directory. */
-function zipEntries(zip: Buffer): ZipEntry[] {
-  const END_OF_DIRECTORY = 0x06054b50;
-  let end = -1;
-  for (let offset = zip.length - 22; offset >= Math.max(0, zip.length - 22 - 0xffff); offset -= 1) {
-    if (zip.readUInt32LE(offset) === END_OF_DIRECTORY) {
-      end = offset;
-      break;
-    }
-  }
-  if (end < 0) throw new Error('Not a ZIP archive: no end of central directory record');
-  const entries: ZipEntry[] = [];
-  let offset = zip.readUInt32LE(end + 16);
-  for (let index = zip.readUInt16LE(end + 10); index > 0; index -= 1) {
-    if (zip.readUInt32LE(offset) !== 0x02014b50) throw new Error('Broken ZIP central directory');
-    const nameLength = zip.readUInt16LE(offset + 28);
-    entries.push({
-      name: zip.toString('utf8', offset + 46, offset + 46 + nameLength),
-      method: zip.readUInt16LE(offset + 10),
-      compressedSize: zip.readUInt32LE(offset + 20),
-      localHeaderOffset: zip.readUInt32LE(offset + 42),
-    });
-    offset += 46 + nameLength + zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
-  }
-  return entries;
-}
-
-/** The text of one file of a ZIP archive (stored or deflated). */
-function zipText(zip: Buffer, entry: ZipEntry): string {
-  const header = entry.localHeaderOffset;
-  if (zip.readUInt32LE(header) !== 0x04034b50) throw new Error(`Broken ZIP local header of ${entry.name}`);
-  const start = header + 30 + zip.readUInt16LE(header + 26) + zip.readUInt16LE(header + 28);
-  const data = zip.subarray(start, start + entry.compressedSize);
-  if (entry.method === 0) return data.toString('utf8');
-  if (entry.method === 8) return inflateRawSync(data).toString('utf8');
-  throw new Error(`Unsupported ZIP compression method ${entry.method} of ${entry.name}`);
-}
 
 /** `version_select.option*` of the version selector as a pattern (any date). */
 function versionOption(version: number, source: 'ai_generate' | 'manual_edit', current: boolean): RegExp {
@@ -424,12 +357,11 @@ test('06 drafting, editing a version and downloading the Word file', async ({ pa
     await expect(paragraph).toContainText(editNote);
 
     // The Word export of version 2.
-    const [download] = await Promise.all([
-      page.waitForEvent('download', { timeout: CONTENT_TIMEOUT }),
+    const download = await waitForDownload(page, () =>
       page.getByRole('button', { name: tr('drafts:export_docx'), exact: true }).click(),
-    ]);
+    );
     expect(download.suggestedFilename()).toBe(`${title}_v2.docx`);
-    const bytes = await readFile(await download.path());
+    const bytes = await downloadBytes(download);
     expect(bytes.length, 'the Word file is empty').toBeGreaterThan(0);
     expect(bytes.subarray(0, 4).toString('latin1'), 'the Word file is not a ZIP archive').toBe('PK\u0003\u0004');
     const entries = zipEntries(bytes);
@@ -471,21 +403,6 @@ const RESTORE_FIRM_A_BUDGET = '08 firm A budget';
 const RESTORE_FIRM_B_BUDGET = '08 firm B budget';
 const DELETE_FIRM_B_CASE = '08 firm B case';
 
-/** `GET /api/admin/settings` (the field the journey reads). */
-interface FirmSettings {
-  monthly_ai_budget_usd: number | string | null;
-}
-
-/** `GET /api/admin/usage` (the field the journey reads): the budget block of the current UTC month. */
-interface UsageReport {
-  budget: { spent_this_month_usd: number | string };
-}
-
-/** `GET /api/auth/me`, the firm's AI flag (`false` once the budget is used up). */
-interface MeWithFirm {
-  firm: { ai_available?: boolean };
-}
-
 /** A row of `GET /api/cases/{id}/drafts` (the fields the journey reads). */
 interface DraftRow {
   id: string;
@@ -493,36 +410,6 @@ interface DraftRow {
   status: string;
   current_version_no: number;
   generation_state: string;
-}
-
-function budgetValue(value: number | string | null | undefined): number | null {
-  return value === null || value === undefined || value === '' ? null : Number(value);
-}
-
-async function readBudget(page: Page): Promise<number | null> {
-  return budgetValue((await apiJson<FirmSettings>(page, '/api/admin/settings')).monthly_ai_budget_usd);
-}
-
-/** The firm's AI spend of the current UTC month in US$ (the seed's illustrative usage counts). */
-async function monthToDateSpend(page: Page): Promise<number> {
-  return Number((await apiJson<UsageReport>(page, '/api/admin/usage')).budget.spent_this_month_usd);
-}
-
-async function aiAvailable(page: Page): Promise<boolean | undefined> {
-  return (await apiJson<MeWithFirm>(page, '/api/auth/me')).firm.ai_available;
-}
-
-/** Sets the firm's budget through the API (exact US$, `null` = unlimited); throws unless saved. */
-async function setBudget(page: Page, budget: number | null): Promise<void> {
-  await apiJson(page, '/api/admin/settings', { method: 'PATCH', json: { monthly_ai_budget_usd: budget } });
-}
-
-/** Sets the budget back to `budget` when it differs, and reads it back; throws when that fails. */
-async function restoreBudget(page: Page, budget: number | null): Promise<void> {
-  if ((await readBudget(page)) === budget) return;
-  await setBudget(page, budget);
-  const after = await readBudget(page);
-  if (after !== budget) throw new Error(`the budget reads back as ${String(after)}, not ${String(budget)}`);
 }
 
 /**
@@ -535,13 +422,13 @@ async function budgetBefore(
   leftOver: number,
   seedBudget: number | null,
 ): Promise<number | null> {
-  const budget = await readBudget(page);
+  const budget = await monthlyBudget(page);
   if (budget !== leftOver) return budget;
   test.info().annotations.push({
     type: 'cleanup',
     description: `${firm}'s AI budget was already US$${leftOver}; reset to the seed's ${String(seedBudget)} first.`,
   });
-  await setBudget(page, seedBudget);
+  await updateFirmSettings(page, { monthly_ai_budget_usd: seedBudget });
   return seedBudget;
 }
 
@@ -559,27 +446,13 @@ async function editableCase(page: Page): Promise<{ target: ReferencedCase; creat
     (item): item is ReferencedCase => (item.my_role === 'owner' || item.my_role === 'editor') && !!item.reference_no,
   );
   if (found) return { target: found, created: false };
-  const taxonomy = await apiJson<{ case_types: { key: string }[]; procedural_stages: { key: string }[] }>(
-    page,
-    '/api/taxonomy',
-  );
+  // The first case type and procedural stage of the firm's taxonomy.
   const reference = uniqueName('E2E-BUDGET');
-  const createdCase = await apiJson<CaseSummary>(page, '/api/cases', {
-    method: 'POST',
-    json: {
-      title: `End-to-end budget check ${reference}`,
-      reference_no: reference,
-      case_type: taxonomy.case_types[0]?.key,
-      procedural_stage: taxonomy.procedural_stages[0]?.key,
-    },
+  const createdCase = await createCaseViaApi(page, {
+    title: `End-to-end budget check ${reference}`,
+    reference_no: reference,
   });
   return { target: { ...createdCase, reference_no: reference }, created: true };
-}
-
-/** Deletes a case made for the budget check; throws unless the API answers 204. */
-async function deleteCase(page: Page, caseId: string): Promise<void> {
-  const removed = await api(page, `/api/cases/${caseId}`, { method: 'DELETE' });
-  if (removed.status !== 204) throw new Error(`DELETE /api/cases/${caseId} answered HTTP ${removed.status}`);
 }
 
 /** Opens a step of the analysis tab with the stepper (the step's label starts its button's name). */
@@ -623,10 +496,11 @@ async function checkUsedUpBudget(browser: Browser): Promise<void> {
       type: 'budget',
       description: `used-up notice checked: firm A spent US$${spent.toFixed(2)} this month, its budget set to US$${USED_UP_BUDGET}`,
     });
-    deferCleanup(RESTORE_FIRM_A_BUDGET, FIRM_A_ADMIN, `firm A's monthly AI budget back to ${String(previous)}`, (page) =>
-      restoreBudget(page, previous),
-    );
-    await setBudget(admin, USED_UP_BUDGET);
+    // The restore (to the budget read just now) is kept with `deferCleanup` before the change.
+    await changeFirmSettings(admin, RESTORE_FIRM_A_BUDGET, { monthly_ai_budget_usd: USED_UP_BUDGET }, {
+      account: FIRM_A_ADMIN,
+      what: `firm A's monthly AI budget back to ${String(previous)}`,
+    });
     await expect.poll(() => aiAvailable(admin), { message: "firm A's me.firm.ai_available" }).toBe(false);
 
     // The administrators' notice above every page: the dashboard, ...
@@ -671,8 +545,7 @@ async function checkUsedUpBudget(browser: Browser): Promise<void> {
     await expect(card).toContainText(tr('admin:usage.budget.exceeded'));
 
     // The previous budget back: the used-up notice is gone after the next page load.
-    await restoreBudget(admin, previous);
-    settleCleanup(RESTORE_FIRM_A_BUDGET);
+    await runCleanup(admin, RESTORE_FIRM_A_BUDGET);
     await expect.poll(() => aiAvailable(admin), { message: "firm A's me.firm.ai_available after the restore" }).toBe(
       true,
     );
@@ -703,8 +576,11 @@ test('08 AI budget used up screen', async ({ page, browser }) => {
 
     // Admin > Settings: a monthly AI budget of 0, which switches AI off for the firm (the English
     // interface takes it in whole rupees).
-    deferCleanup(RESTORE_FIRM_B_BUDGET, FIRM_B_ADMIN, `firm B's monthly AI budget back to ${String(previous)}`, (p) =>
-      restoreBudget(p, previous),
+    deferFirmSettingsRestore(
+      RESTORE_FIRM_B_BUDGET,
+      FIRM_B_ADMIN,
+      { monthly_ai_budget_usd: previous },
+      `firm B's monthly AI budget back to ${String(previous)}`,
     );
     await mainNavigation(page).getByRole('link', { name: tr('nav.admin_settings'), exact: true }).click();
     await expect(pageHeading(page, tr('admin:settings.title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
@@ -726,7 +602,7 @@ test('08 AI budget used up screen', async ({ page, browser }) => {
       monthly_ai_budget_usd: 0,
     });
     await expect(page.getByText(tr('admin:settings.saved'), { exact: true })).toBeVisible();
-    expect(await readBudget(page)).toBe(0);
+    expect(await monthlyBudget(page)).toBe(0);
     await expect.poll(() => aiAvailable(page), { message: 'me.firm.ai_available after the save' }).toBe(false);
 
     // Admin > Usage and costs: the budget card says that AI is disabled. A budget of 0 is AI switched
@@ -787,16 +663,12 @@ test('08 AI budget used up screen', async ({ page, browser }) => {
     expect(forcedAnalysis.code).toBe('ai_budget_exceeded');
 
     // The previous budget back: AI work can be started again.
-    await restoreBudget(page, previous);
-    settleCleanup(RESTORE_FIRM_B_BUDGET);
+    await runCleanup(page, RESTORE_FIRM_B_BUDGET);
     await expect.poll(() => aiAvailable(page), { message: 'me.firm.ai_available after the restore' }).toBe(true);
     await openCase(page, target.reference_no, 'qa');
     await expect(send).toBeEnabled({ timeout: CONTENT_TIMEOUT });
     await expect(qaTab.getByTestId('ai-paused-notice')).toHaveCount(0);
-    if (created) {
-      await deleteCase(page, target.id);
-      settleCleanup(DELETE_FIRM_B_CASE);
-    }
+    if (created) await runCleanup(page, DELETE_FIRM_B_CASE);
 
     // Firm A: a budget that the month's spend has used up.
     await test.step("firm A's budget used up: the administrators' notice on every page", () =>

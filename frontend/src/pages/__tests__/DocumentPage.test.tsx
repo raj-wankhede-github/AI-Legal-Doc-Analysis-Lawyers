@@ -139,6 +139,21 @@ describe('DocumentPage', () => {
     expect(await screen.findByTestId('chunk-not-found')).toHaveTextContent('A hivatkozott szakasz ezen az oldalon nem található.');
   });
 
+  it("writes the page list's methods in the entry's colour, not the dimmed grey on the current page's background", async () => {
+    setup();
+    render();
+    await waitFor(() => expect(pageText()).toHaveTextContent('A Felek megállapodnak.'));
+    const nav = screen.getByRole('navigation', { name: 'A dokumentum oldalai' });
+    const listed = within(nav).getAllByText('Szövegréteg');
+    expect(listed.length).toBeGreaterThan(0);
+    // Dimmed grey on the current page's navy-light background reached only 3.7:1 (axe color-contrast).
+    for (const method of listed) expect(method.getAttribute('style') ?? '').not.toContain('--mantine-color-dimmed');
+    // Under the page title (on the white page) the method stays dimmed.
+    const outside = screen.getAllByText('Szövegréteg').filter((element) => !nav.contains(element));
+    expect(outside).toHaveLength(1);
+    expect(outside[0]!.getAttribute('style')).toContain('--mantine-color-dimmed');
+  });
+
   it('switches pages from the list and with the previous/next buttons', async () => {
     setup();
     const { user } = render('?page=1');
@@ -191,6 +206,77 @@ describe('DocumentPage', () => {
     render();
     expect(await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Dokumentum' })).toBeInTheDocument();
+  });
+
+  describe('a page without text', () => {
+    const EMPTY_PAGE = 'Ezen az oldalon nincs kinyerhető szöveg.';
+    const UNREAD_SCAN = 'A szkennelt oldal szövegét nem sikerült felismerni, ezért ez az oldal nem szerepel az elemzésekben.';
+
+    /** A one-page scan whose stored page has no text, read with `method` (what ingestion stored). */
+    function scan(method: DocumentDetail['pages'][number]['method'], warnings: string[]) {
+      const api = setup(
+        makeDocumentDetail({
+          page_count: 1,
+          warnings,
+          pages: [{ page_no: 1, label: '1. oldal', method, ocr_confidence: null, char_count: 0 }],
+        }),
+      );
+      api.on('GET', `${DOC_PATH}/pages/1`, makePage(1, { method, text: '', chunks: [] }));
+      render();
+    }
+
+    it.each([
+      // Without Tesseract, ingestion keeps the page's empty text layer: the method stays `text`.
+      ['no Tesseract (method text, ocr_unavailable)', 'text', ['ocr_unavailable']],
+      ['no Tesseract model for the language (method text)', 'text', ['ocr_language_unavailable']],
+      ['a page read by OCR before Tesseract went missing (method ocr)', 'ocr', ['ocr_unavailable']],
+    ] as const)('explains an unreadable scan: %s', async (_case, method, warnings) => {
+      scan(method, [...warnings]);
+      expect(await screen.findByText(EMPTY_PAGE)).toBeInTheDocument();
+      expect(screen.getByText(UNREAD_SCAN)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a blank page Tesseract read (method ocr)', 'ocr', []],
+      ['an empty text-layer page', 'text', []],
+      ['a page of a document with only other warnings', 'text', ['ocr_low_confidence', 'no_text']],
+    ] as const)('says only that there is no text for %s', async (_case, method, warnings) => {
+      scan(method, [...warnings]);
+      expect(await screen.findByText(EMPTY_PAGE)).toBeInTheDocument();
+      expect(screen.queryByText(UNREAD_SCAN)).not.toBeInTheDocument();
+    });
+  });
+
+  it('leads back to the documents of the case when only the document is missing', async () => {
+    setup(() => errorResponse(404, 'not_found'));
+    render();
+    await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.');
+    // The header's button and the not-found state's: both to the case's documents, which still exist.
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Építő-Mester Kft. kontra Lakóház Beruházó Zrt. — vállalkozási díj' })).toBeInTheDocument(),
+    );
+    const back = screen.getAllByRole('link', { name: 'Vissza a dokumentumokhoz' });
+    expect(back).toHaveLength(2);
+    for (const link of back) expect(link).toHaveAttribute('href', `/cases/${DOC_CASE_ID}/documents`);
+    expect(screen.queryByRole('link', { name: 'Vissza az ügyekhez' })).not.toBeInTheDocument();
+  });
+
+  it("leads back to the case list when the link's case is not accessible either (another firm's document)", async () => {
+    const api = setup(() => errorResponse(404, 'not_found'));
+    api.on('GET', `/api/cases/${DOC_CASE_ID}`, () => errorResponse(404, 'not_found'));
+    render();
+    await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.');
+    // The case's documents page would only be a second not-found page.
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Vissza az ügyekhez' })).toHaveLength(2));
+    for (const link of screen.getAllByRole('link', { name: 'Vissza az ügyekhez' })) {
+      expect(link).toHaveAttribute('href', '/cases');
+    }
+    expect(screen.queryByRole('link', { name: 'Vissza a dokumentumokhoz' })).not.toBeInTheDocument();
+    // Nor do the breadcrumbs lead to the case or its documents.
+    expect(screen.queryByRole('link', { name: 'Ügy részletei' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dokumentumok' })).not.toBeInTheDocument();
+    for (const link of screen.getAllByRole('link')) expect(link.getAttribute('href')).not.toContain(DOC_CASE_ID);
+    expect(screen.queryByRole('button', { name: 'Újrapróbálás' })).not.toBeInTheDocument();
   });
 
   it('shows the language of the document, and marks the page text with it', async () => {

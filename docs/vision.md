@@ -1148,7 +1148,9 @@ The page is `pages/AccountSecurityPage.tsx`, titled *Fiók biztonsága*. It has 
      interface languages).
 
   Turning MFA off requires the password plus a code, and it is not possible while the firm makes MFA
-  mandatory.
+  mandatory. *Make new recovery codes* (since 2026-11-05) takes the password plus a code too and shows ten new
+  codes once, which replace every earlier one; the user's other devices stay signed in. It is offered also while
+  the firm makes MFA mandatory.
 - **Active sessions** (*Aktív munkamenetek*). Each session shows the device, IP address and last
   activity. Single sessions can be revoked, or *Kijelentkeztetés minden más eszközről* signs out every
   other device.
@@ -1206,7 +1208,7 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, ten functional Playwright journeys in a browser (run by hand). | The Playwright journeys in CI, and journeys for the other workflows, phone widths and other browsers; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 47 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1277,20 +1279,26 @@ Verdictum deliberately does **not**:
   follow-up pass the same day (category manager, draft deletion, manual paragraph flags, the AI-budget stop,
   colour contrast in both schemes) fixed seven more defects the same way, and the English and Indian screenshot
   sets were captured again afterwards.
-- Ten functional Playwright journeys (2026-11-04) that drive the core workflows in Chromium against a seeded
-  stack: sign-in with two-step verification, uploading a PDF, a Word file and a scan until processed, search, the
-  facts step, Q&A with the source drawer, drafting with a hand-edited version and the Word download, the account
-  switcher across tabs with a stale tab, the "AI budget used up" screens, an admin page refused to a lawyer and a
-  language switch. All ten passed twice in a row against the local development stack and against the Docker
-  stack with PostgreSQL and Tesseract ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
+- Functional Playwright journeys that drive the application in Chromium against a seeded stack: ten of the core
+  workflows since 2026-11-04 (sign-in with two-step verification, uploading a PDF, a Word file and a scan until
+  processed, search, the facts step, Q&A with the source drawer, drafting with a hand-edited version and the Word
+  download, the account switcher across tabs with a stale tab, the "AI budget used up" screens, an admin page
+  refused to a lawyer and a language switch), and since 2026-11-05 47 in all: accounts and sign-in (invitations,
+  password, sessions, recovery codes, lockout, user management, the three-account limit), administration (legal
+  profile, two-step policy, AI model, budget, audit log, usage, job monitor, tenant isolation, categories), cases and
+  case teams, documents, analysis steps 2 and 3, templates, draft review and revision, batch drafting, the Indian
+  demo firm with Hindi and Marathi documents, the Hindi and Marathi interface, phone widths and accessibility with
+  axe-core. They run in CI weekly and by hand ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
+  The work on them fixed eight defects (OB-8 to OB-15) and added new recovery codes for users.
 
 **Not yet done**
 
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
-- The functional Playwright journeys cover ten workflows and run in CI only weekly and by hand, not on every pull
-  request: the others (for example revision, version comparison, templates, user management, the India profile),
-  phone widths and other browsers have no journey yet ([follow-ups.md](follow-ups.md), FU-23).
+- The functional Playwright journeys run in CI only weekly and by hand, in Chromium, not on every pull request;
+  Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet, and four
+  accessibility defects are allow-listed ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-26 to FU-32,
+  OB-16 to OB-19).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started

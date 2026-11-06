@@ -5,14 +5,17 @@ import { BROWSER_LOCALE, RUN_LANGUAGE } from './e2e/support/i18n';
 /**
  * End-to-end tests run against an already running stack (Vite dev/preview server on :5173
  * proxying to the FastAPI backend with seeded demo data). Override the target with E2E_BASE_URL.
- * Browsers are installed separately: `npx playwright install chromium`.
+ * Browsers are installed separately: `npx playwright install chromium` (and `firefox webkit` for the
+ * extra browser projects).
  *
- * Two projects:
+ * Projects:
  * - `functional` (the default; `npm run e2e`, `npm run e2e:functional`): the user journeys in
  *   `e2e/functional/`, which change data (see e2e/README.md) and write no screenshots;
  * - `screenshots` (`default: false`, so a plain `playwright test` never runs it): the two
  *   screenshot specs, started by the `screenshots*` npm scripts (`e2e/run-screenshots.js` passes
- *   `--project=screenshots`); they write `docs/images/`.
+ *   `--project=screenshots`); they write `docs/images/`;
+ * - `functional-firefox` and `functional-webkit` (`default: false`): the same journeys in desktop
+ *   Firefox and WebKit, started by `npm run e2e:browsers` together with `functional`.
  *
  * E2E_FIRM picks the demo firm (`hu`, the default, or `in`, the Indian firm) and with it the time
  * zone (Europe/Budapest / Asia/Kolkata). E2E_LANG picks the UI language of the run: `en` (default)
@@ -33,6 +36,26 @@ const desktopChromium = {
   // Windows shows every English locale, en-GB included, as "mm/dd/yyyy" (see e2e/README.md).
   launchOptions: { args: [`--lang=${browserLocale}`] },
 };
+
+/**
+ * The functional journeys in two more engines, desktop Firefox and WebKit (Safari's engine), at the
+ * same size: opt-in projects (`default: false`), so neither `npm run e2e` nor the weekly CI workflow
+ * runs them; `npm run e2e:browsers` runs the journeys in all three. Install the browsers once with
+ * `npx playwright install firefox webkit`. To run them by default, set `default: true` here.
+ */
+const EXTRA_BROWSERS = [
+  {
+    name: 'functional-firefox',
+    device: {
+      ...devices['Desktop Firefox'],
+      // The development server listens on `localhost` as IPv6 (`[::1]`) only. Firefox races an IPv4
+      // attempt when IPv6 is slow (a busy machine) and then fails a request with
+      // NS_ERROR_CONNECTION_REFUSED; without the race it tries the addresses one after the other.
+      launchOptions: { firefoxUserPrefs: { 'network.http.fast-fallback-to-IPv4': false } },
+    },
+  },
+  { name: 'functional-webkit', device: devices['Desktop Safari'] },
+] as const;
 
 export default defineConfig({
   testDir: './e2e',
@@ -70,5 +93,14 @@ export default defineConfig({
       default: false,
       use: desktopChromium,
     },
+    ...EXTRA_BROWSERS.map(({ name, device }) => ({
+      name,
+      testDir: './e2e/functional',
+      // Twice Chromium's: both engines load the development server's hundreds of modules more slowly.
+      timeout: 360_000,
+      // Runs only when selected with `--project=<name>` (`npm run e2e:browsers`).
+      default: false,
+      use: { ...device, viewport: { width: 1440, height: 900 } },
+    })),
   ],
 });

@@ -178,6 +178,10 @@ function useIdentityChangeWatcher(me: Me | null | undefined): AnnounceIdentity {
  * server has ended the session(s). When that fails the user stays signed in and on this page, and is told so: on
  * a shared computer a false "signed out" would leave the session open for the next person. When another account
  * of the browser takes over, the user stays in the application as that account and is told both names.
+ *
+ * The move to `/login` is rendered at once (`flushSync`), not as a transition (OB-21): a transition keeps the
+ * previous page on screen while the sign-in page's code loads, and Back pressed in that moment returned to an entry
+ * the router saw as unchanged, so nothing redirected and the tab stayed blank at the case's address.
  */
 function useSignOut(announce: AnnounceIdentity) {
   const { t } = useTranslation();
@@ -190,7 +194,7 @@ function useSignOut(announce: AnnounceIdentity) {
       onSuccess: ({ signedOut, next }) => {
         if (!next) {
           notifySuccess(t('auth:logged_out'));
-          void navigate('/login', { replace: true });
+          void navigate('/login', { replace: true, flushSync: true });
           return;
         }
         announce(next.id);
@@ -213,7 +217,7 @@ function useSignOut(announce: AnnounceIdentity) {
     logoutAll.mutate(undefined, {
       onSuccess: () => {
         notifySuccess(t('auth:logged_out_all'));
-        void navigate('/login', { replace: true });
+        void navigate('/login', { replace: true, flushSync: true });
       },
       onError: (error) => notifyError(error, t('auth:logout_failed')),
     });
@@ -246,6 +250,12 @@ function useAccountSwitcher() {
   };
 }
 
+/**
+ * The sign-out entries' red text: the theme's red text colour (red-9 on the light menu, 5.5:1; red-4 on the dark
+ * one). Mantine's `color="red"` writes red-6 in both schemes: 3.3:1 on white (axe color-contrast).
+ */
+const SIGN_OUT_TEXT = 'var(--mantine-color-red-text)';
+
 function UserMenu({ me, announce }: { me: Me; announce: AnnounceIdentity }) {
   const { t } = useTranslation();
   const { signOut, signOutAll, pending } = useSignOut(announce);
@@ -254,9 +264,14 @@ function UserMenu({ me, announce }: { me: Me; announce: AnnounceIdentity }) {
   return (
     <Menu position="bottom-end" width={310} withinPortal shadow="md">
       <Menu.Target>
-        <UnstyledButton aria-label={t('nav.user_menu')} data-testid="user-menu">
+        {/*
+          The accessible name starts with the visible name and firm (WCAG 2.5.3 "label in name", axe
+          label-content-name-mismatch), so "click Dr. Kovács Anna" works with speech input. The avatar's initials
+          repeat the name and are hidden from assistive technology.
+        */}
+        <UnstyledButton aria-label={t('nav.user_menu', { name: me.full_name, firm: me.firm.name })} data-testid="user-menu">
           <Group gap="xs" wrap="nowrap">
-            <Avatar name={me.full_name} color="initials" radius="xl" size={34} />
+            <Avatar name={me.full_name} color="initials" radius="xl" size={34} aria-hidden="true" />
             <Stack gap={0} visibleFrom="md" style={{ maxWidth: 200 }}>
               <Text size="sm" fw={600} truncate="end">
                 {me.full_name}
@@ -317,11 +332,17 @@ function UserMenu({ me, announce }: { me: Me; announce: AnnounceIdentity }) {
         <Menu.Item component={Link} to="/account/security" leftSection={<IconShieldLock size={16} />}>
           {t('nav.account_security')}
         </Menu.Item>
-        <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={signOut} disabled={pending}>
+        <Menu.Item color="red" c={SIGN_OUT_TEXT} leftSection={<IconLogout size={16} />} onClick={signOut} disabled={pending}>
           {t('nav.logout')}
         </Menu.Item>
         {switcher.several && (
-          <Menu.Item color="red" leftSection={<IconLogout2 size={16} />} onClick={signOutAll} disabled={pending}>
+          <Menu.Item
+            color="red"
+            c={SIGN_OUT_TEXT}
+            leftSection={<IconLogout2 size={16} />}
+            onClick={signOutAll}
+            disabled={pending}
+          >
             {t('nav.logout_all')}
           </Menu.Item>
         )}

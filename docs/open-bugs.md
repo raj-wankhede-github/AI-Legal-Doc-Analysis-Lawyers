@@ -43,9 +43,376 @@ Fields of an entry:
 
 ## Open
 
-None at the moment: every entry below is closed.
+OB-16 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-19 are
+the violations that the accessibility journeys 47 and 48 accept for now: each is an entry of `ALLOW_LIST` in
+`frontend/e2e/functional/a11y.spec.ts`, by rule and element, and removing the entry makes the journey fail again.
+
+### OB-16: The user menu's visible text starts with initials that its accessible name leaves out
+
+- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05). The fix is a design choice for the
+  product owner.
+- **Found:** 2026-11-05, journey 47 with axe-core 4.14 (`label-content-name-mismatch`, serious, WCAG 2.5.3 *Label in
+  Name*).
+- **Area:** the header's user menu (`frontend/src/layout/AppLayout.tsx`, `UserMenu`).
+- **Severity:** Low (the name is meaningful; speech-input users who say the visible text may not reach the menu).
+- **Description:** the menu button shows the avatar's initials, then the name and the firm (for example "DK Dr. Kovács
+  Anna Kovács & Társai Ügyvédi Iroda"). Its accessible name was "User menu"; since 2026-11-05 it is "Dr. Kovács Anna,
+  Kovács & Társai Ügyvédi Iroda: user menu" (`nav.user_menu` with the name and firm), and the avatar is `aria-hidden`.
+  axe still compares the text on screen, the initials included, so the name does not contain the visible text.
+- **Impact:** every signed-in page, in every interface language.
+- **How to reproduce:** remove the user-menu entry of `ALLOW_LIST['label-content-name-mismatch']` and run `npm run e2e
+  -- --grep "47 accessibility"`: the violation names `data-testid="user-menu"`.
+- **Workaround:** none needed for mouse, keyboard and screen-reader users.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps).
+- **Proposed fix:** show a person icon instead of the initials, or start the accessible name with the initials. The
+  locked Hungarian screenshots show the initials, so the owner decides.
+- **Revisit:** with the next change of the header.
+
+### OB-17: The analysis steps' accessible names leave out the step number their icon shows
+
+- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
+- **Found:** 2026-11-05, journey 47 (`label-content-name-mismatch`, serious), on the sample case's analysis tab.
+- **Area:** the analysis stepper (`frontend/src/features/analysis/AnalysisTab.tsx`, `Stepper.Step` with `aria-label`
+  `${label}: ${description}`).
+- **Severity:** Low.
+- **Description:** a step button shows its icon's number, the label and the state ("2 2. Legal issues Completed"); its
+  accessible name is "2. Legal issues: Completed", without the icon's number.
+- **Impact:** the three steps (`data-step` facts, issues and evidence), in every language.
+- **How to reproduce:** remove the entry for `data-step` from `ALLOW_LIST` and run journey 47.
+- **Workaround:** none needed.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
+  §13](testing.md#13-gaps-and-next-steps).
+- **Proposed fix:** drop the `aria-label` so the visible text is the name, or hide the icon's number from the
+  accessibility tree; either changes the names that journeys and Vitest tests use for the steps, which must change
+  with it.
+- **Revisit:** with the next change of the analysis tab.
+
+### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
+
+- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
+- **Found:** 2026-11-05, journeys 47 and 48 (`label-content-name-mismatch`, serious), in English and Marathi.
+- **Area:** the draft editor's version history (`frontend/src/features/drafts/VersionHistory.tsx`, `aria-label` from
+  `drafts:history.show`).
+- **Severity:** Low.
+- **Description:** a version button shows "v3 Manual edit"; its name is "View v3". The badge text is not part of the
+  name, and in Marathi the words of the name ("v1 पाहा") come in another order than the visible text.
+- **Impact:** every version button, in all four languages.
+- **How to reproduce:** remove the entry built with `ariaLabelOf('drafts:history.show', …)` from `ALLOW_LIST` and run
+  journeys 47 and 48.
+- **Workaround:** none needed.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
+  §13](testing.md#13-gaps-and-next-steps).
+- **Proposed fix:** a name that starts with the visible text (for example "v3, Manual edit: view this version") in the
+  four bundles; journeys 06 and 32 select the buttons by `drafts:history.show` and change with it.
+- **Revisit:** with the next change of the draft editor.
+
+### OB-19: Hungarian *Törlés* in the documents table is named with another word form
+
+- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
+- **Found:** 2026-11-05, journey 48 (`label-content-name-mismatch`, serious), on the sample case's documents in
+  Hungarian.
+- **Area:** the documents table (`frontend/src/features/documents/DocumentsTable.tsx`, `aria-label` from
+  `documents:list.delete_label`; `hu/documents.json`).
+- **Severity:** Low.
+- **Description:** in Hungarian the delete button shows "Törlés" and is named "<file> törlése" (another form of the
+  word), so the visible word is not part of the name. English, Hindi and Marathi pass. The same pattern (`<object>
+  <verb>-e`) probably occurs in other Hungarian labels on pages the journeys do not audit in Hungarian.
+- **Impact:** speech-input users of the Hungarian interface.
+- **How to reproduce:** remove the entry built with `ariaLabelOf('documents:list.delete_label', …)` and run journey
+  48.
+- **Workaround:** none needed.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
+  §13](testing.md#13-gaps-and-next-steps).
+- **Proposed fix:** a Hungarian wording that keeps the visible word, for example "Törlés: {{name}}", and a check of
+  the other Hungarian `*_label` keys; `DocumentsTab.test.tsx` uses the current name.
+- **Revisit:** with the next Hungarian wording pass (the Hungarian interface is not machine-translated, so a native
+  speaker is at hand).
+
+### OB-20: An empty scanned page whose OCR run failed gets no explanation
+
+- **Status:** Open (2026-11-05; left out of the fix of OB-13, whose rule the product owner's answer "15a" set).
+- **Found:** 2026-11-05, in the fix of OB-13.
+- **Area:** the document viewer (`frontend/src/pages/DocumentPage.tsx`, `ocrUnavailable`;
+  `frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`); ingestion
+  (`backend/verdictum/services/ingestion/ocr.py`, `recognize`).
+- **Severity:** Low.
+- **Description:** when Tesseract times out or crashes on a page, `recognize()` keeps the empty text layer with the
+  method `text`, and the document gets only the warning `ocr_failed`. The viewer then shows "This page has no
+  extractable text." and the *Text recognition failed* badge, but not the explanation
+  `documents:viewer.empty_page_ocr` ("The text of this scanned page could not be recognised, so the page is not
+  included in analyses."), which since OB-13 appears for `ocr_unavailable` and `ocr_language_unavailable` only.
+- **Impact:** the page itself says only that it has no text; that it is left out of analyses is said only in the
+  tooltip of the *Text recognition failed* badge.
+- **How to reproduce:** a document with the warning `ocr_failed` and an empty page of method `text` (a Vitest case of
+  `DocumentPage.test.tsx` with such a fixture shows the page without the explanation).
+- **Workaround:** the warning badge and its tooltip.
+- **Where it is referenced:**
+  [OB-13](#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05) (15a).
+- **Proposed fix:** show the explanation also when the document has `ocr_failed` and the page has the method `text`
+  and no text (OCR ran and delivered nothing; a blank page that Tesseract did read has the method `ocr`), with a
+  Vitest case.
+- **Revisit:** with the next change of the viewer.
 
 ## Closed
+
+OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
+on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)).
+
+### OB-21: Back pressed right after Sign out left a blank page at the previous page's address
+
+- **Status:** Fixed (2026-11-06, pull request #61), with the other defects of this work (the product owner's answer
+  "1a" for the defects found in it). Two changes: the sign-out's move to `/login` is rendered at once
+  (`navigate('/login', { replace: true, flushSync: true })` in `useSignOut`, `frontend/src/layout/AppLayout.tsx`, for
+  *Sign out* and *Sign out of all accounts*), not as a transition that keeps the previous page on screen while the
+  sign-in page's code loads; and the three redirects of the route guard (`frontend/src/auth/RequireAuth.tsx`) are
+  keyed by the location (`key={location.key}`), so every location mounts a redirect of its own. Checked with a
+  Vitest case in `src/auth/__tests__/RequireAuth.test.tsx` (*redirects again when Back reaches a guarded page before
+  the sign-in page has rendered*: it failed without the key, the tab staying at `/cases/7`, and passes with it), and
+  with browser journey 19, which now signs out and presses Back without waiting for the *Documents* tab or the sign-in
+  page: without the two changes it failed 3 of 3 times in WebKit (Back stayed at `/cases/<id>`); with them it passed
+  3 of 3 times each in Chromium, Firefox and WebKit on 2026-11-06.
+- **Found:** 2026-11-05, browser journey 19 in the WebKit project (`functional-webkit`): "Back to the case" stayed
+  at `/cases/<id>` instead of reaching the sign-in page, in four runs on a development stack. Reproduced the same day
+  in Chromium as well.
+- **Area:** the sign-out (`frontend/src/layout/AppLayout.tsx`) and the route guard
+  (`frontend/src/auth/RequireAuth.tsx`) with React Router 7.18.4's `<Navigate>` and React 19's transitions.
+- **Severity:** Low.
+- **Description:** *Sign out* on a case's *Documents* tab moved the tab to `/login` (replacing the tab's address).
+  Back pressed before the sign-in page had rendered (within a few tens of milliseconds) returned to the previous
+  history entry, the case's own page load (`/cases/<id>`), and the page stayed empty: only the notice "You have been
+  signed out." showed, with no sign-in form and no redirect (`GET /api/auth/me` answered `401`). A reload led to the
+  sign-in page.
+- **Cause:** React Router renders its navigations as transitions, and React keeps the previous screen during a
+  transition while new content (the sign-in page's lazy module) loads. The guard's `<Navigate to="/login" replace>`
+  redirects from an effect that runs again only when its target changes. When Back popped to an entry with the same
+  route and target before the sign-in page had been committed, the same `<Navigate>` stayed mounted and redirected no
+  more; when the entry was even the one still on screen (the *Documents* tab's own transition had not finished), the
+  router's location did not change at all.
+- **Impact:** a user who pressed Back at once after signing out saw an empty page until they reloaded or typed an
+  address. Nothing of the account was shown: the session had ended and the cache was dropped.
+- **How to reproduce (before the fix):** journey 19 as it is now, in `functional-webkit`; or by hand in a throwaway
+  Playwright script: sign in as `lawyer@kovacs-tarsai.example`, open the sample case `KT/2026/0412` (a page load),
+  click its *Documents* tab, choose *Sign out* in the user menu, and press Back as soon as `location.pathname` is
+  `/login` (on 2026-11-05: 11 of 12 tries in WebKit, 8 of 10 in Chromium, 0 of 6 in Firefox).
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/accounts.spec.ts` (journey 19), [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) (journey 19).
+
+### OB-8: After Sign out, the next account to sign in was sent to the previous account's page
+
+- **Status:** Fixed (2026-11-05, pull request #61), at the product owner's answer "1a"
+  ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)). `useLogout` and
+  `useLogoutAll` (`frontend/src/api/auth.ts`) now mark the tab as signed out here (`markSignedOutHere`, which replaces
+  `forgetShownUser`) before `me` becomes `null`; `RequireAuth` and `MfaPage` then send the tab to `/login` without
+  `next`, and the mark ends when the layout shows a user again (`rememberShownUser`). The account the tab showed, or
+  signed out of, stays the owner of any return path (`returnPathOwner`, also kept for the tab in `sessionStorage`,
+  `RETURN_PATH_OWNER_KEY`), and `LoginPage` and `MfaPage` let only that account follow a `next` (the answer "16a");
+  any other account lands on the dashboard. *Sign out of all accounts* and *Cancel* on the two-step page with nobody
+  left had the same race and follow the same rule; switching accounts is unchanged. Checked with new Vitest cases in
+  `layout/__tests__/AppLayout.test.tsx` (the describe *what a sign-out leaves in the address bar*: before the fix 3 of
+  its cases failed, the sign-out ending on `/login?next=%2Fcases%2F7%2Fdocuments` and another account landing on
+  `/cases/7/documents`), `api/__tests__/auth.test.tsx`, `auth/__tests__/RequireAuth.test.tsx` and
+  `pages/__tests__/MfaPage.test.tsx`, each failing with its part of the fix reverted; live on a development stack; and
+  in browser journey 19 (*Sign out* on a case's documents page lands on `/login` without `next`, and firm B's admin
+  signing in after a typed link lands on the dashboard).
+- **Found:** 2026-11-05, in the work on browser journeys 11 to 19 (FU-23).
+- **Area:** the sign-out and the route guards (`frontend/src/api/auth.ts`, `auth/RequireAuth.tsx`, `auth/redirect.ts`,
+  `pages/LoginPage.tsx`, `pages/MfaPage.tsx`, `layout/AppLayout.tsx`).
+- **Severity:** Medium: no data was shown (the server answers `404`), but the next person landed on a not-found page,
+  and the address showed the previous user's case id.
+- **Description:** *Sign out* from the user menu on any page but the dashboard left the tab on `/login?next=<that
+  page>`: when `me` became `null`, `RequireAuth`'s redirect with `next` raced the sign-out's own `navigate('/login')`
+  and won. `useLogout` also forgot the shown user, so `returnPathFor` had nobody to compare and let any account follow
+  `next`. On a test stack, firm B's admin signing in after firm A's lawyer signed out landed on firm A's
+  `/cases/<id>/documents`, against the comments of `LoginPage.tsx` ("another account goes to the dashboard instead")
+  and `redirect.ts`.
+- **Impact:** a shared computer showed the next user a page of the previous user's case (not found) and its id in the
+  address bar.
+- **How to reproduce (before the fix):** sign out on `/cases/<id>/documents` and sign in as another account: the
+  browser opened that address (3 of 3 times on the test stack; also from `/templates` and `/account/security`).
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md),
+  [security.md](security.md) (the SPA's sign-out and the control catalogue), [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) (journey 19),
+  [follow-ups.md FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite),
+  [OB-9](#ob-9-back-after-a-sign-out-still-reached-the-sign-in-page-with-the-previous-page-as-its-return-address).
+
+### OB-9: Back after a sign-out still reached the sign-in page with the previous page as its return address
+
+- **Status:** Fixed (2026-11-05, pull request #61), at the product owner's answer "17b". The tab's own sign-out is
+  also kept in `sessionStorage` (`SIGNED_OUT_HERE_KEY` in `frontend/src/api/auth.ts`), and `signedOutHere` honours it
+  in a later page load reached with Back or Forward (the navigation type `back_forward`, or a page restored from the
+  back/forward cache), which then reaches `/login` without `next`; a link typed or pasted into the tab starts a new
+  page load that keeps its `next`, for the account that signed out only (OB-8, "16a"). Checked with Vitest cases in
+  `api/__tests__/auth.test.tsx` and `auth/__tests__/RequireAuth.test.tsx` (helper `src/test/navigation.ts`) and in
+  browser journey 19 (Back within the page load and into an earlier one both show `/login` without `next`).
+- **Found:** 2026-11-05, in the live check of the fix of OB-8 on a development stack.
+- **Area:** the route guards (`frontend/src/api/auth.ts`, `auth/RequireAuth.tsx`).
+- **Severity:** Low (another account no longer followed the address, OB-8; the page was in the browser's own history
+  anyway).
+- **Description:** the sign-out mark of OB-8's first fix lived only in the page load that signed out. Back across a
+  reload (into a page load made before an F5) started a fresh page load that knew no sign-out, so the guard added
+  `next` and the address bar showed the signed-out account's earlier page.
+- **Impact:** the address bar could show a page, with a case id, of the account that had signed out.
+- **How to reproduce (before the fix):** open a case, reload, open another page, sign out, press Back twice:
+  `/login?next=…`.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:**
+  [OB-8](#ob-8-after-sign-out-the-next-account-to-sign-in-was-sent-to-the-previous-accounts-page),
+  [ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md), [security.md](security.md),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05).
+
+### OB-10: Accepting an invitation sent one more invitation lookup
+
+- **Status:** Fixed (2026-11-05, pull request #61), at the product owner's answer "1a". `useInvitation`
+  (`frontend/src/api/auth.ts`) takes an `enabled` option, and `InviteAcceptPage.tsx` turns the lookup off from the
+  moment it submits (`enabled: !(accept.isPending || accept.isSuccess)`); a failed accept turns it on again and shows
+  the cached invitation without a new request. Checked with two new cases of
+  `pages/__tests__/InviteAcceptPage.test.tsx`: one with a dashboard that loads later, which failed before the fix (the
+  invalid-invitation page appeared and a second lookup was sent), and one in which a failed accept keeps the form and
+  makes no new lookup; and in browser journey 11, which counts no `GET /api/invitations/{token}` after the accept.
+- **Found:** 2026-11-05, in the work on browser journey 11 (FU-23), in the API log of the test stack (every accepted
+  invitation was followed within the same second by a `GET /api/invitations/{token}` answered `404`).
+- **Area:** the invitation page (`frontend/src/pages/InviteAcceptPage.tsx`, `frontend/src/api/auth.ts`).
+- **Severity:** Low.
+- **Description:** `useAcceptInvitation`'s `onSuccess` calls `replaceMe`, which drops every cached query except `me`,
+  while the invitation page is still shown: the router keeps it until the dashboard's code and texts have loaded. The
+  page's lookup then fetched the used invitation again, got `404`, and showed the invalid-invitation page for a
+  moment.
+- **Impact:** a flash of "This invitation is invalid" after a successful accept, and one more page view against the
+  limit of 30 invitation page views per 15 minutes per IP. (In a development build React's StrictMode still sends the
+  first lookup twice; a production build sends it once.)
+- **How to reproduce (before the fix):** accept an invitation and watch the API log or the network panel.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) (journey 11).
+
+### OB-11: The document viewer's not-found page for an inaccessible case led to a second not-found page
+
+- **Status:** Fixed (2026-11-05, pull request #61), at the product owner's answer "1a". `DocumentPage.tsx` tells an
+  inaccessible case apart the way the draft editor does (`caseGone`: the case answers `404`, or no case id): the
+  header's button and the not-found state then offer *Back to cases* (`/cases`, `cases:detail.back_to_list`), and the
+  breadcrumbs leave out the case and its *Documents*. A missing document in an accessible case keeps *Back to
+  documents*. Checked with two new cases of `pages/__tests__/DocumentPage.test.tsx` (one failed before the fix), live
+  on a test stack, and in browser journey 28 (two *Back to cases* links to `/cases`, no link to the case).
+- **Found:** 2026-11-05, in the work on browser journey 28 (FU-23).
+- **Area:** the document viewer (`frontend/src/pages/DocumentPage.tsx`).
+- **Severity:** Low (no data was shown; a cosmetic dead end).
+- **Description:** when firm B's admin opened `/cases/<firm A case>/documents/<document>`, the page correctly said not
+  found, but both of its links (*Back to documents*, in the header and in the empty state) led to `/cases/<firm A
+  case>/documents`, a second not-found page.
+- **Impact:** a user who followed a stale or foreign link found no way back but the navigation.
+- **How to reproduce (before the fix):** open a document link of another firm and click *Back to documents*.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) (journey 28).
+
+### OB-12: Retrying a job that no longer exists closed the dialog silently
+
+- **Status:** Fixed (2026-11-05, pull request #61), at the product owner's answer "1a". A *Retry* answered `404` now
+  shows a notification (title `admin:jobs.not_retryable.title`, text `admin:jobs.retry_gone`: "The job no longer
+  exists, for example because its document was deleted. The list has been refreshed."), which outlives the row and its
+  dialog; the list still refreshes through `useRetryJob`'s `onSettled`, and the explanations of `job_not_retryable`
+  are unchanged (`frontend/src/features/admin/JobsTable.tsx`). Checked with a new case of
+  `pages/__tests__/AdminJobsPage.test.tsx` (it failed before the fix: no notification) and in browser journey 27.
+- **Found:** 2026-11-05, in the work on browser journey 27 (FU-23).
+- **Area:** the job monitor (`frontend/src/features/admin/JobsTable.tsx`, `frontend/src/api/admin/jobs.ts`).
+- **Severity:** Low.
+- **Description:** if an administrator clicked *Retry* on a failed job whose document had been deleted meanwhile, the
+  API answered `404 not_found`; the list refresh removed the row, and with it the confirmation dialog, before an error
+  could show. The dialog vanished without a word.
+- **Impact:** the administrator could not tell whether the retry had happened.
+- **How to reproduce (before the fix):** open *Admin > Jobs* on *Failed*, delete the failed job's document in another
+  tab, then *Retry* the job.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) (journey 27),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05).
+
+### OB-13: Without Tesseract, an unreadable scanned page never showed its explanation
+
+- **Status:** Fixed (2026-11-05, pull request #61), at the product owner's answer "15a". The viewer (`PageTextView` in
+  `frontend/src/features/documents/DocumentViewer.tsx`, the `ocrUnavailable` prop computed in `DocumentPage.tsx`)
+  shows `documents:viewer.empty_page_ocr` on an empty page of a document flagged `ocr_unavailable` or
+  `ocr_language_unavailable`, whatever the page's method. Checked against ingestion: without Tesseract (or without the
+  language's model) `recognize()` returns the near-empty text layer with the method `text` and adds the warning; with
+  Tesseract the page gets the method `ocr` and neither warning, so a blank page Tesseract did read keeps only "This
+  page has no extractable text.". Six new cases of `pages/__tests__/DocumentPage.test.tsx` (three show the
+  explanation, three do not; two failed before the fix), a live check with the seeded scan
+  `03_vegszamla_szkennelt.pdf` on a development stack, and browser journeys 02 and 40 on their branch without
+  Tesseract (the Tesseract branch checks that it is absent).
+- **Found:** 2026-11-05, in the work on browser journey 40 (FU-23), on a stack without Tesseract.
+- **Area:** the document viewer (`frontend/src/features/documents/DocumentViewer.tsx`); ingestion
+  (`backend/verdictum/services/ingestion/ocr.py`).
+- **Severity:** Low.
+- **Description:** the viewer showed the explanation only when the page's method was `ocr` or `vision` and the
+  document had `ocr_unavailable`. Without Tesseract, ingestion keeps the page's near-empty text layer, so the method
+  stays `text`, and the user saw only "This page has no extractable text." and the warning badge.
+- **Impact:** on a deployment without Tesseract, a lawyer was not told on the page that a scanned page is left out of
+  analyses.
+- **How to reproduce (before the fix):** open the scanned invoice of the Hungarian sample case on a development stack
+  without Tesseract.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) (journeys 02 and
+  40), [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05),
+  [OB-20](#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation) (the case it leaves out).
+
+### OB-14: An open dialog or drawer gave the page a second banner landmark
+
+- **Status:** Fixed (2026-11-05, pull request #61). Mantine writes a dialog's title row as `<header>` inside `<section
+  role="dialog">`, and Chromium exposes it as a second `banner` landmark while the dialog is open. The theme
+  (`frontend/src/theme.ts`) now gives `ModalHeader` and `DrawerHeader` the element `div` (`DIALOG_HEADER_ELEMENT`);
+  the styling is by class, so nothing looks different. Checked with `components/__tests__/AppMantineProvider.test.tsx`
+  (an open modal and an open drawer write the title row as a `div`; both cases failed before the fix) and in browser
+  journey 47 (one banner with the new-case dialog open).
+- **Found:** 2026-11-05, browser journey 47 (its landmark check, moderate, which fails since the owner's answer
+  "12b").
+- **Area:** the theme (`frontend/src/theme.ts`).
+- **Severity:** Low.
+- **Description:** with the new-case dialog open, the page had two banner landmarks.
+- **Impact:** screen-reader users who move by landmarks found a second "banner" inside the dialog.
+- **How to reproduce (before the fix):** open *Cases > New case* and count the `banner` landmarks.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [requirements-traceability.md](requirements-traceability.md) (NF-21),
+  [follow-ups.md FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05).
+
+### OB-15: Three texts were below the contrast ratio of WCAG AA
+
+- **Status:** Fixed (2026-11-05, pull request #61). Each now reaches at least 4.5:1:
+  - *Sign out* and *Sign out of all accounts* in the user menu (`frontend/src/layout/AppLayout.tsx`): Mantine's
+    `color="red"` wrote red-6, 3.28:1 on white, in both schemes; they now use the theme's red text colour
+    (`SIGN_OUT_TEXT`, red-9 in light, 5.5:1), and `color="red"` stays for the hover background;
+  - the method of the current page in the document viewer's page list
+    (`frontend/src/features/documents/DocumentViewer.tsx`): dimmed grey on the active navy-light background, 3.72:1;
+    it now takes the entry's colour (`PageMeta` with `inheritColor`);
+  - the author line of the selected version in a draft's history (`frontend/src/features/drafts/VersionHistory.tsx`):
+    dimmed grey on navy-light, 4.45:1; it now uses `SELECTED_META_COLOR` (`--vd-selected-meta`, gray-7 in light,
+    `frontend/src/theme.ts`).
+
+  Checked with a new case each in `layout/__tests__/AppLayout.test.tsx`, `pages/__tests__/DocumentPage.test.tsx` and
+  the new `features/drafts/__tests__/VersionHistory.test.tsx`, each failing before its fix, a contrast case for the
+  new colour in `components/__tests__/AppMantineProvider.test.tsx`, and browser journeys 47 and 48 (axe
+  `color-contrast` in light and dark).
+
+  The published screenshots predate the fix and show the old colours: English 25 (the sign-out entries), the
+  document viewers (English and Hungarian 06, Indian 04 and 05) and, behind the comparison dialog, English and
+  Hungarian 15 ([screenshots.md](screenshots.md#screenshots)). The English and Indian sets change at their next
+  capture; the Hungarian set is locked and stays as published.
+- **Found:** 2026-11-05, browser journeys 47 and 48 with axe-core 4.14 (`color-contrast`, serious).
+- **Area:** the user menu, the document viewer, the draft editor, the theme.
+- **Severity:** Low.
+- **Description:** see the status: two were dimmed grey on the tinted background of a selected entry, and the red
+  sign-out came from a component prop (`color="red"`) that bypasses the theme's red text colour.
+- **Impact:** hard to read for users with low vision.
+- **How to reproduce (before the fix):** journey 47 failed with `color-contrast` on the three elements.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** [requirements-traceability.md](requirements-traceability.md) (NF-21),
+  [follow-ups.md FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05),
+  [screenshots.md](screenshots.md#screenshots), [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-spec).
 
 ### OB-7: An administrator's retry of a failed draft job kept the model the job had pinned
 

@@ -22,7 +22,7 @@
     "add_account_limit": "Legfeljebb {{max}} fiók",
     "signed_in_as": "Most ezzel a fiókkal van bejelentkezve: {{name}} ({{firm}}).",
     "toggle_navigation": "Navigáció megnyitása vagy bezárása",
-    "user_menu": "Felhasználói menü",
+    "user_menu": "{{name}}, {{firm}}: felhasználói menü",
     "language": "Nyelv",
     "dark_mode": "Sötét mód",
     "light_mode": "Világos mód",

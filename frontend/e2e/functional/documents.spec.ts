@@ -6,7 +6,8 @@
  *   processed; the scan opened in the document viewer. Which OCR branch applies is read from the
  *   processed scan and recorded as the annotation `ocr`: with Tesseract (the Docker stack) the
  *   recognised text contains the invoice number; without it (the development stack) the scan is
- *   processed with the translated "Text recognition unavailable" warning. Anything else fails.
+ *   processed with the translated "Text recognition unavailable" warning, and the viewer explains why
+ *   its page is empty. Anything else fails.
  * - 03: full-text search of the sample case (`SEARCH_TERM`): the hits name the document and the page
  *   and highlight the term, match what the API returns, and open the passage in the viewer; the
  *   search is still there after coming back. Negative: a nonsense term gives the empty state, and a
@@ -25,24 +26,28 @@ import { CONTENT_TIMEOUT } from '../support/app';
 import { CONTRACT_FILE, DEMO_ADMIN_EMAIL, INVOICE_FILE, SAMPLE_CASE_REFERENCE, SEARCH_TERM } from '../support/demo';
 import { escapeRegExp, tr } from '../support/i18n';
 import {
-  api,
   apiJson,
+  type CaseDocument,
+  caseTab,
+  cleanUpCase,
+  displayPageLabel,
+  documentRow,
   expect,
   failOnRateLimit,
+  JOB_TIMEOUT,
   openCase,
   pageHeading,
   samplePath,
+  selectCaseTab,
   signInAs,
   test,
   trySignOut,
   uniqueName,
+  waitForDocuments,
 } from './support';
 
 /** Firm A's admin (`backend/verdictum/seed/data.py`), the account of these journeys (data policy). */
 const ADMIN_EMAIL = DEMO_ADMIN_EMAIL.hu;
-
-/** Upper bound for a background job (ingestion, analysis) on a cold stack. */
-const JOB_TIMEOUT = 120_000;
 
 /** Sample files (`samples/manifest.json`): the Word handover minutes, the e-mails and the letter before action. */
 const MINUTES_FILE = '02_atadas_atveteli_jegyzokonyv.docx';
@@ -70,21 +75,8 @@ const CASE_PATH = /\/cases\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 // API shapes (the fields the journeys read)
 // ---------------------------------------------------------------------------------------------
 
-/** A row of `GET /api/cases/{id}/documents`. */
-interface CaseDocumentRow {
-  id: string;
-  filename: string;
-  mime_type: string;
-  status: 'uploaded' | 'processing' | 'ready' | 'failed';
-  error_code: string | null;
-  warnings: string[];
-  page_count: number | null;
-  ocr_used: boolean;
-  content_language: string;
-}
-
 /** `GET /api/documents/{id}`. */
-interface DocumentDetailRow extends CaseDocumentRow {
+interface DocumentDetailRow extends CaseDocument {
   pages: { page_no: number; label: string; method: string; ocr_confidence: number | null; char_count: number }[];
 }
 
@@ -133,31 +125,9 @@ interface FactsRunRow {
 // Helpers of these journeys
 // ---------------------------------------------------------------------------------------------
 
-/**
- * A page label as the UI shows it (`src/i18n/pageLabel.ts`): stored PDF labels ("3. oldal") in the
- * UI language ("Page 3"); others, such as Word paragraph blocks ("¶ 1–12"), as stored.
- */
-function displayPageLabel(label: string): string {
-  const match = /^(\d{1,6})\. oldal$|^Page (\d{1,6})$/.exec(label);
-  const page = match?.[1] ?? match?.[2];
-  return page ? tr('documents:page_label', { page }) : label;
-}
-
 /** Whitespace collapsed, for comparing a quote with the text the page renders. */
 function squash(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
-}
-
-/** The case tab named `tab` (its accessible name carries a count badge, e.g. "Documents 3"). */
-function caseTab(page: Page, tab: 'documents' | 'analysis'): Locator {
-  return page.getByRole('tab', { name: new RegExp(`^${escapeRegExp(tr(`cases:tabs.${tab}`))}\\s*\\d*$`) });
-}
-
-/** Opens a case tab by clicking it and waits until it is selected. */
-async function selectCaseTab(page: Page, tab: 'documents' | 'analysis'): Promise<void> {
-  await caseTab(page, tab).click();
-  await expect(caseTab(page, tab)).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(new RegExp(`/${tab}(\\?.*)?$`));
 }
 
 /** Picks the first option of a Mantine select in the case form. */
@@ -194,52 +164,10 @@ async function createCase(page: Page, title: string): Promise<string> {
 }
 
 /**
- * Deletes a case made by a journey, with its documents and runs. Best effort: a failure is a soft
- * failure, so the error that ended the test stays the one reported.
- */
-async function deleteCase(page: Page, caseId: string | null): Promise<void> {
-  if (caseId === null || page.isClosed() || !/^https?:/.test(page.url())) return;
-  let problem = '';
-  try {
-    const result = await api(page, `/api/cases/${caseId}`, { method: 'DELETE' });
-    if (result.status !== 204) {
-      problem = `DELETE /api/cases/${caseId} answered HTTP ${result.status} (${result.code ?? 'no code'})`;
-    }
-  } catch (error) {
-    problem = error instanceof Error ? error.message : String(error);
-  }
-  expect.soft(problem, 'Deleting the case made by the journey failed').toBe('');
-}
-
-/** The case's documents named `filenames`, once each of them is processed (`ready` or `failed`). */
-async function settledDocuments(page: Page, caseId: string, filenames: readonly string[]): Promise<CaseDocumentRow[]> {
-  let documents: CaseDocumentRow[] = [];
-  await expect
-    .poll(
-      async () => {
-        documents = await apiJson<CaseDocumentRow[]>(page, `/api/cases/${caseId}/documents`);
-        return filenames.map((name) => documents.find((document) => document.filename === name)?.status ?? 'missing');
-      },
-      {
-        message: `waiting until ${filenames.join(', ')} are processed`,
-        timeout: JOB_TIMEOUT,
-        intervals: [1_000, 2_000],
-      },
-    )
-    .toEqual(filenames.map(() => expect.stringMatching(/^(ready|failed)$/)));
-  return filenames.map((name) => {
-    const document = documents.find((candidate) => candidate.filename === name);
-    if (!document) throw new Error(`${name} is not among the case documents`);
-    expect(document.status, `${name} failed to process (${document.error_code ?? 'no error code'})`).toBe('ready');
-    return document;
-  });
-}
-
-/**
  * Uploads `files` (names under `samples/`) on the open Documents tab in the case language (Hungarian)
  * and waits until the upload list reports each as uploaded and the API as processed.
  */
-async function uploadSamples(page: Page, caseId: string, files: readonly string[]): Promise<CaseDocumentRow[]> {
+async function uploadSamples(page: Page, caseId: string, files: readonly string[]): Promise<CaseDocument[]> {
   await expect(page.getByRole('heading', { level: 3, name: tr('documents:upload'), exact: true })).toBeVisible({
     timeout: CONTENT_TIMEOUT,
   });
@@ -274,7 +202,7 @@ async function uploadSamples(page: Page, caseId: string, files: readonly string[
     await expect(upload, `the upload of ${name}`).toHaveAttribute('data-status', 'done');
     await expect(upload.getByText(tr('documents:uploads.done'), { exact: true })).toBeVisible();
   }
-  return settledDocuments(page, caseId, files);
+  return waitForDocuments(page, caseId, files);
 }
 
 /** Clicks `button` (a start of the facts step) and returns the answer to the start, which must not be a 429. */
@@ -289,13 +217,6 @@ async function startFacts(page: Page, caseId: string, button: Locator): Promise<
   ]);
   failOnRateLimit('Starting the facts step', 'ai', response.status(), response.headers()['retry-after']);
   return response;
-}
-
-/** The documents table row of `filename`. */
-function documentRow(page: Page, filename: string): Locator {
-  return page.getByTestId('document-row').filter({
-    has: page.getByRole('link', { name: tr('documents:list.open', { name: filename }), exact: true }),
-  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -366,6 +287,7 @@ test('02 upload a PDF, a Word file and a scan until processed', async ({ page })
       expect(firstPage.method).toBe('ocr');
       expect(pageText.text, 'the recognised text of the scanned invoice').toContain(INVOICE_NUMBER);
       await expect(page.getByTestId('page-text')).toContainText(INVOICE_NUMBER, { timeout: CONTENT_TIMEOUT });
+      await expect(page.getByText(tr('documents:viewer.empty_page_ocr'), { exact: true })).toHaveCount(0);
       const confidence = Math.round(firstPage.ocr_confidence ?? Number.NaN);
       expect(Number.isFinite(confidence), 'an OCR page has a confidence').toBe(true);
       await expect(page.getByTestId('ocr-confidence').first()).toHaveText(
@@ -388,6 +310,8 @@ test('02 upload a PDF, a Word file and a scan until processed', async ({ page })
       await warningBadge.hover();
       await expect(page.getByRole('tooltip')).toHaveText(tr('documents:warning_hints.ocr_unavailable'));
       await expect(page.getByText(tr('documents:viewer.empty_page'), { exact: true }).first()).toBeVisible();
+      // The empty page says why: its scanned text could not be recognised (no Tesseract here).
+      await expect(page.getByText(tr('documents:viewer.empty_page_ocr'), { exact: true })).toBeVisible();
       await expect(page.getByTestId('page-text')).toHaveCount(0);
       await expect(languageBar.getByText(ocrBadge, { exact: true })).toHaveCount(0);
       // The documents table flags the scan as well.
@@ -400,7 +324,7 @@ test('02 upload a PDF, a Word file and a scan until processed', async ({ page })
       throw new Error(`The scan was neither read by OCR nor flagged "ocr_unavailable" (${warnings})`);
     }
   } finally {
-    await deleteCase(page, caseId);
+    await cleanUpCase(page, caseId);
     await trySignOut(page);
   }
 });
@@ -634,7 +558,7 @@ test('04 facts analysis step', async ({ page }) => {
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
   } finally {
-    await deleteCase(page, caseId);
+    await cleanUpCase(page, caseId);
     await trySignOut(page);
   }
 });

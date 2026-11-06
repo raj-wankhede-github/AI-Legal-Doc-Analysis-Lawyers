@@ -22,7 +22,7 @@
     "add_account_limit": "जास्तीत जास्त {{max}} खाती",
     "signed_in_as": "आपण आता {{name}} ({{firm}}) म्हणून साइन इन आहात.",
     "toggle_navigation": "नेव्हिगेशन उघडा किंवा बंद करा",
-    "user_menu": "वापरकर्ता मेनू",
+    "user_menu": "{{name}}, {{firm}}: वापरकर्ता मेनू",
     "language": "भाषा",
     "dark_mode": "गडद मोड",
     "light_mode": "फिकट मोड",

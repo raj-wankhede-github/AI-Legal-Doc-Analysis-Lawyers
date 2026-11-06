@@ -22,7 +22,7 @@
     "add_account_limit": "Up to {{max}} accounts",
     "signed_in_as": "You are now signed in as {{name}} ({{firm}}).",
     "toggle_navigation": "Open or close navigation",
-    "user_menu": "User menu",
+    "user_menu": "{{name}}, {{firm}}: user menu",
     "language": "Language",
     "dark_mode": "Dark mode",
     "light_mode": "Light mode",

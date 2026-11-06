@@ -1,10 +1,12 @@
-import { act, screen, waitFor } from '@testing-library/react';
-import type { RouteObject } from 'react-router';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import { authKeys, markSignedOutHere, rememberShownUser } from '../../api/auth';
 import { AUTH_INVALID_EVENT, AUTH_REFRESH_EVENT } from '../../api/client';
 import { errorResponse, installFetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeMe, makeMfaPendingMe } from '../../test/fixtures';
-import { LocationDisplay, renderWithRouter } from '../../test/utils';
+import { stubNavigationType, unstubNavigationType } from '../../test/navigation';
+import { createTestQueryClient, LocationDisplay, renderWithRouter, TestProviders } from '../../test/utils';
 import { RequireAuth } from '../RequireAuth';
 import { RequireRole } from '../RequireRole';
 
@@ -30,6 +32,92 @@ describe('RequireAuth', () => {
     renderWithRouter(routes, { route: '/cases/7?tab=x', me: null });
     expect(await screen.findByTestId('location')).toHaveTextContent('/login?next=%2Fcases%2F7%3Ftab%3Dx');
     expect(screen.queryByText('PROTECTED CASE')).not.toBeInTheDocument();
+  });
+
+  it('sends a tab that signed out itself to /login without the page it was on', async () => {
+    installFetchMock();
+    const queryClient = createTestQueryClient();
+    markSignedOutHere(queryClient, makeMe().id);
+    const { router } = renderWithRouter(routes, { route: '/cases/7?tab=x', me: null, queryClient });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/login$/));
+    expect(router.state.location.search).toBe('');
+    expect(screen.queryByText('PROTECTED CASE')).not.toBeInTheDocument();
+  });
+
+  it('sends a later page load reached with Back after that sign-out to /login without the page', async () => {
+    installFetchMock();
+    markSignedOutHere(createTestQueryClient(), makeMe().id);
+    stubNavigationType('back_forward');
+    try {
+      const { router } = renderWithRouter(routes, { route: '/cases/7?tab=x', me: null, queryClient: createTestQueryClient() });
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/login$/));
+      expect(router.state.location.search).toBe('');
+    } finally {
+      unstubNavigationType();
+    }
+  });
+
+  it('keeps the return path of a link typed or pasted into the tab after that sign-out', async () => {
+    installFetchMock();
+    markSignedOutHere(createTestQueryClient(), makeMe().id);
+    stubNavigationType('navigate');
+    try {
+      renderWithRouter(routes, { route: '/cases/7', me: null, queryClient: createTestQueryClient() });
+      expect(await screen.findByTestId('location')).toHaveTextContent('/login?next=%2Fcases%2F7');
+    } finally {
+      unstubNavigationType();
+    }
+  });
+
+  it('redirects again when Back reaches a guarded page before the sign-in page has rendered (OB-21)', async () => {
+    installFetchMock();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(authKeys.me, makeMe());
+    // The sign-in page is still loading (its code-split module, slow in WebKit): it suspends, and the router's
+    // transition keeps the guarded page's tree, the guard's redirect included, on screen meanwhile.
+    const loading = new Promise<never>(() => undefined);
+    function LoadingSignInPage(): never {
+      throw loading;
+    }
+    // One route for a case and its tabs, as in the application: Back from a tab keeps the same tree.
+    const router = createMemoryRouter(
+      [
+        { path: '/login', element: <LoadingSignInPage /> },
+        { element: <RequireAuth />, children: [{ path: '/cases/:caseId/:tab?', element: <div>PROTECTED CASE</div> }] },
+      ],
+      { initialEntries: ['/cases/7', '/cases/7/documents'], initialIndex: 1 },
+    );
+    render(
+      <TestProviders queryClient={queryClient}>
+        <RouterProvider router={router} />
+      </TestProviders>,
+    );
+    expect(await screen.findByText('PROTECTED CASE')).toBeInTheDocument();
+    // Signed out here (useLogout): the guard sends the tab to /login, whose page is still loading.
+    act(() => {
+      markSignedOutHere(queryClient, makeMe().id);
+      queryClient.setQueryData(authKeys.me, null);
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    const signInEntry = router.state.location.key;
+    // Back before the sign-in page shows: the guard must redirect again, not leave a blank page at /cases/7.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/login');
+      expect(router.state.location.key).not.toBe(signInEntry);
+    });
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('keeps the return path again once a user was shown after that sign-out', async () => {
+    installFetchMock();
+    const queryClient = createTestQueryClient();
+    markSignedOutHere(queryClient, makeMe().id);
+    rememberShownUser(queryClient, makeAdmin().id);
+    renderWithRouter(routes, { route: '/cases/7', me: null, queryClient });
+    expect(await screen.findByTestId('location')).toHaveTextContent('/login?next=%2Fcases%2F7');
   });
 
   it('redirects MFA-pending sessions to /login/mfa', async () => {

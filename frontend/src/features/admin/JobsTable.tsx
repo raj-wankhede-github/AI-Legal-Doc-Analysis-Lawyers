@@ -4,7 +4,7 @@ import { IconAlertCircle, IconRefresh } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useRetryJob, type AdminJob } from '../../api/admin';
-import { hasErrorCode } from '../../api/client';
+import { hasErrorCode, isApiError } from '../../api/client';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { notifySuccess } from '../../components/notify';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -50,6 +50,17 @@ export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
   const kindLabel = useJobKindLabel();
   const retry = useRetryJob();
 
+  /** Why the job was not retried, in a notification: it outlives the dialog and the row (the list is refreshed). */
+  const notifyNotRetried = (message: string): void => {
+    notifications.show({
+      color: 'red',
+      icon: <IconAlertCircle size={18} />,
+      title: i18n.t('admin:jobs.not_retryable.title'),
+      message,
+      autoClose: 10_000,
+    });
+  };
+
   const retryJob = async (job: AdminJob): Promise<void> => {
     try {
       await retry.mutateAsync(job.id);
@@ -58,13 +69,13 @@ export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
       if (hasErrorCode(error, 'job_not_retryable')) {
         // The job changed meanwhile: explain why, close the dialog and show the fresh list.
         const reason = jobRetryReason(error.details);
-        notifications.show({
-          color: 'red',
-          icon: <IconAlertCircle size={18} />,
-          title: i18n.t('admin:jobs.not_retryable.title'),
-          message: reason ? i18n.t(`admin:jobs.not_retryable.${reason}`) : i18n.t('errors:job_not_retryable'),
-          autoClose: 10_000,
-        });
+        notifyNotRetried(reason ? i18n.t(`admin:jobs.not_retryable.${reason}`) : i18n.t('errors:job_not_retryable'));
+        return;
+      }
+      if (isApiError(error) && error.status === 404) {
+        // The job is gone (deleted with its document, for example). The list refresh of `useRetryJob` removes its
+        // row, and the dialog with it, so an error shown in the dialog would vanish unread.
+        notifyNotRetried(i18n.t('admin:jobs.retry_gone'));
         return;
       }
       throw error;

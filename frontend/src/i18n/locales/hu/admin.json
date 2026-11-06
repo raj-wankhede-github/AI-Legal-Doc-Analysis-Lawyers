@@ -310,6 +310,7 @@
       "auth_mfa_disabled": "Kétlépcsős azonosítás kikapcsolva",
       "auth_mfa_failure": "Sikertelen kétlépcsős azonosítás",
       "auth_mfa_verified": "Sikeres kétlépcsős azonosítás",
+      "auth_mfa_recovery_codes_regenerated": "Új helyreállítási kódok készültek",
       "auth_password_changed": "Jelszó módosítva",
       "auth_password_failure": "Sikertelen jelszómódosítás",
       "auth_session_revoked": "Munkamenet visszavonva",
@@ -322,6 +323,7 @@
       "user_unlocked": "Bejelentkezési zárolás feloldva",
       "invitation_accepted": "Meghívó elfogadva",
       "invitation_revoked": "Meghívó visszavonva",
+      "invitation_expired": "Meghívó lejárttá téve (tesztparancs)",
       "case_created": "Ügy létrehozva",
       "case_updated": "Ügy módosítva",
       "case_deleted": "Ügy törölve",
@@ -408,6 +410,7 @@
     "retry_label": "{{kind}} feladat újraindítása",
     "retry_title": "Feladat újraindítása",
     "retry_message": "A(z) „{{kind}}” feladat újra a várakozási sorba kerül, a próbálkozások száma nullázódik. Az érintett dokumentum, elemzés vagy tervezet állapota ennek megfelelően frissül.",
+    "retry_gone": "A feladat már nem létezik, például mert a dokumentumát törölték. A lista frissült.",
     "retried": "A feladat újra a várakozási sorba került.",
     "not_retryable": {
       "title": "A feladat nem indítható újra",

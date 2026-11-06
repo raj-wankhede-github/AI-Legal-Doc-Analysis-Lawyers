@@ -247,7 +247,7 @@ gaps are in [docs/security.md](docs/security.md). Report vulnerabilities as desc
 | Area | Top controls |
 |---|---|
 | **Tenant isolation** | `firm_id` scoping and case-membership checks on every query, with `404` for anything outside the caller's reach. PostgreSQL RLS (`ENABLE` + `FORCE`) on 13 tenant tables. The API and worker connect as a role with `NOBYPASSRLS` and no DDL rights. RLS is tested as the real database roles in `backend/tests/test_postgres_rls.py`. |
-| **Sign-in** | Argon2id password hashes; at least 12 characters and a common-password list. After 5 consecutive failures the account is locked for 15 minutes, doubling up to 4 hours, with IP and unknown-account limits. TOTP two-step verification with single-use recovery codes; firms can make MFA mandatory. |
+| **Sign-in** | Argon2id password hashes; at least 12 characters and a common-password list. After 5 consecutive failures the account is locked for 15 minutes, doubling up to 4 hours, with IP and unknown-account limits. TOTP two-step verification with single-use recovery codes, which a user can replace with a new set (password and code; the other sessions stay signed in); firms can make MFA mandatory. |
 | **Sessions and CSRF** | Opaque 256-bit session tokens, stored only as hashes. The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` (mandatory in production). 30-minute idle and 12-hour absolute expiry. A session-bound CSRF token plus an Origin allow-list on unsafe methods. Users can list and revoke their sessions; admins can revoke a user's sessions. Up to three accounts per browser: the background accounts' tokens sit in a second `HttpOnly` cookie that the server never trusts, a tab that still shows a previous account gets `409 account_changed` instead of acting as the new one, and *Sign out of all accounts* ends them all ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)). |
 | **Encryption at rest** | Original files and MFA secrets are encrypted with AES-256-GCM, using purpose-specific keys derived with HKDF-SHA256 from `VERDICTUM_MASTER_KEY`. Key ids support rotation (`VERDICTUM_PREVIOUS_MASTER_KEYS`). Extracted text, analyses and drafts are plain database rows behind RLS, so the database volume and backups should be encrypted by the operator. In production the API refuses to start with the public development key, insecure cookies, `http://` origins or SQLite. |
 | **Uploads** | PDF and DOCX only, checked by extension and magic bytes. Encrypted PDFs, macros, remote templates and zip bombs are rejected. Size and page caps (25 MB and 500 pages by default). Downloads are served as attachments with `nosniff`. |
@@ -272,7 +272,7 @@ independent penetration test. Before production use, work through the
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
-| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium against a running, freshly seeded stack with the demo provider: ten user journeys through the real interface, API, worker and database ([below](#functional-browser-journeys-playwright)) | **10 passed**, twice in a row (2026-11-04, 2.6 and 2.3 min, `npm run e2e:functional` against the local development stack, without Tesseract), and each journey alone; **10 passed** twice in a row against the Docker stack (2026-11-04, 1.4 and 1.5 min, PostgreSQL 17, Caddy, the worker with Tesseract: journey 02 read the scanned invoice by OCR). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*). |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 47 user journeys, 49 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 
@@ -287,10 +287,11 @@ The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 - `docker`: builds both images, scans them with Trivy, and runs a production-mode compose smoke test that checks
   the CSP and other security headers through Caddy.
 
-A second workflow, `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05), runs the ten
-[functional browser journeys](#functional-browser-journeys-playwright) against the Docker Compose stack with the
-demo seed: weekly on Monday, by hand (*Run workflow*), and on a pull request that changes the workflow itself, not
-on other pushes or pull requests (about 5 minutes a run; the product owner's choice of 2026-11-05).
+A second workflow, `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05), runs the
+[functional browser journeys](#functional-browser-journeys-playwright) in Chromium against the Docker Compose stack
+with the demo seed (since pull request #62 with `VERDICTUM_RATE_LIMIT_ENABLED=false` and `E2E_CLI`): weekly on
+Monday, by hand (*Run workflow*), and on a pull request that changes the workflow itself, not on other pushes or
+pull requests (the product owner's choice of 2026-11-05).
 
 The `backend` job installs Tesseract with the `hun`, `eng`, `hin` and `mar` models, so the real-OCR tests run
 there. The `docker` job also checks that the api image lists all four Tesseract models and runs the Hindi and
@@ -314,52 +315,58 @@ Details and run commands: [docs/testing.md](docs/testing.md) and [frontend/e2e/R
 
 ### Functional browser journeys (Playwright)
 
-Since 2026-11-04 Playwright drives ten user journeys through the real interface in Chromium, against a running
-stack with the demo seed and the offline demo provider (no Claude API call). Each journey also checks the API's
-side, and the negative path of each feature:
+Playwright drives 47 user journeys (49 tests, the phone journeys at two sizes) through the real interface in Chromium,
+against a running stack with the demo seed and the offline demo provider (no Claude API call). Each journey also
+checks the API's side, and at least one negative or boundary case of each feature. Journeys 01 to 10 (2026-11-04)
+follow the product owner's list of that day; journeys 11 to 48 (2026-11-05) cover the rest of the application in four
+groups, shaped by the owner's answers of that day:
 
-1. **Sign-in with two-step verification:** an administrator invites a lawyer, who accepts the one-time link, sets
-   up two-step verification with a code computed in the test, and signs in again; the password alone opens no data,
-   and a wrong code and the code already used for the enrolment are refused.
-2. **Uploading a PDF, a Word file and a scan** on a new case until all three are processed, and the scan in the
-   document viewer, with the text Tesseract read from it or, on a stack without Tesseract, the "Text recognition
-   unavailable" warning.
-3. **Search** in the sample case: hits, page labels and highlights as the API returns them; a passage opened from a
-   hit; the empty state.
-4. **The facts analysis step:** refused without processed documents, then run with the lawyer's guidance; the
-   source verification summary, the parties table and a source chip that opens the quote in the source drawer.
-5. **Q&A with the source drawer:** a question answered with verified citations, and a citation opened with its
-   quote highlighted in the passage.
-6. **Drafting:** a draft generated from a firm template, a paragraph edited and saved as version 2 (version 1 kept
-   read-only), and version 2 downloaded as a Word file whose content is checked.
-7. **The account switcher across two tabs:** a second account added, both tabs following the switch, a stale tab
-   refused with `409 account_changed` instead of showing data under the wrong account, and *Sign out of all
-   accounts* in every tab.
-8. **The "AI budget used up" screen:** a budget of 0 set by the administrator (AI switched off) and a budget the
-   month's spend has used up: the administrators' "used up" notice on every page, every button that starts AI work
-   (the question, the three analysis steps, a new draft, a revision) paused with the notice,
-   `402 ai_budget_exceeded` for a request forced past the interface, and both budgets restored.
-9. **An admin-only page refused to a lawyer:** no administration menu, the access-denied page, and `403 forbidden`
-   from the admin API.
-10. **A language switch:** Magyar picked in the header, saved on the account (still Hungarian after a reload), and
-    back to English.
+1. **The core workflows (01 to 10):** sign-in with two-step verification; uploading a PDF, a Word file and a scan
+   until processed (with the text Tesseract read, or on a stack without it the "Text recognition unavailable" warning
+   and the explanation of the unreadable page); search; the facts analysis step; Q&A with the source drawer; drafting
+   with a hand-edited version and the Word download; the account switcher across two tabs with the stale tab refused
+   (`409 account_changed`); the "AI budget used up" screens; an admin page refused to a lawyer; a language switch
+   saved on the account.
+2. **Accounts and sign-in (11 to 19):** invitation links (revoked, replaced, expired with a test-only CLI command,
+   used) and the password rules; a password change that ends the other sessions; the sessions list; recovery codes,
+   *Make new recovery codes* and turning two-step verification off; lockout after five wrong passwords and the admin's
+   *Unlock sign-in*; roles and the last administrator; deactivation, reactivation and the two-step reset; *Continue
+   as* and the three-account limit; the sign-in's return address (none after a sign-out) and the profile.
+3. **Administration (20 to 29):** the legal profile switch and *Install missing defaults*; two-step verification
+   required for every user; the AI model and effort per feature and batch drafting; the AI budget in rupees in English
+   and US$ in Hungarian; the "nearly used" notice; the audit log's filters and CSV export; usage and costs per user,
+   case and purpose; the job monitor with *Retry* of a failed job; another firm's case, document, draft and template
+   staying hidden (`404`); categories.
+4. **Cases, documents, analysis and drafting (30 to 38):** the case lifecycle and the case list's search and filters;
+   the case team (viewer, editor, removed); a viewer of a draft and an administrator outside a case; a document's
+   language with the mismatch warning and processing again; refused uploads, a duplicate, the download and deleted
+   documents; analysis steps 2 and 3 with the run history and a re-run; a firm template offered for its case type and
+   stage; draft review, *Revise with AI*, the word diff, the statuses and deletion; batch drafting in demo mode.
+5. **India, languages and platforms (40 to 48):** the Indian demo firm's documents in English, Hindi and Marathi with
+   Devanagari search (`धनादेश`, `००४५१२`); a Marathi question, the facts step and a draft in Marathi; the India
+   starter templates and rupee amounts; the Hindi and Marathi interface loaded on demand; phone width at 390 × 844 and
+   360 × 740; accessibility with axe-core in four languages, light and dark.
 
 ```bash
 cd frontend && npx playwright install chromium   # once
 npm run e2e                                      # = npm run e2e:functional (default target http://localhost:5173)
 npm run e2e -- --grep "07 switcher"              # one journey
+npm run e2e:browsers                             # by hand: Chromium, Firefox and WebKit (npx playwright install firefox webkit)
 ```
 
-The journeys change data (cases, a question, a draft, a user per run, two firms' budgets for a while), so they run
-against a freshly seeded stack of their own, never against the stack the screenshots are captured from, one run at a
-time; they put back what they change, also after a failure or a timeout. In CI they run weekly and by hand, in the
-workflow *Browser journeys* against the Docker stack (`gh workflow run browser-journeys.yml`; the product owner's
-choice of 2026-11-05, [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save
-GitHub Actions minutes; run them by hand before merging a change to a screen they cover. What they could cover next is
-[FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite). Each journey in
-detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
-data policy and how to write one: [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision:
-[ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
+The journeys change data (cases, questions, drafts, templates, fresh users, firm-wide settings for a while), so they
+run against a freshly seeded stack of their own, never against the stack the screenshots are captured from, one run at
+a time, with `VERDICTUM_RATE_LIMIT_ENABLED=false` (every journey makes its own fresh user; never on a production
+stack) and, for journey 11's expired link, `E2E_CLI` set to the stack's `python -m verdictum.cli`. They put back what
+they change, also after a failure or a timeout. In CI they run weekly and by hand, in Chromium, in the workflow
+*Browser journeys* against the Docker stack (`gh workflow run browser-journeys.yml`; the product owner's choice of
+2026-11-05, [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions
+minutes; run them by hand before merging a change to a screen they cover. They found the defects [OB-8 to
+OB-21](docs/open-bugs.md), most of them fixed in the same change; what they still leave out is in [docs/testing.md
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-25 to FU-32. Each journey in detail: [docs/testing.md
+§6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the data policy, the defaults
+that can be changed and how to write one: [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the
+decision: [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 ## Quickstart
 
@@ -678,7 +685,7 @@ signing out (the product owner's decisions of that day,
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
-│   ├── e2e/                      Playwright: functional/ (ten user journeys), screenshot specs (Hungarian and
+│   ├── e2e/                      Playwright: functional/ (47 user journeys), screenshot specs (Hungarian and
 │   │                             Indian demo firm), helpers
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
@@ -715,11 +722,12 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 
 - **Backend core.** Configuration with refuse-to-start production checks, the PostgreSQL job queue and worker,
   JSON logging and the error envelope.
-- **Security and accounts.** Authentication, MFA and sessions; invitations; firm and case roles; the account
-  security page. Switching accounts (2026-11-04): up to three accounts signed in in one browser, also of different
-  firms, with *Switch account*, *Add another account* and *Sign out of all accounts* in the user menu
-  ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)), tried by hand in a browser with both
-  demo firms and two tabs, and shown in [screenshots 24 to 26](docs/screenshots.md#11-switching-between-accounts).
+- **Security and accounts.** Authentication, MFA and sessions; invitations; firm and case roles; the account security
+  page, with new recovery codes since 2026-11-05. Switching accounts (2026-11-04): up to three accounts signed in in
+  one browser, also of different firms, with *Switch account*, *Add another account* and *Sign out of all accounts* in
+  the user menu ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)), tried by hand in a browser
+  with both demo firms and two tabs, and shown in [screenshots 24 to
+  26](docs/screenshots.md#11-switching-between-accounts).
 - **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search.
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.
@@ -736,13 +744,17 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   effort per feature, `0005` for the AI budget alerts, `0006` for batch drafting); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
-- **Functional browser tests** (2026-11-04). Ten Playwright journeys in `frontend/e2e/functional/`: sign-in with
-  two-step verification, the upload of a PDF, a Word file and a scan until processed, search, the facts analysis
-  step, Q&A with the source drawer, drafting with a hand-edited version and the Word download, the account
-  switcher across two tabs with the stale tab, the "AI budget used up" screens, an admin page refused to a lawyer,
-  and the language switch ([Functional browser journeys](#functional-browser-journeys-playwright),
+- **Functional browser tests** (2026-11-04, extended 2026-11-05). 47 Playwright journeys in
+  `frontend/e2e/functional/`: the ten core workflows of the owner's list of 2026-11-04 (sign-in with two-step
+  verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
+  switcher, the "AI budget used up" screens, an admin page refused, the language switch), and since 2026-11-05
+  accounts and sign-in, administration, cases and case teams, documents, analysis steps 2 and 3, templates, draft
+  review and revision, batch drafting, the Indian demo firm with Hindi and Marathi documents, the Hindi and Marathi
+  interface, phone widths and accessibility with axe-core; Firefox and WebKit by hand
+  ([Functional browser journeys](#functional-browser-journeys-playwright),
   [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md)). In CI weekly and by hand since
-  2026-11-05 (`.github/workflows/browser-journeys.yml`).
+  2026-11-05 (`.github/workflows/browser-journeys.yml`). The work fixed eight defects it found (OB-8 to OB-15) and
+  added new recovery codes and the test-only CLI command `expire-invitation`.
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
   `make stack-seed`) loads two fictional Hungarian firms (and, since phase 3, an Indian one), their users,
   categories, default templates and cases, and the sample case with its documents, analyses, questions and drafts,
@@ -834,11 +846,13 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 
 1. **Evaluate with the real Claude API** on representative Hungarian and Indian cases, and verify the Bedrock
    path against AWS (EU region).
-2. **Extend the functional Playwright journeys.** The ten journeys of the core workflows exist since 2026-11-04
-   and run in CI weekly and by hand since 2026-11-05
-   ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); the workflows they do not
-   cover yet are listed in
-   [FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite).
+2. **Close the gaps of the functional Playwright journeys.** 47 journeys exist since 2026-11-05
+   ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and run
+   in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); the
+   accessibility defects they allow-list are open bugs OB-16 to OB-19, and what they leave out is in
+   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 (visual comparison,
+   the batch-draft e-mail, Safari on macOS, the second lockout, the AI vision switch, special upload refusals, AI
+   output on a Hindi case).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
@@ -854,8 +868,8 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- further features the Playwright journeys could cover (accounts, administration, templates, draft review and
-  revision, the India profile, phone widths, accessibility, other browsers; FU-23).
+- deleting a template that no draft uses (FU-25, the product owner's answer of 2026-11-05);
+- the gaps the Playwright journeys leave (FU-26 to FU-32).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

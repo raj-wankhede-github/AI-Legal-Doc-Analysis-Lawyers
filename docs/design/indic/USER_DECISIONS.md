@@ -236,3 +236,152 @@ What that means (`.github/workflows/browser-journeys.yml`;
   merged (a few runs a year at most).
 - It completes [FU-24](../../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci) (yes, to the owner's
   question).
+
+## More browser journeys (FU-23, 2026-11-05)
+
+The product owner's request, verbatim:
+
+> "once FU-24 is done, please start with FU-23 and cover maximum of features available in the application. Ask me
+> questions at the end (if there is any) and keep default as per your judgement. Make sure its changeable easily if
+> i had to change it once i answer to your questions."
+
+Asked ten questions while the journeys were being written (the option marked as the default was the one already
+taken), the product owner answered, verbatim:
+
+> "here are my answers: 1a, 2b, 3a, 4b, 5a, 6b, 7a, 8a, 9 - fine as of now, 10 - fine for now."
+
+The questions and the options chosen:
+1. The four application defects the journeys found (after Sign out, the next account to sign in was sent to the
+   previous account's page; accepting an invitation sent one more invitation lookup; the document viewer's
+   not-found page led to a second not-found page; retrying a job that no longer exists closed the dialog
+   silently): **a**, fix all four in the same pull request, with their tests, and change the journeys that
+   asserted the old behaviour.
+2. Users cannot make new recovery codes: **b**, build it now (an endpoint, a button on Account security, and a
+   journey step).
+3. Templates can only be deactivated, so journeys 36 and 38 leave inactive test templates behind: **a**, accept the
+   leftovers and add a follow-up for deleting templates that no draft uses.
+4. The expired invitation link: **b**, add a test-only command that expires an invitation, and the journey step.
+5. The lockout journey in Firefox and WebKit: **a**, run it in Chromium only.
+6. Shared test users (journeys 12 to 17 and 19 share one invited lawyer; journey 21 uses firm B's admin): **b**,
+   every journey makes its own fresh user, so a run needs a test stack with `VERDICTUM_RATE_LIMIT_ENABLED=false`.
+7. Journey 38 switches batch drafting on for the whole of firm A for a few minutes: **a**, keep it in the default
+   run and the weekly CI run.
+8. Firm B keeps the India categories and starter templates after journey 20, and one renamed inactive template per
+   run: **a**, accept it.
+9. The longer timeouts of journeys 35, 37 (5 minutes) and 38 (6 minutes): "fine as of now".
+10. The AI work split between firm A's admin and firm A's lawyer: "fine for now".
+
+Asked five more questions after the last group of journeys (India, languages, phone, accessibility), the product
+owner answered, verbatim:
+
+> "11a, 12b, 13a, 14b, 15a"
+
+11. The accessibility checker axe-core (`@axe-core/playwright`, MPL-2.0): **a**, install it as a development
+    dependency, so journeys 47 and 48 run its WCAG 2.0 to 2.2 A and AA rules (colour contrast included) besides
+    their own checks.
+12. Which axe impacts fail those journeys: **b**, critical, serious and moderate (minor ones are only reported).
+13. Firefox and WebKit: **a**, by hand only (`npm run e2e:browsers`); the weekly CI run stays Chromium only.
+14. The phone size: **b**, 390 × 844 and also a small phone, 360 × 740.
+15. The fifth defect (without Tesseract, an unreadable scanned page never shows its explanation): **a**, fix it in
+    the same pull request.
+
+Asked four more questions raised while the defects were fixed and the new features were built, the product owner
+answered, verbatim:
+
+> "16a, 17b, 18a, 19a"
+
+16. A link typed or pasted into a tab after its account signed out: **a**, only the account that signed out follows
+    it (any other account lands on the dashboard); a link opened in a new tab is followed by any account, as before.
+17. Back after a sign-out: **b**, the tab's own sign-out also covers a later page load reached with Back or Forward,
+    which then reaches the sign-in page without a return address (a link typed or pasted in keeps it, as in 16).
+18. Making new recovery codes: **a**, the user's other sessions stay signed in.
+19. The test-only command `expire-invitation`: **a**, allowed in every deployment (it only lets a pending invitation
+    expire, which is less than an administrator's Revoke, and it is audited).
+
+Asked four more questions on 2026-11-06, raised by the runs in three browsers and the review, the product owner
+answered, verbatim:
+
+> "20a, 21b, 22a, 23a"
+
+20. The blank page after *Sign out* followed at once by Back: **a**, keep the fix in the same pull request.
+21. Journey 14 tried all eight old recovery codes at sign-in, which made 20 two-step attempts for its fresh user (21
+    when the authenticator code needs its retry), the limit per user: **b**, try seven of them, which leaves room
+    for that retry.
+22. Journey 28 also leaves one inactive test template per run: **a**, accept it, as in 3a.
+23. The weekly CI run of all 47 journeys, about 30 to 40 minutes instead of 5 (about 130 to 170 of the 2,000 free
+    minutes a month): **a**, keep it weekly.
+
+What that means
+([FU-23](../../follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite), [testing.md
+§6.1](../../testing.md#61-functional-browser-journeys-playwright); where each answer can be changed:
+[frontend/e2e/README.md, Defaults you can change](../../../frontend/e2e/README.md#defaults-you-can-change)):
+- **The request:** 37 more journeys, 47 in all (11 to 19 accounts and sign-in, 20 to 29 administration, 30 to 38
+  cases, documents, analysis and drafting, 40 to 48 India, languages, phone width and accessibility), in one pull
+  request (#61). The questions were collected while the work went on, each with a default applied meanwhile and
+  changeable in one line, as asked.
+- **1a:** the four defects are fixed with their tests: the sign-out
+  ([OB-8](../../open-bugs.md#ob-8-after-sign-out-the-next-account-to-sign-in-was-sent-to-the-previous-accounts-page)),
+  the extra invitation lookup
+  ([OB-10](../../open-bugs.md#ob-10-accepting-an-invitation-sent-one-more-invitation-lookup)), the second not-found
+  page
+  ([OB-11](../../open-bugs.md#ob-11-the-document-viewers-not-found-page-for-an-inaccessible-case-led-to-a-second-not-found-page))
+  and the silent retry
+  ([OB-12](../../open-bugs.md#ob-12-retrying-a-job-that-no-longer-exists-closed-the-dialog-silently)); journeys 11,
+  19, 27 and 28 assert the new behaviour.
+- **2b:** `POST /api/auth/mfa/recovery-codes` (the password and a code; ten new codes replace every old one, shown
+  once; audited as `auth.mfa.recovery_codes_regenerated` with counts only; [api.md
+  §2.2](../../api.md#22-authentication-and-account-apiauth)), the button *Make new recovery codes* on *Account
+  security*, also when the firm requires two-step verification, and the steps of journey 14.
+- **3a:** journeys 36 and 38 keep leaving one inactive test template each per run, and so does journey 28 since its
+  cross-tenant write probes target objects of its own (a review finding of the same pull request); deleting a template
+  that no draft uses is [FU-25](../../follow-ups.md#fu-25-delete-a-template-that-no-draft-uses).
+- **4b:** the test-only command `python -m verdictum.cli expire-invitation` ([development.md
+  §7.2](../../development.md#72-testing-aid-expire-an-invitation)), audited as `invitation.expired`, and journey 11's
+  step for an expired link, which runs through the environment variable `E2E_CLI` and is skipped with an annotation
+  without it.
+- **5a:** journey 15 skips itself outside the Chromium project `functional`.
+- **6b:** `SHARE_ACCOUNT_USER = false`: journeys 12 to 17 and 19 each invite a fresh lawyer, and journey 21 a fresh
+  administrator. The test stacks therefore run with `VERDICTUM_RATE_LIMIT_ENABLED=false` (never production; the
+  per-account lockout stays on), the weekly CI run too since pull request #62. With the setting `true` the suite still
+  fits a stack with the limits on, one run per 15 minutes.
+- **7a:** journey 38 stays in the default run and the weekly CI run.
+- **8a:** firm B keeps the India categories and starter templates of journey 20 and one inactive renamed template per
+  run.
+- **9 and 10:** unchanged: the timeouts of journeys 35, 37 (5 minutes) and 38 (6 minutes), and the AI work of 35 as
+  firm A's lawyer and of 37 and 38 as firm A's admin.
+- **11a:** `@axe-core/playwright` 4.14.0 (MPL-2.0, development only; [third-party.md](../../third-party.md)) runs in
+  journeys 47 and 48. Its findings were fixed in the application where small and safe
+  ([OB-14](../../open-bugs.md#ob-14-an-open-dialog-or-drawer-gave-the-page-a-second-banner-landmark),
+  [OB-15](../../open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)); four are allow-listed with
+  their reasons as open defects ([OB-16 to OB-19](../../open-bugs.md#open)).
+- **12b:** `FAIL_IMPACTS` is critical, serious and moderate.
+- **13a:** the projects `functional-firefox` and `functional-webkit` have `default: false`; `npm run e2e:browsers`
+  runs all three engines by hand; the weekly CI run stays Chromium only.
+- **14b:** journeys 45 and 46 run at 390 × 844 and at 360 × 740 (`PHONE_SIZES`), four tests.
+- **15a:** the explanation of an unreadable scanned page shows without Tesseract too
+  ([OB-13](../../open-bugs.md#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation));
+  journeys 02 and 40 assert it. An empty page whose OCR run failed still lacks it
+  ([OB-20](../../open-bugs.md#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation)).
+- **16a:** after a sign-out, a link typed or pasted into the tab is followed only by the account that signed out; any
+  other account lands on its dashboard. A link opened in a new tab is followed by any account, as before.
+- **17b:** the tab's own sign-out also covers a later page load reached with Back or Forward (`SIGNED_OUT_HERE_KEY` in
+  `frontend/src/api/auth.ts`), which reaches the sign-in page without a return address
+  ([OB-9](../../open-bugs.md#ob-9-back-after-a-sign-out-still-reached-the-sign-in-page-with-the-previous-page-as-its-return-address));
+  journey 19 asserts both 16a and 17b.
+- **18a:** making new recovery codes keeps the user's other sessions signed in and does not rotate the current one;
+  journey 14 checks it with a second browser.
+- **19a:** `expire-invitation` is available in every deployment, like `create-admin`; its help and the documentation
+  call it a testing aid ([security.md](../../security.md#invitations-and-account-recovery)).
+- **20a:** the redirects of `RequireAuth` are keyed by the location and the sign-out's move to the sign-in page is
+  not held back by a transition
+  ([OB-21](../../open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address));
+  journey 19 presses Back at once and checks it in Chromium, Firefox and WebKit.
+- **21b:** `OLD_CODES_TRIED_AT_SIGN_IN` is 7 with a fresh user (the first six old codes and the last), so journey 14
+  makes at most 20 two-step attempts; 2 with a shared user, as before.
+- **22a:** journey 28 keeps its own inactive test template per run (see 3a).
+- **23a:** the workflow *Browser journeys* stays weekly (Monday) and runs all 47 journeys; pull request #62 raises its
+  time limit from 30 to 60 minutes.
+- **Not done:** the gaps the journeys still leave are follow-ups FU-26 to FU-32 (a visual comparison of key screens,
+  the batch-draft e-mail in a mail catcher, Safari on macOS, the second lockout and the 4-hour cap, the firm's AI
+  vision switch, upload refusals that need special files, AI output on a Hindi case) and the rows of [testing.md
+  §13](../../testing.md#13-gaps-and-next-steps).

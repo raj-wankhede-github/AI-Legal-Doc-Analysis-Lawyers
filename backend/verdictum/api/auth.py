@@ -18,8 +18,10 @@ Security properties (spec §4):
   admin can tell a stolen password without the code from a completed sign-in.
 * ``too_many_attempts`` (shown as "the account has been temporarily locked") is used only on the sign-in path:
   login, MFA verification. Invitation acceptance (no account exists yet) and the limits of the signed-in
-  account-security actions (password change, MFA setup, enable and disable) count every request and lock
-  nothing, so they answer the neutral ``rate_limited``.
+  account-security actions (password change, MFA setup, enable, disable and new recovery codes) count every
+  request and lock nothing, so they answer the neutral ``rate_limited``.
+* New recovery codes (``mfa/recovery-codes``) need the password and a second-factor code, like disabling MFA;
+  the new set replaces every earlier code at once and is returned once. No code reaches the audit trail.
 * ``GET /me`` re-issues the ``vd_csrf`` cookie when the browser's copy does not match the session (deleted or
   damaged cookie, master-key rotation), so reloading the app repairs ``403 csrf_failed``. The token is derived
   from the server-side session id, so this gives a caller nothing it could not already read.
@@ -79,6 +81,8 @@ from verdictum.schemas.auth import (
     MfaDisableRequest,
     MfaEnableRequest,
     MfaEnableResponse,
+    MfaRecoveryCodesRequest,
+    MfaRecoveryCodesResponse,
     MfaSetupResponse,
     MfaVerifyRequest,
     PasswordChangeRequest,
@@ -884,6 +888,68 @@ def mfa_disable(
     )
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/mfa/recovery-codes", response_model=MfaRecoveryCodesResponse)
+def mfa_recovery_codes(
+    body: MfaRecoveryCodesRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> MfaRecoveryCodesResponse:
+    """A new set of recovery codes, shown once; every earlier code stops working at the same moment.
+
+    The same proof as ``mfa/disable`` (the password and a TOTP or recovery code), and allowed when the firm
+    requires MFA, as MFA stays on. Other sessions are kept, as when MFA is disabled: the secret and the
+    sessions' second factor are unchanged, and a user who fears a stolen session ends it on Account security.
+    """
+    user = auth.user
+    if not user.mfa_enabled:
+        raise conflict("mfa_not_enabled", "Multi-factor authentication is not enabled")
+    enforce_rate_limit(request, f"mfa:user:{user.id}", MFA_USER_LIMIT, MFA_WINDOW_S)
+    if not verify_password(user.password_hash, body.password):
+        audit.record(
+            db,
+            action="auth.mfa.failure",
+            actor=user,
+            firm_id=user.firm_id,
+            target_type="user",
+            target_id=user.id,
+            request=request,
+            details={"stage": "recovery_codes", "reason": "bad_password"},
+        )
+        db.commit()
+        raise bad_request("invalid_password", "The password is incorrect")
+    method = _verify_second_factor(user, body.code, request)
+    if method is None:
+        audit.record(
+            db,
+            action="auth.mfa.failure",
+            actor=user,
+            firm_id=user.firm_id,
+            target_type="user",
+            target_id=user.id,
+            request=request,
+            details={"stage": "recovery_codes", "reason": "bad_code"},
+        )
+        db.commit()
+        raise bad_request("invalid_mfa_code", "The verification code is invalid")
+    settings = get_settings(request)
+    replaced = len(user.mfa_recovery_hashes or [])  # unused codes left (after the one just used, if any)
+    codes = mfa.generate_recovery_codes()
+    user.mfa_recovery_hashes = [mfa.hash_recovery_code(code, settings) for code in codes]
+    audit.record(
+        db,
+        action="auth.mfa.recovery_codes_regenerated",
+        actor=user,
+        firm_id=user.firm_id,
+        target_type="user",
+        target_id=user.id,
+        request=request,
+        details={"method": method, "new_codes": len(codes), "unused_codes_replaced": replaced},
+    )
+    db.commit()
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
 
 
 # --------------------------------------------------------------------------- sessions

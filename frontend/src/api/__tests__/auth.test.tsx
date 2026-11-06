@@ -12,6 +12,7 @@ import {
   makeMfaPendingMe,
   makeTaxonomy,
 } from '../../test/fixtures';
+import { stubNavigationType, unstubNavigationType } from '../../test/navigation';
 import { createTestQueryClient, TestProviders } from '../../test/utils';
 import {
   authKeys,
@@ -25,7 +26,11 @@ import {
   rememberShownUser,
   replaceMe,
   resetUserScopedCache,
+  RETURN_PATH_OWNER_KEY,
+  returnPathOwner,
   setMe,
+  SIGNED_OUT_HERE_KEY,
+  signedOutHere,
   takeCacheResetMark,
   taxonomyLabel,
   useAccounts,
@@ -364,6 +369,81 @@ describe('accounts of the browser (switch account)', () => {
     await act(() => result.current.logoutAll.mutateAsync());
     expect(lastShownUser(queryClient)).toBeNull();
     expect(lastShownUser(createTestQueryClient())).toBeNull();
+  });
+
+  it('marks the tab as signed out here when nobody is left, keeping whose return paths remain, until a user is shown', async () => {
+    installFetchMock()
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('POST', '/api/auth/logout-all', () => emptyResponse())
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'));
+    const { queryClient, wrapper } = setup(ME);
+    rememberShownUser(queryClient, ME.id);
+    expect(signedOutHere(queryClient)).toBe(false);
+    expect(returnPathOwner(queryClient)).toBe(ME.id);
+    const { result } = renderHook(() => ({ logout: useLogout(), logoutAll: useLogoutAll() }), { wrapper });
+
+    await act(() => result.current.logout.mutateAsync());
+    expect(signedOutHere(queryClient)).toBe(true);
+    // No "now signed in as" notice for the next sign-in, but a `next` still belongs to the account signed out.
+    expect(lastShownUser(queryClient)).toBeNull();
+    expect(returnPathOwner(queryClient)).toBe(ME.id);
+    // The layout shows someone again: the tab's own sign-out is over.
+    rememberShownUser(queryClient, OTHER.id);
+    expect(signedOutHere(queryClient)).toBe(false);
+    expect(returnPathOwner(queryClient)).toBe(OTHER.id);
+
+    // Sign out of all accounts likewise, the shown account owning the return paths.
+    act(() => setMe(queryClient, OTHER));
+    await act(() => result.current.logoutAll.mutateAsync());
+    expect(signedOutHere(queryClient)).toBe(true);
+    expect(returnPathOwner(queryClient)).toBe(OTHER.id);
+    // A new page load of this tab from a typed or pasted address still knows whose return paths remain, and is
+    // not signed out here (its `next` stays for that account; Back and Forward are the next test). A new tab
+    // knows nobody.
+    expect(signedOutHere(createTestQueryClient())).toBe(false);
+    expect(returnPathOwner(createTestQueryClient())).toBe(OTHER.id);
+    expect(window.sessionStorage.getItem(RETURN_PATH_OWNER_KEY)).toBe(OTHER.id);
+    window.sessionStorage.clear();
+    expect(returnPathOwner(createTestQueryClient())).toBeNull();
+  });
+
+  it('keeps its own sign-out for a later page load reached with Back or Forward, not for a typed or pasted link', async () => {
+    installFetchMock()
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', () => errorResponse(401, 'not_authenticated'));
+    const { queryClient, wrapper } = setup(ME);
+    rememberShownUser(queryClient, ME.id);
+    expect(window.sessionStorage.getItem(SIGNED_OUT_HERE_KEY)).toBeNull();
+    const { result } = renderHook(() => useLogout(), { wrapper });
+    await act(() => result.current.mutateAsync());
+    expect(window.sessionStorage.getItem(SIGNED_OUT_HERE_KEY)).not.toBeNull();
+    try {
+      // A new page load of the tab from an address typed or pasted in: its `next` stays, for the account signed out.
+      stubNavigationType('navigate');
+      expect(signedOutHere(createTestQueryClient())).toBe(false);
+      expect(returnPathOwner(createTestQueryClient())).toBe(ME.id);
+      // A new page load reached with Back or Forward: signed out here as well.
+      stubNavigationType('back_forward');
+      expect(signedOutHere(createTestQueryClient())).toBe(true);
+      // A user shown again ends it, for later page loads too.
+      rememberShownUser(createTestQueryClient(), OTHER.id);
+      expect(window.sessionStorage.getItem(SIGNED_OUT_HERE_KEY)).toBeNull();
+      expect(signedOutHere(createTestQueryClient())).toBe(false);
+    } finally {
+      unstubNavigationType();
+    }
+  });
+
+  it('does not mark the tab as signed out here when the next account takes over', async () => {
+    installFetchMock()
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', OTHER);
+    const { queryClient, wrapper } = setup(ME);
+    rememberShownUser(queryClient, ME.id);
+    const { result } = renderHook(() => useLogout(), { wrapper });
+    await act(() => result.current.mutateAsync());
+    expect(signedOutHere(queryClient)).toBe(false);
+    expect(returnPathOwner(queryClient)).toBe(ME.id);
   });
 
   it('endAllSessions repairs a damaged CSRF cookie once, and fails while the accounts may still be signed in', async () => {

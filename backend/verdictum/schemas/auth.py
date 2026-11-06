@@ -54,6 +54,13 @@ class MfaDisableRequest(StrictRequest):
     code: MfaCode
 
 
+class MfaRecoveryCodesRequest(StrictRequest):
+    """A new set of recovery codes: the current password and a second-factor code (TOTP or recovery code)."""
+
+    password: PasswordInput
+    code: MfaCode
+
+
 class UpdateMeRequest(StrictRequest):
     full_name: Annotated[FullName, AfterValidator(_non_empty)] | None = None
     locale: Locale | None = None
@@ -117,6 +124,12 @@ class MfaSetupResponse(BaseModel):
 
 
 class MfaEnableResponse(BaseModel):
+    recovery_codes: list[str] = Field(min_length=1)
+
+
+class MfaRecoveryCodesResponse(BaseModel):
+    """The new recovery codes, shown once; every earlier code no longer works."""
+
     recovery_codes: list[str] = Field(min_length=1)
 
 
