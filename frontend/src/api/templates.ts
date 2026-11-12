@@ -8,12 +8,14 @@
  * - `POST   /api/templates` (admin) → 201 {@link Template}
  * - `PUT    /api/templates/{id}` (admin) → {@link Template} (full replacement, bumps `version`)
  * - `DELETE /api/templates/{id}` (admin) → 204 (soft deactivation; existing drafts keep it)
+ * - `DELETE /api/templates/{id}?permanent=true` (admin) → 204 (deleted for good; only while no draft of
+ *   the firm was made from it, else 409 `template_in_use`)
  *
  * Responses are normalised (`normalizeTemplate`) before they reach React: enum values are
  * checked against allow-lists and malformed shapes degrade to empty values.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, apiPath } from './client';
+import { api, apiPath, hasErrorCode } from './client';
 import { isContentLanguage, type ContentLanguage, type Id, type IsoDateTime } from './types';
 
 // ---------------------------------------------------------------------------------------------
@@ -29,6 +31,9 @@ export const MAX_SECTION_TITLE = 200;
 export const MAX_SECTION_INSTRUCTIONS = 4000;
 export const MAX_SECTION_FIXED_TEXT = 8000;
 export const MAX_TAXONOMY_KEY = 64;
+
+/** The error of a permanent delete refused because drafts were made from the template (409). */
+export const TEMPLATE_IN_USE = 'template_in_use';
 
 /**
  * The only placeholders the backend replaces in fixed text (plain allow-listed string
@@ -83,6 +88,11 @@ export interface Template {
   version: number;
   sections: TemplateSection[];
   updated_at: IsoDateTime;
+  /**
+   * How many drafts of the firm were made from the template, for firm admins (`null` for other users,
+   * or when the server did not send it). At 0 the editor offers the permanent delete.
+   */
+  draft_count: number | null;
 }
 
 /** Body of `POST /api/templates` and `PUT /api/templates/{id}`. */
@@ -127,6 +137,11 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+/** A non-negative whole number, else `null`. */
+function asCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 function asOptionalKey(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
@@ -166,6 +181,7 @@ export function normalizeTemplate(value: unknown): Template | null {
     version: typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : 1,
     sections: sections.map(normalizeSection).filter((item): item is TemplateSection => item !== null),
     updated_at: asString(record['updated_at']),
+    draft_count: asCount(record['draft_count']),
   };
 }
 
@@ -227,6 +243,8 @@ export const templatesApi = {
   update: async (templateId: Id, body: TemplateInput): Promise<Template> =>
     normalizeTemplateOrThrow(await api.put<unknown>(apiPath`/api/templates/${templateId}`, body)),
   deactivate: (templateId: Id): Promise<void> => api.delete(apiPath`/api/templates/${templateId}`),
+  deletePermanently: (templateId: Id): Promise<void> =>
+    api.delete(apiPath`/api/templates/${templateId}`, { query: { permanent: 'true' } }),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -280,6 +298,30 @@ export function useDeactivateTemplate(templateId: Id) {
       queryClient.setQueryData<Template>(templateKeys.detail(templateId), (current) =>
         current ? { ...current, is_active: false } : current,
       );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: templateKeys.detail(templateId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: templateKeys.lists() }),
+      ]);
+    },
+  });
+}
+
+/**
+ * The permanent delete of a template no draft was made from. On success the template's cached detail is
+ * dropped (the caller leaves its page) and the lists reload; a `409 template_in_use` (a draft was made from
+ * it in the meantime) reloads the detail, whose `draft_count` then no longer offers the delete.
+ */
+export function useDeleteTemplate(templateId: Id) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => templatesApi.deletePermanently(templateId),
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey: templateKeys.detail(templateId), exact: true });
+      queryClient.removeQueries({ queryKey: templateKeys.detail(templateId), exact: true });
+      await queryClient.invalidateQueries({ queryKey: templateKeys.lists() });
+    },
+    onError: async (error) => {
+      if (!hasErrorCode(error, TEMPLATE_IN_USE)) return;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: templateKeys.detail(templateId), exact: true }),
         queryClient.invalidateQueries({ queryKey: templateKeys.lists() }),

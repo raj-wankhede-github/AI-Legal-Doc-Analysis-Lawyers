@@ -309,6 +309,18 @@ describe('AdminAuditPage', () => {
     }
   });
 
+  it('every template action the server writes has a label in every interface language', async () => {
+    // `template.*` of `backend/verdictum/api/templates.py`; `template.deleted` is the permanent delete (FU-25).
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const action of ['template.created', 'template.updated', 'template.deleted']) {
+        const key = action.replace(/\./g, '_');
+        expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${action}`).toBe(true);
+      }
+    }
+    expect(i18n.t('admin:audit.actions.template_deleted', { lng: 'en' })).toBe('Template deleted permanently');
+  });
+
   it('names an account switch, also one made by signing out of the account before', async () => {
     setup([
       makeAuditEntry({

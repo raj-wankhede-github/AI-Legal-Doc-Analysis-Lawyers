@@ -345,6 +345,7 @@
       "template_created": "Template created",
       "template_updated": "Template updated",
       "template_deactivated": "Template deactivated",
+      "template_deleted": "Template deleted permanently",
       "settings_updated": "Firm settings changed",
       "firm_legal_profile_changed": "Legal profile changed",
       "firm_defaults_installed": "Default categories and templates installed",

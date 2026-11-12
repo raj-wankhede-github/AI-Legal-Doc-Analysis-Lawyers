@@ -345,6 +345,7 @@
       "template_created": "टेम्पलेट बनाया गया",
       "template_updated": "टेम्पलेट अपडेट किया गया",
       "template_deactivated": "टेम्पलेट निष्क्रिय किया गया",
+      "template_deleted": "टेम्पलेट स्थायी रूप से हटाया गया",
       "settings_updated": "फ़र्म सेटिंग्स बदली गईं",
       "firm_legal_profile_changed": "विधिक प्रोफ़ाइल बदली गई",
       "firm_defaults_installed": "डिफ़ॉल्ट श्रेणियाँ और टेम्पलेट इंस्टॉल किए गए",

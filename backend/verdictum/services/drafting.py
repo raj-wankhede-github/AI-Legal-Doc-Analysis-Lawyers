@@ -63,6 +63,7 @@ from datetime import datetime
 from typing import Any, Literal, NoReturn
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from verdictum import jobs
@@ -140,6 +141,7 @@ from verdictum.services.templates import (
     placeholder_values,
     render_fixed_text,
     template_sections,
+    unknown_template,
 )
 from verdictum.services.usage import record_failure, record_usage
 from verdictum.timeutils import ensure_utc, utcnow
@@ -541,7 +543,10 @@ def create_draft(
     """Create a draft and enqueue its generation (caller commits — the job exists iff the draft does).
 
     ``batch``: generate it through the Message Batches API (the firm's setting, :func:`verdictum.ai.batch.
-    drafting_in_batch`)."""
+    drafting_in_batch`). Raises ``422 invalid_template`` (:func:`~verdictum.services.templates.
+    unknown_template`, after rolling the transaction back) when a permanent delete of the template committed
+    after the caller loaded it, so that the foreign key ``drafts.template_id`` refuses the draft."""
+    template_id = template.id
     sections = template_sections(template)
     request = _new_request("generate", user_id, **{BATCH_KEY: batch})
     now = utcnow()
@@ -549,7 +554,7 @@ def create_draft(
         id=uuid.uuid4(),
         firm_id=firm_id,
         case_id=case.id,
-        template_id=template.id,
+        template_id=template_id,
         template_version=template.version,
         title=(title or template.name)[:300],
         status="draft",
@@ -563,7 +568,17 @@ def create_draft(
         updated_at=now,
     )
     db.add(draft)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # The request is lost either way, so the transaction is rolled back (no savepoint: on SQLite one that
+        # opens the transaction commits when it is released, which would split the draft from its job). A
+        # template deleted in the meantime answers like one that was missing; any other cause is re-raised.
+        db.rollback()
+        exists = select(Template.id).where(Template.id == template_id, Template.firm_id == firm_id)
+        if db.scalar(exists) is not None:
+            raise
+        raise unknown_template() from None
     jobs.enqueue(
         db,
         firm_id=firm_id,

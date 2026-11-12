@@ -7,7 +7,7 @@
  * - a case made for a journey, deleted by a deferred clean-up (it outlives a timeout too);
  * - page labels as the UI shows them;
  * - ZIP archives made in the test (a Word file with a macro project);
- * - drafts and templates through the API.
+ * - drafts and templates through the API, and a journey's template deleted by a deferred clean-up.
  *
  * Nothing here prints a password or a secret; the journeys of these files show none.
  */
@@ -249,6 +249,27 @@ export interface TemplateRow {
   is_active: boolean;
   version: number;
   sections: TemplateSectionRow[];
+  /** The drafts of the firm made from it: a number for a firm admin, `null` for other users. */
+  draft_count: number | null;
+}
+
+/**
+ * Registers the permanent delete of the journey's template `templateId` (`DELETE
+ * /api/templates/{id}?permanent=true`, FU-25) with `deferCleanup` under `key`, as `account` (a firm
+ * admin): a `204`, or a `404` when it is already gone. A template that a draft uses cannot be
+ * deleted (`409 template_in_use`), so register it **after** the deletion of the case whose drafts
+ * use it: the file's `afterEach` runs the clean-ups in the order they were registered, and the
+ * case's drafts go with the case.
+ */
+export function deferTemplateDeletion(key: string, account: string, templateId: string, name: string): void {
+  deferCleanup(key, account, `delete the test template "${name}"`, async (page) => {
+    const result = await api(page, `/api/templates/${templateId}?permanent=true`, { method: 'DELETE' });
+    if (result.status !== 204 && result.status !== 404) {
+      throw new Error(
+        `DELETE /api/templates/${templateId}?permanent=true answered HTTP ${result.status} (${result.code ?? 'no code'})`,
+      );
+    }
+  });
 }
 
 /** The firm's active template named `name` (exactly); throws when there is none. */

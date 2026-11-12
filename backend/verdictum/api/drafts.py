@@ -30,7 +30,7 @@ from verdictum.api.deps import (
     get_settings,
     rate_limit,
 )
-from verdictum.errors import AppError, conflict, not_found, validation_failed
+from verdictum.errors import conflict, not_found, validation_failed
 from verdictum.models import Case, CaseMember, Draft, DraftVersion, Template, User
 from verdictum.schemas.common import UserRef
 from verdictum.schemas.drafts import (
@@ -46,7 +46,7 @@ from verdictum.schemas.drafts import (
     VersionInfo,
 )
 from verdictum.services import audit, docx_export, drafting
-from verdictum.services.templates import template_sections
+from verdictum.services.templates import template_sections, unknown_template
 from verdictum.services.usage import check_budget
 from verdictum.timeutils import utcnow
 
@@ -156,9 +156,7 @@ def create_draft(
         select(Template).where(Template.id == body.template_id, Template.firm_id == auth.firm_id)
     )
     if template is None or not template_sections(template):
-        raise AppError(
-            "invalid_template", 422, "Unknown template", {"fields": {"template_id": ["unknown_template"]}}
-        )
+        raise unknown_template()
     if not template.is_active:
         raise conflict("template_inactive", "The template has been deactivated")
     drafting.ensure_documents_ready(db, auth.firm_id, case.id)

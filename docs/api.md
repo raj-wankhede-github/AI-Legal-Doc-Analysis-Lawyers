@@ -827,17 +827,17 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 | GET | `/api/templates/{template_id}` | Full, any firm role | — | — | 200 |
 | POST | `/api/templates` | Full; firm `admin` | yes | — | 201 |
 | PUT | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 200 |
-| DELETE | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 204 |
+| DELETE | `/api/templates/{template_id}` (`?permanent=true`: for good) | Full; firm `admin` | yes | — | 204 |
 
 **`GET /api/templates`**
 
 - **Query:** `case_type?`, `procedural_stage?`, `objective?`, `language?`, `include_inactive` (honoured for firm admins only).
 - **Filters:** a taxonomy filter also matches templates that leave that field unrestricted (`null`); `language` matches exactly.
-- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, is_starter, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at}`. `is_starter` marks a template shipped with a legal profile.
+- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, is_starter, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at, draft_count}`. `is_starter` marks a template shipped with a legal profile. `draft_count` (since 2026-11-12, [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)) is the number of drafts of the firm made from the template, all cases included, for firm admins (the editor offers the permanent delete at 0); lawyers and assistants get `null`.
 
 **`GET /api/templates/{template_id}`**
 
-- **Returns:** one `TemplateOut`, active or not, for any firm role. Only the list endpoint hides inactive templates from non-admins.
+- **Returns:** one `TemplateOut`, active or not, for any firm role, with `draft_count` as in the list. Only the list endpoint hides inactive templates from non-admins.
 
 **`POST /api/templates`**
 
@@ -871,8 +871,14 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 
 **`DELETE /api/templates/{template_id}`**
 
-- **Behaviour:** *deactivates* the template (soft delete, idempotent), so existing drafts keep it. Deactivated templates cannot start new drafts (`409 template_inactive`). There is no hard delete.
+- **Behaviour:** *deactivates* the template (soft delete, idempotent), so existing drafts keep it. Deactivated templates cannot start new drafts (`409 template_inactive`). The permanent delete (`?permanent=true`) follows below.
 - **Audit:** `template.updated` (`change: "deactivated"`), only when the template was active.
+
+**`DELETE /api/templates/{template_id}?permanent=true`**
+
+- **Behaviour** (since 2026-11-12, [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)): deletes the template for good, active or inactive, when no draft of the firm was made from it (`draft_count` 0): the row is gone, and the id answers `404 not_found` afterwards. A default or starter template of the legal profile deleted this way comes back with `POST /api/admin/settings/install-defaults` (*Install missing defaults*), which matches templates by name. The foreign key `drafts.template_id` refuses the delete in the database as well, also for a draft created at the same moment (the same `409`); a draft that the delete beats is refused with `422 invalid_template` (§2.10). Of two permanent deletes at the same moment, the one that comes second finds no row and answers `404`, so the template is deleted and audited once.
+- **Errors:** `409 template_in_use` (`details.draft_count`) while a draft of the firm refers to the template, which stays unchanged (it can still be deactivated); `404 not_found` for another firm's template, as for an unknown id, and for a template deleted in the meantime; `403 forbidden` for lawyers and assistants.
+- **Audit:** `template.deleted` with `{name, language, is_starter, version}`.
 
 ### 2.10 Drafts
 
@@ -895,7 +901,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 - **Body:** `{template_id, title?: ≤ 300 (defaults to the template name), instructions?: ≤ 4000}`.
 - **Effects:** creates the draft with `status: "draft"`, `current_version_no: 0` and `generation_state: "running"`, and enqueues `draft.generate`. Where the firm's administrator switched batch drafting on and the deployment allows it (not on Bedrock, not with `VERDICTUM_AI_BATCH_ENABLED=false`), the draft is generated through the Message Batches API at half price (`generation_mode: "batch"`; ready within 24 hours; the lawyer gets an e-mail when it is ready or failed, [ai-costs.md §5.6](ai-costs.md#56-batch-drafting)).
 - **Returns:** `DraftSummary` = `{id, case_id, title, template {id, name}, status, current_version_no, generation_state, generation_progress {done, total}, generation_error_code, generation_mode, created_at, updated_at}`. `generation_mode` (since 2026-11-03) is `batch` while the pending generation runs in batch mode and `standard` otherwise, also when the draft is idle.
-- **Errors:** `402 ai_budget_exceeded`, `422 invalid_template` (`fields.template_id: ["unknown_template"]`: unknown template or no sections), `409 template_inactive`, `409 no_documents_ready`.
+- **Errors:** `402 ai_budget_exceeded`, `422 invalid_template` (`fields.template_id: ["unknown_template"]`: unknown template or no sections, also when a permanent delete of the template commits while the draft is being created), `409 template_inactive`, `409 no_documents_ready`.
 - **Note:** the drafting endpoints check for at least one `ready` document (`drafting.ensure_documents_ready`), while analysis and Q&A require a ready document *with extracted text*. If the only ready documents have no text, the request is accepted and the job then fails with `no_documents_ready`.
 - **Audit:** `draft.created` (template id and version, whether instructions were given, and `batch`: whether it is generated in batch mode).
 
@@ -1216,6 +1222,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `invalid_template` | 422 | Unknown template, template without sections, or a taxonomy key that does not exist |
 | `duplicate_section_key` | 422 | Section keys must be unique; `details.fields` and `details.key` |
 | `template_inactive` | 409 | The chosen template has been deactivated |
+| `template_in_use` | 409 | `DELETE /api/templates/{template_id}?permanent=true` while drafts of the firm were made from the template; `details.draft_count` |
 | `generation_in_progress` | 409 | The draft is being generated or revised; try again later |
 | `draft_final` | 409 | Final drafts cannot be edited or revised; an owner must reopen the draft first |
 | `version_conflict` | 409 | `base_version_no` is stale; `details.current_version_no` |
@@ -1281,7 +1288,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
-| Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
+| Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
@@ -1312,6 +1319,13 @@ New recovery codes and the test-only CLI command (since 2026-11-05):
 |---|---|---|
 | `auth.mfa.recovery_codes_regenerated` | `POST /api/auth/mfa/recovery-codes`; actor and target the user | `{method, new_codes, unused_codes_replaced}`: the second factor used (`totp` or `recovery_code`), the number of new codes (10) and of earlier codes still unused; never a code (a key named `recovery_codes` would be redacted) |
 | `invitation.expired` | `python -m verdictum.cli expire-invitation`, a testing aid for the browser journeys ([Development §7.2](development.md#72-testing-aid-expire-an-invitation)); `actor` is `null`, `target_type` `invitation`, written in the invitation's firm | `{email, role, via: "cli"}` |
+
+The permanent delete of a template (since 2026-11-12,
+[FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)):
+
+| Action | Written by | `details` |
+|---|---|---|
+| `template.deleted` | `DELETE /api/templates/{template_id}?permanent=true`; actor the administrator, `target_type` `template`, `target_id` the deleted template's id | `{name, language, is_starter, version}` |
 
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 

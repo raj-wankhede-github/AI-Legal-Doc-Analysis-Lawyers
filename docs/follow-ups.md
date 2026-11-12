@@ -53,8 +53,8 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
 left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
 #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
-request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60) and FU-23
-the same day (pull request #61); they are under "Done".
+request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
+the same day (pull request #61) and FU-25 on 2026-11-12 (pull request #65); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -97,37 +97,6 @@ the same day (pull request #61); they are under "Done".
 - **Where it is referenced:** this file only. Related: the review status in [translations.md](translations.md) and
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
-
-### FU-25: Delete a template that no draft uses
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23, at the product owner's answer "3a" ("accept the leftovers and add a
-  follow-up for deleting templates that no draft uses",
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)).
-- **Area:** templates (`backend/verdictum/api/templates.py`, `services/templates.py`; the template editor in
-  `frontend/src/features/templates/`).
-- **Priority:** Low (an inactive template is hidden unless *Include inactive templates* is on; nobody is blocked).
-- **Today:** `DELETE /api/templates/{template_id}` only deactivates a template (soft delete, `template.updated` with
-  `change: "deactivated"`), so that existing drafts keep it (`drafts.template_id` refers to it); there is no hard
-  delete. A template made by mistake, or by a test, stays in the firm for good. Browser journeys 28, 36 and 38 leave
-  one inactive `E2E template <stamp>-<n>` each per run in firm A ([frontend/e2e/README.md, Data
-  policy](../frontend/e2e/README.md#data-policy)).
-- **Why it matters:** the inactive list grows with every template that was tried and dropped, and with every journey
-  run on a test stack; a firm cannot tidy it.
-- **Proposal:** a permanent delete for a template that no draft refers to: for example `DELETE
-  /api/templates/{template_id}?permanent=true` (firm admin only), refused with `409 template_in_use` while any draft
-  of the firm refers to it, audited as a new action `template.deleted` (name, language, starter flag); a *Delete
-  permanently* button in the template editor for such a template, with a confirmation. A starter template deleted this
-  way comes back with *Install missing defaults*. Journeys 28, 36 and 38 then delete their templates at the end instead
-  of deactivating them. No schema change is needed (the foreign key already guards drafts).
-- **Size:** Small.
-- **How to check it once done:** pytest: the permanent delete of an unused template (`204`, the row gone, the audit
-  row), the refusal of one a draft uses (`409 template_in_use`, the template unchanged), another firm's template
-  (`404`), a lawyer (`403`); Vitest for the button and its confirmation; journeys 28, 36 and 38 leave no template
-  behind.
-- **Where it is referenced:** [frontend/e2e/README.md](../frontend/e2e/README.md#defaults-you-can-change), [testing.md
-  §6.1](testing.md#61-functional-browser-journeys-playwright),
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05).
 
 ### FU-26: Compare a few key screens with screenshot baselines
 
@@ -289,6 +258,71 @@ the same day (pull request #61); they are under "Done".
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
 ## Done
+
+### FU-25: Delete a template that no draft uses
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  `DELETE /api/templates/{template_id}?permanent=true` (firm admins only) deletes a template, active or inactive, that
+  no draft of the firm was made from, audited as the new action `template.deleted` with `{name, language, is_starter,
+  version}`. While a draft refers to it, the answer is `409 template_in_use` with `details.draft_count` and the template
+  stays unchanged; the foreign key `drafts.template_id` refuses the delete in the database too, also for a draft made at
+  the same moment (the same `409`). A new draft that a committed delete beats is refused with `422 invalid_template`, as
+  for a missing template (not a `500`), and of two permanent deletes at the same moment the second finds no row and
+  answers `404`, so the template is deleted and audited once. Another firm's template answers `404`, a lawyer or an
+  assistant `403`. No schema change. Template responses carry `draft_count` for firm admins (`null` for the other
+  roles), so the editor (`frontend/src/features/templates/TemplateForm.tsx`) offers *Delete permanently* only at 0, not
+  while the form has unsaved changes, with a confirmation that names *Install missing defaults* and says that it cannot
+  be undone, and then returns to the template list; for a template that drafts use it shows their number and why it can
+  only be deactivated, and a `409` in between reloads the template and says why in a notification. A starter or default
+  template deleted this way comes back with *Install missing defaults*. The audit log labels the new action in all four
+  languages. Journeys 28, 36 and 38 delete their templates at the end (`deferTemplateDeletion` in
+  `frontend/e2e/functional/support-g3.ts`, registered after the case that holds the template's draft; journey 36 in the
+  editor), so they leave no template behind. Checked with pytest (`test_templates_api.py`: an unused and an inactive
+  template deleted, `204`, the row gone, the audit row; `409 template_in_use` for a template two drafts use, unchanged;
+  the foreign key refusing a draft the count missed; a delete that finds no row, `404` without an audit row; `404` for
+  another firm's admin, `403` for a lawyer and an assistant, the CSRF check; a deleted Marathi starter template back
+  after *Install missing defaults*; `draft_count` for admins only; `test_drafts_api.py`: `422 invalid_template` for a
+  draft whose template is deleted meanwhile), on PostgreSQL 17 with `test-pg.sh -k`
+  (`test_postgres_rls.py::test_template_permanent_delete_as_the_app_role`, as the application role: the `DELETE` grant,
+  RLS hiding another firm's template, the foreign key, and the API flow with `204`, `409` and `404`;
+  `test_template_permanent_delete_races_as_the_app_role`: a second permanent delete and a new draft that wait for
+  another transaction's uncommitted delete of the template answer `404` and `422` once it commits, and nothing is
+  audited; and the new tests of `test_templates_api.py` and `test_drafts_api.py`), with Vitest
+  (`pages/__tests__/TemplatePages.test.tsx`: the button, its confirmation and the way back to the list, the note for a
+  template that drafts use, the `409`; `api/__tests__/templates.test.ts`; the audit label in
+  `pages/__tests__/AdminAuditPage.test.tsx`) and with journeys 28, 36 and 38 on a development stack, each twice in a
+  row and alone, with no `E2E template` left in its database afterwards.
+- **Raised:** 2026-11-05, in the work on FU-23, at the product owner's answer "3a" ("accept the leftovers and add a
+  follow-up for deleting templates that no draft uses",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)).
+- **Area:** templates (`backend/verdictum/api/templates.py`, `services/templates.py`; the template editor in
+  `frontend/src/features/templates/`).
+- **Priority:** Low (an inactive template is hidden unless *Include inactive templates* is on; nobody is blocked).
+- **Before:** `DELETE /api/templates/{template_id}` only deactivated a template (soft delete, `template.updated` with
+  `change: "deactivated"`), so that existing drafts keep it (`drafts.template_id` refers to it); there was no hard
+  delete. A template made by mistake, or by a test, stayed in the firm for good. Browser journeys 28, 36 and 38 left
+  one inactive `E2E template <stamp>-<n>` each per run in firm A ([frontend/e2e/README.md, Data
+  policy](../frontend/e2e/README.md#data-policy)).
+- **Why it matters:** the inactive list grows with every template that was tried and dropped, and with every journey
+  run on a test stack; a firm cannot tidy it.
+- **Proposal:** a permanent delete for a template that no draft refers to: for example `DELETE
+  /api/templates/{template_id}?permanent=true` (firm admin only), refused with `409 template_in_use` while any draft
+  of the firm refers to it, audited as a new action `template.deleted` (name, language, starter flag); a *Delete
+  permanently* button in the template editor for such a template, with a confirmation. A starter template deleted this
+  way comes back with *Install missing defaults*. Journeys 28, 36 and 38 then delete their templates at the end instead
+  of deactivating them. No schema change is needed (the foreign key already guards drafts).
+- **Size:** Small.
+- **How to check it once done:** pytest: the permanent delete of an unused template (`204`, the row gone, the audit
+  row), the refusal of one a draft uses (`409 template_in_use`, the template unchanged), another firm's template
+  (`404`), a lawyer (`403`); Vitest for the button and its confirmation; journeys 28, 36 and 38 leave no template
+  behind.
+- **Where it is referenced:** [frontend/e2e/README.md](../frontend/e2e/README.md#defaults-you-can-change), [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) and §5,
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05); since it was done also
+  [api.md §2.9](api.md#29-templates) and §5, [workflows.md §6.9](workflows.md#69-templates),
+  [translations.md](translations.md) and [requirements-traceability.md](requirements-traceability.md) (FR-16).
 
 ### FU-23: Cover more of the application with the functional Playwright suite
 

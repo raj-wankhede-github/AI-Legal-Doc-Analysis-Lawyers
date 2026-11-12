@@ -1016,7 +1016,9 @@ Each section is one of two kinds:
   are replaced, e.g. `{{case.reference_no}}`, `{{today}}` and `{{firm.name}}`; anything else stays
   literal and is flagged for review.
 
-Saving bumps the template version. Each draft records the template version it was generated from.
+Saving bumps the template version. Each draft records the template version it was generated from. Deactivating
+a template keeps it for its drafts but offers it for no new one; a template that no draft was made from can also
+be deleted permanently (*Végleges törlés*, since 2026-11-12).
 
 The repository ships four Hungarian default templates as data in
 `backend/verdictum/services/template_library.py`:

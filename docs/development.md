@@ -275,9 +275,9 @@ cd backend
 After signing in, the administrator must create at least one **case type** and one **procedural stage**
 (Admin → Settings) before the first case can be created. The CLI seeds no taxonomy unless `--install-defaults` is
 given; Admin → Settings → *Install missing defaults* installs the legal profile's default categories and templates at
-any time. Drafting templates are created by a firm administrator under Sablonok (Templates); creating, replacing and
-deactivating templates is admin-only. The full first-time setup is in
-[Workflows §6.1](workflows.md#61-first-time-setup).
+any time. Drafting templates are created by a firm administrator under Sablonok (Templates); creating, replacing,
+deactivating and permanently deleting templates (the last only while no draft uses one) is admin-only. The full
+first-time setup is in [Workflows §6.1](workflows.md#61-first-time-setup).
 
 ### 7.1 Demo data
 

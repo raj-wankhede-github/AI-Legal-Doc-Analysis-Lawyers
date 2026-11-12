@@ -17,22 +17,31 @@ Template language: it must be one of the output languages of the firm's legal pr
 changed (Hungarian firms: ``hu`` only). A ``PUT`` that keeps the stored language is accepted even when the
 profile no longer allows it (after a profile switch), so old templates stay editable. ``is_starter`` marks a
 starter template of a legal profile (a lawyer must review it before use).
+
+Removing a template: deactivation (a soft delete) keeps it for the drafts made from it; the permanent
+delete (FU-25) removes a template that no draft of the firm refers to and is refused with ``409
+template_in_use`` otherwise. The foreign key ``drafts.template_id`` (no ``ON DELETE``) guards the same rule in
+the database, also against a draft created at the same moment (a draft that loses that race is refused with
+``422 invalid_template``, as for a missing template); of two permanent deletes at the same moment, the second
+finds nothing (``404``). A default or starter template deleted this way is installed again by *Install missing
+defaults*, which matches templates by name.
 """
 
 from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from verdictum.errors import AppError, not_found, validation_failed
+from verdictum.errors import AppError, conflict, not_found, validation_failed
 from verdictum.languages import (
     MONTH_NAMES,
     ContentLanguage,
@@ -41,12 +50,14 @@ from verdictum.languages import (
     profile_spec,
 )
 from verdictum.legal_content import strip_starter_disclaimer
-from verdictum.models import Case, Firm, TaxonomyItem, Template
+from verdictum.models import Case, Draft, Firm, TaxonomyItem, Template
 from verdictum.schemas.templates import TemplateIn
 from verdictum.services import taxonomy
 from verdictum.services.template_library import DEFAULT_TEMPLATES, TemplateSpec
 from verdictum.timeutils import utcnow
 
+# The error code of a permanent delete refused because drafts refer to the template.
+TEMPLATE_IN_USE = "template_in_use"
 ALLOWED_PLACEHOLDERS: tuple[str, ...] = (
     "case.title",
     "case.reference_no",
@@ -443,6 +454,72 @@ def deactivate_template(db: Session, template: Template) -> bool:
     return was_active
 
 
+def template_draft_counts(
+    db: Session, firm_id: uuid.UUID, template_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """How many drafts of the firm were made from each of ``template_ids`` (every id is a key, 0 included).
+
+    Counts every draft of the firm, also those in cases the caller is not a member of: the permanent delete
+    depends on all of them. One grouped query.
+    """
+    counts = dict.fromkeys(template_ids, 0)
+    if not counts:
+        return counts
+    rows = db.execute(
+        select(Draft.template_id, func.count(Draft.id))
+        .where(Draft.firm_id == firm_id, Draft.template_id.in_(list(counts)))
+        .group_by(Draft.template_id)
+    )
+    for template_id, count in rows:
+        counts[template_id] = int(count)
+    return counts
+
+
+def template_draft_count(db: Session, firm_id: uuid.UUID, template_id: uuid.UUID) -> int:
+    """How many drafts of the firm were made from the template (see :func:`template_draft_counts`)."""
+    return template_draft_counts(db, firm_id, [template_id])[template_id]
+
+
+def template_in_use(draft_count: int) -> AppError:
+    """``409 template_in_use``: drafts refer to the template, so it can be deactivated but not deleted."""
+    return conflict(
+        TEMPLATE_IN_USE,
+        "Drafts were made from this template; it can be deactivated but not deleted",
+        {"draft_count": draft_count},
+    )
+
+
+def unknown_template() -> AppError:
+    """``422 invalid_template``: a new draft names a template the firm does not have (any more)."""
+    return AppError(
+        "invalid_template", 422, "Unknown template", {"fields": {"template_id": ["unknown_template"]}}
+    )
+
+
+def delete_template(db: Session, template: Template) -> None:
+    """Permanent delete of a template that no draft of the firm refers to (executed, not committed).
+
+    Raises ``409 template_in_use`` while a draft refers to it. Should a draft appear between the count and
+    the delete, the foreign key ``drafts.template_id`` refuses the delete and the same 409 is raised; the
+    transaction is then rolled back (the caller only reports the error). Raises ``404 not_found`` when the
+    delete finds no row: a concurrent permanent delete of the same template committed first (on PostgreSQL
+    this ``DELETE`` waits for it), so only that request deletes and audits the template.
+    """
+    firm_id, template_id = template.firm_id, template.id
+    in_use = template_draft_count(db, firm_id, template_id)
+    if in_use:
+        raise template_in_use(in_use)
+    try:
+        result = db.execute(delete(Template).where(Template.id == template_id, Template.firm_id == firm_id))
+    except IntegrityError:
+        # The foreign key saw a draft that the count did not (made in the meantime): at least one. No
+        # savepoint: on SQLite one that opens the transaction commits when it is released.
+        db.rollback()
+        raise template_in_use(max(1, template_draft_count(db, firm_id, template_id))) from None
+    if getattr(result, "rowcount", 0) != 1:
+        raise not_found()
+
+
 # --------------------------------------------------------------------------- defaults (seed)
 def missing_taxonomy(
     db: Session, firm_id: uuid.UUID, specs: Sequence[TemplateSpec] = DEFAULT_TEMPLATES
@@ -494,10 +571,12 @@ def install_default_templates(
 __all__ = [
     "ALLOWED_PLACEHOLDERS",
     "HU_MONTHS",
+    "TEMPLATE_IN_USE",
     "RenderedText",
     "create_template",
     "deactivate_template",
     "default_output_language",
+    "delete_template",
     "format_date",
     "get_template",
     "hu_date",
@@ -510,8 +589,12 @@ __all__ = [
     "render_fixed_text",
     "replace_template",
     "section_dicts",
+    "template_draft_count",
+    "template_draft_counts",
+    "template_in_use",
     "template_language",
     "template_sections",
     "unknown_placeholders",
+    "unknown_template",
     "validate_template",
 ]

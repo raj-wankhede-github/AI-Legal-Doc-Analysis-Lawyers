@@ -10,12 +10,12 @@ from typing import Any
 
 import pytest
 from docx import Document as load_docx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from tests.factories import login, make_case, make_document, make_firm, make_user, run_jobs
 from tests.test_drafts_helpers import DraftingWorld, section, setup_drafting, setup_drafting_in
 from verdictum.legal_content.in_templates import S138_NOTICE_MR
-from verdictum.models import AuditEvent, Draft, DraftVersion, Job
+from verdictum.models import AuditEvent, Draft, DraftVersion, Job, Template
 from verdictum.services import drafting
 
 PAGES = [
@@ -178,6 +178,30 @@ def test_create_rejects_unknown_foreign_and_inactive_templates(world, clients, a
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "template_inactive"
     assert db.scalar(select(Draft)) is None and db.scalar(select(Job)) is None
+
+
+def test_create_answers_unknown_template_when_a_permanent_delete_wins(world, clients, db, monkeypatch):
+    """A permanent delete of the template (FU-25) that commits after the request loaded the template: the
+    foreign key ``drafts.template_id`` refuses the draft and the request answers ``422 invalid_template``, as
+    for a template missing from the start, instead of a 500. The delete is stood in for by another session
+    that commits it during the request; ``test_postgres_rls`` runs the real race on PostgreSQL."""
+    template = world.template("ellenkerelem")  # no draft uses it
+    real_check = drafting.ensure_documents_ready
+
+    def check_then_lose_the_template(session: Any, firm_id: uuid.UUID, case_id: uuid.UUID) -> None:
+        real_check(session, firm_id, case_id)
+        db.execute(delete(Template).where(Template.id == template.id))
+        db.commit()
+
+    monkeypatch.setattr(drafting, "ensure_documents_ready", check_then_lose_the_template)
+    url = f"/api/cases/{world.case.id}/drafts"
+    response = clients["editor"].post(url, json={"template_id": str(template.id)})
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_template"
+    assert error["details"] == {"fields": {"template_id": ["unknown_template"]}}
+    assert db.scalar(select(Draft)) is None and db.scalar(select(Job)) is None
+    assert db.scalar(select(AuditEvent).where(AuditEvent.action == "draft.created")) is None
 
 
 @pytest.fixture

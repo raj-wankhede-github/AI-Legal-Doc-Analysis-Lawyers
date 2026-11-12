@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { installFetchMock } from '../../test/fetchMock';
+import { emptyResponse, installFetchMock } from '../../test/fetchMock';
 import { cleanTemplateFilters, normalizeTemplate, templateKeys, templatesApi } from '../templates';
 
 const TEMPLATE = {
@@ -35,6 +35,27 @@ describe('normalizeTemplate', () => {
       language: '',
       is_starter: false,
     });
+  });
+
+  it('keeps the draft count a firm admin gets, and null for anything else', () => {
+    expect(normalizeTemplate({ ...TEMPLATE, draft_count: 0 })?.draft_count).toBe(0);
+    expect(normalizeTemplate({ ...TEMPLATE, draft_count: 3 })?.draft_count).toBe(3);
+    expect(normalizeTemplate({ ...TEMPLATE, draft_count: null })?.draft_count).toBeNull();
+    expect(normalizeTemplate(TEMPLATE)?.draft_count).toBeNull();
+    for (const draft_count of [-1, 1.5, '0', true]) {
+      expect(normalizeTemplate({ ...TEMPLATE, draft_count })?.draft_count).toBeNull();
+    }
+  });
+});
+
+describe('template removal', () => {
+  it('deactivates with a plain DELETE and deletes for good with ?permanent=true', async () => {
+    const path = `/api/templates/${TEMPLATE.id}`;
+    const api = installFetchMock().on('DELETE', path, () => emptyResponse(204));
+    await templatesApi.deactivate(TEMPLATE.id);
+    await templatesApi.deletePermanently(TEMPLATE.id);
+    const calls = api.callsTo('DELETE', path);
+    expect(calls.map((call) => call.url.search)).toEqual(['', '?permanent=true']);
   });
 });
 

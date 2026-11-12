@@ -637,7 +637,7 @@ only from the case role.
 | View case metadata without membership | `GET /api/cases/{id}` | Yes (metadata only) | No (404) | No (404) |
 | Manage members of any firm case (including adding themselves; audited `self_added`) | `POST/PATCH/DELETE /api/cases/{id}/members…` | Yes | owner only | owner only |
 | Read templates | `GET /api/templates`, `GET /api/templates/{id}` | Yes (inactive too) | Yes | Yes |
-| Create, replace or deactivate templates | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
+| Create, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
 | Directory, taxonomy, meta | `GET /api/users/directory`, `/api/taxonomy`, `/api/meta` | Yes | Yes | Yes |
 | Own account (profile, password, MFA, sessions) | `/api/auth/*` | Yes | Yes | Yes |
 | Admin console: users, invitations, settings and budget, usage, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
@@ -1062,7 +1062,7 @@ items, depth 4). Recorded actions:
 | Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported` |
 | System | `firm.ai_budget_threshold_reached` (no actor): the firm first reached 90% or 100% of its monthly AI budget in a UTC month; once per threshold and month |
 
 Admins can filter the log (`GET /api/admin/audit`) and export it as CSV

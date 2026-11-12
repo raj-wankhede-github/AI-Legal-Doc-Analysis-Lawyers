@@ -11,7 +11,10 @@
  *   admin edits it (version 2, the dialog shows the new name), then deactivates it (not while there
  *   are unsaved changes): it leaves the list (shown with *Include inactive templates*), the dialog
  *   no longer offers it, and a draft from it is refused (409 `template_inactive`). A lawyer sees the
- *   templates read-only and may not create one (403).
+ *   templates read-only and may not create one (403). Finally the admin deletes it permanently (FU-25;
+ *   no draft was made from it; not while there are unsaved changes): gone from the list, inactive
+ *   templates included, and from the API (404), audited as `template.deleted`. The seeded
+ *   payment-demand template, which the sample case's draft uses, offers no permanent delete and says why.
  * - 37: on a draft of the payment-demand starter template (the sample documents, so the demo
  *   provider writes the sample case's draft), the admin, its case owner, moves through the flagged
  *   paragraphs with *Next flagged paragraph* (it wraps around), clears a flag in edit mode (a new
@@ -32,9 +35,10 @@
  *   the Docker stack and in CI).
  *
  * Data: every journey creates its own cases (deleted at the end, also after a failure or a timeout:
- * `deferCleanup`, the file's `afterEach`). Templates cannot be deleted: 36 and 38 leave one
- * deactivated template each per run (unique names `E2E template <stamp>`); 36's restore deactivates
- * it should the journey stop early. 38 restores the firm's batch-drafting switch (firm-wide state).
+ * `deferCleanup`, the file's `afterEach`). 36 and 38 delete their templates permanently (unique names
+ * `E2E template <stamp>`; FU-25): 36 in the editor, 38 after its case, which takes the template's draft
+ * along; the restore does it should a journey stop early, so no template stays behind. 38 restores the
+ * firm's batch-drafting switch (firm-wide state).
  *
  * AI (30 requests per hour and user): firm A's admin makes 4 per run here (36: the refused draft of
  * the inactive template; 37: the draft and its revision; 38: the batch draft); journeys 04 and 28 add 3.
@@ -51,7 +55,6 @@ import {
   apiResponse,
   closePage,
   deferAiSettingsRestore,
-  deferCleanup,
   downloadBytes,
   expect,
   failOnRateLimit,
@@ -64,6 +67,7 @@ import {
   recordRequests,
   runCleanup,
   runDeferredCleanups,
+  settleCleanup,
   signInAs,
   taxonomy,
   taxonomyLabel,
@@ -77,6 +81,7 @@ import {
   caseWithDocuments,
   cleanUpNow,
   confirmDialog,
+  deferTemplateDeletion,
   dialogNamed,
   draftDetail,
   type DraftParagraphRow,
@@ -91,14 +96,6 @@ import {
   type TemplateRow,
   waitForDraft,
 } from './support-g3';
-
-/** Registers the deactivation of the template `templateId` (soft delete; templates cannot be deleted). */
-function deferTemplateDeactivation(key: string, templateId: string, name: string): void {
-  deferCleanup(key, FIRM_A_ADMIN, `deactivate the test template "${name}"`, async (page) => {
-    const result = await api(page, `/api/templates/${templateId}`, { method: 'DELETE' });
-    if (result.status !== 204) throw new Error(`DELETE /api/templates/${templateId} answered HTTP ${result.status}`);
-  });
-}
 
 /** Opens the new-draft dialog on the open Drafts tab and returns it. */
 async function openNewDraftDialog(page: Page): Promise<Locator> {
@@ -131,7 +128,7 @@ test.afterEach(({ browser }) => runDeferredCleanups(browser));
 // 36 Firm templates
 // ---------------------------------------------------------------------------------------------
 
-test('36 firm template: created, offered for its case type and stage, edited, deactivated', async ({
+test('36 firm template: created, offered for its case type and stage, edited, deactivated, deleted', async ({
   page,
   browser,
 }) => {
@@ -219,7 +216,7 @@ test('36 firm template: created, offered for its case type and stage, edited, de
       const [response] = await Promise.all([apiResponse(page, 'POST', '/api/templates'), submit.click()]);
       expect(response.status(), 'POST /api/templates').toBe(201);
       templateId = ((await response.json()) as TemplateRow).id;
-      deferTemplateDeactivation(TEMPLATE, templateId, name);
+      deferTemplateDeletion(TEMPLATE, FIRM_A_ADMIN, templateId, name);
       await expect(notificationWith(page, tr('templates:editor.created'))).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`/templates/${templateId}$`));
       await expect(pageHeading(page, name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
@@ -376,7 +373,64 @@ test('36 firm template: created, offered for its case type and stage, edited, de
       expect(refused.status, 'a draft from an inactive template').toBe(409);
       expect(refused.code).toBe('template_inactive');
       expect(await apiJson<unknown[]>(page, `/api/cases/${caseId}/drafts`)).toEqual([]);
-      await runCleanup(page, TEMPLATE).catch(() => undefined); // already inactive: a no-op
+    });
+
+    await test.step('delete it permanently (no draft uses it); a template that drafts use says why not', async () => {
+      // The seeded payment-demand template has the sample case's draft: a note instead of the button.
+      const used = await templateNamed(page, PAYMENT_DEMAND_TEMPLATE);
+      const drafts = used.draft_count ?? 0;
+      expect(drafts, 'drafts of the seeded payment-demand template').toBeGreaterThan(0);
+      await page.goto(`/templates/${used.id}`);
+      await expect(pageHeading(page, used.name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('template-in-use')).toHaveText(tr('templates:editor.in_use', { count: drafts }));
+      const remove = page.getByRole('button', { name: tr('templates:editor.delete'), exact: true });
+      await expect(remove).toHaveCount(0);
+
+      // The journey's template: no draft was made from it (the one tried was refused).
+      await page.goto(`/templates/${templateId}`);
+      await expect(pageHeading(page, renamed)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('template-in-use')).toHaveCount(0);
+      const nameField = formField(page, tr('templates:fields.name'));
+      await nameField.fill(`${renamed} (unsaved)`);
+      await expect(remove, 'the permanent delete with unsaved changes').toBeDisabled();
+      await nameField.fill(renamed);
+      await expect(remove).toBeEnabled();
+      await remove.click();
+      const confirmTitle = tr('templates:editor.delete_confirm_title');
+      const dialog = dialogNamed(page, confirmTitle);
+      await expect(dialog).toContainText(tr('templates:editor.delete_confirm_text'));
+      await expect(dialog).toContainText(tr('confirm.irreversible'));
+      const [deleted] = await Promise.all([
+        apiResponse(page, 'DELETE', `/api/templates/${templateId}`),
+        confirmDialog(page, confirmTitle, tr('templates:editor.delete')),
+      ]);
+      expect(deleted.status(), 'DELETE /api/templates/{id}?permanent=true').toBe(204);
+      expect(new URL(deleted.url()).searchParams.get('permanent')).toBe('true');
+      settleCleanup(TEMPLATE);
+      await expect(notificationWith(page, tr('templates:editor.deleted'))).toBeVisible();
+      await expect(page).toHaveURL(/\/templates$/);
+      await expect(pageHeading(page, tr('templates:title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+
+      // Gone from the list, inactive templates included, and from the API; audited with its name.
+      const includeInactive = page.getByRole('switch', { name: tr('templates:list.include_inactive'), exact: true });
+      await includeInactive.click(); // controlled by the address (`?inactive=1`), so not `check()`
+      await expect(includeInactive).toBeChecked();
+      await expect(page.getByTestId('template-row').first()).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const row = page.getByTestId('template-row').filter({ has: page.getByText(renamed, { exact: true }) });
+      await expect(row).toHaveCount(0);
+      const gone = await api(page, `/api/templates/${templateId}`);
+      expect(gone.status, 'GET of the deleted template').toBe(404);
+      const audit = await apiJson<{ items: { target_id: string | null; details: Record<string, unknown> | null }[] }>(
+        page,
+        '/api/admin/audit?action=template.deleted&limit=50',
+      );
+      const entry = audit.items.find((item) => item.target_id === templateId);
+      expect(entry?.details, 'the template.deleted audit entry').toEqual({
+        name: renamed,
+        language: 'hu',
+        is_starter: false,
+        version: 2,
+      });
     });
   } finally {
     if (lawyer) await closePage(lawyer);
@@ -831,6 +885,11 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
     const name = uniqueName('E2E template');
     const reference = uniqueName('E2E-BATCH');
     const fixedText = 'Ügyszám: {{case.reference_no}}\nÜgy: {{case.title}}';
+    // The case before the template, so that the deferred clean-ups delete the case (with the template's
+    // draft) before the template, which can then be deleted permanently.
+    const title = uniqueName('E2E batch');
+    const { case: created } = await caseWithDocuments(page, CASE, { title, reference_no: reference }, [CONTRACT_FILE]);
+    const caseId = created.id;
     const template = await apiJson<TemplateRow>(page, '/api/templates', {
       method: 'POST',
       json: {
@@ -847,10 +906,7 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
         ],
       },
     });
-    deferTemplateDeactivation(TEMPLATE, template.id, name);
-    const title = uniqueName('E2E batch');
-    const { case: created } = await caseWithDocuments(page, CASE, { title, reference_no: reference }, [CONTRACT_FILE]);
-    const caseId = created.id;
+    deferTemplateDeletion(TEMPLATE, FIRM_A_ADMIN, template.id, name);
     let draftId = '';
 
     await test.step('Admin > Settings: batch drafting switched on (confirmed; the demo note)', async () => {

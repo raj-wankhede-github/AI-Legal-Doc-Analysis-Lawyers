@@ -529,7 +529,7 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Ask a question | `POST /api/cases/{id}/qa` | any | editor | no (404) |
 | Read the Q&A history | `GET /api/cases/{id}/qa` | any | viewer | no (404) |
 | Browse templates | `GET /api/templates…` | any (the list shows inactive templates to admins only; a single template is readable by id whatever its state) | n/a | n/a |
-| Create, replace or deactivate templates | `POST`, `PUT`, `DELETE /api/templates…` | admin | n/a | n/a |
+| Create, replace, deactivate or permanently delete templates | `POST`, `PUT`, `DELETE /api/templates…` | admin | n/a | n/a |
 | Create a draft | `POST /api/cases/{id}/drafts` | any | editor | no (404) |
 | Read drafts and versions | `GET /api/cases/{id}/drafts`, `/drafts/{id}…` | any | viewer | no (404) |
 | Edit, revise or rename a draft | `POST /drafts/{id}/versions`, `/revise`, `PATCH` | any | editor | no (404) |
@@ -704,13 +704,14 @@ Beállítások → taxonomy manager (`frontend/src/features/admin/TaxonomyManage
 Sablonok (`/templates`, `/templates/:templateId`).
 
 - **Viewing.** Lawyers and assistants see templates read-only.
-- **Editing.** Admins create, replace and deactivate templates (`POST`, `PUT`, `DELETE /api/templates`).
+- **Editing.** Admins create, replace, deactivate and permanently delete templates (`POST`, `PUT`, `DELETE /api/templates`, `DELETE …?permanent=true`).
 - **Structure.** A template has 1–20 sections. Each section is either:
   - `fixed`: firm boilerplate with allowlisted placeholders;
   - `ai`: instructions for Claude, with an optional `required: false` that lets the draft continue with a flagged placeholder if the section cannot be written.
 - **Placeholders.** Fixed text may use `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}`. Any other `{{…}}` is accepted when saving but stays verbatim in drafts and flags the paragraph.
 - **Versioning.** Replacing a template increments its `version`. Draft versions already generated never change, and each draft records the template version it was generated from. An AI revision of an existing draft uses the section's current template instructions.
 - **Deactivating** is a soft delete: the template disappears from the new-draft picker and cannot start new drafts (`409 template_inactive`). It can be undone: switch on *Active* in the editor and save. The confirmation dialog says so and carries no "cannot be undone" warning. A new-draft dialog that still offered the template when it was deactivated says so on *Generate draft* and reloads its template list.
+- **Deleting permanently** (since 2026-11-12, [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)): the editor offers *Delete permanently* only for a template that no draft of the firm was made from, active or inactive, and not while the form has unsaved changes. Its confirmation says that a default or starter template of the legal profile can be installed again with *Install missing defaults*, and carries the "cannot be undone" warning. The editor then returns to the template list. For a template that drafts were made from, a note gives their number and says that it can only be deactivated; should a draft be made from it in the meantime, the delete is refused (`409 template_in_use`), a notification says why and the note replaces the button.
 - **Language.** Each template has a language, one of the profile's output languages (Hungarian firms: `hu`). In an India-profile firm it is the language of the drafts made from it.
 - **Starter templates.** The nine India templates are flagged `is_starter` and carry a *Starter template* badge: an advocate must review them before they are used. Their description starts with that notice, and a Word export of a draft made from one carries a notice that an advocate must review it. After the review, an admin clears the flag in the template editor with *Mark as reviewed* (a `PUT` with `is_starter: false`, which creates a new template version and drops the starter notice from the start of the description).
 
@@ -788,6 +789,7 @@ The India starter templates and categories are flagged for review: every statuto
 | Saving an edit on top of an outdated version | `409 version_conflict` | Reload the draft and re-apply the change |
 | Editing or revising a final draft | `409 draft_final` | An owner reopens the draft |
 | Draft requested with an inactive template | `409 template_inactive` | Pick an active template, or an admin reactivates it |
+| Permanent delete of a template that drafts were made from | `409 template_in_use` | Deactivate it instead; a template can be deleted only while no draft of the firm uses it |
 | Draft job fails although a document is `ready` | Draft `generation_state: failed`, `generation_error_code: no_documents_ready` | Upload a document with extractable text (the API only checks that some document is `ready`) |
 | Changing a document's language while it is uploaded or processing | `409 conflict` | Wait until the document is `ready` or `failed`, then try again |
 | A case, upload or document language the firm's legal profile does not allow | `422 validation_error` with `fields.<field> = ["invalid_language"]` | Pick one of the profile's languages |

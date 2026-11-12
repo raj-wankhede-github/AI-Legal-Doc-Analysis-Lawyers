@@ -363,7 +363,7 @@ they change, also after a failure or a timeout. In CI they run weekly and by han
 2026-11-05, [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions
 minutes; run them by hand before merging a change to a screen they cover. They found the defects [OB-8 to
 OB-21](docs/open-bugs.md), most of them fixed in the same change; what they still leave out is in [docs/testing.md
-§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-25 to FU-32. Each journey in detail: [docs/testing.md
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32. Each journey in detail: [docs/testing.md
 §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the data policy, the defaults
 that can be changed and how to write one: [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the
 decision: [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
@@ -868,7 +868,6 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- deleting a template that no draft uses (FU-25, the product owner's answer of 2026-11-05);
 - the gaps the Playwright journeys leave (FU-26 to FU-32).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).

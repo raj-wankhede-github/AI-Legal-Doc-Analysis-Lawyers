@@ -55,7 +55,7 @@ Why the suite looks the way it does: [ADR
 | `functional/support.ts` | Shared helpers: signing in as any account, with a TOTP code too (`signInAs`, `submitLogin`, `newSignedInPage`, `addAccount`), unique names per run (`RUN_STAMP`, `uniqueName`), sample files (`samplePath`), clean-ups of firm-wide or account-wide state that also run after a timeout (`deferCleanup`, `settleCleanup`, `runCleanup`, `runDeferredCleanups`), notifications and the user menu, page helpers that several groups use (`nextFrames`, `flipSwitch`, `caseTab`, `selectCaseTab`, `documentRow`, `displayPageLabel`, `asciiDigits`), the requests a page sends (`recordRequests`, `countRequests`), API calls from the page with the CSRF header, JSON and multipart (`api`, `apiJson`, `apiResponse`, `errorCodeOf`, `me`), clear failures on a used-up rate limit (`failOnRateLimit`), TOTP codes (`freshTotp`, `invalidTotp`, `completeMfa`), accounts (`inviteUser`, `acceptInvitation`, `enrolMfa`, `createUser`, `deactivateUserByEmail`), cases and documents through the API (`createCaseViaApi`, `uploadDocuments`, `waitForDocuments`, `openCase`), downloads and ZIP reading, and firm settings, AI settings and the budget, each change with its restore (`changeFirmSettings`, `changeAiSettings`). Importing it fails unless the run is English against the Hungarian demo firm |
 | `functional/support-g1.ts` | Helpers of journeys 11 to 19: the account user of a journey (`accountUser`, one fresh firm B lawyer each while `SHARE_ACCOUNT_USER` is false), the rows, menus and dialogs of *Admin > Users*, the audit log from a mark, sign-in attempts, a browser whose session the server ended |
 | `functional/support-g2.ts` | Helpers of journeys 20 to 29: opening an administration page, the audit log, CSV parsing, a Word file that passes the upload checks but cannot be read (`unreadableDocx`), money and dates written as the app writes them, picking a day in a date field |
-| `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), a Word file with a macro project, drafts and templates through the API |
+| `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), a Word file with a macro project, drafts and templates through the API, a journey's template deleted permanently by a deferred clean-up (`deferTemplateDeletion`, also used by journey 28) |
 | `functional/support-g4.ts` | Helpers of journeys 40 to 48: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
@@ -281,7 +281,7 @@ invites itself and deactivates at the end.
 | 33 | A document's language: the `language_mismatch` warning, *Re-run OCR as English* with the labels and search following, back to Hungarian, Hindi refused in a Hungarian-profile firm | Firm A's lawyer |
 | 34 | Upload refusals in the browser and by the server (type, size, empty, macros), a duplicate, the download's bytes, deleted documents leaving the list and the search | Firm A's lawyer |
 | 35 | Analysis steps 2 and 3, the run history and a re-run of step 2 with other guidance | Firm A's lawyer |
-| 36 | A firm template with an AI section and fixed text: created, offered for its case type and stage, edited, deactivated (`409 template_inactive`) | Firm A's admin, firm A's lawyer |
+| 36 | A firm template with an AI section and fixed text: created, offered for its case type and stage, edited, deactivated (`409 template_inactive`) and deleted permanently, which a template that drafts use does not offer | Firm A's admin, firm A's lawyer |
 | 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
 | 38 | Batch drafting: a draft waits for its simulated batch until version 1 is ready; the switch restored | Firm A's admin |
 
@@ -372,10 +372,11 @@ the two-step policy, the AI model, batch drafting) and users' interface language
   16, 20 to 24, 29 and 38 repair what such a run left at their next start and note it as the annotation
   `cleanup`.
 - **What stays behind after a run** (names unique to their run; no later run counts them):
-  - firm A: one question on the sample case (05; questions cannot be deleted), three deactivated templates
-    `E2E template <stamp>-<n>` (28, 36 and 38; templates can only be deactivated, the owner's answer "3a",
-    [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)), one ended session of
-    the seeded assistant (18);
+  - firm A: one question on the sample case (05; questions cannot be deleted) and one ended session of
+    the seeded assistant (18). No test template: since 2026-11-12 journeys 28, 36 and 38 delete their
+    `E2E template <stamp>-<n>` permanently at the end
+    ([FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)), 28 and 38 after the
+    case that holds the template's draft, also from the spec file's `afterEach`;
   - firm B: the deactivated fresh users with their accepted invitations (01, 11 to 17, 19 and 21), two
     revoked invitations and one expired one (11), one more inactive renamed copy of the Hungarian
     default template *Munkajogi jogi vélemény* (20) and one inactive case type (29) per run; after the
@@ -385,7 +386,8 @@ the two-step policy, the AI model, batch drafting) and users' interface language
 
   After a timeout a `finally` comes too late (Playwright has closed the page), so a case of 02, 04, 19,
   24 to 27, 40 or 41, the draft of 06 or a still active invitee of 01 can stay behind as well; journeys
-  28 and 30 to 38 delete their cases through `deferCleanup` and so clean up after a timeout too.
+  28 and 30 to 38 delete their cases (and 28, 36 and 38 their templates; 28 and 38 after the case)
+  through `deferCleanup` and so clean up after a timeout too.
 - **Re-runnable on a used stack:** names are unique per run (`RUN_STAMP`, `Date.now()` in base 36 per
   worker process, so a retry gets a new one), no journey expects an exact global count, and each journey
   that needs a starting state checks it first.
@@ -634,7 +636,7 @@ and every default the journeys took is one place to change, except where a row s
 | Journey 38 (batch drafting switched on for firm A for a few minutes) is in the default run and the weekly CI run | `test('38 batch drafting…` in `functional/drafting.spec.ts` | `test.skip(` leaves it out | 7a |
 | Journey 20 switches firm B to India and back on every run | journey 20 in `functional/admin.spec.ts` | `test.skip` leaves it out (firm B then never gets the India categories and templates) | 8a |
 | One Hungarian default template is renamed and deactivated per run, so that *Install missing defaults* has something to reinstall | `const RENAMED_TEMPLATE = 'Munkajogi jogi vélemény';` in `functional/admin.spec.ts` | `null` leaves that step out (no more inactive renamed copies) | 8a |
-| Journeys 28, 36 and 38 leave one inactive test template each | `uniqueName('E2E template')` in journey 28 (`functional/isolation.spec.ts`) and in journeys 36 and 38 (`functional/drafting.spec.ts`) | a fixed name would reuse one template; deleting unused templates is [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses) | 3a, 22a |
+| Journeys 28, 36 and 38 delete their test templates permanently at the end (since 2026-11-12, [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses); before, each left one inactive template, as 3a and 22a accepted) | `deferTemplateDeletion()` in `functional/support-g3.ts`, called by journey 28 (`functional/isolation.spec.ts`) and journeys 36 and 38 (`functional/drafting.spec.ts`), in 28 and 38 registered after the case that holds the template's draft; journey 36 deletes its template in the editor in its last step | leaving out a journey's `deferTemplateDeletion(…)` call (and journey 36's last step) keeps that template, deactivated in 36 and active in 28 and 38 | 3a, 22a |
 | Longer timeouts of journeys 35, 37 (300 s) and 38 (360 s) | the first line of the test body of 35 (`functional/analysis.spec.ts`) and 37 (`functional/drafting.spec.ts`); `const BATCH_JOURNEY_TIMEOUT = 360_000;` for 38 in `functional/drafting.spec.ts` | the project's 180 s otherwise | 9 |
 | The AI work of 37 and 38 runs as firm A's admin, of 35 as firm A's lawyer | `signInAs(page, FIRM_A_ADMIN)` in journey 37 of `functional/drafting.spec.ts` | another owner of the case (37's editor is firm A's lawyer: swap the two) | 10 |
 | The expired-link step of journey 11 | the environment variable `E2E_CLI`; `CLI_TIMEOUT = 120_000` in `functional/support-cli.ts` | unset: the step is skipped and annotated | 4b |

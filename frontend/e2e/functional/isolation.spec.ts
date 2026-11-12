@@ -13,9 +13,9 @@
  * the journey's own: firm A's admin makes a case with one document (and so the job that processed
  * it), a template with one fixed section and a draft of it; the role change asks for the role firm
  * A's lawyer already has and the unlock changes nothing that matters, so even then the seed and
- * journeys 03 to 06 are untouched. At the end the case is deleted and the template deactivated
- * (templates cannot be deleted: one inactive template per run, the owner's answer "3a"); the file's
- * `afterEach` does it after a failure or a timeout too. One AI request of firm A's admin (the draft;
+ * journeys 03 to 06 are untouched. At the end the case is deleted (its draft with it) and then the
+ * template, permanently: no draft uses it any more (FU-25). The file's `afterEach` does both, in that
+ * order, after a failure or a timeout too. One AI request of firm A's admin (the draft;
  * the Q&A and analysis endpoints count against the AI limit even when they answer 404, so they are
  * left out) and one upload.
  */
@@ -29,7 +29,6 @@ import {
   api,
   apiJson,
   closePage,
-  deferCleanup,
   expect,
   findCase,
   listDocuments,
@@ -42,9 +41,17 @@ import {
   uniqueName,
 } from './support';
 import { FIRM_A_ADMIN, FIRM_A_LAWYER, FIRM_B_ADMIN } from './support-g2';
-import { caseWithDocuments, cleanUpNow, draftDetail, startDraft, type TemplateRow, waitForDraft } from './support-g3';
+import {
+  caseWithDocuments,
+  cleanUpNow,
+  deferTemplateDeletion,
+  draftDetail,
+  startDraft,
+  type TemplateRow,
+  waitForDraft,
+} from './support-g3';
 
-// Deletes the journey's case and deactivates its template after a failure or a timeout too.
+// Deletes the journey's case, then its template, after a failure or a timeout too.
 test.afterEach(({ browser }) => runDeferredCleanups(browser));
 
 const CASE = '28 case';
@@ -104,9 +111,14 @@ interface WriteTargets {
 
 /**
  * Makes the write probes' targets as firm A's admin (`page`): a case with one processed document, a
- * template with one fixed section and a draft of it. Their clean-ups are kept with `deferCleanup`.
+ * template with one fixed section and a draft of it. Their clean-ups are kept with `deferCleanup`, the
+ * case's first: the template can be deleted only once the case has taken its draft along.
  */
 async function makeWriteTargets(page: Page): Promise<WriteTargets> {
+  const title = uniqueName('E2E isolation');
+  const { case: created, documents } = await caseWithDocuments(page, CASE, { title }, [CONTRACT_FILE]);
+  const [document] = documents;
+  if (!document) throw new Error(`${CONTRACT_FILE} was not uploaded`);
   const name = uniqueName('E2E template');
   const template = await apiJson<TemplateRow>(page, '/api/templates', {
     method: 'POST',
@@ -116,14 +128,7 @@ async function makeWriteTargets(page: Page): Promise<WriteTargets> {
       sections: [{ key: 'e2e_fejlec', title: 'Fejléc', kind: 'fixed', fixed_text: 'Ügyszám: {{case.reference_no}}' }],
     },
   });
-  deferCleanup(TEMPLATE, FIRM_A_ADMIN, `deactivate the test template "${name}"`, async (cleanupPage) => {
-    const result = await api(cleanupPage, `/api/templates/${template.id}`, { method: 'DELETE' });
-    if (result.status !== 204) throw new Error(`DELETE /api/templates/${template.id} answered HTTP ${result.status}`);
-  });
-  const title = uniqueName('E2E isolation');
-  const { case: created, documents } = await caseWithDocuments(page, CASE, { title }, [CONTRACT_FILE]);
-  const [document] = documents;
-  if (!document) throw new Error(`${CONTRACT_FILE} was not uploaded`);
+  deferTemplateDeletion(TEMPLATE, FIRM_A_ADMIN, template.id, name);
   const draftId = await startDraft(page, created.id, template.id, uniqueName('e2e-isolation-draft'));
   await waitForDraft(page, draftId, 1);
   const jobs = await apiJson<{ items: { id: string; case_id: string | null }[] }>(page, '/api/admin/jobs?limit=50');
@@ -249,6 +254,11 @@ test("28 another firm's case, document, draft and template stay hidden", async (
         { method: 'DELETE', path: `/api/documents/${targets.documentId}`, guessed: `/api/documents/${unknown}` },
         { method: 'DELETE', path: `/api/drafts/${targets.draftId}`, guessed: `/api/drafts/${unknown}` },
         { method: 'DELETE', path: `/api/templates/${targets.templateId}`, guessed: `/api/templates/${unknown}` },
+        {
+          method: 'DELETE',
+          path: `/api/templates/${targets.templateId}?permanent=true`,
+          guessed: `/api/templates/${unknown}?permanent=true`,
+        },
         {
           method: 'PATCH',
           path: `/api/admin/users/${items.lawyerId}`,

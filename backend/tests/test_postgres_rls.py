@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import io
 import re
+import threading
+import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
@@ -995,3 +997,264 @@ def test_cli_expire_invitation_runs_as_the_app_role(rls_env: RlsEnv, tmp_path: P
 
     code, out, err = run("--invitation-id", str(invitation.id))
     assert (code, out) == (2, "") and "no pending invitation matches" in err
+
+
+# --------------------------------------------------------------------------- permanent template delete
+FK_VIOLATION = "violates foreign key constraint"
+
+
+def test_template_permanent_delete_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """The permanent delete of a template (FU-25) as the application role.
+
+    In the database: the grants allow ``DELETE`` on ``templates``, RLS hides another firm's template (the
+    delete affects nothing), an own unused template can be deleted, and the foreign key ``drafts.template_id``
+    refuses the delete of a template a draft refers to. Through the API: an unused template is deleted and
+    audited, one a draft uses gets ``409 template_in_use``, another firm's admin gets ``404``.
+    """
+    a, b = rls_env.firm_a, rls_env.firm_b
+    (a_template,) = a.rows["templates"]
+    (b_template,) = b.rows["templates"]
+    delete = text("DELETE FROM templates WHERE id = :id")
+    with rls_env.app_engine.connect() as conn:
+        privilege = text("SELECT has_table_privilege(current_user, 'templates', 'DELETE')")
+        assert conn.execute(privilege).scalar() is True
+        conn.rollback()
+        with conn.begin() as tx:
+            _set_tenant_sql(conn, a.firm_id)
+            assert conn.execute(delete, {"id": b_template}).rowcount == 0  # invisible under RLS
+            spare = uuid.uuid4()
+            conn.execute(
+                text(
+                    "INSERT INTO templates (id, firm_id, name, language, sections, is_active, "
+                    "is_starter, version, created_at, updated_at) VALUES (:id, :firm, 'Tartalék', 'hu', "
+                    "'[]', true, false, 1, now(), now())"
+                ),
+                {"id": spare, "firm": a.firm_id},
+            )
+            assert conn.execute(delete, {"id": spare}).rowcount == 1  # an own unused template
+            tx.rollback()
+        with conn.begin():
+            _set_tenant_sql(conn, a.firm_id)
+            _assert_rejected(lambda: conn.execute(delete, {"id": a_template}), FK_VIOLATION)
+        with conn.begin():
+            _set_tenant_sql(conn, b.firm_id)
+            assert b_template in _ids(conn, "templates")
+            _set_tenant_sql(conn, a.firm_id)
+            assert a_template in _ids(conn, "templates")
+
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    override_settings(settings)
+    app = create_app(settings)
+    factory: sessionmaker[Session] = app.state.session_factory
+    try:
+        firm_c, admin_c = cli.create_admin(
+            factory,
+            firm_name="Sablon RLS Iroda",
+            firm_slug=f"sablon-rls-{uuid.uuid4().hex[:6]}",
+            email=f"admin-{uuid.uuid4().hex[:6]}@sablon-rls.example.hu",
+            full_name="Dr. Sablon Sára",
+            password=ADMIN_PASSWORD,
+        )
+        _, admin_d = cli.create_admin(
+            factory,
+            firm_name="Másik RLS Iroda",
+            firm_slug=f"masik-rls-{uuid.uuid4().hex[:6]}",
+            email=f"admin-{uuid.uuid4().hex[:6]}@masik-rls.example.hu",
+            full_name="Dr. Másik Márton",
+            password=ADMIN_PASSWORD,
+        )
+        client = ApiClient(app)
+        _login(client, admin_c.email)
+        section = {"key": "fejlec", "title": "Fejléc", "kind": "fixed", "fixed_text": "{{firm.name}}"}
+        ids: list[str] = []
+        for name in ("Nem használt sablon", "Használt sablon"):
+            response = client.post("/api/templates", json={"name": name, "sections": [section]})
+            assert response.status_code == 201, response.text
+            ids.append(response.json()["id"])
+        unused, used = ids
+        with factory() as db:
+            set_tenant(db, firm_c.id)
+            case = Case(
+                id=uuid.uuid4(),
+                firm_id=firm_c.id,
+                title="Ügy sablonnal",
+                case_type="polgari",
+                procedural_stage="elsofoku",
+                created_by_id=admin_c.id,
+            )
+            db.add(case)
+            db.flush()
+            db.add(
+                Draft(
+                    id=uuid.uuid4(),
+                    firm_id=firm_c.id,
+                    case_id=case.id,
+                    template_id=uuid.UUID(used),
+                    template_version=1,
+                    title="Tervezet",
+                    created_by_id=admin_c.id,
+                )
+            )
+            db.commit()
+        assert client.get(f"/api/templates/{used}").json()["draft_count"] == 1
+
+        other = ApiClient(app)
+        _login(other, admin_d.email)
+        for template_id in (unused, used):
+            refused = other.delete(f"/api/templates/{template_id}", params={"permanent": "true"})
+            assert refused.status_code == 404
+            assert other.get(f"/api/templates/{template_id}").status_code == 404
+
+        refused = client.delete(f"/api/templates/{used}", params={"permanent": "true"})
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "template_in_use"
+        assert client.get(f"/api/templates/{used}").status_code == 200
+
+        deleted = client.delete(f"/api/templates/{unused}", params={"permanent": "true"})
+        assert deleted.status_code == 204, deleted.text
+        assert client.get(f"/api/templates/{unused}").status_code == 404
+        audit = client.get("/api/admin/audit", params={"action": "template.deleted"}).json()["items"]
+        assert [(item["target_id"], item["details"]["name"]) for item in audit] == [
+            (unused, "Nem használt sablon")
+        ]
+        assert other.get("/api/admin/audit", params={"action": "template."}).json()["items"] == []
+        with factory() as db:
+            set_tenant(db, firm_c.id)
+            remaining = set(db.scalars(select(Template.id).where(Template.firm_id == firm_c.id)))
+            assert remaining == {uuid.UUID(used)}
+        client.close()
+        other.close()
+    finally:
+        app.state.engine.dispose()
+        override_settings(None)
+
+
+def _wait_for_a_lock_wait(rls_env: RlsEnv, worker: threading.Thread, timeout_s: float = 20.0) -> bool:
+    """Wait until a session of the test database waits for a lock (``True``) or ``worker`` ends (``False``).
+
+    Every check runs in a transaction of its own: ``pg_stat_activity`` is read once per transaction.
+    """
+    waiting = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    deadline = time.monotonic() + timeout_s
+    with rls_env.admin_engine.connect() as conn:
+        while worker.is_alive() and time.monotonic() < deadline:
+            seen = conn.execute(waiting).scalar_one()
+            conn.rollback()
+            if seen:
+                return True
+            time.sleep(0.05)
+    return False
+
+
+def test_template_permanent_delete_races_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """Requests that run while another transaction deletes the template for good (FU-25), on PostgreSQL.
+
+    The other transaction (standing in for a concurrent permanent delete) has deleted the template but not
+    committed yet; the request waits for its row lock. Once it commits, a second permanent delete answers
+    ``404`` and audits nothing (its ``DELETE`` finds no row), and a draft started from the template answers
+    ``422 invalid_template`` (the foreign key ``drafts.template_id`` refuses it) instead of a 500.
+    """
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    override_settings(settings)
+    app = create_app(settings)
+    factory: sessionmaker[Session] = app.state.session_factory
+    try:
+        firm, admin = cli.create_admin(
+            factory,
+            firm_name="Verseny RLS Iroda",
+            firm_slug=f"verseny-rls-{uuid.uuid4().hex[:6]}",
+            email=f"admin-{uuid.uuid4().hex[:6]}@verseny-rls.example.hu",
+            full_name="Dr. Verseny Vera",
+            password=ADMIN_PASSWORD,
+        )
+        client = ApiClient(app)
+        _login(client, admin.email)
+        section = {"key": "fejlec", "title": "Fejléc", "kind": "fixed", "fixed_text": "{{firm.name}}"}
+        ids: list[uuid.UUID] = []
+        for name in ("Elsőként törölt sablon", "Tervezet közben törölt sablon"):
+            response = client.post("/api/templates", json={"name": name, "sections": [section]})
+            assert response.status_code == 201, response.text
+            ids.append(uuid.UUID(response.json()["id"]))
+        deleted_twice, deleted_under_draft = ids
+        case_id = uuid.uuid4()
+        with factory() as db:
+            set_tenant(db, firm.id)
+            db.add(
+                Case(
+                    id=case_id,
+                    firm_id=firm.id,
+                    title="Versenyhelyzet",
+                    case_type="polgari",
+                    procedural_stage="elsofoku",
+                    created_by_id=admin.id,
+                )
+            )
+            db.flush()
+            db.add_all(
+                [
+                    CaseMember(firm_id=firm.id, case_id=case_id, user_id=admin.id, role="owner"),
+                    Document(
+                        id=uuid.uuid4(),
+                        firm_id=firm.id,
+                        case_id=case_id,
+                        filename="szerzodes.pdf",
+                        mime_type="application/pdf",
+                        size_bytes=10,
+                        sha256="1" * 64,
+                        storage_key="1" * 32,
+                        status="ready",
+                        uploaded_by_id=admin.id,
+                    ),
+                ]
+            )
+            db.commit()
+
+        def while_deleted_elsewhere(template_id: uuid.UUID, call: Callable[[], Any]) -> Any:
+            """Run ``call`` in a thread while another transaction holds an uncommitted delete of the
+            template; commit that delete once the request waits for it, and return the response."""
+            responses: list[Any] = []
+            worker = threading.Thread(target=lambda: responses.append(call()))
+            with rls_env.app_engine.connect() as holder, holder.begin():
+                _set_tenant_sql(holder, firm.id)
+                gone = holder.execute(text("DELETE FROM templates WHERE id = :id"), {"id": template_id})
+                assert gone.rowcount == 1
+                worker.start()
+                assert _wait_for_a_lock_wait(rls_env, worker), "the request did not wait for the delete"
+            worker.join(timeout=30)
+            assert not worker.is_alive()
+            (response,) = responses
+            return response
+
+        second = while_deleted_elsewhere(
+            deleted_twice,
+            lambda: client.delete(f"/api/templates/{deleted_twice}", params={"permanent": "true"}),
+        )
+        assert second.status_code == 404, second.text
+        assert second.json()["error"]["code"] == "not_found"
+        audit = client.get("/api/admin/audit", params={"action": "template.deleted"}).json()["items"]
+        assert audit == []  # the transaction that deleted it would audit it; the request did not
+
+        draft_body = {"template_id": str(deleted_under_draft)}
+        refused = while_deleted_elsewhere(
+            deleted_under_draft, lambda: client.post(f"/api/cases/{case_id}/drafts", json=draft_body)
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["code"] == "invalid_template"
+        assert refused.json()["error"]["details"] == {"fields": {"template_id": ["unknown_template"]}}
+        with factory() as db:
+            set_tenant(db, firm.id)
+            assert db.scalar(select(func.count(Draft.id)).where(Draft.firm_id == firm.id)) == 0
+            assert db.scalar(select(func.count(Job.id)).where(Job.firm_id == firm.id)) == 0
+            assert set(db.scalars(select(Template.id).where(Template.id.in_(ids)))) == set()
+        assert client.get("/api/admin/audit", params={"action": "draft.created"}).json()["items"] == []
+        client.close()
+    finally:
+        app.state.engine.dispose()
+        override_settings(None)

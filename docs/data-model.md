@@ -616,7 +616,7 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
 | `language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_templates_language`, migration `0002`). The API accepts one of the firm profile's output languages (a stored language is kept on `PUT`); `hu` for every Hungarian template |
 | `sections` | JSON | Ordered section definitions (§7.4) |
-| `is_active` | boolean | `DELETE /api/templates/{id}` only deactivates a template |
+| `is_active` | boolean | `DELETE /api/templates/{id}` deactivates a template; `?permanent=true` deletes the row instead, only while no draft refers to it (§10) |
 | `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter`; clearing it on `PUT` (*Mark as reviewed*) also removes the starter notice from the start of `description` (`legal_content.strip_starter_disclaimer`) |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |
@@ -767,8 +767,9 @@ Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04 a
 `firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
 `invitation.expired` (a system event without actor, written by the CLI testing aid), `invitation.revoked`,
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
-`settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,
-`user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`, `user.unlocked`, `user.updated`.
+`settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since 2026-11-12),
+`template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`,
+`user.unlocked`, `user.updated`.
 
 The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
 in the same transaction as the change it describes.
@@ -1243,7 +1244,8 @@ What the code deletes, when, and what it keeps.
 | **Document re-ingested** (admin retry of a failed `document.ingest` job) | The retry is refused for a `ready` document (409 `job_not_retryable`, reason `already_completed`). A failed document has pages and chunks only when an earlier ingestion succeeded and a later language change failed (next row). `replace_pages` is idempotent: every successful ingestion (also after a stale-lock re-queue) replaces the document's pages and chunks with new ids | Earlier AI results that cite the document then point to the old chunk ids, as above | `services/admin.retry_job`, `pipeline.replace_pages` |
 | **Document language changed** (`PATCH /api/documents/{document_id}`, case editor or owner) | Nothing at once: the document goes back to `uploaded`, the warnings of its previous run are cleared (the upload warnings stay), its queued and failed ingest jobs are dropped and a new one is queued. Search and the AI context use only `ready` documents, so they skip it meanwhile. When the new ingestion succeeds, its `document_pages` and `chunks` are replaced with new ids | `document.language_changed` audit event. Stored analysis results, Q&A answers and draft versions keep their quote text, but after the replacement their `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404). If the new ingestion fails, the `failed` document keeps the pages and chunks of the previous language until an ingestion succeeds or the document is deleted | `services/ingestion/pipeline.change_content_language`, `replace_pages`, `mark_document_failed` |
 | **Draft deleted** (case owner) | All its versions, then the draft | `ai_usage`, the `draft.deleted` audit event. A queued or running job for the draft stays in `jobs` and does nothing when it runs | `services/drafting.delete_draft` |
-| **Template "deleted"** | Nothing. `is_active` is set to false | Everything (`drafts.template_id` is NO ACTION) | `services/templates.deactivate_template` |
+| **Template deactivated** (`DELETE /api/templates/{template_id}`) | Nothing. `is_active` is set to false | Everything (`drafts.template_id` is NO ACTION) | `services/templates.deactivate_template` |
+| **Template deleted permanently** (`DELETE /api/templates/{template_id}?permanent=true`, firm admin, since 2026-11-12) | The template row, only while no draft of the firm refers to it (`409 template_in_use` otherwise; the NO ACTION foreign key `drafts.template_id` refuses it in the database too) | The `template.deleted` audit event (name, language, starter flag, version). A default or starter template comes back with *Install missing defaults* as a new row | `services/templates.delete_template` |
 | **User deactivated** (`PATCH /api/admin/users/{user_id}`) | Sessions are revoked | The user row and everything it created. Users are never hard-deleted (the `created_by_id` FKs are NO ACTION) | `services/admin.update_user` |
 | **Session housekeeping** (worker, every 600 s) | `auth_sessions` that expired or were revoked more than 30 days ago | | `verdictum/worker.run_maintenance` |
 | **Rate-limit housekeeping** (worker, every 600 s) | `rate_limit_buckets` whose window started more than 1 day ago | | `security/rate_limit.purge_expired` |
