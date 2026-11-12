@@ -54,7 +54,7 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
 #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
 request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
-the same day (pull request #61) and FU-25, FU-29 and FU-31 on 2026-11-12 (pull request #65); they are under
+the same day (pull request #61) and FU-25, FU-29, FU-31 and FU-32 on 2026-11-12 (pull request #65); they are under
 "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -192,17 +192,46 @@ the same day (pull request #61) and FU-25, FU-29 and FU-31 on 2026-11-12 (pull r
   existing journeys.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
+## Done
+
 ### FU-32: AI output on a Hindi case
 
-- **Status:** Open.
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  A new journey, 49 (`frontend/e2e/functional/india.spec.ts`, the next free number of the India, languages and
+  platforms group), runs on a Hindi case: the seed has none (its Indian cases are English), so firm C's advocate
+  makes one through the API (case type `cheque_dishonour`, stage `pre_litigation`, case language Hindi) with the
+  Hindi receipt (the case's language) and the English notice and ledger of `samples/in/`, and adds the clerk as an
+  editor. Then:
+  - the clerk, in their Hindi interface, asks a Hindi question the receipt answers ("माल किस हालत में प्राप्त हुआ?",
+    in what condition were the goods received?): the answer opens with the Hindi frame, its closing line is Hindi and
+    ends with the danda (`।`), not a full stop; its citations include the receipt, every chip is verified, and the
+    source drawer, in Hindi, shows the passage as verified;
+  - the advocate, in their Marathi interface, asks a Hindi question no document answers ("मानसून के मौसम का
+    पूर्वानुमान क्या है?"): the answer is exactly the Hindi "no answer", ending with the danda, without citations, and
+    the Marathi one is nowhere on the page (the case language decides the answer's language, never the interface);
+  - the clerk drafts from the Hindi s.138 legal notice, which the new-draft dialog offers with its Hindi language
+    badge: the stored version has `output_language` `hi`, exactly the template's sections, each with a Hindi title
+    and Hindi in every paragraph (English quotes stay English inside), the cheque number and the amount from the
+    documents and no Hungarian marker, and the editor marks the paragraphs `lang="hi"` and nothing else.
+
+  It makes 3 AI requests per run (the clerk's question and draft, the advocate's question) and 3 uploads of the
+  advocate; the case is deleted at the end, also after a timeout (`deferCleanup`; `india.spec.ts` now has the
+  `afterEach` that runs it). How it was checked: journey 49 passed on a development stack twice in a row and alone
+  (26 and 36 seconds), and journeys 41 and 42 passed after the change (journey 41 shares the `ask` helper, which now
+  takes the interface language). With the Hindi closing line of the demo provider (`ANSWER_TEXTS["hi"]` of
+  `backend/verdictum/ai/demo/qa.py`) changed to end with a full stop, the journey failed at the question's danda
+  check; with the Hindi "no answer" changed the same way, it failed at the unanswerable question; each change was
+  reverted exactly (`git diff` showed nothing), the API restarted, and the two passes above came after.
 - **Raised:** 2026-11-05, in the work on FU-23 (journey 41 drives a Marathi case only).
 - **Area:** browser tests; the India profile.
 - **Priority:** Low.
-- **Today:** journey 41 checks a Q&A answer in Marathi (the Marathi frame, the full stop and no danda), the facts
-  step's verified Devanagari quotes and a draft written in Marathi. No journey asks a question on a Hindi case or
-  drafts from a Hindi starter template, where answers end with the danda (`।`). The demo analysis writes English prose
+- **Before:** journey 41 checked a Q&A answer in Marathi (the Marathi frame, the full stop and no danda), the facts
+  step's verified Devanagari quotes and a draft written in Marathi. No journey asked a question on a Hindi case or
+  drafted from a Hindi starter template, where answers end with the danda (`।`). The demo analysis writes English prose
   whatever the case language (`backend/verdictum/ai/demo/analysis/heuristics_in.py`), so analysis prose cannot be
-  checked for language.
+  checked for language (journey 49 does not run an analysis either).
 - **Why it matters:** the Hindi and Marathi rules differ exactly where a regression would be silent (the sentence end,
   the "no answer" text, the output language of a draft).
 - **Proposal:** a journey as firm C's clerk (Hindi interface) or advocate on a Hindi case: a Hindi question answered
@@ -212,9 +241,10 @@ the same day (pull request #61) and FU-25, FU-29 and FU-31 on 2026-11-12 (pull r
 - **Size:** Small.
 - **How to check it once done:** the journey passes twice in a row and alone, and fails when the Hindi answer frame is
   changed to end with a full stop.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-## Done
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright), [frontend/e2e/README.md](../frontend/e2e/README.md)
+  (the journey tables and the limits), [translations.md](translations.md) (the journey's Hindi questions) and every
+  place that counts the journeys.
 
 ### FU-31: Upload refusals that need special files
 

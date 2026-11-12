@@ -3,8 +3,8 @@
 End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running stack;
 nothing is mocked. `../playwright.config.ts` has four projects:
 
-- **`functional`** (the default, desktop Chromium): 47 user journeys in 20 spec files of `functional/`,
-  49 tests in all, because the two phone journeys run at two sizes ([Functional
+- **`functional`** (the default, desktop Chromium): 48 user journeys in 20 spec files of `functional/`,
+  50 tests in all, because the two phone journeys run at two sizes ([Functional
   journeys](#functional-journeys)). They carry out the workflows of accounts and sign-in,
   administration, cases, documents, analysis, Q&A, drafting, the Indian demo firm and the Hindi and
   Marathi interface, and check phone widths and accessibility; they change data and write no
@@ -48,7 +48,7 @@ Why the suite looks the way it does: [ADR
 | `functional/case-documents.spec.ts` | Journeys 33 (document language and processing again) and 34 (refused uploads, a duplicate, the download, deleted documents) |
 | `functional/analysis.spec.ts` | Journey 35 (analysis steps 2 and 3, the run history, a re-run) |
 | `functional/drafting.spec.ts` | Journeys 36 (a firm template), 37 (draft review, revision, word diff, statuses, deletion) and 38 (batch drafting) |
-| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi) and 42 (India starter templates, filters and rupee amounts) |
+| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi), 42 (India starter templates, filters and rupee amounts) and 49 (Q&A and a draft in Hindi on a Hindi case) |
 | `functional/languages.spec.ts` | Journeys 43 (the Hindi interface loaded on demand) and 44 (the Marathi interface and the language picked on the sign-in page) |
 | `functional/phone.spec.ts` | Journeys 45 (the navigation drawer, the user menu and the main pages without sideways scrolling) and 46 (a case, the document viewer and the drawer's account entries), each at every size of `PHONE_SIZES` |
 | `functional/a11y.spec.ts` | Journeys 47 (accessibility of the main pages in English) and 48 (in Hungarian, Hindi and Marathi), light and dark, with axe-core and the journeys' own checks |
@@ -56,7 +56,7 @@ Why the suite looks the way it does: [ADR
 | `functional/support-g1.ts` | Helpers of journeys 11 to 19: the account user of a journey (`accountUser`, one fresh firm B lawyer each while `SHARE_ACCOUNT_USER` is false), the rows, menus and dialogs of *Admin > Users*, the audit log from a mark, sign-in attempts, a browser whose session the server ended |
 | `functional/support-g2.ts` | Helpers of journeys 20 to 29: opening an administration page, the audit log, CSV parsing, a Word file that passes the upload checks but cannot be read (`unreadableDocx`), money and dates written as the app writes them, picking a day in a date field |
 | `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), Word and PDF files made in the test (a macro project, a compression bomb, a remote template, a password-protected PDF, blank pages over the page limit), why the server refused a request (`recordRefusals`), drafts and templates through the API, a journey's template deleted permanently by a deferred clean-up (`deferTemplateDeletion`, also used by journey 28) |
-| `functional/support-g4.ts` | Helpers of journeys 40 to 48: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
+| `functional/support-g4.ts` | Helpers of journeys 40 to 49: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
@@ -217,11 +217,12 @@ Journeys 01 to 10 follow the product owner's list of 2026-11-04
 journeys 11 to 48 came on 2026-11-05 with FU-23, to cover as many features of the application as
 possible, in four groups, and were shaped by the owner's answers of that day
 ([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05);
-the place of each answer: [Defaults you can change](#defaults-you-can-change)). Each journey is one test
-whose title starts with its number, signs in on its own and can run alone with `--grep`; it proves its
-positive path and at least one negative or boundary check, and checks the server's side through the API
-where the page alone could mislead. What each one checks, in detail: [docs/testing.md
-§6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
+the place of each answer: [Defaults you can change](#defaults-you-can-change)); journey 49 came on
+2026-11-12 with [FU-32](../../docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case), the next free number of
+the India group. Each journey is one test whose title starts with its number, signs in on its own and
+can run alone with `--grep`; it proves its positive path and at least one negative or boundary check, and
+checks the server's side through the API where the page alone could mislead. What each one checks, in
+detail: [docs/testing.md §6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
 
 Firm A is Kovács & Társai (Hungarian profile), firm B Horváth Legal Kft., firm C Deshpande & Associates
 (India profile); the seeded accounts are in the table above. "A fresh user" is a user the journey
@@ -285,7 +286,7 @@ invites itself and deactivates at the end.
 | 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
 | 38 | Batch drafting: a draft waits for its simulated batch until version 1 is ready; the switch restored | Firm A's admin |
 
-**India, languages and platforms (40 to 48)**
+**India, languages and platforms (40 to 49)**
 
 | # | Journey | Signs in as |
 |---|---|---|
@@ -298,6 +299,7 @@ invites itself and deactivates at the end.
 | 46 | Phone width (both sizes): a case, the document viewer and the drawer's account entries | Firm A's lawyer, firm B's admin |
 | 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
 | 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
+| 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
 
 ### The stack
 
@@ -308,7 +310,8 @@ invites itself and deactivates at the end.
   (`E2E_BASE_URL=http://localhost:8080`), seeded with `make stack-seed`.
 - **The offline demo provider is required:** journeys 04 to 06, 35, 37 and 41 rely on its outputs for
   the sample cases (the facts step recognises the Hungarian sample case by four of its documents,
-  `required` in `backend/verdictum/ai/demo/fixtures/sample_case_documents.json`), and journey 38 on its
+  `required` in `backend/verdictum/ai/demo/fixtures/sample_case_documents.json`), journey 49 on its Hindi
+  answer texts (`ANSWER_TEXTS["hi"]` of `backend/verdictum/ai/demo/qa.py`), and journey 38 on its
   simulated batches. No Claude API call is made.
 - **The demo seed with all three demo firms** (the default): the journeys sign in to firm A's, firm B's
   and firm C's seeded accounts and use both sample cases.
@@ -386,7 +389,7 @@ the two-step policy, the AI model, batch drafting) and users' interface language
 
   After a timeout a `finally` comes too late (Playwright has closed the page), so a case of 02, 04, 19,
   24 to 27, 40 or 41, the draft of 06 or a still active invitee of 01 can stay behind as well; journeys
-  28 and 30 to 38 delete their cases (and 28, 36 and 38 their templates; 28 and 38 after the case)
+  28, 30 to 38 and 49 delete their cases (and 28, 36 and 38 their templates; 28 and 38 after the case)
   through `deferCleanup` and so clean up after a timeout too.
 - **Re-runnable on a used stack:** names are unique per run (`RUN_STAMP`, `Date.now()` in base 36 per
   worker process, so a retry gets a new one), no journey expects an exact global count, and each journey
@@ -407,11 +410,11 @@ The counters are kept in the database, so restarting the API does not reset them
   adds 2 per extra browser (19 in all). `LAST_FAILED_COUNT` and `WAIT_SHOWN_AT` in
   `functional/accounts.spec.ts` set journey 15's share ([Defaults](#defaults-you-can-change)).
 - **AI requests** (30 per hour and user, refused starts included): per run firm A's lawyer makes 9 (05,
-  06, 24, 26, 32 and the four steps of 35), firm A's admin 7 (04, 28, 36 to 38), firm C's advocate 4
-  (41), firm B's admin 2 (08), firm A's assistant 1 (32's refused revision), so about three runs an hour
-  fit on one stack.
+  06, 24, 26, 32 and the four steps of 35), firm A's admin 7 (04, 28, 36 to 38), firm C's advocate 5
+  (41 and 49), firm B's admin 2 (08), firm C's clerk 2 (49), firm A's assistant 1 (32's refused
+  revision), so about three runs an hour fit on one stack.
 - **Uploads** (100 per hour and user, language changes included): about 25 per run of firm A's lawyer,
-  15 of firm A's admin, 6 of firm C's admin and 4 of its advocate.
+  15 of firm A's admin, 6 of firm C's admin and 7 of its advocate.
 - **Two-step attempts** (20 per user and 10 per session per 15 minutes) and password changes (5 per 15
   minutes per user) are spent on fresh users only; the audit CSV export (30 per hour per admin) once per
   run.
@@ -586,6 +589,10 @@ page load whose bundles the browser took from its cache (see `trackLanguageBundl
 changed to stay within one page load, it passed twice alone, and all 49 then passed in 15.4 minutes on the
 same stack. On the development stack the suite has run per group only.
 
+On 2026-11-12 journey 49 passed twice in a row and alone on a development stack (26 and 36 seconds), and
+failed there while the demo provider's Hindi closing line, and then its Hindi "no answer", ended with a full
+stop instead of the danda.
+
 ### In CI (weekly and by hand)
 
 The workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05) runs the
@@ -666,8 +673,9 @@ and every default the journeys took is one place to change, except where a row s
 | Phone sizes 390 × 844 and 360 × 740 | `PHONE_SIZES` in `functional/phone.spec.ts` | one entry per size; each adds two tests | 14b |
 | Rate limits off on the test stack | `VERDICTUM_RATE_LIMIT_ENABLED=false` on the stack's API (CI: in `browser-journeys.yml` since pull request #62) | on: set `SHARE_ACCOUNT_USER = true` and run once per 15 minutes | 6b |
 | The application's side of the answers: the sign-out fixes (1a, 16a, 17b), new recovery codes that keep the other sessions (2b, 18a), `expire-invitation` in every deployment (19a), the unreadable scan's explanation (15a), no blank page after Sign out then Back (20a) | `markSignedOutHere`, `signedOutHere`, `returnPathOwner` in `src/api/auth.ts`; `mfa_recovery_codes` in `backend/verdictum/api/auth.py`; `expire-invitation` in `backend/verdictum/cli.py`; `PageTextView` in `src/features/documents/DocumentViewer.tsx`; `key={location.key}` of the redirects in `src/auth/RequireAuth.tsx` and `flushSync` of `useSignOut` in `src/layout/AppLayout.tsx` | application behaviour, with its own tests ([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)) | 1a, 2b, 15a, 16a, 17b, 18a, 19a, 20a |
+| Journey 49 asks the Hindi question and drafts as firm C's clerk (Hindi interface), and asks the unanswerable question as the advocate (Marathi interface), who opens the Hindi case and adds the clerk as an editor (since 2026-11-12, [FU-32](../../docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case), which allowed either account) | journey 49 in `functional/india.spec.ts`; **not a one-line change**: the question texts, the template and the case's files are the constants `HI_QUESTION`, `HI_UNANSWERABLE`, `HI_NOTICE_TEMPLATE` and `HI_CASE_FILES` there | everything as the advocate: one account and no member to add, but no Hindi interface, and the check that the interface language does not decide the answer's language is lost | default |
 | Journey 19 presses Back at once after signing out, without waiting for the Documents tab or the sign-in page | the step after the sign-out in journey 19 of `functional/accounts.spec.ts` | waiting there again would no longer check the fix of [OB-21](../../docs/open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address) | 20a |
-| The weekly CI run of all 47 journeys (16 minutes on 2026-11-06, the 49 tests 12.0 of them) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 64 to 80 of the 2,000 free minutes a month when weekly) | 23a |
+| The weekly CI run of all 48 journeys (the 47 of 2026-11-06 took 16 minutes, their 49 tests 12.0 of them) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 64 to 80 of the 2,000 free minutes a month when weekly) | 23a |
 
 ## Screenshot spec
 

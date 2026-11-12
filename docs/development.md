@@ -558,13 +558,13 @@ screenshots.
 
 ### 8.3 Functional browser journeys
 
-`frontend/e2e/functional/` holds 47 Playwright journeys (49 tests, the two phone journeys at two sizes) that carry out
+`frontend/e2e/functional/` holds 48 Playwright journeys (50 tests, the two phone journeys at two sizes) that carry out
 the workflows in Chromium against a running stack: the ten core workflows of 2026-11-04 (sign-in with two-step
 verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
 switcher, the "AI budget used up" screens, an admin page refused, the language switch) and since 2026-11-05 accounts
 and sign-in (11 to 19), administration (20 to 29), cases, documents, analysis and drafting (30 to 38), and the India
-profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48) ([Testing
-§6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
+profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48, and since 2026-11-12 49, AI
+output on a Hindi case) ([Testing §6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 
 ```bash
@@ -973,5 +973,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28, FU-30 and FU-32 |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 48 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |

@@ -295,6 +295,14 @@ Hungarian e-mail uses *MI*, never *AI*, like the Hungarian interface. The fronte
 not see these backend texts; `backend/tests/test_budget_alerts.py` checks the subject, the main sentence and the
 money format of each language.
 
+**Texts outside the interface bundles: the Hindi questions of journey 49.** The browser journey on a Hindi case
+(2026-11-12, [FU-32](follow-ups.md#fu-32-ai-output-on-a-hindi-case)) holds two Hindi questions of its own in
+`frontend/e2e/functional/india.spec.ts`: "माल किस हालत में प्राप्त हुआ?" (in what condition were the goods received?),
+which the Hindi receipt of `samples/in/` answers, and "मानसून के मौसम का पूर्वानुमान क्या है?" (what is the weather
+forecast for the monsoon?), which no document answers. They are test input that no user sees, machine-written,
+**native review pending**. The journey compares the answers with the demo provider's Hindi texts (`ANSWER_TEXTS["hi"]`
+of `backend/verdictum/ai/demo/qa.py`, unchanged), whose closing line and "no answer" end with the danda.
+
 ## 2. Where the texts live and how they load
 
 - Files: `frontend/src/i18n/locales/<language>/<namespace>.json`, eleven namespaces per language

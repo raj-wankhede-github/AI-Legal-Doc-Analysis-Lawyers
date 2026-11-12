@@ -25,12 +25,12 @@ The endpoints mentioned below are documented in detail in the [API reference](ap
 > flags (§2.9) and the AI-budget stop (§6.7) and fixed seven more defects, and this document describes the behaviour
 > after those fixes. Since 2026-11-04 the workflows are also covered by functional end-to-end browser tests
 > ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)): ten of the core workflows first, and
-> since 2026-11-05 47 journeys that cover most workflows of this document (accounts, administration, cases,
-> documents, analysis, Q&A, templates and drafting, the India profile and the Hindi and Marathi interface). Switching
-> between several signed-in accounts (2026-11-04, [section 5](#5-account-workflows)) is covered by backend and
-> component tests and, in Chromium, by journeys 07 (two tabs, a stale tab and *Sign out of all accounts*), 18
-> (*Continue as* and the three-account limit) and 46 (the phone drawer). Gaps that affect workflows are listed in
-> [section 8](#8-not-yet-implemented).
+> since 2026-11-05 47 journeys (48 since 2026-11-12) that cover most workflows of this document (accounts,
+> administration, cases, documents, analysis, Q&A, templates and drafting, the India profile and the Hindi and
+> Marathi interface). Switching between several signed-in accounts (2026-11-04, [section 5](#5-account-workflows))
+> is covered by backend and component tests and, in Chromium, by journeys 07 (two tabs, a stale tab and *Sign out of
+> all accounts*), 18 (*Continue as* and the three-account limit) and 46 (the phone drawer). Gaps that affect
+> workflows are listed in [section 8](#8-not-yet-implemented).
 
 ---
 
@@ -815,7 +815,7 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 |---|---|---|
 | **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes. The only e-mail is the AI budget alert to administrators (90% and 100% of the monthly budget, when SMTP is configured) | Send invitations and other notifications through the same SMTP delivery (`backend/verdictum/services/mail.py`) |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
-| **End-to-end browser tests** of the remaining workflows | Most workflows are driven in a browser by the 47 functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04 and 2026-11-05; in CI weekly and by hand, in Chromium, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Not driven: the batch-draft e-mail, the firm's AI vision switch, the server's own upload size limit, AI output on a Hindi case, the retry of analysis and draft jobs, and Safari | Follow-ups FU-26 to FU-28, FU-30 and FU-32 ([testing.md §13](testing.md#13-gaps-and-next-steps)) |
+| **End-to-end browser tests** of the remaining workflows | Most workflows are driven in a browser by the 48 functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04, 2026-11-05 and 2026-11-12; in CI weekly and by hand, in Chromium, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Not driven: the batch-draft e-mail, the firm's AI vision switch, the server's own upload size limit, the retry of analysis and draft jobs, and Safari | Follow-ups FU-26 to FU-28 and FU-30 ([testing.md §13](testing.md#13-gaps-and-next-steps)) |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |

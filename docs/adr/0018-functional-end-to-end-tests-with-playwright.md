@@ -149,13 +149,15 @@ stands, with these changes:
 
 - **More journeys, grouped by number:** 11 to 19 accounts and sign-in, 20 to 29 administration, 30 to 38 cases,
   documents, analysis and drafting, 40 to 48 the India profile, the Hindi and Marathi interface, phone width and
-  accessibility. Each group has a helper module of its own (`functional/support-g1.ts` to `support-g4.ts`); the shared
-  helpers in `functional/support.ts` grew (two-step sign-in, accounts, cases and documents through the API, the firm
-  and AI settings with their restores). Four files keep no trace and no screenshot, because their journeys type or
-  show a fresh user's secrets (`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`).
+  accessibility; since 2026-11-12 also 49, AI output on a Hindi case, the next free number of that group
+  ([FU-32](../follow-ups.md#fu-32-ai-output-on-a-hindi-case); 48 journeys, 50 tests). Each group has a helper module
+  of its own (`functional/support-g1.ts` to `support-g4.ts`); the shared helpers in `functional/support.ts` grew
+  (two-step sign-in, accounts, cases and documents through the API, the firm and AI settings with their restores).
+  Four files keep no trace and no screenshot, because their journeys type or show a fresh user's secrets
+  (`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`).
 - **English against the Hungarian demo firm, now with three firms:** the run language and firm stay `en` and `hu`, but
-  journeys 40 to 44 and 48 sign in to the Indian demo firm's own accounts, in their seeded interface languages (Hindi,
-  Marathi), and restore those languages; the default seed's three firms are needed.
+  journeys 40 to 44, 48 and 49 sign in to the Indian demo firm's own accounts, in their seeded interface languages
+  (Hindi, Marathi), and restore those languages; the default seed's three firms are needed.
 - **A fresh user for every journey that changes an account** (the answer "6b"): with the invitations this needs, a run
   no longer fits the per-IP limits, so a test stack of the journeys runs with `VERDICTUM_RATE_LIMIT_ENABLED=false`
   (never production; the per-account lockout stays on), the weekly CI run too since pull request #62. A one-line
@@ -191,7 +193,7 @@ Consequences: the suite covers most workflows of the application in a browser, a
 12.0 minutes in CI and 15.4 locally on the Docker stack on 2026-11-06) and changes more data on its stack (fresh users,
 inactive templates and categories, firm B's India categories); the stack of the journeys must run without rate limits,
 so it must never be a shared or production stack. What the journeys still leave out is in [testing.md
-§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28, FU-30 and FU-32. The "Revisit when"
+§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30. The "Revisit when"
 item on the size of the suite applies now: parallel workers with one firm per worker, or a stack per worker, would
 shorten a run.
 

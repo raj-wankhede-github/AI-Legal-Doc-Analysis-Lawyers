@@ -272,7 +272,7 @@ independent penetration test. Before production use, work through the
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
-| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 47 user journeys, 49 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 48 user journeys, 50 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 
@@ -315,11 +315,11 @@ Details and run commands: [docs/testing.md](docs/testing.md) and [frontend/e2e/R
 
 ### Functional browser journeys (Playwright)
 
-Playwright drives 47 user journeys (49 tests, the phone journeys at two sizes) through the real interface in Chromium,
+Playwright drives 48 user journeys (50 tests, the phone journeys at two sizes) through the real interface in Chromium,
 against a running stack with the demo seed and the offline demo provider (no Claude API call). Each journey also
 checks the API's side, and at least one negative or boundary case of each feature. Journeys 01 to 10 (2026-11-04)
 follow the product owner's list of that day; journeys 11 to 48 (2026-11-05) cover the rest of the application in four
-groups, shaped by the owner's answers of that day:
+groups, shaped by the owner's answers of that day, and journey 49 (2026-11-12) AI output on a Hindi case:
 
 1. **The core workflows (01 to 10):** sign-in with two-step verification; uploading a PDF, a Word file and a scan
    until processed (with the text Tesseract read, or on a stack without it the "Text recognition unavailable" warning
@@ -342,10 +342,12 @@ groups, shaped by the owner's answers of that day:
    language with the mismatch warning and processing again; refused uploads, a duplicate, the download and deleted
    documents; analysis steps 2 and 3 with the run history and a re-run; a firm template offered for its case type and
    stage; draft review, *Revise with AI*, the word diff, the statuses and deletion; batch drafting in demo mode.
-5. **India, languages and platforms (40 to 48):** the Indian demo firm's documents in English, Hindi and Marathi with
+5. **India, languages and platforms (40 to 49):** the Indian demo firm's documents in English, Hindi and Marathi with
    Devanagari search (`धनादेश`, `००४५१२`); a Marathi question, the facts step and a draft in Marathi; the India
    starter templates and rupee amounts; the Hindi and Marathi interface loaded on demand; phone width at 390 × 844 and
-   360 × 740; accessibility with axe-core in four languages, light and dark.
+   360 × 740; accessibility with axe-core in four languages, light and dark; on a Hindi case a Hindi question
+   answered in Hindi (ending with the danda), the Hindi "no answer" also in the Marathi interface, and a draft from the
+   Hindi s.138 legal notice in Hindi.
 
 ```bash
 cd frontend && npx playwright install chromium   # once
@@ -364,7 +366,7 @@ browser-journeys.yml`; the product owner's choice of 2026-11-05,
 [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions minutes; run them
 by hand before merging a change to a screen they cover. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
 most of them fixed in the same change; what they still leave out is in [docs/testing.md
-§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28, FU-30 and FU-32. Each journey in
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30. Each journey in
 detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
 data policy, the defaults that can be changed and how to write one:
 [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision: [ADR
@@ -687,7 +689,7 @@ signing out (the product owner's decisions of that day,
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
-│   ├── e2e/                      Playwright: functional/ (47 user journeys), screenshot specs (Hungarian and
+│   ├── e2e/                      Playwright: functional/ (48 user journeys), screenshot specs (Hungarian and
 │   │                             Indian demo firm), helpers
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
@@ -746,14 +748,14 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   effort per feature, `0005` for the AI budget alerts, `0006` for batch drafting); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
-- **Functional browser tests** (2026-11-04, extended 2026-11-05). 47 Playwright journeys in
+- **Functional browser tests** (2026-11-04, extended 2026-11-05 and 2026-11-12). 48 Playwright journeys in
   `frontend/e2e/functional/`: the ten core workflows of the owner's list of 2026-11-04 (sign-in with two-step
   verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
   switcher, the "AI budget used up" screens, an admin page refused, the language switch), and since 2026-11-05
   accounts and sign-in, administration, cases and case teams, documents, analysis steps 2 and 3, templates, draft
   review and revision, batch drafting, the Indian demo firm with Hindi and Marathi documents, the Hindi and Marathi
-  interface, phone widths and accessibility with axe-core; Firefox and WebKit by hand
-  ([Functional browser journeys](#functional-browser-journeys-playwright),
+  interface, phone widths and accessibility with axe-core, and since 2026-11-12 AI output on a Hindi case; Firefox
+  and WebKit by hand ([Functional browser journeys](#functional-browser-journeys-playwright),
   [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md)). In CI weekly and by hand since
   2026-11-05 (`.github/workflows/browser-journeys.yml`). The work fixed eight defects it found (OB-8 to OB-15) and
   added new recovery codes and the test-only CLI command `expire-invitation`.
@@ -849,11 +851,12 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 1. **Evaluate with the real Claude API** on representative Hungarian and Indian cases, and verify the Bedrock
    path against AWS (EU region).
 2. **Close the gaps of the functional Playwright journeys.** 47 journeys exist since 2026-11-05
-   ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and run
+   ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), 48 since
+   2026-11-12 ([FU-32](docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case)), and run
    in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); since
    2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed), and what they leave out is in
-   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28, FU-30 and FU-32
-   (visual comparison, the batch-draft e-mail, Safari on macOS, the AI vision switch, AI output on a Hindi case).
+   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 (visual
+   comparison, the batch-draft e-mail, Safari on macOS, the AI vision switch).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
@@ -869,7 +872,7 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- the gaps the Playwright journeys leave (FU-26 to FU-28, FU-30 and FU-32).
+- the gaps the Playwright journeys leave (FU-26 to FU-28 and FU-30).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

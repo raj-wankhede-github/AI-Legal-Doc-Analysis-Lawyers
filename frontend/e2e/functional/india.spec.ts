@@ -1,7 +1,7 @@
 /**
- * Journeys 40 to 42: the Indian demo firm (Deshpande & Associates, India legal profile; firm C of the
- * data policy), its documents in English, Hindi and Marathi, Devanagari search, AI answers and drafts in
- * the case language, the India taxonomy and starter templates, and rupee amounts.
+ * Journeys 40 to 42 and 49: the Indian demo firm (Deshpande & Associates, India legal profile; firm C of
+ * the data policy), its documents in English, Hindi and Marathi, Devanagari search, AI answers and drafts
+ * in the case language, the India taxonomy and starter templates, and rupee amounts.
  *
  * - 40 (the firm's admin, English interface): a case made in *New case* offers exactly the firm's India
  *   case types and stages and the case languages English, Hindi and Marathi (no Hungarian; a Hungarian
@@ -30,12 +30,24 @@
  *   state), a Marathi starter template opened; the AI costs in rupees at the deployment's rate
  *   (`usd_inr_rate` of `/api/meta`) on the dashboard tile, the usage page and the budget field, whose
  *   upper limit is shown with Indian (lakh) grouping when exceeded (nothing is saved).
+ * - 49 (the firm's clerk in their Hindi interface, and the advocate in their Marathi one; added
+ *   2026-11-12, FU-32): on a Hindi case the advocate opened (the Hindi receipt and the English notice and
+ *   ledger) and made the clerk an editor of, a question in Hindi gets an answer framed in Hindi, ending
+ *   with the danda (`।`, never a full stop), with verified citations of the Hindi receipt and the source
+ *   drawer in Hindi. An unanswerable question, asked by the advocate in their Marathi interface, gets the
+ *   explicit Hindi "no answer" without citations, not the Marathi one: the case language decides, not
+ *   the interface. A draft from the Hindi starter legal notice (s.138) is written in Hindi
+ *   (`content.generation.output_language`, the template's sections with Hindi titles, Hindi in every
+ *   paragraph, the paragraphs' `lang`), with the cheque number and the amount from the documents.
  *
- * Data: 40 and 41 each create a case (unique title) with documents, and 41 two questions, an analysis run
- * and a draft; the case is deleted in `finally` (best effort, a soft failure). 42 changes nothing. No
- * account's language changes (the advocate keeps Marathi). AI requests: 41 makes 4 of the advocate's 30 per hour (two
- * questions, the facts step, one draft); uploads: 6 of the admin's (40, one refused) and 4 of the
- * advocate's (41) 100 per hour. Every test signs out at the end.
+ * Data: 40, 41 and 49 each create a case (unique title) with documents, 41 two questions, an analysis run
+ * and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
+ * effort, a soft failure), the case of 49 also after a timeout (`deferCleanup`, run by the file's
+ * `afterEach`). 42 changes nothing. No account's language changes (the advocate keeps Marathi, the clerk
+ * Hindi). AI requests of the 30 per hour and user: 41 makes 4 of the advocate's (two questions, the facts
+ * step, one draft), 49 one of the advocate's and two of the clerk's (a question, one draft); uploads: 6 of
+ * the admin's (40, one refused) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs
+ * out at the end.
  */
 import type { Locator, Page, Response } from '@playwright/test';
 import { CONTENT_TIMEOUT } from '../support/app';
@@ -49,13 +61,16 @@ import {
   type CaseDocument,
   caseTab,
   cleanUpCase,
+  closePage,
   createCaseViaApi,
   displayPageLabel,
   documentRow,
   expect,
   failOnRateLimit,
   JOB_TIMEOUT,
+  newSignedInPage,
   pageHeading,
+  runDeferredCleanups,
   samplePath,
   selectCaseTab,
   signInAs,
@@ -67,7 +82,10 @@ import {
   uploadDocuments,
   waitForDocuments,
 } from './support';
-import { DANDA, hasDevanagari, IN_ADMIN, IN_ADVOCATE } from './support-g4';
+import { cleanUpNow, deferCaseDeletion } from './support-g3';
+import { DANDA, hasDevanagari, IN_ADMIN, IN_ADVOCATE, IN_CLERK } from './support-g4';
+
+test.afterEach(({ browser }) => runDeferredCleanups(browser));
 
 /** The sample files (`samples/in/manifest.json`), in upload order, with their document languages. */
 const FILES = DEMO_IN.files;
@@ -612,14 +630,14 @@ interface DraftDetailBody {
   } | null;
 }
 
-/** Asks `question` on the open Q&A tab (Marathi interface) and returns the stored exchange. */
-async function ask(page: Page, caseId: string, question: string): Promise<QAExchangeBody> {
+/** Asks `question` on the open Q&A tab (in the interface language `language`) and returns the stored exchange. */
+async function ask(page: Page, caseId: string, question: string, language: Language = 'mr'): Promise<QAExchangeBody> {
   const qaPath = `/api/cases/${caseId}/qa`;
   const tab = page.getByTestId('qa-tab');
-  await tab.getByRole('textbox', { name: tr('qa:question_label', {}, 'mr'), exact: true }).fill(question);
+  await tab.getByRole('textbox', { name: tr('qa:question_label', {}, language), exact: true }).fill(question);
   const [response] = await Promise.all([
     page.waitForResponse((candidate) => answers(candidate, 'POST', qaPath), { timeout: JOB_TIMEOUT }),
-    tab.getByRole('button', { name: tr('qa:ask', {}, 'mr'), exact: true }).click(),
+    tab.getByRole('button', { name: tr('qa:ask', {}, language), exact: true }).click(),
   ]);
   failOnRateLimit('The question', 'ai', response.status(), response.headers()['retry-after']);
   expect(response.status(), 'POST /qa').toBe(200);
@@ -978,6 +996,189 @@ test('42 India starter templates, taxonomy filters and rupee amounts', async ({ 
       expect(Number(after.monthly_ai_budget_usd)).toBe(budget);
     });
   } finally {
+    await trySignOut(page);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 49 Q&A and a draft in Hindi, on a Hindi case, in the Hindi interface
+// ---------------------------------------------------------------------------------------------
+
+/** The Hindi framing of a demo answer (`ANSWER_TEXTS["hi"]` of `backend/verdictum/ai/demo/qa.py`). */
+const HI_ANSWER_INTRO = 'प्रश्न से संबंधित अंश नीचे दिए गए हैं:';
+const HI_NO_ANSWER = 'अपलोड किए गए दस्तावेज़ों में इस प्रश्न का उत्तर नहीं मिला।';
+
+/** A Hindi question the Hindi receipt answers ("In what condition were the goods received?"). */
+const HI_QUESTION = 'माल किस हालत में प्राप्त हुआ?';
+/** "In good condition": the receipt's answer (`samples/in/manifest.json`, `key_facts.condition` of the receipt). */
+const GOOD_CONDITION_HI = 'अच्छी हालत';
+/** A Hindi question the documents cannot answer ("What is the weather forecast for the monsoon?"). */
+const HI_UNANSWERABLE = 'मानसून के मौसम का पूर्वानुमान क्या है?';
+
+/** The Hindi starter legal notice (`S138_NOTICE_HI` of `backend/verdictum/legal_content/in_templates.py`, template T2). */
+const HI_NOTICE_TEMPLATE = 'कानूनी नोटिस – चेक अनादरण (एनआई अधिनियम धारा 138) – हिन्दी';
+
+/** The documents of the Hindi case: the Hindi receipt (the case's language) and the English notice and ledger. */
+const HI_CASE_FILES = [FILES.receipt, FILES.notice, FILES.statement] as const;
+
+test('49 India Q&A and a draft in Hindi, on a Hindi case', async ({ page, browser }) => {
+  const CLEANUP = '49 case';
+  // The advocate (Marathi interface) opens the case and adds the clerk; both keep their own interface language.
+  await signInAs(page, IN_ADVOCATE, { language: null });
+  let clerk: Page | null = null;
+  try {
+    await expect(page.locator('html')).toHaveAttribute('lang', 'mr', { timeout: CONTENT_TIMEOUT });
+    const created = await createCaseViaApi(page, {
+      title: uniqueName('E2E Hindi case'),
+      case_type: 'cheque_dishonour',
+      procedural_stage: 'pre_litigation',
+      content_language: 'hi',
+      client_name: 'Mulshi Valley Building Supplies Pvt. Ltd.',
+      opposing_party: 'Vikram Kulkarni',
+    });
+    deferCaseDeletion(CLEANUP, IN_ADVOCATE, created.id, `the case "${created.title}"`);
+    expect(created.content_language).toBe('hi');
+    // The Hindi receipt without a language (it gets the case's), the English files with their own.
+    for (const name of HI_CASE_FILES) {
+      const own = IN_FILES.find((file) => file.name === name)?.language ?? 'hi';
+      const [uploaded] = await uploadDocuments(page, created.id, [`in/${name}`], own === 'hi' ? {} : { language: own });
+      expect(uploaded?.content_language, `the document language of ${name}`).toBe(own);
+    }
+    await waitForDocuments(page, created.id, [...HI_CASE_FILES]);
+    const clerkId = (await apiJson<{ id: string; email: string }[]>(page, '/api/users/directory')).find(
+      (user) => user.email === IN_CLERK,
+    )?.id;
+    if (!clerkId) throw new Error(`${IN_CLERK} is not in the firm directory`);
+    const added = await api(page, `/api/cases/${created.id}/members`, {
+      method: 'POST',
+      json: { user_id: clerkId, role: 'editor' },
+    });
+    expect(added.status, 'the clerk added as an editor').toBe(201);
+
+    clerk = await newSignedInPage(browser, IN_CLERK, { language: null });
+    const hindi = clerk;
+    await expect(hindi.locator('html')).toHaveAttribute('lang', 'hi', { timeout: CONTENT_TIMEOUT });
+
+    await test.step('a question in Hindi, answered in Hindi (ending with the danda) with verified citations', async () => {
+      await hindi.goto(`/cases/${created.id}/qa`);
+      await expect(caseTab(hindi, 'qa', 'hi')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+      const exchange = await ask(hindi, created.id, HI_QUESTION, 'hi');
+      const blocks = exchange.answer.blocks;
+      expect(blocks[0]?.text.trim(), 'the answer is framed in Hindi').toBe(HI_ANSWER_INTRO);
+      const closing = blocks[blocks.length - 1]?.text.trim() ?? '';
+      expect(hasDevanagari(closing), 'the closing line is Hindi').toBe(true);
+      expect(closing.endsWith(DANDA), `Hindi ends sentences with the danda: "${closing}"`).toBe(true);
+      expect(closing.endsWith('.'), 'a full stop at the end of Hindi text').toBe(false);
+      const cited = blocks.filter((block) => block.citations.length > 0);
+      expect(cited.length, 'the answer cites the documents').toBeGreaterThan(0);
+      const citations = cited.flatMap((block) => block.citations);
+      expect(citations.map((citation) => citation.filename)).toContain(FILES.receipt);
+      expect(cited.some((block) => block.text.includes(GOOD_CONDITION_HI)), 'a cited quote about the condition').toBe(true);
+
+      const view = hindi.locator(`[data-testid="qa-exchange"][data-exchange-id="${exchange.id}"]`);
+      await expect(view.getByTestId('qa-question')).toContainText(HI_QUESTION);
+      const answerText = view.getByTestId('qa-answer-text');
+      await expect(answerText).toContainText(HI_ANSWER_INTRO);
+      await expect(answerText).toContainText(GOOD_CONDITION_HI);
+      await expect(answerText).toContainText(closing);
+      await expect(view.getByTestId('citation-chip').first()).toBeVisible();
+      await expect(view.locator('[data-testid="citation-chip"] button[data-verified="false"]')).toHaveCount(0);
+      await expect(view.locator('[data-testid="citation-chip"] button[data-verified="true"]').first()).toBeVisible();
+      // The source drawer, in Hindi, shows the cited passage as verified.
+      await view.locator('[data-testid="citation-chip"] button').first().click();
+      const drawer = hindi.getByRole('dialog', { name: tr('source.drawer_title', {}, 'hi'), exact: true });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByTestId('passage-text')).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(drawer.getByText(tr('source.verified', {}, 'hi'), { exact: true }).first()).toBeVisible();
+      await hindi.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+    });
+
+    await test.step('an unanswerable question gets the Hindi "no answer", also in the Marathi interface', async () => {
+      // The case language decides the answer's language, never the asker's interface language: the
+      // advocate asks in their Marathi interface and gets the Hindi "no answer", not the Marathi one.
+      await page.goto(`/cases/${created.id}/qa`);
+      await expect(caseTab(page, 'qa', 'mr')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+      const none = await ask(page, created.id, HI_UNANSWERABLE, 'mr');
+      const texts = none.answer.blocks.map((block) => block.text.trim());
+      expect(texts.at(-1)?.endsWith(DANDA), `the "no answer" ends with the danda: "${texts.join(' ')}"`).toBe(true);
+      expect(texts).toEqual([HI_NO_ANSWER]);
+      expect(none.answer.blocks.flatMap((block) => block.citations)).toEqual([]);
+      const noneView = page.locator(`[data-testid="qa-exchange"][data-exchange-id="${none.id}"]`);
+      await expect(noneView.getByTestId('qa-answer-text')).toHaveText(HI_NO_ANSWER);
+      await expect(noneView.getByTestId('citation-chip')).toHaveCount(0);
+      await expect(page.getByText(MR_NO_ANSWER, { exact: true })).toHaveCount(0);
+    });
+
+    await test.step('a draft from the Hindi starter legal notice, written in Hindi', async () => {
+      const templates = await apiJson<TemplateRow[]>(hindi, '/api/templates?language=hi&case_type=cheque_dishonour');
+      const template = templates.find((row) => row.name === HI_NOTICE_TEMPLATE);
+      if (!template) throw new Error(`The starter template "${HI_NOTICE_TEMPLATE}" is missing: run the demo seed`);
+      expect(template.language).toBe('hi');
+
+      await hindi.goto(`/cases/${created.id}/drafts`);
+      const draftsTab = hindi.getByTestId('drafts-tab');
+      await draftsTab.getByRole('button', { name: tr('drafts:new_draft', {}, 'hi'), exact: true }).first().click();
+      const dialog = hindi.getByRole('dialog', { name: tr('drafts:new.title', {}, 'hi'), exact: true });
+      await expect(dialog).toBeVisible();
+      // Filtered to the case's type and stage: the legal notice in English, Hindi and Marathi, each with its language.
+      const options = dialog.getByTestId('template-option');
+      await expect(options.first()).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const radio = dialog.getByRole('radio', { name: HI_NOTICE_TEMPLATE, exact: true });
+      await expect(radio).toBeVisible();
+      await expect(options.filter({ hasText: HI_NOTICE_TEMPLATE }).getByTestId('template-option-language')).toHaveText(
+        tr('templates:languages.hi', {}, 'hi'),
+      );
+      await radio.click();
+      const title = uniqueName('e2e-hi-draft');
+      await dialog.getByRole('textbox', { name: tr('drafts:new.title_label', {}, 'hi'), exact: true }).fill(title);
+      const draftsPath = `/api/cases/${created.id}/drafts`;
+      const [response] = await Promise.all([
+        hindi.waitForResponse((candidate) => answers(candidate, 'POST', draftsPath), { timeout: CONTENT_TIMEOUT }),
+        dialog.getByRole('button', { name: tr('drafts:new.submit', {}, 'hi'), exact: true }).click(),
+      ]);
+      failOnRateLimit('Generating the draft', 'ai', response.status(), response.headers()['retry-after']);
+      expect(response.status(), 'POST /drafts').toBe(202);
+      const summary = (await response.json()) as { id: string };
+      const openName = { name: tr('drafts:list.open', { title }, 'hi'), exact: true };
+      const row = draftsTab.getByTestId('draft-row').filter({ has: hindi.getByRole('link', openName) });
+      await expect(row, 'waiting for the draft generation').toHaveAttribute('data-generation', /^(idle|failed)$/, {
+        timeout: JOB_TIMEOUT,
+      });
+      await expect(row, 'the draft generation failed').toHaveAttribute('data-generation', 'idle');
+
+      // Stored: written in Hindi, in the template's sections, with the cheque number and the amount from the documents.
+      const draft = await apiJson<DraftDetailBody>(hindi, `/api/drafts/${summary.id}`);
+      const content = draft.current?.content;
+      expect(content?.generation?.output_language, 'the draft language').toBe('hi');
+      const sections = content?.sections ?? [];
+      expect(sections.map((section) => section.key), 'the sections of the Hindi notice').toEqual(
+        template.sections.map((section) => section.key),
+      );
+      for (const section of sections) {
+        expect(hasDevanagari(section.title), `the title of section ${section.key} is Hindi`).toBe(true);
+        expect(section.paragraphs.length, `paragraphs of section ${section.key}`).toBeGreaterThan(0);
+        // Each paragraph is written in Hindi: an English quote of a document stays in English inside it.
+        for (const paragraph of section.paragraphs) {
+          expect(hasDevanagari(paragraph.text), `a paragraph of section ${section.key} without Hindi`).toBe(true);
+        }
+      }
+      const text = sections.flatMap((section) => section.paragraphs.map((paragraph) => paragraph.text)).join('\n');
+      expect(asciiDigits(text), 'the cheque number').toContain(CHEQUE_NO);
+      expect(asciiDigits(text).replace(/[\s,]/g, ''), 'the cheque amount (₹ 4,50,000)').toContain('450000');
+      expect(text, 'a Hungarian missing-data marker in an India draft').not.toContain('[[HIÁNYZÓ');
+
+      // The editor shows the Hindi text marked as Hindi.
+      await row.getByRole('link', openName).click();
+      await expect(pageHeading(hindi, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const firstParagraph = hindi.getByTestId('draft-paragraph').first();
+      await expect(firstParagraph).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(firstParagraph.locator('[lang="hi"]').first()).toBeVisible();
+      await expect(hindi.locator('[data-testid="draft-paragraph"] [lang]:not([lang="hi"])')).toHaveCount(0);
+    });
+  } finally {
+    if (clerk) await closePage(clerk);
+    await cleanUpNow(page, CLEANUP);
     await trySignOut(page);
   }
 });
