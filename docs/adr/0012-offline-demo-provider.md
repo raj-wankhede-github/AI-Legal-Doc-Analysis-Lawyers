@@ -50,7 +50,10 @@ which implements the same `LLMProvider` protocol as the real provider ([ADR 0011
      payment demand, statement of claim, written defence, legal opinion) and a generic composer for every
      other section; data the documents lack becomes a `[[HIÁNYZÓ: …]]` marker.
 - Usage is reported as provider `demo`, model `demo-offline`, zero tokens and zero cost. The vision OCR fallback
-  is never used in demo mode.
+  was never used in demo mode; since 2026-11-12 the demo provider simulates it behind the same switches, with a
+  fixed text per content language marked as demo output (`ai/demo/vision.py`,
+  [FU-30](../follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)), so test stacks can show the firm's
+  switch and the vision badge without a paid call.
 - `GET /api/meta` reports `demo_mode: true` and the application shell shows a **demo mode** badge
   (`frontend/src/layout/AppLayout.tsx`), so nobody mistakes demo output for model output.
 

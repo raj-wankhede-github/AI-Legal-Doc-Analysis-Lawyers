@@ -152,10 +152,13 @@ Other settings that affect cost:
   without it and a refusal stays a refusal. Bedrock has no fallback. On every model, a refusal of the category
   `general_harms` (a usage-policy area outside the named ones) has no recommended fallback model, so it stands even with
   the fallback on (same page, read 2026-10-28).
-- **Vision OCR switches.** All three must hold: `VERDICTUM_OCR_VISION_FALLBACK=true` (default `false`), the firm's
+- **Vision OCR switches.** Both must hold: `VERDICTUM_OCR_VISION_FALLBACK=true` (default `false`) and the firm's
   switch *AI vision for low-confidence scans* is on (on for new Hungarian-profile firms, off for India-profile
-  firms), and the provider is not `demo`. It then runs only for a page with fewer than 25 text-layer characters
-  where Tesseract is missing, failed or is not confident enough. Vision calls have no prompt caching.
+  firms). It then runs only for a page with fewer than 25 text-layer characters where Tesseract is missing, failed
+  or is not confident enough. Vision calls have no prompt caching. With the `demo` provider (since 2026-11-12,
+  [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the same pages get a simulated reading,
+  a fixed demo text per language, recorded as an `ocr.vision` call of 0 tokens at $0 (no budget alert); before, the
+  demo provider never ran vision.
 
 ## 3. Calls, failures, retries, caching and budgets
 

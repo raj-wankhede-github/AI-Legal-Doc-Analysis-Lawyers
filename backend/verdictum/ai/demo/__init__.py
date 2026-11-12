@@ -18,6 +18,10 @@ Registering generators (in ``verdictum.ai.demo.analysis`` / ``qa`` / ``drafting`
 
 Usage reported by the demo provider: provider ``demo``, model ``demo-offline``, zero tokens, zero cost.
 
+Vision OCR (follow-up FU-30) is simulated: :meth:`DemoProvider.transcribe_page_image` returns a fixed text per
+content language, marked as demo output (:mod:`verdictum.ai.demo.vision`), for the pages ingestion sends it
+behind the same switches as the real provider.
+
 Batches (draft generation in batch mode, follow-up FU-8) are simulated offline so the feature can be shown and
 tested without Claude: :meth:`DemoProvider.submit_structured_batch` runs the generator at once and keeps the
 result in this process under a ``demo_batch_…`` id; the batch has ended at the first check
@@ -43,6 +47,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from verdictum.ai.demo.vision import demo_page_transcription
 from verdictum.ai.provider import (
     AIBatchExpiredError,
     AIConfigurationError,
@@ -170,8 +175,15 @@ class DemoProvider:
     def transcribe_page_image(
         self, *, png_bytes: bytes, language_hint: str, effort: str, content_language: str = "hu"
     ) -> tuple[str, LLMUsage]:
-        logger.warning("ai.demo.vision_ocr_unavailable", extra={"bytes": len(png_bytes)})
-        return "", demo_usage()
+        """Simulated vision OCR (FU-30): the demo text of ``content_language``, whatever the image shows
+        (:mod:`verdictum.ai.demo.vision`), with zero tokens and zero cost. The image is not looked at."""
+        started = time.perf_counter()
+        text = demo_page_transcription(content_language)
+        logger.info(
+            "ai.demo.vision_ocr_simulated",
+            extra={"bytes": len(png_bytes), "content_language": content_language},
+        )
+        return text, demo_usage(latency_ms=_elapsed_ms(started))
 
     # ------------------------------------------------------------------ simulated batches (FU-8)
     def submit_structured_batch(

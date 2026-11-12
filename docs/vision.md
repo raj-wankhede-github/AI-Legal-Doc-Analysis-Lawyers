@@ -1210,7 +1210,7 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 48 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 49 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1300,7 +1300,7 @@ Verdictum deliberately does **not**:
   Claude API call was made during development.**
 - The functional Playwright journeys run in CI only weekly and by hand, in Chromium, not on every pull request;
   Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet
-  ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-26, FU-28 and FU-30).
+  ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-26 and FU-28).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started

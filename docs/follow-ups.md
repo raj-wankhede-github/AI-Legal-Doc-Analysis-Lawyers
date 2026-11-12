@@ -54,8 +54,8 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
 #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
 request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
-the same day (pull request #61) and FU-25, FU-27, FU-29, FU-31 and FU-32 on 2026-11-12 (pull request #65); they
-are under "Done".
+the same day (pull request #61) and FU-25, FU-27, FU-29 to FU-32 on 2026-11-12 (pull request #65); they are under
+"Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -144,19 +144,87 @@ are under "Done".
 - **How to check it once done:** a dated result per engine and the Safari check in testing.md.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
+## Done
+
 ### FU-30: The firm's AI vision switch on a test stack
 
-- **Status:** Open.
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  - **Simulated vision in the demo provider:** `DemoProvider.transcribe_page_image` returns a fixed page text per
+    content language from the new `backend/verdictum/ai/demo/vision_texts.json` (`ai/demo/vision.py`, schema-checked:
+    one non-empty text for each of `hu`, `en`, `hi`, `mr`), whatever the image shows, with a usage of zero tokens. Each
+    text says it is a simulated AI transcription, not the page's text, and its first line is marked `[DEMO]`,
+    `[DEMÓ]` or `[डेमो]`; Hindi ends its sentences with the danda, Marathi, Hungarian and English with the full stop,
+    and each is detected as its own language (no `language_mismatch`). The log line `ai.demo.vision_ocr_simulated`
+    names only the image size and the language. The Hungarian prompts, sample files, demo fixtures and golden
+    snapshots are unchanged.
+  - **The same gates as the real provider:** `_vision_transcriber` in `services/ingestion/pipeline.py` lost its two demo
+    exclusions (the `llm_provider == "demo"` check and the `provider.name == "demo"` early return), nothing else: vision
+    still needs `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's `ocr_vision_fallback` and budget left (checked before
+    every page; a budget of 0 skips it), and is tried only for a page whose text layer is too thin when Tesseract is
+    missing, switched off, has no model for the language or failed, or reads below the language's threshold. The call
+    is recorded like a real one: method `vision`, an `ocr.vision` usage row (provider `demo`, model `demo-offline`) at
+    $0, so `_note_budget_thresholds` never fires a budget alert for it. `/api/meta` reports
+    `ocr_vision_fallback` as the setting is (`api/users.py`), so the firm's switch is editable on a demo stack with the
+    setting on. The default of `VERDICTUM_OCR_VISION_FALLBACK` stays `false`.
+  - **Where the setting was already true with the demo provider:** nowhere that runs. `docker-compose.yml`,
+    `.env.example` (and so the CI stack of *Browser journeys*, which copies it) and `config.py` default to `false`;
+    `ci.yml` and the seed do not set it (the seed sets only the firms' own switches: on for the two Hungarian firms by
+    their profile, off for firm C); in the tests only `test_meta_reports_the_vision_fallback` (`demo`, `true` gave
+    `false`), `test_vision_is_never_used_in_demo_mode` and the two `test_vision_ocr_is_unavailable_in_demo_mode*` of
+    `test_ai_demo.py` combined them, and they asserted the old behaviour; they were changed to the new one (the demo
+    case now gives `true`, with `demo`, `false` added) and replaced by tests of the simulated reading. Behaviour
+    changes only on a stack that sets the switch on with the demo provider: there the Hungarian demo firms' scans (their
+    own switch is on), the seed's scanned invoice included when the seed runs with it, get the demo text where
+    Tesseract is missing or not confident.
+  - **The firm's own switch:** `firms.ocr_vision_fallback` defaults to the legal profile's value (`True` for `hu`,
+    `False` for `in`; `models/tenancy.py`), not to the deployment switch, so with the setting on firm A's and firm B's
+    scans go through the simulated vision and firm C's do not until its admin switches it on.
+  - **Journeys:** new journey 50 (`india.spec.ts`, firm C's admin; firm C because the AI vision upload hints show only
+    for Hindi and Marathi): with the setting off (`/api/meta`) it checks the read-only switch and its note and skips
+    the rest with the annotation `vision`; otherwise it switches the firm's switch on in *Admin > Settings* (`PATCH
+    {ocr_vision_fallback: true}`, one `settings.updated` entry `{from: false, to: true}`, `/api/auth/me` following),
+    checks the Hindi and Marathi upload hints (re-read by AI vision; none for English), uploads `hi_clean.pdf` and
+    `mr_degraded.pdf` of `samples/ocr-smoke/` and finds each page read with method `vision` and exactly the demo text,
+    shown as *AI transcription* without a confidence badge, with `lang` and the OCR badge, and one `ocr.vision` call
+    each at $0 among the usage report's recent calls of the case; switched off again (audited `{from: true, to:
+    false}`) the hints say re-reading is off and `mr_clean.pdf` is not read by AI vision, with no new call. A scan that
+    Tesseract reads at or above 83 is recorded as not sent to AI vision (no committed scan reads below the threshold:
+    the Docker stack reads the proof pages at about 92). Firm C's switch is restored to the seed's `false` through
+    `deferCleanup`, also after a timeout. Journeys 02 and 40 got a third branch, AI vision (method `vision`, the
+    shared `expectVisionPage` and `demoVisionText` of `functional/support.ts`, which reads the backend's JSON file),
+    taken only where `/api/meta` (and in 40 the firm's own switch from `/api/auth/me`) has it on; journey 40's upload
+    hints now follow both switches instead of the deployment's alone, so they no longer assume firm C's switch.
+    Journey 20 needed no change (it already read the deployment switch). The viewer note of OB-20 is unchanged: a
+    page AI vision read has text, so neither *empty page* message shows.
+
+  How it was checked: backend tests of the simulated reading and its gates, with the real `DemoProvider` (no test
+  double): `test_ai_demo.py` (the text per language, deterministic whatever the image, marked, the sentence ends, its
+  stored form unchanged by `normalize_text`, not a text of the Hungarian fixtures, $0, the log line without the text, an
+  unknown language, a malformed file refused) and `test_ingestion_pipeline.py`
+  (`test_the_demo_provider_simulates_vision_ocr_at_no_cost`: method `vision`, the Hungarian text, detected `hu`, an
+  `ocr.vision` row of `demo-offline` at $0 and no budget alert at 95 % of the budget; the per-language test for
+  `en`, `hi`, `mr` without `language_mismatch`; the gates: the deployment switch, the firm's switch, a used-up
+  budget; the trigger: 59 goes to vision, 60 stays Tesseract), plus
+  `test_users_api.py`; 108 tests of the three files passed on SQLite, and the vision tests of `test_ingestion_pipeline`
+  and `test_users_api` (26) on PostgreSQL 17 (`deploy/scripts/test-pg.sh`); the golden, demo-fixture, prompt-hash and
+  extraction tests passed unchanged; ruff, ruff format and mypy `--strict` clean. On a development stack (SQLite, the
+  demo provider, no Tesseract) with `VERDICTUM_OCR_VISION_FALLBACK=true`, journey 50 passed twice in a row and alone
+  (22 and 20 seconds), and failed while the demo provider returned the English text for every language
+  (`language_mismatch` on the Hindi scan; reverted exactly); journeys 02, 03, 20, 26, 33, 34, 40 and 46 passed (02 and
+  40 in the AI vision branch, 40 also with firm C's switch on); with the setting off journey 50 passed with only the
+  read-only check, and 02, 20 and 40 passed in their earlier branches. `tsc -b` and ESLint clean.
 - **Raised:** 2026-11-05, in the work on FU-23 (journey 20 checks only the read-only state).
 - **Area:** browser tests; firm settings (`frontend/src/features/admin/FirmSettingsCard.tsx`); the demo provider.
 - **Priority:** Low.
-- **Today:** the firm's *AI vision for scans* switch can be changed only when the deployment switch is on, and
-  `/api/meta` reports the deployment switch as off whenever the provider is the demo provider (`ocr_vision_fallback =
+- **Before:** the firm's *AI vision for scans* switch could be changed only when the deployment switch was on, and
+  `/api/meta` reported the deployment switch as off whenever the provider was the demo provider (`ocr_vision_fallback =
   settings.ocr_vision_fallback and settings.llm_provider != "demo"` in `backend/verdictum/api/users.py`), whatever
-  `VERDICTUM_OCR_VISION_FALLBACK` says; ingestion never calls vision with the demo provider either. So on every test
-  stack the switch is read-only, and journey 20 checks that state, its note and, through the API, the profile switch's
-  side effect on it.
-- **Why it matters:** saving the switch, its audit entry (`settings.updated`) and the upload hints that follow it are
+  `VERDICTUM_OCR_VISION_FALLBACK` said; ingestion never called vision with the demo provider either. So on every test
+  stack the switch was read-only, and journey 20 checked that state, its note and, through the API, the profile
+  switch's side effect on it.
+- **Why it matters:** saving the switch, its audit entry (`settings.updated`) and the upload hints that follow it were
   tested only through the API and in components.
 - **Proposal:** let the demo provider simulate vision OCR (a deterministic text for the proof scans, marked as demo
   output, at no cost) when `VERDICTUM_OCR_VISION_FALLBACK=true`, so that `/api/meta` may report it on with the demo
@@ -167,9 +235,18 @@ are under "Done".
 - **How to check it once done:** on a test stack with the setting on, the switch is editable, its change is audited,
   and a page read by the simulated vision shows the vision badge; with the setting off nothing changes for the
   existing journeys.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-## Done
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) and the security control table,
+  [frontend/e2e/README.md](../frontend/e2e/README.md) (the stack, the scan journeys' branches, the journey tables, the
+  data policy, the results and the defaults), [api.md](api.md) (`/api/meta`, `ocr_unavailable`),
+  [deployment.md](deployment.md) (§5 and §8.1), [development.md](development.md) (§8.3 and §9),
+  [ai-costs.md](ai-costs.md), [ai-pipeline.md](ai-pipeline.md), [security.md](security.md#vision-ocr-what-is-sent),
+  [operations.md](operations.md), [data-model.md](data-model.md), [prompts.md](prompts.md),
+  [building-blocks.md](building-blocks.md), [translations.md](translations.md), [ADR
+  0007](adr/0007-tesseract-ocr-with-vision-fallback.md), [ADR 0012](adr/0012-offline-demo-provider.md), [ADR
+  0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
+  [requirements-traceability.md](requirements-traceability.md) (FR-07, NF-14), the journey counts in `README.md`,
+  `CLAUDE.md` and the other documents, `docker-compose.yml` and `.env.example`.
 
 ### FU-27: Check the batch-draft e-mail in a mail catcher
 

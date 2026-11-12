@@ -212,7 +212,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
-| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider, and only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider |
+| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider; with the demo provider the reading is simulated (a fixed demo text per language, cost $0, no image sent; a test aid since 2026-11-12) |
 | `VERDICTUM_USD_INR_RATE` | `95.95` | `95.95` | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
 | `VERDICTUM_SMTP_HOST` | empty | empty | Mail server for outgoing e-mail; empty turns e-mail off ([§5.10](#510-outgoing-e-mail-smtp)) | Host name or IP address, no scheme or path. Today the AI budget alerts to firm administrators and the batch-draft e-mails to lawyers use it; invitation links are still copied by hand |
 | `VERDICTUM_SMTP_PORT` | `587` | `587` | Port of the mail server | 1–65535. Usually 587 with `starttls`, 465 with `tls` |
@@ -661,14 +661,24 @@ Each page that vision reads again is one AI call (purpose `ocr.vision` in the us
 counted against the firm's budget. The budget is checked before every page; when it is used up, the page keeps its
 Tesseract text and the warning.
 
-**Fail-closed by design.** Vision runs only when the deployment switch and the firm switch are both on, the provider
-is not `demo`, and budget is left. New India-profile firms start with the firm switch off. A switch of a firm from the
+**Fail-closed by design.** Vision runs only when the deployment switch and the firm switch are both on and budget is
+left. New India-profile firms start with the firm switch off. A switch of a firm from the
 Hungarian to the India profile turns it off unless the same request sets it, and a profile switch never turns it on.
 Hungarian-profile firms start with the firm switch on, so for them the deployment switch decides, as before.
 Suspect Devanagari text layers (fragmented, or set in a legacy font such as Shree-Lipi or Kruti Dev) are read again
 with Tesseract only, never with vision, so a PDF with such a text layer never causes a paid call or sends an image.
 Without vision, a low-confidence page keeps the Tesseract text with the warning, and the interface asks the lawyer
 to check amounts, dates and names against the original.
+
+**With the demo provider** (since 2026-11-12,
+[FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the same switches, budget check and trigger
+apply, but the reading is simulated: every page that would go to vision gets a fixed text of the document's language,
+whose first line marks it as demo output (`[DEMO]`, `[DEMÓ]`, `[डेमो]`; `backend/verdictum/ai/demo/vision_texts.json`),
+with the method `vision` and an `ocr.vision` usage row at $0, so no budget alert fires. No image leaves the process.
+It lets a test or demo stack show the firm switch, the upload hints and the *AI transcription* badge; it is not a
+reading of the page, so keep the deployment switch off on a demo stack that shows scans as they are (the default).
+On a demo stack with the switch on and without Tesseract, every scan of a firm whose own switch is on (the Hungarian
+demo firms) gets that text, the demo seed's scanned invoice included.
 
 ## 9. Bootstrapping the first administrator
 

@@ -8,6 +8,7 @@ the deployment and the firm switch. Indian cases use the committed Hindi, Marath
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from pathlib import Path
 
 import pytesseract
@@ -31,10 +32,12 @@ from tests.fixtures.ingestion.builders import (
     text_pdf,
     upload,
 )
+from tests.test_budget_alerts import spend
 from tests.test_job_lock_helpers import fast_heartbeat, requeue_from_another_worker, wait_for_job_lock
 from verdictum import jobs
+from verdictum.ai.demo.vision import demo_vision_texts
 from verdictum.ai.provider import AIRetryableError, LLMUsage
-from verdictum.models import AIUsage, AuditEvent, Chunk, Document, DocumentPage, Job
+from verdictum.models import AIUsage, AuditEvent, Chunk, Document, DocumentPage, FirmBudgetAlert, Job
 from verdictum.services.ingestion import ocr as ocr_module
 from verdictum.services.ingestion import pipeline
 from verdictum.services.ingestion.extract_pdf import ExtractedPage
@@ -524,21 +527,130 @@ def test_one_vision_call_longer_than_the_stale_window_keeps_the_job_lock(
     assert db.scalar(select(func.count()).select_from(AIUsage).where(AIUsage.purpose == "ocr.vision")) == 1
 
 
-def test_vision_is_never_used_in_demo_mode(app, db, client, settings, monkeypatch):
-    world, document_id = _vision_setup(app, db, client, settings, monkeypatch)
+# --------------------------------------------------------------------------- simulated vision (demo, FU-30)
+def _demo_vision_setup(app, db, client, settings, monkeypatch, **kwargs):
+    """:func:`_vision_setup` (both switches on, Tesseract missing) with the demo provider selected."""
+    world, document_id = _vision_setup(app, db, client, settings, monkeypatch, **kwargs)
     settings.llm_provider = "demo"
-    provider = FakeVisionProvider()
+    return world, document_id
+
+
+def _process_with_the_configured_provider(app, world, document_id, settings) -> None:
+    """``process_document`` with the provider ``settings`` select (no test double: the demo provider)."""
     with app.state.session_factory() as session:
-        pipeline.process_document(
-            session,
-            firm_id=world.firm.id,
-            document_id=document_id,
-            settings=settings,
-            provider_factory=lambda s, **_: provider,
-        )
+        pipeline.process_document(session, firm_id=world.firm.id, document_id=document_id, settings=settings)
         session.commit()
-    assert provider.calls == 0
+
+
+def _usage_rows(db) -> list[AIUsage]:
+    db.expire_all()
+    return list(db.scalars(select(AIUsage).order_by(AIUsage.created_at)))
+
+
+def test_the_demo_provider_simulates_vision_ocr_at_no_cost(app, db, client, settings, monkeypatch):
+    """FU-30 (before it, ingestion never called vision with the demo provider): with both switches on and
+    Tesseract missing, the page is read by the simulated vision. It gets the Hungarian demo text with the
+    method ``vision``, the call an ``ocr.vision`` usage row of the demo provider at $0, and no budget alert
+    fires, although the firm has spent 95 % of its budget (a charged call would reach the 90 % threshold)."""
+    world, document_id = _demo_vision_setup(app, db, client, settings, monkeypatch)
+    spend(db, world.firm, "9.50")  # recorded while the firm has no budget: no alert yet
+    world.firm.monthly_ai_budget_usd = Decimal("10.00")
+    db.commit()
+
+    _process_with_the_configured_provider(app, world, document_id, settings)
+
+    document = _document(db, document_id)
+    assert (document.status, document.ocr_used, document.warnings, document.language) == (
+        "ready",
+        True,
+        [],
+        "hu",
+    )
+    page = _pages(db, document_id)[0]
+    assert (page.method, page.text, page.ocr_confidence, page.label) == (
+        "vision",
+        demo_vision_texts()["hu"],
+        None,
+        "1. oldal",
+    )
+    assert page.text.startswith("[DEMÓ] ")
+    assert "".join(chunk.text for chunk in _chunks(db, document_id)).replace("\n", "") == page.text.replace(
+        "\n", ""
+    )
+    _assert_page_references(db, document_id)
+    usage = [row for row in _usage_rows(db) if row.purpose == "ocr.vision"]
+    assert [
+        (row.provider, row.model, row.status, row.input_tokens, row.output_tokens, row.cost_usd)
+        for row in usage
+    ] == [("demo", "demo-offline", "ok", 0, 0, Decimal("0"))]
+    assert (usage[0].firm_id, usage[0].case_id, usage[0].user_id) == (
+        world.firm.id,
+        world.case.id,
+        world.editor.id,
+    )
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(FirmBudgetAlert)) == 0
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_the_simulated_vision_writes_the_documents_language(app, db, client, settings, monkeypatch, language):
+    """An India-profile firm with its switch on: the demo text of the document's language (Hindi with the
+    danda, Marathi with the full stop), detected as that language, so no ``language_mismatch`` warning."""
+    world, document_id = _demo_vision_setup(
+        app, db, client, settings, monkeypatch, legal_profile="in", language=language, firm_vision=True
+    )
+    _process_with_the_configured_provider(app, world, document_id, settings)
+    document = _document(db, document_id)
+    assert (document.content_language, document.language, document.warnings) == (language, language, [])
+    page = _pages(db, document_id)[0]
+    assert (page.method, page.text) == ("vision", demo_vision_texts()[language])
+    assert page.text.endswith("।" if language == "hi" else ".")
+    assert {chunk.language for chunk in _chunks(db, document_id)} == {language}
+    assert [(row.purpose, row.cost_usd) for row in _usage_rows(db)] == [("ocr.vision", Decimal("0"))]
+
+
+@pytest.mark.parametrize("gate", ["deployment switch off", "firm switch off", "budget used up"])
+def test_the_simulated_vision_has_the_gates_of_the_real_one(app, db, client, settings, monkeypatch, gate):
+    """The demo provider gets a page only where a real provider would: the deployment switch, the firm's
+    switch and budget left (a budget of 0 switches AI off, the demo provider included)."""
+    world, document_id = _demo_vision_setup(
+        app, db, client, settings, monkeypatch, firm_vision=gate != "firm switch off"
+    )
+    if gate == "deployment switch off":
+        settings.ocr_vision_fallback = False
+    if gate == "budget used up":
+        world.firm.monthly_ai_budget_usd = Decimal("0")
+        db.commit()
+    _process_with_the_configured_provider(app, world, document_id, settings)
     assert _document(db, document_id).warnings == ["ocr_unavailable", "no_text"]
+    assert [(page.method, page.text) for page in _pages(db, document_id)] == [("text", "")]
+    assert _usage_rows(db) == []
+
+
+@pytest.mark.parametrize(("confidence", "method"), [(59.0, "vision"), (60.0, "ocr")])
+def test_the_simulated_vision_has_the_trigger_of_the_real_one(
+    app, db, client, settings, monkeypatch, confidence, method
+):
+    """With Tesseract installed, only a reading below the language's threshold (60 for Hungarian) goes to the
+    simulated vision; a reading at the threshold is kept, and nothing is recorded."""
+    world, document_id = _demo_vision_setup(app, db, client, settings, monkeypatch)
+    data = {
+        "block_num": [1, 1],
+        "par_num": [1, 1],
+        "line_num": [1, 1],
+        "text": ["Számlaszám:", "EM-2026/0147"],
+        "conf": [confidence, confidence],
+    }
+    monkeypatch.setattr(ocr_module.pytesseract, "image_to_data", lambda image, **kwargs: data)
+    _process_with_the_configured_provider(app, world, document_id, settings)
+    page = _pages(db, document_id)[0]
+    assert _document(db, document_id).warnings == []
+    if method == "vision":
+        assert (page.method, page.text, page.ocr_confidence) == ("vision", demo_vision_texts()["hu"], None)
+        assert [row.purpose for row in _usage_rows(db)] == ["ocr.vision"]
+    else:
+        assert (page.method, page.text, page.ocr_confidence) == ("ocr", "Számlaszám: EM-2026/0147", 60.0)
+        assert _usage_rows(db) == []
 
 
 def test_vision_skipped_when_budget_is_exhausted(app, db, client, settings, monkeypatch):

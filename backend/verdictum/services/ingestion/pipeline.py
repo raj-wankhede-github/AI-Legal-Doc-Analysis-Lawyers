@@ -573,14 +573,16 @@ def _vision_transcriber(
     """Vision OCR callback (records AI usage), or ``None`` when the fallback is off.
 
     It is on only when the deployment switch (``VERDICTUM_OCR_VISION_FALLBACK``) **and** the firm's switch
-    (``firms.ocr_vision_fallback``) are on and the provider is not the demo provider. The language hint is
-    the Tesseract string for Hungarian documents (``hun+eng``, today's prompt) and a readable language name
-    for the other languages; the provider also gets the content language (it picks the prompt). Model and
-    effort are the firm's ``ocr`` feature choice (:mod:`verdictum.ai.model_choice`), resolved once per
-    document. The lock of ``job`` (the ingestion job, when there is one) is kept fresh during each call
-    (:func:`verdictum.jobs.lock_heartbeat`), which can outlast the stale-lock window (FU-19).
+    (``firms.ocr_vision_fallback``) are on, whatever the provider: the demo provider simulates the call
+    (:mod:`verdictum.ai.demo.vision`, FU-30) behind the same switches, the same budget check and the same
+    trigger, and its usage row costs $0. The language hint is the Tesseract string for Hungarian documents
+    (``hun+eng``, today's prompt) and a readable language name for the other languages; the provider also gets
+    the content language (it picks the prompt, or the demo text). Model and effort are the firm's ``ocr``
+    feature choice (:mod:`verdictum.ai.model_choice`), resolved once per document. The lock of ``job`` (the
+    ingestion job, when there is one) is kept fresh during each call (:func:`verdictum.jobs.lock_heartbeat`),
+    which can outlast the stale-lock window (FU-19).
     """
-    if not settings.ocr_vision_fallback or settings.llm_provider == "demo":
+    if not settings.ocr_vision_fallback:
         return None
     firm = db.get(Firm, document.firm_id)
     if firm is None or not firm.ocr_vision_fallback:
@@ -607,8 +609,6 @@ def _vision_transcriber(
             return None
         if not cached:
             cached.append(provider)
-        if provider.name == "demo":
-            return None
         try:
             with jobs.lock_heartbeat(db, job):
                 text, usage = provider.transcribe_page_image(

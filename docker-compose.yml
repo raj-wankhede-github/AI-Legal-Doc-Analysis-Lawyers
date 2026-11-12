@@ -82,8 +82,8 @@ x-verdictum-env: &verdictum-env
   AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
   VERDICTUM_OCR_ENGINE: ${VERDICTUM_OCR_ENGINE:-tesseract}
   # Allow-list; each document is OCR'd only with its own language (hu: hun+eng, en: eng, hi: hin+eng,
-  # mr: mar+eng). For scanned Hindi/Marathi enable VERDICTUM_OCR_VISION_FALLBACK (paid per page, off in demo
-  # mode) and the firm's switch.
+  # mr: mar+eng). For scanned Hindi/Marathi enable VERDICTUM_OCR_VISION_FALLBACK (paid per page; simulated
+  # with a demo text and no cost in demo mode) and the firm's switch.
   VERDICTUM_OCR_LANGUAGES: ${VERDICTUM_OCR_LANGUAGES:-hun+eng+hin+mar}
   VERDICTUM_OCR_VISION_FALLBACK: ${VERDICTUM_OCR_VISION_FALLBACK:-false}
   VERDICTUM_USD_INR_RATE: ${VERDICTUM_USD_INR_RATE:-95.95}

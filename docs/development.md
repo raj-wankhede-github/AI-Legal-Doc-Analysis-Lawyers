@@ -558,13 +558,14 @@ screenshots.
 
 ### 8.3 Functional browser journeys
 
-`frontend/e2e/functional/` holds 48 Playwright journeys (50 tests, the two phone journeys at two sizes) that carry out
+`frontend/e2e/functional/` holds 49 Playwright journeys (51 tests, the two phone journeys at two sizes) that carry out
 the workflows in Chromium against a running stack: the ten core workflows of 2026-11-04 (sign-in with two-step
 verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
 switcher, the "AI budget used up" screens, an admin page refused, the language switch) and since 2026-11-05 accounts
 and sign-in (11 to 19), administration (20 to 29), cases, documents, analysis and drafting (30 to 38), and the India
 profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48, and since 2026-11-12 49, AI
-output on a Hindi case) ([Testing §6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
+output on a Hindi case, and 50, the firm's AI vision switch) ([Testing
+§6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 
 ```bash
@@ -604,14 +605,29 @@ docker run -d --name verdictum-e2e-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8
 cd frontend && E2E_MAIL_API=http://127.0.0.1:8025 npm run e2e -- --grep "38 batch"
 ```
 
+Journey 50 switches the Indian demo firm's *AI vision for low-confidence scans* and uploads proof scans only on a stack
+whose API (and worker) runs with `VERDICTUM_OCR_VISION_FALLBACK=true`: the demo provider then simulates AI vision
+with a fixed demo text per language, sends no image anywhere and records each reading at $0 (since 2026-11-12,
+[FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)). Off (the default and CI), the journey checks
+the read-only switch and skips the rest with an annotation. With the switch on, the scans of firm A (its own switch is
+on in the seed) are read by the simulated vision too where Tesseract is missing, the demo seed's scanned invoice
+included, and journeys 02 and 40 take their AI vision branch where it applies:
+
+```bash
+# the journeys' API (rate limits off, the embedded worker) with AI vision on
+VERDICTUM_OCR_VISION_FALLBACK=true VERDICTUM_RATE_LIMIT_ENABLED=false VERDICTUM_WORKER_EMBEDDED=true make dev-api
+cd frontend && npm run e2e -- --grep "50 AI vision"
+```
+
 They **change data**: run them against a freshly seeded stack of their own, never against the one you capture
 screenshots from, and reseed a fresh database before the next screenshot run. Run one at a time per stack: journeys
 change firm-wide settings and users' languages for a while. Two runs from one checkout at the same time need an
 `--output` folder each, because a run empties its output folder when it starts. They are re-runnable on a used stack
 (unique names per run, clean-up in `finally` or through `deferCleanup`, which the spec file's `afterEach` runs after a
 failure or a timeout too). Without Tesseract the scan journeys 02 and 40 check the "Text recognition unavailable"
-branch, with it the recognised text. Details, the data policy, the defaults the owner can change and how to write a
-journey: [frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run only weekly and by
+branch, with it the recognised text, and where AI vision reads the scan its (simulated) text. Details, the data
+policy, the defaults the owner can change and how to write a journey:
+[frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run only weekly and by
 hand, in Chromium (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
 [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on a pull request: run them before you
 merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with `gh workflow run
@@ -631,6 +647,7 @@ through `pytesseract`, which looks for the `tesseract` executable on the `PATH`.
 | Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up. Hindi or Marathi scans are not read with their model: Tesseract 5.3.0 prints `Failed loading language 'mar'` (or `'hin'`) but does not fail; it reads the page with `eng` alone and returns Latin-letter garbage at low confidence (about 40 on the OCR proof pages), so the page is stored as OCR text with the warning `ocr_low_confidence`, or re-read by vision where that is enabled (checked in the api image on 2026-10-26 with a tessdata folder lacking the model). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
+| `VERDICTUM_OCR_VISION_FALLBACK=true` with the demo provider (since 2026-11-12, [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) | The same pages, in firms whose own switch is on, get the demo provider's simulated reading: a fixed text per content language marked `[DEMO]` (`backend/verdictum/ai/demo/vision_texts.json`), method `vision`, an `ocr.vision` usage row at $0. No image leaves the process. A test aid for the switch and the vision badge; without Tesseract every scan of such a firm reads this way |
 
 Installing Tesseract with all four models, as in the image:
 
@@ -988,5 +1005,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 48 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26, FU-28 and FU-30 |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 49 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 and FU-28 |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). The backend tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`). For a look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher with `VERDICTUM_SMTP_SECURITY=none`: the `mailpit` service of the compose profile `mail` (a test stack only), whose API journey 38 reads with `E2E_MAIL_API` ([§8.3](#83-functional-browser-journeys)) |

@@ -299,7 +299,7 @@ export interface Meta {
    * PDFs and DOCX files need no OCR model).
    */
   ocr_content_languages?: ContentLanguage[];
-  /** Deployment switch of the AI vision fallback (always off with the demo provider). */
+  /** Deployment switch of the AI vision fallback (the demo provider simulates the reading, FU-30). */
   ocr_vision_fallback?: boolean;
   /**
    * Fixed rupees per US$ (`VERDICTUM_USD_INR_RATE`): the English, Hindi and Marathi interface show

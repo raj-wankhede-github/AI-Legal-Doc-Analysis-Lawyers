@@ -1,19 +1,22 @@
 /**
- * Journeys 40 to 42 and 49: the Indian demo firm (Deshpande & Associates, India legal profile; firm C of
- * the data policy), its documents in English, Hindi and Marathi, Devanagari search, AI answers and drafts
- * in the case language, the India taxonomy and starter templates, and rupee amounts.
+ * Journeys 40 to 42, 49 and 50: the Indian demo firm (Deshpande & Associates, India legal profile; firm C
+ * of the data policy), its documents in English, Hindi and Marathi, Devanagari search, AI answers and
+ * drafts in the case language, the India taxonomy and starter templates, rupee amounts, and AI vision for
+ * scans.
  *
  * - 40 (the firm's admin, English interface): a case made in *New case* offers exactly the firm's India
  *   case types and stages and the case languages English, Hindi and Marathi (no Hungarian; a Hungarian
  *   case is refused by the API). The five files of `samples/in/` are uploaded with their own document
  *   languages (the upload's language select offers the same three; Hindi and Marathi show the AI
- *   re-reading hint; a Hungarian upload is refused). Processed, the table shows each document's language,
- *   and the viewer marks the page text with it (`lang`), the Marathi reply's paragraph blocks and the
- *   Hindi receipt's rupee amount included. The scanned Marathi cheque return memo takes one of two
- *   branches, read from the processed document and recorded as the annotation `ocr`: read by Tesseract
- *   (`mar+eng`, the Docker stack: its text holds the cheque number) or processed with the translated
- *   "Text recognition unavailable" warning and the viewer's explanation of the unreadable page (no
- *   Tesseract); anything else fails. Search finds `धनादेश`
+ *   re-reading hint, which says whether AI vision re-reads scans: the deployment's switch of `/api/meta`
+ *   and the firm's own of `/api/auth/me`; a Hungarian upload is refused). Processed, the table shows each
+ *   document's language, and the viewer marks the page text with it (`lang`), the Marathi reply's paragraph
+ *   blocks and the Hindi receipt's rupee amount included. The scanned Marathi cheque return memo takes one
+ *   of three branches, read from the processed document and recorded as the annotation `ocr`: read by
+ *   Tesseract (`mar+eng`, the Docker stack: its text holds the cheque number), processed with the
+ *   translated "Text recognition unavailable" warning and the viewer's explanation of the unreadable page
+ *   (no Tesseract), or, only while both vision switches are on, read by AI vision (the demo provider's
+ *   simulated text, FU-30); anything else fails. Search finds `धनादेश`
  *   (cheque, in Marathi) and the Devanagari-digit `००४५१२`, which also finds the Latin `004512` of the
  *   English documents (and of the memo once OCR read it), with the hits, page labels, highlights and
  *   `lang` of what the API returns; a Marathi word too common to search alone gets the translated hint.
@@ -39,15 +42,30 @@
  *   the interface. A draft from the Hindi starter legal notice (s.138) is written in Hindi
  *   (`content.generation.output_language`, the template's sections with Hindi titles, Hindi in every
  *   paragraph, the paragraphs' `lang`), with the cheque number and the amount from the documents.
+ * - 50 (the firm's admin, English interface; added 2026-11-12, FU-30): *AI vision for low-confidence
+ *   scans* on *Admin > Settings*. While the deployment has AI vision off (`ocr_vision_fallback` of
+ *   `/api/meta`, the CI stack) the switch is off and read-only with its note, and the rest is skipped with
+ *   the annotation `vision`. Otherwise the firm's switch (off in the seed) is switched on in the page
+ *   (`PATCH {ocr_vision_fallback: true}`, audited as `settings.updated` with from and to, `/api/auth/me`
+ *   following); on a new Marathi case the upload hints of Hindi and Marathi say that AI vision re-reads
+ *   scans; a Hindi and a Marathi proof scan of `samples/ocr-smoke/` are read by AI vision (method `vision`;
+ *   with the demo provider exactly its simulated text, Hindi ending with the danda and Marathi with the
+ *   full stop), each shown as *AI transcription* without a confidence and with the *OCR* badge, and
+ *   recorded as one `ocr.vision` call each of the case (the demo provider's at $0). Where Tesseract reads a
+ *   scan at or above the threshold (83) instead, the journey records that AI vision was not called. Switched
+ *   off again in the page (audited): the hints say re-reading is off, and a third scan is not read by AI
+ *   vision (Tesseract or "Text recognition unavailable"), with no new AI vision call.
  *
- * Data: 40, 41 and 49 each create a case (unique title) with documents, 41 two questions, an analysis run
- * and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
- * effort, a soft failure), the case of 49 also after a timeout (`deferCleanup`, run by the file's
- * `afterEach`). 42 changes nothing. No account's language changes (the advocate keeps Marathi, the clerk
- * Hindi). AI requests of the 30 per hour and user: 41 makes 4 of the advocate's (two questions, the facts
- * step, one draft), 49 one of the advocate's and two of the clerk's (a question, one draft); uploads: 6 of
- * the admin's (40, one refused) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs
- * out at the end.
+ * Data: 40, 41, 49 and 50 each create a case (unique title) with documents, 41 two questions, an analysis
+ * run and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
+ * effort, a soft failure), the cases of 49 and 50 also after a timeout (`deferCleanup`, run by the file's
+ * `afterEach`). 42 changes nothing. 50 switches firm C's AI vision on for a while and puts it back off, as
+ * the seed has it (also after a timeout), and leaves its AI vision usage rows (at $0 with the demo
+ * provider). No account's language changes (the advocate keeps Marathi, the clerk Hindi). AI requests of
+ * the 30 per hour and user: 41 makes 4 of the advocate's (two questions, the facts step, one draft), 49 one
+ * of the advocate's and two of the clerk's (a question, one draft); uploads: 9 of the admin's (6 in 40,
+ * one refused, and 3 in 50) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs out
+ * at the end.
  */
 import type { Locator, Page, Response } from '@playwright/test';
 import { CONTENT_TIMEOUT } from '../support/app';
@@ -57,22 +75,33 @@ import {
   answers,
   api,
   apiJson,
+  apiResponse,
   asciiDigits,
   type CaseDocument,
   caseTab,
   cleanUpCase,
   closePage,
   createCaseViaApi,
+  deferFirmSettingsRestore,
+  dismissNotifications,
   displayPageLabel,
   documentRow,
   expect,
+  expectVisionPage,
   failOnRateLimit,
+  firmSettings,
+  flipSwitch,
   JOB_TIMEOUT,
+  me,
   newSignedInPage,
+  notificationWith,
   pageHeading,
+  restoreFirmSettings,
+  runCleanup,
   runDeferredCleanups,
   samplePath,
   selectCaseTab,
+  settleCleanup,
   signInAs,
   taxonomy,
   test,
@@ -82,6 +111,7 @@ import {
   uploadDocuments,
   waitForDocuments,
 } from './support';
+import { auditIds, newAuditEntries, openAdminPage } from './support-g2';
 import { cleanUpNow, deferCaseDeletion } from './support-g3';
 import { DANDA, hasDevanagari, IN_ADMIN, IN_ADVOCATE, IN_CLERK } from './support-g4';
 
@@ -128,6 +158,7 @@ interface PageTextRow {
 }
 
 interface MetaRow {
+  demo_mode: boolean;
   ocr_engine: string;
   ocr_content_languages: string[];
   ocr_vision_fallback: boolean;
@@ -179,9 +210,9 @@ async function listboxOptions(page: Page, select: Locator): Promise<string[]> {
 }
 
 /**
- * Uploads `files` (names under `samples/in/`) on the open Documents tab with the document language
- * `language` picked first, and waits until the upload list reports `doneCount` uploads done. A used-up
- * upload limit is reported as such.
+ * Uploads `files` (names under `samples/<folder>/`, by default `samples/in/`) on the open Documents tab
+ * with the document language `language` picked first, and waits until the upload list reports `doneCount`
+ * uploads done. A used-up upload limit is reported as such.
  */
 async function uploadInLanguage(
   page: Page,
@@ -189,6 +220,7 @@ async function uploadInLanguage(
   language: 'en' | 'hi' | 'mr',
   files: readonly string[],
   doneCount: number,
+  folder = 'in',
 ): Promise<void> {
   const select = page.getByRole('combobox', { name: tr('documents:upload_language.label'), exact: true });
   await select.selectOption(language);
@@ -201,7 +233,7 @@ async function uploadInLanguage(
   page.on('response', onResponse);
   const uploads = page.getByRole('list', { name: tr('documents:uploads.list_label'), exact: true }).getByTestId('upload-item');
   try {
-    await page.locator('input[type="file"]').setInputFiles(files.map((name) => samplePath(`in/${name}`)));
+    await page.locator('input[type="file"]').setInputFiles(files.map((name) => samplePath(`${folder}/${name}`)));
     await expect(uploads.and(page.locator('[data-status="done"], [data-status="error"]'))).toHaveCount(doneCount, {
       timeout: JOB_TIMEOUT,
     });
@@ -323,10 +355,15 @@ test('40 India documents in English, Hindi and Marathi with Devanagari search', 
   await signInAs(page, IN_ADMIN);
   let caseId: string | null = null;
   try {
-    const me = await apiJson<{ firm: { legal_profile: string; document_languages: string[] } }>(page, '/api/auth/me');
+    const me = await apiJson<{
+      firm: { legal_profile: string; document_languages: string[]; ocr_vision_fallback: boolean };
+    }>(page, '/api/auth/me');
     expect(me.firm.legal_profile, 'firm C has the India legal profile').toBe('in');
     expect(me.firm.document_languages).toEqual([...IN_LANGUAGES]);
     const meta = await apiJson<MetaRow>(page, '/api/meta');
+    // AI vision re-reads scans only while the deployment switch and the firm's own switch are on (the seed
+    // has firm C's off; journey 50 switches it on for a while).
+    const visionOn = meta.ocr_vision_fallback && me.firm.ocr_vision_fallback;
     const title = uniqueName('E2E India documents');
 
     await test.step('a case in the India taxonomy and languages', async () => {
@@ -363,13 +400,14 @@ test('40 India documents in English, Hindi and Marathi with Devanagari search', 
       for (const language of IN_LANGUAGES) {
         const files = IN_FILES.filter((file) => file.language === language).map((file) => file.name);
         await select.selectOption(language);
-        // The hints under the select follow the deployment and the language (AI re-reading of scans: Hindi, Marathi).
+        // The hints under the select follow the deployment, the firm's switch and the language (AI re-reading
+        // of scans: Hindi, Marathi).
         const hint = (name: string) => page.locator(`[data-testid="upload-language-hint"][data-hint="${name}"]`);
         await expect(hint('ocr_unavailable')).toHaveCount(meta.ocr_content_languages.includes(language) ? 0 : 1);
-        const vision = meta.ocr_vision_fallback ? 'vision_hint' : 'vision_off_hint';
+        const vision = visionOn ? 'vision_hint' : 'vision_off_hint';
         await expect(hint(vision)).toHaveCount(language === 'en' ? 0 : 1);
-        if (language !== 'en' && !meta.ocr_vision_fallback) {
-          await expect(hint(vision)).toHaveText(tr('documents:upload_language.vision_off_hint'));
+        if (language !== 'en') {
+          await expect(hint(vision)).toHaveText(tr(`documents:upload_language.${vision}`));
         }
         done += files.length;
         await uploadInLanguage(page, id, language, files, done);
@@ -429,7 +467,21 @@ test('40 India documents in English, Hindi and Marathi with Devanagari search', 
       // The stored page label is Marathi ("पृष्ठ 1"); the English interface shows "Page 1".
       expect(firstPage.label).toBe('पृष्ठ 1');
       await expect(page.getByRole('heading', { level: 3, name: tr('documents:page_label', { page: 1 }) })).toBeVisible();
-      if (memo.ocr_used) {
+      if (firstPage.method === 'vision') {
+        // AI vision read it (FU-30): only while the deployment's and the firm's switches are on.
+        test.info().annotations.push({
+          type: 'ocr',
+          description: `AI vision read the Marathi memo${meta.demo_mode ? ' (simulated by the demo provider)' : ''} (${warnings})`,
+        });
+        expect(visionOn, 'AI vision read the memo while a vision switch is off').toBe(true);
+        expect(memo.ocr_used).toBe(true);
+        expect(memo.warnings).not.toContain('ocr_unavailable');
+        await expectVisionPage(page, { language: 'mr', text: pageText.text, demoMode: meta.demo_mode });
+        // A real reading holds the cheque number, so search finds the memo; the demo text does not.
+        memoReadByOcr = asciiDigits(pageText.text).includes(CHEQUE_NO);
+        await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+        await expect(memoRow.getByText(ocrBadge, { exact: true })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      } else if (memo.ocr_used) {
         memoReadByOcr = true;
         test.info().annotations.push({ type: 'ocr', description: `Tesseract read the Marathi memo (${warnings})` });
         expect(memo.warnings).not.toContain('ocr_unavailable');
@@ -464,7 +516,7 @@ test('40 India documents in English, Hindi and Marathi with Devanagari search', 
         });
         await expect(memoRow.getByText(ocrBadge, { exact: true })).toHaveCount(0);
       } else {
-        throw new Error(`The memo was neither read by OCR nor flagged "ocr_unavailable" (${warnings})`);
+        throw new Error(`The memo was read neither by OCR nor by AI vision, nor flagged "ocr_unavailable" (${warnings})`);
       }
     });
 
@@ -536,7 +588,7 @@ test('40 India documents in English, Hindi and Marathi with Devanagari search', 
       const marks = await searchForm(page).results.locator('mark').allTextContents();
       expect(marks, 'a Devanagari-digit highlight').toContain(CHEQUE_NO_DEVANAGARI);
       expect(marks, 'a Latin-digit highlight').toContain(CHEQUE_NO);
-      // The memo is found only once OCR has read it.
+      // The memo is found only once OCR (or AI vision) has read its cheque number.
       if (memoReadByOcr) expect(files).toContain(FILES.memo);
       else expect(files).not.toContain(FILES.memo);
       // The same hits as for the Latin digits.
@@ -1179,6 +1231,256 @@ test('49 India Q&A and a draft in Hindi, on a Hindi case', async ({ page, browse
   } finally {
     if (clerk) await closePage(clerk);
     await cleanUpNow(page, CLEANUP);
+    await trySignOut(page);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 50 AI vision for scans: the firm's switch, the upload hints and scans read by AI vision
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Firm C's own AI vision switch in the seed (`FIRM_C` of `backend/verdictum/seed/data.py`): off, as for
+ * every new India-profile firm. A run killed outright may leave it on; the journey switches it off first.
+ */
+const FIRM_C_SEED_VISION = false;
+
+/** A scan of journey 50 (`samples/ocr-smoke/`, the fictional Devanagari OCR proof pages) and its language. */
+interface VisionScan {
+  name: string;
+  language: 'hi' | 'mr';
+}
+
+/**
+ * The scans uploaded while firm C's switch is on, one per Devanagari language (`mr_degraded.pdf` is the
+ * harder scan), and the one uploaded after it is switched off again (product owner's choice; default:
+ * these three proof pages, with no text layer).
+ */
+const VISION_ON_SCANS: readonly VisionScan[] = [
+  { name: 'hi_clean.pdf', language: 'hi' },
+  { name: 'mr_degraded.pdf', language: 'mr' },
+];
+const VISION_OFF_SCAN: VisionScan = { name: 'mr_clean.pdf', language: 'mr' };
+
+/**
+ * The low-confidence threshold of Hindi and Marathi OCR (`LOW_CONFIDENCE_THRESHOLDS` of
+ * `backend/verdictum/languages.py`): AI vision re-reads a page Tesseract reads below it.
+ */
+const DEVANAGARI_LOW_CONFIDENCE = 83;
+
+/** A call of the usage report's recent calls (`recent` of `GET /api/admin/usage`). */
+interface RecentCall {
+  purpose: string;
+  model: string;
+  status: string;
+  cost_usd: number | string;
+  case: { id: string } | null;
+}
+
+/** The AI vision calls of the case among the firm's last 50 AI calls of the month. */
+async function visionCallsOfCase(page: Page, caseId: string): Promise<RecentCall[]> {
+  const report = await apiJson<{ recent: RecentCall[] }>(page, '/api/admin/usage');
+  return report.recent.filter((call) => call.case?.id === caseId && call.purpose === 'ocr.vision');
+}
+
+/**
+ * The upload language hints of the open Documents tab: for Hindi and Marathi either "re-read by AI vision"
+ * (`on`) or "switched off here", never both; none for English.
+ */
+async function expectVisionHints(page: Page, on: boolean): Promise<void> {
+  const select = page.getByRole('combobox', { name: tr('documents:upload_language.label'), exact: true });
+  await expect(select).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  const hint = (name: string) => page.locator(`[data-testid="upload-language-hint"][data-hint="${name}"]`);
+  const shown = on ? 'vision_hint' : 'vision_off_hint';
+  const other = on ? 'vision_off_hint' : 'vision_hint';
+  for (const language of IN_LANGUAGES) {
+    await select.selectOption(language);
+    await expect(select).toHaveValue(language);
+    await expect(hint(shown), `the ${shown} hint for ${language}`).toHaveCount(language === 'en' ? 0 : 1);
+    await expect(hint(other)).toHaveCount(0);
+    if (language !== 'en') await expect(hint(shown)).toHaveText(tr(`documents:upload_language.${shown}`));
+  }
+}
+
+/** Saves firm C's settings form and returns the `PATCH /api/admin/settings` it sent (200 expected). */
+async function saveFirmSettings(page: Page, form: Locator): Promise<Response> {
+  await dismissNotifications(page);
+  const [response] = await Promise.all([
+    apiResponse(page, 'PATCH', '/api/admin/settings'),
+    form.getByRole('button', { name: tr('admin:settings.save'), exact: true }).click(),
+  ]);
+  expect(response.status(), 'PATCH /api/admin/settings').toBe(200);
+  await expect(notificationWith(page, tr('admin:settings.saved'))).toBeVisible();
+  return response;
+}
+
+test('50 AI vision for scans: the firm switch, the upload hints and scans read by AI vision', async ({ page }) => {
+  const RESTORE = '50 firm C AI vision';
+  const CASE = '50 case';
+  await signInAs(page, IN_ADMIN);
+  try {
+    const meta = await apiJson<MetaRow>(page, '/api/meta');
+    let before = await firmSettings(page);
+    expect(before.legal_profile, 'firm C has the India legal profile').toBe('in');
+    if (before.ocr_vision_fallback !== FIRM_C_SEED_VISION) {
+      test.info().annotations.push({ type: 'cleanup', description: "firm C's AI vision was on; switched off first" });
+      await restoreFirmSettings(page, { ocr_vision_fallback: FIRM_C_SEED_VISION });
+      before = await firmSettings(page);
+    }
+    await openAdminPage(page, 'settings', 'en');
+    const form = page.getByTestId('firm-settings');
+    const vision = form.getByRole('switch', {
+      name: new RegExp(`^${escapeRegExp(tr('admin:settings.vision_fallback'))}`),
+    });
+
+    if (!meta.ocr_vision_fallback) {
+      // The deployment switch is the master switch: the firm's switch is shown off and read-only, with a
+      // note; nothing else of this journey can happen on such a stack (the CI stack, for one).
+      await expect(vision).toBeDisabled();
+      await expect(vision).not.toBeChecked();
+      await expect(form.getByTestId('vision-deployment-off')).toHaveText(tr('admin:settings.vision_fallback_deployment_off'));
+      test.info().annotations.push({
+        type: 'vision',
+        description:
+          'the switch, the upload hints and the scans read by AI vision: skipped, the deployment has AI vision ' +
+          'off (ocr_vision_fallback of /api/meta, VERDICTUM_OCR_VISION_FALLBACK)',
+      });
+      return;
+    }
+
+    await test.step('switched on in the page: saved and audited', async () => {
+      await expect(vision).toBeEnabled();
+      await expect(vision).not.toBeChecked();
+      await expect(form.getByTestId('vision-deployment-off')).toHaveCount(0);
+      const updates = await auditIds(page, 'settings.updated');
+      deferFirmSettingsRestore(RESTORE, IN_ADMIN, { ocr_vision_fallback: FIRM_C_SEED_VISION }, "firm C's AI vision back to off");
+      await flipSwitch(page, vision);
+      await expect(vision).toBeChecked();
+      const patched = await saveFirmSettings(page, form);
+      expect(patched.request().postDataJSON(), 'the switch saved more than AI vision').toEqual({ ocr_vision_fallback: true });
+      await expect(vision).toBeChecked();
+      expect((await firmSettings(page)).ocr_vision_fallback).toBe(true);
+      expect((await me(page)).firm.ocr_vision_fallback, 'the firm switch in /api/auth/me').toBe(true);
+      const [entry, ...more] = await newAuditEntries(page, 'settings.updated', updates);
+      expect(more, 'one settings.updated entry for one save').toEqual([]);
+      expect(entry?.actor?.email).toBe(IN_ADMIN);
+      expect(entry?.details).toEqual({ changes: { ocr_vision_fallback: { from: false, to: true } } });
+    });
+
+    const created = await createCaseViaApi(page, {
+      title: uniqueName('E2E AI vision'),
+      case_type: 'cheque_dishonour',
+      procedural_stage: 'pre_litigation',
+      content_language: 'mr',
+    });
+    deferCaseDeletion(CASE, IN_ADMIN, created.id, `the case "${created.title}"`);
+    const documentsTab = async (): Promise<void> => {
+      await page.goto(`/cases/${created.id}/documents`);
+      await expect(caseTab(page, 'documents')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+    };
+
+    let visionPages = 0;
+    await test.step('the upload hints say AI vision re-reads Hindi and Marathi scans; two scans read by it', async () => {
+      await documentsTab();
+      await expectVisionHints(page, true);
+      let done = 0;
+      for (const scan of VISION_ON_SCANS) {
+        done += 1;
+        await uploadInLanguage(page, created.id, scan.language, [scan.name], done, 'ocr-smoke');
+      }
+      const documents = await waitForDocuments(page, created.id, VISION_ON_SCANS.map((scan) => scan.name));
+      for (const [index, scan] of VISION_ON_SCANS.entries()) {
+        const document = documents[index];
+        if (!document) throw new Error(`${scan.name} is missing`);
+        expect(document.content_language, `the document language of ${scan.name}`).toBe(scan.language);
+        const detail = await apiJson<DocumentDetailRow>(page, `/api/documents/${document.id}`);
+        const firstPage = detail.pages[0];
+        if (!firstPage) throw new Error(`${scan.name} has no pages`);
+        const pageText = await apiJson<PageTextRow>(page, `/api/documents/${document.id}/pages/${firstPage.page_no}`);
+        const state = `${scan.name}: method ${firstPage.method}, warnings: ${document.warnings.join(', ') || 'none'}`;
+        if (firstPage.method === 'vision') {
+          visionPages += detail.pages.filter((info) => info.method === 'vision').length;
+          test.info().annotations.push({
+            type: 'vision',
+            description: `${state}; read by AI vision${meta.demo_mode ? ' (simulated by the demo provider)' : ''}`,
+          });
+          expect(document.ocr_used).toBe(true);
+          expect(document.warnings).not.toContain('ocr_unavailable');
+          expect(document.warnings).not.toContain('language_mismatch');
+          if (meta.demo_mode) {
+            // The demo text of the document's language: Hindi ends its sentences with the danda, Marathi with
+            // the full stop.
+            const body = pageText.text.trim();
+            expect(body.endsWith(scan.language === 'hi' ? DANDA : '.'), `the sentence end of ${scan.name}`).toBe(true);
+            expect(body.includes(scan.language === 'hi' ? '.' : DANDA), `the other sentence end in ${scan.name}`).toBe(false);
+          }
+          await page.getByRole('link', { name: tr('documents:list.open', { name: scan.name }), exact: true }).click();
+          await expect(pageHeading(page, scan.name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+          await expectVisionPage(page, { language: scan.language, text: pageText.text, demoMode: meta.demo_mode });
+          await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+          await expect(documentRow(page, scan.name).getByText(tr('documents:ocr_badge'), { exact: true })).toBeVisible({
+            timeout: CONTENT_TIMEOUT,
+          });
+        } else if (firstPage.method === 'ocr') {
+          // Tesseract read the page well enough: AI vision is called only where Tesseract is missing or reads
+          // below the threshold, so this stack cannot show the AI reading with these scans.
+          expect(firstPage.ocr_confidence ?? 0, `the confidence of ${scan.name}`).toBeGreaterThanOrEqual(
+            DEVANAGARI_LOW_CONFIDENCE,
+          );
+          test.info().annotations.push({
+            type: 'vision',
+            description: `${state}; Tesseract read it at ${firstPage.ocr_confidence} (threshold ${DEVANAGARI_LOW_CONFIDENCE}), so AI vision was not called`,
+          });
+        } else {
+          throw new Error(`${state}: read neither by AI vision nor by Tesseract while AI vision is on`);
+        }
+      }
+      // One AI vision call per page it read, recorded with the case; the demo provider's at no cost.
+      const calls = await visionCallsOfCase(page, created.id);
+      expect(calls, 'the AI vision calls of the case').toHaveLength(visionPages);
+      for (const call of calls) {
+        expect(call.status).toBe('ok');
+        if (meta.demo_mode) {
+          expect(call.model).toBe('demo-offline');
+          expect(Number(call.cost_usd), 'the cost of a simulated AI vision call').toBe(0);
+        }
+      }
+    });
+
+    await test.step('switched off in the page: audited, the hints follow, and a new scan is not read by AI vision', async () => {
+      const updates = await auditIds(page, 'settings.updated');
+      await openAdminPage(page, 'settings', 'en');
+      await expect(vision).toBeChecked();
+      await flipSwitch(page, vision);
+      await expect(vision).not.toBeChecked();
+      const patched = await saveFirmSettings(page, form);
+      expect(patched.request().postDataJSON()).toEqual({ ocr_vision_fallback: false });
+      expect((await firmSettings(page)).ocr_vision_fallback).toBe(FIRM_C_SEED_VISION);
+      settleCleanup(RESTORE);
+      const [entry, ...more] = await newAuditEntries(page, 'settings.updated', updates);
+      expect(more).toEqual([]);
+      expect(entry?.details).toEqual({ changes: { ocr_vision_fallback: { from: true, to: false } } });
+
+      await documentsTab();
+      await expectVisionHints(page, false);
+      await uploadInLanguage(page, created.id, VISION_OFF_SCAN.language, [VISION_OFF_SCAN.name], 1, 'ocr-smoke');
+      const [document] = await waitForDocuments(page, created.id, [VISION_OFF_SCAN.name]);
+      if (!document) throw new Error(`${VISION_OFF_SCAN.name} is missing`);
+      const detail = await apiJson<DocumentDetailRow>(page, `/api/documents/${document.id}`);
+      const methods = detail.pages.map((info) => info.method);
+      expect(methods, `${VISION_OFF_SCAN.name} read by AI vision while the firm switch is off`).not.toContain('vision');
+      // What reads it instead: Tesseract (the Docker stack), or nothing ("Text recognition unavailable").
+      if (document.ocr_used) expect(methods).toContain('ocr');
+      else expect(document.warnings).toContain('ocr_unavailable');
+      test.info().annotations.push({
+        type: 'vision',
+        description: `${VISION_OFF_SCAN.name} with the switch off: ${document.ocr_used ? 'read by Tesseract' : 'ocr_unavailable'}`,
+      });
+      expect(await visionCallsOfCase(page, created.id), 'no AI vision call after the switch is off').toHaveLength(visionPages);
+    });
+  } finally {
+    await cleanUpNow(page, CASE);
+    await runCleanup(page, RESTORE).catch(() => undefined);
     await trySignOut(page);
   }
 });

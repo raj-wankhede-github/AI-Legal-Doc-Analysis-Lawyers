@@ -150,9 +150,14 @@ stands, with these changes:
 - **More journeys, grouped by number:** 11 to 19 accounts and sign-in, 20 to 29 administration, 30 to 38 cases,
   documents, analysis and drafting, 40 to 48 the India profile, the Hindi and Marathi interface, phone width and
   accessibility; since 2026-11-12 also 49, AI output on a Hindi case, the next free number of that group
-  ([FU-32](../follow-ups.md#fu-32-ai-output-on-a-hindi-case); 48 journeys, 50 tests). Each group has a helper module
-  of its own (`functional/support-g1.ts` to `support-g4.ts`); the shared helpers in `functional/support.ts` grew
-  (two-step sign-in, accounts, cases and documents through the API, the firm and AI settings with their restores).
+  ([FU-32](../follow-ups.md#fu-32-ai-output-on-a-hindi-case)), and 50, the firm's AI vision switch with scans read by
+  the demo provider's simulated AI vision, in firm C
+  ([FU-30](../follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack); 49 journeys, 51 tests). A journey
+  that needs something a stack may lack (`E2E_CLI`; `E2E_MAIL_API` and `VERDICTUM_OCR_VISION_FALLBACK=true`, which
+  the CI stack lacks) reads it from the app or its environment and skips only those steps, with an annotation. Each
+  group has a helper module of its own (`functional/support-g1.ts` to `support-g4.ts`); the shared helpers in
+  `functional/support.ts` grew (two-step sign-in, accounts, cases and documents through the API, the firm and AI
+  settings with their restores).
   Four files keep no trace and no screenshot, because their journeys type or show a fresh user's secrets
   (`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`).
 - **English against the Hungarian demo firm, now with three firms:** the run language and firm stay `en` and `hu`, but
@@ -200,7 +205,7 @@ Consequences: the suite covers most workflows of the application in a browser, a
 12.0 minutes in CI and 15.4 locally on the Docker stack on 2026-11-06) and changes more data on its stack (fresh users,
 inactive templates and categories, firm B's India categories); the stack of the journeys must run without rate limits,
 so it must never be a shared or production stack. What the journeys still leave out is in [testing.md
-§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26, FU-28 and FU-30. The "Revisit when"
+§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26 and FU-28. The "Revisit when"
 item on the size of the suite applies now: parallel workers with one firm per worker, or a stack per worker, would
 shorten a run.
 

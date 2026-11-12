@@ -3,8 +3,8 @@
 End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running stack;
 nothing is mocked. `../playwright.config.ts` has four projects:
 
-- **`functional`** (the default, desktop Chromium): 48 user journeys in 20 spec files of `functional/`,
-  50 tests in all, because the two phone journeys run at two sizes ([Functional
+- **`functional`** (the default, desktop Chromium): 49 user journeys in 20 spec files of `functional/`,
+  51 tests in all, because the two phone journeys run at two sizes ([Functional
   journeys](#functional-journeys)). They carry out the workflows of accounts and sign-in,
   administration, cases, documents, analysis, Q&A, drafting, the Indian demo firm and the Hindi and
   Marathi interface, and check phone widths and accessibility; they change data and write no
@@ -48,15 +48,15 @@ Why the suite looks the way it does: [ADR
 | `functional/case-documents.spec.ts` | Journeys 33 (document language and processing again) and 34 (refused uploads, a duplicate, the download, deleted documents) |
 | `functional/analysis.spec.ts` | Journey 35 (analysis steps 2 and 3, the run history, a re-run) |
 | `functional/drafting.spec.ts` | Journeys 36 (a firm template), 37 (draft review, revision, word diff, statuses, deletion) and 38 (batch drafting) |
-| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi), 42 (India starter templates, filters and rupee amounts) and 49 (Q&A and a draft in Hindi on a Hindi case) |
+| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi), 42 (India starter templates, filters and rupee amounts), 49 (Q&A and a draft in Hindi on a Hindi case) and 50 (the firm's AI vision switch, the upload hints and scans read by AI vision) |
 | `functional/languages.spec.ts` | Journeys 43 (the Hindi interface loaded on demand) and 44 (the Marathi interface and the language picked on the sign-in page) |
 | `functional/phone.spec.ts` | Journeys 45 (the navigation drawer, the user menu and the main pages without sideways scrolling) and 46 (a case, the document viewer and the drawer's account entries), each at every size of `PHONE_SIZES` |
 | `functional/a11y.spec.ts` | Journeys 47 (accessibility of the main pages in English) and 48 (in Hungarian, Hindi and Marathi), light and dark, with axe-core and the journeys' own checks |
-| `functional/support.ts` | Shared helpers: signing in as any account, with a TOTP code too (`signInAs`, `submitLogin`, `newSignedInPage`, `addAccount`), unique names per run (`RUN_STAMP`, `uniqueName`), sample files (`samplePath`), clean-ups of firm-wide or account-wide state that also run after a timeout (`deferCleanup`, `settleCleanup`, `runCleanup`, `runDeferredCleanups`), notifications and the user menu, page helpers that several groups use (`nextFrames`, `flipSwitch`, `caseTab`, `selectCaseTab`, `documentRow`, `displayPageLabel`, `asciiDigits`), the requests a page sends (`recordRequests`, `countRequests`), API calls from the page with the CSRF header, JSON and multipart (`api`, `apiJson`, `apiResponse`, `errorCodeOf`, `me`), clear failures on a used-up rate limit (`failOnRateLimit`), TOTP codes (`freshTotp`, `invalidTotp`, `completeMfa`), accounts (`inviteUser`, `acceptInvitation`, `enrolMfa`, `createUser`, `deactivateUserByEmail`), cases and documents through the API (`createCaseViaApi`, `uploadDocuments`, `waitForDocuments`, `openCase`), downloads and ZIP reading, and firm settings, AI settings and the budget, each change with its restore (`changeFirmSettings`, `changeAiSettings`). Importing it fails unless the run is English against the Hungarian demo firm |
+| `functional/support.ts` | Shared helpers: signing in as any account, with a TOTP code too (`signInAs`, `submitLogin`, `newSignedInPage`, `addAccount`), unique names per run (`RUN_STAMP`, `uniqueName`), sample files (`samplePath`), clean-ups of firm-wide or account-wide state that also run after a timeout (`deferCleanup`, `settleCleanup`, `runCleanup`, `runDeferredCleanups`), notifications and the user menu, page helpers that several groups use (`nextFrames`, `flipSwitch`, `caseTab`, `selectCaseTab`, `documentRow`, `displayPageLabel`, `asciiDigits`), the requests a page sends (`recordRequests`, `countRequests`), API calls from the page with the CSRF header, JSON and multipart (`api`, `apiJson`, `apiResponse`, `errorCodeOf`, `me`), clear failures on a used-up rate limit (`failOnRateLimit`), TOTP codes (`freshTotp`, `invalidTotp`, `completeMfa`), accounts (`inviteUser`, `acceptInvitation`, `enrolMfa`, `createUser`, `deactivateUserByEmail`), cases and documents through the API (`createCaseViaApi`, `uploadDocuments`, `waitForDocuments`, `openCase`), the checks of a scanned page AI vision read with the demo provider's text from `backend/verdictum/ai/demo/vision_texts.json` (`expectVisionPage`, `demoVisionText`), downloads and ZIP reading, and firm settings, AI settings and the budget, each change with its restore (`changeFirmSettings`, `changeAiSettings`). Importing it fails unless the run is English against the Hungarian demo firm |
 | `functional/support-g1.ts` | Helpers of journeys 11 to 19: the account user of a journey (`accountUser`, one fresh firm B lawyer each while `SHARE_ACCOUNT_USER` is false), the rows, menus and dialogs of *Admin > Users*, the audit log from a mark, sign-in attempts, a browser whose session the server ended |
 | `functional/support-g2.ts` | Helpers of journeys 20 to 29: opening an administration page, the audit log, CSV parsing, a Word file that passes the upload checks but cannot be read (`unreadableDocx`), money and dates written as the app writes them, picking a day in a date field |
 | `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), Word and PDF files made in the test (a macro project, a compression bomb, a remote template, a password-protected PDF, blank pages over the page limit), why the server refused a request (`recordRefusals`), drafts and templates through the API, a journey's template deleted permanently by a deferred clean-up (`deferTemplateDeletion`, also used by journey 28) |
-| `functional/support-g4.ts` | Helpers of journeys 40 to 49: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
+| `functional/support-g4.ts` | Helpers of journeys 40 to 50: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `functional/support-mail.ts` | The stack's mail catcher (`E2E_MAIL_API`, [below](#the-mail-catcher-e2e_mail_api)): `mailCatcherAvailable`, `checkMailCatcher`, `waitForMessagesTo`, `deleteMessages`, and the backend's texts of the batch-draft e-mail read from `backend/verdictum/services/draft_emails.py` (`draftEmailTexts`, `readyDraftEmail`) |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
@@ -104,8 +104,8 @@ the India demo set, which the seed loads when `samples/in/` is present), an API 
 screenshots ([Data policy](#data-policy)). The steps that need the stack's command line run only when
 `E2E_CLI` is set ([The test-only CLI step](#the-test-only-cli-step-e2e_cli)), and journey 38's e-mail step only
 when `E2E_MAIL_API` names a mail catcher that receives the stack's e-mail ([The mail
-catcher](#the-mail-catcher-e2e_mail_api)). Tesseract is optional
-([the scan journeys' two branches](#the-scan-journeys-two-branches)).
+catcher](#the-mail-catcher-e2e_mail_api)). Tesseract and AI vision are optional
+([the scan journeys' branches](#the-scan-journeys-branches)).
 
 The Indian spec (`E2E_FIRM=in`) also needs the India demo set of the seed (`--only in` loads it alone)
 and Tesseract with the Marathi model (`mar`) for the scanned return memo (document 03, screenshot `05`).
@@ -225,7 +225,10 @@ possible, in four groups, and were shaped by the owner's answers of that day
 ([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05);
 the place of each answer: [Defaults you can change](#defaults-you-can-change)); journey 49 came on
 2026-11-12 with [FU-32](../../docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case), the next free number of
-the India group. Each journey is one test whose title starts with its number, signs in on its own and
+the India group, and journey 50 the same day with
+[FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack), in firm C because the AI
+vision hints show only for Hindi and Marathi uploads. Each journey is one test whose title starts with its
+number, signs in on its own and
 can run alone with `--grep`; it proves its positive path and at least one negative or boundary check, and
 checks the server's side through the API where the page alone could mislead. What each one checks, in
 detail: [docs/testing.md §6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
@@ -292,11 +295,11 @@ invites itself and deactivates at the end.
 | 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
 | 38 | Batch drafting: a fresh lawyer's draft waits for its simulated batch until version 1 is ready; with `E2E_MAIL_API` the batch-draft e-mails of an English and a Hungarian lawyer read in the mail catcher (recipient, language, link, no document text); the switch restored | Firm A's admin, a fresh firm A lawyer (with `E2E_MAIL_API` also a fresh one in the Hungarian interface) |
 
-**India, languages and platforms (40 to 49)**
+**India, languages and platforms (40 to 50)**
 
 | # | Journey | Signs in as |
 |---|---|---|
-| 40 | The documents of `samples/in/` in English, Hindi and Marathi, the scanned Marathi memo in two branches, Devanagari search (`धनादेश`, `००४५१२`) | Firm C's admin |
+| 40 | The documents of `samples/in/` in English, Hindi and Marathi, the upload hints, the scanned Marathi memo in its branches, Devanagari search (`धनादेश`, `००४५१२`) | Firm C's admin |
 | 41 | A Marathi question answered in Marathi with verified citations, the facts step across three languages, a draft in Marathi | Firm C's advocate (Marathi interface) |
 | 42 | The India starter templates and taxonomy filters, rupee amounts with lakh grouping | Firm C's admin |
 | 43 | The Hindi interface loaded on demand, with the *MT* badge and Devanagari titles; restored to Hindi | Firm C's clerk (Hindi interface) |
@@ -306,6 +309,7 @@ invites itself and deactivates at the end.
 | 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
 | 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
 | 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
+| 50 | *AI vision for low-confidence scans*: read-only while the deployment has it off (the rest skipped with the annotation `vision`); otherwise switched on in the page (audited), the Hindi and Marathi upload hints follow, a Hindi and a Marathi proof scan read by AI vision (the demo provider's simulated text, *AI transcription*, one $0 call each), switched off again (audited) and a third scan not read by it | Firm C's admin |
 
 ### The stack
 
@@ -317,8 +321,9 @@ invites itself and deactivates at the end.
 - **The offline demo provider is required:** journeys 04 to 06, 35, 37 and 41 rely on its outputs for
   the sample cases (the facts step recognises the Hungarian sample case by four of its documents,
   `required` in `backend/verdictum/ai/demo/fixtures/sample_case_documents.json`), journey 49 on its Hindi
-  answer texts (`ANSWER_TEXTS["hi"]` of `backend/verdictum/ai/demo/qa.py`), and journey 38 on its
-  simulated batches. No Claude API call is made.
+  answer texts (`ANSWER_TEXTS["hi"]` of `backend/verdictum/ai/demo/qa.py`), journey 38 on its
+  simulated batches, and journeys 02, 40 and 50 on its simulated AI vision where the stack has it on
+  (`backend/verdictum/ai/demo/vision_texts.json`). No Claude API call is made.
 - **The demo seed with all three demo firms** (the default): the journeys sign in to firm A's, firm B's
   and firm C's seeded accounts and use both sample cases.
 - **Rate limits off: `VERDICTUM_RATE_LIMIT_ENABLED=false`** on the API of the test stack (never in
@@ -333,7 +338,13 @@ invites itself and deactivates at the end.
   ([below](#the-mail-catcher-e2e_mail_api)); without it that step is skipped and annotated. Journey 38 reads
   whether the stack sends e-mail from the app (`email_enabled`) and passes either way.
 - **Tesseract is optional:** journeys 02 and 40 read which branch applies
-  ([below](#the-scan-journeys-two-branches)).
+  ([below](#the-scan-journeys-branches)).
+- **AI vision is optional:** with `VERDICTUM_OCR_VISION_FALLBACK=true` on the API (and the worker) the demo
+  provider simulates AI vision (a fixed demo text per language, no image leaves the host, cost $0; since
+  2026-11-12, [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)); the
+  default and the CI stack have it off. Journeys 02, 40 and 50 read it from `/api/meta` (and the firm's own
+  switch from `/api/auth/me` or the settings) and pass either way: journey 50 changes firm C's switch only
+  while the deployment's is on and otherwise skips those steps with the annotation `vision`.
 - **The batch poll may be the default:** journey 38 waits for up to three polls of
   `VERDICTUM_AI_BATCH_POLL_SECONDS` (60 seconds on the Docker stack and in CI, often 5 on a development
   stack) plus 120 seconds, but never longer than its 360 seconds leave after keeping 90 seconds for what
@@ -372,7 +383,9 @@ the two-step policy, the AI model, batch drafting) and users' interface language
     settings before it ends, for 01, 07 and 08.
   - **firm C** (Deshpande & Associates): the India journeys and the Hindi and Marathi interface, on the
     seeded accounts; each user's **seeded** interface language is restored (the clerk Hindi, the
-    advocate Marathi), not English.
+    advocate Marathi), not English. Journey 50 switches firm C's *AI vision for low-confidence scans* on
+    for a while (only where the deployment has AI vision on) and back off, as the seed has it; journey 40
+    reads that switch instead of assuming it.
 - **Restores:** each journey changes as little as it can and puts back what it changes, with a soft
   check, so that a failed clean-up does not hide the error that stopped the journey. What it made (a
   case, a draft) it deletes at the end, in `finally` or through `deferCleanup`; firm-wide and
@@ -428,7 +441,8 @@ The counters are kept in the database, so restarting the API does not reset them
   (41 and 49), firm B's admin 2 (08), firm C's clerk 2 (49), firm A's assistant 1 (32's refused
   revision), and journey 38's fresh lawyers 1 each, so about three runs an hour fit on one stack.
 - **Uploads** (100 per hour and user, language changes included): about 25 per run of firm A's lawyer,
-  15 of firm A's admin, 6 of firm C's admin and 7 of its advocate.
+  15 of firm A's admin, 9 of firm C's admin (3 of them in journey 50, only where the deployment has AI vision
+  on) and 7 of its advocate.
 - **Two-step attempts** (20 per user and 10 per session per 15 minutes) and password changes (5 per 15
   minutes per user) are spent on fresh users only; the audit CSV export (30 per hour per admin) once per
   run.
@@ -507,9 +521,9 @@ is skipped with the annotation `E2E_MAIL_API`, and the journey still passes; the
 e-mail will be sent follows the stack in both cases. The budget alert e-mails cannot be reached this way: they need
 a charged usage row, and the demo provider costs nothing.
 
-### The scan journeys' two branches
+### The scan journeys' branches
 
-Journeys 02 and 40 never assume whether the stack has Tesseract. Each reads the branch from the
+Journeys 02 and 40 never assume whether the stack has Tesseract or AI vision. Each reads the branch from the
 processed scan (`samples/03_vegszamla_szkennelt.pdf`; the Marathi cheque return memo of `samples/in/`),
 asserts it, and records it as the test annotation `ocr` (in the HTML and JSON reports):
 
@@ -523,8 +537,23 @@ asserts it, and records it as the test annotation `ocr` (in the HTML and JSON re
   the page shows *This page has no extractable text.* together with the explanation *The text of this
   scanned page could not be recognised, so the page is not included in analyses.*; there is no page text
   and no OCR badge.
-- Anything else (neither read by OCR nor flagged) fails with the scan's warnings; the journeys never
-  skip.
+- **Read by AI vision** (since 2026-11-12,
+  [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)): only where `/api/meta`
+  reports AI vision on (`VERDICTUM_OCR_VISION_FALLBACK=true`) and the firm's own switch is on (firm A's is, in
+  the seed; firm C's only while journey 50 or someone has switched it on, which journey 40 reads from
+  `/api/auth/me`), and Tesseract is missing or reads the page below the language's threshold: the page's
+  method is `vision`, its text with the demo provider exactly the simulated text of the document's language
+  (`backend/verdictum/ai/demo/vision_texts.json`, marked `[DEMO]` in its first line), shown with `lang`, the
+  viewer names the method *AI transcription* without a confidence badge, and the viewer and the table show the
+  OCR badge without a warning. The demo text holds no invoice or cheque number, so in 40 the memo is no hit of
+  the `००४५१२` search then.
+- Anything else (read neither by OCR nor by AI vision, nor flagged) fails with the scan's warnings; the
+  journeys never skip.
+
+Journey 50 reads the deployment's switch from `/api/meta` and the scans of `samples/ocr-smoke/` the same way: AI
+vision where it read them, or, on a stack whose Tesseract reads a proof page at or above 83 (the Docker stack
+reads them at about 92), the annotation `vision` that AI vision was not called for that page. No committed scan
+reads below the threshold, so on a Docker stack only the switch, its audit entries and the hints are checked.
 
 ### The India journeys
 
@@ -538,7 +567,8 @@ the seed (`samples/in/`, the sample case `DA/2026/0138`). Journey 40 uploads the
 journey 41 asks in Marathi, runs the facts step and drafts from the Marathi starter complaint (4 AI
 requests of the advocate per run). The demo provider writes analysis prose in English whatever the case
 language, so 41 checks the facts' sources and amounts, not the prose language. The scanned Marathi memo
-takes one of two branches (above).
+takes one of the branches above. Journey 50 (firm C's admin) changes the firm's AI vision switch and puts it back
+off.
 
 ### Accessibility (axe)
 
@@ -644,7 +674,13 @@ failed there while the demo provider's Hindi closing line, and then its Hindi "n
 stop instead of the danda. The same day journey 38 with its e-mail step passed twice in a row and alone on a
 development stack with a Mailpit catcher and `E2E_MAIL_API` (58 and 59 seconds), once without the variable (the
 step skipped and annotated) and once with e-mail off on the stack, and failed at the Hungarian lawyer's subject
-while the backend wrote every e-mail in English.
+while the backend wrote every e-mail in English. Also that day journey 50 passed twice in a row and alone on a
+development stack (no Tesseract) with `VERDICTUM_OCR_VISION_FALLBACK=true` (22 and 20 seconds, both proof scans
+read by the simulated AI vision, the third flagged *Text recognition unavailable*), and once with it off (5
+seconds, the read-only switch, the rest skipped); it failed while the demo provider returned the English text for
+every language (`language_mismatch` on the Hindi scan). Journeys 02, 03, 20, 26, 33, 34, 40 and 46 passed on that
+stack with AI vision on (02 and 40 in their AI vision branch, 40 with firm C's switch on as well, then also with it
+off) and 02, 20 and 40 again with it off.
 
 ### In CI (weekly and by hand)
 
@@ -654,7 +690,8 @@ secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request
 workflow file (the product owner's choice of 2026-11-05). Since pull request #62 its stack runs with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` and sets `E2E_CLI` to the stack's `docker compose … exec -T api
 python -m verdictum.cli`, so the CLI steps of journeys 11 and 15 run too (journey 15's since 2026-11-12). It has
-no mail catcher, so journey 38's e-mail step is skipped there with its annotation.
+no mail catcher, so journey 38's e-mail step is skipped there with its annotation, and it has AI vision off
+(`VERDICTUM_OCR_VISION_FALLBACK=false` of `.env.example`), so journey 50 checks only the read-only switch there.
 Firefox and WebKit do not run there. It
 does not run on other pull requests, so run the journeys before merging a change to a screen they cover:
 locally, or in CI on the branch:
@@ -733,7 +770,9 @@ and every default the journeys took is one place to change, except where a row s
 | The application's side of the answers: the sign-out fixes (1a, 16a, 17b), new recovery codes that keep the other sessions (2b, 18a), `expire-invitation` in every deployment (19a), the unreadable scan's explanation (15a), no blank page after Sign out then Back (20a) | `markSignedOutHere`, `signedOutHere`, `returnPathOwner` in `src/api/auth.ts`; `mfa_recovery_codes` in `backend/verdictum/api/auth.py`; `expire-invitation` in `backend/verdictum/cli.py`; `PageTextView` in `src/features/documents/DocumentViewer.tsx`; `key={location.key}` of the redirects in `src/auth/RequireAuth.tsx` and `flushSync` of `useSignOut` in `src/layout/AppLayout.tsx` | application behaviour, with its own tests ([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)) | 1a, 2b, 15a, 16a, 17b, 18a, 19a, 20a |
 | Journey 49 asks the Hindi question and drafts as firm C's clerk (Hindi interface), and asks the unanswerable question as the advocate (Marathi interface), who opens the Hindi case and adds the clerk as an editor (since 2026-11-12, [FU-32](../../docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case), which allowed either account) | journey 49 in `functional/india.spec.ts`; **not a one-line change**: the question texts, the template and the case's files are the constants `HI_QUESTION`, `HI_UNANSWERABLE`, `HI_NOTICE_TEMPLATE` and `HI_CASE_FILES` there | everything as the advocate: one account and no member to add, but no Hindi interface, and the check that the interface language does not decide the answer's language is lost | default |
 | Journey 19 presses Back at once after signing out, without waiting for the Documents tab or the sign-in page | the step after the sign-out in journey 19 of `functional/accounts.spec.ts` | waiting there again would no longer check the fix of [OB-21](../../docs/open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address) | 20a |
-| The weekly CI run of all 48 journeys (the 47 of 2026-11-06 took 16 minutes, their 49 tests 12.0 of them) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 64 to 80 of the 2,000 free minutes a month when weekly) | 23a |
+| Journey 50 (since 2026-11-12, [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) runs in firm C (the AI vision hints show only for Hindi and Marathi uploads), with the proof scans `hi_clean.pdf` and `mr_degraded.pdf` while the switch is on and `mr_clean.pdf` after it is off, and puts firm C's switch back to the seed's value | `FIRM_C_SEED_VISION`, `VISION_ON_SCANS` and `VISION_OFF_SCAN` in `functional/india.spec.ts` (files under `samples/ocr-smoke/`) | other scans of `samples/` with no text layer (a Hungarian one needs a Hungarian firm, and the hints are not shown there); a seed with firm C's switch on needs `FIRM_C_SEED_VISION = true` | default |
+| The demo provider's simulated AI vision text per language (since 2026-11-12, FU-30) | `texts` of `backend/verdictum/ai/demo/vision_texts.json`, read by the backend and by `demoVisionText()` in `functional/support.ts` | another text: the journeys follow it (the backend tests check its form, its marker and its detected language) | default |
+| The weekly CI run of all 49 journeys (the 47 of 2026-11-06 took 16 minutes, their 49 tests 12.0 of them) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 64 to 80 of the 2,000 free minutes a month when weekly) | 23a |
 
 ## Screenshot spec
 

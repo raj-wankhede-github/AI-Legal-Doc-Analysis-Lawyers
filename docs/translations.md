@@ -303,6 +303,19 @@ forecast for the monsoon?), which no document answers. They are test input that 
 **native review pending**. The journey compares the answers with the demo provider's Hindi texts (`ANSWER_TEXTS["hi"]`
 of `backend/verdictum/ai/demo/qa.py`, unchanged), whose closing line and "no answer" end with the danda.
 
+**Texts outside the interface bundles: the demo provider's simulated AI vision.** Since 2026-11-12
+([FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the demo provider answers a vision OCR call
+with a fixed page text per content language, `texts` of `backend/verdictum/ai/demo/vision_texts.json`. Each says, in
+its language, that it is a simulated AI transcription written by the offline demo provider instead of a reading of
+the scanned page, that the page's real text is not shown, and that the demo reading is free; its first line is marked
+`[DEMO]` (English), `[DEMÓ]` (Hungarian) or `[डेमो]` (Hindi, Marathi). The English and Hungarian texts were written
+for it (the Hungarian one uses *MI*, as the interface does); the Hindi one (sentences ending with the danda) and the
+Marathi one (sentences ending with the full stop) are machine-written, **native review pending**, and avoid nukta
+letters so that their stored form is exactly the file's. They are shown as page text in the document viewer of a
+demo stack with `VERDICTUM_OCR_VISION_FALLBACK=true`, never in the interface bundles; `backend/tests/test_ai_demo.py`
+checks their marker, their sentence ends and that ingestion stores them unchanged, and
+`backend/tests/test_ingestion_pipeline.py` that each is detected as its own language (no `language_mismatch`).
+
 ## 2. Where the texts live and how they load
 
 - Files: `frontend/src/i18n/locales/<language>/<namespace>.json`, eleven namespaces per language
