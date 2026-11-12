@@ -110,8 +110,14 @@ describe('AppLayout', () => {
     expect(button).toHaveAccessibleName(`${me.full_name}, ${me.firm.name}: felhasználói menü`);
     expect(within(button).getByText(me.full_name)).toBeInTheDocument();
     expect(within(button).getByText(me.firm.name)).toBeInTheDocument();
-    // The avatar's initials repeat the name: hidden from assistive technology.
-    expect(button.querySelector('.mantine-Avatar-root')).toHaveAttribute('aria-hidden', 'true');
+    // The avatar shows a person icon, not the initials (OB-16): the visible text is the name and the firm alone,
+    // with a space between them (axe joins the lines' text as it is), so the accessible name contains all of it.
+    // The avatar is hidden from assistive technology.
+    expect(button.textContent).toBe(`${me.full_name} ${me.firm.name}`);
+    const avatar = button.querySelector('.mantine-Avatar-root');
+    expect(avatar).toHaveAttribute('aria-hidden', 'true');
+    expect(avatar?.querySelector('svg.tabler-icon-user')).not.toBeNull();
+    expect(avatar?.textContent).toBe('');
     await user.click(button);
     // Mantine's color="red" writes red-6 (3.3:1 on the white menu); the theme's red text colour reaches 5.5:1.
     const signOut = await screen.findByRole('menuitem', { name: 'Kijelentkezés' });

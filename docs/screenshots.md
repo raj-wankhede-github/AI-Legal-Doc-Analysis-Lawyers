@@ -51,6 +51,13 @@ published images still show the old, lighter ones: *Sign out* and *Sign out of a
 history (behind the comparison dialog's overlay in English and Hungarian 15). The English and Indian sets take the
 new colours at their next capture; the Hungarian set stays as published.
 
+**The user menu's avatar changed after the capture.** Since 2026-11-12 the avatar of the user menu at the top right
+shows a person icon instead of the user's initials
+([OB-16](open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)),
+so the published images of signed-in pages, in all three sets, still show the initials wherever the header is in the
+picture (*DK* for Dr. Kovács Anna). The English and Indian sets take the icon at their next capture; the Hungarian
+set stays as published.
+
 **Only the interface is translated.** In the English and Hungarian sets the case content stays Hungarian,
 because it is the content of a Hungarian case (the Indian gallery has
 [its own note](#indian-demo-firm-india-legal-profile)). That includes:

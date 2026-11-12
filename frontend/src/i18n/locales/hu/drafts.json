@@ -196,7 +196,7 @@
     "title": "Verziótörténet",
     "current": "Aktuális",
     "viewing": "Megjelenítve",
-    "show": "v{{version}} megtekintése",
+    "show": "v{{version}}, {{source}}: a verzió megtekintése",
     "feedback": "Visszajelzés",
     "by": "{{name}} · {{date}}",
     "unknown_author": "Ismeretlen felhasználó",

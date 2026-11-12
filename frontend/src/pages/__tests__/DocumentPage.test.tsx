@@ -230,6 +230,8 @@ describe('DocumentPage', () => {
       ['no Tesseract (method text, ocr_unavailable)', 'text', ['ocr_unavailable']],
       ['no Tesseract model for the language (method text)', 'text', ['ocr_language_unavailable']],
       ['a page read by OCR before Tesseract went missing (method ocr)', 'ocr', ['ocr_unavailable']],
+      // Tesseract failed on the page (a timeout or a crash): ingestion keeps its empty text layer, method `text`.
+      ['an OCR run that failed on the page (method text, ocr_failed)', 'text', ['ocr_failed']],
     ] as const)('explains an unreadable scan: %s', async (_case, method, warnings) => {
       scan(method, [...warnings]);
       expect(await screen.findByText(EMPTY_PAGE)).toBeInTheDocument();
@@ -240,6 +242,8 @@ describe('DocumentPage', () => {
       ['a blank page Tesseract read (method ocr)', 'ocr', []],
       ['an empty text-layer page', 'text', []],
       ['a page of a document with only other warnings', 'text', ['ocr_low_confidence', 'no_text']],
+      // OCR failed on another page of the document; this blank page Tesseract did read.
+      ['a blank page Tesseract read in a document whose OCR failed elsewhere (method ocr, ocr_failed)', 'ocr', ['ocr_failed']],
     ] as const)('says only that there is no text for %s', async (_case, method, warnings) => {
       scan(method, [...warnings]);
       expect(await screen.findByText(EMPTY_PAGE)).toBeInTheDocument();

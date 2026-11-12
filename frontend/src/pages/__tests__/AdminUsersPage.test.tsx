@@ -245,7 +245,10 @@ describe('AdminUsersPage — invitations', () => {
     // After the revoke the list is empty.
     api.on('GET', '/api/admin/invitations', []);
 
-    await user.click(screen.getByRole('button', { name: `${invitation.email} meghívójának visszavonása` }));
+    const revoke = screen.getByRole('button', { name: `Visszavonás: ${invitation.email} meghívója` });
+    // The name starts with the word the button shows (WCAG 2.5.3 "label in name", OB-19).
+    expect(revoke).toHaveTextContent(/^Visszavonás$/);
+    await user.click(revoke);
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Visszavonás' }));
     await waitFor(() => expect(api.callsTo('DELETE', `/api/admin/invitations/${invitation.id}`)).toHaveLength(1));

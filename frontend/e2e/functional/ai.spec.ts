@@ -344,7 +344,8 @@ test('06 drafting, editing a version and downloading the Word file', async ({ pa
     await expect(paragraph).toContainText(tr('drafts:paragraph.edited'));
 
     // Version 1 is kept as it was and cannot be edited.
-    await history.getByRole('button', { name: tr('drafts:history.show', { version: 1 }), exact: true }).click();
+    const showFirst = tr('drafts:history.show', { version: 1, source: tr('drafts:source.ai_generate') });
+    await history.getByRole('button', { name: showFirst, exact: true }).click();
     await expect(page).toHaveURL(/[?&]v=1(&|$)/);
     const older = page.getByTestId('older-version-notice');
     await expect(older).toContainText(tr('drafts:notices.older_text', { version: 1, current: 2 }));
@@ -459,7 +460,7 @@ async function editableCase(page: Page): Promise<{ target: ReferencedCase; creat
 async function openAnalysisStep(page: Page, step: 'facts' | 'issues' | 'evidence'): Promise<Locator> {
   await page
     .getByRole('group', { name: tr('analysis:stepper_label'), exact: true })
-    .getByRole('button', { name: new RegExp(`^${escapeRegExp(tr(`analysis:steps.${step}.label`))}: `) })
+    .getByRole('button', { name: new RegExp(`^${escapeRegExp(tr(`analysis:steps.${step}.label`))} `) })
     .click();
   await expect(page).toHaveURL(new RegExp(`[?&]step=${step}(&|$)`));
   return page.getByTestId(`step-panel-${step}`);

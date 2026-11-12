@@ -151,11 +151,14 @@ describe('DocumentsTab – list', () => {
     const { user, unmount } = render('viewer');
     await screen.findAllByTestId('document-row');
     expect(document.querySelector('input[type="file"]')).toBeNull();
-    expect(screen.queryByRole('button', { name: /törlése$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Törlés: / })).not.toBeInTheDocument();
     unmount();
 
     render('owner');
-    await user.click(await screen.findByRole('button', { name: '01_vallalkozasi_szerzodes.pdf törlése' }));
+    const remove = await screen.findByRole('button', { name: 'Törlés: 01_vallalkozasi_szerzodes.pdf' });
+    // WCAG 2.5.3 "label in name": the name starts with the word the button shows, not another form of it (OB-19).
+    expect(remove).toHaveTextContent(/^Törlés$/);
+    await user.click(remove);
     await user.click(screen.getByRole('button', { name: 'Törlés' }));
     await waitFor(() => expect(api.callsTo('DELETE', /\/api\/documents\//)).toHaveLength(1));
   });

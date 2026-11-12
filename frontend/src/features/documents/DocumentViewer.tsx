@@ -150,6 +150,13 @@ export interface PageTextViewProps {
    * `text` (`ocr` or `vision` only when OCR read it), and the method alone cannot tell.
    */
   ocrUnavailable: boolean;
+  /**
+   * The document has the `ocr_failed` warning: Tesseract failed on a page (a timeout or a crash) and no vision
+   * fallback replaced it. Ingestion then keeps that page's empty text layer with the method `text`, so an empty page
+   * of method `text` is explained as an unreadable scan too. A blank page that Tesseract read has the method `ocr`, and
+   * one the vision fallback read has `vision`; neither is explained.
+   */
+  ocrFailed: boolean;
   /** The document's content language (`lang` of the page text, so Devanagari gets its line height). */
   language?: string | null;
 }
@@ -163,6 +170,7 @@ export function PageTextView({
   highlightChunkId,
   highlightKind = 'cited',
   ocrUnavailable,
+  ocrFailed,
   language,
 }: PageTextViewProps) {
   const { t } = useTranslation('documents');
@@ -178,11 +186,12 @@ export function PageTextView({
   }, [highlightFound, highlightChunkId, page.page_no]);
 
   if (!page.text.trim()) {
+    const unreadScan = ocrUnavailable || (ocrFailed && page.method === 'text');
     return (
       <EmptyState
         framed={false}
         title={t('viewer.empty_page')}
-        description={ocrUnavailable ? t('viewer.empty_page_ocr') : undefined}
+        description={unreadScan ? t('viewer.empty_page_ocr') : undefined}
       />
     );
   }

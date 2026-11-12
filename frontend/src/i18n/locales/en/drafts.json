@@ -196,7 +196,7 @@
     "title": "Version history",
     "current": "Current",
     "viewing": "Displayed",
-    "show": "View v{{version}}",
+    "show": "v{{version}}, {{source}}: view this version",
     "feedback": "Feedback",
     "by": "{{name}} · {{date}}",
     "unknown_author": "Unknown user",

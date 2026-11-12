@@ -35,6 +35,7 @@ import {
   IconShieldLock,
   IconSun,
   IconTemplate,
+  IconUser,
   IconUserCheck,
   IconUserPlus,
   IconUsers,
@@ -266,16 +267,25 @@ function UserMenu({ me, announce }: { me: Me; announce: AnnounceIdentity }) {
       <Menu.Target>
         {/*
           The accessible name starts with the visible name and firm (WCAG 2.5.3 "label in name", axe
-          label-content-name-mismatch), so "click Dr. Kovács Anna" works with speech input. The avatar's initials
-          repeat the name and are hidden from assistive technology.
+          label-content-name-mismatch), so "click Dr. Kovács Anna" works with speech input. The avatar shows a
+          person icon, not the initials: axe counts initials as visible text that the name would have to repeat
+          (OB-16; the product owner chose the icon on 2026-11-12). The name still picks the avatar's colour, and
+          the avatar is hidden from assistive technology.
         */}
         <UnstyledButton aria-label={t('nav.user_menu', { name: me.full_name, firm: me.firm.name })} data-testid="user-menu">
           <Group gap="xs" wrap="nowrap">
-            <Avatar name={me.full_name} color="initials" radius="xl" size={34} aria-hidden="true" />
+            <Avatar name={me.full_name} color="initials" radius="xl" size={34} aria-hidden="true">
+              <IconUser size={20} stroke={1.75} />
+            </Avatar>
             <Stack gap={0} visibleFrom="md" style={{ maxWidth: 200 }}>
               <Text size="sm" fw={600} truncate="end">
                 {me.full_name}
               </Text>
+              {/*
+                axe joins the text of the two lines without a space ("AnnaKovács"), which is no word of the name:
+                this space keeps them apart. A flex container does not render text that is only white space.
+              */}
+              {' '}
               <Text size="xs" c="dimmed" truncate="end">
                 {me.firm.name}
               </Text>

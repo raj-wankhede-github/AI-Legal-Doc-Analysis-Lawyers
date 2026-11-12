@@ -209,9 +209,31 @@ stays रिकवरी कोड in Hindi and पुनर्प्राप�
   törölték. A lista frissült.".
 
 One existing key changed its value the same day: `common:nav.user_menu`, the user menu's accessible name, now starts
-with the name and firm the button shows (WCAG 2.5.3 *Label in Name*, [OB-16](open-bugs.md#open)): English
-"{{name}}, {{firm}}: user menu", Hungarian "{{name}}, {{firm}}: felhasználói menü", Hindi "{{name}}, {{firm}}:
-उपयोगकर्ता मेनू", Marathi "{{name}}, {{firm}}: वापरकर्ता मेनू" (machine-written, **native review pending**).
+with the name and firm the button shows (WCAG 2.5.3 *Label in Name*,
+[OB-16](open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out),
+fixed on 2026-11-12 with a person icon in the avatar; the key stayed as it is): English "{{name}}, {{firm}}: user
+menu", Hungarian "{{name}}, {{firm}}: felhasználói menü", Hindi "{{name}}, {{firm}}: उपयोगकर्ता मेनू", Marathi
+"{{name}}, {{firm}}: वापरकर्ता मेनू" (machine-written, **native review pending**).
+
+On 2026-11-12 `drafts:history.show`, the accessible name of a version button in a draft's history, changed its value
+for the same reason
+([OB-18](open-bugs.md#ob-18-the-version-buttons-of-a-drafts-history-are-named-view-vn-but-show-vn-and-the-source)):
+it starts with the version and the source the button shows, then says what the button does, and has a second
+placeholder, `{{source}}`, the translated `drafts:source.*` label of the badge. It was "View v{{version}}" (Hungarian
+"v{{version}} megtekintése", Hindi "v{{version}} देखें", Marathi "v{{version}} पाहा"); it is now English
+"v{{version}}, {{source}}: view this version", Hungarian "v{{version}}, {{source}}: a verzió megtekintése", Hindi
+"v{{version}}, {{source}}: यह संस्करण देखें", Marathi "v{{version}}, {{source}}: ही आवृत्ती पाहा" (a label, without a
+sentence end; the Hindi and Marathi texts are machine-written, **native review pending**, and the Hungarian one was
+written with the English one).
+
+The same day four Hungarian accessible names changed, again so that each starts with the word its button shows
+([OB-19](open-bugs.md#ob-19-hungarian-törlés-in-the-documents-table-is-named-with-another-word-form)): they used
+another form of that word, which axe does not count. `documents:list.delete_label` (the documents table's *Törlés*)
+was "{{name}} törlése" and is "Törlés: {{name}}"; `cases:members.remove_label` (*Eltávolítás* in a case team) was
+"{{name}} eltávolítása az ügyből" and is "Eltávolítás az ügyből: {{name}}"; `admin:invitations.revoke_label`
+(*Visszavonás* of a pending invitation) was "{{email}} meghívójának visszavonása" and is "Visszavonás: {{email}}
+meghívója"; `admin:jobs.retry_label` (*Újraindítás* of a failed job) was "{{kind}} feladat újraindítása" and is
+"Újraindítás: {{kind}} feladat". The visible Hungarian texts and the English, Hindi and Marathi values did not change.
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
@@ -440,6 +462,11 @@ merges. The reviewer picks the way that suits them:
     (*2026. november 17.*);
   - the default language is English, also for a browser set to Hungarian (`hu-HU`) with nothing stored on the
     device: the browser language is never detected.
+- `frontend/src/i18n/__tests__/labelInName.test.ts`: in every language, a button whose accessible name replaces the
+  text it shows (the documents table's *Delete*, a case team's *Remove*, a pending invitation's *Revoke*, a failed
+  job's *Retry* and a session's *Sign out*) has a name that contains that text as whole words, in the order shown
+  (WCAG 2.5.3 *Label in Name*; another form of the word does not count,
+  [OB-19](open-bugs.md#ob-19-hungarian-törlés-in-the-documents-table-is-named-with-another-word-form)).
 - `frontend/src/i18n/__tests__/lazyLoad.test.ts`: a Hindi bundle loads on demand with all eleven namespaces, the
   English text shows until it arrives, and a later language switch wins over a slower earlier one.
 - `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi; USD

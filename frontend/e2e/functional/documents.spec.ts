@@ -478,7 +478,7 @@ test('04 facts analysis step', async ({ page }) => {
       page
         .getByRole('group', { name: tr('analysis:stepper_label') })
         .getByRole('button', {
-          name: `${tr('analysis:steps.facts.label')}: ${tr('analysis:step_state.succeeded')}`,
+          name: `${tr('analysis:steps.facts.label')} ${tr('analysis:step_state.succeeded')}`,
           exact: true,
         }),
     ).toBeVisible();

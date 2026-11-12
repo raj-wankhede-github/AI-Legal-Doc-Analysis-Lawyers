@@ -171,7 +171,7 @@ stands, with these changes:
 - **A new development dependency:** `@axe-core/playwright` 4.14.0 (MPL-2.0, [third-party.md](../third-party.md); the
   answer "11a"), which revises "no new dependency" above. Journeys 47 and 48 run its WCAG 2.0 to 2.2 A and AA rules
   next to their own checks, and fail on critical, serious and moderate violations ("12b") unless a documented
-  `ALLOW_LIST` entry accepts one; each entry is an open defect (OB-16 to OB-19).
+  `ALLOW_LIST` entry accepts one; each entry is an open defect (OB-16 to OB-19 at first).
 - **Phone sizes:** journeys 45 and 46 run at 390 × 844 and at 360 × 740 (`PHONE_SIZES`, "14b") with touch and a mobile
   viewport.
 - **Application changes with the journeys:** the defects the journeys found were fixed in the same pull request with

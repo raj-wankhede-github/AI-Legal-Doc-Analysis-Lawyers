@@ -43,125 +43,208 @@ Fields of an entry:
 
 ## Open
 
-OB-16 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-19 are
-the violations that the accessibility journeys 47 and 48 accept for now: each is an entry of `ALLOW_LIST` in
-`frontend/e2e/functional/a11y.spec.ts`, by rule and element, and removing the entry makes the journey fail again.
-
-### OB-16: The user menu's visible text starts with initials that its accessible name leaves out
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05). The fix is a design choice for the
-  product owner.
-- **Found:** 2026-11-05, journey 47 with axe-core 4.14 (`label-content-name-mismatch`, serious, WCAG 2.5.3 *Label in
-  Name*).
-- **Area:** the header's user menu (`frontend/src/layout/AppLayout.tsx`, `UserMenu`).
-- **Severity:** Low (the name is meaningful; speech-input users who say the visible text may not reach the menu).
-- **Description:** the menu button shows the avatar's initials, then the name and the firm (for example "DK Dr. Kovács
-  Anna Kovács & Társai Ügyvédi Iroda"). Its accessible name was "User menu"; since 2026-11-05 it is "Dr. Kovács Anna,
-  Kovács & Társai Ügyvédi Iroda: user menu" (`nav.user_menu` with the name and firm), and the avatar is `aria-hidden`.
-  axe still compares the text on screen, the initials included, so the name does not contain the visible text.
-- **Impact:** every signed-in page, in every interface language.
-- **How to reproduce:** remove the user-menu entry of `ALLOW_LIST['label-content-name-mismatch']` and run `npm run e2e
-  -- --grep "47 accessibility"`: the violation names `data-testid="user-menu"`.
-- **Workaround:** none needed for mouse, keyboard and screen-reader users.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`),
-  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** show a person icon instead of the initials, or start the accessible name with the initials. The
-  locked Hungarian screenshots show the initials, so the owner decides.
-- **Revisit:** with the next change of the header.
-
-### OB-17: The analysis steps' accessible names leave out the step number their icon shows
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
-- **Found:** 2026-11-05, journey 47 (`label-content-name-mismatch`, serious), on the sample case's analysis tab.
-- **Area:** the analysis stepper (`frontend/src/features/analysis/AnalysisTab.tsx`, `Stepper.Step` with `aria-label`
-  `${label}: ${description}`).
-- **Severity:** Low.
-- **Description:** a step button shows its icon's number, the label and the state ("2 2. Legal issues Completed"); its
-  accessible name is "2. Legal issues: Completed", without the icon's number.
-- **Impact:** the three steps (`data-step` facts, issues and evidence), in every language.
-- **How to reproduce:** remove the entry for `data-step` from `ALLOW_LIST` and run journey 47.
-- **Workaround:** none needed.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** drop the `aria-label` so the visible text is the name, or hide the icon's number from the
-  accessibility tree; either changes the names that journeys and Vitest tests use for the steps, which must change
-  with it.
-- **Revisit:** with the next change of the analysis tab.
-
-### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
-- **Found:** 2026-11-05, journeys 47 and 48 (`label-content-name-mismatch`, serious), in English and Marathi.
-- **Area:** the draft editor's version history (`frontend/src/features/drafts/VersionHistory.tsx`, `aria-label` from
-  `drafts:history.show`).
-- **Severity:** Low.
-- **Description:** a version button shows "v3 Manual edit"; its name is "View v3". The badge text is not part of the
-  name, and in Marathi the words of the name ("v1 पाहा") come in another order than the visible text.
-- **Impact:** every version button, in all four languages.
-- **How to reproduce:** remove the entry built with `ariaLabelOf('drafts:history.show', …)` from `ALLOW_LIST` and run
-  journeys 47 and 48.
-- **Workaround:** none needed.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** a name that starts with the visible text (for example "v3, Manual edit: view this version") in the
-  four bundles; journeys 06 and 32 select the buttons by `drafts:history.show` and change with it.
-- **Revisit:** with the next change of the draft editor.
-
-### OB-19: Hungarian *Törlés* in the documents table is named with another word form
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
-- **Found:** 2026-11-05, journey 48 (`label-content-name-mismatch`, serious), on the sample case's documents in
-  Hungarian.
-- **Area:** the documents table (`frontend/src/features/documents/DocumentsTable.tsx`, `aria-label` from
-  `documents:list.delete_label`; `hu/documents.json`).
-- **Severity:** Low.
-- **Description:** in Hungarian the delete button shows "Törlés" and is named "<file> törlése" (another form of the
-  word), so the visible word is not part of the name. English, Hindi and Marathi pass. The same pattern (`<object>
-  <verb>-e`) probably occurs in other Hungarian labels on pages the journeys do not audit in Hungarian.
-- **Impact:** speech-input users of the Hungarian interface.
-- **How to reproduce:** remove the entry built with `ariaLabelOf('documents:list.delete_label', …)` and run journey
-  48.
-- **Workaround:** none needed.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** a Hungarian wording that keeps the visible word, for example "Törlés: {{name}}", and a check of
-  the other Hungarian `*_label` keys; `DocumentsTab.test.tsx` uses the current name.
-- **Revisit:** with the next Hungarian wording pass (the Hungarian interface is not machine-translated, so a native
-  speaker is at hand).
-
-### OB-20: An empty scanned page whose OCR run failed gets no explanation
-
-- **Status:** Open (2026-11-05; left out of the fix of OB-13, whose rule the product owner's answer "15a" set).
-- **Found:** 2026-11-05, in the fix of OB-13.
-- **Area:** the document viewer (`frontend/src/pages/DocumentPage.tsx`, `ocrUnavailable`;
-  `frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`); ingestion
-  (`backend/verdictum/services/ingestion/ocr.py`, `recognize`).
-- **Severity:** Low.
-- **Description:** when Tesseract times out or crashes on a page, `recognize()` keeps the empty text layer with the
-  method `text`, and the document gets only the warning `ocr_failed`. The viewer then shows "This page has no
-  extractable text." and the *Text recognition failed* badge, but not the explanation
-  `documents:viewer.empty_page_ocr` ("The text of this scanned page could not be recognised, so the page is not
-  included in analyses."), which since OB-13 appears for `ocr_unavailable` and `ocr_language_unavailable` only.
-- **Impact:** the page itself says only that it has no text; that it is left out of analyses is said only in the
-  tooltip of the *Text recognition failed* badge.
-- **How to reproduce:** a document with the warning `ocr_failed` and an empty page of method `text` (a Vitest case of
-  `DocumentPage.test.tsx` with such a fixture shows the page without the explanation).
-- **Workaround:** the warning badge and its tooltip.
-- **Where it is referenced:**
-  [OB-13](#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation),
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05) (15a).
-- **Proposed fix:** show the explanation also when the document has `ocr_failed` and the page has the method `text`
-  and no text (OCR ran and delivered nothing; a blank page that Tesseract did read has the method `ocr`), with a
-  Vitest case.
-- **Revisit:** with the next change of the viewer.
+None at the moment: every entry below is closed. OB-16 to OB-20, found on 2026-11-05 in the work on the functional
+browser journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)),
+were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no
+violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 
 ## Closed
 
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)).
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
+found in the same work, were fixed on 2026-11-12 (pull request #64).
+
+### OB-20: An empty scanned page whose OCR run failed gets no explanation
+
+- **Status:** Fixed (2026-11-12, pull request #64). The viewer (`PageTextView` in
+  `frontend/src/features/documents/DocumentViewer.tsx`, its new prop `ocrFailed` computed in `DocumentPage.tsx`)
+  now shows `documents:viewer.empty_page_ocr` also on an empty page of method `text` in a document with the warning
+  `ocr_failed`. An empty page of method `ocr` (a blank page Tesseract did read) or `vision` (a blank page the vision
+  fallback read) still shows only "This page has no extractable text.", and `ocr_unavailable` and
+  `ocr_language_unavailable` keep the rule of OB-13. Checked against ingestion: `ocr_failed` comes only from
+  `PageOcr.recognize()` (`backend/verdictum/services/ingestion/ocr.py`), for a page whose text layer is too thin
+  (`_extract_page` in `extract_pdf.py`), and such a page keeps the method `text` only when neither Tesseract nor
+  vision read it. The backend needed no change: the API already sends the document's warnings and the page's
+  method. Checked with two new cases of `pages/__tests__/DocumentPage.test.tsx` (an empty page of method `text` with
+  `ocr_failed` shows the explanation, which failed before the fix; a blank page of method `ocr` with `ocr_failed`
+  does not), with a scripted check in Chromium on a development stack (SQLite, the demo provider, no Tesseract) that
+  opened the seeded scan `03_vegszamla_szkennelt.pdf` with only its document response's `warnings` rewritten to
+  `ocr_failed` (the explanation showed with the page method `text`, not with `ocr`, and not with the fix reverted),
+  and with journeys 02 to 04 and 40 to 42, which open the viewer, on that stack: all passed on 2026-11-12. No
+  journey can make Tesseract fail on a page, so none covers this case.
+- **Found:** 2026-11-05, in the fix of OB-13.
+- **Area:** the document viewer (`frontend/src/pages/DocumentPage.tsx`, `ocrUnavailable`;
+  `frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`); ingestion
+  (`backend/verdictum/services/ingestion/ocr.py`, `recognize`).
+- **Severity:** Low.
+- **Description:** when Tesseract timed out or crashed on a page, `recognize()` kept the empty text layer with the
+  method `text`, and the document got only the warning `ocr_failed`. The viewer then showed "This page has no
+  extractable text." and the *Text recognition failed* badge, but not the explanation
+  `documents:viewer.empty_page_ocr` ("The text of this scanned page could not be recognised, so the page is not
+  included in analyses."), which since OB-13 appeared for `ocr_unavailable` and `ocr_language_unavailable` only.
+- **Impact:** the page itself said only that it had no text; that it was left out of analyses was said only in the
+  tooltip of the *Text recognition failed* badge.
+- **How to reproduce (before the fix):** a document with the warning `ocr_failed` and an empty page of method `text`
+  (the new case *explains an unreadable scan: an OCR run that failed on the page* of `DocumentPage.test.tsx` showed
+  the page without the explanation).
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:**
+  [OB-13](#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05) (15a).
+
+### OB-19: Hungarian *Törlés* in the documents table is named with another word form
+
+- **Status:** Fixed (2026-11-12, pull request #64). The Hungarian accessible name of the documents table's delete
+  button, `documents:list.delete_label`, now starts with the word the button shows: "Törlés: {{name}}" ("Törlés:
+  01_vallalkozasi_szerzodes.pdf"), no longer "{{name}} törlése". A check of every `aria-label` built from a UI text
+  found the same pattern on three more buttons, in Hungarian only, and their names now start with the visible word
+  too: `cases:members.remove_label` (*Eltávolítás* in a case team) "{{name}} eltávolítása az ügyből" became
+  "Eltávolítás az ügyből: {{name}}", `admin:invitations.revoke_label` (*Visszavonás* of a pending invitation) "{{email}}
+  meghívójának visszavonása" became "Visszavonás: {{email}} meghívója", and `admin:jobs.retry_label` (*Újraindítás* of
+  a failed job) "{{kind}} feladat újraindítása" became "Újraindítás: {{kind}} feladat"
+  ([translations.md](translations.md)). The visible Hungarian texts and the English, Hindi and Marathi names did not
+  change. The other names passed the check: icon-only buttons show no text, the links to a case, document, draft or
+  template show the title or file name their name contains, and *Kijelentkeztetés: {{device}}* already started with
+  its word. Checked with the new Vitest file `src/i18n/__tests__/labelInName.test.ts` (in all four languages, the
+  names of these four buttons and of the sessions' *Sign out* contain the visible text as whole words; it failed for
+  the four old Hungarian names), with the updated cases of `DocumentsTab.test.tsx`, `MembersTab.test.tsx`,
+  `AdminUsersPage.test.tsx` and `AdminJobsPage.test.tsx` (the new name, and the button shows its word), with a
+  scripted axe run of `label-content-name-mismatch` in Hungarian on a development stack (SQLite, the demo provider:
+  nine violations with the old names, on the five delete buttons of the sample case's documents, the three remove
+  buttons of its team and the revoke button of the seeded invitation, and none with the new ones; the stack had no
+  failed job, so the retry button was checked in Vitest only), and with journeys 47 and 48 on that stack after the
+  last `ALLOW_LIST` entry was removed: both passed on 2026-11-12. Journeys 11, 27, 31 and 34, which press these
+  buttons, run in English and take the names from the bundles, so they needed no change.
+- **Found:** 2026-11-05, journey 48 (`label-content-name-mismatch`, serious), on the sample case's documents in
+  Hungarian.
+- **Area:** the documents table (`frontend/src/features/documents/DocumentsTable.tsx`, `aria-label` from
+  `documents:list.delete_label`; `hu/documents.json`); the same pattern in the case team (`MembersTab.tsx`), the
+  pending invitations (`InvitationsPanel.tsx`) and the job monitor (`JobsTable.tsx`; `hu/cases.json`,
+  `hu/admin.json`).
+- **Severity:** Low.
+- **Description:** in Hungarian the delete button showed "Törlés" and was named "<file> törlése" (another form of
+  the word). axe compares the visible text and the name word by word, so the visible word was not part of the name.
+  English, Hindi and Marathi passed. The same pattern (`<object> <verb>-e`) named three more Hungarian buttons, on
+  pages that the journeys do not audit in Hungarian.
+- **Impact:** speech-input users of the Hungarian interface.
+- **How to reproduce (before the fix):** remove the entry built with `ariaLabelOf('documents:list.delete_label', …)`
+  from `ALLOW_LIST` and run journey 48.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry and the helper
+  `ariaLabelOf` are removed; the list is empty), [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe),
+  [testing.md §13](testing.md#13-gaps-and-next-steps), [translations.md](translations.md) (the four keys),
+  [requirements-traceability.md](requirements-traceability.md) (NF-21 and §10), [architecture.md](architecture.md)
+  (risk 4), [vision.md](vision.md) and the roadmap of [README.md](../README.md#status-and-roadmap).
+
+### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
+
+- **Status:** Fixed (2026-11-12, pull request #64). Each version button of a draft's history (the `UnstyledButton` in
+  `frontend/src/features/drafts/VersionHistory.tsx`) is named by the text it shows first, the version and its source,
+  then by what it does: `drafts:history.show` takes the source label the badge shows (`drafts:source.*`) as
+  `{{source}}` and is "v{{version}}, {{source}}: view this version" in English ("v3, Manual edit: view this
+  version"), "v{{version}}, {{source}}: a verzió megtekintése" in Hungarian, "v{{version}}, {{source}}: यह संस्करण
+  देखें" in Hindi and "v{{version}}, {{source}}: ही आवृत्ती पाहा" in Marathi, so the visible text comes first in each
+  language ([translations.md](translations.md)). A space now separates the version from the badge: axe joins the text
+  of the two as it is ("v3Manual edit"), and "v3manual" is no word of the name. A flex container does not render text
+  that is only white space, so nothing moves. Checked with the Vitest case *names each version button with the text
+  it shows first, the version and its source (OB-18)* in `src/features/drafts/__tests__/VersionHistory.test.tsx`, in
+  the four languages (the name, the button's text with the space, and that the name starts with the words the button
+  shows; it fails with the old name and without the space), with a scripted axe run of `label-content-name-mismatch`
+  on the sample case's revised draft of a development stack (three violations with the old name "View vN", three
+  with the new name but without the space, none with both; none on the Indian demo firm's Marathi draft), and with
+  journeys 47 and 48 on that stack (SQLite, the demo provider) after the `drafts:history.show` entry of `ALLOW_LIST`
+  was removed: both passed on 2026-11-12. Journeys 06 and 32, which open version 1 by its button's name (now with the
+  source *AI generation*), passed on that stack the same day.
+- **Found:** 2026-11-05, journeys 47 and 48 (`label-content-name-mismatch`, serious), in English and Marathi.
+- **Area:** the draft editor's version history (`frontend/src/features/drafts/VersionHistory.tsx`, `aria-label` from
+  `drafts:history.show`).
+- **Severity:** Low.
+- **Description:** a version button showed "v3 Manual edit"; its name was "View v3". The badge text was not part of
+  the name, and in Marathi the words of the name ("v1 पाहा") came in another order than the visible text.
+- **Impact:** every version button, in all four languages.
+- **How to reproduce (before the fix):** remove the entry built with `ariaLabelOf('drafts:history.show', …)` from
+  `ALLOW_LIST` and run journeys 47 and 48.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry is removed),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps), [translations.md](translations.md) (`drafts:history.show`),
+  [requirements-traceability.md NF-21](requirements-traceability.md#42-language-quality-and-engineering), journeys 06
+  and 32 (`frontend/e2e/functional/ai.spec.ts`, `cases.spec.ts`; the button's name).
+
+### OB-17: The analysis steps' accessible names leave out the step number their icon shows
+
+- **Status:** Fixed (2026-11-12, pull request #64). The step buttons of the analysis stepper (`Stepper.Step` in
+  `frontend/src/features/analysis/AnalysisTab.tsx`) have no `aria-label` any more, so each is named by the text it
+  shows: the label, then the state ("2. Legal issues Completed"; the browser puts a space between the two lines). The
+  icon with the step number (or the state's check or exclamation mark) stays `aria-hidden`, so the name holds one step
+  number, not two. axe's `label-content-name-mismatch` checks only controls with an `aria-label` or
+  `aria-labelledby`, so the steps are out of its scope, and WCAG 2.5.3 is met because the name is the visible text.
+  Hiding the icon's number alone would not have been enough: it was already `aria-hidden`, and axe compares the text
+  on screen (the hidden icon included). Checked with the Vitest case *names each step by the text it shows, without
+  the number of its hidden icon (OB-17)* in `src/features/analysis/__tests__/AnalysisTab.test.tsx` (no `aria-label`,
+  the icon `aria-hidden`, the name is the label and the state; jsdom loads no CSS and joins the two without the space;
+  this case and the layout case fail with the old `aria-label`), with a scripted axe run of
+  `label-content-name-mismatch` on the sample case's analysis tab of a development stack (three violations with the
+  old `aria-label`, none without; Chromium names the buttons "1. Facts and parties Completed" and so on, at 1440 and
+  375 px), and with journey 47 on that stack (SQLite, the demo provider) after the `data-step` entry of `ALLOW_LIST`
+  was removed: it passed on 2026-11-12. The journeys that select a step by its name, 04, 08 and 35 (now
+  `<label> <state>` instead of `<label>: <state>`), passed on that stack the same day.
+- **Found:** 2026-11-05, journey 47 (`label-content-name-mismatch`, serious), on the sample case's analysis tab.
+- **Area:** the analysis stepper (`frontend/src/features/analysis/AnalysisTab.tsx`, `Stepper.Step`, which had the
+  `aria-label` `${label}: ${description}`).
+- **Severity:** Low.
+- **Description:** a step button showed its icon's number, the label and the state ("2 2. Legal issues Completed");
+  its accessible name was "2. Legal issues: Completed", without the icon's number.
+- **Impact:** the three steps (`data-step` facts, issues and evidence), in every language.
+- **How to reproduce (before the fix):** remove the entry for `data-step` from `ALLOW_LIST` and run journey 47.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry is removed),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps), journey 04 in [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) (the step's name), [requirements-traceability.md
+  NF-21](requirements-traceability.md#42-language-quality-and-engineering).
+
+### OB-16: The user menu's visible text starts with initials that its accessible name leaves out
+
+- **Status:** Fixed (2026-11-12, pull request #64), with the person icon that the product owner chose that day ("OB-16
+  go with the person icon";
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  Two changes in `UserMenu` (`frontend/src/layout/AppLayout.tsx`): the avatar shows Tabler's `IconUser` instead of the
+  initials (it keeps the colour that the name picks, `color="initials"`, and stays `aria-hidden`), and a space
+  separates the name from the firm. The space was needed too: axe joins the text of the two lines as it is, and
+  "Dr. Kovács AnnaKovács & Társai Ügyvédi Iroda" contains the word "AnnaKovács", which the name does not; with the
+  icon alone, axe still reported the button. A flex container does not render text that is only white space, so
+  nothing moves. The visible text is now the name and the firm, which start the accessible name. Checked with the
+  Vitest case *names the user menu with the name and firm it shows…* in `src/layout/__tests__/AppLayout.test.tsx`
+  (the button's text is the name, a space and the firm; the avatar holds the icon and no text), with a scripted axe
+  run of `label-content-name-mismatch` on the dashboard of a development stack (reported with the icon alone, not
+  with the space), and with journeys 47 and 48 on that stack (SQLite, the demo provider) after the user-menu entry
+  of `ALLOW_LIST` was removed: both passed on 2026-11-12. The other avatars (the account switcher, the phone drawer,
+  *Continue as* on the sign-in page) keep their initials; their buttons have no `aria-label` and are named by what
+  they show.
+
+  The published screenshots show the initials in the user menu until they are next captured: the English and
+  Indian sets were not regenerated for this fix, and the Hungarian set is locked and stays as published
+  ([screenshots.md](screenshots.md#screenshots)).
+- **Found:** 2026-11-05, journey 47 with axe-core 4.14 (`label-content-name-mismatch`, serious, WCAG 2.5.3 *Label in
+  Name*).
+- **Area:** the header's user menu (`frontend/src/layout/AppLayout.tsx`, `UserMenu`).
+- **Severity:** Low (the name is meaningful; speech-input users who say the visible text may not reach the menu).
+- **Description:** the menu button showed the avatar's initials, then the name and the firm (for example "DK Dr.
+  Kovács Anna Kovács & Társai Ügyvédi Iroda"). Its accessible name was "User menu"; since 2026-11-05 it is "Dr. Kovács
+  Anna, Kovács & Társai Ügyvédi Iroda: user menu" (`nav.user_menu` with the name and firm), and the avatar is
+  `aria-hidden`. axe still compared the text on screen, the initials included and the two lines joined without a
+  space, so the name did not contain the visible text.
+- **Impact:** every signed-in page, in every interface language.
+- **How to reproduce (before the fix):** remove the user-menu entry of `ALLOW_LIST['label-content-name-mismatch']`
+  and run `npm run e2e -- --grep "47 accessibility"`: the violation named `data-testid="user-menu"`.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry is removed),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12),
+  [translations.md](translations.md) (`nav.user_menu`), [screenshots.md](screenshots.md#screenshots).
 
 ### OB-21: Back pressed right after Sign out left a blank page at the previous page's address
 
@@ -357,7 +440,8 @@ on the functional browser journeys
 - **Workaround:** none needed after the fix.
 - **Where it is referenced:** [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) (journeys 02 and
   40), [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05),
-  [OB-20](#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation) (the case it leaves out).
+  [OB-20](#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation) (the case it left out, fixed on
+  2026-11-12).
 
 ### OB-14: An open dialog or drawer gave the page a second banner landmark
 
