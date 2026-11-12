@@ -108,12 +108,6 @@ const ALLOW_LIST: Readonly<Record<string, readonly AllowedViolation[]>> = {
   // WCAG 2.5.3 "label in name": the accessible name must contain the text the control shows.
   'label-content-name-mismatch': [
     {
-      element: ariaLabelOf('drafts:history.show', { version: '\\d+' }),
-      reason:
-        'the version buttons of a draft\'s history: the name ("View v3") leaves out the source badge the button ' +
-        'shows ("Manual edit"), and in Marathi the words are in another order (open bug)',
-    },
-    {
       element: ariaLabelOf('documents:list.delete_label', { name: '[^"]+' }),
       reason:
         'the documents table\'s Delete in Hungarian: the button shows "Törlés", its name says "<file> törlése" ' +

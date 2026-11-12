@@ -43,30 +43,11 @@ Fields of an entry:
 
 ## Open
 
-OB-18 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16 and
-OB-17, which were fixed on 2026-11-12 (under "Closed"). OB-18 and OB-19 are the violations that the accessibility
-journeys 47 and 48 accept for now: each is an entry of `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts`, by rule
-and element, and removing the entry makes the journey fail again.
-
-### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
-- **Found:** 2026-11-05, journeys 47 and 48 (`label-content-name-mismatch`, serious), in English and Marathi.
-- **Area:** the draft editor's version history (`frontend/src/features/drafts/VersionHistory.tsx`, `aria-label` from
-  `drafts:history.show`).
-- **Severity:** Low.
-- **Description:** a version button shows "v3 Manual edit"; its name is "View v3". The badge text is not part of the
-  name, and in Marathi the words of the name ("v1 पाहा") come in another order than the visible text.
-- **Impact:** every version button, in all four languages.
-- **How to reproduce:** remove the entry built with `ariaLabelOf('drafts:history.show', …)` from `ALLOW_LIST` and run
-  journeys 47 and 48.
-- **Workaround:** none needed.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** a name that starts with the visible text (for example "v3, Manual edit: view this version") in the
-  four bundles; journeys 06 and 32 select the buttons by `drafts:history.show` and change with it.
-- **Revisit:** with the next change of the draft editor.
+OB-19 and OB-20 were found on 2026-11-05 in the work on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16 to
+OB-18, which were fixed on 2026-11-12 (under "Closed"). OB-19 is the violation that the accessibility journeys 47 and
+48 accept for now: it is an entry of `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts`, by rule and element, and
+removing the entry makes journey 48 fail again.
 
 ### OB-19: Hungarian *Törlés* in the documents table is named with another word form
 
@@ -120,8 +101,43 @@ and element, and removing the entry makes the journey fail again.
 
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 and OB-17,
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-18,
 found in the same work, were fixed on 2026-11-12 (pull request #64).
+
+### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
+
+- **Status:** Fixed (2026-11-12, pull request #64). Each version button of a draft's history (the `UnstyledButton` in
+  `frontend/src/features/drafts/VersionHistory.tsx`) is named by the text it shows first, the version and its source,
+  then by what it does: `drafts:history.show` takes the source label the badge shows (`drafts:source.*`) as
+  `{{source}}` and is "v{{version}}, {{source}}: view this version" in English ("v3, Manual edit: view this
+  version"), "v{{version}}, {{source}}: a verzió megtekintése" in Hungarian, "v{{version}}, {{source}}: यह संस्करण
+  देखें" in Hindi and "v{{version}}, {{source}}: ही आवृत्ती पाहा" in Marathi, so the visible text comes first in each
+  language ([translations.md](translations.md)). A space now separates the version from the badge: axe joins the text
+  of the two as it is ("v3Manual edit"), and "v3manual" is no word of the name. A flex container does not render text
+  that is only white space, so nothing moves. Checked with the Vitest case *names each version button with the text
+  it shows first, the version and its source (OB-18)* in `src/features/drafts/__tests__/VersionHistory.test.tsx`, in
+  the four languages (the name, the button's text with the space, and that the name starts with the words the button
+  shows; it fails with the old name and without the space), with a scripted axe run of `label-content-name-mismatch`
+  on the sample case's revised draft of a development stack (three violations with the old name "View vN", three
+  with the new name but without the space, none with both; none on the Indian demo firm's Marathi draft), and with
+  journeys 47 and 48 on that stack (SQLite, the demo provider) after the `drafts:history.show` entry of `ALLOW_LIST`
+  was removed: both passed on 2026-11-12. Journeys 06 and 32, which open version 1 by its button's name (now with the
+  source *AI generation*), passed on that stack the same day.
+- **Found:** 2026-11-05, journeys 47 and 48 (`label-content-name-mismatch`, serious), in English and Marathi.
+- **Area:** the draft editor's version history (`frontend/src/features/drafts/VersionHistory.tsx`, `aria-label` from
+  `drafts:history.show`).
+- **Severity:** Low.
+- **Description:** a version button showed "v3 Manual edit"; its name was "View v3". The badge text was not part of
+  the name, and in Marathi the words of the name ("v1 पाहा") came in another order than the visible text.
+- **Impact:** every version button, in all four languages.
+- **How to reproduce (before the fix):** remove the entry built with `ariaLabelOf('drafts:history.show', …)` from
+  `ALLOW_LIST` and run journeys 47 and 48.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry is removed),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps), [translations.md](translations.md) (`drafts:history.show`),
+  [requirements-traceability.md NF-21](requirements-traceability.md#42-language-quality-and-engineering), journeys 06
+  and 32 (`frontend/e2e/functional/ai.spec.ts`, `cases.spec.ts`; the button's name).
 
 ### OB-17: The analysis steps' accessible names leave out the step number their icon shows
 

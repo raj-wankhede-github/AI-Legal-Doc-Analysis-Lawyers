@@ -683,7 +683,8 @@ test('32 a viewer of a draft and an administrator outside a case', async ({ page
       );
       await page.keyboard.press('Escape');
       await expect(diff).toBeHidden();
-      await history.getByRole('button', { name: tr('drafts:history.show', { version: 1 }), exact: true }).click();
+      const showFirst = tr('drafts:history.show', { version: 1, source: tr('drafts:source.ai_generate') });
+      await history.getByRole('button', { name: showFirst, exact: true }).click();
       await expect(page.getByTestId('older-version-notice')).toContainText(
         tr('drafts:notices.older_text', { version: 1, current: draft.current_version_no }),
       );

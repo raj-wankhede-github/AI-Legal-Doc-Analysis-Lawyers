@@ -849,7 +849,7 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 2. **Close the gaps of the functional Playwright journeys.** 47 journeys exist since 2026-11-05
    ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and run
    in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); the
-   accessibility defects they allow-list are open bugs OB-18 and OB-19, and what they leave out is in
+   accessibility defect they allow-list is open bug OB-19, and what they leave out is in
    [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 (visual comparison,
    the batch-draft e-mail, Safari on macOS, the second lockout, the AI vision switch, special upload refusals, AI
    output on a Hindi case).

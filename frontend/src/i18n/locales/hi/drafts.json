@@ -196,7 +196,7 @@
     "title": "संस्करण इतिहास",
     "current": "वर्तमान",
     "viewing": "दिखाया गया",
-    "show": "v{{version}} देखें",
+    "show": "v{{version}}, {{source}}: यह संस्करण देखें",
     "feedback": "प्रतिक्रिया",
     "by": "{{name}} · {{date}}",
     "unknown_author": "अज्ञात उपयोगकर्ता",

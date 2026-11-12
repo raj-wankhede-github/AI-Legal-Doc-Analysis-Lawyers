@@ -493,14 +493,16 @@ A violation fails the journey when its impact is in `FAIL_IMPACTS` (critical, se
 owner's answer "12b"; minor ones are recorded as annotations `a11y`) and `ALLOW_LIST` does not accept
 it. The allow-list is per rule and, where an entry names one, per element (matched against the element
 as the page has it, since axe shortens long attributes), each entry with its reason; every entry is an
-open defect ([open-bugs.md OB-18 and OB-19](../../docs/open-bugs.md#open)). Today it accepts two
-`label-content-name-mismatch` cases (the draft history's version buttons, the Hungarian *Törlés* of the
-documents table). The user menu's entry is gone since its avatar shows a person icon instead of the
-initials (2026-11-12,
+open defect ([open-bugs.md OB-19](../../docs/open-bugs.md#open)). Today it accepts one
+`label-content-name-mismatch` case (the Hungarian *Törlés* of the documents table). The user menu's
+entry is gone since its avatar shows a person icon instead of the initials (2026-11-12,
 [OB-16](../../docs/open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)),
-and the analysis steps' since they have no `aria-label` and are named by the text they show, "2. Legal
+the analysis steps' since they have no `aria-label` and are named by the text they show, "2. Legal
 issues Completed" (2026-11-12,
-[OB-17](../../docs/open-bugs.md#ob-17-the-analysis-steps-accessible-names-leave-out-the-step-number-their-icon-shows)).
+[OB-17](../../docs/open-bugs.md#ob-17-the-analysis-steps-accessible-names-leave-out-the-step-number-their-icon-shows)),
+and the draft history's version buttons' since their names start with the version and source they show,
+"v3, Manual edit: view this version" (2026-11-12,
+[OB-18](../../docs/open-bugs.md#ob-18-the-version-buttons-of-a-drafts-history-are-named-view-vn-but-show-vn-and-the-source)).
 Failures are soft: every page is audited and all violations are reported together. Remove an entry to
 make it fail again.
 

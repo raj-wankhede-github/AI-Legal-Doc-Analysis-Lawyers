@@ -215,6 +215,17 @@ fixed on 2026-11-12 with a person icon in the avatar; the key stayed as it is): 
 menu", Hungarian "{{name}}, {{firm}}: felhasználói menü", Hindi "{{name}}, {{firm}}: उपयोगकर्ता मेनू", Marathi
 "{{name}}, {{firm}}: वापरकर्ता मेनू" (machine-written, **native review pending**).
 
+On 2026-11-12 `drafts:history.show`, the accessible name of a version button in a draft's history, changed its value
+for the same reason
+([OB-18](open-bugs.md#ob-18-the-version-buttons-of-a-drafts-history-are-named-view-vn-but-show-vn-and-the-source)):
+it starts with the version and the source the button shows, then says what the button does, and has a second
+placeholder, `{{source}}`, the translated `drafts:source.*` label of the badge. It was "View v{{version}}" (Hungarian
+"v{{version}} megtekintése", Hindi "v{{version}} देखें", Marathi "v{{version}} पाहा"); it is now English
+"v{{version}}, {{source}}: view this version", Hungarian "v{{version}}, {{source}}: a verzió megtekintése", Hindi
+"v{{version}}, {{source}}: यह संस्करण देखें", Marathi "v{{version}}, {{source}}: ही आवृत्ती पाहा" (a label, without a
+sentence end; the Hindi and Marathi texts are machine-written, **native review pending**, and the Hungarian one was
+written with the English one).
+
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
 `backend/verdictum/services/draft_emails.py` (`TEXTS`, one `DraftEmailTexts` per language): the titles (Hindi

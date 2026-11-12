@@ -344,7 +344,8 @@ test('06 drafting, editing a version and downloading the Word file', async ({ pa
     await expect(paragraph).toContainText(tr('drafts:paragraph.edited'));
 
     // Version 1 is kept as it was and cannot be edited.
-    await history.getByRole('button', { name: tr('drafts:history.show', { version: 1 }), exact: true }).click();
+    const showFirst = tr('drafts:history.show', { version: 1, source: tr('drafts:source.ai_generate') });
+    await history.getByRole('button', { name: showFirst, exact: true }).click();
     await expect(page).toHaveURL(/[?&]v=1(&|$)/);
     const older = page.getByTestId('older-version-notice');
     await expect(older).toContainText(tr('drafts:notices.older_text', { version: 1, current: 2 }));

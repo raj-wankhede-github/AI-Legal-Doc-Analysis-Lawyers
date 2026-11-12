@@ -196,7 +196,7 @@
     "title": "आवृत्त्यांचा इतिहास",
     "current": "सध्याची",
     "viewing": "दाखवलेली",
-    "show": "v{{version}} पाहा",
+    "show": "v{{version}}, {{source}}: ही आवृत्ती पाहा",
     "feedback": "अभिप्राय",
     "by": "{{name}} · {{date}}",
     "unknown_author": "अज्ञात वापरकर्ता",

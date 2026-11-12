@@ -51,6 +51,7 @@ export function VersionHistory({ versions, currentNo, selectedNo, onSelect, onCo
           <Stack gap={0} component="ol" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {versions.map((version) => {
               const selected = version.version_no === selectedNo;
+              const source = t(`source.${version.source}`);
               return (
                 <Stack
                   key={version.version_no}
@@ -67,18 +68,29 @@ export function VersionHistory({ versions, currentNo, selectedNo, onSelect, onCo
                   }}
                 >
                   <Group justify="space-between" wrap="nowrap" gap="xs">
+                    {/*
+                      The accessible name starts with the text the button shows, the version and its source ("v3,
+                      Manual edit: view this version"; WCAG 2.5.3 "label in name", axe label-content-name-mismatch,
+                      OB-18), so "click v3" works with speech input.
+                    */}
                     <UnstyledButton
                       onClick={() => onSelect(version.version_no)}
                       disabled={locked || selected}
-                      aria-label={t('history.show', { version: version.version_no })}
+                      aria-label={t('history.show', { version: version.version_no, source })}
                       aria-current={selected ? 'true' : undefined}
                     >
                       <Group gap={6} wrap="wrap">
                         <Text fw={700} size="sm">
                           {t('version_short', { version: version.version_no })}
                         </Text>
+                        {/*
+                          axe joins the text of the version and the badge without a space ("v3Manual edit"), which is
+                          no word of the name: this space keeps them apart. A flex container does not render text
+                          that is only white space.
+                        */}
+                        {' '}
                         <Badge size="sm" variant="light" color={VERSION_SOURCE_COLORS[version.source]} data-source={version.source}>
-                          {t(`source.${version.source}`)}
+                          {source}
                         </Badge>
                       </Group>
                     </UnstyledButton>
