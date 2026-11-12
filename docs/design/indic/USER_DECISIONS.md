@@ -334,7 +334,8 @@ What that means
   security*, also when the firm requires two-step verification, and the steps of journey 14.
 - **3a:** journeys 36 and 38 keep leaving one inactive test template each per run, and so does journey 28 since its
   cross-tenant write probes target objects of its own (a review finding of the same pull request); deleting a template
-  that no draft uses is [FU-25](../../follow-ups.md#fu-25-delete-a-template-that-no-draft-uses).
+  that no draft uses is [FU-25](../../follow-ups.md#fu-25-delete-a-template-that-no-draft-uses), done on
+  2026-11-12 (pull request #65): since then the three journeys delete their templates permanently at the end.
 - **4b:** the test-only command `python -m verdictum.cli expire-invitation` ([development.md
   §7.2](../../development.md#72-testing-aid-expire-an-invitation)), audited as `invitation.expired`, and journey 11's
   step for an expired link, which runs through the environment variable `E2E_CLI` and is skipped with an annotation
@@ -380,7 +381,8 @@ What that means
   journey 19 presses Back at once and checks it in Chromium, Firefox and WebKit.
 - **21b:** `OLD_CODES_TRIED_AT_SIGN_IN` is 7 with a fresh user (the first six old codes and the last), so journey 14
   makes at most 20 two-step attempts; 2 with a shared user, as before.
-- **22a:** journey 28 keeps its own inactive test template per run (see 3a).
+- **22a:** journey 28 keeps its own inactive test template per run (see 3a; since FU-25, 2026-11-12, it deletes it
+  permanently instead).
 - **23a:** the workflow *Browser journeys* stays weekly (Monday) and runs all 47 journeys; pull request #62 raises its
   time limit from 30 to 60 minutes. Its first run of the 47 took 16 minutes (about 64 to 80 minutes a month), less
   than the estimate in the question.

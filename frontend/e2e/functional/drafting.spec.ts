@@ -11,7 +11,10 @@
  *   admin edits it (version 2, the dialog shows the new name), then deactivates it (not while there
  *   are unsaved changes): it leaves the list (shown with *Include inactive templates*), the dialog
  *   no longer offers it, and a draft from it is refused (409 `template_inactive`). A lawyer sees the
- *   templates read-only and may not create one (403).
+ *   templates read-only and may not create one (403). Finally the admin deletes it permanently (FU-25;
+ *   no draft was made from it; not while there are unsaved changes): gone from the list, inactive
+ *   templates included, and from the API (404), audited as `template.deleted`. The seeded
+ *   payment-demand template, which the sample case's draft uses, offers no permanent delete and says why.
  * - 37: on a draft of the payment-demand starter template (the sample documents, so the demo
  *   provider writes the sample case's draft), the admin, its case owner, moves through the flagged
  *   paragraphs with *Next flagged paragraph* (it wraps around), clears a flag in edit mode (a new
@@ -25,45 +28,57 @@
  *   latest version loads; the title is renamed inline (an empty one refused). Finally the owner deletes the draft: gone
  *   from the list and the API, its address shows "Draft not found".
  * - 38: firm A's admin switches batch drafting on in *Admin > Settings* (confirmation, demo note), and
- *   a draft of a one-AI-section template waits for its simulated batch ("Batch" in the list, the batch
- *   banner in the editor) until version 1 is ready, with the fixed text's placeholders filled in; the
- *   admin switches batch drafting off again (also restored by the file's `afterEach`). The wait follows
- *   the deployment's batch poll (`poll_seconds` of the AI settings: 5 s on a development stack, 60 s on
- *   the Docker stack and in CI).
+ *   a fresh firm A lawyer, an editor of the admin's case, starts a draft of a one-AI-section template,
+ *   which waits for its simulated batch ("Batch" in the list, the batch banner in the editor with the line
+ *   that says whether an e-mail will be sent) until version 1 is ready, with the fixed text's placeholders
+ *   filled in; the admin switches batch drafting off again (also restored by the file's `afterEach`). The
+ *   wait follows the deployment's batch poll (`poll_seconds` of the AI settings: 5 s on a development
+ *   stack, 60 s on the Docker stack and in CI). With the stack's mail catcher (`E2E_MAIL_API`,
+ *   `support-mail.ts`; FU-27) a second fresh lawyer, in the Hungarian interface, starts a second batch
+ *   draft, and each lawyer's e-mail is read there: to that lawyer only, the subject and text the backend's
+ *   own in the lawyer's interface language (English, Hungarian), the link opens the draft in the lawyer's
+ *   signed-in page, and no text of the case, its document or the draft is in it. Without the catcher that
+ *   step is skipped with the annotation `E2E_MAIL_API`.
  *
  * Data: every journey creates its own cases (deleted at the end, also after a failure or a timeout:
- * `deferCleanup`, the file's `afterEach`). Templates cannot be deleted: 36 and 38 leave one
- * deactivated template each per run (unique names `E2E template <stamp>`); 36's restore deactivates
- * it should the journey stop early. 38 restores the firm's batch-drafting switch (firm-wide state).
+ * `deferCleanup`, the file's `afterEach`). 36 and 38 delete their templates permanently (unique names
+ * `E2E template <stamp>`; FU-25): 36 in the editor, 38 after its case, which takes the template's draft
+ * along; the restore does it should a journey stop early, so no template stays behind. 38 restores the
+ * firm's batch-drafting switch (firm-wide state). 38's fresh lawyers are deactivated at the end (the
+ * file's `afterEach` too), and its step with the mail catcher deletes the messages it read, no others.
  *
- * AI (30 requests per hour and user): firm A's admin makes 4 per run here (36: the refused draft of
- * the inactive template; 37: the draft and its revision; 38: the batch draft); journeys 04 and 28 add 3.
+ * AI (30 requests per hour and user): firm A's admin makes 3 per run here (36: the refused draft of
+ * the inactive template; 37: the draft and its revision); journeys 04 and 28 add 3. 38's batch draft is
+ * the fresh lawyer's (with the mail catcher one more of the Hungarian one's).
  * Uploads: 37 four of the admin's, 38 one.
  */
 import type { Locator, Page, Response } from '@playwright/test';
 import { CONTENT_TIMEOUT } from '../support/app';
 import { CONTRACT_FILE } from '../support/demo';
-import { escapeRegExp, tr } from '../support/i18n';
+import { escapeRegExp, tr, type Language } from '../support/i18n';
 import {
   aiSettings,
   api,
   apiJson,
   apiResponse,
   closePage,
+  createUser,
   deferAiSettingsRestore,
-  deferCleanup,
   downloadBytes,
   expect,
   failOnRateLimit,
   formField,
   mainNavigation,
+  me,
   newSignedInPage,
+  type NewUser,
   nextFrames,
   notificationWith,
   pageHeading,
   recordRequests,
   runCleanup,
   runDeferredCleanups,
+  settleCleanup,
   signInAs,
   taxonomy,
   taxonomyLabel,
@@ -77,6 +92,7 @@ import {
   caseWithDocuments,
   cleanUpNow,
   confirmDialog,
+  deferTemplateDeletion,
   dialogNamed,
   draftDetail,
   type DraftParagraphRow,
@@ -91,14 +107,17 @@ import {
   type TemplateRow,
   waitForDraft,
 } from './support-g3';
-
-/** Registers the deactivation of the template `templateId` (soft delete; templates cannot be deleted). */
-function deferTemplateDeactivation(key: string, templateId: string, name: string): void {
-  deferCleanup(key, FIRM_A_ADMIN, `deactivate the test template "${name}"`, async (page) => {
-    const result = await api(page, `/api/templates/${templateId}`, { method: 'DELETE' });
-    if (result.status !== 204) throw new Error(`DELETE /api/templates/${templateId} answered HTTP ${result.status}`);
-  });
-}
+import {
+  checkMailCatcher,
+  deleteMessages,
+  draftEmailTexts,
+  MAIL_TIMEOUT,
+  MAIL_VARIABLE,
+  mailCatcherAvailable,
+  readyDraftEmail,
+  utcDay,
+  waitForMessagesTo,
+} from './support-mail';
 
 /** Opens the new-draft dialog on the open Drafts tab and returns it. */
 async function openNewDraftDialog(page: Page): Promise<Locator> {
@@ -131,7 +150,7 @@ test.afterEach(({ browser }) => runDeferredCleanups(browser));
 // 36 Firm templates
 // ---------------------------------------------------------------------------------------------
 
-test('36 firm template: created, offered for its case type and stage, edited, deactivated', async ({
+test('36 firm template: created, offered for its case type and stage, edited, deactivated, deleted', async ({
   page,
   browser,
 }) => {
@@ -219,7 +238,7 @@ test('36 firm template: created, offered for its case type and stage, edited, de
       const [response] = await Promise.all([apiResponse(page, 'POST', '/api/templates'), submit.click()]);
       expect(response.status(), 'POST /api/templates').toBe(201);
       templateId = ((await response.json()) as TemplateRow).id;
-      deferTemplateDeactivation(TEMPLATE, templateId, name);
+      deferTemplateDeletion(TEMPLATE, FIRM_A_ADMIN, templateId, name);
       await expect(notificationWith(page, tr('templates:editor.created'))).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`/templates/${templateId}$`));
       await expect(pageHeading(page, name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
@@ -376,7 +395,64 @@ test('36 firm template: created, offered for its case type and stage, edited, de
       expect(refused.status, 'a draft from an inactive template').toBe(409);
       expect(refused.code).toBe('template_inactive');
       expect(await apiJson<unknown[]>(page, `/api/cases/${caseId}/drafts`)).toEqual([]);
-      await runCleanup(page, TEMPLATE).catch(() => undefined); // already inactive: a no-op
+    });
+
+    await test.step('delete it permanently (no draft uses it); a template that drafts use says why not', async () => {
+      // The seeded payment-demand template has the sample case's draft: a note instead of the button.
+      const used = await templateNamed(page, PAYMENT_DEMAND_TEMPLATE);
+      const drafts = used.draft_count ?? 0;
+      expect(drafts, 'drafts of the seeded payment-demand template').toBeGreaterThan(0);
+      await page.goto(`/templates/${used.id}`);
+      await expect(pageHeading(page, used.name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('template-in-use')).toHaveText(tr('templates:editor.in_use', { count: drafts }));
+      const remove = page.getByRole('button', { name: tr('templates:editor.delete'), exact: true });
+      await expect(remove).toHaveCount(0);
+
+      // The journey's template: no draft was made from it (the one tried was refused).
+      await page.goto(`/templates/${templateId}`);
+      await expect(pageHeading(page, renamed)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(page.getByTestId('template-in-use')).toHaveCount(0);
+      const nameField = formField(page, tr('templates:fields.name'));
+      await nameField.fill(`${renamed} (unsaved)`);
+      await expect(remove, 'the permanent delete with unsaved changes').toBeDisabled();
+      await nameField.fill(renamed);
+      await expect(remove).toBeEnabled();
+      await remove.click();
+      const confirmTitle = tr('templates:editor.delete_confirm_title');
+      const dialog = dialogNamed(page, confirmTitle);
+      await expect(dialog).toContainText(tr('templates:editor.delete_confirm_text'));
+      await expect(dialog).toContainText(tr('confirm.irreversible'));
+      const [deleted] = await Promise.all([
+        apiResponse(page, 'DELETE', `/api/templates/${templateId}`),
+        confirmDialog(page, confirmTitle, tr('templates:editor.delete')),
+      ]);
+      expect(deleted.status(), 'DELETE /api/templates/{id}?permanent=true').toBe(204);
+      expect(new URL(deleted.url()).searchParams.get('permanent')).toBe('true');
+      settleCleanup(TEMPLATE);
+      await expect(notificationWith(page, tr('templates:editor.deleted'))).toBeVisible();
+      await expect(page).toHaveURL(/\/templates$/);
+      await expect(pageHeading(page, tr('templates:title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+
+      // Gone from the list, inactive templates included, and from the API; audited with its name.
+      const includeInactive = page.getByRole('switch', { name: tr('templates:list.include_inactive'), exact: true });
+      await includeInactive.click(); // controlled by the address (`?inactive=1`), so not `check()`
+      await expect(includeInactive).toBeChecked();
+      await expect(page.getByTestId('template-row').first()).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const row = page.getByTestId('template-row').filter({ has: page.getByText(renamed, { exact: true }) });
+      await expect(row).toHaveCount(0);
+      const gone = await api(page, `/api/templates/${templateId}`);
+      expect(gone.status, 'GET of the deleted template').toBe(404);
+      const audit = await apiJson<{ items: { target_id: string | null; details: Record<string, unknown> | null }[] }>(
+        page,
+        '/api/admin/audit?action=template.deleted&limit=50',
+      );
+      const entry = audit.items.find((item) => item.target_id === templateId);
+      expect(entry?.details, 'the template.deleted audit entry').toEqual({
+        name: renamed,
+        language: 'hu',
+        is_starter: false,
+        version: 2,
+      });
     });
   } finally {
     if (lawyer) await closePage(lawyer);
@@ -771,14 +847,111 @@ const BATCH_JOURNEY_TIMEOUT = 360_000;
  */
 const AFTER_BATCH_DRAFT = BATCH_PAGE_POLL + CONTENT_TIMEOUT + 40_000;
 
+/**
+ * What journey 38 keeps on top with the mail catcher (`E2E_MAIL_API`), for its e-mail step: the wait for the
+ * messages ({@link MAIL_TIMEOUT}) and the two drafts opened from their links.
+ */
+const MAIL_STEP_RESERVE = MAIL_TIMEOUT + 2 * CONTENT_TIMEOUT;
+
 /** Key of the deferred restore of firm A's batch-drafting switch. */
 const RESTORE_BATCH = '38 batch drafting';
+
+/** Lines of the case's document at least this long are looked for in the e-mail (shorter ones can be common). */
+const DOCUMENT_LINE_MIN = 30;
+
+/** Paragraphs of a draft at least this long are looked for in the e-mail. */
+const PARAGRAPH_MIN = 20;
 
 /** A call of `GET /api/admin/usage` (`recent`). */
 interface UsageCallRow {
   purpose: string;
   batch: boolean;
   case: { id: string } | null;
+}
+
+/** `GET /api/drafts/{id}` with the moment the draft was started, whose day (UTC) its e-mail names. */
+interface DatedDraftRow extends DraftRow {
+  created_at: string;
+}
+
+/** A text the batch-draft e-mail must not hold, and what it is (for the failure message, without the text). */
+interface ForbiddenText {
+  what: string;
+  text: string;
+}
+
+/** Adds the firm's user `email` to the case as an editor (who may start drafts); expects `201`. */
+async function addCaseEditor(page: Page, caseId: string, email: string): Promise<void> {
+  const directory = await apiJson<{ id: string; email: string }[]>(page, '/api/users/directory');
+  const userId = directory.find((user) => user.email === email)?.id;
+  if (!userId) throw new Error(`${email} is not in the firm directory`);
+  const added = await api(page, `/api/cases/${caseId}/members`, {
+    method: 'POST',
+    json: { user_id: userId, role: 'editor' },
+  });
+  expect(added.status, `adding ${email} as an editor of the case`).toBe(201);
+}
+
+/** White space collapsed to single spaces, so that a document's line matches across line breaks. */
+function collapsed(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Checks, in the mail catcher, the one e-mail about the ready batch draft `draft` to `user`, who started it:
+ * to `user` only (no copy), plain text marked as sent automatically, the subject and text exactly the
+ * backend's own in `language` (`TEXTS` of `draft_emails.py`, with the user's name, `firm`, the draft's day and
+ * the link), the link the draft's page (ids only), none of `forbidden` in it; then follows the link in the
+ * user's signed-in page, which shows the draft's editor in `language`. Adds the ids of the messages it read
+ * to `read`.
+ */
+async function expectDraftEmail(
+  user: NewUser,
+  language: Language,
+  draft: DatedDraftRow,
+  firm: string,
+  forbidden: readonly ForbiddenText[],
+  read: string[],
+): Promise<void> {
+  const messages = await waitForMessagesTo(user.email);
+  read.push(...messages.map((message) => message.id));
+  expect(messages.length, `e-mails to ${user.email} (one per draft)`).toBe(1);
+  const [message] = messages;
+  if (!message) throw new Error(`No e-mail to ${user.email}`);
+  expect(message.to, 'the recipient: the lawyer who started the draft').toEqual([user.email.toLowerCase()]);
+  expect([...message.cc, ...message.bcc], 'no other recipient').toEqual([]);
+  expect(message.headers['Auto-Submitted'], 'marked as sent automatically').toEqual(['auto-generated']);
+  expect(message.html, 'plain text only').toBe('');
+
+  const texts = draftEmailTexts(language);
+  const values = { name: user.fullName, firm, date: utcDay(draft.created_at) };
+  const { subject } = readyDraftEmail(texts, { ...values, link: '' });
+  expect(message.subject, `the subject, in the lawyer's interface language (${language})`).toBe(subject);
+  const prefix = `${texts.link_label}: `;
+  const link = message.text.split('\n').find((line) => line.startsWith(prefix))?.slice(prefix.length) ?? '';
+  expect(link, `the line "${prefix}…" with the link`).not.toBe('');
+  const url = new URL(link);
+  expect(url.pathname, "the link: the draft's page").toBe(`/cases/${draft.case_id}/drafts/${draft.id}`);
+  expect(url.search + url.hash, 'the link: ids only').toBe('');
+  const { body } = readyDraftEmail(texts, { ...values, link });
+  expect(message.text, `the text, in the lawyer's interface language (${language})`).toBe(body);
+  const whole = collapsed(`${message.subject}\n${message.text}`);
+  for (const { what, text } of forbidden) expect(whole.includes(collapsed(text)), `the e-mail holds ${what}`).toBe(false);
+
+  // The link, followed in the lawyer's signed-in page, opens the draft (the stack's public URL,
+  // VERDICTUM_PUBLIC_URL, may name another host than the journeys use: then its path is followed).
+  const here = new URL(user.page.url()).origin;
+  if (url.origin !== here) {
+    test.info().annotations.push({
+      type: 'mail',
+      description: `the link's origin ${url.origin} is not the stack's ${here} (VERDICTUM_PUBLIC_URL): its path followed`,
+    });
+  }
+  await user.page.goto(url.origin === here ? link : url.pathname);
+  await expect(pageHeading(user.page, draft.title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+  await expect(
+    user.page.getByRole('combobox', { name: tr('drafts:version_select.label', {}, language), exact: true }),
+  ).toHaveValue('1');
 }
 
 /** Clicks the batch-drafting switch on Admin > Settings and confirms; expects the saved state `enabled`. */
@@ -813,12 +986,16 @@ async function switchBatchDrafting(page: Page, enabled: boolean): Promise<void> 
   expect((await aiSettings(page)).batch_drafting.enabled).toBe(enabled);
 }
 
-test('38 batch drafting: a draft waits for its simulated batch', async ({ page }) => {
+test('38 batch drafting: a draft waits for its simulated batch', async ({ page, browser }) => {
   // Up to three batch polls of the deployment (60 s on the Docker stack) plus the uploads and pages.
   test.setTimeout(BATCH_JOURNEY_TIMEOUT);
   const deadline = Date.now() + BATCH_JOURNEY_TIMEOUT;
   const TEMPLATE = '38 template';
   const CASE = '38 case';
+  // The e-mail step reads the stack's mail catcher (E2E_MAIL_API); without it, it is skipped and annotated.
+  const mailOn = mailCatcherAvailable("Journey 38's batch-draft e-mails (recipient, language, link, no document text)");
+  const lawyers: NewUser[] = [];
+  const readMessages: string[] = [];
   await signInAs(page, FIRM_A_ADMIN);
   try {
     const before = await aiSettings(page);
@@ -826,11 +1003,29 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
       const reason = before.batch_drafting.unavailable_reason ?? 'no reason';
       throw new Error(`Batch drafting is not available here (${reason})`);
     }
+    if (mailOn) {
+      await checkMailCatcher();
+      if (!before.batch_drafting.email_enabled) {
+        // A catcher to read, but a stack that sends nothing: said before the journey waits for a batch.
+        throw new Error(`${MAIL_VARIABLE} is set, but the stack sends no e-mail (VERDICTUM_SMTP_HOST is unset)`);
+      }
+    }
     const pollSeconds = before.batch_drafting.poll_seconds;
     test.info().annotations.push({ type: 'batch', description: `batch poll ${pollSeconds} s` });
+    const firmName = (await me(page)).firm.name;
     const name = uniqueName('E2E template');
     const reference = uniqueName('E2E-BATCH');
     const fixedText = 'Ügyszám: {{case.reference_no}}\nÜgy: {{case.title}}';
+    // The case before the template, so that the deferred clean-ups delete the case (with the template's
+    // draft) before the template, which can then be deleted permanently.
+    const title = uniqueName('E2E batch');
+    const { case: created, documents } = await caseWithDocuments(
+      page,
+      CASE,
+      { title, reference_no: reference },
+      [CONTRACT_FILE],
+    );
+    const caseId = created.id;
     const template = await apiJson<TemplateRow>(page, '/api/templates', {
       method: 'POST',
       json: {
@@ -847,11 +1042,22 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
         ],
       },
     });
-    deferTemplateDeactivation(TEMPLATE, template.id, name);
-    const title = uniqueName('E2E batch');
-    const { case: created } = await caseWithDocuments(page, CASE, { title, reference_no: reference }, [CONTRACT_FILE]);
-    const caseId = created.id;
+    deferTemplateDeletion(TEMPLATE, FIRM_A_ADMIN, template.id, name);
+    // The drafts are started by fresh lawyers of firm A, editors of the case, so that each one's e-mail goes to
+    // an address of this run's own (deactivated at the end, also by the file's `afterEach`). With the mail
+    // catcher a second one, in the Hungarian interface, starts a second draft, whose e-mail must be Hungarian.
+    const lawyer = await createUser(browser, page, { prefix: 'e2e-batch-lawyer' });
+    lawyers.push(lawyer);
+    expect((await me(lawyer.page)).locale, "the lawyer's interface language").toBe('en');
+    const huLawyer = mailOn ? await createUser(browser, page, { prefix: 'e2e-batch-hu', language: 'hu' }) : null;
+    if (huLawyer) {
+      lawyers.push(huLawyer);
+      expect((await me(huLawyer.page)).locale, "the second lawyer's interface language").toBe('hu');
+    }
+    for (const user of lawyers) await addCaseEditor(page, caseId, user.email);
+    const editorPage = lawyer.page;
     let draftId = '';
+    let huDraftId = '';
 
     await test.step('Admin > Settings: batch drafting switched on (confirmed; the demo note)', async () => {
       // Restored by the file's `afterEach` should the journey stop before it switches it off itself: to off, as
@@ -870,10 +1076,10 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
       await switchBatchDrafting(page, true);
     });
 
-    await test.step('a new draft waits for its batch: "Batch" in the list, the banner in the editor', async () => {
-      await page.goto(`/cases/${caseId}/drafts`);
-      await expect(pageHeading(page, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
-      const dialog = await openNewDraftDialog(page);
+    await test.step("the lawyer's new draft waits for its batch: \"Batch\" in the list, the banner in the editor", async () => {
+      await editorPage.goto(`/cases/${caseId}/drafts`);
+      await expect(pageHeading(editorPage, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const dialog = await openNewDraftDialog(editorPage);
       const option = templateOption(dialog, name);
       await expect(option).toBeVisible();
       await option.click();
@@ -881,7 +1087,7 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
       await dialog.getByRole('textbox', { name: tr('drafts:new.title_label'), exact: true }).fill(draftTitle);
       const draftsPath = `/api/cases/${caseId}/drafts`;
       const [response] = await Promise.all([
-        page.waitForResponse(
+        editorPage.waitForResponse(
           (candidate: Response) =>
             candidate.request().method() === 'POST' && new URL(candidate.url()).pathname === draftsPath,
           { timeout: CONTENT_TIMEOUT },
@@ -895,36 +1101,44 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
       expect(summary.generation_mode, 'the new draft is generated in batch mode').toBe('batch');
       await expect(dialog).toBeHidden();
 
-      const row = page.getByTestId('draft-row').filter({
-        has: page.getByRole('link', { name: tr('drafts:list.open', { title: draftTitle }), exact: true }),
+      const row = editorPage.getByTestId('draft-row').filter({
+        has: editorPage.getByRole('link', { name: tr('drafts:list.open', { title: draftTitle }), exact: true }),
       });
       await expect(row).toHaveAttribute('data-generation', 'running');
       await expect(row.getByTestId('draft-generation-batch')).toHaveText(tr('drafts:generation.batch_badge'));
-      await expect(page.getByTestId('drafts-polling')).toBeVisible();
+      await expect(editorPage.getByTestId('drafts-polling')).toBeVisible();
 
       await row.getByRole('link', { name: tr('drafts:list.open', { title: draftTitle }), exact: true }).click();
-      await expect(pageHeading(page, draftTitle)).toBeVisible({ timeout: CONTENT_TIMEOUT });
-      const banner = page.getByTestId('generation-banner');
+      await expect(pageHeading(editorPage, draftTitle)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const banner = editorPage.getByTestId('generation-banner');
       await expect(banner).toHaveAttribute('data-mode', 'batch');
       await expect(banner).toContainText(tr('drafts:generation.batch_title'));
-      const meta = await apiJson<{ email_enabled: boolean }>(page, '/api/meta');
+      // Whether an e-mail will be sent follows the stack (SMTP configured or not), never an assumption.
+      const meta = await apiJson<{ email_enabled: boolean }>(editorPage, '/api/meta');
       await expect(banner.getByTestId('generation-batch-email')).toHaveText(
         meta.email_enabled ? tr('drafts:generation.batch_email') : tr('drafts:generation.batch_no_email'),
       );
-      await expect(page.getByText(tr('drafts:generation.no_version_yet'), { exact: true })).toBeVisible();
+      await expect(editorPage.getByText(tr('drafts:generation.no_version_yet'), { exact: true })).toBeVisible();
+
+      if (huLawyer) {
+        // The Hungarian lawyer's draft only for its e-mail: started through the API, right after the first.
+        huDraftId = await startDraft(huLawyer.page, caseId, template.id, uniqueName('e2e-batch-draft-hu'));
+        const huDraft = await draftDetail(huLawyer.page, huDraftId);
+        expect(huDraft.generation_mode, "the Hungarian lawyer's draft is generated in batch mode").toBe('batch');
+      }
     });
 
     await test.step('the batch ends: version 1, the placeholders filled in, the call billed as a batch', async () => {
       // Up to three batch polls, but never past the time the rest of the journey needs: a batch that does not
       // arrive fails here, with this wait's own message, not with the test's timeout.
       const wanted = (pollSeconds * 3 + 120) * 1000;
-      const left = deadline - Date.now() - AFTER_BATCH_DRAFT;
+      const left = deadline - Date.now() - AFTER_BATCH_DRAFT - (mailOn ? MAIL_STEP_RESERVE : 0);
       const draft = await waitForDraft(page, draftId, 1, Math.max(Math.min(wanted, left), 1_000));
       // The editor follows by itself, checking a batch draft every 30 s (`BATCH_DRAFT_POLL_INTERVAL_MS`).
-      await expect(page.getByTestId('generation-banner')).toHaveCount(0, {
+      await expect(editorPage.getByTestId('generation-banner')).toHaveCount(0, {
         timeout: BATCH_PAGE_POLL + CONTENT_TIMEOUT,
       });
-      const versionSelect = page.getByRole('combobox', { name: tr('drafts:version_select.label'), exact: true });
+      const versionSelect = editorPage.getByRole('combobox', { name: tr('drafts:version_select.label'), exact: true });
       await expect(versionSelect).toHaveValue('1');
       expect(draft.current?.source).toBe('ai_generate');
       const sections = draft.current?.content.sections ?? [];
@@ -936,12 +1150,57 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
       expect(header).toContain(`Ügyszám: ${reference}`);
       expect(header).toContain(`Ügy: ${title}`);
       expect(sections[1]?.paragraphs.length, 'the AI section has text').toBeGreaterThan(0);
-      await expect(page.locator('[data-section-key="e2e_fejlec"]')).toContainText(`Ügyszám: ${reference}`);
+      await expect(editorPage.locator('[data-section-key="e2e_fejlec"]')).toContainText(`Ügyszám: ${reference}`);
+      if (huDraftId) {
+        // Started a moment later, so it may need one more poll; the same bound.
+        const huLeft = deadline - Date.now() - AFTER_BATCH_DRAFT - MAIL_STEP_RESERVE;
+        await waitForDraft(page, huDraftId, 1, Math.max(Math.min(wanted, huLeft), 1_000));
+      }
       const usage = await apiJson<{ recent: UsageCallRow[] }>(page, '/api/admin/usage');
       const calls = usage.recent.filter((call) => call.case?.id === caseId);
-      expect(calls.length, 'AI calls of the batch draft').toBeGreaterThan(0);
-      expect(calls.every((call) => call.batch), 'every call of the draft ran as a batch').toBe(true);
+      expect(calls.length, 'AI calls of the batch drafts').toBeGreaterThan(0);
+      expect(calls.every((call) => call.batch), 'every call of the drafts ran as a batch').toBe(true);
     });
+
+    if (huLawyer) {
+      await test.step('the e-mails: to each lawyer only, in their language, the link opens the draft, no case text', async () => {
+        const drafts = [
+          await apiJson<DatedDraftRow>(page, `/api/drafts/${draftId}`),
+          await apiJson<DatedDraftRow>(page, `/api/drafts/${huDraftId}`),
+        ];
+        // What the e-mail must never hold: the case's and the drafts' names, the document's lines, the drafts' text.
+        const forbidden: ForbiddenText[] = [
+          { what: "the case's title", text: title },
+          { what: "the case's reference", text: reference },
+          { what: "the template's name", text: name },
+          { what: "the document's file name", text: CONTRACT_FILE },
+        ];
+        const [document] = documents;
+        if (!document) throw new Error('The case has no document');
+        let documentLines = 0;
+        for (let pageNo = 1; pageNo <= Math.min(document.page_count ?? 1, 3); pageNo += 1) {
+          const { text } = await apiJson<{ text: string }>(page, `/api/documents/${document.id}/pages/${pageNo}`);
+          for (const line of text.split('\n').map(collapsed)) {
+            if (line.length < DOCUMENT_LINE_MIN) continue;
+            documentLines += 1;
+            forbidden.push({ what: `line ${documentLines} of the case's document (page ${pageNo})`, text: line });
+          }
+        }
+        expect(documentLines, "lines of the case's document looked for").toBeGreaterThan(0);
+        for (const [n, draft] of drafts.entries()) {
+          forbidden.push({ what: `the title of draft ${n + 1}`, text: draft.title });
+          const paragraphs = (draft.current?.content.sections ?? []).flatMap((section) => section.paragraphs);
+          const texts = paragraphs.map((paragraph) => collapsed(paragraph.text)).filter((text) => text.length >= PARAGRAPH_MIN);
+          expect(texts.length, `paragraphs of draft ${n + 1} looked for`).toBeGreaterThan(0);
+          texts.forEach((text, index) => forbidden.push({ what: `paragraph ${index + 1} of draft ${n + 1}`, text }));
+        }
+        const [englishDraft, hungarianDraft] = drafts;
+        if (!englishDraft || !hungarianDraft) throw new Error('A draft is missing');
+        await expectDraftEmail(lawyer, 'en', englishDraft, firmName, forbidden, readMessages);
+        await expectDraftEmail(huLawyer, 'hu', hungarianDraft, firmName, forbidden, readMessages);
+        await deleteMessages(readMessages.splice(0));
+      });
+    }
 
     await test.step('batch drafting switched off again', async () => {
       await page.goto('/admin/settings');
@@ -950,8 +1209,11 @@ test('38 batch drafting: a draft waits for its simulated batch', async ({ page }
       await runCleanup(page, RESTORE_BATCH); // already off, as the restore wants it: settles the restore
     });
   } finally {
+    if (readMessages.length > 0) await deleteMessages(readMessages).catch(() => undefined);
+    for (const user of lawyers) await closePage(user.page);
     await cleanUpNow(page, CASE);
     await cleanUpNow(page, TEMPLATE);
+    for (const user of lawyers) await cleanUpNow(page, user.cleanupKey);
     await trySignOut(page);
   }
 });

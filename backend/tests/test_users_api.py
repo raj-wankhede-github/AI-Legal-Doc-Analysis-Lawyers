@@ -166,7 +166,13 @@ def test_meta_reports_the_ocr_content_languages(make_settings, allow_list, expec
 
 @pytest.mark.parametrize(
     ("provider", "switch", "expected"),
-    [("anthropic", True, True), ("anthropic", False, False), ("demo", True, False)],
+    [
+        ("anthropic", True, True),
+        ("anthropic", False, False),
+        # The demo provider simulates vision OCR (FU-30), so its deployment switch is reported as set.
+        ("demo", True, True),
+        ("demo", False, False),
+    ],
 )
 def test_meta_reports_the_vision_fallback(make_settings, provider, switch, expected):
     meta = _meta(make_settings, llm_provider=provider, ocr_vision_fallback=switch)

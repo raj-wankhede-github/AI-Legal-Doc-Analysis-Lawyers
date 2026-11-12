@@ -10,7 +10,8 @@
  * - accounts: invitations (API and page), random passwords, two-step enrolment, admin user lookups and
  *   the best-effort deactivation of a test user;
  * - cases and documents through the API (create, delete, upload, wait until processed), opening a case
- *   by its reference number;
+ *   by its reference number, and the checks of a scanned page that AI vision read (the demo provider's
+ *   simulated text);
  * - downloads and ZIP archives (a DOCX);
  * - firm settings, AI settings and the AI budget through the admin API, each change with its restore.
  *
@@ -30,7 +31,7 @@ import {
   type Response,
 } from '@playwright/test';
 import { createHmac, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -650,6 +651,8 @@ export interface Me {
     mfa_required: boolean;
     legal_profile: LegalProfile;
     default_content_language: ContentLanguage;
+    /** The firm's own switch of AI vision for low-confidence scans (the upload hints follow it). */
+    ocr_vision_fallback: boolean;
     /** `false` once the monthly AI budget is used up or 0 (new AI work gets `402 ai_budget_exceeded`). */
     ai_available: boolean;
   };
@@ -690,7 +693,8 @@ export async function restoreUiLanguage(page: Page, language: Language): Promise
  * `api/invitations.py`, `services/admin/invitations.py`, `api/auth.py`). Each window starts with its
  * first request; the counters are kept in the database, so restarting the API does not reset them.
  * Two full runs in a row must fit, so a run may use at most half of each (and of the failed password
- * sign-ins: 20 per 15 minutes and IP address, at most 8 per run for the whole suite).
+ * sign-ins: 20 per 15 minutes and IP address, at most 15 per run for the whole suite since journey 15's
+ * `expire-lock` step of 2026-11-12, which fits one run per 15 minutes, as the invitation acceptances do).
  */
 const RATE_LIMITS = {
   ai: '30 AI requests per hour and user (analysis, Q&A and drafting together, refused starts included)',
@@ -1497,6 +1501,60 @@ export async function waitForDocuments(
     }
     return document;
   });
+}
+
+/** `<repo>/backend/verdictum/ai/demo/vision_texts.json`, the demo provider's simulated vision readings. */
+const DEMO_VISION_TEXTS = resolve(
+  fileURLToPath(new URL('../../../backend/verdictum/ai/demo/vision_texts.json', import.meta.url)),
+);
+
+/**
+ * The page text the demo provider's simulated AI vision gives every scanned page of a `language` document
+ * (`texts` of `backend/verdictum/ai/demo/vision_texts.json`,
+ * [FU-30](../../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)), read from the
+ * backend's own file as `tr()` reads the locale bundles. Its first line marks it as demo output.
+ */
+export function demoVisionText(language: ContentLanguage): string {
+  const parsed = JSON.parse(readFileSync(DEMO_VISION_TEXTS, 'utf8')) as { texts?: Record<string, unknown> };
+  const text = parsed.texts?.[language];
+  if (typeof text !== 'string' || text.trim() === '') throw new Error(`vision_texts.json: no text for "${language}"`);
+  return text;
+}
+
+/** What {@link expectVisionPage} checks a scanned page against. */
+export interface VisionPageCheck {
+  /** The document's content language. */
+  language: ContentLanguage;
+  /** The stored text of the page (`GET /api/documents/{id}/pages/{n}`). */
+  text: string;
+  /** `demo_mode` of `/api/meta`: the demo provider's reading is known exactly ({@link demoVisionText}). */
+  demoMode: boolean;
+}
+
+/**
+ * The checks of a scanned page that AI vision read (method `vision`), on the document viewer showing it:
+ * with the demo provider the stored text is exactly {@link demoVisionText}, otherwise not empty; the page
+ * text carries the document's language (`lang`) and shows that text; the page's extraction method reads
+ * *AI transcription* (the vision badge) without an OCR confidence (vision gives none) and without the
+ * "unreadable page" explanation; the language bar shows the *OCR* badge and no "Text recognition
+ * unavailable" warning.
+ */
+export async function expectVisionPage(page: Page, check: VisionPageCheck): Promise<void> {
+  if (check.demoMode) {
+    expect(check.text, "the demo provider's simulated vision text").toBe(demoVisionText(check.language));
+  } else {
+    expect(check.text.trim(), 'the text AI vision read').not.toBe('');
+  }
+  const firstLine = check.text.split('\n', 1)[0] ?? '';
+  const text = page.getByTestId('page-text');
+  await expect(text).toHaveAttribute('lang', check.language, { timeout: CONTENT_TIMEOUT });
+  await expect(text).toContainText(firstLine);
+  await expect(page.getByText(tr('documents:viewer.method.vision'), { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('ocr-confidence')).toHaveCount(0);
+  await expect(page.getByText(tr('documents:viewer.empty_page_ocr'), { exact: true })).toHaveCount(0);
+  const languageBar = page.getByTestId('document-language-bar');
+  await expect(languageBar.getByText(tr('documents:ocr_badge'), { exact: true })).toBeVisible();
+  await expect(languageBar.locator('[data-warning="ocr_unavailable"]')).toHaveCount(0);
 }
 
 // ---------------------------------------------------------------------------------------------

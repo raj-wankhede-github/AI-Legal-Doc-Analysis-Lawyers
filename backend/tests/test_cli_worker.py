@@ -1,5 +1,5 @@
-"""Bootstrap CLI (incl. legal profile and default installation), the ``expire-invitation`` testing aid and the
-background worker."""
+"""Bootstrap CLI (incl. legal profile and default installation), the testing aids ``expire-invitation`` and
+``expire-lock`` and the background worker."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from tests.factories import login, make_firm, make_invitation, make_user
+from tests.factories import DEFAULT_PASSWORD, login, make_firm, make_invitation, make_user
 from verdictum import cli, jobs, timeutils, worker
 from verdictum.errors import AppError
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
@@ -384,6 +384,109 @@ def test_expire_invitation_leaves_accepted_and_revoked_invitations_alone(setting
     db.expire_all()
     assert {i.id: db.get(Invitation, i.id).expires_at for i in (accepted, revoked)} == before
     assert db.scalars(select(AuditEvent).where(AuditEvent.action == "invitation.expired")).all() == []
+
+
+# --------------------------------------------------------------------------- expire-lock (testing aid, FU-29)
+WRONG_PASSWORD = "Rossz-Jelszo-2026-Teszt"
+
+
+def _sign_in(client, email: str, password: str):
+    return client.post("/api/auth/login", json={"email": email, "password": password})
+
+
+def _lock_expired_events(db) -> list[AuditEvent]:
+    return list(db.scalars(select(AuditEvent).where(AuditEvent.action == "user.lock_expired")))
+
+
+def test_expire_lock_ends_the_lock_and_keeps_the_failure_count(settings, app, db, client, frozen_time):
+    """The lock ends now and the count stays, so each further wrong password doubles the lock; the correct
+    password then signs in and resets the count, and a lock that is not running cannot be ended."""
+    firm = make_firm(db, slug="horvath-legal")
+    user = make_user(db, firm, email="zarolt.ugyved@horvath-legal.example")
+    for _ in range(5):
+        assert _sign_in(client, user.email, WRONG_PASSWORD).status_code == 401
+    locked = _sign_in(client, user.email, DEFAULT_PASSWORD)
+    assert locked.status_code == 429 and locked.headers["Retry-After"] == str(15 * 60)
+
+    code, out, err = _run_cli(settings, "expire-lock", "--email", " Zarolt.Ugyved@Horvath-Legal.example ")
+    assert code == 0, err
+    assert out.startswith(
+        "Ended the sign-in lock of zarolt.ugyved@horvath-legal.example in firm horvath-legal (locked_until "
+    )
+    assert "failed_login_count 5 kept; testing aid" in out and err == ""
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert timeutils.ensure_utc(stored.locked_until) == frozen_time.now  # ended now, as if it had run out
+    assert stored.failed_login_count == 5
+    (event,) = _lock_expired_events(db)
+    assert (event.actor_user_id, event.firm_id, event.target_type, event.target_id) == (
+        None,
+        firm.id,
+        "user",
+        str(user.id),
+    )
+    assert event.details == {"failed_count": 5, "via": "cli"}
+
+    # The next wrong password locks for twice as long (30 minutes), then 60 minutes after the next end.
+    for failed_count, minutes in ((6, 30), (7, 60)):
+        assert _sign_in(client, user.email, WRONG_PASSWORD).status_code == 401
+        refused = _sign_in(client, user.email, DEFAULT_PASSWORD)
+        assert refused.status_code == 429
+        assert refused.json()["error"]["code"] == "too_many_attempts"
+        assert refused.headers["Retry-After"] == str(minutes * 60)
+        db.expire_all()
+        assert db.get(User, user.id).failed_login_count == failed_count
+        code, out, err = _run_cli(settings, "expire-lock", "--email", user.email)
+        assert code == 0, err
+        assert f"failed_login_count {failed_count} kept" in out
+
+    # With the lock ended, the correct password signs in at once and resets the count.
+    assert _sign_in(client, user.email, DEFAULT_PASSWORD).status_code == 200
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert (stored.failed_login_count, stored.locked_until) == (0, None)
+    assert [e.details["failed_count"] for e in _lock_expired_events(db)] == [5, 6, 7]
+    locks = db.scalars(select(AuditEvent).where(AuditEvent.action == "auth.login.locked")).all()
+    assert sorted(e.details["lock_seconds"] for e in locks) == [15 * 60, 30 * 60, 60 * 60]
+
+    # Not locked any more: a further run changes nothing.
+    code, out, err = _run_cli(settings, "expire-lock", "--email", user.email)
+    assert (code, out) == (2, "")
+    assert err.strip() == "error: the account is not locked (no running sign-in lock to end)"
+    assert len(_lock_expired_events(db)) == 3
+
+
+def test_expire_lock_refuses_an_unknown_address_and_an_account_that_is_not_locked(
+    settings, app, db, frozen_time
+):
+    firm = make_firm(db, slug="kovacs-tarsai")
+    never_locked = make_user(db, firm, email="soha@kovacs-tarsai.example")
+    failing = make_user(db, firm, email="harom.hiba@kovacs-tarsai.example")
+    failing.failed_login_count = 3  # failed sign-ins below the threshold: no lock yet
+    ran_out = make_user(db, firm, email="lejart@kovacs-tarsai.example")
+    ran_out.failed_login_count = 5
+    ran_out.locked_until = frozen_time.now - timedelta(seconds=1)
+    db.commit()
+
+    unknown = _run_cli(settings, "expire-lock", "--email", "nincs.ilyen@kovacs-tarsai.example")
+    assert unknown == (2, "", "error: no user with this e-mail address\n")
+    invalid = _run_cli(settings, "expire-lock", "--email", "no-at-sign")
+    assert invalid == (2, "", "error: invalid e-mail address\n")
+    for user in (never_locked, failing, ran_out):
+        code, out, err = _run_cli(settings, "expire-lock", "--email", user.email)
+        assert (code, out) == (2, ""), user.email
+        assert "the account is not locked" in err
+    db.expire_all()
+    assert [(u.failed_login_count, u.locked_until) for u in (never_locked, failing)] == [(0, None), (3, None)]
+    stored = db.get(User, ran_out.id)
+    assert stored.failed_login_count == 5
+    assert timeutils.ensure_utc(stored.locked_until) == frozen_time.now - timedelta(seconds=1)
+    assert _lock_expired_events(db) == []
+
+    # The address is required (argparse, exit status 2 as well).
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["expire-lock"], settings=settings)
+    assert excinfo.value.code == 2
 
 
 def test_run_maintenance_purges_expired_state(app, db, frozen_time):

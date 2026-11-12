@@ -1,4 +1,4 @@
-"""Administrative command line: ``python -m verdictum.cli create-admin ...`` (and ``expire-invitation``).
+"""Administrative command line: ``python -m verdictum.cli create-admin ...`` (and two testing aids).
 
 ``create-admin`` bootstraps a firm and its first administrator. The password is never accepted as a
 command-line argument (it would end up in shell history and the process list): it is read with ``getpass``
@@ -16,6 +16,13 @@ selects the invitation by ``--invitation-id`` (as the admin API lists it), or by
 ``--email`` (the invitee's address); given together, all of them must match. It never sees the invitation
 token (only its hash is stored), audits ``invitation.expired`` (``via: "cli"``) in the invitation's firm, and
 exits 2 when no pending invitation matches (accepted, revoked and expired ones are not pending).
+
+``expire-lock`` is the second testing aid (FU-29): it lets the running sign-in lock of the account with
+``--email`` end now and keeps its count of consecutive failed sign-ins, so the next wrong password locks for
+twice as long (``api/auth.py``, ``_lock_duration``) and the second lock and the 4-hour cap can be checked in a
+browser without waiting for a lock to run out. An administrator's *Unlock sign-in* resets the count instead.
+It audits ``user.lock_expired`` (``via: "cli"``) in the user's firm and exits 2 for an unknown address and for
+an account that is not locked (never locked, unlocked, or its lock has run out).
 """
 
 from __future__ import annotations
@@ -208,6 +215,45 @@ def expire_invitation(
         return firm, invitations
 
 
+def expire_lock(session_factory: sessionmaker[Session], *, email: str) -> tuple[Firm, User]:
+    """End the running sign-in lock of the account with ``email`` now (a testing aid); returns its firm and
+    the user.
+
+    ``locked_until`` is set to now, as if the lock had run out, and ``failed_login_count`` is kept, so the
+    next wrong password locks the account again for twice as long, up to the cap (``LOCKOUT_MAX`` of
+    ``api/auth.py``). An account that is not locked is refused and left as it is. ``users`` and ``firms``
+    have no row-level security; the audit row is written with the session scoped to the user's firm.
+    """
+    try:
+        normalized_email = normalize_email(email)
+    except ValueError as exc:
+        raise CLIError("invalid e-mail address") from exc
+    now = utcnow()
+    with session_factory() as db:
+        user = db.scalar(select(User).where(User.email == normalized_email))
+        if user is None:
+            raise CLIError("no user with this e-mail address")
+        if user.locked_until is None or user.locked_until <= now:
+            raise CLIError("the account is not locked (no running sign-in lock to end)")
+        firm = db.get(Firm, user.firm_id)
+        if firm is None:  # pragma: no cover - foreign key
+            raise CLIError("the user's firm does not exist")
+        # Row-level security: scope the session before the audit row is written.
+        set_tenant(db, firm.id)
+        user.locked_until = now
+        audit.record(
+            db,
+            action="user.lock_expired",
+            actor=None,
+            firm_id=firm.id,
+            target_type="user",
+            target_id=user.id,
+            details={"failed_count": user.failed_login_count, "via": "cli"},
+        )
+        db.commit()
+        return firm, user
+
+
 def _read_password(from_stdin: bool, stdin: TextIO) -> str:
     if from_stdin:
         line = stdin.readline()
@@ -260,6 +306,17 @@ def build_parser() -> argparse.ArgumentParser:
     expire.add_argument("--invitation-id", type=uuid.UUID, help="id of the invitation (admin API)")
     expire.add_argument("--firm-slug", help="the firm's slug, e.g. horvath-legal (with --email)")
     expire.add_argument("--email", help="the invitee's e-mail address (with --firm-slug)")
+    lock = sub.add_parser(
+        "expire-lock",
+        help="testing aid: end a running sign-in lock now and keep the failure count",
+        description=(
+            "Testing aid for the browser journeys: let the running sign-in lock of an account end now, as "
+            "if it had run out, and keep its count of failed sign-ins, so that the next wrong password locks "
+            "the account for twice as long (up to 4 hours). Exits 2 for an unknown address and for an "
+            "account that is not locked."
+        ),
+    )
+    lock.add_argument("--email", required=True, help="the account's e-mail address")
     return parser
 
 
@@ -312,6 +369,15 @@ def main(
                     f"(expires_at {isoformat(invitation.expires_at)}; testing aid)",
                     file=out,
                 )
+            return 0
+        if args.command == "expire-lock":
+            firm, user = expire_lock(factory, email=args.email)
+            print(
+                f"Ended the sign-in lock of {user.email} in firm {firm.slug} (locked_until "
+                f"{isoformat(user.locked_until)}; failed_login_count {user.failed_login_count} kept; "
+                "testing aid)",
+                file=out,
+            )
             return 0
     except CLIError as exc:
         print(f"error: {exc}", file=err)

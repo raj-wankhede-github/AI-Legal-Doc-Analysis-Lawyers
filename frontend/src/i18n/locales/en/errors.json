@@ -82,6 +82,7 @@
   "generation_in_progress": "The draft is being generated. Please wait until it finishes.",
   "analysis_in_progress": "An analysis is already running for this step. Please wait until it finishes.",
   "template_inactive": "The template is inactive and cannot be used.",
+  "template_in_use": "Drafts were made from this template, so it cannot be deleted permanently. Deactivate it instead.",
   "invalid_template": "The template is invalid or incomplete.",
   "duplicate_section_key": "Section keys must be unique.",
   "invalid_status_transition": "This status change is not allowed.",

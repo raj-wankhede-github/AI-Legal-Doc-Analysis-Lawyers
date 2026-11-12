@@ -14,16 +14,19 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { IconAlertCircle, IconDeviceFloppy, IconInfoCircle, IconPlus } from '@tabler/icons-react';
+import { IconAlertCircle, IconDeviceFloppy, IconInfoCircle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { hasErrorCode } from '../../api/client';
 import {
   MAX_TEMPLATE_DESCRIPTION,
   MAX_TEMPLATE_NAME,
   MAX_TEMPLATE_SECTIONS,
+  TEMPLATE_IN_USE,
   useCreateTemplate,
   useDeactivateTemplate,
+  useDeleteTemplate,
   useUpdateTemplate,
   type Template,
 } from '../../api/templates';
@@ -100,7 +103,11 @@ export interface TemplateFormProps {
   template: Template | null;
 }
 
-/** Admin editor of a drafting template (create / replace / deactivate). */
+/**
+ * Admin editor of a drafting template (create / replace / deactivate / delete permanently). The
+ * permanent delete is offered only for a template no draft of the firm was made from (`draft_count` 0);
+ * for one that drafts use, a note says why it can only be deactivated.
+ */
 export function TemplateForm({ template }: TemplateFormProps) {
   const { t } = useTranslation('templates');
   const navigate = useNavigate();
@@ -114,6 +121,7 @@ export function TemplateForm({ template }: TemplateFormProps) {
   const createMutation = useCreateTemplate();
   const updateMutation = useUpdateTemplate(template?.id ?? 'new');
   const deactivateMutation = useDeactivateTemplate(template?.id ?? 'new');
+  const deleteMutation = useDeleteTemplate(template?.id ?? 'new');
   const reviewMutation = useUpdateTemplate(template?.id ?? 'new');
   const notifyError = useNotifyError();
   const mutation = template ? updateMutation : createMutation;
@@ -176,7 +184,26 @@ export function TemplateForm({ template }: TemplateFormProps) {
     }
   };
 
+  /**
+   * Permanent delete. On success the editor leaves for the template list. A `409 template_in_use` (a
+   * draft was made from the template meanwhile) reloads the template, so the note replaces the button,
+   * and a notification says why; any other error stays in the confirmation dialog.
+   */
+  const deletePermanently = async (): Promise<void> => {
+    try {
+      await deleteMutation.mutateAsync();
+    } catch (error) {
+      if (!hasErrorCode(error, TEMPLATE_IN_USE)) throw error;
+      notifyError(error);
+      return;
+    }
+    release();
+    notifySuccess(t('editor.deleted'));
+    void navigate('/templates', { replace: true });
+  };
+
   const sectionsError = errors['sections'];
+  const draftCount = template?.draft_count ?? null;
 
   return (
     <form
@@ -336,25 +363,48 @@ export function TemplateForm({ template }: TemplateFormProps) {
                   {template ? t('editor.save') : t('editor.create')}
                 </Button>
               </Group>
-              {template?.is_active && (
-                // Red, but not `danger`: deactivation is a soft delete that can be undone, so the dialog
-                // must not add "This action cannot be undone".
-                <ConfirmButton
-                  variant="light"
-                  color="red"
-                  disabled={dirty}
-                  confirmTitle={t('editor.deactivate_confirm_title')}
-                  confirmMessage={t('editor.deactivate_confirm_text')}
-                  confirmLabel={t('editor.deactivate')}
-                  onConfirm={async () => {
-                    await deactivateMutation.mutateAsync();
-                    notifySuccess(t('editor.deactivated'));
-                  }}
-                >
-                  {t('editor.deactivate')}
-                </ConfirmButton>
+              {template && (template.is_active || draftCount === 0) && (
+                <Group gap="sm">
+                  {template.is_active && (
+                    // Red, but not `danger`: deactivation is a soft delete that can be undone, so the dialog
+                    // must not add "This action cannot be undone".
+                    <ConfirmButton
+                      variant="light"
+                      color="red"
+                      disabled={dirty}
+                      confirmTitle={t('editor.deactivate_confirm_title')}
+                      confirmMessage={t('editor.deactivate_confirm_text')}
+                      confirmLabel={t('editor.deactivate')}
+                      onConfirm={async () => {
+                        await deactivateMutation.mutateAsync();
+                        notifySuccess(t('editor.deactivated'));
+                      }}
+                    >
+                      {t('editor.deactivate')}
+                    </ConfirmButton>
+                  )}
+                  {draftCount === 0 && (
+                    <ConfirmButton
+                      danger
+                      variant="light"
+                      disabled={dirty}
+                      leftSection={<IconTrash size={16} aria-hidden="true" />}
+                      confirmTitle={t('editor.delete_confirm_title')}
+                      confirmMessage={t('editor.delete_confirm_text')}
+                      confirmLabel={t('editor.delete')}
+                      onConfirm={deletePermanently}
+                    >
+                      {t('editor.delete')}
+                    </ConfirmButton>
+                  )}
+                </Group>
               )}
             </Group>
+            {draftCount !== null && draftCount > 0 && (
+              <Text size="sm" c="dimmed" data-testid="template-in-use">
+                {t('editor.in_use', { count: draftCount })}
+              </Text>
+            )}
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4 }}>

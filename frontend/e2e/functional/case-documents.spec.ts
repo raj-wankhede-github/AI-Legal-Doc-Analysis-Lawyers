@@ -11,19 +11,23 @@
  *   current language cannot be picked), with the warning and Hungarian labels again. Hindi is not a
  *   language of the profile: the Hindi file gets the warning and the detected language but no re-run,
  *   and the API refuses Hindi (422 `invalid_language`); the stored language again changes nothing.
- * - 34: one selection of seven files on the Documents tab: a text file, a PDF one byte over the upload
- *   limit and an empty PDF refused in the browser (never sent), a text file named `.pdf` refused by the
- *   server (415), a Word file carrying a macro project refused (422, the translated macro reason), and
- *   two Word files uploaded; nothing of
- *   the refused files reaches the case, and a `.docm` is refused by the API too. The same file uploaded
- *   again gets the "Possible duplicate" warning. *Download* returns the original bytes. Deleting the
- *   two copies one by one removes each from the list, from the API (404) and from the search results,
- *   until the search finds nothing.
+ * - 34: one selection of eleven files on the Documents tab: a text file, a PDF one byte over the upload
+ *   limit and an empty PDF refused in the browser (never sent); refused by the server, each with its
+ *   translated reason, a text file named `.pdf` (415) and five files made in the test (422): a Word
+ *   file carrying a macro project, a password-protected PDF, a PDF of blank pages one more than the
+ *   page limit (`STACK_MAX_PAGES`, the default of `VERDICTUM_MAX_PAGES`), a Word file with a part that
+ *   inflates past the allowed compression ratio and a Word file with a remote template; two Word files
+ *   uploaded. Each refusal's code and details show the rule it hit, and nothing of the refused files
+ *   reaches the case; a `.docm` is refused by the API too. The same file uploaded again gets the
+ *   "Possible duplicate" warning. *Download* returns the original bytes. Deleting the two copies one by
+ *   one removes each from the list, from the API (404) and from the search results, until the search
+ *   finds nothing. The server's own size limit stays with the backend tests (it would send over 25 MB).
  *
  * Data: each journey works on a case it creates (unique title) and deletes it at the end, also after
  * a failure or a timeout (`deferCleanup`, the file's `afterEach`). Uploads (100 per hour and user): 33
- * makes 2 uploads and 3 language changes (they count as uploads), 34 makes 4 accepted or refused uploads
- * plus a refused `.docm`. No AI work.
+ * makes 2 uploads and 3 language changes (they count as uploads), 34 sends 8 files of its selection (2
+ * accepted, 6 refused), 2 refused ones through the API (a `.docm` and the macro file) and the duplicate.
+ * No AI work.
  */
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -58,12 +62,18 @@ import {
   waitForDownload,
 } from './support';
 import {
+  blankPdf,
   caseWithDocuments,
   cleanUpNow,
   confirmDialog,
   dialogNamed,
+  docxCompressionBomb,
   docxWithMacros,
+  docxWithRemoteTemplate,
   FIRM_A_LAWYER,
+  passwordProtectedPdf,
+  recordRefusals,
+  type Refusal,
 } from './support-g3';
 
 /** `GET /api/documents/{id}` (the fields the journeys read). */
@@ -312,6 +322,30 @@ test('33 document language: the mismatch warning and processing again', async ({
 const EMAILS_FILE = '04_levelezes.docx';
 const MINUTES_FILE = '02_atadas_atveteli_jegyzokonyv.docx';
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/**
+ * The stack's page limit per PDF (`VERDICTUM_MAX_PAGES`). `/api/meta` does not say it, so the journey
+ * assumes the default, 500 (`backend/verdictum/config.py`, `docker-compose.yml`); for a stack with
+ * another limit, set it here. The server's refusal names its limit (`details.max_pages`), which the
+ * journey checks against this.
+ */
+const STACK_MAX_PAGES = 500;
+/** The files of the selection that the server refuses, by name. */
+const NOT_A_PDF = 'not-a-pdf.pdf';
+const WITH_MACROS = 'with-macros.docx';
+const PASSWORD_PROTECTED = 'password-protected.pdf';
+const TOO_MANY_PAGES = 'too-many-pages.pdf';
+const COMPRESSION_BOMB = 'compression-bomb.docx';
+const REMOTE_TEMPLATE = 'remote-template.docx';
+
+/** A sort key of a refusal: its code and its `details.reason`. */
+function refusalKey(refusal: Refusal): string {
+  return `${refusal.code} ${String(refusal.details?.['reason'] ?? '')}`;
+}
+
+/** `refusals` in the order of {@link refusalKey}. */
+function sortedRefusals(refusals: readonly Refusal[]): Refusal[] {
+  return [...refusals].sort((a, b) => refusalKey(a).localeCompare(refusalKey(b)));
+}
 
 test('34 refused uploads, a duplicate, the download and deleted documents', async ({ page }) => {
   const CLEANUP = '34 case';
@@ -331,14 +365,19 @@ test('34 refused uploads, a duplicate, the download and deleted documents', asyn
       await expect(pageHeading(page, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
       await expect(page.getByText(tr('documents:empty'), { exact: true })).toBeVisible({ timeout: CONTENT_TIMEOUT });
       const sent = recordRequests(page, 'POST', uploadPath);
+      const refusals = recordRefusals(page, 'POST', uploadPath);
       const { max_upload_mb: maxMb } = await apiJson<{ max_upload_mb: number }>(page, '/api/meta');
       const files = [
         { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Plain text is not accepted.', 'utf8') },
         // One byte over the deployment's upload limit (`/api/meta`), refused before it is sent.
         { name: 'too-large.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(maxMb * 1024 * 1024 + 1, 0x20) },
         { name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) },
-        { name: 'not-a-pdf.pdf', mimeType: 'application/pdf', buffer: Buffer.from('This is not a PDF.', 'utf8') },
-        { name: 'with-macros.docx', mimeType: DOCX_TYPE, buffer: await docxWithMacros(MINUTES_FILE) },
+        { name: NOT_A_PDF, mimeType: 'application/pdf', buffer: Buffer.from('This is not a PDF.', 'utf8') },
+        { name: WITH_MACROS, mimeType: DOCX_TYPE, buffer: await docxWithMacros(MINUTES_FILE) },
+        { name: PASSWORD_PROTECTED, mimeType: 'application/pdf', buffer: passwordProtectedPdf() },
+        { name: TOO_MANY_PAGES, mimeType: 'application/pdf', buffer: blankPdf(STACK_MAX_PAGES + 1) },
+        { name: COMPRESSION_BOMB, mimeType: DOCX_TYPE, buffer: await docxCompressionBomb(MINUTES_FILE) },
+        { name: REMOTE_TEMPLATE, mimeType: DOCX_TYPE, buffer: await docxWithRemoteTemplate(MINUTES_FILE) },
         { name: EMAILS_FILE, mimeType: DOCX_TYPE, buffer: await readFile(samplePath(EMAILS_FILE)) },
         { name: MINUTES_FILE, mimeType: DOCX_TYPE, buffer: await readFile(samplePath(MINUTES_FILE)) },
       ];
@@ -356,16 +395,41 @@ test('34 refused uploads, a duplicate, the download and deleted documents', asyn
       await expect(upload('empty.pdf')).toHaveAttribute('data-status', 'error');
       await expect(upload('empty.pdf').getByRole('alert')).toHaveText(tr('errors:empty_file'));
       // The server's checks, with their translated reasons.
-      await expect(upload('not-a-pdf.pdf')).toHaveAttribute('data-status', 'error');
-      await expect(upload('not-a-pdf.pdf').getByRole('alert')).toHaveText(tr('errors:unsupported_file_type'));
-      await expect(upload('with-macros.docx')).toHaveAttribute('data-status', 'error');
-      await expect(upload('with-macros.docx').getByRole('alert')).toHaveText(tr('errors:macro_not_allowed'));
+      const refusedByServer: [string, string][] = [
+        [NOT_A_PDF, 'errors:unsupported_file_type'],
+        [WITH_MACROS, 'errors:macro_not_allowed'],
+        [PASSWORD_PROTECTED, 'errors:pdf_encrypted'],
+        [TOO_MANY_PAGES, 'errors:too_many_pages'],
+        [COMPRESSION_BOMB, 'errors:archive_suspicious'],
+        [REMOTE_TEMPLATE, 'errors:macro_not_allowed'],
+      ];
+      for (const [name, reason] of refusedByServer) {
+        const refused =
+          name === TOO_MANY_PAGES
+            ? `${name} refused (${STACK_MAX_PAGES + 1} pages; STACK_MAX_PAGES must be the stack's VERDICTUM_MAX_PAGES)`
+            : `${name} refused`;
+        await expect(upload(name), refused).toHaveAttribute('data-status', 'error');
+        await expect(upload(name).getByRole('alert')).toHaveText(tr(reason));
+      }
       for (const name of [EMAILS_FILE, MINUTES_FILE]) {
         await expect(upload(name)).toHaveAttribute('data-status', 'done');
         await expect(upload(name)).toContainText(tr('documents:uploads.done'));
       }
       await nextFrames(page);
-      expect(sent.length, 'uploads sent (not the text file, the too large PDF, the empty PDF)').toBe(4);
+      expect(sent.length, 'uploads sent (not the text file, the too large PDF, the empty PDF)').toBe(8);
+      // Each file made in the test was refused by the rule it was made for (the code and its details).
+      await expect
+        .poll(async () => sortedRefusals(await refusals.read()), { message: 'why the server refused each file' })
+        .toEqual(
+          sortedRefusals([
+            { code: 'unsupported_file_type', details: { reason: 'content_mismatch' } },
+            { code: 'macro_not_allowed', details: { reason: 'vba_project' } },
+            { code: 'pdf_encrypted', details: null },
+            { code: 'too_many_pages', details: { page_count: STACK_MAX_PAGES + 1, max_pages: STACK_MAX_PAGES } },
+            { code: 'archive_suspicious', details: { reason: 'compression_ratio' } },
+            { code: 'macro_not_allowed', details: { reason: 'remote_template' } },
+          ]),
+        );
       await waitForDocuments(page, caseId, [EMAILS_FILE, MINUTES_FILE]);
       const stored = await apiJson<CaseDocument[]>(page, uploadPath);
       expect(stored.map((document) => document.filename).sort()).toEqual([MINUTES_FILE, EMAILS_FILE].sort());
@@ -384,7 +448,7 @@ test('34 refused uploads, a duplicate, the download and deleted documents', asyn
       expect(docm.status, 'a .docm upload').toBe(422);
       expect(docm.code).toBe('macro_not_allowed');
       const macros = await uploadDocument(page, caseId, {
-        name: 'with-macros.docx',
+        name: WITH_MACROS,
         bytes: await docxWithMacros(MINUTES_FILE),
         type: DOCX_TYPE,
       });

@@ -65,7 +65,8 @@ def get_meta(request: Request, _: AuthContext = Depends(get_auth)) -> MetaRespon
         ocr_engine=settings.ocr_engine,
         max_upload_mb=settings.max_upload_mb,
         ocr_content_languages=ocr_content_languages(ocr_languages(settings), settings.ocr_engine),
-        ocr_vision_fallback=settings.ocr_vision_fallback and settings.llm_provider != "demo",
+        # The demo provider simulates vision OCR (FU-30), so the deployment switch is reported as it is.
+        ocr_vision_fallback=settings.ocr_vision_fallback,
         usd_inr_rate=float(settings.usd_inr_rate),
         email_enabled=settings.mail_enabled,
     )

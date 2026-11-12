@@ -242,7 +242,7 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS` | `16000` (min 256) | `max_tokens` of every call of a feature that has no cap of its own |
 | `VERDICTUM_AI_MAX_OUTPUT_TOKENS_ANALYSIS`, `_DRAFT`, `_REVISE`, `_QA`, `_OCR` | `32000` for analysis, empty for the others (min 256) | `max_tokens` of the feature's calls (`model_choice.max_output_tokens`); empty means `VERDICTUM_AI_MAX_OUTPUT_TOKENS`. Above 21,333 the request is streamed (see the note below) |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
-| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (never in demo mode). Each firm also has its own switch (`firms.ocr_vision_fallback`), and both must be on. New India-profile firms start with the firm switch off |
+| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (in demo mode a simulated reading, a fixed demo text per language at $0, since 2026-11-12). Each firm also has its own switch (`firms.ocr_vision_fallback`), and both must be on. New India-profile firms start with the firm switch off |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` or `none`. With `none`, scanned pages go straight to vision OCR if it is enabled |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | Tesseract model allow-list; each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. For `hu` documents that value is also the `language_hint` of vision OCR; `en`, `hi` and `mr` documents send a language name instead (`languages.VISION_LANGUAGE_HINTS`, for example "Hindi (Devanagari script), with some English") |
 | `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | Switches all rate limits, including the shared AI limit (see [§13](#13-cost-tracking-and-budgets)) |
@@ -472,7 +472,12 @@ ones. The three proof pages and the demo memo read 8.9 to 11.2 points above 83. 
 
 The PNG is rendered at decreasing DPI (200, 150, 110, 80) until it fits `MAX_VISION_PNG_BYTES`. Before each
 page, `_vision_transcriber` in `services/ingestion/pipeline.py` checks the firm budget. When the budget is
-used up, vision OCR is skipped and the page keeps its OCR warning. Vision OCR never runs in demo mode. See
+used up, vision OCR is skipped and the page keeps its OCR warning. In demo mode the same gates apply, and the demo
+provider answers with a simulated reading (since 2026-11-12,
+[FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)): the fixed text of the document's content
+language from `backend/verdictum/ai/demo/vision_texts.json` (`ai/demo/vision.py`), whose first line marks it as demo
+output, with zero tokens, so the page is stored with the method `vision` and an `ocr.vision` usage row at $0; the
+image is not looked at. Before, vision OCR never ran in demo mode. See
 [ADR 0007](adr/0007-tesseract-ocr-with-vision-fallback.md).
 
 ### 4.4 Legal profiles and languages
@@ -1401,7 +1406,8 @@ Log events of the AI layer:
 
 - providers and pricing: `ai.request.completed`, `ai.request.failed`, `ai.request.refused`,
   `ai.output.invalid`, `ai.citations.dropped` (`ai/anthropic_provider.py`), `ai.pricing.unknown_model`
-  (`ai/pricing.py`), `ai.demo.vision_ocr_unavailable` (`ai/demo/__init__.py`);
+  (`ai/pricing.py`), `ai.demo.vision_ocr_simulated` (`ai/demo/__init__.py`; the image size and the content
+  language only, since 2026-11-12; before, `ai.demo.vision_ocr_unavailable`);
 - analysis: `analysis.succeeded`, `analysis.ai_failed`, `analysis.ai_retryable`,
   `analysis.verification_failed`, `analysis.failed` (failure hook);
 - Q&A: `qa.answered`, `qa.ai_failed`, `qa.resolution_failed`, `qa.citation_out_of_range`;
@@ -1524,7 +1530,7 @@ are described in [Testing](testing.md).
 | `backend/tests/test_ai_pricing.py` | 18 | Prices, id normalisation, snapshots, unknown models, iterations |
 | `backend/tests/test_ai_usage.py` | 17 | Usage rows, failure statuses, month bounds, budget check |
 | `backend/tests/test_ai_schemas.py` | 30 | Schema rules, missing-marker auto-flag (also `[[MISSING: …]]` and Devanagari keywords), the India schema changes descriptions only |
-| `backend/tests/test_ai_provider.py`, `test_ai_demo.py` | 15 + 19 | Provider selection, error codes, demo provider contract, the language parameters |
+| `backend/tests/test_ai_provider.py`, `test_ai_demo.py` | 16 + 22 | Provider selection, error codes, demo provider contract, the language parameters |
 | `backend/tests/test_analysis_job.py`, `test_analysis_api.py` | 29 + 19 | Analysis job lifecycle, retries, prior-result view, API rules; India prompts, output language and focus terms |
 | `backend/tests/test_qa_citations.py`, `test_qa_api.py` | 43 + 31 | Citation grouping and resolution, `has_uncited_content` (also in Hindi and Marathi), API errors; India prompts in the case language |
 | `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 22 + 39 + 35 + 2 | Generation and revision jobs, resume, optional sections, flags (also flagging by hand and clearing a flag once the empty case field is filled in), demo drafting (page labels in the draft language, no passage quoted twice); the draft language (template before case language) and the notes in it (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |

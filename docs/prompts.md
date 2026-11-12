@@ -502,7 +502,7 @@ Version `.2` added the `template_objective` and `template_outline` placeholders.
 | File | `backend/verdictum/ai/prompts/ocr_transcribe.md` |
 | Version | `2026-10-17.1` |
 | Purpose | Vision OCR fallback — transcribe one scanned page image to plain text when Tesseract is unavailable or its confidence is low. |
-| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's own vision switch (`firms.ocr_vision_fallback`) is on and the provider is not `demo`. Purpose `ocr.vision`, effort `VERDICTUM_AI_EFFORT_OCR` (default `low`) unless a firm administrator chose another model and effort for the feature, no system prompt |
+| Used by | `AnthropicProvider.transcribe_page_image` (`ai/anthropic_provider.py`), called from the ingestion pipeline only when `VERDICTUM_OCR_VISION_FALLBACK=true` and the firm's own vision switch (`firms.ocr_vision_fallback`) is on; the `demo` provider never uses the prompt (it returns a fixed demo text, `ai/demo/vision.py`, since 2026-11-12). Purpose `ocr.vision`, effort `VERDICTUM_AI_EFFORT_OCR` (default `low`) unless a firm administrator chose another model and effort for the feature, no system prompt |
 | Output | plain text. The exact answer `[üres oldal]` ("empty page") is mapped to `""` (as is `[blank page]` from `ocr_transcribe_generic`) |
 
 | Placeholder | Filled with |

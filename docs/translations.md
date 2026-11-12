@@ -52,18 +52,18 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 |---|---:|---|---|---|
 | `common` | 155 | navigation (with the account switcher of the user menu), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 97 | API error codes, password rules | MT, review pending | MT, review pending |
+| `errors` | 98 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 158 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
 | `documents` | 133 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
-| `templates` | 99 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 475 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes and the expired invitation), jobs (with the job that no longer exists), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
+| `admin` | 477 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation and the ended sign-in lock), jobs (with the job that no longer exists), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 89 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,619** | | | |
+| **Total** | **1,627** | | | |
 
-The 1,619 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,627 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -105,10 +105,13 @@ lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and `
 the audit log's label of a switch, and `documents:uploads.stopped_account_changed`, the notice that the uploads still
 waiting stopped because the browser switched to another account), plus 8 keys of 2026-11-05 (the five
 `account:mfa.new_codes*` keys of new recovery codes, `admin:audit.actions.auth_mfa_recovery_codes_regenerated`,
-`admin:audit.actions.invitation_expired` and `admin:jobs.retry_gone`).
-Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
-2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
-machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+`admin:audit.actions.invitation_expired` and `admin:jobs.retry_gone`), plus 7 keys of the permanent delete of a
+template of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_title`,
+`delete_confirm_text`, `deleted` and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`),
+plus `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid
+`expire-lock`). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative
+label) were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
 `errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
@@ -235,6 +238,34 @@ was "{{name}} törlése" and is "Törlés: {{name}}"; `cases:members.remove_labe
 meghívója"; `admin:jobs.retry_label` (*Újraindítás* of a failed job) was "{{kind}} feladat újraindítása" and is
 "Újraindítás: {{kind}} feladat". The visible Hungarian texts and the English, Hindi and Marathi values did not change.
 
+The Hindi and Marathi texts of the 7 keys of the permanent delete of a template of 2026-11-12
+([FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)) are machine-written, **native review pending**; the
+Hungarian ones were written with the English ones. *Delete permanently* is स्थायी रूप से हटाएँ in Hindi, कायमचा हटवा in
+Marathi and *végleges törlés* in Hungarian; *template* stays टेम्पलेट and नमुना, *draft* मसौदा and मसुदा, as in the
+existing keys, and the dialog names the button *Install missing defaults* by its label in each bundle
+(`admin:settings.install_defaults`). They are:
+
+- `templates:editor.delete` ("Delete permanently"): Hindi "स्थायी रूप से हटाएँ", Marathi "कायमचा हटवा", Hungarian
+  "Végleges törlés"; `templates:editor.delete_confirm_title` ("Delete the template permanently?"): Hindi
+  "टेम्पलेट स्थायी रूप से हटाएँ?", Marathi "नमुना कायमचा हटवायचा?", Hungarian "Véglegesen törli a sablont?";
+- the sentences `templates:editor.delete_confirm_text`, `deleted` and `in_use` and `errors:template_in_use`, which
+  end with the danda in Hindi and the full stop in Marathi: `deleted` ("The template was deleted permanently.")
+  Hindi "टेम्पलेट स्थायी रूप से हटा दिया गया।", Marathi "नमुना कायमचा हटवला.", Hungarian "A sablon véglegesen
+  törölve."; `in_use` ("Drafts made from it: {{count}}. …") Hindi "इससे बने मसौदे: {{count}}। …", Marathi "यातून
+  तयार झालेले मसुदे: {{count}}. …", Hungarian "Ebből készült tervezetek: {{count}}. …";
+- the audit label `admin:audit.actions.template_deleted` ("Template deleted permanently", without a sentence
+  end): Hindi "टेम्पलेट स्थायी रूप से हटाया गया", Marathi "नमुना कायमचा हटवला", Hungarian "Sablon véglegesen
+  törölve".
+
+The same day the audit log got the label of the second CLI testing aid, `expire-lock`
+([FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)):
+`admin:audit.actions.user_lock_expired` ("Sign-in lock ended (testing command)", a label without a sentence end):
+Hindi "साइन-इन लॉक की अवधि समाप्त की गई (परीक्षण कमांड)", Marathi "साइन इन लॉकची मुदत संपवली (चाचणी आदेश)", Hungarian
+"Bejelentkezési zárolás lejárttá téve (tesztparancs)". It follows `invitation_expired` (*testing command* is परीक्षण
+कमांड, चाचणी आदेश and *tesztparancs*) and `user_unlocked` (*sign-in lock* is साइन-इन लॉक, साइन इन लॉक and
+*bejelentkezési zárolás*); the Hindi and Marathi texts are machine-written, **native review pending**, and the
+Hungarian one was written with the English one.
+
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
 `backend/verdictum/services/draft_emails.py` (`TEXTS`, one `DraftEmailTexts` per language): the titles (Hindi
@@ -263,6 +294,27 @@ and Marathi ones with the full stop, as in the interface (a test checks that the
 Hungarian e-mail uses *MI*, never *AI*, like the Hungarian interface. The frontend parity and terminology tests do
 not see these backend texts; `backend/tests/test_budget_alerts.py` checks the subject, the main sentence and the
 money format of each language.
+
+**Texts outside the interface bundles: the Hindi questions of journey 49.** The browser journey on a Hindi case
+(2026-11-12, [FU-32](follow-ups.md#fu-32-ai-output-on-a-hindi-case)) holds two Hindi questions of its own in
+`frontend/e2e/functional/india.spec.ts`: "माल किस हालत में प्राप्त हुआ?" (in what condition were the goods received?),
+which the Hindi receipt of `samples/in/` answers, and "मानसून के मौसम का पूर्वानुमान क्या है?" (what is the weather
+forecast for the monsoon?), which no document answers. They are test input that no user sees, machine-written,
+**native review pending**. The journey compares the answers with the demo provider's Hindi texts (`ANSWER_TEXTS["hi"]`
+of `backend/verdictum/ai/demo/qa.py`, unchanged), whose closing line and "no answer" end with the danda.
+
+**Texts outside the interface bundles: the demo provider's simulated AI vision.** Since 2026-11-12
+([FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the demo provider answers a vision OCR call
+with a fixed page text per content language, `texts` of `backend/verdictum/ai/demo/vision_texts.json`. Each says, in
+its language, that it is a simulated AI transcription written by the offline demo provider instead of a reading of
+the scanned page, that the page's real text is not shown, and that the demo reading is free; its first line is marked
+`[DEMO]` (English), `[DEMÓ]` (Hungarian) or `[डेमो]` (Hindi, Marathi). The English and Hungarian texts were written
+for it (the Hungarian one uses *MI*, as the interface does); the Hindi one (sentences ending with the danda) and the
+Marathi one (sentences ending with the full stop) are machine-written, **native review pending**, and avoid nukta
+letters so that their stored form is exactly the file's. They are shown as page text in the document viewer of a
+demo stack with `VERDICTUM_OCR_VISION_FALLBACK=true`, never in the interface bundles; `backend/tests/test_ai_demo.py`
+checks their marker, their sentence ends and that ingestion stores them unchanged, and
+`backend/tests/test_ingestion_pipeline.py` that each is detected as its own language (no `language_mismatch`).
 
 ## 2. Where the texts live and how they load
 

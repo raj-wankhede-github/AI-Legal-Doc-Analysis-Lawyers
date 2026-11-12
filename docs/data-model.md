@@ -345,7 +345,7 @@ before a tenant is known)
 | `monthly_ai_budget_usd` | numeric(10,2), null | `NULL` = unlimited, `0` = AI disabled. Checked by `services/usage.check_budget` (HTTP 402 `ai_budget_exceeded`) |
 | `legal_profile` | varchar(8) | `hu` (default) · `in` (`ck_firms_legal_profile`). The jurisdiction pack; its behaviour is defined in code (`verdictum/languages.py`, `PROFILES`), the row stores only the code. Read and changed in the admin settings (`GET`/`PATCH /api/admin/settings`) and returned in `Me.firm` |
 | `default_content_language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_firms_default_content_language`). Default language of new cases. Existing firms were backfilled `hu` by migration `0002`; a new row without a value gets its profile's default (`hu` for `hu`, `en` for `in`). The default of new cases and uploads; set in the admin settings |
-| `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Ingestion uses vision only when both switches are on (never in demo mode) |
+| `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Ingestion uses vision only when both switches are on (with the demo provider the reading is simulated, a fixed demo text at $0, since 2026-11-12, [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) |
 | `ai_model_settings` | json (JSONB on PostgreSQL), null | The Claude model and effort per AI feature chosen by a firm administrator (migration `0004`): `{"qa": {"model": "claude-sonnet-5-5", "effort": "medium"}, …}` with the features `analysis`, `draft`, `revise`, `qa`, `ocr`. A missing feature, or `NULL` (every existing firm), runs on the deployment default. Validated by the application against an allow-list (`ai/model_choice.py`), not by the database; an entry that fails the check is ignored. Written only by `PATCH /api/admin/ai-settings` (§7.10 for its audit event) |
 | `ai_batch_drafting` | boolean, default false | Batch drafting (migration `0006`, follow-up FU-8): new drafts of the firm are generated through the Message Batches API at half price. Existing and new firms get `false`. Written only by `PATCH /api/admin/ai-settings` (`batch_drafting`, audited as `firm.ai_batch_drafting_changed`); it can be switched on only where the deployment allows batches (not on Bedrock, not with `VERDICTUM_AI_BATCH_ENABLED=false`) |
 | `created_at` | timestamptz | |
@@ -371,7 +371,7 @@ application always filters by `firm_id`.
 | `mfa_recovery_hashes` | JSON, null | List of HMAC-SHA256 hashes (HKDF `tokens` key) of the 10 recovery codes. A used code is removed from the list; new recovery codes (`POST /api/auth/mfa/recovery-codes`) replace the whole list |
 | `mfa_last_step` | integer, null | Last accepted TOTP time step (stops a code from being replayed) |
 | `failed_login_count` | integer | Lockout counter: 5 failures lock the account for 15 min, doubling up to 4 h (`api/auth.py`) |
-| `locked_until` | timestamptz, null | |
+| `locked_until` | timestamptz, null | End of the running sign-in lock; cleared by a successful sign-in and by an administrator's *Unlock sign-in* (which also resets `failed_login_count`); set to now by the CLI testing aid `expire-lock`, which keeps the count (since 2026-11-12) |
 | `last_login_at` | timestamptz, null | Last completed sign-in; for an MFA user only after the second factor (a correct password alone is `auth.login.mfa_pending`) |
 | `password_changed_at`, `created_at` | timestamptz | |
 
@@ -616,7 +616,7 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
 | `language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_templates_language`, migration `0002`). The API accepts one of the firm profile's output languages (a stored language is kept on `PUT`); `hu` for every Hungarian template |
 | `sections` | JSON | Ordered section definitions (§7.4) |
-| `is_active` | boolean | `DELETE /api/templates/{id}` only deactivates a template |
+| `is_active` | boolean | `DELETE /api/templates/{id}` deactivates a template; `?permanent=true` deletes the row instead, only while no draft refers to it (§10) |
 | `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter`; clearing it on `PUT` (*Mark as reviewed*) also removes the starter notice from the start of `description` (`legal_content.strip_starter_disclaimer`) |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |
@@ -752,11 +752,12 @@ the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04 and 2026-11-05; the `firm.*` and
-`document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the UI audit of
-2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
+Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04, 2026-11-05 and 2026-11-12; the
+`firm.*` and `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the
+UI audit of 2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
 `auth.mfa.recovery_codes_regenerated` with new recovery codes and `invitation.expired` with the CLI testing aid
-`expire-invitation` on 2026-11-05): `analysis.requested`, `audit.exported`, `auth.account.switched`,
+`expire-invitation` on 2026-11-05, `user.lock_expired` with the CLI testing aid `expire-lock` on 2026-11-12):
+`analysis.requested`, `audit.exported`, `auth.account.switched`,
 `auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`,
 `auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`,
 `auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`,
@@ -767,8 +768,9 @@ Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04 a
 `firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
 `invitation.expired` (a system event without actor, written by the CLI testing aid), `invitation.revoked`,
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
-`settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `user.created`,
-`user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`, `user.unlocked`, `user.updated`.
+`settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since 2026-11-12),
+`template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`,
+`user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`, `user.updated`.
 
 The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
 in the same transaction as the change it describes.
@@ -1146,7 +1148,7 @@ backend's `WARNING_*` codes). Re-processing a document in another language clear
 |---|---|
 | `duplicate_document` | A file with the same SHA-256 already exists in this case |
 | `pdf_active_content` | The PDF contains JavaScript or embedded files. Accepted, but flagged |
-| `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (off through the deployment switch or the firm's switch, the demo provider is active, the AI budget is used up, or the call failed) |
+| `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (off through the deployment switch or the firm's switch, the AI budget is used up, or the call failed; the demo provider simulates it since 2026-11-12) |
 | `ocr_low_confidence` | Mean Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi) on at least one page |
 | `ocr_failed` | OCR failed on a page |
 | `no_text` | No usable text could be extracted |
@@ -1243,7 +1245,8 @@ What the code deletes, when, and what it keeps.
 | **Document re-ingested** (admin retry of a failed `document.ingest` job) | The retry is refused for a `ready` document (409 `job_not_retryable`, reason `already_completed`). A failed document has pages and chunks only when an earlier ingestion succeeded and a later language change failed (next row). `replace_pages` is idempotent: every successful ingestion (also after a stale-lock re-queue) replaces the document's pages and chunks with new ids | Earlier AI results that cite the document then point to the old chunk ids, as above | `services/admin.retry_job`, `pipeline.replace_pages` |
 | **Document language changed** (`PATCH /api/documents/{document_id}`, case editor or owner) | Nothing at once: the document goes back to `uploaded`, the warnings of its previous run are cleared (the upload warnings stay), its queued and failed ingest jobs are dropped and a new one is queued. Search and the AI context use only `ready` documents, so they skip it meanwhile. When the new ingestion succeeds, its `document_pages` and `chunks` are replaced with new ids | `document.language_changed` audit event. Stored analysis results, Q&A answers and draft versions keep their quote text, but after the replacement their `chunk_id` no longer resolves (`GET /api/chunks/{chunk_id}` returns 404). If the new ingestion fails, the `failed` document keeps the pages and chunks of the previous language until an ingestion succeeds or the document is deleted | `services/ingestion/pipeline.change_content_language`, `replace_pages`, `mark_document_failed` |
 | **Draft deleted** (case owner) | All its versions, then the draft | `ai_usage`, the `draft.deleted` audit event. A queued or running job for the draft stays in `jobs` and does nothing when it runs | `services/drafting.delete_draft` |
-| **Template "deleted"** | Nothing. `is_active` is set to false | Everything (`drafts.template_id` is NO ACTION) | `services/templates.deactivate_template` |
+| **Template deactivated** (`DELETE /api/templates/{template_id}`) | Nothing. `is_active` is set to false | Everything (`drafts.template_id` is NO ACTION) | `services/templates.deactivate_template` |
+| **Template deleted permanently** (`DELETE /api/templates/{template_id}?permanent=true`, firm admin, since 2026-11-12) | The template row, only while no draft of the firm refers to it (`409 template_in_use` otherwise; the NO ACTION foreign key `drafts.template_id` refuses it in the database too) | The `template.deleted` audit event (name, language, starter flag, version). A default or starter template comes back with *Install missing defaults* as a new row | `services/templates.delete_template` |
 | **User deactivated** (`PATCH /api/admin/users/{user_id}`) | Sessions are revoked | The user row and everything it created. Users are never hard-deleted (the `created_by_id` FKs are NO ACTION) | `services/admin.update_user` |
 | **Session housekeeping** (worker, every 600 s) | `auth_sessions` that expired or were revoked more than 30 days ago | | `verdictum/worker.run_maintenance` |
 | **Rate-limit housekeeping** (worker, every 600 s) | `rate_limit_buckets` whose window started more than 1 day ago | | `security/rate_limit.purge_expired` |

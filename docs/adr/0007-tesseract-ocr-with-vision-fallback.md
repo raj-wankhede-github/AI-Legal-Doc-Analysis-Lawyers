@@ -26,7 +26,9 @@ Text extraction in the `document.ingest` job (`backend/verdictum/services/ingest
    confidences, text is rebuilt line by line, and the page confidence is the mean word confidence. Tesseract
    runs as a subprocess without a shell, with a 180-second timeout and a validated language string. The backend
    image ships `tesseract-ocr-hun` and `tesseract-ocr-eng`.
-3. **Optional vision fallback** (`VERDICTUM_OCR_VISION_FALLBACK`, default `false`; never in demo mode): when
+3. **Optional vision fallback** (`VERDICTUM_OCR_VISION_FALLBACK`, default `false`; never in demo mode until
+   2026-11-12, when the demo provider began to simulate it with a fixed demo text,
+   [FU-30](../follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)): when
    Tesseract is unavailable, switched off (`VERDICTUM_OCR_ENGINE=none`) or fails on a page, or a page's
    confidence is below 60, the page is rendered as a PNG at decreasing resolutions until it fits under the
    provider's 5 MiB image limit and is transcribed by Claude with the `ocr_transcribe` prompt at effort `low` (since 2026-10-28 the setting

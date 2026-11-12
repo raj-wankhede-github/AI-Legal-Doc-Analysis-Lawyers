@@ -20,8 +20,11 @@
  *   browser stay signed in); the old unused codes refused at sign-in and a new one accepted; two-step
  *   verification turned off with the password and a new code.
  * - 15: the sign-in form's own checks; lockout: five wrong passwords lock the account, the correct one
- *   is refused with the translated wait, the admin's *Unlock sign-in* lets the user in at once. Chromium
- *   only.
+ *   is refused with the translated wait; with the test-only CLI command `expire-lock` (through `E2E_CLI`;
+ *   skipped with the annotation `E2E_CLI` when it is unset) each lock ends at once with the count of failed
+ *   sign-ins kept, and each further wrong password doubles the lock up to 4 hours (the user sees "Please try
+ *   again in 30 minutes." and, past the cap, "… in 4 hours."); the admin's *Unlock sign-in* lets the user
+ *   in at once. Chromium only.
  * - 19: the return address of the sign-in (a page opened signed out is shown after it, an outside
  *   address is not) and the language picked on the sign-in page, saved to the account; the profile: the
  *   name checked and saved (shown in the header and to the admin), the interface language chosen in the
@@ -40,8 +43,9 @@
  * `SHARE_ACCOUNT_USER`) and leave it as they found it; 19 makes a case of the user's own and deletes it.
  * Limits used per run: 11 accepts two invitations (one refused) and tries one expired one, the account
  * users one each; 12 causes one failed password sign-in and 15 six (five wrong passwords and the correct
- * one while locked); 14 makes up to 15 two-step attempts with a shared user (20 with a fresh one, the limit
- * per user; see `OLD_CODES_TRIED_AT_SIGN_IN`).
+ * one while locked), 13 with `E2E_CLI` (five more wrong passwords and the correct one twice more; see
+ * `LAST_FAILED_COUNT` and `WAIT_SHOWN_AT`); 14 makes up to 15 two-step attempts with a shared user (20 with a
+ * fresh one, the limit per user; see `OLD_CODES_TRIED_AT_SIGN_IN`).
  */
 import type { Locator, Page, Response } from '@playwright/test';
 import { CONTENT_TIMEOUT, demoPassword, ensureLanguage } from '../support/app';
@@ -119,6 +123,7 @@ import {
   test,
   userActionDialog,
   userRow,
+  type AuditEntry,
 } from './support-g1';
 import { cliAvailable, runCli } from './support-cli';
 
@@ -935,11 +940,61 @@ test('14 recovery codes and turning two-step verification off', async ({ browser
 
 /** Consecutive wrong passwords that lock an account (`LOCKOUT_THRESHOLD` of `api/auth.py`). */
 const LOCKOUT_THRESHOLD = 5;
+/** The first lock and the cap of its doubling, in seconds (`LOCKOUT_BASE` and `LOCKOUT_MAX` of `api/auth.py`). */
+const LOCKOUT_BASE_S = 15 * 60;
+const LOCKOUT_MAX_S = 4 * 60 * 60;
+/**
+ * With `E2E_CLI` (FU-29): after the first lock the journey ends each lock with the test-only command
+ * `expire-lock` (the count of failed sign-ins stays) and types one more wrong password, up to this count:
+ * 6 locks for 30 minutes, 7 for 60, 8 for 2 hours, 9 for 4 hours (the cap reached) and 10 still for 4
+ * hours, not 8. Each wrong password is one failed sign-in of the IP; a lower count stops earlier.
+ */
+const LAST_FAILED_COUNT = 10;
+/**
+ * The counts after which the user tries the correct password and sees the translated wait ("Please try
+ * again in 30 minutes.", then "… in 4 hours."); each try is one more failed sign-in of the IP. The other
+ * locks are checked in the audit entries (`lock_seconds`).
+ */
+const WAIT_SHOWN_AT: readonly number[] = [LOCKOUT_THRESHOLD + 1, LAST_FAILED_COUNT];
+
+/** The lock after `failedCount` consecutive failures, in seconds (`_lock_duration` of `api/auth.py`). */
+function lockSeconds(failedCount: number): number {
+  const exponent = Math.min(Math.max(failedCount - LOCKOUT_THRESHOLD, 0), 8);
+  return Math.min(LOCKOUT_BASE_S * 2 ** exponent, LOCKOUT_MAX_S);
+}
+
+/** The details of audit entries that carry `failed_count`, ordered by it (entries of one second keep no order). */
+function byFailedCount(entries: readonly AuditEntry[]): (Record<string, unknown> | null)[] {
+  const count = (entry: AuditEntry) => Number(entry.details?.['failed_count']);
+  return [...entries].sort((a, b) => count(a) - count(b)).map((entry) => entry.details);
+}
+
+/**
+ * The correct password, typed while the account is locked for `lockS` seconds, is refused with
+ * `429 too_many_attempts`, a `Retry-After` of at most `lockS` (and less than a minute below it) and the
+ * translated wait; the page stays signed out.
+ */
+async function expectRefusedWhileLocked(page: Page, email: string, password: string, lockS: number): Promise<void> {
+  const refused = await attemptSignIn(page, email, password);
+  expect(refused.status(), 'the correct password while locked').toBe(429);
+  expect(await errorCodeOf(refused)).toBe('too_many_attempts');
+  const retryAfter = Number(refused.headers()['retry-after']);
+  expect(retryAfter).toBeGreaterThan(lockS - 60);
+  expect(retryAfter).toBeLessThanOrEqual(lockS);
+  const alert = errorBox(page, 'too_many_attempts');
+  await expect(alert).toContainText(tr('errors:too_many_attempts'));
+  // For example "Please try again in 30 minutes." (the wait rounded up, so the whole lock's length).
+  await expect(alert).toContainText(retryAfterHint(retryAfter));
+  expect(retryAfterHint(retryAfter)).toBe(retryAfterHint(lockS));
+  await expect(page.getByTestId('user-menu')).toHaveCount(0);
+  expect((await api(page, '/api/auth/me')).status).toBe(401);
+}
 
 test('15 lockout after five wrong passwords and the admin unlocks', async ({ browser, accountUser }) => {
   // Chromium only (the product owner's answer of 2026-11-05, "5a"): the lockout is server logic, and
-  // its six failed sign-ins per browser would take the three browsers of `npm run e2e:browsers` over
-  // the 20 per 15 minutes and IP address. Delete this line to run it in Firefox and WebKit as well.
+  // its 6 failed sign-ins per browser (13 with `E2E_CLI`) would take the three browsers of
+  // `npm run e2e:browsers` over the 20 per 15 minutes and IP address. Delete this line to run it in
+  // Firefox and WebKit as well.
   test.skip(test.info().project.name !== 'functional', 'the lockout journey runs in Chromium only');
   const admin = await newSignedInPage(browser, ADMIN_B_EMAIL);
   const pages: Page[] = [];
@@ -947,6 +1002,10 @@ test('15 lockout after five wrong passwords and the admin unlocks', async ({ bro
     const user = await accountUser.get(browser, admin);
     const mark = await auditMark(admin);
     const unlockItem = admin.getByRole('menuitem', { name: tr('admin:users.action.unlock.menu'), exact: true });
+    /** What the journey did, for the audit check at the end (more with `E2E_CLI`). */
+    let failedCount = 0;
+    let lockedRefusals = 0;
+    let endedLocks = 0;
 
     await test.step('the sign-in form checks its fields before it sends anything', async () => {
       const form = await newPage(browser);
@@ -975,31 +1034,62 @@ test('15 lockout after five wrong passwords and the admin unlocks', async ({ bro
     const page = await newPage(browser);
     pages.push(page);
 
+    /** One more wrong password, refused with the same message as every other. */
+    const typeWrongPassword = async () => {
+      failedCount += 1;
+      const refused = await attemptSignIn(page, user.email, `wrong-${failedCount}-${randomPassword()}`);
+      expect(refused.status(), `wrong password ${failedCount}`).toBe(401);
+      expect(await errorCodeOf(refused)).toBe('invalid_credentials');
+      await expect(errorBox(page, 'invalid_credentials')).toContainText(tr('errors:invalid_credentials'));
+    };
+
     await test.step('five wrong passwords: each refused with the same message, the fifth locks', async () => {
-      for (let attempt = 1; attempt <= LOCKOUT_THRESHOLD; attempt += 1) {
-        const refused = await attemptSignIn(page, user.email, `wrong-${attempt}-${randomPassword()}`);
-        expect(refused.status(), `wrong password ${attempt}`).toBe(401);
-        expect(await errorCodeOf(refused)).toBe('invalid_credentials');
-        await expect(errorBox(page, 'invalid_credentials')).toContainText(tr('errors:invalid_credentials'));
-      }
+      while (failedCount < LOCKOUT_THRESHOLD) await typeWrongPassword();
       const row = await findUser(admin, user.email);
       expect(row?.failed_login_count).toBe(LOCKOUT_THRESHOLD);
       expect(row?.locked_until, 'locked after the fifth wrong password').not.toBeNull();
     });
 
     await test.step('the correct password is refused while locked, with the translated wait', async () => {
-      const refused = await attemptSignIn(page, user.email, user.password);
-      expect(refused.status(), 'the correct password while locked').toBe(429);
-      expect(await errorCodeOf(refused)).toBe('too_many_attempts');
-      const retryAfter = Number(refused.headers()['retry-after']);
-      // The first lock lasts 15 minutes (`LOCKOUT_BASE`).
-      expect(retryAfter).toBeGreaterThan(14 * 60);
-      expect(retryAfter).toBeLessThanOrEqual(15 * 60);
-      const alert = errorBox(page, 'too_many_attempts');
-      await expect(alert).toContainText(tr('errors:too_many_attempts'));
-      await expect(alert).toContainText(retryAfterHint(retryAfter));
-      await expect(page.getByTestId('user-menu')).toHaveCount(0);
-      expect((await api(page, '/api/auth/me')).status).toBe(401);
+      // The first lock lasts 15 minutes (`LOCKOUT_BASE`): "Please try again in 15 minutes."
+      await expectRefusedWhileLocked(page, user.email, user.password, LOCKOUT_BASE_S);
+      lockedRefusals += 1;
+    });
+
+    await test.step('each further wrong password doubles the lock, up to 4 hours (expire-lock)', async () => {
+      if (!cliAvailable('ending the sign-in lock with expire-lock (the doubled lock and the 4-hour cap)')) return;
+      while (failedCount < LAST_FAILED_COUNT) {
+        // The running lock ends now, as if it had run out (the test-only CLI command); the count stays.
+        const ended = await runCli(['expire-lock', '--email', user.email]);
+        expect(ended.exitCode, `expire-lock exited with ${ended.exitCode}: ${ended.stderr.trim()}`).toBe(0);
+        expect(ended.stdout).toContain(`Ended the sign-in lock of ${user.email.toLowerCase()} in firm `);
+        expect(ended.stdout).toContain(`failed_login_count ${failedCount} kept`);
+        endedLocks += 1;
+        if (endedLocks === 1) {
+          // Admin > Users: the badge has gone with the lock, and the count of failed sign-ins is kept.
+          await openAdminUsers(admin);
+          await expect(userRow(admin, user.email)).not.toContainText(tr('admin:users.locked'));
+          const row = await findUser(admin, user.email);
+          expect(row?.locked_until, 'the lock ended by expire-lock').toBeNull();
+          expect(row?.failed_login_count).toBe(LOCKOUT_THRESHOLD);
+        }
+        await typeWrongPassword();
+        const row = await findUser(admin, user.email);
+        expect(row?.failed_login_count).toBe(failedCount);
+        expect(row?.locked_until, `locked again after wrong password ${failedCount}`).not.toBeNull();
+        if (WAIT_SHOWN_AT.includes(failedCount)) {
+          // 6: "Please try again in 30 minutes."; 10: "Please try again in 4 hours." (the cap, not 8 hours).
+          await expectRefusedWhileLocked(page, user.email, user.password, lockSeconds(failedCount));
+          lockedRefusals += 1;
+        }
+      }
+      const ends = await auditSince(admin, mark, 'user.lock_expired', user.id);
+      expect(ends.map((entry) => entry.actor), 'written by the command, without a user').toEqual(
+        Array<null>(endedLocks).fill(null),
+      );
+      expect(byFailedCount(ends)).toEqual(
+        Array.from({ length: endedLocks }, (_, i) => ({ failed_count: LOCKOUT_THRESHOLD + i, via: 'cli' })),
+      );
     });
 
     await test.step('Admin > Users shows the lock; Unlock sign-in lets the user in at once', async () => {
@@ -1021,14 +1111,20 @@ test('15 lockout after five wrong passwords and the admin unlocks', async ({ bro
 
       await signInAs(page, user.email, { password: user.password });
       await expectSignedInAs(page, user.email);
-      const [locked] = await auditSince(admin, mark, 'auth.login.locked', user.id);
-      expect(locked?.details?.['failed_count']).toBe(LOCKOUT_THRESHOLD);
+      // One lock per wrong password from the fifth on: 15 minutes, then doubled up to 4 hours.
+      const locks = await auditSince(admin, mark, 'auth.login.locked', user.id);
+      expect(byFailedCount(locks)).toEqual(
+        Array.from({ length: failedCount - LOCKOUT_THRESHOLD + 1 }, (_, i) => ({
+          failed_count: LOCKOUT_THRESHOLD + i,
+          lock_seconds: lockSeconds(LOCKOUT_THRESHOLD + i),
+        })),
+      );
       const [unlockEntry] = await auditSince(admin, mark, 'user.unlocked', user.id);
       expect(unlockEntry?.details?.['was_locked']).toBe(true);
       const failures = await auditSince(admin, mark, 'auth.login.failure', user.id);
       expect(failures.map((entry) => entry.details?.['reason']).sort()).toEqual([
-        ...Array<string>(LOCKOUT_THRESHOLD).fill('bad_password'),
-        'locked',
+        ...Array<string>(failedCount).fill('bad_password'),
+        ...Array<string>(lockedRefusals).fill('locked'),
       ]);
     });
 

@@ -6,13 +6,16 @@ import logging
 import sys
 from collections.abc import Iterator
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 import verdictum.ai.demo as demo
+import verdictum.ai.demo.vision as vision_module
 from verdictum.ai import pricing
 from verdictum.ai.demo import DEMO_MODEL, DEMO_PROVIDER, DemoProvider, register_qa, register_structured
+from verdictum.ai.demo.vision import demo_page_transcription, demo_vision_texts
 from verdictum.ai.provider import (
     AIConfigurationError,
     AIRequestError,
@@ -25,6 +28,11 @@ from verdictum.ai.provider import (
 )
 from verdictum.ai.schemas.analysis import FactsOutput
 from verdictum.ai.schemas.common import OutputModel, SourceRef
+from verdictum.languages import CONTENT_LANGUAGES
+from verdictum.services.ingestion.normalize import normalize_text
+
+# The first words of each simulated vision text (FU-30): they mark the page text as demo output.
+DEMO_VISION_MARKERS = {"hu": "[DEMÓ] ", "en": "[DEMO] ", "hi": "[डेमो] ", "mr": "[डेमो] "}
 
 
 class EchoOutput(OutputModel):
@@ -160,14 +168,27 @@ def test_qa_without_registration_is_a_configuration_error() -> None:
         )
 
 
-def test_vision_ocr_is_unavailable_in_demo_mode(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.WARNING, logger="verdictum.ai.demo"):
+def test_vision_ocr_is_simulated_in_demo_mode(caplog: pytest.LogCaptureFixture) -> None:
+    """FU-30 (before it, the demo provider returned an empty text): the Hungarian demo text, marked as demo
+    output, at zero tokens and zero cost. The log line names the image size and the language, not the text."""
+    with caplog.at_level(logging.INFO, logger="verdictum.ai.demo"):
         text, usage = DemoProvider().transcribe_page_image(
-            png_bytes=b"\x89PNG", language_hint="hun", effort="low"
+            png_bytes=b"\x89PNG", language_hint="hun+eng", effort="low"
         )
-    assert text == ""
-    assert usage.provider == "demo" and usage.output_tokens == 0
-    assert any(r.getMessage() == "ai.demo.vision_ocr_unavailable" for r in caplog.records)
+    assert text == demo_vision_texts()["hu"]
+    assert text.startswith(DEMO_VISION_MARKERS["hu"])
+    assert (usage.provider, usage.model, usage.input_tokens, usage.output_tokens) == (
+        DEMO_PROVIDER,
+        DEMO_MODEL,
+        0,
+        0,
+    )
+    assert pricing.cost(usage) == Decimal("0")
+    records = [r for r in caplog.records if r.getMessage() == "ai.demo.vision_ocr_simulated"]
+    assert [(r.levelno, r.__dict__["bytes"], r.__dict__["content_language"]) for r in records] == [
+        (logging.INFO, 4, "hu")
+    ]
+    assert not any(text[:20] in r.getMessage() or text[:20] in str(r.__dict__) for r in caplog.records)
 
 
 @pytest.mark.parametrize("legal_profile", ["hu", "in"])
@@ -195,11 +216,55 @@ def test_structured_generation_accepts_the_legal_profile(legal_profile: str) -> 
 
 
 @pytest.mark.parametrize("content_language", ["hu", "en", "hi", "mr"])
-def test_vision_ocr_is_unavailable_in_demo_mode_for_every_language(content_language: str) -> None:
-    text, usage = DemoProvider().transcribe_page_image(
+def test_vision_ocr_is_simulated_in_demo_mode_for_every_language(content_language: str) -> None:
+    """One deterministic text per content language, whatever the image: marked as demo output, with the
+    language's sentence end (the danda in Hindi, the full stop in Marathi, Hungarian and English)."""
+    provider = DemoProvider()
+    text, usage = provider.transcribe_page_image(
         png_bytes=b"\x89PNG", language_hint="mar+eng", effort="low", content_language=content_language
     )
-    assert (text, usage.output_tokens) == ("", 0)
+    other, _ = provider.transcribe_page_image(
+        png_bytes=b"\x89PNG another page", language_hint="x", effort="high", content_language=content_language
+    )
+    assert text == other == demo_page_transcription(content_language)
+    assert text.startswith(DEMO_VISION_MARKERS[content_language])
+    assert (usage.output_tokens, pricing.cost(usage)) == (0, Decimal("0"))
+    body = text.split("\n\n", 1)[1]
+    if content_language == "hi":
+        assert body.endswith("।") and "." not in body
+        assert body.count("।") == 4
+    else:
+        assert body.endswith(".") and "।" not in body
+
+
+def test_the_demo_vision_texts_are_new_texts_in_stored_form() -> None:
+    """One text per content language, already in the form ingestion stores (``normalize_text``: NFC, no
+    invisible code points), so the page text the API returns is exactly the file's text (journey 50 compares
+    them). None is a text of the Hungarian sample fixtures."""
+    texts = demo_vision_texts()
+    assert sorted(texts) == sorted(CONTENT_LANGUAGES)
+    for language, text in texts.items():
+        assert normalize_text(text) == text, language
+        assert text.split("\n", 1)[0].startswith(DEMO_VISION_MARKERS[language])
+    fixtures = Path(demo.__file__).parent / "fixtures"
+    for path in fixtures.glob("*.json"):
+        content = path.read_text(encoding="utf-8")
+        assert not any(text.split("\n\n", 1)[1][:40] in content for text in texts.values()), path.name
+
+
+def test_an_unknown_content_language_gets_the_hungarian_demo_text() -> None:
+    assert demo_page_transcription("xx") == demo_vision_texts()["hu"]
+
+
+def test_a_malformed_vision_texts_file_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        vision_module._VisionTexts.model_validate_json(
+            '{"description": "x", "texts": {"hu": "a", "en": "b"}}'
+        )
+    with pytest.raises(ValidationError):
+        vision_module._VisionTexts.model_validate_json(
+            '{"description": "x", "texts": {"hu": "a", "en": "b", "hi": " ", "mr": "d"}}'
+        )
 
 
 @pytest.mark.parametrize(

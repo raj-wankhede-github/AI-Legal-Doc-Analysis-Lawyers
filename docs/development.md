@@ -275,9 +275,9 @@ cd backend
 After signing in, the administrator must create at least one **case type** and one **procedural stage**
 (Admin → Settings) before the first case can be created. The CLI seeds no taxonomy unless `--install-defaults` is
 given; Admin → Settings → *Install missing defaults* installs the legal profile's default categories and templates at
-any time. Drafting templates are created by a firm administrator under Sablonok (Templates); creating, replacing and
-deactivating templates is admin-only. The full first-time setup is in
-[Workflows §6.1](workflows.md#61-first-time-setup).
+any time. Drafting templates are created by a firm administrator under Sablonok (Templates); creating, replacing,
+deactivating and permanently deleting templates (the last only while no draft uses one) is admin-only. The full
+first-time setup is in [Workflows §6.1](workflows.md#61-first-time-setup).
 
 ### 7.1 Demo data
 
@@ -449,6 +449,39 @@ docker compose exec -T api python -m verdictum.cli expire-invitation --invitatio
 - **Tests:** `backend/tests/test_cli_worker.py` and, on PostgreSQL as the RLS-bound application role,
   `backend/tests/test_postgres_rls.py`.
 
+### 7.3 Testing aid: end a sign-in lock
+
+`expire-lock` (since 2026-11-12, [FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser))
+lets the running sign-in lock of an account end now and keeps its count of consecutive failed sign-ins. Five wrong
+passwords lock an account for 15 minutes, and each further wrong password after a lock has run out doubles it, up to
+4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX` and `_lock_duration` in `backend/verdictum/api/auth.py`); while the account is
+locked a sign-in is refused without counting. With this command the second lock and the 4-hour cap can be checked in
+a browser without waiting 15 minutes or more for each lock to run out (journey 15 of the browser journeys,
+[§8.3](#83-functional-browser-journeys)). An administrator's *Unlock sign-in* is different: it also resets the count.
+Like `expire-invitation`, it needs a shell on the server and works in every deployment: it never lets anyone sign in
+who could not after an *Unlock sign-in*, and the count it keeps makes the next lock longer, not shorter. For
+`expire-lock` that is the agent's default of 2026-11-12, taken by analogy with the owner's answer "19a" for
+`expire-invitation` (§7.2); the product owner's own answer is pending.
+
+```bash
+cd backend
+.venv/Scripts/python.exe -m verdictum.cli expire-lock --email lawyer@horvath-legal.example
+docker compose exec -T api python -m verdictum.cli expire-lock --email lawyer@horvath-legal.example  # the compose stack
+```
+
+- **Selection:** `--email` (required; trimmed and lower-cased), the account's address, which is unique across firms.
+- **Effect:** `locked_until` is set to now, as if the lock had run out, and `failed_login_count` stays. The next
+  wrong password locks the account again for twice the last lock (`failed_login_count` 6: 30 minutes, 7: 60, 8:
+  2 hours, 9 and more: 4 hours); the correct password signs in and resets the count. *Admin > Users* no longer shows
+  the *Locked* badge. The audit row is `user.lock_expired` without an actor (shown as "System / unknown"), with
+  `{failed_count, via: "cli"}`, written in the user's firm.
+- **Output:** exit code 0 and one line (`Ended the sign-in lock of <email> in firm <slug> (locked_until …;
+  failed_login_count <n> kept; testing aid)`); exit code 2 and `error: …` on standard error for an unknown or
+  invalid address and for an account that is not locked (never locked, unlocked by an administrator, signed in
+  since, or its lock has run out), which the command leaves as it is.
+- **Tests:** `backend/tests/test_cli_worker.py` and, on PostgreSQL as the RLS-bound application role,
+  `backend/tests/test_postgres_rls.py`.
+
 ## 8. Trying it with the sample case
 
 `samples/` contains five fictional Hungarian case documents (a construction-contract payment dispute), a
@@ -525,12 +558,13 @@ screenshots.
 
 ### 8.3 Functional browser journeys
 
-`frontend/e2e/functional/` holds 47 Playwright journeys (49 tests, the two phone journeys at two sizes) that carry out
+`frontend/e2e/functional/` holds 49 Playwright journeys (51 tests, the two phone journeys at two sizes) that carry out
 the workflows in Chromium against a running stack: the ten core workflows of 2026-11-04 (sign-in with two-step
 verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
 switcher, the "AI budget used up" screens, an admin page refused, the language switch) and since 2026-11-05 accounts
 and sign-in (11 to 19), administration (20 to 29), cases, documents, analysis and drafting (30 to 38), and the India
-profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48) ([Testing
+profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48, and since 2026-11-12 49, AI
+output on a Hindi case, and 50, the firm's AI vision switch) ([Testing
 §6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 
@@ -549,11 +583,41 @@ with `VERDICTUM_RATE_LIMIT_ENABLED=false`: every journey that changes an account
 invitation limits per IP allow (the product owner's answer "6b"; with `SHARE_ACCOUNT_USER = true` in
 `functional/support-g1.ts` one run per 15 minutes fits a stack with the limits on). Never switch the limits off on a
 shared or production stack. They run in English against the Hungarian demo firm (leave `E2E_LANG` and `E2E_FIRM`
-unset) and sign in to the Indian demo firm's accounts by name. Journey 11 also checks an expired invitation link when
-`E2E_CLI` holds the command that runs the stack's CLI ([§7.2](#72-testing-aid-expire-an-invitation)): for the compose
-stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`, for a local stack a script
-that runs `.venv/Scripts/python -m verdictum.cli "$@"` from `backend/`; unset, that step is skipped with an
-annotation.
+unset) and sign in to the Indian demo firm's accounts by name. Journey 11 also checks an expired invitation link, and
+journey 15 the doubled sign-in lock up to its 4-hour cap, when `E2E_CLI` holds the command that runs the stack's CLI
+([§7.2](#72-testing-aid-expire-an-invitation), [§7.3](#73-testing-aid-end-a-sign-in-lock)): for the compose stack
+`docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`, for a local stack a script that
+runs `.venv/Scripts/python -m verdictum.cli "$@"` from `backend/`; unset, those steps are skipped with an
+annotation. Journey 38 also reads the batch-draft e-mails of its drafts when `E2E_MAIL_API` holds the address of a
+mail catcher that receives the stack's e-mail (since 2026-11-12,
+[FU-27](follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher)); unset, that step is skipped with an
+annotation. A test stack only, never production (the catcher shows every message to whoever reaches its port):
+
+```bash
+# the compose stack: VERDICTUM_SMTP_HOST=mailpit, VERDICTUM_SMTP_PORT=1025, VERDICTUM_SMTP_SECURITY=none and a
+# VERDICTUM_SMTP_FROM in .env (commented lines of .env.example), then
+docker compose --profile mail up -d     # the stack and the mailpit service (web page and API on 127.0.0.1:8025)
+# a local stack: one Mailpit container (the image and digest of the mailpit service in docker-compose.yml), and the
+# API started with VERDICTUM_SMTP_HOST=127.0.0.1 VERDICTUM_SMTP_PORT=1025 VERDICTUM_SMTP_SECURITY=none
+# VERDICTUM_SMTP_FROM="Verdictum <noreply@verdictum.test>"
+docker run -d --name verdictum-e2e-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 \
+  axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+cd frontend && E2E_MAIL_API=http://127.0.0.1:8025 npm run e2e -- --grep "38 batch"
+```
+
+Journey 50 switches the Indian demo firm's *AI vision for low-confidence scans* and uploads proof scans only on a stack
+whose API (and worker) runs with `VERDICTUM_OCR_VISION_FALLBACK=true`: the demo provider then simulates AI vision
+with a fixed demo text per language, sends no image anywhere and records each reading at $0 (since 2026-11-12,
+[FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)). Off (the default and CI), the journey checks
+the read-only switch and skips the rest with an annotation. With the switch on, the scans of firm A (its own switch is
+on in the seed) are read by the simulated vision too where Tesseract is missing, the demo seed's scanned invoice
+included, and journeys 02 and 40 take their AI vision branch where it applies:
+
+```bash
+# the journeys' API (rate limits off, the embedded worker) with AI vision on
+VERDICTUM_OCR_VISION_FALLBACK=true VERDICTUM_RATE_LIMIT_ENABLED=false VERDICTUM_WORKER_EMBEDDED=true make dev-api
+cd frontend && npm run e2e -- --grep "50 AI vision"
+```
 
 They **change data**: run them against a freshly seeded stack of their own, never against the one you capture
 screenshots from, and reseed a fresh database before the next screenshot run. Run one at a time per stack: journeys
@@ -561,12 +625,38 @@ change firm-wide settings and users' languages for a while. Two runs from one ch
 `--output` folder each, because a run empties its output folder when it starts. They are re-runnable on a used stack
 (unique names per run, clean-up in `finally` or through `deferCleanup`, which the spec file's `afterEach` runs after a
 failure or a timeout too). Without Tesseract the scan journeys 02 and 40 check the "Text recognition unavailable"
-branch, with it the recognised text. Details, the data policy, the defaults the owner can change and how to write a
-journey: [frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run only weekly and by
+branch, with it the recognised text, and where AI vision reads the scan its (simulated) text. Details, the data
+policy, the defaults the owner can change and how to write a journey:
+[frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run only weekly and by
 hand, in Chromium (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
 [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on a pull request: run them before you
 merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with `gh workflow run
 browser-journeys.yml --ref <branch>`.
+
+### 8.4 Screenshot baselines of key screens
+
+Since 2026-11-12 ([FU-26](follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) the Playwright
+project `visual` compares five screens with baselines committed next to its spec: the sign-in page (light and dark),
+the dashboard, the source drawer and the draft editor (`frontend/e2e/visual/key-screens.spec.ts`, baselines in
+`key-screens.spec.ts-snapshots/<name>-<platform>.png`; [Testing
+§6.2](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). It has `default: false`: neither `npm
+run e2e` nor CI runs it.
+
+```bash
+cd frontend
+npm run e2e:visual                     # compare with the baselines of this platform (by hand)
+npm run e2e:visual -- --grep "dashboard"   # one screen
+npm run e2e:visual:update              # write new baselines after an intended change; review and commit them
+```
+
+It needs the journeys' stack (the demo seed and the demo provider; it also runs with the rate limits on) and changes
+data like a journey (a fresh lawyer, deactivated at the end, and a case, deleted): run it on a test stack, not at
+the same time as the journeys. A failure leaves the expected, actual and diff images in the output folder. Update the
+baselines after an intended change of a covered screen, the seed's content shown on it or the Playwright version, never
+to silence an unintended difference. A baseline belongs to one operating system and browser build: the committed
+ones are `win32`; Linux baselines (the CI runner) are written on that platform with `npm run e2e:visual:update`
+([FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)). The masks, the tolerance and when to
+update: [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual).
 
 ## 9. OCR (Tesseract) on a developer machine
 
@@ -582,6 +672,7 @@ through `pytesseract`, which looks for the `tesseract` executable on the `PATH`.
 | Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up. Hindi or Marathi scans are not read with their model: Tesseract 5.3.0 prints `Failed loading language 'mar'` (or `'hin'`) but does not fail; it reads the page with `eng` alone and returns Latin-letter garbage at low confidence (about 40 on the OCR proof pages), so the page is stored as OCR text with the warning `ocr_low_confidence`, or re-read by vision where that is enabled (checked in the api image on 2026-10-26 with a tessdata folder lacking the model). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
+| `VERDICTUM_OCR_VISION_FALLBACK=true` with the demo provider (since 2026-11-12, [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) | The same pages, in firms whose own switch is on, get the demo provider's simulated reading: a fixed text per content language marked `[DEMO]` (`backend/verdictum/ai/demo/vision_texts.json`), method `vision`, an `ocr.vision` usage row at $0. No image leaves the process. A test aid for the switch and the vision badge; without Tesseract every scan of such a firm reads this way |
 
 Installing Tesseract with all four models, as in the image:
 
@@ -630,7 +721,7 @@ added.
 │   │   ├── db.py                engine/session factory, UTC datetimes, tenant (RLS) hook set_tenant()
 │   │   ├── jobs.py              PostgreSQL/SQLite job queue: enqueue, claim, retry, stale-lock recovery
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
-│   │   ├── cli.py               python -m verdictum.cli create-admin (and expire-invitation, a testing aid)
+│   │   ├── cli.py               python -m verdictum.cli create-admin (testing aids: expire-invitation, expire-lock)
 │   │   ├── seed/                python -m verdictum.seed: fictional demo data (§7.1)
 │   │   ├── ocr_selftest.py      python -m verdictum.ocr_selftest: Hindi/Marathi OCR proof (§9)
 │   │   ├── languages.py         content languages, legal profiles, OCR models, thresholds, page labels
@@ -836,12 +927,14 @@ make test          # backend pytest (SQLite) + frontend Vitest
 make security      # bandit, pip-audit, npm audit
 make test-pg ARGS="-m postgres"   # if you touched models, migrations, queries or tenant scoping
 cd frontend && npm run e2e        # if you touched a screen, label, route or seed record a journey uses (§8.3)
+cd frontend && npm run e2e:visual # on Windows, if you touched the look of a key screen (§8.4)
 ```
 
 CI runs the same checks plus (on `main`) the full suite on PostgreSQL, image builds, the Tesseract language packs and
 the Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
 [Testing §10](testing.md#10-ci-pipeline)); it does not run the browser journeys of
-[§8.3](#83-functional-browser-journeys). Commit messages and PR descriptions should say which requirement or document
+[§8.3](#83-functional-browser-journeys) or the screenshot baselines of [§8.4](#84-screenshot-baselines-of-key-screens).
+Commit messages and PR descriptions should say which requirement or document
 the change relates to.
 
 ### 14.1 Branches, pull requests and merging
@@ -939,5 +1032,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 |
-| E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 49 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; five key screens are compared with screenshot baselines by hand only, with Windows baselines only (since 2026-11-12, [§8.4](#84-screenshot-baselines-of-key-screens)); what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33 |
+| E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). The backend tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`). For a look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher with `VERDICTUM_SMTP_SECURITY=none`: the `mailpit` service of the compose profile `mail` (a test stack only), whose API journey 38 reads with `E2E_MAIL_API` ([§8.3](#83-functional-browser-journeys)) |

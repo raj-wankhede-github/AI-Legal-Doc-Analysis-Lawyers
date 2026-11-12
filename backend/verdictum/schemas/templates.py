@@ -108,6 +108,9 @@ class TemplateOut(APIModel):
     version: int
     sections: list[TemplateSectionOut]
     updated_at: datetime
+    # How many drafts of the firm were made from the template, for firm admins (the editor offers the
+    # permanent delete at 0); ``None`` for every other role.
+    draft_count: int | None = None
 
 
 __all__ = [

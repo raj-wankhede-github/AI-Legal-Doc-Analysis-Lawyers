@@ -1,5 +1,5 @@
 /**
- * Helpers of journeys 40 to 48 (the Indian demo firm, the Hindi and Marathi interface, phone width and
+ * Helpers of journeys 40 to 49 (the Indian demo firm, the Hindi and Marathi interface, phone width and
  * accessibility), on top of `./support`:
  *
  * - the Indian demo firm's accounts and their seeded UI languages;

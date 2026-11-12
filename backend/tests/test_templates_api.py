@@ -1,5 +1,5 @@
-"""Templates API: CRUD, validation, permissions, tenant isolation, filtering, audit, and the template
-language and starter flag per legal profile."""
+"""Templates API: CRUD, validation, permissions, tenant isolation, filtering, audit, the permanent delete of
+an unused template (FU-25), and the template language and starter flag per legal profile."""
 
 from __future__ import annotations
 
@@ -8,13 +8,17 @@ import uuid
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from tests.factories import login, make_firm, make_template, make_user
 from tests.test_drafts_helpers import EXTRA_TAXONOMY, setup_drafting
 from verdictum.legal_content import STARTER_DISCLAIMERS
-from verdictum.models import AuditEvent, TaxonomyItem, Template
+from verdictum.models import AuditEvent, Draft, TaxonomyItem, Template
 from verdictum.services import taxonomy
+from verdictum.services import templates as template_service
+
+# Fields of ``TemplateOut`` that a ``PUT`` body must leave out (``TemplateIn`` forbids unknown fields).
+READ_ONLY_FIELDS = ("id", "version", "updated_at", "draft_count")
 
 
 def body(**overrides: Any) -> dict[str, Any]:
@@ -79,8 +83,12 @@ def test_every_firm_user_lists_the_default_templates(world, make_client):
             "version",
             "sections",
             "updated_at",
+            "draft_count",
         }
         assert {(t["language"], t["is_starter"]) for t in items} == {("hu", False)}
+        # Only a firm admin learns how many drafts use a template (the editor's permanent delete needs it).
+        expected_count = 0 if user is world.admin else None
+        assert {t["draft_count"] for t in items} == {expected_count}
         assert set(first["sections"][0]) == {"key", "title", "kind", "instructions", "fixed_text", "required"}
 
 
@@ -347,7 +355,7 @@ def test_delete_soft_deactivates(world, admin_client, make_client, db):
     assert len(events) == 1 and events[0].details == {"change": "deactivated", "version": 1}
 
     current = admin_client.get(f"/api/templates/{template.id}").json()
-    payload = {k: v for k, v in current.items() if k not in ("id", "version", "updated_at")}
+    payload = {k: v for k, v in current.items() if k not in READ_ONLY_FIELDS}
     payload["is_active"] = True
     reactivated = admin_client.put(f"/api/templates/{template.id}", json=payload)
     assert reactivated.status_code == 200, reactivated.text
@@ -487,7 +495,7 @@ def test_stored_hungarian_language_survives_a_profile_switch(world, admin_client
     assert switched.status_code == 200, switched.text
     template = world.template("keresetlevel")
     current = admin_client.get(f"/api/templates/{template.id}").json()
-    payload = {k: v for k, v in current.items() if k not in ("id", "version", "updated_at")}
+    payload = {k: v for k, v in current.items() if k not in READ_ONLY_FIELDS}
     assert payload["language"] == "hu"
     # unchanged stored language: still editable
     kept = admin_client.put(f"/api/templates/{template.id}", json={**payload, "name": "Keresetlevél (régi)"})
@@ -505,3 +513,196 @@ def test_stored_hungarian_language_survives_a_profile_switch(world, admin_client
     # the switch installed the nine India starter templates next to the Hungarian ones
     starters = [t for t in admin_client.get("/api/templates").json() if t["is_starter"]]
     assert len(starters) == 9 and {t["language"] for t in starters} == {"en", "hi", "mr"}
+
+
+# --------------------------------------------------------------------------- permanent delete (FU-25)
+def _draft_of(db, world, template: Template) -> Draft:
+    """A draft of the world's case made from ``template`` (written directly, no AI job)."""
+    draft = Draft(
+        id=uuid.uuid4(),
+        firm_id=world.firm.id,
+        case_id=world.case.id,
+        template_id=template.id,
+        template_version=template.version,
+        title="Tervezet a sablonból",
+        created_by_id=world.owner.id,
+    )
+    db.add(draft)
+    db.commit()
+    return draft
+
+
+def _deleted_events(db, template_id: object) -> list[AuditEvent]:
+    return list(
+        db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "template.deleted", AuditEvent.target_id == str(template_id)
+            )
+        )
+    )
+
+
+def test_permanent_delete_of_an_unused_template(world, admin_client, db):
+    created = admin_client.post("/api/templates", json=body()).json()
+    assert created["draft_count"] == 0
+    assert admin_client.get(f"/api/templates/{created['id']}").json()["draft_count"] == 0
+
+    response = admin_client.delete(f"/api/templates/{created['id']}", params={"permanent": "true"})
+    assert response.status_code == 204, response.text
+    db.expire_all()
+    assert db.get(Template, uuid.UUID(created["id"])) is None
+    (event,) = _deleted_events(db, created["id"])
+    assert (event.actor_user_id, event.target_type) == (world.admin.id, "template")
+    assert event.details == {
+        "name": "Egyszerű felszólítás",
+        "language": "hu",
+        "is_starter": False,
+        "version": 1,
+    }
+    assert admin_client.get(f"/api/templates/{created['id']}").status_code == 404
+    listed = admin_client.get("/api/templates?include_inactive=true").json()
+    assert created["id"] not in {t["id"] for t in listed}
+    # Gone for good: a second delete, permanent or not, finds nothing.
+    again = admin_client.delete(f"/api/templates/{created['id']}", params={"permanent": "true"})
+    assert again.status_code == 404
+    assert admin_client.delete(f"/api/templates/{created['id']}").status_code == 404
+    assert len(_deleted_events(db, created["id"])) == 1
+
+
+def test_permanent_delete_of_an_inactive_template(world, admin_client, db):
+    template = world.template("ellenkerelem")
+    template_id, name = template.id, template.name
+    assert admin_client.delete(f"/api/templates/{template_id}").status_code == 204  # deactivated first
+    response = admin_client.delete(f"/api/templates/{template_id}", params={"permanent": True})
+    assert response.status_code == 204, response.text
+    db.expire_all()
+    assert db.get(Template, template_id) is None
+    (event,) = _deleted_events(db, template_id)
+    assert event.details == {"name": name, "language": "hu", "is_starter": False, "version": 1}
+
+
+def test_permanent_delete_is_refused_while_a_draft_uses_the_template(world, admin_client, make_client, db):
+    template = world.template("keresetlevel")
+    _draft_of(db, world, template)
+    _draft_of(db, world, template)
+    # An admin sees how many drafts use it, in the detail and in the list; a lawyer does not.
+    assert admin_client.get(f"/api/templates/{template.id}").json()["draft_count"] == 2
+    listed = {t["id"]: t["draft_count"] for t in admin_client.get("/api/templates").json()}
+    assert listed[str(template.id)] == 2 and sorted(listed.values()) == [0, 0, 0, 2]
+    lawyer = make_client()
+    login(lawyer, world.owner)
+    assert lawyer.get(f"/api/templates/{template.id}").json()["draft_count"] is None
+
+    for _ in range(2):  # active, then inactive: refused either way
+        response = admin_client.delete(f"/api/templates/{template.id}", params={"permanent": "true"})
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "template_in_use"
+        assert response.json()["error"]["details"] == {"draft_count": 2}
+        assert admin_client.delete(f"/api/templates/{template.id}").status_code == 204  # deactivating works
+    db.expire_all()
+    stored = db.get(Template, template.id)
+    assert stored is not None and (stored.name, stored.version) == (template.name, 1)
+    assert _deleted_events(db, template.id) == []
+
+
+def test_the_foreign_key_refuses_a_draft_the_count_missed(world, admin_client, db, monkeypatch):
+    """A draft created between the count and the delete: the foreign key ``drafts.template_id`` refuses the
+    delete, which answers ``409 template_in_use`` like the count would, and nothing is deleted or audited."""
+    template = world.template("keresetlevel")
+    _draft_of(db, world, template)
+    real_count = template_service.template_draft_count
+    calls: list[uuid.UUID] = []
+
+    def count_missing_the_new_draft(session: Any, firm_id: uuid.UUID, template_id: uuid.UUID) -> int:
+        calls.append(template_id)
+        return 0 if len(calls) == 1 else real_count(session, firm_id, template_id)
+
+    monkeypatch.setattr(template_service, "template_draft_count", count_missing_the_new_draft)
+    response = admin_client.delete(f"/api/templates/{template.id}", params={"permanent": "true"})
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "template_in_use"
+    assert response.json()["error"]["details"] == {"draft_count": 1}
+    assert calls == [template.id, template.id]
+    db.expire_all()
+    assert db.get(Template, template.id) is not None
+    assert _deleted_events(db, template.id) == []
+
+
+def test_a_permanent_delete_that_finds_no_row_answers_404(world, admin_client, db, monkeypatch):
+    """Two permanent deletes of one template at the same moment: the one that commits second finds no row,
+    answers ``404 not_found`` and audits nothing, so the template is deleted and audited once. The first one
+    is stood in for by a delete committed in another session after the request loaded the template;
+    ``test_postgres_rls`` runs the real race on PostgreSQL."""
+    template = world.template("ellenkerelem")
+    template_id = template.id
+    real_count = template_service.template_draft_count
+
+    def count_then_lose_the_race(session: Any, firm_id: uuid.UUID, counted_id: uuid.UUID) -> int:
+        count = real_count(session, firm_id, counted_id)
+        db.execute(delete(Template).where(Template.id == counted_id))
+        db.commit()
+        return count
+
+    monkeypatch.setattr(template_service, "template_draft_count", count_then_lose_the_race)
+    response = admin_client.delete(f"/api/templates/{template_id}", params={"permanent": "true"})
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "not_found"
+    db.expire_all()
+    assert db.get(Template, template_id) is None
+    assert _deleted_events(db, template_id) == []
+
+
+def test_permanent_delete_is_for_firm_admins_of_the_same_firm(world, admin_client, make_client, db):
+    template = world.template("ellenkerelem")
+    for user in (world.owner, world.viewer):
+        client = make_client()
+        login(client, user)
+        response = client.delete(f"/api/templates/{template.id}", params={"permanent": "true"})
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "forbidden"
+
+    other_firm = make_firm(db)
+    other_admin = make_user(db, other_firm, role="admin")
+    other = make_client()
+    login(other, other_admin)
+    response = other.delete(f"/api/templates/{template.id}", params={"permanent": "true"})
+    unknown = other.delete(f"/api/templates/{uuid.uuid4()}", params={"permanent": "true"})
+    assert response.status_code == unknown.status_code == 404
+    assert response.json()["error"] == unknown.json()["error"]  # a real id answers like a guessed one
+    assert other.get("/api/templates").json() == []
+
+    admin_client.auto_csrf = False
+    response = admin_client.delete(f"/api/templates/{template.id}", params={"permanent": "true"})
+    assert response.status_code == 403 and response.json()["error"]["code"] == "csrf_failed"
+
+    db.expire_all()
+    stored = db.get(Template, template.id)
+    assert stored is not None and stored.is_active is True
+    assert _deleted_events(db, template.id) == []
+
+
+def test_a_deleted_starter_template_comes_back_with_install_missing_defaults(db, make_client):
+    firm = make_firm(db, name="Deshmukh & Associates", legal_profile="in")
+    admin = make_user(db, firm, role="admin", full_name="Adv. Priya Deshmukh")
+    client = make_client()
+    login(client, admin)
+    assert client.post("/api/admin/settings/install-defaults").status_code == 200
+    templates = client.get("/api/templates").json()
+    starter = next(t for t in templates if t["is_starter"] and t["language"] == "mr")
+
+    response = client.delete(f"/api/templates/{starter['id']}", params={"permanent": "true"})
+    assert response.status_code == 204, response.text
+    (event,) = _deleted_events(db, starter["id"])
+    assert event.details == {"name": starter["name"], "language": "mr", "is_starter": True, "version": 1}
+
+    installed = client.post("/api/admin/settings/install-defaults")
+    assert installed.status_code == 200, installed.text
+    assert installed.json()["template_names"] == [starter["name"]]
+    (back,) = [t for t in client.get("/api/templates").json() if t["name"] == starter["name"]]
+    assert back["id"] != starter["id"]
+    assert (back["language"], back["is_starter"], back["version"], back["sections"]) == (
+        "mr",
+        True,
+        1,
+        starter["sections"],
+    )

@@ -51,10 +51,12 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the wor
 the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
 the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite, FU-25 to FU-32 on
 2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
-left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
-#44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
-request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60) and FU-23
-the same day (pull request #61); they are under "Done".
+left), FU-33 on 2026-11-12 in the work on FU-26. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43),
+FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for
+drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on
+2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on
+2026-11-12 (pull request #65); they are under "Done". The part of FU-28 that needs no Mac was done on 2026-11-13
+(pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -98,18 +100,516 @@ the same day (pull request #61); they are under "Done".
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-25: Delete a template that no draft uses
+### FU-28: Run the journeys in Safari on macOS
+
+- **Status:** Open; the part that needs no Mac was done on 2026-11-13 (pull request #65): every journey ran in
+  Firefox and WebKit on Windows and passed, with no difference to fix or file
+  ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)). The run on a Mac and the check in
+  Safari itself remain.
+- **Raised:** 2026-11-05, in the work on FU-23 (the WebKit project).
+- **Area:** browser tests.
+- **Priority:** Low (most Indian and Hungarian firms use Chrome or Edge on Windows; a firm with Macs would use
+  Safari).
+- **Today:** `npm run e2e:browsers` runs the journeys in Playwright's WebKit (`functional-webkit`), which is Safari's
+  engine but not Safari: on Windows and Linux it lacks Safari's own networking, cookie and storage policies
+  (Intelligent Tracking Prevention among them), its fonts and its form controls. Firefox and WebKit run by hand only
+  (the owner's answer "13a"). On 2026-11-13 the whole suite of 51 tests ran once per engine on a development stack on
+  Windows (AI vision on, a Mailpit catcher, `E2E_MAIL_API`, `E2E_CLI`, freshly seeded before each run): 50 passed in
+  Firefox in 38.1 minutes and 50 in WebKit in 37.0 minutes, the lockout journey 15 skipped in both as intended
+  (Chromium only, the answer "5a"); all 51 passed in Chromium on the same stack.
+- **Why it matters:** the session cookies (`SameSite=Strict`, `vd_accounts` with `Path=/api`), `BroadcastChannel`,
+  downloads and the date fields are where browsers differ.
+- **Proposal:** a run by hand of `npm run e2e:browsers` (or the WebKit project) on a Mac, then a manual check in
+  Safari itself of sign-in with two-step verification, the account switcher across tabs, an upload, the Word download
+  and the audit log's date fields; record the result in [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) and fix or file what differs. A macOS runner in CI costs
+  ten times the Linux minutes, so only by hand.
+- **Size:** Small (a Mac is needed).
+- **How to check it once done:** a dated result per engine and the Safari check in testing.md.
+- **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
+  (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
+  vision.md and workflows.md.
+
+### FU-33: Linux baselines of the key screens and a CI run
 
 - **Status:** Open.
+- **Raised:** 2026-11-12, in the work on FU-26 (pull request #65), which changes nothing in `.github/`.
+- **Area:** browser tests (`frontend/e2e/visual/`); the CI workflow *Browser journeys*.
+- **Priority:** Low.
+- **Today:** the Playwright project `visual` compares five key screens with baselines
+  ([FU-26](#fu-26-compare-a-few-key-screens-with-screenshot-baselines)), but only the Windows baselines (`*-win32.png`)
+  exist, and only a run by hand on a Windows machine checks them. A baseline belongs to one operating system and
+  browser build, so the Linux runner of *Browser journeys* would have nothing to compare with, and the workflow does
+  not run the project.
+- **Why it matters:** a layout or theme change is caught only when someone runs `npm run e2e:visual` on Windows before
+  merging; the weekly run would catch it too.
+- **Proposal:** make the Linux baselines on the runner: a run by hand of the workflow with a step that runs `npx
+  playwright test --project=visual --update-snapshots` against its stack and uploads
+  `frontend/e2e/visual/key-screens.spec.ts-snapshots/*-linux.png` as an artifact, reviewed and committed; then a step
+  in `.github/workflows/browser-journeys.yml` that runs `npm run e2e:visual` after the journeys (about a minute) and
+  keeps the diff images with the report. Update both sets together whenever a covered screen changes on purpose.
+- **Size:** Small.
+- **How to check it once done:** the weekly run passes with the Linux baselines, and a deliberate CSS change on a
+  branch fails its run by hand with a diff image in the artifact.
+- **Where it is referenced:** [testing.md §6.2 and
+  §13](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual) (the bullet on one operating system
+  and browser build per baseline), [development.md](development.md) (§8.4 and §16), [ADR
+  0018](adr/0018-functional-end-to-end-tests-with-playwright.md), [architecture.md](architecture.md) (§12, the risk of
+  the browser tests), [requirements-traceability.md](requirements-traceability.md) (NF-14 and §10),
+  [vision.md](vision.md) (§12), [workflows.md](workflows.md) (§8), `README.md` (the functional journeys and the
+  roadmap) and FU-26.
+
+## Done
+
+### FU-26: Compare a few key screens with screenshot baselines
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  - **A project of its own:** `visual` in `frontend/playwright.config.ts`, Chromium, `default: false`, so neither `npm
+    run e2e` nor the weekly CI run starts it; its spec `frontend/e2e/visual/key-screens.spec.ts` is outside
+    `functional/`, and the `screenshots` project ignores `visual/`. Its `snapshotPathTemplate` keeps the baselines next
+    to the spec (`frontend/e2e/visual/key-screens.spec.ts-snapshots/<name>-<platform>.png`, never `docs/images/`). New
+    npm scripts: `e2e:visual` and `e2e:visual:update` (`--update-snapshots`).
+  - **Five screens:** the sign-in page and, because it costs a few lines and checks the dark theme's colours, the
+    same in the dark scheme; the dashboard of a fresh firm A lawyer named `Visual Baseline`, an editor of one case the
+    test makes (*Minta Kft. kontra Példa Zrt.*, `VB/2026/0001`), which firm A's admin deletes at the end, also after a
+    failure or a timeout (`deferCleanup`), and the lawyer deactivated; the source drawer of the sample case's facts step
+    and the draft editor of its Keresetlevél (v3), seeded and only read. The viewport, 1440×900, of each.
+  - **The same image on every run and seed:** the project fixes English (the spec reuses `functional/support.ts`,
+    which refuses another `E2E_LANG` or `E2E_FIRM`), the viewport and `deviceScaleFactor` 1, the locale en-GB (also
+    `--lang`), the time zone Europe/Budapest, the light scheme and reduced motion, with animations disabled and the
+    caret hidden; every shot waits for `settle()` of `e2e/support/app.ts` (fonts and images loaded, no spinner,
+    skeleton, toast, tooltip or scrolling). Masked: every date and time the English interface writes (`DATE_TIME`), the
+    draft editor's version picker and the dashboard's greeting of the time of day. The tolerance is two named constants
+    of the config, `VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002` (about 26 pixels of a shot) and `VISUAL_THRESHOLD = 0.1`:
+    a missing 18 px icon differs by 74 pixels, which 0.1 % (about 1,300 pixels) would let pass, and at Playwright's
+    default threshold of 0.2 the brand navy's buttons one shade lighter passed.
+  - **Baselines:** the `win32` set is committed, made on Windows 10 with the Chromium of Playwright 1.64.1 against the
+    development stack. Linux baselines for the CI runner were not made (CI is `.github/`, out of scope here): how to
+    make them, and that a baseline belongs to one operating system and browser build, is in
+    [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual); the CI run is
+    [FU-33](#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run).
+
+  How it was checked: on the development stack (SQLite, the demo provider, no Tesseract) the five tests passed twice
+  in a row unchanged (27 and 29 seconds), twice more after a fresh reseed of the database, each test alone, and
+  twice more with the final tolerance; with the pixel ratio at 0 three runs differed by no pixel at a threshold of
+  0.1, and one run by 4 pixels at a threshold of 0 (the corners of the focused e-mail field of the dark sign-in
+  page). A deliberate CSS change, the theme's light primary shade 6 instead of 7 (`frontend/src/theme.ts`), failed
+  the sign-in page, the dashboard and the draft editor with an expected, an actual and a diff image each (15,124,
+  4,627 and 6,561 pixels), shown in the line reporter's output and in the HTML report; a quote highlight 3 pixels
+  wider (`padding` in `frontend/src/styles/global.css`) failed the source drawer (3,136 pixels), and a missing icon
+  on a dashboard tile (`frontend/src/pages/DashboardPage.tsx`) failed the dashboard with the final tolerance (74
+  pixels); one more word in the dashboard case's title differed by 419 pixels and passed the first tolerance of
+  0.1 %, which is why it was lowered. Each change was reverted exactly (`git diff` shows nothing of them) and the runs
+  passed again.
+  A failed dashboard test still deleted its case and deactivated its lawyer (the file's `afterEach`; checked in the
+  stack's database). `tsc -b` and ESLint clean; the `functional` and `screenshots` projects list the same tests as
+  before, and a plain `playwright test --list` none of `visual`.
+- **Raised:** 2026-11-05, in the work on FU-23 (the item *visual comparison of key screens* of its proposal, left
+  out).
+- **Area:** browser tests (`frontend/e2e/`).
+- **Priority:** Low.
+- **Before:** the journeys checked roles, names, texts and the server's answers, and the accessibility journeys
+  contrast through axe-core, but nothing compared how a screen looks: a broken layout that keeps every label and role
+  (an overlapping panel, a missing icon, a theme colour gone wrong) passed. The screenshot specs write `docs/images/`
+  and compare nothing.
+- **Why it matters:** the published screenshots and the client demos depend on the layout, and a theme or CSS change
+  can break it without failing any test.
+- **Proposal:** `toHaveScreenshot()` baselines of a few stable screens (the sign-in page, the dashboard, the source
+  drawer, the draft editor), with dates, names and counts masked (`mask`) and animations off, kept next to the specs
+  (never in `docs/images/`), in a project of their own with `default: false` so that a plain run never needs them.
+  Baselines differ per operating system and browser build, so they belong to the machine or the CI runner that checks
+  them (for example the Linux runner of *Browser journeys*, updated with `--update-snapshots` in a run by hand).
+- **Size:** Small to Medium.
+- **How to check it once done:** a deliberate CSS change fails the comparison with a diff image in the report; an
+  unchanged run passes twice in a row.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §1, §6.1, §6.2 and §9](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual) (the projects, the files, the
+  commands, the artifacts, the defaults and the section on the baselines), `frontend/playwright.config.ts` (its
+  header), [frontend/README.md](../frontend/README.md), [development.md](development.md) (§8.4, §14 and §16),
+  [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
+  [requirements-traceability.md](requirements-traceability.md) (NF-14 and §10), [third-party.md](third-party.md),
+  [docs/README.md](README.md), [vision.md](vision.md), [workflows.md](workflows.md),
+  [architecture.md](architecture.md) (the risk of the browser tests), `README.md`, `CLAUDE.md` and FU-33.
+
+### FU-30: The firm's AI vision switch on a test stack
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  - **Simulated vision in the demo provider:** `DemoProvider.transcribe_page_image` returns a fixed page text per
+    content language from the new `backend/verdictum/ai/demo/vision_texts.json` (`ai/demo/vision.py`, schema-checked:
+    one non-empty text for each of `hu`, `en`, `hi`, `mr`), whatever the image shows, with a usage of zero tokens. Each
+    text says it is a simulated AI transcription, not the page's text, and its first line is marked `[DEMO]`,
+    `[DEMÓ]` or `[डेमो]`; Hindi ends its sentences with the danda, Marathi, Hungarian and English with the full stop,
+    and each is detected as its own language (no `language_mismatch`). The log line `ai.demo.vision_ocr_simulated`
+    names only the image size and the language. The Hungarian prompts, sample files, demo fixtures and golden
+    snapshots are unchanged.
+  - **The same gates as the real provider:** `_vision_transcriber` in `services/ingestion/pipeline.py` lost its two demo
+    exclusions (the `llm_provider == "demo"` check and the `provider.name == "demo"` early return), nothing else: vision
+    still needs `VERDICTUM_OCR_VISION_FALLBACK=true`, the firm's `ocr_vision_fallback` and budget left (checked before
+    every page; a budget of 0 skips it), and is tried only for a page whose text layer is too thin when Tesseract is
+    missing, switched off, has no model for the language or failed, or reads below the language's threshold. The call
+    is recorded like a real one: method `vision`, an `ocr.vision` usage row (provider `demo`, model `demo-offline`) at
+    $0, so `_note_budget_thresholds` never fires a budget alert for it. `/api/meta` reports
+    `ocr_vision_fallback` as the setting is (`api/users.py`), so the firm's switch is editable on a demo stack with the
+    setting on. The default of `VERDICTUM_OCR_VISION_FALLBACK` stays `false`.
+  - **Where the setting was already true with the demo provider:** nowhere that runs. `docker-compose.yml`,
+    `.env.example` (and so the CI stack of *Browser journeys*, which copies it) and `config.py` default to `false`;
+    `ci.yml` and the seed do not set it (the seed sets only the firms' own switches: on for the two Hungarian firms by
+    their profile, off for firm C); in the tests only `test_meta_reports_the_vision_fallback` (`demo`, `true` gave
+    `false`), `test_vision_is_never_used_in_demo_mode` and the two `test_vision_ocr_is_unavailable_in_demo_mode*` of
+    `test_ai_demo.py` combined them, and they asserted the old behaviour; they were changed to the new one (the demo
+    case now gives `true`, with `demo`, `false` added) and replaced by tests of the simulated reading. Behaviour
+    changes only on a stack that sets the switch on with the demo provider: there the Hungarian demo firms' scans (their
+    own switch is on), the seed's scanned invoice included when the seed runs with it, get the demo text where
+    Tesseract is missing or not confident.
+  - **The firm's own switch:** `firms.ocr_vision_fallback` defaults to the legal profile's value (`True` for `hu`,
+    `False` for `in`; `models/tenancy.py`), not to the deployment switch, so with the setting on firm A's and firm B's
+    scans go through the simulated vision and firm C's do not until its admin switches it on.
+  - **Journeys:** new journey 50 (`india.spec.ts`, firm C's admin; firm C because the AI vision upload hints show only
+    for Hindi and Marathi): with the setting off (`/api/meta`) it checks the read-only switch and its note and skips
+    the rest with the annotation `vision`; otherwise it switches the firm's switch on in *Admin > Settings* (`PATCH
+    {ocr_vision_fallback: true}`, one `settings.updated` entry `{from: false, to: true}`, `/api/auth/me` following),
+    checks the Hindi and Marathi upload hints (re-read by AI vision; none for English), uploads `hi_clean.pdf` and
+    `mr_degraded.pdf` of `samples/ocr-smoke/` and finds each page read with method `vision` and exactly the demo text,
+    shown as *AI transcription* without a confidence badge, with `lang` and the OCR badge, and one `ocr.vision` call
+    each at $0 among the usage report's recent calls of the case; switched off again (audited `{from: true, to:
+    false}`) the hints say re-reading is off and `mr_clean.pdf` is not read by AI vision, with no new call. A scan that
+    Tesseract reads at or above 83 is recorded as not sent to AI vision (no committed scan reads below the threshold:
+    the Docker stack reads the proof pages at about 92). Firm C's switch is restored to the seed's `false` through
+    `deferCleanup`, also after a timeout. Journeys 02 and 40 got a third branch, AI vision (method `vision`, the
+    shared `expectVisionPage` and `demoVisionText` of `functional/support.ts`, which reads the backend's JSON file),
+    taken only where `/api/meta` (and in 40 the firm's own switch from `/api/auth/me`) has it on; journey 40's upload
+    hints now follow both switches instead of the deployment's alone, so they no longer assume firm C's switch.
+    Journey 20 needed no change (it already read the deployment switch). The viewer note of OB-20 is unchanged: a
+    page AI vision read has text, so neither *empty page* message shows.
+
+  How it was checked: backend tests of the simulated reading and its gates, with the real `DemoProvider` (no test
+  double): `test_ai_demo.py` (the text per language, deterministic whatever the image, marked, the sentence ends, its
+  stored form unchanged by `normalize_text`, not a text of the Hungarian fixtures, $0, the log line without the text, an
+  unknown language, a malformed file refused) and `test_ingestion_pipeline.py`
+  (`test_the_demo_provider_simulates_vision_ocr_at_no_cost`: method `vision`, the Hungarian text, detected `hu`, an
+  `ocr.vision` row of `demo-offline` at $0 and no budget alert at 95 % of the budget; the per-language test for
+  `en`, `hi`, `mr` without `language_mismatch`; the gates: the deployment switch, the firm's switch, a used-up
+  budget; the trigger: 59 goes to vision, 60 stays Tesseract), plus
+  `test_users_api.py`; 108 tests of the three files passed on SQLite, and the vision tests of `test_ingestion_pipeline`
+  and `test_users_api` (26) on PostgreSQL 17 (`deploy/scripts/test-pg.sh`); the golden, demo-fixture, prompt-hash and
+  extraction tests passed unchanged; ruff, ruff format and mypy `--strict` clean. On a development stack (SQLite, the
+  demo provider, no Tesseract) with `VERDICTUM_OCR_VISION_FALLBACK=true`, journey 50 passed twice in a row and alone
+  (22 and 20 seconds), and failed while the demo provider returned the English text for every language
+  (`language_mismatch` on the Hindi scan; reverted exactly); journeys 02, 03, 20, 26, 33, 34, 40 and 46 passed (02 and
+  40 in the AI vision branch, 40 also with firm C's switch on); with the setting off journey 50 passed with only the
+  read-only check, and 02, 20 and 40 passed in their earlier branches. `tsc -b` and ESLint clean.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 20 checks only the read-only state).
+- **Area:** browser tests; firm settings (`frontend/src/features/admin/FirmSettingsCard.tsx`); the demo provider.
+- **Priority:** Low.
+- **Before:** the firm's *AI vision for scans* switch could be changed only when the deployment switch was on, and
+  `/api/meta` reported the deployment switch as off whenever the provider was the demo provider (`ocr_vision_fallback =
+  settings.ocr_vision_fallback and settings.llm_provider != "demo"` in `backend/verdictum/api/users.py`), whatever
+  `VERDICTUM_OCR_VISION_FALLBACK` said; ingestion never called vision with the demo provider either. So on every test
+  stack the switch was read-only, and journey 20 checked that state, its note and, through the API, the profile
+  switch's side effect on it.
+- **Why it matters:** saving the switch, its audit entry (`settings.updated`) and the upload hints that follow it were
+  tested only through the API and in components.
+- **Proposal:** let the demo provider simulate vision OCR (a deterministic text for the proof scans, marked as demo
+  output, at no cost) when `VERDICTUM_OCR_VISION_FALLBACK=true`, so that `/api/meta` may report it on with the demo
+  provider; then a journey switches the firm's setting on and off (audited), uploads a low-confidence scan and finds
+  its page read with method `vision`. Without such a simulation, a run by hand on a stack with the real provider is
+  the only way, and it costs money (the owner's go-ahead first).
+- **Size:** Medium.
+- **How to check it once done:** on a test stack with the setting on, the switch is editable, its change is audited,
+  and a page read by the simulated vision shows the vision badge; with the setting off nothing changes for the
+  existing journeys.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) and the security control table,
+  [frontend/e2e/README.md](../frontend/e2e/README.md) (the stack, the scan journeys' branches, the journey tables, the
+  data policy, the results and the defaults), [api.md](api.md) (`/api/meta`, `ocr_unavailable`),
+  [deployment.md](deployment.md) (§5 and §8.1), [development.md](development.md) (§8.3 and §9),
+  [ai-costs.md](ai-costs.md), [ai-pipeline.md](ai-pipeline.md), [security.md](security.md#vision-ocr-what-is-sent),
+  [operations.md](operations.md), [data-model.md](data-model.md), [prompts.md](prompts.md),
+  [building-blocks.md](building-blocks.md), [translations.md](translations.md), [ADR
+  0007](adr/0007-tesseract-ocr-with-vision-fallback.md), [ADR 0012](adr/0012-offline-demo-provider.md), [ADR
+  0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
+  [requirements-traceability.md](requirements-traceability.md) (FR-07, NF-14), the journey counts in `README.md`,
+  `CLAUDE.md` and the other documents, `docker-compose.yml` and `.env.example`.
+
+### FU-27: Check the batch-draft e-mail in a mail catcher
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  - **The catcher:** Mailpit 1.32.0 (of 2026-10-22, the newest release at least two weeks old), pinned by digest
+    (`axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498`), is the
+    service `mailpit` of `docker-compose.yml` under the compose profile `mail`, so a plain `docker compose up` does not
+    start it (only `--profile mail` does, or naming the service): its web page and API on `127.0.0.1` only (port
+    `VERDICTUM_MAIL_CATCHER_PORT`, default 8025), its SMTP port 1025 on the compose network only (`egress`, the
+    worker's), the shared hardening (read-only root, no capabilities) as the user `nobody` (65534; the image would run
+    as root), its version check off. The stack sends to it with `VERDICTUM_SMTP_HOST=mailpit`,
+    `VERDICTUM_SMTP_PORT=1025`, `VERDICTUM_SMTP_SECURITY=none` and a sender (commented lines in `.env.example`). A
+    test aid, never for production ([deployment.md §5.10](deployment.md#510-outgoing-e-mail-smtp),
+    [security.md](security.md#outgoing-e-mail)).
+  - **Journey 38:** the draft is now started by a fresh firm A lawyer, an editor of the admin's case, so that its
+    e-mail goes to an address of the run's own. With `E2E_MAIL_API` (the catcher's address;
+    `frontend/e2e/functional/support-mail.ts`) a second fresh lawyer, who picked Hungarian on the invitation page,
+    starts a second batch draft through the API, and a new step reads each lawyer's message (only messages to that
+    address; it deletes only the ones it read): to that lawyer only, without a copy; plain text marked
+    `Auto-Submitted: auto-generated`; the subject and the whole text exactly the backend's own in the lawyer's
+    interface language (read from `TEXTS` of `services/draft_emails.py`, filled with the name, the firm, the draft's
+    day and the link); the link the draft's page with ids only, which, followed in the lawyer's signed-in page, shows
+    the draft's editor (in Hungarian for the second lawyer); none of the case's title and reference, the template's
+    and the drafts' names, the document's file name and lines, or the drafts' paragraphs in it. Without the variable
+    the step is skipped with the annotation `E2E_MAIL_API` (the CI stack has no catcher); with it, a stack that sends
+    no e-mail (`email_enabled` false) fails at once, before the batch wait. The editor's line that says whether an
+    e-mail will be sent follows `/api/meta` as before.
+
+  How it was checked: on a development stack with one Mailpit container and the API sending to it
+  (`VERDICTUM_SMTP_HOST=127.0.0.1`, port 1025, `none`), journey 38 passed twice in a row and alone with
+  `E2E_MAIL_API=http://127.0.0.1:8025` (58 and 59 seconds), without the variable (the step skipped and annotated), and
+  with e-mail off on the stack (the banner's "check back" line); journey 22, which also reads `email_enabled`, passed
+  with e-mail on. With `compose_email` changed to write English whatever the recipient's language, the journey failed
+  at the Hungarian lawyer's subject; the change was reverted exactly (`git diff` showed nothing), the API restarted,
+  and the passes above came after. `docker compose --env-file .env.example config` passes with and without
+  `--profile mail`; the compose service, started once on a throwaway compose project (`--profile mail up -d
+  mailpit`), became healthy as `nobody` and kept a test message in its `/tmp`, and a dry run showed that naming the
+  service starts it without the profile. The backend tests already cover the Hungarian e-mail of a Hungarian user
+  (`test_a_ready_batch_draft_is_mailed_once_to_the_lawyer_who_started_it` and
+  `test_the_email_is_written_in_the_recipients_language` in `backend/tests/test_draft_emails.py`). The places that
+  still called the AI budget alert the only e-mail (`README.md`, [operations.md](operations.md),
+  [workflows.md](workflows.md) §8, [third-party.md](third-party.md) §11, [security.md](security.md),
+  [requirements-traceability.md](requirements-traceability.md) FR-32 and §10) now name the batch-draft e-mail too.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 38 checks the batch draft but not its e-mail).
+- **Area:** browser tests; outgoing e-mail (`backend/verdictum/services/draft_emails.py`, `services/mail.py`).
+- **Priority:** Low.
+- **Before:** journey 38 waited for a batch draft in demo mode and checked the editor's line that says whether an
+  e-mail will be sent (`email_enabled` of `/api/meta`); the stacks of the journeys had no SMTP server, so no e-mail was
+  sent and none was read. The e-mail code was tested only against a fake `smtplib` ([testing.md
+  §13](testing.md#13-gaps-and-next-steps)). The AI budget alert e-mails need a charged usage row, which the demo
+  provider never writes (it costs nothing), so they still cannot be reached from a browser without a paid call.
+- **Why it matters:** the lawyer learns that a batch draft is ready only from that e-mail; its link, language and
+  recipient were not checked end to end.
+- **Proposal:** a mail catcher such as Mailpit as an optional service of the test stack (`VERDICTUM_SMTP_HOST`
+  pointing at it, `VERDICTUM_SMTP_SECURITY=none`), and a step in journey 38 that reads the message through the
+  catcher's API when its address is given (an `E2E_MAIL_API` variable, skipped with an annotation when unset, like
+  `E2E_CLI`): the recipient is the lawyer who started the draft, the subject and text are in their interface language,
+  the link opens the draft, and no document text is in the message.
+- **Size:** Small.
+- **How to check it once done:** the step passes against a stack with the catcher and is skipped with its annotation
+  without it; a draft started by a Hungarian user gets a Hungarian e-mail.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright), [frontend/e2e/README.md](../frontend/e2e/README.md)
+  (the mail catcher, the journey tables, the limits and the defaults), [deployment.md](deployment.md) (§1, §5.7 and
+  §5.10), [development.md](development.md) (§8.3), [security.md](security.md#outgoing-e-mail),
+  [third-party.md](third-party.md#9-container-images-and-system-packages), `docker-compose.yml` and `.env.example`.
+
+### FU-32: AI output on a Hindi case
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  A new journey, 49 (`frontend/e2e/functional/india.spec.ts`, the next free number of the India, languages and
+  platforms group), runs on a Hindi case: the seed has none (its Indian cases are English), so firm C's advocate
+  makes one through the API (case type `cheque_dishonour`, stage `pre_litigation`, case language Hindi) with the
+  Hindi receipt (the case's language) and the English notice and ledger of `samples/in/`, and adds the clerk as an
+  editor. Then:
+  - the clerk, in their Hindi interface, asks a Hindi question the receipt answers ("माल किस हालत में प्राप्त हुआ?",
+    in what condition were the goods received?): the answer opens with the Hindi frame, its closing line is Hindi and
+    ends with the danda (`।`), not a full stop; its citations include the receipt, every chip is verified, and the
+    source drawer, in Hindi, shows the passage as verified;
+  - the advocate, in their Marathi interface, asks a Hindi question no document answers ("मानसून के मौसम का
+    पूर्वानुमान क्या है?"): the answer is exactly the Hindi "no answer", ending with the danda, without citations, and
+    the Marathi one is nowhere on the page (the case language decides the answer's language, never the interface);
+  - the clerk drafts from the Hindi s.138 legal notice, which the new-draft dialog offers with its Hindi language
+    badge: the stored version has `output_language` `hi`, exactly the template's sections, each with a Hindi title
+    and Hindi in every paragraph (English quotes stay English inside), the cheque number and the amount from the
+    documents and no Hungarian marker, and the editor marks the paragraphs `lang="hi"` and nothing else.
+
+  It makes 3 AI requests per run (the clerk's question and draft, the advocate's question) and 3 uploads of the
+  advocate; the case is deleted at the end, also after a timeout (`deferCleanup`; `india.spec.ts` now has the
+  `afterEach` that runs it). How it was checked: journey 49 passed on a development stack twice in a row and alone
+  (26 and 36 seconds), and journeys 41 and 42 passed after the change (journey 41 shares the `ask` helper, which now
+  takes the interface language). With the Hindi closing line of the demo provider (`ANSWER_TEXTS["hi"]` of
+  `backend/verdictum/ai/demo/qa.py`) changed to end with a full stop, the journey failed at the question's danda
+  check; with the Hindi "no answer" changed the same way, it failed at the unanswerable question; each change was
+  reverted exactly (`git diff` showed nothing), the API restarted, and the two passes above came after.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 41 drives a Marathi case only).
+- **Area:** browser tests; the India profile.
+- **Priority:** Low.
+- **Before:** journey 41 checked a Q&A answer in Marathi (the Marathi frame, the full stop and no danda), the facts
+  step's verified Devanagari quotes and a draft written in Marathi. No journey asked a question on a Hindi case or
+  drafted from a Hindi starter template, where answers end with the danda (`।`). The demo analysis writes English prose
+  whatever the case language (`backend/verdictum/ai/demo/analysis/heuristics_in.py`), so analysis prose cannot be
+  checked for language (journey 49 does not run an analysis either).
+- **Why it matters:** the Hindi and Marathi rules differ exactly where a regression would be silent (the sentence end,
+  the "no answer" text, the output language of a draft).
+- **Proposal:** a journey as firm C's clerk (Hindi interface) or advocate on a Hindi case: a Hindi question answered
+  with the Hindi frame ending with `।` and verified citations, an unanswerable one with the Hindi "no answer", and a
+  draft from the Hindi s.138 legal notice with `output_language` `hi` and `lang=hi` paragraphs. It costs up to 3 AI
+  requests of that account per run.
+- **Size:** Small.
+- **How to check it once done:** the journey passes twice in a row and alone, and fails when the Hindi answer frame is
+  changed to end with a full stop.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright), [frontend/e2e/README.md](../frontend/e2e/README.md)
+  (the journey tables and the limits), [translations.md](translations.md) (the journey's Hindi questions) and every
+  place that counts the journeys.
+
+### FU-31: Upload refusals that need special files
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  Journey 34 (`frontend/e2e/functional/case-documents.spec.ts`) now uploads one selection of eleven files instead of
+  seven. Four of them are made in the test by new helpers of `frontend/e2e/functional/support-g3.ts`, next to
+  `docxWithMacros`:
+  - a password-protected PDF (`passwordProtectedPdf`: one page whose text is encrypted with the standard security
+    handler, RC4 with a 40-bit key; PDFium opens it only with the user password), refused with `pdf_encrypted`;
+  - a PDF of blank pages, one more than the page limit (`blankPdf`), refused with `too_many_pages`;
+  - a Word file with an added part of 4 MiB deflated to about 4 KB (`docxCompressionBomb`; `zipArchive` can now
+    deflate a file), refused with `archive_suspicious`;
+  - a Word file whose settings attach a template through an external relationship to an `https:` address under
+    `.invalid` (`docxWithRemoteTemplate`), refused with `macro_not_allowed`.
+
+  The journey checks each translated reason in the upload list, that 8 of the 11 files were sent, and the code and
+  details of every refusal the server sent (`recordRefusals`): the reasons `content_mismatch`, `vba_project`,
+  `compression_ratio` and `remote_template`, no details for `pdf_encrypted`, and `page_count` 501 against
+  `max_pages` 500. Only the two accepted Word files reach the case. `/api/meta` does not expose
+  `VERDICTUM_MAX_PAGES`, so the journey assumes its default, 500 (`STACK_MAX_PAGES` in the spec, listed under
+  "Defaults you can change" in [frontend/e2e/README.md](../frontend/e2e/README.md#defaults-you-can-change)). On a
+  stack with a higher limit the journey fails at that file with a message that names the constant; with a lower one
+  it fails at the refusal's `max_pages`. The server's own size limit stays with the backend tests.
+
+  How it was checked:
+  - The four files were written out once and read by the backend's `validate_upload`: it refused each with the
+    expected code and reason.
+  - PDFium refused the PDF without a password (error 4) and opened it with the user password, and its page text read
+    back.
+  - The blank PDF has 501 pages and passes a limit of 501.
+  - Journey 34 passed on a development stack twice in a row and alone (29 and 23 seconds).
+  - With `STACK_MAX_PAGES` set to 499 for one run, the journey failed at the 500-page file with the constant's
+    message.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 34 covered the refusals that need no special file).
+- **Area:** browser tests; upload validation (`backend/verdictum/services/ingestion/validate.py`).
+- **Priority:** Low (the backend tests cover each refusal with files made in memory by
+  `backend/tests/fixtures/ingestion/builders.py`).
+- **Before:** journey 34 checked in a browser the refusals of a wrong type, a size over the limit (in the browser
+  only), an empty file, a text file named `.pdf`, a Word file with macros and a `.docm`. It did not check a
+  password-protected PDF (`pdf_encrypted`), a PDF with more pages than allowed (`too_many_pages`,
+  `VERDICTUM_MAX_PAGES`, 500 by default), a compression bomb (`archive_suspicious`), a Word file with a remote
+  template (`macro_not_allowed`), or the server's own size limit (it would upload 26 MB per run).
+- **Why it matters:** each refusal has its own translated reason in the upload list, which only the component tests
+  checked, against a mocked API.
+- **Proposal:** make those files in the test (as `docxWithMacros` and `unreadableDocx` do: a small encrypted PDF, a
+  PDF of blank pages one more than the stack's page limit, a DOCX whose parts inflate past the allowed ratio, a DOCX
+  with an external `attachedTemplate`) and upload them in one selection in journey 34 or a new journey, checking each
+  translated reason and that nothing reaches the case. The server's size limit can stay with the backend tests.
+- **Size:** Small.
+- **How to check it once done:** the journey shows each reason, and the case has no document of the refused files.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps),
+  [security.md](security.md#security-testing).
+
+### FU-29: The second lockout and the 4-hour cap in a browser
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  A second test-only CLI command next to `expire-invitation`, `python -m verdictum.cli expire-lock --email <address>`
+  (`backend/verdictum/cli.py`, [development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock)), lets the
+  running sign-in lock of an account end now (`locked_until` set to now) and keeps `failed_login_count`, so the next
+  wrong password locks for twice as long. It audits the new action `user.lock_expired` without an actor in the user's
+  firm (`{failed_count, via: "cli"}`; the audit log labels it in all four languages) and exits 2, changing nothing,
+  for an unknown or invalid address and for an account that is not locked. Like `expire-invitation` it works in every
+  deployment, but for `expire-lock` that is the agent's default, taken by analogy with the owner's answer 19a for
+  `expire-invitation` ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)), and
+  the product owner's answer is pending: it lets in no one an administrator's *Unlock sign-in* would not, and the count
+  it keeps makes the next lock longer. Journey 15 now, with `E2E_CLI` (without it the step is skipped with the
+  annotation `E2E_CLI`), ends each lock with the command and types one more wrong password, up to the failure count 10
+  (`LAST_FAILED_COUNT` in `frontend/e2e/functional/accounts.spec.ts`): after the sixth the correct password gets "Please
+  try again in 30 minutes.", after the tenth "Please try again in 4 hours." (the cap, not 8 hours; `WAIT_SHOWN_AT`); the
+  locks in between are checked in their `auth.login.locked` entries (`lock_seconds` 900, doubling to 14,400 and staying
+  there). *Admin > Users* shows no *Locked* badge after the first end, with the count kept, and the badge again before
+  *Unlock sign-in*. The journeys' `retryAfterHint` (`support-g1.ts`) formats hours as the app does. With `E2E_CLI` the
+  journey uses 13 failed sign-ins of the IP instead of 6 (the suite's share with the rate limits on is now at most 15
+  per Chromium run, [frontend/e2e/README.md](../frontend/e2e/README.md#limits-when-the-rate-limits-are-on)). Checked
+  with pytest (`test_cli_worker.py`: a lock ended with the count kept, then locks of 30 and 60 minutes after the next
+  wrong passwords, the audit rows, the correct password signing in and resetting the count, a further run refused; an
+  unknown and an invalid address, an account never locked, one with failures below the threshold and one whose lock has
+  run out refused and left unchanged), on PostgreSQL 17 with `test-pg.sh -k expire`
+  (`test_postgres_rls.py::test_cli_expire_lock_runs_as_the_app_role`: as the application role, the audit row visible
+  only in the user's firm), with Vitest (the audit label in `pages/__tests__/AdminAuditPage.test.tsx`, the bundle
+  parity) and with journey 15 on a development stack: twice in a row and alone with `E2E_CLI` (its new step took 22
+  seconds), and once without it (the step skipped and annotated).
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 15 covered the first lockout only).
+- **Area:** browser tests; sign-in (`backend/verdictum/api/auth.py`, `_lock_duration`); the CLI
+  (`backend/verdictum/cli.py`).
+- **Priority:** Low (the backend tests freeze the clock and cover the doubling and the cap).
+- **Before:** five consecutive wrong passwords lock an account for 15 minutes; each further failure after the lock has
+  run out doubles it, up to 4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX`). While the account is locked, a sign-in is refused
+  without counting, so the next failure can only come after the first lock has expired: a browser journey would wait
+  15 minutes, and an administrator's *Unlock sign-in* resets the count instead. Journey 15 checked the first lock and
+  the unlock.
+- **Why it matters:** the message the user sees with a longer wait (30 minutes, then hours:
+  `errors:alert.retry_after`) and the badge in *Admin > Users* were checked in a browser for 15 minutes only.
+- **Proposal:** a second test-only CLI command next to `expire-invitation`, for example `expire-lock --email
+  <address>`, that lets a running lock end now and keeps the failure count (audited like `invitation.expired`); then a
+  step in journey 15: one more wrong password locks for 30 minutes (the translated wait), and with the count set high
+  enough the cap of 4 hours. It costs failed sign-ins of the IP, so it needs the rate limits off (as the suite does).
+- **Size:** Small.
+- **How to check it once done:** pytest for the command (as for `expire-invitation`), and the journey step shows
+  "Please try again in 30 minutes." and then the 4-hour wait.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also
+  [development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli) (and its Defaults), [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright), [security.md](security.md) (the testing aid),
+  [translations.md](translations.md) and [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md).
+
+### FU-25: Delete a template that no draft uses
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  `DELETE /api/templates/{template_id}?permanent=true` (firm admins only) deletes a template, active or inactive, that
+  no draft of the firm was made from, audited as the new action `template.deleted` with `{name, language, is_starter,
+  version}`. While a draft refers to it, the answer is `409 template_in_use` with `details.draft_count` and the template
+  stays unchanged; the foreign key `drafts.template_id` refuses the delete in the database too, also for a draft made at
+  the same moment (the same `409`). A new draft that a committed delete beats is refused with `422 invalid_template`, as
+  for a missing template (not a `500`), and of two permanent deletes at the same moment the second finds no row and
+  answers `404`, so the template is deleted and audited once. Another firm's template answers `404`, a lawyer or an
+  assistant `403`. No schema change. Template responses carry `draft_count` for firm admins (`null` for the other
+  roles), so the editor (`frontend/src/features/templates/TemplateForm.tsx`) offers *Delete permanently* only at 0, not
+  while the form has unsaved changes, with a confirmation that names *Install missing defaults* and says that it cannot
+  be undone, and then returns to the template list; for a template that drafts use it shows their number and why it can
+  only be deactivated, and a `409` in between reloads the template and says why in a notification. A starter or default
+  template deleted this way comes back with *Install missing defaults*. The audit log labels the new action in all four
+  languages. Journeys 28, 36 and 38 delete their templates at the end (`deferTemplateDeletion` in
+  `frontend/e2e/functional/support-g3.ts`, registered after the case that holds the template's draft; journey 36 in the
+  editor), so they leave no template behind. Checked with pytest (`test_templates_api.py`: an unused and an inactive
+  template deleted, `204`, the row gone, the audit row; `409 template_in_use` for a template two drafts use, unchanged;
+  the foreign key refusing a draft the count missed; a delete that finds no row, `404` without an audit row; `404` for
+  another firm's admin, `403` for a lawyer and an assistant, the CSRF check; a deleted Marathi starter template back
+  after *Install missing defaults*; `draft_count` for admins only; `test_drafts_api.py`: `422 invalid_template` for a
+  draft whose template is deleted meanwhile), on PostgreSQL 17 with `test-pg.sh -k`
+  (`test_postgres_rls.py::test_template_permanent_delete_as_the_app_role`, as the application role: the `DELETE` grant,
+  RLS hiding another firm's template, the foreign key, and the API flow with `204`, `409` and `404`;
+  `test_template_permanent_delete_races_as_the_app_role`: a second permanent delete and a new draft that wait for
+  another transaction's uncommitted delete of the template answer `404` and `422` once it commits, and nothing is
+  audited; and the new tests of `test_templates_api.py` and `test_drafts_api.py`), with Vitest
+  (`pages/__tests__/TemplatePages.test.tsx`: the button, its confirmation and the way back to the list, the note for a
+  template that drafts use, the `409`; `api/__tests__/templates.test.ts`; the audit label in
+  `pages/__tests__/AdminAuditPage.test.tsx`) and with journeys 28, 36 and 38 on a development stack, each twice in a
+  row and alone, with no `E2E template` left in its database afterwards.
 - **Raised:** 2026-11-05, in the work on FU-23, at the product owner's answer "3a" ("accept the leftovers and add a
   follow-up for deleting templates that no draft uses",
   [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)).
 - **Area:** templates (`backend/verdictum/api/templates.py`, `services/templates.py`; the template editor in
   `frontend/src/features/templates/`).
 - **Priority:** Low (an inactive template is hidden unless *Include inactive templates* is on; nobody is blocked).
-- **Today:** `DELETE /api/templates/{template_id}` only deactivates a template (soft delete, `template.updated` with
-  `change: "deactivated"`), so that existing drafts keep it (`drafts.template_id` refers to it); there is no hard
-  delete. A template made by mistake, or by a test, stays in the firm for good. Browser journeys 28, 36 and 38 leave
+- **Before:** `DELETE /api/templates/{template_id}` only deactivated a template (soft delete, `template.updated` with
+  `change: "deactivated"`), so that existing drafts keep it (`drafts.template_id` refers to it); there was no hard
+  delete. A template made by mistake, or by a test, stayed in the firm for good. Browser journeys 28, 36 and 38 left
   one inactive `E2E template <stamp>-<n>` each per run in firm A ([frontend/e2e/README.md, Data
   policy](../frontend/e2e/README.md#data-policy)).
 - **Why it matters:** the inactive list grows with every template that was tried and dropped, and with every journey
@@ -126,169 +626,10 @@ the same day (pull request #61); they are under "Done".
   (`404`), a lawyer (`403`); Vitest for the button and its confirmation; journeys 28, 36 and 38 leave no template
   behind.
 - **Where it is referenced:** [frontend/e2e/README.md](../frontend/e2e/README.md#defaults-you-can-change), [testing.md
-  §6.1](testing.md#61-functional-browser-journeys-playwright),
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05).
-
-### FU-26: Compare a few key screens with screenshot baselines
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (the item *visual comparison of key screens* of its proposal, left
-  out).
-- **Area:** browser tests (`frontend/e2e/functional/`).
-- **Priority:** Low.
-- **Today:** the journeys check roles, names, texts and the server's answers, and the accessibility journeys check
-  contrast through axe-core, but nothing compares how a screen looks: a broken layout that keeps every label and role
-  (an overlapping panel, a missing icon, a theme colour gone wrong) passes. The screenshot specs write `docs/images/`
-  and compare nothing.
-- **Why it matters:** the published screenshots and the client demos depend on the layout, and a theme or CSS change
-  can break it without failing any test.
-- **Proposal:** `toHaveScreenshot()` baselines of a few stable screens (the sign-in page, the dashboard, the source
-  drawer, the draft editor), with dates, names and counts masked (`mask`) and animations off, kept next to the specs
-  (never in `docs/images/`), in a project of their own with `default: false` so that a plain run never needs them.
-  Baselines differ per operating system and browser build, so they belong to the machine or the CI runner that checks
-  them (for example the Linux runner of *Browser journeys*, updated with `--update-snapshots` in a run by hand).
-- **Size:** Small to Medium.
-- **How to check it once done:** a deliberate CSS change fails the comparison with a diff image in the report; an
-  unchanged run passes twice in a row.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-27: Check the batch-draft e-mail in a mail catcher
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 38 checks the batch draft but not its e-mail).
-- **Area:** browser tests; outgoing e-mail (`backend/verdictum/services/draft_emails.py`, `services/mail.py`).
-- **Priority:** Low.
-- **Today:** journey 38 waits for a batch draft in demo mode and checks the editor's line that says whether an e-mail
-  will be sent (`email_enabled` of `/api/meta`); the stacks of the journeys have no SMTP server, so no e-mail is sent
-  and none is read. The e-mail code is tested only against a fake `smtplib` ([testing.md
-  §13](testing.md#13-gaps-and-next-steps)). The AI budget alert e-mails need a charged usage row, which the demo
-  provider never writes (it costs nothing), so they cannot be reached from a browser without a paid call.
-- **Why it matters:** the lawyer learns that a batch draft is ready only from that e-mail; its link, language and
-  recipient are not checked end to end.
-- **Proposal:** a mail catcher such as Mailpit as an optional service of the test stack (`VERDICTUM_SMTP_HOST`
-  pointing at it, `VERDICTUM_SMTP_SECURITY=none`), and a step in journey 38 that reads the message through the
-  catcher's API when its address is given (an `E2E_MAIL_API` variable, skipped with an annotation when unset, like
-  `E2E_CLI`): the recipient is the lawyer who started the draft, the subject and text are in their interface language,
-  the link opens the draft, and no document text is in the message.
-- **Size:** Small.
-- **How to check it once done:** the step passes against a stack with the catcher and is skipped with its annotation
-  without it; a draft started by a Hungarian user gets a Hungarian e-mail.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-28: Run the journeys in Safari on macOS
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (the WebKit project).
-- **Area:** browser tests.
-- **Priority:** Low (most Indian and Hungarian firms use Chrome or Edge on Windows; a firm with Macs would use
-  Safari).
-- **Today:** `npm run e2e:browsers` runs the journeys in Playwright's WebKit (`functional-webkit`), which is Safari's
-  engine but not Safari: on Windows and Linux it lacks Safari's own networking, cookie and storage policies
-  (Intelligent Tracking Prevention among them), its fonts and its form controls. Firefox and WebKit run by hand only
-  (the owner's answer "13a"), and most journeys of 2026-11-05 have not run there yet.
-- **Why it matters:** the session cookies (`SameSite=Strict`, `vd_accounts` with `Path=/api`), `BroadcastChannel`,
-  downloads and the date fields are where browsers differ.
-- **Proposal:** a run by hand of `npm run e2e:browsers` (or the WebKit project) on a Mac, then a manual check in
-  Safari itself of sign-in with two-step verification, the account switcher across tabs, an upload, the Word download
-  and the audit log's date fields; record the result in [testing.md
-  §6.1](testing.md#61-functional-browser-journeys-playwright) and fix or file what differs. A macOS runner in CI costs
-  ten times the Linux minutes, so only by hand.
-- **Size:** Small (a Mac is needed).
-- **How to check it once done:** a dated result per engine and the Safari check in testing.md.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-29: The second lockout and the 4-hour cap in a browser
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 15 covers the first lockout only).
-- **Area:** browser tests; sign-in (`backend/verdictum/api/auth.py`, `_lock_duration`).
-- **Priority:** Low (the backend tests freeze the clock and cover the doubling and the cap).
-- **Today:** five consecutive wrong passwords lock an account for 15 minutes; each further failure after the lock has
-  run out doubles it, up to 4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX`). While the account is locked, a sign-in is refused
-  without counting, so the next failure can only come after the first lock has expired: a browser journey would wait
-  15 minutes, and an administrator's *Unlock sign-in* resets the count instead. Journey 15 checks the first lock and
-  the unlock.
-- **Why it matters:** the message the user sees with a longer wait (30 minutes, then hours:
-  `errors:alert.retry_after`) and the badge in *Admin > Users* are checked in a browser for 15 minutes only.
-- **Proposal:** a second test-only CLI command next to `expire-invitation`, for example `expire-lock --email
-  <address>`, that lets a running lock end now and keeps the failure count (audited like `invitation.expired`); then a
-  step in journey 15: one more wrong password locks for 30 minutes (the translated wait), and with the count set high
-  enough the cap of 4 hours. It costs failed sign-ins of the IP, so it needs the rate limits off (as the suite does).
-- **Size:** Small.
-- **How to check it once done:** pytest for the command (as for `expire-invitation`), and the journey step shows
-  "Please try again in 30 minutes." and then the 4-hour wait.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-30: The firm's AI vision switch on a test stack
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 20 checks only the read-only state).
-- **Area:** browser tests; firm settings (`frontend/src/features/admin/FirmSettingsCard.tsx`); the demo provider.
-- **Priority:** Low.
-- **Today:** the firm's *AI vision for scans* switch can be changed only when the deployment switch is on, and
-  `/api/meta` reports the deployment switch as off whenever the provider is the demo provider (`ocr_vision_fallback =
-  settings.ocr_vision_fallback and settings.llm_provider != "demo"` in `backend/verdictum/api/users.py`), whatever
-  `VERDICTUM_OCR_VISION_FALLBACK` says; ingestion never calls vision with the demo provider either. So on every test
-  stack the switch is read-only, and journey 20 checks that state, its note and, through the API, the profile switch's
-  side effect on it.
-- **Why it matters:** saving the switch, its audit entry (`settings.updated`) and the upload hints that follow it are
-  tested only through the API and in components.
-- **Proposal:** let the demo provider simulate vision OCR (a deterministic text for the proof scans, marked as demo
-  output, at no cost) when `VERDICTUM_OCR_VISION_FALLBACK=true`, so that `/api/meta` may report it on with the demo
-  provider; then a journey switches the firm's setting on and off (audited), uploads a low-confidence scan and finds
-  its page read with method `vision`. Without such a simulation, a run by hand on a stack with the real provider is
-  the only way, and it costs money (the owner's go-ahead first).
-- **Size:** Medium.
-- **How to check it once done:** on a test stack with the setting on, the switch is editable, its change is audited,
-  and a page read by the simulated vision shows the vision badge; with the setting off nothing changes for the
-  existing journeys.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-31: Upload refusals that need special files
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 34 covers the refusals that need no special file).
-- **Area:** browser tests; upload validation (`backend/verdictum/services/ingestion/validate.py`).
-- **Priority:** Low (the backend tests cover each refusal with files made in memory by
-  `backend/tests/fixtures/ingestion/builders.py`).
-- **Today:** journey 34 checks in a browser the refusals of a wrong type, a size over the limit (in the browser only),
-  an empty file, a text file named `.pdf`, a Word file with macros and a `.docm`. Not checked in a browser: a
-  password-protected PDF (`pdf_encrypted`), a PDF with more pages than allowed (`too_many_pages`,
-  `VERDICTUM_MAX_PAGES`, 500 by default), a compression bomb (`archive_suspicious`), a Word file with a remote
-  template (`macro_not_allowed`), and the server's own size limit (it would upload 26 MB per run).
-- **Why it matters:** each refusal has its own translated reason in the upload list, which only the component tests
-  check against a mocked API.
-- **Proposal:** make those files in the test (as `docxWithMacros` and `unreadableDocx` do: a small encrypted PDF, a
-  PDF of blank pages one more than the stack's page limit, a DOCX whose parts inflate past the allowed ratio, a DOCX
-  with an external `attachedTemplate`) and upload them in one selection in journey 34 or a new journey, checking each
-  translated reason and that nothing reaches the case. The server's size limit can stay with the backend tests.
-- **Size:** Small.
-- **How to check it once done:** the journey shows each reason, and the case has no document of the refused files.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-### FU-32: AI output on a Hindi case
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 41 drives a Marathi case only).
-- **Area:** browser tests; the India profile.
-- **Priority:** Low.
-- **Today:** journey 41 checks a Q&A answer in Marathi (the Marathi frame, the full stop and no danda), the facts
-  step's verified Devanagari quotes and a draft written in Marathi. No journey asks a question on a Hindi case or
-  drafts from a Hindi starter template, where answers end with the danda (`।`). The demo analysis writes English prose
-  whatever the case language (`backend/verdictum/ai/demo/analysis/heuristics_in.py`), so analysis prose cannot be
-  checked for language.
-- **Why it matters:** the Hindi and Marathi rules differ exactly where a regression would be silent (the sentence end,
-  the "no answer" text, the output language of a draft).
-- **Proposal:** a journey as firm C's clerk (Hindi interface) or advocate on a Hindi case: a Hindi question answered
-  with the Hindi frame ending with `।` and verified citations, an unanswerable one with the Hindi "no answer", and a
-  draft from the Hindi s.138 legal notice with `output_language` `hi` and `lang=hi` paragraphs. It costs up to 3 AI
-  requests of that account per run.
-- **Size:** Small.
-- **How to check it once done:** the journey passes twice in a row and alone, and fails when the Hindi answer frame is
-  changed to end with a full stop.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
-## Done
+  §6.1](testing.md#61-functional-browser-journeys-playwright) and §5,
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05); since it was done also
+  [api.md §2.9](api.md#29-templates) and §5, [workflows.md §6.9](workflows.md#69-templates),
+  [translations.md](translations.md) and [requirements-traceability.md](requirements-traceability.md) (FR-16).
 
 ### FU-23: Cover more of the application with the functional Playwright suite
 

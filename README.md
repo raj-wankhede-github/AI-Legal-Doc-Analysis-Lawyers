@@ -26,8 +26,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 | | |
 |---|---|
 | **API** | 78 HTTP operations under `/api` ([reference](docs/api.md)) |
-| **Backend tests** | 2,792 pytest tests in 83 modules: on SQLite 2,713 passed and 79 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
-| **Frontend tests** | 1,154 Vitest tests in 68 files, all passing |
+| **Backend tests** | 2,817 pytest tests in 83 modules: on SQLite 2,735 passed and 82 skipped (environment-gated; see [Testing and quality](#testing-and-quality)) |
+| **Frontend tests** | 1,187 Vitest tests in 69 files, all passing |
 | **Quality gates** | ruff, mypy `--strict`, eslint, `tsc` strict, bandit, pip-audit, npm audit, Trivy (CI) |
 | **Languages** | Interface: English (default), Hungarian (full translation), Hindi and Marathi (machine-translated, native review pending; [docs/translations.md](docs/translations.md)), chosen per user. Content: Hungarian, English, Hindi and Marathi, chosen per document at upload and changeable later; the firm's legal profile sets which ones it can use (Hungarian profile: Hungarian and English; India profile: English, Hindi and Marathi). OCR, search and page labels follow the document's language; analyses, answers, drafts and the Word export are written in the case's or the template's language (always Hungarian for a Hungarian firm). Exception in the offline demo mode: an India-profile firm's analyses are written in English whatever the case language ([Demo (offline) mode](#demo-offline-mode)) |
 | **Legal profiles** | Hungary (`hu`) and India (`in`), one per firm, set in the firm settings. A profile brings its categories, default templates and prompts, the allowed document and output languages, and the timezone of the dates in drafts |
@@ -265,14 +265,15 @@ independent penetration test. Before production use, work through the
 
 | Suite | Scope | Result (2026-10-17, updated 2026-10-28) |
 |---|---|---|
-| Backend, `backend/tests/` (83 test modules, 2,792 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,713 passed, 79 skipped, 0 failed** on SQLite (2026-11-06, after the browser journeys of FU-23 with new recovery codes and `expire-invitation`, run in parallel with `pytest -n 4` in 12 min 44 s; the 79 skips are 72 PostgreSQL and 7 Tesseract tests, and the 72 PostgreSQL-only tests passed on PostgreSQL 17; on 2026-11-04 2,704 passed and 78 skipped after switching between signed-in accounts, one run in 34 min; the 78 skips are 71 PostgreSQL and 7 Tesseract tests, and the 71 PostgreSQL-only tests passed on PostgreSQL 17; in the CI `backend` job on `main` (commit 438a975, and the same counts at 25104c3 after FU-21 and FU-22), with Tesseract, 2,711 passed and 71 skipped, and in the full suite on PostgreSQL 17 2,774 passed and 8 skipped; on 2026-11-03 2,656 passed and 74 skipped after batch drafting, FU-8 and FU-20, and the fix of OB-7, run in parallel with pytest-xdist in 12.5 min; in the CI `backend` job on `main` (commit 86de6ed), with Tesseract, 2,663 passed and 67 skipped, and in the full suite on PostgreSQL 17 2,722 passed and 8 skipped; on 2026-11-02 2,548 passed and 73 skipped of 2,621 after the job lock heartbeat of FU-17, FU-19 and OB-6, in the CI `backend` job, with Tesseract, 2,555 passed and 66 skipped, and in the full suite on PostgreSQL 17 2,613 passed and 8 skipped; earlier that day 2,531 passed and 70 skipped of 2,601 after the AI cost follow-ups and the code structure follow-ups of FU-4 to FU-16, run in parallel with pytest-xdist; in the CI `backend` job the same day, with Tesseract, 2,538 passed and 63 skipped, and in the full suite on PostgreSQL 17 2,593 passed and 8 skipped; earlier that day 2,449 passed and 70 skipped of 2,519 after the AI budget notices and alerts of FU-1 and FU-2; on 2026-10-28 2,343 passed and 63 skipped in the gate of the AI model settings (model and effort per feature, separate efforts for revision and vision OCR, the 1-hour Q&A cache, corrected prices); earlier that day 2,217 passed and 62 skipped in the gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 67 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
-| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,613 passed, 8 skipped** (2026-11-02, CI job `backend-postgres` on `main` after FU-17 to FU-19, in 12 min 12 s, and a local `deploy/scripts/test-pg.sh` run; 2,593 passed and 8 skipped earlier that day, after the AI cost and code structure follow-ups of FU-4 to FU-16; 2,511 passed and 8 skipped earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; with the 66 `postgres`-marked tests passing in the `backend` job (63 before the job lock heartbeat tests); on 2026-10-27 2,264 passed and 8 skipped, local `deploy/scripts/test-pg.sh`, after the fixes of the UI test campaign; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 55 `postgres`-marked tests (RLS, roles, migrations including `0002` with its UTF-8 guard and `0003`, per-language search plans, concurrent profile and language changes) all pass. At the phase 4 close-out the same day (2,228 tests, 54 of them `postgres`-marked), 2,220 passed and 8 skipped. On 2026-10-28 (gate of the AI model settings) all 56 `postgres`-marked tests passed, now with the round trip of migration `0004`, and 459 tests of 17 modules (migrations, RLS, administration including the AI settings, Q&A, draft lifecycle, analysis job) passed on PostgreSQL; the full suite was not rerun on PostgreSQL then. |
-| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **1,154 tests in 68 files**, all passing (2026-11-06, after the browser journeys of FU-23, with `--maxWorkers=3` in 235 s; 1,113 in 67 files on 2026-11-04, after the account switcher's firm line of FU-22, with the default number of workers, and in the CI `frontend` job on `main`, commit 25104c3; 1,110 in 66 files earlier that day, after switching between signed-in accounts, with the default number of workers in 298 s, and in the CI `frontend` job on `main`; 1,033 in 65 files on 2026-11-03, after batch drafting, FU-8, with the default number of workers in 217 s; 1,004 in 63 files on 2026-11-02, after the faster frontend tests of FU-18, in three full runs with the default number of workers in 229.7, 203.7 and 217.2 s, the slowest test 5.1, 4.8 and 5.2 s; earlier that day, after the code structure follow-ups of FU-11 to FU-16, locally and in CI, with the default number of workers; 1,000 in 63 files earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; 968 in 61 files on 2026-10-28, gate of the AI model settings, with three workers; a first full run with the default number of workers had 967 passed, because one `TemplatePages.test.tsx` test hit the 15-second timeout on the loaded machine and passed when its file was run alone, 21 of 21; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
+| Backend, `backend/tests/` (83 test modules, 2,817 tests) | API, services, security, ingestion, AI layer (with fake SDK clients and the demo provider), jobs, CLI, demo seed, DOCX export, migrations, the language registry and India legal content | **2,735 passed, 82 skipped, 0 failed** on SQLite (2026-11-13, after the follow-ups FU-25 to FU-32, run in parallel with `pytest -n 4` in 12 min 20 s; the 82 skips are 75 PostgreSQL and 7 Tesseract tests, and the 75 PostgreSQL-only tests passed on PostgreSQL 17; 2,713 passed and 79 skipped on 2026-11-06, after the browser journeys of FU-23 with new recovery codes and `expire-invitation`, run in parallel with `pytest -n 4` in 12 min 44 s; the 79 skips are 72 PostgreSQL and 7 Tesseract tests, and the 72 PostgreSQL-only tests passed on PostgreSQL 17; on 2026-11-04 2,704 passed and 78 skipped after switching between signed-in accounts, one run in 34 min; the 78 skips are 71 PostgreSQL and 7 Tesseract tests, and the 71 PostgreSQL-only tests passed on PostgreSQL 17; in the CI `backend` job on `main` (commit 438a975, and the same counts at 25104c3 after FU-21 and FU-22), with Tesseract, 2,711 passed and 71 skipped, and in the full suite on PostgreSQL 17 2,774 passed and 8 skipped; on 2026-11-03 2,656 passed and 74 skipped after batch drafting, FU-8 and FU-20, and the fix of OB-7, run in parallel with pytest-xdist in 12.5 min; in the CI `backend` job on `main` (commit 86de6ed), with Tesseract, 2,663 passed and 67 skipped, and in the full suite on PostgreSQL 17 2,722 passed and 8 skipped; on 2026-11-02 2,548 passed and 73 skipped of 2,621 after the job lock heartbeat of FU-17, FU-19 and OB-6, in the CI `backend` job, with Tesseract, 2,555 passed and 66 skipped, and in the full suite on PostgreSQL 17 2,613 passed and 8 skipped; earlier that day 2,531 passed and 70 skipped of 2,601 after the AI cost follow-ups and the code structure follow-ups of FU-4 to FU-16, run in parallel with pytest-xdist; in the CI `backend` job the same day, with Tesseract, 2,538 passed and 63 skipped, and in the full suite on PostgreSQL 17 2,593 passed and 8 skipped; earlier that day 2,449 passed and 70 skipped of 2,519 after the AI budget notices and alerts of FU-1 and FU-2; on 2026-10-28 2,343 passed and 63 skipped in the gate of the AI model settings (model and effort per feature, separate efforts for revision and vision OCR, the 1-hour Q&A cache, corrected prices); earlier that day 2,217 passed and 62 skipped in the gate of the open-bug fixes and the rupee amounts; on 2026-10-27, after the fixes of the UI test campaign, 2,210 passed of 2,272; a first run of the campaign had 1 failure, `test_ai_context.py::test_output_texts_cover_every_language`, which counted the new punctuation field `full_stop` of the draft texts as a text that must contain Devanagari, while the Marathi sentence end is the plain full stop `.`; the test now checks the field's value instead). Of the skips, 67 need PostgreSQL (RLS, migration up/down, PostgreSQL full-text search, concurrency) and 7 need a local Tesseract binary, six of them with the `mar` model and four of those also with `hin` (all seven pass in the api image and in CI). |
+| Backend on PostgreSQL 17 | The same suite in PostgreSQL mode, plus the `postgres`-marked RLS, role and migration tests | **2,809 passed, 8 skipped** (2026-11-13, a local full `deploy/scripts/test-pg.sh` run after the follow-ups FU-25 to FU-32, in 25 min; 2,613 passed and 8 skipped on 2026-11-02, CI job `backend-postgres` on `main` after FU-17 to FU-19, in 12 min 12 s, and a local `deploy/scripts/test-pg.sh` run; 2,593 passed and 8 skipped earlier that day, after the AI cost and code structure follow-ups of FU-4 to FU-16; 2,511 passed and 8 skipped earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; with the 66 `postgres`-marked tests passing in the `backend` job (63 before the job lock heartbeat tests); on 2026-10-27 2,264 passed and 8 skipped, local `deploy/scripts/test-pg.sh`, after the fixes of the UI test campaign; 7 skips need a local Tesseract binary, and the recorded SQLite search results are compared on SQLite only, their PostgreSQL statements are pinned instead). The 55 `postgres`-marked tests (RLS, roles, migrations including `0002` with its UTF-8 guard and `0003`, per-language search plans, concurrent profile and language changes) all pass. At the phase 4 close-out the same day (2,228 tests, 54 of them `postgres`-marked), 2,220 passed and 8 skipped. On 2026-10-28 (gate of the AI model settings) all 56 `postgres`-marked tests passed, now with the round trip of migration `0004`, and 459 tests of 17 modules (migrations, RLS, administration including the AI settings, Q&A, draft lifecycle, analysis job) passed on PostgreSQL; the full suite was not rerun on PostgreSQL then. |
+| Frontend, `frontend/src/**/__tests__/` | Pages, features, API client, auth guards, i18n parity of the four languages, the language dropdown (Vitest and Testing Library) | **1,187 tests in 69 files**, all passing (2026-11-13, after the follow-ups FU-25 to FU-32, with `--maxWorkers=3` in 227 s; 1,154 in 68 files on 2026-11-06, after the browser journeys of FU-23, with `--maxWorkers=3` in 235 s; 1,113 in 67 files on 2026-11-04, after the account switcher's firm line of FU-22, with the default number of workers, and in the CI `frontend` job on `main`, commit 25104c3; 1,110 in 66 files earlier that day, after switching between signed-in accounts, with the default number of workers in 298 s, and in the CI `frontend` job on `main`; 1,033 in 65 files on 2026-11-03, after batch drafting, FU-8, with the default number of workers in 217 s; 1,004 in 63 files on 2026-11-02, after the faster frontend tests of FU-18, in three full runs with the default number of workers in 229.7, 203.7 and 217.2 s, the slowest test 5.1, 4.8 and 5.2 s; earlier that day, after the code structure follow-ups of FU-11 to FU-16, locally and in CI, with the default number of workers; 1,000 in 63 files earlier that day, after the AI budget notices and alerts of FU-1 and FU-2; 968 in 61 files on 2026-10-28, gate of the AI model settings, with three workers; a first full run with the default number of workers had 967 passed, because one `TemplatePages.test.tsx` test hit the 15-second timeout on the loaded machine and passed when its file was run alone, 21 of 21; 952 in 60 files earlier that day, gate of the open-bug fixes and the rupee amounts; 919 in 58 files on 2026-10-27) |
 | Sample documents, `samples/source/tests/` | Fiction markers, extraction facts and OCR ground truth of the five Hungarian sample files and the Indian set (English, Hindi, Marathi) with its OCR proof pages | 94 tests (39 + 55), passing |
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
-| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 47 user journeys, 49 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 49 user journeys, 51 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
+| Browser, screenshot baselines, `frontend/e2e/visual/` | Playwright in Chromium against the journeys' stack: five key screens (the sign-in page, light and dark, the dashboard, the source drawer, the draft editor) compared with committed baselines through `toHaveScreenshot()`, dates and the greeting masked (since 2026-11-12, [FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | **5 passed** twice in a row on the local development stack, and twice after a fresh reseed (2026-11-12); a deliberate theme or CSS change failed them with a diff image. By hand only, with Windows baselines; not in CI ([docs/testing.md §6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 
@@ -315,15 +316,17 @@ Details and run commands: [docs/testing.md](docs/testing.md) and [frontend/e2e/R
 
 ### Functional browser journeys (Playwright)
 
-Playwright drives 47 user journeys (49 tests, the phone journeys at two sizes) through the real interface in Chromium,
+Playwright drives 49 user journeys (51 tests, the phone journeys at two sizes) through the real interface in Chromium,
 against a running stack with the demo seed and the offline demo provider (no Claude API call). Each journey also
 checks the API's side, and at least one negative or boundary case of each feature. Journeys 01 to 10 (2026-11-04)
 follow the product owner's list of that day; journeys 11 to 48 (2026-11-05) cover the rest of the application in four
-groups, shaped by the owner's answers of that day:
+groups, shaped by the owner's answers of that day, journey 49 (2026-11-12) AI output on a Hindi case, and journey 50
+(2026-11-12) the firm's AI vision switch:
 
 1. **The core workflows (01 to 10):** sign-in with two-step verification; uploading a PDF, a Word file and a scan
-   until processed (with the text Tesseract read, or on a stack without it the "Text recognition unavailable" warning
-   and the explanation of the unreadable page); search; the facts analysis step; Q&A with the source drawer; drafting
+   until processed (with the text Tesseract read, on a stack without it the "Text recognition unavailable" warning
+   and the explanation of the unreadable page, or, where the stack has AI vision on, the demo provider's simulated
+   AI reading); search; the facts analysis step; Q&A with the source drawer; drafting
    with a hand-edited version and the Word download; the account switcher across two tabs with the stale tab refused
    (`409 account_changed`); the "AI budget used up" screens; an admin page refused to a lawyer; a language switch
    saved on the account.
@@ -342,31 +345,45 @@ groups, shaped by the owner's answers of that day:
    language with the mismatch warning and processing again; refused uploads, a duplicate, the download and deleted
    documents; analysis steps 2 and 3 with the run history and a re-run; a firm template offered for its case type and
    stage; draft review, *Revise with AI*, the word diff, the statuses and deletion; batch drafting in demo mode.
-5. **India, languages and platforms (40 to 48):** the Indian demo firm's documents in English, Hindi and Marathi with
+5. **India, languages and platforms (40 to 50):** the Indian demo firm's documents in English, Hindi and Marathi with
    Devanagari search (`धनादेश`, `००४५१२`); a Marathi question, the facts step and a draft in Marathi; the India
    starter templates and rupee amounts; the Hindi and Marathi interface loaded on demand; phone width at 390 × 844 and
-   360 × 740; accessibility with axe-core in four languages, light and dark.
+   360 × 740; accessibility with axe-core in four languages, light and dark; on a Hindi case a Hindi question
+   answered in Hindi (ending with the danda), the Hindi "no answer" also in the Marathi interface, and a draft from the
+   Hindi s.138 legal notice in Hindi; the firm's *AI vision for low-confidence scans* switched on and off (audited),
+   the upload hints that follow it, and Hindi and Marathi scans read by the demo provider's simulated AI vision (on a
+   stack with `VERDICTUM_OCR_VISION_FALLBACK=true`; otherwise only the read-only switch).
 
 ```bash
 cd frontend && npx playwright install chromium   # once
 npm run e2e                                      # = npm run e2e:functional (default target http://localhost:5173)
 npm run e2e -- --grep "07 switcher"              # one journey
 npm run e2e:browsers                             # by hand: Chromium, Firefox and WebKit (npx playwright install firefox webkit)
+npm run e2e:visual                               # by hand: five key screens compared with their screenshot baselines
 ```
 
 The journeys change data (cases, questions, drafts, templates, fresh users, firm-wide settings for a while), so they
 run against a freshly seeded stack of their own, never against the stack the screenshots are captured from, one run at
 a time, with `VERDICTUM_RATE_LIMIT_ENABLED=false` (every journey makes its own fresh user; never on a production
-stack) and, for journey 11's expired link, `E2E_CLI` set to the stack's `python -m verdictum.cli`. They put back what
-they change, also after a failure or a timeout. In CI they run weekly and by hand, in Chromium, in the workflow
-*Browser journeys* against the Docker stack (`gh workflow run browser-journeys.yml`; the product owner's choice of
-2026-11-05, [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions
-minutes; run them by hand before merging a change to a screen they cover. They found the defects [OB-8 to
-OB-21](docs/open-bugs.md), most of them fixed in the same change; what they still leave out is in [docs/testing.md
-§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-25 to FU-32. Each journey in detail: [docs/testing.md
-§6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the data policy, the defaults
-that can be changed and how to write one: [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the
-decision: [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
+stack) and, for journey 11's expired link and journey 15's doubled sign-in lock, `E2E_CLI` set to the stack's
+`python -m verdictum.cli`; journey 38 also reads its batch-draft e-mails when `E2E_MAIL_API` names a mail catcher that
+receives the stack's e-mail (Mailpit, the compose profile `mail`, a test stack only), and journey 50 switches firm C's
+AI vision only on a stack with `VERDICTUM_OCR_VISION_FALLBACK=true`. They put back what they change,
+also after a failure or a timeout. In CI they run weekly
+and by hand, in Chromium, in the workflow *Browser journeys* against the Docker stack (`gh workflow run
+browser-journeys.yml`; the product owner's choice of 2026-11-05,
+[FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions minutes; run them
+by hand before merging a change to a screen they cover. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
+most of them fixed in the same change; what they still leave out is in [docs/testing.md
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33. Since 2026-11-12 the project `visual`
+(`npm run e2e:visual`, by hand, with Windows baselines) also compares how five key screens look (the sign-in page,
+light and dark, the dashboard, the source drawer and the draft editor) with screenshot baselines
+([FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines), [docs/testing.md
+§6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). Each journey in
+detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
+data policy, the defaults that can be changed and how to write one:
+[frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision: [ADR
+0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 ## Quickstart
 
@@ -448,9 +465,9 @@ a real server with a domain and automatic TLS, work through the *PRODUCTION CHEC
    categories and templates (for a Hungarian firm the four default templates of
    `backend/verdictum/services/template_library.py`).
 2. **Templates** (*Sablonok*): create or adapt the firm's drafting templates.
-3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not e-mail invitations (the only e-mail it sends
-   is the AI budget alert to administrators, when SMTP is configured); the admin copies the one-time invitation
-   link, which is valid for 72 hours.
+3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not e-mail invitations (when SMTP is configured,
+   it e-mails only the AI budget alert to administrators and the batch-draft e-mail to the lawyer who started a
+   draft in batch mode); the admin copies the one-time invitation link, which is valid for 72 hours.
 4. Create a case, upload the five files from `samples/`, and run the guided analysis.
 
 ### Demo data (evaluation only)
@@ -531,7 +548,7 @@ Details: [docs/ai-pipeline.md §15](docs/ai-pipeline.md#15-demo-mode) and
 |---|---|---|
 | Claude API | `VERDICTUM_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=…` (or `VERDICTUM_ANTHROPIC_API_KEY`), `VERDICTUM_ANTHROPIC_MODEL` (default `claude-opus-5-5`) | Effort per task: `VERDICTUM_AI_EFFORT_ANALYSIS` / `_DRAFT` / `_REVISE` (`high`), `_QA` (`medium`) and `_OCR` (vision OCR, `low`); optional model per task `VERDICTUM_AI_MODEL_*` (default: `VERDICTUM_ANTHROPIC_MODEL`); a firm administrator can override both per feature ([AI costs §2](docs/ai-costs.md#2-model-and-effort-per-feature)). Prompt caching and the server-side refusal fallback (`VERDICTUM_AI_FALLBACKS`) are used. |
 | Amazon Bedrock | `VERDICTUM_LLM_PROVIDER=bedrock`, `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`), standard AWS credentials | An EU region option. Whether requests stay in the EU depends on the Bedrock endpoint type, so verify with AWS before relying on EU residency (see [docs/deployment.md §8](docs/deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)). `boto3`/`botocore` (the `anthropic[bedrock]` extra) are **not** in the default install or the image, so requests signed with AWS credentials fail until they are added (see [docs/third-party.md §4](docs/third-party.md#4-optional-backend-dependencies)). There is no refusal fallback on Bedrock. This path is tested only with a fake client and **has not been run against AWS**. |
-| Vision OCR fallback | `VERDICTUM_OCR_VISION_FALLBACK=true` (off by default) | Sends rendered page images of scanned pages that Tesseract cannot read, or reads with low confidence (below 60; below 83 for Hindi and Marathi), to the configured provider. Each firm also has its own switch: on for new Hungarian firms, off for new India-profile firms. Never used with `demo`. |
+| Vision OCR fallback | `VERDICTUM_OCR_VISION_FALLBACK=true` (off by default) | Sends rendered page images of scanned pages that Tesseract cannot read, or reads with low confidence (below 60; below 83 for Hindi and Marathi), to the configured provider. Each firm also has its own switch: on for new Hungarian firms, off for new India-profile firms. With `demo` the reading is simulated (a fixed demo text per language, no image leaves the host, cost $0; a test aid). |
 
 What each provider receives, and how costs are priced and budgeted:
 [docs/ai-pipeline.md](docs/ai-pipeline.md), [docs/security.md](docs/security.md#what-leaves-the-host) and
@@ -685,8 +702,8 @@ signing out (the product owner's decisions of that day,
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
-│   ├── e2e/                      Playwright: functional/ (47 user journeys), screenshot specs (Hungarian and
-│   │                             Indian demo firm), helpers
+│   ├── e2e/                      Playwright: functional/ (49 user journeys), screenshot specs (Hungarian and
+│   │                             Indian demo firm), visual/ (screenshot baselines of key screens), helpers
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
 ├── deploy/
@@ -744,17 +761,19 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   effort per feature, `0005` for the AI budget alerts, `0006` for batch drafting); Dockerfiles, Docker Compose and
   Caddy; the backup script; the CI workflow; Dependabot. The production-mode stack was brought up and exercised
   end to end locally. The automatic certificate (ACME) flow with a real public domain has not been tried yet.
-- **Functional browser tests** (2026-11-04, extended 2026-11-05). 47 Playwright journeys in
+- **Functional browser tests** (2026-11-04, extended 2026-11-05 and 2026-11-12). 49 Playwright journeys in
   `frontend/e2e/functional/`: the ten core workflows of the owner's list of 2026-11-04 (sign-in with two-step
   verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
   switcher, the "AI budget used up" screens, an admin page refused, the language switch), and since 2026-11-05
   accounts and sign-in, administration, cases and case teams, documents, analysis steps 2 and 3, templates, draft
   review and revision, batch drafting, the Indian demo firm with Hindi and Marathi documents, the Hindi and Marathi
-  interface, phone widths and accessibility with axe-core; Firefox and WebKit by hand
-  ([Functional browser journeys](#functional-browser-journeys-playwright),
+  interface, phone widths and accessibility with axe-core, and since 2026-11-12 AI output on a Hindi case and the
+  firm's AI vision switch with scans read by the demo provider's simulated AI vision; Firefox
+  and WebKit by hand ([Functional browser journeys](#functional-browser-journeys-playwright),
   [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md)). In CI weekly and by hand since
   2026-11-05 (`.github/workflows/browser-journeys.yml`). The work fixed eight defects it found (OB-8 to OB-15) and
-  added new recovery codes and the test-only CLI command `expire-invitation`.
+  added new recovery codes and the test-only CLI command `expire-invitation`. Since 2026-11-12 five key screens are
+  also compared with screenshot baselines, by hand (`npm run e2e:visual`, FU-26).
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
   `make stack-seed`) loads two fictional Hungarian firms (and, since phase 3, an Indian one), their users,
   categories, default templates and cases, and the sample case with its documents, analyses, questions and drafts,
@@ -847,17 +866,20 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
 1. **Evaluate with the real Claude API** on representative Hungarian and Indian cases, and verify the Bedrock
    path against AWS (EU region).
 2. **Close the gaps of the functional Playwright journeys.** 47 journeys exist since 2026-11-05
-   ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and run
+   ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), 49 since
+   2026-11-12 ([FU-32](docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case),
+   [FU-30](docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)), and run
    in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); since
-   2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed), and what they leave out is in
-   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 (visual comparison,
-   the batch-draft e-mail, Safari on macOS, the second lockout, the AI vision switch, special upload refusals, AI
-   output on a Hindi case).
+   2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed) and five key screens are compared
+   with Windows screenshot baselines by hand
+   ([FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)); what they leave out is in
+   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33 (Safari on macOS,
+   Linux baselines and a CI run of the screenshot comparison).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
-   so far only for the AI budget alerts (`backend/verdictum/services/mail.py`); invitations are still copied by
-   hand.
+   so far only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`);
+   invitations are still copied by hand.
 6. **Review of the legal content** (templates, prompts, demo fixtures): the Hungarian content by a Hungarian
    lawyer, the India content by an Indian advocate.
 7. **Operational hardening.** A hashed Python lock file for reproducible images, egress filtering, monitoring and
@@ -868,8 +890,7 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- deleting a template that no draft uses (FU-25, the product owner's answer of 2026-11-05);
-- the gaps the Playwright journeys leave (FU-26 to FU-32).
+- the gaps the Playwright journeys leave (FU-28 and FU-33).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

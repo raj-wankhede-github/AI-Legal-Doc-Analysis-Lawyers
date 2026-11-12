@@ -36,9 +36,9 @@ without Docker is in [Development](development.md).
 
 ## 1. What gets deployed
 
-`docker-compose.yml` defines one project (`name: verdictum`) with six services, built from two images: five run
-by default (four long-running, plus the one-shot `migrate`), and `seed` exists only in the opt-in `demo`
-profile:
+`docker-compose.yml` defines one project (`name: verdictum`) with seven services: five run by default (four
+long-running, plus the one-shot `migrate`), built from two images; `seed` exists only in the opt-in `demo` profile,
+and the mail catcher `mailpit` (a pinned upstream image) only in the opt-in `mail` profile of test stacks:
 
 ```mermaid
 flowchart LR
@@ -62,13 +62,15 @@ flowchart LR
 | `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs (also the waiting jobs of batch drafting), AI budget alert and batch-draft e-mails ([§5.10](#510-outgoing-e-mail-smtp)), housekeeping | `data`, `egress` | `storage` |
 | `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
 | `seed` | backend image, profile `demo` | One-shot, on demand only: `python -m verdictum.seed` loads the fictional demo data ([§9.1](#91-demo-data-evaluation-only)). Refuses production mode | `data` | `storage`, `./samples` (read-only) |
+| `mailpit` | `axllent/mailpit:v1.32.0` pinned by digest, profile `mail` | Test stacks only, never production: a mail catcher that keeps every e-mail the worker sends, delivers none, and shows them on its web page and API, published on `127.0.0.1:${VERDICTUM_MAIL_CATCHER_PORT:-8025}` only; SMTP on port 1025 inside the compose network ([§5.10](#510-outgoing-e-mail-smtp)) | `egress` | – (its messages live in a `tmpfs`) |
 
 Start order: `db` healthy → `migrate` completed successfully → `api` and `worker` start → `web` starts once `api`
 is healthy on `/api/ready`.
 
 Security properties of the stack (all from `docker-compose.yml`):
 
-- Only `web` publishes ports, bound to `VERDICTUM_BIND_ADDRESS` (default `127.0.0.1`).
+- Only `web` publishes ports, bound to `VERDICTUM_BIND_ADDRESS` (default `127.0.0.1`); on a test stack started with
+  `--profile mail`, `mailpit` publishes its web page and API on `127.0.0.1` only.
 - The `data` network is `internal: true` (no route to the outside); PostgreSQL has no published port.
 - `api` and `worker` connect as the least-privilege application role, which is subject to Row-Level Security;
   only `migrate` uses the schema-owner role; the superuser is used only by the postgres bootstrap and backups.
@@ -77,7 +79,8 @@ Security properties of the stack (all from `docker-compose.yml`):
   a memory limit and (all except `seed`) a PID limit. `db` sets the same restrictions individually, runs as
   uid 70 and keeps its socket directory and `/tmp` on `tmpfs`.
 - The backend image runs as uid 10001 with the application code owned by root and read-only; the web image runs
-  Caddy as uid 10002.
+  Caddy as uid 10002. The test stacks' mail catcher (`mailpit`, profile `mail`) runs as `nobody` (uid 65534), set in
+  `docker-compose.yml` because its upstream image would run as root.
 
 ## 2. Host requirements
 
@@ -209,7 +212,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
-| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only with a non-demo provider, and only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider |
+| `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider; with the demo provider the reading is simulated (a fixed demo text per language, cost $0, no image sent; a test aid since 2026-11-12) |
 | `VERDICTUM_USD_INR_RATE` | `95.95` | `95.95` | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
 | `VERDICTUM_SMTP_HOST` | empty | empty | Mail server for outgoing e-mail; empty turns e-mail off ([§5.10](#510-outgoing-e-mail-smtp)) | Host name or IP address, no scheme or path. Today the AI budget alerts to firm administrators and the batch-draft e-mails to lawyers use it; invitation links are still copied by hand |
 | `VERDICTUM_SMTP_PORT` | `587` | `587` | Port of the mail server | 1–65535. Usually 587 with `starttls`, 465 with `tls` |
@@ -289,7 +292,9 @@ The script reads these from `.env` as data (it never executes the file).
 | `VERDICTUM_TEST_DATABASE_URL` | `backend/tests/conftest.py` | Run the backend tests on PostgreSQL ([Testing](testing.md#5-postgresql-tests)) |
 | `VITE_API_PROXY_TARGET` | `frontend/vite.config.ts` | Backend origin of the Vite dev/preview proxy (default `http://localhost:8000`) |
 | `E2E_BASE_URL` | `frontend/playwright.config.ts` | Target of Playwright runs, the functional journeys and the screenshot specs (default `http://localhost:5173`) |
-| `E2E_CLI` | `frontend/e2e/functional/support-cli.ts` | The command that runs `python -m verdictum.cli` against the stack under test, for the steps of the functional journeys that need a testing aid (journey 11: `expire-invitation`); for the compose stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`. Unset: those steps are skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli)) |
+| `E2E_CLI` | `frontend/e2e/functional/support-cli.ts` | The command that runs `python -m verdictum.cli` against the stack under test, for the steps of the functional journeys that need a testing aid (journey 11: `expire-invitation`; journey 15: `expire-lock`); for the compose stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`. Unset: those steps are skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli)) |
+| `E2E_MAIL_API` | `frontend/e2e/functional/support-mail.ts` | The address of the mail catcher's web page and API (Mailpit) that receives the stack's e-mail, e.g. `http://127.0.0.1:8025`, so that journey 38 reads its batch-draft e-mails. Unset: that step is skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-mail-catcher-e2e_mail_api)) |
+| `VERDICTUM_MAIL_CATCHER_PORT` | `docker-compose.yml` (`mailpit`, profile `mail`) | Host port of the test stack's mail catcher, published on `127.0.0.1` only (default `8025`; [§5.10](#510-outgoing-e-mail-smtp)) |
 | `E2E_FIRM` | `frontend/e2e/support/firm.ts`, `frontend/playwright.config.ts` | Demo firm of a Playwright run: `hu` (default, the Hungarian firm) or `in` (the Indian firm: spec `screenshots-in.spec.ts`, time zone Asia/Kolkata, folder `docs/images/screenshots-in/<lang>/`). The screenshot npm scripts set it themselves; the functional journeys (`npm run e2e`) need `hu` |
 | `E2E_LANG` | `frontend/e2e/support/i18n.ts`, `frontend/playwright.config.ts` | UI language of a Playwright run and the screenshot folder it writes: `en` (default, `docs/images/screenshots-en/`) or `hu` (`docs/images/screenshots/`) for the Hungarian firm; `en`, `hi` or `mr` for the Indian firm. The screenshot npm scripts set it themselves; the functional journeys need `en` |
 | `E2E_OVERWRITE_HU_SET` | `frontend/e2e/run-screenshots.js`, `frontend/e2e/support/app.ts` | `1` allows a Hungarian run to overwrite the published Hungarian screenshots in `docs/images/screenshots/`; without it the run stops before writing anything there |
@@ -407,6 +412,30 @@ VERDICTUM_SMTP_FROM=Verdictum <noreply@your.domain.tld>
 To check the configuration without spending money, lower a test firm's budget to a few cents on a stack with a
 paid provider, or look at the e-mail status of the alerts in the database (`firm_budget_alerts.email_status`); the
 demo provider costs nothing and therefore never triggers an alert.
+
+**A mail catcher on a test stack** (since 2026-11-12). The `mailpit` service of the compose profile `mail` (Mailpit
+1.32.0, pinned by digest) receives every e-mail the worker sends and delivers none: its web page and API on
+`http://127.0.0.1:8025` (`VERDICTUM_MAIL_CATCHER_PORT`) show the messages, and journey 38 of the browser journeys
+reads its batch-draft e-mails there (`E2E_MAIL_API`,
+[frontend/e2e/README.md](../frontend/e2e/README.md#the-mail-catcher-e2e_mail_api)). With the demo provider a batch
+draft sends a real e-mail, so the whole path from the job to the message can be watched at no cost. Set in `.env`
+(the commented lines of `.env.example`) and start the stack with the profile:
+
+```bash
+VERDICTUM_SMTP_HOST=mailpit
+VERDICTUM_SMTP_PORT=1025
+VERDICTUM_SMTP_SECURITY=none
+VERDICTUM_SMTP_FROM=Verdictum <noreply@verdictum.test>
+```
+
+```bash
+docker compose --profile mail up -d
+```
+
+Never on a production or shared stack: anyone who reaches the port reads every message, and no e-mail reaches its
+recipient. A plain `docker compose up` does not start the service (only `--profile mail` does, or naming it on the
+command line). It runs as `nobody` (uid 65534) with the shared hardening, its SMTP port is reachable only on the
+compose network (`egress`, the worker's), and the messages are gone with the container.
 
 ## 6. TLS and the Caddy edge
 
@@ -632,14 +661,24 @@ Each page that vision reads again is one AI call (purpose `ocr.vision` in the us
 counted against the firm's budget. The budget is checked before every page; when it is used up, the page keeps its
 Tesseract text and the warning.
 
-**Fail-closed by design.** Vision runs only when the deployment switch and the firm switch are both on, the provider
-is not `demo`, and budget is left. New India-profile firms start with the firm switch off. A switch of a firm from the
+**Fail-closed by design.** Vision runs only when the deployment switch and the firm switch are both on and budget is
+left. New India-profile firms start with the firm switch off. A switch of a firm from the
 Hungarian to the India profile turns it off unless the same request sets it, and a profile switch never turns it on.
 Hungarian-profile firms start with the firm switch on, so for them the deployment switch decides, as before.
 Suspect Devanagari text layers (fragmented, or set in a legacy font such as Shree-Lipi or Kruti Dev) are read again
 with Tesseract only, never with vision, so a PDF with such a text layer never causes a paid call or sends an image.
 Without vision, a low-confidence page keeps the Tesseract text with the warning, and the interface asks the lawyer
 to check amounts, dates and names against the original.
+
+**With the demo provider** (since 2026-11-12,
+[FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the same switches, budget check and trigger
+apply, but the reading is simulated: every page that would go to vision gets a fixed text of the document's language,
+whose first line marks it as demo output (`[DEMO]`, `[DEMÓ]`, `[डेमो]`; `backend/verdictum/ai/demo/vision_texts.json`),
+with the method `vision` and an `ocr.vision` usage row at $0, so no budget alert fires. No image leaves the process.
+It lets a test or demo stack show the firm switch, the upload hints and the *AI transcription* badge; it is not a
+reading of the page, so keep the deployment switch off on a demo stack that shows scans as they are (the default).
+On a demo stack with the switch on and without Tesseract, every scan of a firm whose own switch is on (the Hungarian
+demo firms) gets that text, the demo seed's scanned invoice included.
 
 ## 9. Bootstrapping the first administrator
 

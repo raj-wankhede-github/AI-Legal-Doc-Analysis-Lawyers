@@ -7,7 +7,10 @@
  *   processed scan and recorded as the annotation `ocr`: with Tesseract (the Docker stack) the
  *   recognised text contains the invoice number; without it (the development stack) the scan is
  *   processed with the translated "Text recognition unavailable" warning, and the viewer explains why
- *   its page is empty. Anything else fails.
+ *   its page is empty; where the deployment has AI vision on (`ocr_vision_fallback` of `/api/meta`;
+ *   firm A's own switch is on) and Tesseract is missing or not confident, AI vision reads the page (method
+ *   `vision`, with the demo provider exactly its simulated text, FU-30), shown as *AI transcription*
+ *   without a confidence. Anything else fails.
  * - 03: full-text search of the sample case (`SEARCH_TERM`): the hits name the document and the page
  *   and highlight the term, match what the API returns, and open the passage in the viewer; the
  *   search is still there after coming back. Negative: a nonsense term gives the empty state, and a
@@ -33,6 +36,7 @@ import {
   displayPageLabel,
   documentRow,
   expect,
+  expectVisionPage,
   failOnRateLimit,
   JOB_TIMEOUT,
   openCase,
@@ -88,8 +92,10 @@ interface PageTextRow {
 
 /** `GET /api/meta` (the OCR fields). */
 interface MetaRow {
+  demo_mode: boolean;
   ocr_engine: string;
   ocr_content_languages: string[];
+  ocr_vision_fallback: boolean;
 }
 
 /** A hit of `GET /api/cases/{id}/search`. */
@@ -281,7 +287,23 @@ test('02 upload a PDF, a Word file and a scan until processed', async ({ page })
     const ocrBadge = tr('documents:ocr_badge');
     const scanRow = documentRow(page, INVOICE_FILE);
     const backToDocuments = page.getByRole('link', { name: tr('documents:viewer.back'), exact: true });
-    if (scan.ocr_used) {
+    if (firstPage.method === 'vision') {
+      // AI vision read it (FU-30): the deployment switch and firm A's own switch are on, and Tesseract is
+      // missing or was not confident enough; with the demo provider the reading is simulated.
+      test.info().annotations.push({
+        type: 'ocr',
+        description: `AI vision read the scan${meta.demo_mode ? ' (simulated by the demo provider)' : ''} (${warnings})`,
+      });
+      expect(meta.ocr_vision_fallback, 'AI vision read a page while the deployment switch is off').toBe(true);
+      expect(scan.ocr_used, 'a page read by AI vision counts as recognised').toBe(true);
+      expect(scan.warnings).not.toContain('ocr_unavailable');
+      expect(firstPage.ocr_confidence, 'AI vision gives no OCR confidence').toBeNull();
+      await expectVisionPage(page, { language: 'hu', text: pageText.text, demoMode: meta.demo_mode });
+      // The documents table marks the scan as recognised.
+      await backToDocuments.click();
+      await expect(scanRow.getByText(ocrBadge, { exact: true })).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(scanRow.locator(unavailable)).toHaveCount(0);
+    } else if (scan.ocr_used) {
       test.info().annotations.push({ type: 'ocr', description: `Tesseract read the scan (${warnings})` });
       expect(scan.warnings).not.toContain('ocr_unavailable');
       expect(firstPage.method).toBe('ocr');
@@ -321,7 +343,7 @@ test('02 upload a PDF, a Word file and a scan until processed', async ({ page })
       });
       await expect(scanRow.getByText(ocrBadge, { exact: true })).toHaveCount(0);
     } else {
-      throw new Error(`The scan was neither read by OCR nor flagged "ocr_unavailable" (${warnings})`);
+      throw new Error(`The scan was read neither by OCR nor by AI vision, nor flagged "ocr_unavailable" (${warnings})`);
     }
   } finally {
     await cleanUpCase(page, caseId);

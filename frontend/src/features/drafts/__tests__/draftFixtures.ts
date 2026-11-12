@@ -204,6 +204,8 @@ export function makeTemplate(overrides: Partial<Template> = {}): Template {
       { key: 'tenyallas', title: 'Tényállás', kind: 'ai', instructions: 'Foglalja össze a tényeket.', fixed_text: '', required: true },
     ],
     updated_at: '2026-10-01T08:00:00Z',
+    // Unknown, as a non-admin gets it: neither the permanent delete nor the "used by drafts" note shows.
+    draft_count: null,
     ...overrides,
   };
 }

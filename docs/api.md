@@ -573,7 +573,7 @@ Router: `backend/verdictum/api/users.py`
 
 - **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
 - **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en, label_hi, label_mr}` (`label_hi` and `label_mr` may be `null`; for items of the India profile `label_hu` mirrors `label_en`). It also returns `inactive`, the deactivated items grouped the same way: an existing case or template keeps such a key, and the SPA shows its label (in an edit form marked "(inactive)"). Pickers offer only the active lists.
-- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback, usd_inr_rate, email_enabled}`. `email_enabled` (since 2026-11-03) says whether the deployment sends e-mail (`VERDICTUM_SMTP_HOST` set); the notice of a batch draft promises an e-mail only then. The SPA uses it for the demo-mode badge in the header, for the upload size limit and for the hints under the upload language choice. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`false` with the demo provider). `usd_inr_rate` (a JSON number, e.g. `95.95`) is the fixed rupees per US$ of `VERDICTUM_USD_INR_RATE`: the English, Hindi and Marathi interface show costs and budgets in rupees at this rate, the Hungarian one in US$. It is display only: every amount of the API (`cost_usd`, `monthly_ai_budget_usd`, the usage report) and of the CSV exports stays in US$.
+- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback, usd_inr_rate, email_enabled}`. `email_enabled` (since 2026-11-03) says whether the deployment sends e-mail (`VERDICTUM_SMTP_HOST` set); the notice of a batch draft promises an e-mail only then. The SPA uses it for the demo-mode badge in the header, for the upload size limit and for the hints under the upload language choice. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`VERDICTUM_OCR_VISION_FALLBACK`), whatever the provider: since 2026-11-12 ([FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the demo provider simulates vision OCR (a fixed demo text per content language, cost $0), so the value is no longer forced to `false` in demo mode; each firm's own switch is `ocr_vision_fallback` of `GET /api/auth/me` and `GET /api/admin/settings`, and AI vision reads a page only while both are on. `usd_inr_rate` (a JSON number, e.g. `95.95`) is the fixed rupees per US$ of `VERDICTUM_USD_INR_RATE`: the English, Hindi and Marathi interface show costs and budgets in rupees at this rate, the Hungarian one in US$. It is display only: every amount of the API (`cost_usd`, `monthly_ai_budget_usd`, the usage report) and of the CSV exports stays in US$.
 
 ### 2.5 Cases and members
 
@@ -827,17 +827,17 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 | GET | `/api/templates/{template_id}` | Full, any firm role | — | — | 200 |
 | POST | `/api/templates` | Full; firm `admin` | yes | — | 201 |
 | PUT | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 200 |
-| DELETE | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 204 |
+| DELETE | `/api/templates/{template_id}` (`?permanent=true`: for good) | Full; firm `admin` | yes | — | 204 |
 
 **`GET /api/templates`**
 
 - **Query:** `case_type?`, `procedural_stage?`, `objective?`, `language?`, `include_inactive` (honoured for firm admins only).
 - **Filters:** a taxonomy filter also matches templates that leave that field unrestricted (`null`); `language` matches exactly.
-- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, is_starter, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at}`. `is_starter` marks a template shipped with a legal profile.
+- **Returns:** `[TemplateOut]` = `{id, name, description, case_type, procedural_stage, objective, language, is_active, is_starter, version, sections: [{key, title, kind, instructions, fixed_text, required}], updated_at, draft_count}`. `is_starter` marks a template shipped with a legal profile. `draft_count` (since 2026-11-12, [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)) is the number of drafts of the firm made from the template, all cases included, for firm admins (the editor offers the permanent delete at 0); lawyers and assistants get `null`.
 
 **`GET /api/templates/{template_id}`**
 
-- **Returns:** one `TemplateOut`, active or not, for any firm role. Only the list endpoint hides inactive templates from non-admins.
+- **Returns:** one `TemplateOut`, active or not, for any firm role, with `draft_count` as in the list. Only the list endpoint hides inactive templates from non-admins.
 
 **`POST /api/templates`**
 
@@ -871,8 +871,14 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 
 **`DELETE /api/templates/{template_id}`**
 
-- **Behaviour:** *deactivates* the template (soft delete, idempotent), so existing drafts keep it. Deactivated templates cannot start new drafts (`409 template_inactive`). There is no hard delete.
+- **Behaviour:** *deactivates* the template (soft delete, idempotent), so existing drafts keep it. Deactivated templates cannot start new drafts (`409 template_inactive`). The permanent delete (`?permanent=true`) follows below.
 - **Audit:** `template.updated` (`change: "deactivated"`), only when the template was active.
+
+**`DELETE /api/templates/{template_id}?permanent=true`**
+
+- **Behaviour** (since 2026-11-12, [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)): deletes the template for good, active or inactive, when no draft of the firm was made from it (`draft_count` 0): the row is gone, and the id answers `404 not_found` afterwards. A default or starter template of the legal profile deleted this way comes back with `POST /api/admin/settings/install-defaults` (*Install missing defaults*), which matches templates by name. The foreign key `drafts.template_id` refuses the delete in the database as well, also for a draft created at the same moment (the same `409`); a draft that the delete beats is refused with `422 invalid_template` (§2.10). Of two permanent deletes at the same moment, the one that comes second finds no row and answers `404`, so the template is deleted and audited once.
+- **Errors:** `409 template_in_use` (`details.draft_count`) while a draft of the firm refers to the template, which stays unchanged (it can still be deactivated); `404 not_found` for another firm's template, as for an unknown id, and for a template deleted in the meantime; `403 forbidden` for lawyers and assistants.
+- **Audit:** `template.deleted` with `{name, language, is_starter, version}`.
 
 ### 2.10 Drafts
 
@@ -895,7 +901,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 - **Body:** `{template_id, title?: ≤ 300 (defaults to the template name), instructions?: ≤ 4000}`.
 - **Effects:** creates the draft with `status: "draft"`, `current_version_no: 0` and `generation_state: "running"`, and enqueues `draft.generate`. Where the firm's administrator switched batch drafting on and the deployment allows it (not on Bedrock, not with `VERDICTUM_AI_BATCH_ENABLED=false`), the draft is generated through the Message Batches API at half price (`generation_mode: "batch"`; ready within 24 hours; the lawyer gets an e-mail when it is ready or failed, [ai-costs.md §5.6](ai-costs.md#56-batch-drafting)).
 - **Returns:** `DraftSummary` = `{id, case_id, title, template {id, name}, status, current_version_no, generation_state, generation_progress {done, total}, generation_error_code, generation_mode, created_at, updated_at}`. `generation_mode` (since 2026-11-03) is `batch` while the pending generation runs in batch mode and `standard` otherwise, also when the draft is idle.
-- **Errors:** `402 ai_budget_exceeded`, `422 invalid_template` (`fields.template_id: ["unknown_template"]`: unknown template or no sections), `409 template_inactive`, `409 no_documents_ready`.
+- **Errors:** `402 ai_budget_exceeded`, `422 invalid_template` (`fields.template_id: ["unknown_template"]`: unknown template or no sections, also when a permanent delete of the template commits while the draft is being created), `409 template_inactive`, `409 no_documents_ready`.
 - **Note:** the drafting endpoints check for at least one `ready` document (`drafting.ensure_documents_ready`), while analysis and Q&A require a ready document *with extracted text*. If the only ready documents have no text, the request is accepted and the job then fails with `no_documents_ready`.
 - **Audit:** `draft.created` (template id and version, whether instructions were given, and `batch`: whether it is generated in batch mode).
 
@@ -1216,6 +1222,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `invalid_template` | 422 | Unknown template, template without sections, or a taxonomy key that does not exist |
 | `duplicate_section_key` | 422 | Section keys must be unique; `details.fields` and `details.key` |
 | `template_inactive` | 409 | The chosen template has been deactivated |
+| `template_in_use` | 409 | `DELETE /api/templates/{template_id}?permanent=true` while drafts of the firm were made from the template; `details.draft_count` |
 | `generation_in_progress` | 409 | The draft is being generated or revised; try again later |
 | `draft_final` | 409 | Final drafts cannot be edited or revised; an owner must reopen the draft first |
 | `version_conflict` | 409 | `base_version_no` is stale; `details.current_version_no` |
@@ -1255,7 +1262,7 @@ Analysis runs map any code they do not know to `internal_error`, with a fixed En
 | Warning | Meaning |
 |---|---|
 | `duplicate_document` | A byte-identical file already exists in the case |
-| `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off (the deployment switch or the firm's switch), not available in demo mode, out of budget, or failed |
+| `ocr_unavailable` | A page without a usable text layer could not be OCR'd: Tesseract is missing (or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback is off (the deployment switch or the firm's switch), out of budget, or failed (with the demo provider it is simulated and does not fail) |
 | `ocr_low_confidence` | The Tesseract confidence was below the language's threshold (60; 83 for Hindi and Marathi) and no vision fallback replaced it |
 | `ocr_failed` | Tesseract raised an error on a page and no vision fallback replaced it |
 | `no_text` | No text could be extracted at all |
@@ -1277,11 +1284,11 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
-| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
+| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
-| Drafting | `template.created`, `template.updated`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
+| Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
@@ -1312,6 +1319,14 @@ New recovery codes and the test-only CLI command (since 2026-11-05):
 |---|---|---|
 | `auth.mfa.recovery_codes_regenerated` | `POST /api/auth/mfa/recovery-codes`; actor and target the user | `{method, new_codes, unused_codes_replaced}`: the second factor used (`totp` or `recovery_code`), the number of new codes (10) and of earlier codes still unused; never a code (a key named `recovery_codes` would be redacted) |
 | `invitation.expired` | `python -m verdictum.cli expire-invitation`, a testing aid for the browser journeys ([Development §7.2](development.md#72-testing-aid-expire-an-invitation)); `actor` is `null`, `target_type` `invitation`, written in the invitation's firm | `{email, role, via: "cli"}` |
+| `user.lock_expired` | Since 2026-11-12: `python -m verdictum.cli expire-lock`, the second testing aid ([Development §7.3](development.md#73-testing-aid-end-a-sign-in-lock)), which ends a running sign-in lock now and keeps the count of failed sign-ins; `actor` is `null`, `target_type` `user`, written in the user's firm | `{failed_count, via: "cli"}`: the count kept |
+
+The permanent delete of a template (since 2026-11-12,
+[FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)):
+
+| Action | Written by | `details` |
+|---|---|---|
+| `template.deleted` | `DELETE /api/templates/{template_id}?permanent=true`; actor the administrator, `target_type` `template`, `target_id` the deleted template's id | `{name, language, is_starter, version}` |
 
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
@@ -1340,6 +1355,6 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |
-| Bootstrap CLI (`create-admin`, the testing aid `expire-invitation`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` as the application role) |
+| Bootstrap CLI (`create-admin`, the testing aids `expire-invitation` and `expire-lock`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` and `expire-lock` as the application role) |
 | Tenant isolation on PostgreSQL (RLS) | `test_postgres_rls.py` (marked `postgres`; skipped without `VERDICTUM_TEST_DATABASE_URL`) |
 | Migrations | `test_migrations.py` (SQLite and offline-SQL tests always run; the `postgres`-marked ones need PostgreSQL) |

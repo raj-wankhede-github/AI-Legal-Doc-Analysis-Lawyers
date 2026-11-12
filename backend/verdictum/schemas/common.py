@@ -97,7 +97,8 @@ class MetaResponse(BaseModel):
     # Content languages whose scanned pages Tesseract can read in this deployment (upload hints only:
     # text-layer PDFs and DOCX files need no OCR model).
     ocr_content_languages: list[ContentLanguage]
-    # Deployment-level vision fallback (off with the demo provider); each firm has its own switch as well.
+    # Deployment-level vision fallback (VERDICTUM_OCR_VISION_FALLBACK; simulated by the demo provider since
+    # FU-30); each firm has its own switch as well.
     ocr_vision_fallback: bool
     # Fixed rupees per US$ (VERDICTUM_USD_INR_RATE): the English, Hindi and Marathi interface show the
     # stored US$ amounts in rupees at this rate. API amounts and CSV exports stay in US$.

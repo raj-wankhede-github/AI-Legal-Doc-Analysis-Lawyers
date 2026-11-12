@@ -316,13 +316,21 @@ export function errorBox(scope: Page | Locator, code: string): Locator {
 
 /**
  * The sentence `errors:alert.retry_after` with the wait of a `Retry-After` header in English, as the
- * app formats it (`formatWaitDuration` of `src/i18n/format.ts`: seconds under a minute, else whole
- * minutes rounded up, under 90 minutes).
+ * app formats it (`waitDuration` and `formatWaitDuration` of `src/i18n/format.ts`: seconds under a
+ * minute, whole minutes under 90 minutes, else hours to the half hour, always rounded up), e.g.
+ * "Please try again in 30 minutes." or "Please try again in 4 hours.".
  */
 export function retryAfterHint(retryAfterSeconds: number): string {
   const whole = Math.max(1, Math.ceil(retryAfterSeconds));
-  const [value, unit] = whole < 60 ? [whole, 'second'] : [Math.ceil(whole / 60), 'minute'];
-  const duration = new Intl.NumberFormat('en-GB', { style: 'unit', unit, unitDisplay: 'long' }).format(value);
+  const minutes = Math.ceil(whole / 60);
+  const [value, unit] =
+    whole < 60 ? [whole, 'second'] : minutes < 90 ? [minutes, 'minute'] : [Math.ceil(minutes / 30) / 2, 'hour'];
+  const duration = new Intl.NumberFormat('en-GB', {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+    maximumFractionDigits: 1,
+  }).format(value);
   return tr('errors:alert.retry_after', { duration });
 }
 

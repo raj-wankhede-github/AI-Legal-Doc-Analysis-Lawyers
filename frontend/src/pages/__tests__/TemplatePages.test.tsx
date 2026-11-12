@@ -439,6 +439,66 @@ describe('TemplateEditorPage – admin editor', () => {
     expect(screen.queryByRole('button', { name: 'Sablon inaktiválása' })).not.toBeInTheDocument();
   });
 
+  it('deletes a template no draft was made from permanently, after a confirmation, and leaves for the list', async () => {
+    const api = setup().on('GET', DETAIL_PATH, () => jsonResponse(makeTemplate({ draft_count: 0, is_active: false })));
+    api.on('DELETE', DETAIL_PATH, () => emptyResponse(204));
+    const { user } = renderEditor(makeAdmin({ locale: 'en' }));
+    const name = await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
+    const remove = screen.getByRole('button', { name: 'Delete permanently' });
+    expect(screen.queryByTestId('template-in-use')).not.toBeInTheDocument();
+    // Not while the form has unsaved changes.
+    await enterText(user, name, ' (draft)');
+    expect(remove).toBeDisabled();
+    await user.clear(name);
+    await enterText(user, name, 'Fizetési felszólítás (ügyvédi)');
+    expect(remove).toBeEnabled();
+
+    await user.click(remove);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the template permanently?' });
+    expect(dialog).toHaveTextContent('No draft was made from this template');
+    expect(dialog).toHaveTextContent('“Install missing defaults”');
+    expect(dialog).toHaveTextContent('This action cannot be undone.');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/templates');
+    const calls = api.callsTo('DELETE', DETAIL_PATH);
+    expect(calls.map((call) => call.url.search)).toEqual(['?permanent=true']);
+    expect(await screen.findByText('The template was deleted permanently.')).toBeInTheDocument();
+    // The deleted template is not asked for again (no "not found" page on the way out).
+    expect(api.callsTo('GET', DETAIL_PATH)).toHaveLength(1);
+  });
+
+  it('offers no permanent delete for a template drafts were made from, and says why', async () => {
+    setup().on('GET', DETAIL_PATH, () => jsonResponse(makeTemplate({ draft_count: 3 })));
+    renderEditor(makeAdmin());
+    await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
+    expect(screen.getByTestId('template-in-use')).toHaveTextContent(
+      'Ebből készült tervezetek: 3. Az a sablon, amelyből tervezet készült, csak inaktiválható, véglegesen nem törölhető.',
+    );
+    expect(screen.queryByRole('button', { name: 'Végleges törlés' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sablon inaktiválása' })).toBeEnabled();
+  });
+
+  it('refreshes the template and explains a 409 template_in_use from a draft made in the meantime', async () => {
+    let current = makeTemplate({ draft_count: 0 });
+    const api = setup().on('GET', DETAIL_PATH, () => jsonResponse(current));
+    api.on('DELETE', DETAIL_PATH, () => {
+      current = { ...current, draft_count: 1 };
+      return errorResponse(409, 'template_in_use', { details: { draft_count: 1 } });
+    });
+    const { user } = renderEditor(makeAdmin({ locale: 'en' }));
+    await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the template permanently?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+    expect(
+      await screen.findByText('Drafts were made from this template, so it cannot be deleted permanently. Deactivate it instead.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId('template-in-use')).toHaveTextContent('Drafts made from it: 1.');
+    expect(screen.queryByRole('button', { name: 'Delete permanently' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument(); // still in the editor
+    expect(api.callsTo('DELETE', DETAIL_PATH)).toHaveLength(1);
+  });
+
   it('treats a malformed id as not found without calling the API', async () => {
     const api = setup();
     renderEditor(makeAdmin(), 't1');

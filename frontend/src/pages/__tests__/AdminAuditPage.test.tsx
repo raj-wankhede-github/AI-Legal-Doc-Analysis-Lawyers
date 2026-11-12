@@ -282,7 +282,8 @@ describe('AdminAuditPage', () => {
 
   it('every sign-in and account action the server writes has a label in every interface language', async () => {
     // `auth.*` actions of `backend/verdictum/api/auth.py` (docs/security.md, audit events), and the
-    // `invitation.expired` of the CLI's testing aid (`expire-invitation`, `backend/verdictum/cli.py`).
+    // `invitation.expired` and `user.lock_expired` of the CLI's testing aids (`expire-invitation` and
+    // `expire-lock`, `backend/verdictum/cli.py`).
     const actions = [
       'auth.login.success',
       'auth.login.mfa_pending',
@@ -299,6 +300,7 @@ describe('AdminAuditPage', () => {
       'auth.password.failure',
       'auth.session.revoked',
       'invitation.expired',
+      'user.lock_expired',
     ];
     for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
       await ensureLanguageLoaded(locale);
@@ -307,6 +309,18 @@ describe('AdminAuditPage', () => {
         expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${action}`).toBe(true);
       }
     }
+  });
+
+  it('every template action the server writes has a label in every interface language', async () => {
+    // `template.*` of `backend/verdictum/api/templates.py`; `template.deleted` is the permanent delete (FU-25).
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const action of ['template.created', 'template.updated', 'template.deleted']) {
+        const key = action.replace(/\./g, '_');
+        expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${action}`).toBe(true);
+      }
+    }
+    expect(i18n.t('admin:audit.actions.template_deleted', { lng: 'en' })).toBe('Template deleted permanently');
   });
 
   it('names an account switch, also one made by signing out of the account before', async () => {

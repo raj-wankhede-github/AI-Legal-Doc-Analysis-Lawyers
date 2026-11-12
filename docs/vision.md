@@ -1016,7 +1016,9 @@ Each section is one of two kinds:
   are replaced, e.g. `{{case.reference_no}}`, `{{today}}` and `{{firm.name}}`; anything else stays
   literal and is flagged for review.
 
-Saving bumps the template version. Each draft records the template version it was generated from.
+Saving bumps the template version. Each draft records the template version it was generated from. Deactivating
+a template keeps it for its drafts but offers it for no new one; a template that no draft was made from can also
+be deleted permanently (*Végleges törlés*, since 2026-11-12).
 
 The repository ships four Hungarian default templates as data in
 `backend/verdictum/services/template_library.py`:
@@ -1208,7 +1210,7 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 47 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 49 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1256,8 +1258,10 @@ Verdictum deliberately does **not**:
 
 - 78 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`, since
   2026-11-04 `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and `POST /api/auth/logout-all`).
-- About 2,800 backend tests (2,792 collected): on SQLite 2,713 passed and 79 skipped on 2026-11-06, after the
-  browser journeys of FU-23 (72 PostgreSQL-only tests, all passing on PostgreSQL 17 that day); on 2026-11-04,
+- About 2,800 backend tests (2,817 collected): on SQLite 2,735 passed and 82 skipped on 2026-11-13, after the
+  follow-ups FU-25 to FU-32 (75 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 2,809 passed and 8
+  skipped that day); on 2026-11-06 2,713 passed and 79 skipped, after the browser journeys of FU-23 (72
+  PostgreSQL-only tests, all passing on PostgreSQL 17 that day); on 2026-11-04,
   after switching between signed-in accounts, 2,704 passed and 78 skipped (the full suite on PostgreSQL 17 had
   2,774 passed and 8 skipped in CI); on 2026-11-03, after batch drafting (FU-8), 2,656 passed and 74
   skipped. The skipped tests need PostgreSQL (RLS policies, migrations, PostgreSQL full-text search,
@@ -1267,7 +1271,7 @@ Verdictum deliberately does **not**:
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
   skipped, then the 66 PostgreSQL-only tests passed.
-- 1,154 frontend tests in 68 files (all passing on 2026-11-06), and 94 sample-document tests.
+- 1,187 frontend tests in 69 files (all passing on 2026-11-13), and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,
@@ -1297,8 +1301,9 @@ Verdictum deliberately does **not**:
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
 - The functional Playwright journeys run in CI only weekly and by hand, in Chromium, not on every pull request;
-  Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet
-  ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-26 to FU-32).
+  Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet, and five key
+  screens are compared with screenshot baselines only by hand, on Windows
+  ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-28 and FU-33).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started

@@ -115,7 +115,7 @@ export function makeMeta(overrides: Partial<Meta> = {}): Meta {
     ocr_engine: 'tesseract',
     max_upload_mb: 25,
     ocr_content_languages: ['hu', 'en', 'hi', 'mr'],
-    // Off with the demo provider, as on the server.
+    // The deployment default (VERDICTUM_OCR_VISION_FALLBACK=false); the demo provider simulates vision since FU-30.
     ocr_vision_fallback: false,
     // VERDICTUM_USD_INR_RATE default of the server.
     usd_inr_rate: 95.95,

@@ -241,6 +241,7 @@ paths are under `backend/tests/` and use `file::test_name`.
 | New recovery codes need password + code and a full session, replace every earlier code, keep the other sessions, count against the per-user MFA limit, are allowed in a firm that requires MFA, and never reach the audit trail or the logs (since 2026-11-05) | `api/auth.py::mfa_recovery_codes` | `test_mfa.py::test_new_recovery_codes_replace_every_old_code`, `::test_new_recovery_codes_need_the_password_and_a_valid_code`, `::test_new_recovery_codes_need_two_step_verification_and_a_full_session`, `::test_a_recovery_code_can_prove_the_second_factor_for_new_codes`, `::test_new_recovery_codes_count_against_the_per_user_mfa_limit`, `::test_new_recovery_codes_in_a_firm_that_requires_two_step_verification` |
 | Invitation tokens: hash-only storage, single use, expiry, `404` for every invalid state, per-IP limits, never logged | `api/invitations.py`, `services/admin/invitations.py`, `security/middleware.py::redact_path` | `test_admin_invitations.py::test_create_invitation_returns_link_once_and_stores_only_the_hash`, `::test_invite_url_never_reaches_the_logs`, `test_invitations.py::test_expired_and_revoked_invitations_are_not_found`, `::test_malformed_or_unknown_tokens_are_not_found`, `::test_accept_is_rate_limited_per_ip`, `::test_lookup_is_rate_limited_per_ip`, `test_middleware.py::test_access_log_redacts_invitation_tokens` |
 | The testing aid `expire-invitation` expires pending invitations only, never prints or logs a token, and audits in the invitation's firm as the RLS-bound application role (since 2026-11-05) | `cli.py::expire_invitation` | `test_cli_worker.py::test_expire_invitation_by_firm_and_email_makes_the_link_invalid`, `::test_expire_invitation_by_id_and_every_filter_must_match`, `::test_expire_invitation_leaves_accepted_and_revoked_invitations_alone`, `test_postgres_rls.py::test_cli_expire_invitation_runs_as_the_app_role` |
+| The testing aid `expire-lock` ends only a running sign-in lock, keeps the count of failed sign-ins (so the next wrong password locks for longer), refuses an unknown address and an account that is not locked, and audits in the user's firm as the RLS-bound application role (since 2026-11-12) | `cli.py::expire_lock` | `test_cli_worker.py::test_expire_lock_ends_the_lock_and_keeps_the_failure_count`, `::test_expire_lock_refuses_an_unknown_address_and_an_account_that_is_not_locked`, `test_postgres_rls.py::test_cli_expire_lock_runs_as_the_app_role` |
 
 ### Several accounts in one browser
 
@@ -317,7 +318,7 @@ changed through the database or the API.
 | The Tesseract language string never comes from a request: it is built from the document's content language (`TESSERACT_LANGUAGES`, at most two models) within the validated deployment allow-list `VERDICTUM_OCR_LANGUAGES` (an invalid value gives `hun+eng`) and validated again before the subprocess starts | `languages.py::tesseract_languages_for`, `services/ingestion/ocr.py` | `test_languages.py::test_tesseract_languages_for`, `test_ingestion_extract.py::test_invalid_language_setting_falls_back_to_default`, `::test_page_ocr_rejects_an_invalid_language_string`, `::test_resolve_ocr_languages_within_the_allow_list` |
 | Search: the full-text configurations (`hungarian`, `english`, `simple`), the Devanagari fold table of `translate()` and the language predicates are SQL constants, never bound parameters; only the query text, the scope and the limit are bound. A case whose documents are all Hungarian runs the recorded Hungarian statement, without a language predicate | `services/search.py`, `text/scripts.py` (`sql_unicode_literal`) | `test_search_service.py::test_mixed_statement_uses_literal_configs_folds_and_language_predicates`, `::test_hu_only_case_compiles_to_the_hungarian_statement`, `::test_postgres_mixed_case_binds_no_language_values`, `test_text_scripts.py::test_sql_literals_equal_the_migration_constants`, `::test_sql_unicode_literal_never_emits_quotes_or_raw_backslashes`, `test_postgres_rls.py::test_bound_language_predicate_would_lose_the_partial_index` |
 | The vision OCR prompt and its language hint come from constants: `ocr_transcribe` unchanged for Hungarian, `ocr_transcribe_generic` with `VISION_LANGUAGE_HINTS` for the other languages; no document, case or user text reaches the OCR prompt | `languages.py`, `ai/anthropic_provider.py::ocr_prompt`, `services/ingestion/pipeline.py::_vision_transcriber` | `test_languages.py::test_vision_hints`, `test_ingestion_pipeline.py::test_vision_hint_and_content_language_per_language`, `::test_hungarian_vision_hint_stays_hun_eng_with_the_full_allow_list`, `test_ai_anthropic_provider.py::test_hungarian_transcription_is_unchanged` |
-| Vision OCR fails closed: it needs the deployment switch, the firm switch, a non-demo provider and budget left. New India-profile firms (also from the CLI) start with the firm switch off; a switch from the Hungarian to the India profile turns it off unless the same request sets it, and a profile switch never turns it on | `languages.py` (`PROFILES`), `services/ingestion/pipeline.py::_vision_transcriber`, `services/admin/settings.py`, `cli.py` | `test_ingestion_pipeline.py::test_new_indian_firms_have_vision_off_and_hungarian_firms_on`, `::test_vision_is_skipped_when_the_firm_switch_is_off`, `::test_vision_is_never_used_in_demo_mode`, `::test_vision_skipped_when_budget_is_exhausted`, `test_admin_settings.py::test_switch_hu_to_in_installs_defaults_and_turns_vision_off`, `::test_switch_keeps_the_vision_switch_that_the_same_request_sets`, `::test_switch_in_to_hu_never_turns_vision_on`, `test_postgres_profiles.py::test_cli_installs_india_defaults_as_the_app_role` |
+| Vision OCR fails closed: it needs the deployment switch, the firm switch and budget left. With the demo provider the same gates apply and the reading is simulated in the process (a fixed demo text, no image sent anywhere, cost $0; since 2026-11-12, FU-30). New India-profile firms (also from the CLI) start with the firm switch off; a switch from the Hungarian to the India profile turns it off unless the same request sets it, and a profile switch never turns it on | `languages.py` (`PROFILES`), `services/ingestion/pipeline.py::_vision_transcriber`, `ai/demo/vision.py`, `services/admin/settings.py`, `cli.py` | `test_ingestion_pipeline.py::test_new_indian_firms_have_vision_off_and_hungarian_firms_on`, `::test_vision_is_skipped_when_the_firm_switch_is_off`, `::test_the_simulated_vision_has_the_gates_of_the_real_one`, `::test_vision_skipped_when_budget_is_exhausted`, `test_admin_settings.py::test_switch_hu_to_in_installs_defaults_and_turns_vision_off`, `::test_switch_keeps_the_vision_switch_that_the_same_request_sets`, `::test_switch_in_to_hu_never_turns_vision_on`, `test_postgres_profiles.py::test_cli_installs_india_defaults_as_the_app_role` |
 | Suspect Hindi and Marathi text layers (fragmented, or a Shree-Lipi or Kruti Dev legacy font) are read again with Tesseract only, never with vision, so a text layer never causes a paid call or sends an image; the re-read replaces the layer only at the language's confidence threshold | `services/ingestion/extract_pdf.py`, `services/ingestion/ocr.py::PageOcr.recognize` (`allow_vision=False`) | `test_ingestion_extract.py::test_recognize_without_vision_never_calls_vision`, `::test_low_confidence_reread_keeps_the_layer_and_never_calls_vision`, `::test_the_production_threshold_gates_replacing_a_suspect_layer` |
 | Changing a document's language: editor role and CSRF; the upload rate limit (100 per user per hour), because it runs OCR again; the stored language is a no-op; a conditional update lets only one of concurrent changes through (`409 conflict`, one job); tenant-scoped; audited (`document.language_changed`) | `api/documents.py::update_document`, `services/ingestion/pipeline.py::change_content_language` | `test_documents_api.py::test_language_change_permissions_and_csrf`, `::test_language_change_uses_the_upload_rate_limit`, `::test_same_language_is_accepted_without_any_change`, `::test_language_change_while_processing_is_a_conflict`, `::test_language_change_reprocesses_the_document_and_is_audited`, `::test_language_change_body_is_strict`, `test_postgres_document_language.py::test_concurrent_language_changes_enqueue_exactly_one_job`, `::test_language_change_is_tenant_scoped_on_postgres` |
 | Legal profile switch and *Install missing defaults*: admin-only with CSRF, non-destructive and idempotent, serialised against concurrent installs, audited (`firm.legal_profile_changed`, `firm.defaults_installed`; `settings.updated` also records the default language and the vision switch) | `services/admin/settings.py`, `services/legal_profiles.py`, `services/firm_lock.py`, `api/admin.py` | `test_admin_settings.py::test_install_defaults_is_admin_only_and_needs_csrf`, `::test_repeated_switches_and_installs_add_nothing_twice`, `::test_install_defaults_endpoint_and_audit`, `::test_vision_switch_and_default_language_are_audited_settings`, `test_legal_profiles.py::test_install_is_idempotent_and_non_destructive`, `test_postgres_profiles.py::test_profile_switch_and_concurrent_install_serialise` |
@@ -502,6 +503,18 @@ for the functional browser journeys runs with it off (they invite a fresh user p
 limits allow; the weekly CI run since pull request #62); never a production or shared stack. The per-account
 lockout is stored on the user row and stays on.
 
+**Testing aid `expire-lock`** (since 2026-11-12, `python -m verdictum.cli expire-lock --email <address>`,
+[development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock),
+[FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)): lets the running sign-in lock of an
+account end now and keeps its count of failed sign-ins, so the browser journeys can check the doubled lock and the
+4-hour cap without waiting for each lock to run out. It needs a shell on the server (the CLI uses the API's database
+settings), refuses an account that is not locked, and writes `user.lock_expired` without an actor in the user's firm.
+Like `expire-invitation` it is allowed in every deployment: it lets in no one an administrator's *Unlock sign-in*
+would not, and the count it keeps makes the next lock longer. For `expire-lock` this is the agent's default, taken by
+analogy with the owner's answer 19a for `expire-invitation`
+([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)); the product owner's
+own answer is pending.
+
 ### Sessions
 
 - The token is `secrets.token_urlsafe(32)` (256 bits). The database stores only its SHA-256
@@ -615,8 +628,9 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   deployment (the product owner's answer "19a" of 2026-11-05): it only ends a pending invitation, which is less than
   an administrator's *Revoke*.
 - **Not implemented:** e-mail delivery of invitations (the admin passes the link on; Verdictum e-mails only the
-  AI budget alerts to administrators, see [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow,
-  either self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
+  AI budget alerts to administrators and the batch-draft e-mail to the lawyer who started a draft in batch mode, see
+  [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow, either self-service or by an admin. See
+  [known gaps](#known-gaps-and-residual-risks).
 
 ## Authorization matrix
 
@@ -637,7 +651,7 @@ only from the case role.
 | View case metadata without membership | `GET /api/cases/{id}` | Yes (metadata only) | No (404) | No (404) |
 | Manage members of any firm case (including adding themselves; audited `self_added`) | `POST/PATCH/DELETE /api/cases/{id}/members…` | Yes | owner only | owner only |
 | Read templates | `GET /api/templates`, `GET /api/templates/{id}` | Yes (inactive too) | Yes | Yes |
-| Create, replace or deactivate templates | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
+| Create, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
 | Directory, taxonomy, meta | `GET /api/users/directory`, `/api/taxonomy`, `/api/meta` | Yes | Yes | Yes |
 | Own account (profile, password, MFA, sessions) | `/api/auth/*` | Yes | Yes | Yes |
 | Admin console: users, invitations, settings and budget, usage, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
@@ -850,7 +864,7 @@ maps the controls to the OWASP list.
 | `demo` (default) | Nothing; deterministic offline output, labelled as demo | Local |
 | `anthropic` | System prompt, case metadata, selected passages of one case (≤ context budget) labelled with their document file names and page labels, lawyer guidance or question, previous verified results (ids stripped by `prompt_view`); for drafting also the template outline and section instructions, and for a revision the current section text and the reviewer's feedback. With batch drafting the same drafting requests go through the Message Batches API ([below](#batch-requests-and-zero-data-retention)) | Anthropic Claude API |
 | `bedrock` | Same as `anthropic` | AWS Bedrock in `VERDICTUM_BEDROCK_REGION` (default `eu-central-1`). The default model, Claude Opus 5.5, is listed on the Global endpoint type, which can route requests across regions; whether requests from `eu-central-1` stay in the EU is not confirmed (status 2026-10-27, verify; [Residency options](#residency-options)) |
-| Vision OCR fallback (`VERDICTUM_OCR_VISION_FALLBACK=true`, off by default, **and** the firm's switch, off for new India-profile firms; never with `demo`) | Rendered **page images** of scanned PDFs | The configured provider |
+| Vision OCR fallback (`VERDICTUM_OCR_VISION_FALLBACK=true`, off by default, **and** the firm's switch, off for new India-profile firms; with `demo` simulated in the process, nothing sent) | Rendered **page images** of scanned PDFs | The configured provider (none with `demo`) |
 
 ### Vision OCR: what is sent
 
@@ -860,10 +874,12 @@ Vision OCR is the only path on which images of client documents go to the AI pro
    cannot read the page (switched off, not installed, no model for the document's language, or a failure) or its
    confidence is below the language's threshold (60; 83 for Hindi and Marathi). Suspect text layers are re-read
    with Tesseract only and never go to vision; DOCX files never do.
-2. **Gate.** The deployment switch `VERDICTUM_OCR_VISION_FALLBACK` and the firm's switch must both be on, the
-   provider must not be `demo`, and the firm's monthly budget is checked before every page. New India-profile firms
-   start with the firm switch off, because images of client documents would leave the host (the code cites the
-   DPDP Act 2023) and each page is charged.
+2. **Gate.** The deployment switch `VERDICTUM_OCR_VISION_FALLBACK` and the firm's switch must both be on, and the
+   firm's monthly budget is checked before every page. New India-profile firms start with the firm switch off,
+   because images of client documents would leave the host (the code cites the DPDP Act 2023) and each page is
+   charged. With the `demo` provider the same gate applies, but nothing leaves the host: the demo provider returns a
+   fixed demo text for the document's language without looking at the image (since 2026-11-12,
+   [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)), and the call is recorded at $0.
 3. **What.** One request per page with one PNG image of that page (rendered at 200 DPI, or at 150, 110 or 80 DPI
    when the image would exceed the provider's size limit) and a fixed prompt: `ocr_transcribe` for Hungarian,
    `ocr_transcribe_generic` with a language hint from `VISION_LANGUAGE_HINTS` for the other languages. No file
@@ -1059,10 +1075,10 @@ items, depth 4). Recorded actions:
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated` (since 2026-11-05, counts only), `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor. Since 2026-11-04: `auth.account.switched` (a switch, or a sign-out that handed the browser to the next account, `reason: "sign_out"`) is written in the firm of the account switched to, with only the number of accounts signed in, never the other accounts; an added account's sign-in carries `add_account: true`; *Sign out of all accounts* writes one `auth.logout` with `all_accounts: true` per account, each in its own firm |
-| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor) |
+| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported` |
 | System | `firm.ai_budget_threshold_reached` (no actor): the firm first reached 90% or 100% of its monthly AI budget in a UTC month; once per threshold and month |
 
 Admins can filter the log (`GET /api/admin/audit`) and export it as CSV
@@ -1100,6 +1116,13 @@ the job runs inside the API process).
   log line or `jobs.last_error`.
 - **Records:** `firm_budget_alerts.emailed_user_ids` keeps the ids (not the addresses) of the administrators
   reached, so a retried job does not write to anyone twice.
+- **The mail catcher of test stacks** (since 2026-11-12): the compose service `mailpit` (profile `mail`, an upstream
+  image pinned by digest) keeps every message in clear text and shows it, with its addresses and links, to anyone who
+  reaches its web port, and it needs `VERDICTUM_SMTP_SECURITY=none`. It is therefore for test stacks only: a plain
+  `docker compose up` does not start it (only `--profile mail` does, or naming the service on the command line), it
+  publishes its web page and API on `127.0.0.1` only, keeps SMTP inside the compose network, runs with the shared
+  container hardening as `nobody` (uid 65534; the image itself would run as root), and loses its messages with the
+  container. Nothing in Verdictum depends on it ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)).
 
 ## Deployment hardening
 
@@ -1114,7 +1137,7 @@ Details are in [Deployment](deployment.md); the security-relevant parts of `dock
 - Every service runs with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, tmpfs `/tmp` and
   log rotation. All long-running services (`db`, `api`, `worker`, `web`) and `migrate` also have memory and
   PID limits. `db` runs as uid 70, the backend image as uid 10001 and Caddy as `caddy` (uid 10002, file
-  capabilities removed).
+  capabilities removed); the mail catcher of test stacks (`mailpit`, profile `mail`) runs as `nobody` (uid 65534).
 - Backend image: wheels only, no compilers and no `pip` at runtime, source owned by root and read-only,
   `/data/storage` mode 0700, `VERDICTUM_ENV=production` by default, HEALTHCHECK on `/api/health`.
 - PostgreSQL: SCRAM for network logins, data checksums, separate owner and app roles (see
@@ -1176,7 +1199,8 @@ to end against the real server:
   with the password and a code, and the firm-wide requirement holding a user on *Account security*
   (`403 mfa_enrollment_required`, the admin API included) until enrolled (journeys 01, 14, 21);
 - **lockout:** five wrong passwords lock a fresh account, the correct password is refused while locked
-  (`429 too_many_attempts` with `Retry-After`), *Unlock sign-in* (journey 15);
+  (`429 too_many_attempts` with `Retry-After`), each further wrong password after a lock doubles it up to the
+  4-hour cap (with the test-only `expire-lock` through `E2E_CLI`, since 2026-11-12), *Unlock sign-in* (journey 15);
 - **sessions:** a password change ends the user's other sessions, ending sessions from the sessions list and by an
   administrator (*Revoke sessions*), deactivation ending the session and refusing the sign-in with the same message
   as a wrong password, the two-step reset (journeys 12, 13, 16, 17);
@@ -1190,16 +1214,21 @@ to end against the real server:
 - **the account switcher:** the stale-tab guard (`409 account_changed`), *Sign out of all accounts*, the
   three-account limit (`409 account_limit_reached` before the password), *Continue as*, and no return address to the
   previous account's page after a sign-out (journeys 07, 18, 19);
-- **uploads:** a wrong type, a renamed text file, macros and `.docm` refused, a duplicate warned (journey 34);
+- **uploads:** a wrong type, a renamed text file, macros and `.docm` refused, and since 2026-11-12 files made in the
+  test: a password-protected PDF, a PDF one page over the page limit, a compression bomb and a remote template
+  refused, each with its translated reason and the rule it hit
+  ([FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)); a duplicate warned (journey 34);
+- **the batch-draft e-mail** (on a stack with a mail catcher, since 2026-11-12; not in the weekly CI run): sent to
+  the lawyer who started the draft only, without a copy, with a link of ids only and no case or draft title, no
+  document line and no draft text in it (journey 38,
+  [FU-27](follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher));
 - **the AI budget stop** (`402 ai_budget_exceeded`) and the audit trail of each of these actions, its filters and
   the CSV export (journeys 08, 24, 25).
 
-**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser checks of the
-second lockout and the 4-hour cap ([FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser))
-and of upload refusals that need special files (encrypted PDFs, compression bombs, remote templates:
-[FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)), the browser journeys on every pull request
-(they run weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and
-evaluation runs against the real Claude API.
+**Not yet done:** an independent penetration test, a dedicated multi-lens security review, a browser check of the
+server's own upload size limit (the backend tests cover it), the browser journeys on every pull request (they run
+weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs
+against the real Claude API.
 
 ## Known gaps and residual risks
 
