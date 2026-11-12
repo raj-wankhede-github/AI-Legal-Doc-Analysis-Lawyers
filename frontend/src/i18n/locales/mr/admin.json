@@ -321,6 +321,7 @@
       "user_reactivated": "वापरकर्ता पुन्हा सक्रिय केला",
       "user_mfa_reset": "द्वि-स्तरीय पडताळणी रीसेट केली",
       "user_unlocked": "साइन इन लॉक काढला",
+      "user_lock_expired": "साइन इन लॉकची मुदत संपवली (चाचणी आदेश)",
       "invitation_accepted": "आमंत्रण स्वीकारले",
       "invitation_revoked": "आमंत्रण रद्द केले",
       "invitation_expired": "आमंत्रणाची मुदत संपवली (चाचणी आदेश)",

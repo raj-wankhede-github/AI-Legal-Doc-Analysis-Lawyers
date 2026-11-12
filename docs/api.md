@@ -1284,7 +1284,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
-| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
+| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
@@ -1319,6 +1319,7 @@ New recovery codes and the test-only CLI command (since 2026-11-05):
 |---|---|---|
 | `auth.mfa.recovery_codes_regenerated` | `POST /api/auth/mfa/recovery-codes`; actor and target the user | `{method, new_codes, unused_codes_replaced}`: the second factor used (`totp` or `recovery_code`), the number of new codes (10) and of earlier codes still unused; never a code (a key named `recovery_codes` would be redacted) |
 | `invitation.expired` | `python -m verdictum.cli expire-invitation`, a testing aid for the browser journeys ([Development §7.2](development.md#72-testing-aid-expire-an-invitation)); `actor` is `null`, `target_type` `invitation`, written in the invitation's firm | `{email, role, via: "cli"}` |
+| `user.lock_expired` | Since 2026-11-12: `python -m verdictum.cli expire-lock`, the second testing aid ([Development §7.3](development.md#73-testing-aid-end-a-sign-in-lock)), which ends a running sign-in lock now and keeps the count of failed sign-ins; `actor` is `null`, `target_type` `user`, written in the user's firm | `{failed_count, via: "cli"}`: the count kept |
 
 The permanent delete of a template (since 2026-11-12,
 [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)):
@@ -1354,6 +1355,6 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |
-| Bootstrap CLI (`create-admin`, the testing aid `expire-invitation`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` as the application role) |
+| Bootstrap CLI (`create-admin`, the testing aids `expire-invitation` and `expire-lock`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` and `expire-lock` as the application role) |
 | Tenant isolation on PostgreSQL (RLS) | `test_postgres_rls.py` (marked `postgres`; skipped without `VERDICTUM_TEST_DATABASE_URL`) |
 | Migrations | `test_migrations.py` (SQLite and offline-SQL tests always run; the `postgres`-marked ones need PostgreSQL) |

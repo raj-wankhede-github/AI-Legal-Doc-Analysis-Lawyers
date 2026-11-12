@@ -1,6 +1,7 @@
 /**
  * The command-line interface of the stack under test (`python -m verdictum.cli`), for the steps of a
- * journey that need a testing aid the API does not offer, such as `expire-invitation` (journey 11).
+ * journey that need a testing aid the API does not offer: `expire-invitation` (journey 11) and
+ * `expire-lock` (journey 15).
  *
  * `E2E_CLI` holds the command that runs the CLI against the stack under test; the journeys append the
  * subcommand and its arguments. For example:
@@ -19,7 +20,8 @@
  * When `E2E_CLI` is unset (or blank), {@link cliAvailable} records the annotation `E2E_CLI` naming the
  * step it skips, and the journey passes without it. Nothing here prints the command's output: a journey
  * asserts on it, and only for subcommands that print no secret (`expire-invitation` prints the
- * invitation's id and e-mail address, never its link).
+ * invitation's id and e-mail address, never its link; `expire-lock` the account's address, firm and count
+ * of failed sign-ins).
  */
 import { spawn } from 'node:child_process';
 import { test } from './support';

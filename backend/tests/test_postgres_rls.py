@@ -11,7 +11,7 @@ The tests then connect as the application role (as the API and the worker do in 
 isolation, fail-closed behaviour without a tenant, cross-tenant write rejection, the audit-log rules, the
 full-text search plans per search profile (hungarian, english, deva) on the statement the search service
 builds, the ``verdictum.db`` ``after_begin`` hook, an end-to-end API + worker flow on the RLS database, and
-the ``expire-invitation`` testing aid of the CLI.
+the testing aids ``expire-invitation`` and ``expire-lock`` of the CLI.
 
 Requires ``VERDICTUM_TEST_DATABASE_URL`` with a role allowed to CREATE DATABASE / CREATE ROLE.
 """
@@ -26,7 +26,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, QueuePool
 
 from tests.conftest import ApiClient, build_test_settings
-from tests.factories import make_invitation, run_jobs
+from tests.factories import make_invitation, make_user, run_jobs
 from tests.test_admin_support import make_usage
 from tests.test_migrations import (
     RLS_EXEMPT_TABLES,
@@ -997,6 +997,54 @@ def test_cli_expire_invitation_runs_as_the_app_role(rls_env: RlsEnv, tmp_path: P
 
     code, out, err = run("--invitation-id", str(invitation.id))
     assert (code, out) == (2, "") and "no pending invitation matches" in err
+
+
+# --------------------------------------------------------------------------- expire-lock (testing aid, FU-29)
+def test_cli_expire_lock_runs_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """``expire-lock`` connected as the application role: the user's lock (no RLS on ``users``) ends now with
+    its failure count kept, and the audit row is written in the user's firm, visible only there."""
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    a, b = rls_env.firm_a, rls_env.firm_b
+    factory = make_session_factory(rls_env.app_engine)
+    with factory() as db:
+        firm = db.get(Firm, a.firm_id)
+        assert firm is not None
+        user = make_user(db, firm, email=f"locked-{uuid.uuid4().hex[:8]}@rls.example.hu")
+        user.failed_login_count = 6
+        user.locked_until = timeutils.utcnow() + timedelta(minutes=30)
+        db.commit()
+        slug, email, user_id = firm.slug, user.email, user.id
+
+    def run(*args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(["expire-lock", *args], settings=settings, stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    code, out, err = run("--email", email)
+    assert code == 0, err
+    assert f"Ended the sign-in lock of {email} in firm {slug}" in out
+    assert "failed_login_count 6 kept" in out
+    with factory() as db:
+        stored = db.get(User, user_id)
+        assert stored is not None and stored.locked_until is not None
+        assert timeutils.ensure_utc(stored.locked_until) <= timeutils.utcnow()
+        assert stored.failed_login_count == 6
+        ended = select(AuditEvent).where(
+            AuditEvent.action == "user.lock_expired", AuditEvent.target_id == str(user_id)
+        )
+        assert db.scalars(ended).all() == []  # no tenant: no audit row is visible
+        set_tenant(db, b.firm_id)
+        assert db.scalars(ended).all() == []
+        db.rollback()
+        set_tenant(db, a.firm_id)
+        (event,) = db.scalars(ended).all()
+        assert (event.firm_id, event.actor_user_id) == (a.firm_id, None)
+        assert event.details == {"failed_count": 6, "via": "cli"}
+
+    code, out, err = run("--email", email)
+    assert (code, out) == (2, "") and "the account is not locked" in err
 
 
 # --------------------------------------------------------------------------- permanent template delete

@@ -121,7 +121,7 @@ npm run e2e -- --grep "07 switcher"                  # one journey (the title st
 npm run e2e -- --grep "45 phone.*360"                # one size of a phone journey
 E2E_BASE_URL=http://localhost:8080 npm run e2e       # the journeys against the docker-compose stack (Caddy)
 E2E_CLI="docker compose -p verdictum --env-file ../.env exec -T api python -m verdictum.cli" \
-  E2E_BASE_URL=http://localhost:8080 npm run e2e     # with the test-only CLI step of journey 11
+  E2E_BASE_URL=http://localhost:8080 npm run e2e     # with the test-only CLI steps of journeys 11 and 15
 npm run e2e:browsers                                 # the journeys in Chromium, Firefox and WebKit, one after the other
 npm run e2e -- --output=<folder>                     # artifacts in a folder of this run's own
 npm run e2e -- --list                                # list the journeys without running them
@@ -250,7 +250,7 @@ invites itself and deactivates at the end.
 | 12 | Password change: a wrong current, a common and an unchanged new password refused; the change keeps this browser signed in and ends the user's other one; the old password refused at sign-in | A fresh firm B lawyer |
 | 13 | The sessions list: *Sign out all other devices*, then one session ended from the list; each of those browsers signed out by the server | A fresh firm B lawyer |
 | 14 | Two-step verification: a wrong enrolment code, *Cancel and sign out* on the two-step page, a recovery code refused the second time, *Make new recovery codes* (bad input refused, ten codes shown once and downloaded, the user's other sessions kept), the old codes refused at sign-in, two-step verification turned off | A fresh firm B lawyer |
-| 15 | Lockout (Chromium only): five wrong passwords lock the account, the correct one gets the translated 15-minute wait, the admin's *Unlock sign-in* lets the user in at once | A fresh firm B lawyer, firm B's admin |
+| 15 | Lockout (Chromium only): five wrong passwords lock the account, the correct one gets the translated 15-minute wait; with `E2E_CLI` each lock is ended with `expire-lock` (the count kept) and each further wrong password doubles it, up to 4 hours ("Please try again in 30 minutes.", then "… in 4 hours." past the cap); the admin's *Unlock sign-in* lets the user in at once | A fresh firm B lawyer, firm B's admin |
 | 16 | Roles on *Admin > Users*, each audited and in effect at the user's next page load; the last administrator kept (`409 last_admin`); *Revoke sessions* | Firm B's admin, a fresh firm B lawyer |
 | 17 | Deactivation, reactivation and *Reset two-step verification*, each with its effect at the next sign-in and its audit entry; none of them offered for the admin's own account | Firm B's admin, a fresh firm B lawyer |
 | 18 | *Continue as* and the three-account limit: a fourth sign-in refused with `409 account_limit_reached`, *Sign out* handing over to the next account, *Continue as* after the active session ended elsewhere, *Sign out of all accounts* | Firm A's lawyer, assistant and admin |
@@ -318,8 +318,8 @@ invites itself and deactivates at the end.
   firm B's admin creates about 13 of the 30 an hour). The per-account lockout (journey 15) is stored on
   the user row and stays on. With the limits on, set `SHARE_ACCOUNT_USER = true`
   ([Limits](#limits-when-the-rate-limits-are-on)).
-- **`E2E_CLI`** for journey 11's expired link ([below](#the-test-only-cli-step-e2e_cli)); without it
-  that step is skipped and annotated.
+- **`E2E_CLI`** for journey 11's expired link and journey 15's doubled lock up to the 4-hour cap
+  ([below](#the-test-only-cli-step-e2e_cli)); without it those steps are skipped and annotated.
 - **Tesseract is optional:** journeys 02 and 40 read which branch applies
   ([below](#the-scan-journeys-two-branches)).
 - **The batch poll may be the default:** journey 38 waits for up to three polls of
@@ -402,8 +402,10 @@ The counters are kept in the database, so restarting the API does not reset them
   `true`, journeys 12 to 17 and 19 share one fresh lawyer per worker process, a run accepts about 6
   invitations (01: 1, 11: 3 with the refused and the expired attempt, the shared user: 1, 21: 1), and
   **one Chromium run per 15 minutes** fits.
-- **Failed password sign-ins:** at most 8 per Chromium run (12: 1, 15: 6, 17: 1), against 20 per 15
-  minutes per IP. Journey 15 runs in Chromium only, so `npm run e2e:browsers` adds 2 per extra browser.
+- **Failed password sign-ins:** at most 15 per Chromium run (12: 1, 15: 13 with `E2E_CLI` and 6 without,
+  17: 1), against 20 per 15 minutes per IP. Journey 15 runs in Chromium only, so `npm run e2e:browsers`
+  adds 2 per extra browser (19 in all). `LAST_FAILED_COUNT` and `WAIT_SHOWN_AT` in
+  `functional/accounts.spec.ts` set journey 15's share ([Defaults](#defaults-you-can-change)).
 - **AI requests** (30 per hour and user, refused starts included): per run firm A's lawyer makes 9 (05,
   06, 24, 26, 32 and the four steps of 35), firm A's admin 7 (04, 28, 36 to 38), firm C's advocate 4
   (41), firm B's admin 2 (08), firm A's assistant 1 (32's refused revision), so about three runs an hour
@@ -420,11 +422,22 @@ A journey refused with `429` fails with a message that names the limit and when 
 
 ### The test-only CLI step (`E2E_CLI`)
 
-Journey 11 checks an **expired** invitation link with the test-only command `python -m verdictum.cli
-expire-invitation` ([docs/development.md
-§7.2](../../docs/development.md#72-testing-aid-expire-an-invitation); the owner's answers "4b" and
-"19a"). `E2E_CLI` holds the command that runs the CLI against the stack under test; the journey appends
-`expire-invitation --invitation-id <id>`:
+Two journeys use a test-only command of `python -m verdictum.cli`:
+
+- Journey 11 checks an **expired** invitation link with `expire-invitation` ([docs/development.md
+  §7.2](../../docs/development.md#72-testing-aid-expire-an-invitation); the owner's answers "4b" and
+  "19a"); it appends `expire-invitation --invitation-id <id>`.
+- Journey 15 checks the **doubled sign-in lock and its 4-hour cap** with `expire-lock` ([docs/development.md
+  §7.3](../../docs/development.md#73-testing-aid-end-a-sign-in-lock); since 2026-11-12,
+  [FU-29](../../docs/follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)); it appends
+  `expire-lock --email <address>` after each lock. The command ends the lock now and keeps the count of
+  failed sign-ins, so one more wrong password locks for 30 minutes, then 60, 2 hours and 4 hours; the
+  journey goes on to `LAST_FAILED_COUNT` (10, the first count past the cap: still 4 hours, not 8) and lets
+  the user see the translated wait at the counts of `WAIT_SHOWN_AT` (6 and 10: "Please try again in 30
+  minutes." and "… in 4 hours."). The other locks are checked in their audit entries (`lock_seconds`).
+
+`E2E_CLI` holds the command that runs the CLI against the stack under test; the journeys append the
+subcommand and its arguments:
 
 - **Docker stack:** `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`
   (the default project is `verdictum`, the env file the repository's `.env`).
@@ -437,9 +450,10 @@ expire-invitation` ([docs/development.md
 a word together; nothing else is special, a backslash stays a backslash) and starts the first word
 without a shell, with every argument as a word of its own, the same in Git Bash on Windows and on Linux.
 On Windows the program must be an executable that `PATH` finds (`bash`, `docker`, `python`), not a
-`.cmd` file. A call has `CLI_TIMEOUT` (120 seconds). When `E2E_CLI` is unset or blank, the step is
-skipped with the annotation `E2E_CLI` naming it, and the journey still passes. The command prints the
-invitation's id and address, never its link.
+`.cmd` file. A call has `CLI_TIMEOUT` (120 seconds). When `E2E_CLI` is unset or blank, each step is
+skipped with the annotation `E2E_CLI` naming it, and the journey still passes. `expire-invitation`
+prints the invitation's id and address, never its link; `expire-lock` the account's address, its firm and
+its count of failed sign-ins.
 
 ### The scan journeys' two branches
 
@@ -528,7 +542,7 @@ starts them (the owner's answer "13a"); install their browsers once with `npx pl
 webkit`. One project alone: `npx playwright test --project=functional-firefox`.
 
 - Journey 15 (the lockout) runs in Chromium only (`test.skip` at its top; the owner's answer "5a"): it
-  uses 6 of the 20 failed sign-ins per IP per 15 minutes.
+  uses 13 of the 20 failed sign-ins per IP per 15 minutes with `E2E_CLI`, 6 without.
 - The Firefox project sets `network.http.fast-fallback-to-IPv4` to false: the development server listens
   on `localhost` as IPv6 only, and Firefox's IPv4 race failed requests on a busy machine with
   `NS_ERROR_CONNECTION_REFUSED`.
@@ -579,7 +593,8 @@ The workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*, since
 secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request that changes the
 workflow file (the product owner's choice of 2026-11-05). Since pull request #62 its stack runs with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` and sets `E2E_CLI` to the stack's `docker compose … exec -T api
-python -m verdictum.cli`, so journey 11's CLI step runs too. Firefox and WebKit do not run there. It
+python -m verdictum.cli`, so the CLI steps of journeys 11 and 15 run too (journey 15's since 2026-11-12).
+Firefox and WebKit do not run there. It
 does not run on other pull requests, so run the journeys before merging a change to a screen they cover:
 locally, or in CI on the branch:
 
@@ -617,7 +632,7 @@ session cookies, and never a trace or screenshot of the four files that keep non
   `test.afterEach(({ browser }) => runDeferredCleanups(browser))` in the file; `runCleanup()` restores
   early, `settleCleanup()` marks a restore the journey made itself.
 - A step that needs the stack's command line checks `cliAvailable()` first and calls `runCli()`.
-- Keep the shared limits, so that the suite still runs on a stack with the rate limits on: at most 8
+- Keep the shared limits, so that the suite still runs on a stack with the rate limits on: at most 15
   failed password sign-ins per Chromium run for the whole suite and at most 15 AI requests of one user
   per run ([Limits](#limits-when-the-rate-limits-are-on)), and spend lockouts, password changes and
   two-step attempts only on a fresh user of the journey's own.
@@ -632,14 +647,15 @@ and every default the journeys took is one place to change, except where a row s
 |---|---|---|---|
 | Every journey makes its own fresh user | `export const SHARE_ACCOUNT_USER = false;` in `functional/support-g1.ts` | `true`: journeys 12 to 17 and 19 share one fresh firm B lawyer per worker process (a run then fits a stack with the rate limits on, one Chromium run per 15 minutes) | 6b |
 | Journey 21 holds a fresh administrator, not firm B's own | journey 21 in `functional/admin-mfa.spec.ts`; **not a one-line change** and not covered by `SHARE_ACCOUNT_USER`: holding firm B's own admin would rewrite the journey (that admin enrols, the restore signs in with the demo password and a TOTP key, nobody is deactivated) | none needed to undo 6b: the fresh admin costs one invitation acceptance per run, which a stack with the rate limits on allows ([Limits](#limits-when-the-rate-limits-are-on)) | 6b |
-| The lockout journey 15 runs in Chromium only | `test.skip(test.info().project.name !== 'functional', …)` at the top of journey 15 in `functional/accounts.spec.ts` | delete the line to run it in Firefox and WebKit too (6 more failed sign-ins per IP and browser) | 5a |
+| The lockout journey 15 runs in Chromium only | `test.skip(test.info().project.name !== 'functional', …)` at the top of journey 15 in `functional/accounts.spec.ts` | delete the line to run it in Firefox and WebKit too (6 more failed sign-ins per IP and browser, 13 with `E2E_CLI`) | 5a |
 | Journey 38 (batch drafting switched on for firm A for a few minutes) is in the default run and the weekly CI run | `test('38 batch drafting…` in `functional/drafting.spec.ts` | `test.skip(` leaves it out | 7a |
 | Journey 20 switches firm B to India and back on every run | journey 20 in `functional/admin.spec.ts` | `test.skip` leaves it out (firm B then never gets the India categories and templates) | 8a |
 | One Hungarian default template is renamed and deactivated per run, so that *Install missing defaults* has something to reinstall | `const RENAMED_TEMPLATE = 'Munkajogi jogi vélemény';` in `functional/admin.spec.ts` | `null` leaves that step out (no more inactive renamed copies) | 8a |
 | Journeys 28, 36 and 38 delete their test templates permanently at the end (since 2026-11-12, [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses); before, each left one inactive template, as 3a and 22a accepted) | `deferTemplateDeletion()` in `functional/support-g3.ts`, called by journey 28 (`functional/isolation.spec.ts`) and journeys 36 and 38 (`functional/drafting.spec.ts`), in 28 and 38 registered after the case that holds the template's draft; journey 36 deletes its template in the editor in its last step | leaving out a journey's `deferTemplateDeletion(…)` call (and journey 36's last step) keeps that template, deactivated in 36 and active in 28 and 38 | 3a, 22a |
 | Longer timeouts of journeys 35, 37 (300 s) and 38 (360 s) | the first line of the test body of 35 (`functional/analysis.spec.ts`) and 37 (`functional/drafting.spec.ts`); `const BATCH_JOURNEY_TIMEOUT = 360_000;` for 38 in `functional/drafting.spec.ts` | the project's 180 s otherwise | 9 |
 | The AI work of 37 and 38 runs as firm A's admin, of 35 as firm A's lawyer | `signInAs(page, FIRM_A_ADMIN)` in journey 37 of `functional/drafting.spec.ts` | another owner of the case (37's editor is firm A's lawyer: swap the two) | 10 |
-| The expired-link step of journey 11 | the environment variable `E2E_CLI`; `CLI_TIMEOUT = 120_000` in `functional/support-cli.ts` | unset: the step is skipped and annotated | 4b |
+| The expired-link step of journey 11 and the doubled-lock step of journey 15 | the environment variable `E2E_CLI`; `CLI_TIMEOUT = 120_000` in `functional/support-cli.ts` | unset: the steps are skipped and annotated | 4b (journey 15's step: [FU-29](../../docs/follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)) |
+| How far journey 15 doubles the lock, and where the user sees the wait (since 2026-11-12) | `const LAST_FAILED_COUNT = 10;` and `const WAIT_SHOWN_AT = [LOCKOUT_THRESHOLD + 1, LAST_FAILED_COUNT];` in `functional/accounts.spec.ts` | `LAST_FAILED_COUNT` 9 stops when the 4-hour cap is reached (one failed sign-in less), 6 after the 30-minute lock; each count in `WAIT_SHOWN_AT` adds one failed sign-in of the IP; the other locks are checked in the audit only | default |
 | Old recovery codes tried at sign-in after new ones were made | `OLD_CODES_TRIED_AT_SIGN_IN` in `functional/accounts.spec.ts` (7 of the 8 with fresh users, so that journey 14 makes at most the 20 two-step attempts allowed per user, the authenticator code's one retry included; 2 with a shared user) | fewer: fewer two-step attempts; `Number.POSITIVE_INFINITY` tries all 8 (up to 21 attempts, only on a stack with the rate limits off) | 2b, 21b |
 | axe-core runs, and must | the devDependency `@axe-core/playwright` in `package.json`; `const REQUIRE_AXE = true;` in `functional/a11y.spec.ts` | `false`: where the package cannot be loaded, the journeys run their own checks only instead of failing | 11a |
 | axe impacts that fail | `const FAIL_IMPACTS = ['critical', 'serious', 'moderate'];` in `functional/a11y.spec.ts` | without `moderate`, moderate violations are only reported | 12b |

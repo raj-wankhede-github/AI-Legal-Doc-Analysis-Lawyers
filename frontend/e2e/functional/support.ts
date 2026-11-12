@@ -690,7 +690,8 @@ export async function restoreUiLanguage(page: Page, language: Language): Promise
  * `api/invitations.py`, `services/admin/invitations.py`, `api/auth.py`). Each window starts with its
  * first request; the counters are kept in the database, so restarting the API does not reset them.
  * Two full runs in a row must fit, so a run may use at most half of each (and of the failed password
- * sign-ins: 20 per 15 minutes and IP address, at most 8 per run for the whole suite).
+ * sign-ins: 20 per 15 minutes and IP address, at most 15 per run for the whole suite since journey 15's
+ * `expire-lock` step of 2026-11-12, which fits one run per 15 minutes, as the invitation acceptances do).
  */
 const RATE_LIMITS = {
   ai: '30 AI requests per hour and user (analysis, Q&A and drafting together, refused starts included)',

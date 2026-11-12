@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 476 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes and the expired invitation), jobs (with the job that no longer exists), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 477 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation and the ended sign-in lock), jobs (with the job that no longer exists), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 89 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,626** | | | |
+| **Total** | **1,627** | | | |
 
-The 1,626 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,627 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
 in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
@@ -107,10 +107,11 @@ waiting stopped because the browser switched to another account), plus 8 keys of
 `account:mfa.new_codes*` keys of new recovery codes, `admin:audit.actions.auth_mfa_recovery_codes_regenerated`,
 `admin:audit.actions.invitation_expired` and `admin:jobs.retry_gone`), plus 7 keys of the permanent delete of a
 template of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_title`,
-`delete_confirm_text`, `deleted` and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`).
-Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
-2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
-machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+`delete_confirm_text`, `deleted` and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`),
+plus `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid
+`expire-lock`). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative
+label) were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
 `errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
@@ -255,6 +256,15 @@ existing keys, and the dialog names the button *Install missing defaults* by its
 - the audit label `admin:audit.actions.template_deleted` ("Template deleted permanently", without a sentence
   end): Hindi "टेम्पलेट स्थायी रूप से हटाया गया", Marathi "नमुना कायमचा हटवला", Hungarian "Sablon véglegesen
   törölve".
+
+The same day the audit log got the label of the second CLI testing aid, `expire-lock`
+([FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)):
+`admin:audit.actions.user_lock_expired` ("Sign-in lock ended (testing command)", a label without a sentence end):
+Hindi "साइन-इन लॉक की अवधि समाप्त की गई (परीक्षण कमांड)", Marathi "साइन इन लॉकची मुदत संपवली (चाचणी आदेश)", Hungarian
+"Bejelentkezési zárolás lejárttá téve (tesztparancs)". It follows `invitation_expired` (*testing command* is परीक्षण
+कमांड, चाचणी आदेश and *tesztparancs*) and `user_unlocked` (*sign-in lock* is साइन-इन लॉक, साइन इन लॉक and
+*bejelentkezési zárolás*); the Hindi and Marathi texts are machine-written, **native review pending**, and the
+Hungarian one was written with the English one.
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

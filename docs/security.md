@@ -241,6 +241,7 @@ paths are under `backend/tests/` and use `file::test_name`.
 | New recovery codes need password + code and a full session, replace every earlier code, keep the other sessions, count against the per-user MFA limit, are allowed in a firm that requires MFA, and never reach the audit trail or the logs (since 2026-11-05) | `api/auth.py::mfa_recovery_codes` | `test_mfa.py::test_new_recovery_codes_replace_every_old_code`, `::test_new_recovery_codes_need_the_password_and_a_valid_code`, `::test_new_recovery_codes_need_two_step_verification_and_a_full_session`, `::test_a_recovery_code_can_prove_the_second_factor_for_new_codes`, `::test_new_recovery_codes_count_against_the_per_user_mfa_limit`, `::test_new_recovery_codes_in_a_firm_that_requires_two_step_verification` |
 | Invitation tokens: hash-only storage, single use, expiry, `404` for every invalid state, per-IP limits, never logged | `api/invitations.py`, `services/admin/invitations.py`, `security/middleware.py::redact_path` | `test_admin_invitations.py::test_create_invitation_returns_link_once_and_stores_only_the_hash`, `::test_invite_url_never_reaches_the_logs`, `test_invitations.py::test_expired_and_revoked_invitations_are_not_found`, `::test_malformed_or_unknown_tokens_are_not_found`, `::test_accept_is_rate_limited_per_ip`, `::test_lookup_is_rate_limited_per_ip`, `test_middleware.py::test_access_log_redacts_invitation_tokens` |
 | The testing aid `expire-invitation` expires pending invitations only, never prints or logs a token, and audits in the invitation's firm as the RLS-bound application role (since 2026-11-05) | `cli.py::expire_invitation` | `test_cli_worker.py::test_expire_invitation_by_firm_and_email_makes_the_link_invalid`, `::test_expire_invitation_by_id_and_every_filter_must_match`, `::test_expire_invitation_leaves_accepted_and_revoked_invitations_alone`, `test_postgres_rls.py::test_cli_expire_invitation_runs_as_the_app_role` |
+| The testing aid `expire-lock` ends only a running sign-in lock, keeps the count of failed sign-ins (so the next wrong password locks for longer), refuses an unknown address and an account that is not locked, and audits in the user's firm as the RLS-bound application role (since 2026-11-12) | `cli.py::expire_lock` | `test_cli_worker.py::test_expire_lock_ends_the_lock_and_keeps_the_failure_count`, `::test_expire_lock_refuses_an_unknown_address_and_an_account_that_is_not_locked`, `test_postgres_rls.py::test_cli_expire_lock_runs_as_the_app_role` |
 
 ### Several accounts in one browser
 
@@ -501,6 +502,18 @@ can be disabled with `VERDICTUM_RATE_LIMIT_ENABLED=false`; keep it enabled in pr
 for the functional browser journeys runs with it off (they invite a fresh user per journey, more than the invitation
 limits allow; the weekly CI run since pull request #62); never a production or shared stack. The per-account
 lockout is stored on the user row and stays on.
+
+**Testing aid `expire-lock`** (since 2026-11-12, `python -m verdictum.cli expire-lock --email <address>`,
+[development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock),
+[FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)): lets the running sign-in lock of an
+account end now and keeps its count of failed sign-ins, so the browser journeys can check the doubled lock and the
+4-hour cap without waiting for each lock to run out. It needs a shell on the server (the CLI uses the API's database
+settings), refuses an account that is not locked, and writes `user.lock_expired` without an actor in the user's firm.
+Like `expire-invitation` it is allowed in every deployment: it lets in no one an administrator's *Unlock sign-in*
+would not, and the count it keeps makes the next lock longer. For `expire-lock` this is the agent's default, taken by
+analogy with the owner's answer 19a for `expire-invitation`
+([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)); the product owner's
+own answer is pending.
 
 ### Sessions
 
@@ -1059,7 +1072,7 @@ items, depth 4). Recorded actions:
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated` (since 2026-11-05, counts only), `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor. Since 2026-11-04: `auth.account.switched` (a switch, or a sign-out that handed the browser to the next account, `reason: "sign_out"`) is written in the firm of the account switched to, with only the number of accounts signed in, never the other accounts; an added account's sign-in carries `add_account: true`; *Sign out of all accounts* writes one `auth.logout` with `all_accounts: true` per account, each in its own firm |
-| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor) |
+| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported` |
@@ -1176,7 +1189,8 @@ to end against the real server:
   with the password and a code, and the firm-wide requirement holding a user on *Account security*
   (`403 mfa_enrollment_required`, the admin API included) until enrolled (journeys 01, 14, 21);
 - **lockout:** five wrong passwords lock a fresh account, the correct password is refused while locked
-  (`429 too_many_attempts` with `Retry-After`), *Unlock sign-in* (journey 15);
+  (`429 too_many_attempts` with `Retry-After`), each further wrong password after a lock doubles it up to the
+  4-hour cap (with the test-only `expire-lock` through `E2E_CLI`, since 2026-11-12), *Unlock sign-in* (journey 15);
 - **sessions:** a password change ends the user's other sessions, ending sessions from the sessions list and by an
   administrator (*Revoke sessions*), deactivation ending the session and refusing the sign-in with the same message
   as a wrong password, the two-step reset (journeys 12, 13, 16, 17);
@@ -1194,9 +1208,8 @@ to end against the real server:
 - **the AI budget stop** (`402 ai_budget_exceeded`) and the audit trail of each of these actions, its filters and
   the CSV export (journeys 08, 24, 25).
 
-**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser checks of the
-second lockout and the 4-hour cap ([FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser))
-and of upload refusals that need special files (encrypted PDFs, compression bombs, remote templates:
+**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser checks of upload
+refusals that need special files (encrypted PDFs, compression bombs, remote templates:
 [FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)), the browser journeys on every pull request
 (they run weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and
 evaluation runs against the real Claude API.

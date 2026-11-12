@@ -449,6 +449,39 @@ docker compose exec -T api python -m verdictum.cli expire-invitation --invitatio
 - **Tests:** `backend/tests/test_cli_worker.py` and, on PostgreSQL as the RLS-bound application role,
   `backend/tests/test_postgres_rls.py`.
 
+### 7.3 Testing aid: end a sign-in lock
+
+`expire-lock` (since 2026-11-12, [FU-29](follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser))
+lets the running sign-in lock of an account end now and keeps its count of consecutive failed sign-ins. Five wrong
+passwords lock an account for 15 minutes, and each further wrong password after a lock has run out doubles it, up to
+4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX` and `_lock_duration` in `backend/verdictum/api/auth.py`); while the account is
+locked a sign-in is refused without counting. With this command the second lock and the 4-hour cap can be checked in
+a browser without waiting 15 minutes or more for each lock to run out (journey 15 of the browser journeys,
+[§8.3](#83-functional-browser-journeys)). An administrator's *Unlock sign-in* is different: it also resets the count.
+Like `expire-invitation`, it needs a shell on the server and works in every deployment: it never lets anyone sign in
+who could not after an *Unlock sign-in*, and the count it keeps makes the next lock longer, not shorter. For
+`expire-lock` that is the agent's default of 2026-11-12, taken by analogy with the owner's answer "19a" for
+`expire-invitation` (§7.2); the product owner's own answer is pending.
+
+```bash
+cd backend
+.venv/Scripts/python.exe -m verdictum.cli expire-lock --email lawyer@horvath-legal.example
+docker compose exec -T api python -m verdictum.cli expire-lock --email lawyer@horvath-legal.example  # the compose stack
+```
+
+- **Selection:** `--email` (required; trimmed and lower-cased), the account's address, which is unique across firms.
+- **Effect:** `locked_until` is set to now, as if the lock had run out, and `failed_login_count` stays. The next
+  wrong password locks the account again for twice the last lock (`failed_login_count` 6: 30 minutes, 7: 60, 8:
+  2 hours, 9 and more: 4 hours); the correct password signs in and resets the count. *Admin > Users* no longer shows
+  the *Locked* badge. The audit row is `user.lock_expired` without an actor (shown as "System / unknown"), with
+  `{failed_count, via: "cli"}`, written in the user's firm.
+- **Output:** exit code 0 and one line (`Ended the sign-in lock of <email> in firm <slug> (locked_until …;
+  failed_login_count <n> kept; testing aid)`); exit code 2 and `error: …` on standard error for an unknown or
+  invalid address and for an account that is not locked (never locked, unlocked by an administrator, signed in
+  since, or its lock has run out), which the command leaves as it is.
+- **Tests:** `backend/tests/test_cli_worker.py` and, on PostgreSQL as the RLS-bound application role,
+  `backend/tests/test_postgres_rls.py`.
+
 ## 8. Trying it with the sample case
 
 `samples/` contains five fictional Hungarian case documents (a construction-contract payment dispute), a
@@ -549,10 +582,11 @@ with `VERDICTUM_RATE_LIMIT_ENABLED=false`: every journey that changes an account
 invitation limits per IP allow (the product owner's answer "6b"; with `SHARE_ACCOUNT_USER = true` in
 `functional/support-g1.ts` one run per 15 minutes fits a stack with the limits on). Never switch the limits off on a
 shared or production stack. They run in English against the Hungarian demo firm (leave `E2E_LANG` and `E2E_FIRM`
-unset) and sign in to the Indian demo firm's accounts by name. Journey 11 also checks an expired invitation link when
-`E2E_CLI` holds the command that runs the stack's CLI ([§7.2](#72-testing-aid-expire-an-invitation)): for the compose
-stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`, for a local stack a script
-that runs `.venv/Scripts/python -m verdictum.cli "$@"` from `backend/`; unset, that step is skipped with an
+unset) and sign in to the Indian demo firm's accounts by name. Journey 11 also checks an expired invitation link, and
+journey 15 the doubled sign-in lock up to its 4-hour cap, when `E2E_CLI` holds the command that runs the stack's CLI
+([§7.2](#72-testing-aid-expire-an-invitation), [§7.3](#73-testing-aid-end-a-sign-in-lock)): for the compose stack
+`docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`, for a local stack a script that
+runs `.venv/Scripts/python -m verdictum.cli "$@"` from `backend/`; unset, those steps are skipped with an
 annotation.
 
 They **change data**: run them against a freshly seeded stack of their own, never against the one you capture
@@ -630,7 +664,7 @@ added.
 │   │   ├── db.py                engine/session factory, UTC datetimes, tenant (RLS) hook set_tenant()
 │   │   ├── jobs.py              PostgreSQL/SQLite job queue: enqueue, claim, retry, stale-lock recovery
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
-│   │   ├── cli.py               python -m verdictum.cli create-admin (and expire-invitation, a testing aid)
+│   │   ├── cli.py               python -m verdictum.cli create-admin (testing aids: expire-invitation, expire-lock)
 │   │   ├── seed/                python -m verdictum.seed: fictional demo data (§7.1)
 │   │   ├── ocr_selftest.py      python -m verdictum.ocr_selftest: Hindi/Marathi OCR proof (§9)
 │   │   ├── languages.py         content languages, legal profiles, OCR models, thresholds, page labels
@@ -939,5 +973,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 to FU-32 |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |

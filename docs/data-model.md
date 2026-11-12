@@ -371,7 +371,7 @@ application always filters by `firm_id`.
 | `mfa_recovery_hashes` | JSON, null | List of HMAC-SHA256 hashes (HKDF `tokens` key) of the 10 recovery codes. A used code is removed from the list; new recovery codes (`POST /api/auth/mfa/recovery-codes`) replace the whole list |
 | `mfa_last_step` | integer, null | Last accepted TOTP time step (stops a code from being replayed) |
 | `failed_login_count` | integer | Lockout counter: 5 failures lock the account for 15 min, doubling up to 4 h (`api/auth.py`) |
-| `locked_until` | timestamptz, null | |
+| `locked_until` | timestamptz, null | End of the running sign-in lock; cleared by a successful sign-in and by an administrator's *Unlock sign-in* (which also resets `failed_login_count`); set to now by the CLI testing aid `expire-lock`, which keeps the count (since 2026-11-12) |
 | `last_login_at` | timestamptz, null | Last completed sign-in; for an MFA user only after the second factor (a correct password alone is `auth.login.mfa_pending`) |
 | `password_changed_at`, `created_at` | timestamptz | |
 
@@ -752,11 +752,12 @@ the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04 and 2026-11-05; the `firm.*` and
-`document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the UI audit of
-2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
+Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04, 2026-11-05 and 2026-11-12; the
+`firm.*` and `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the
+UI audit of 2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
 `auth.mfa.recovery_codes_regenerated` with new recovery codes and `invitation.expired` with the CLI testing aid
-`expire-invitation` on 2026-11-05): `analysis.requested`, `audit.exported`, `auth.account.switched`,
+`expire-invitation` on 2026-11-05, `user.lock_expired` with the CLI testing aid `expire-lock` on 2026-11-12):
+`analysis.requested`, `audit.exported`, `auth.account.switched`,
 `auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`,
 `auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`,
 `auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`,
@@ -769,7 +770,7 @@ Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04 a
 `job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
 `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since 2026-11-12),
 `template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`,
-`user.unlocked`, `user.updated`.
+`user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`, `user.updated`.
 
 The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
 in the same transaction as the change it describes.

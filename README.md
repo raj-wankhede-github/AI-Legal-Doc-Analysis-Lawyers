@@ -357,16 +357,18 @@ npm run e2e:browsers                             # by hand: Chromium, Firefox an
 The journeys change data (cases, questions, drafts, templates, fresh users, firm-wide settings for a while), so they
 run against a freshly seeded stack of their own, never against the stack the screenshots are captured from, one run at
 a time, with `VERDICTUM_RATE_LIMIT_ENABLED=false` (every journey makes its own fresh user; never on a production
-stack) and, for journey 11's expired link, `E2E_CLI` set to the stack's `python -m verdictum.cli`. They put back what
-they change, also after a failure or a timeout. In CI they run weekly and by hand, in Chromium, in the workflow
-*Browser journeys* against the Docker stack (`gh workflow run browser-journeys.yml`; the product owner's choice of
-2026-11-05, [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions
-minutes; run them by hand before merging a change to a screen they cover. They found the defects [OB-8 to
-OB-21](docs/open-bugs.md), most of them fixed in the same change; what they still leave out is in [docs/testing.md
-§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32. Each journey in detail: [docs/testing.md
-§6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the data policy, the defaults
-that can be changed and how to write one: [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the
-decision: [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
+stack) and, for journey 11's expired link and journey 15's doubled sign-in lock, `E2E_CLI` set to the stack's
+`python -m verdictum.cli`. They put back what they change, also after a failure or a timeout. In CI they run weekly
+and by hand, in Chromium, in the workflow *Browser journeys* against the Docker stack (`gh workflow run
+browser-journeys.yml`; the product owner's choice of 2026-11-05,
+[FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions minutes; run them
+by hand before merging a change to a screen they cover. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
+most of them fixed in the same change; what they still leave out is in [docs/testing.md
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 to FU-32. Each journey in
+detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
+data policy, the defaults that can be changed and how to write one:
+[frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision: [ADR
+0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 ## Quickstart
 
@@ -850,8 +852,8 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
    ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) and run
    in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); since
    2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed), and what they leave out is in
-   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-32 (visual comparison,
-   the batch-draft e-mail, Safari on macOS, the second lockout, the AI vision switch, special upload refusals, AI
+   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 to FU-32
+   (visual comparison, the batch-draft e-mail, Safari on macOS, the AI vision switch, special upload refusals, AI
    output on a Hindi case).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
@@ -868,7 +870,7 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- the gaps the Playwright journeys leave (FU-26 to FU-32).
+- the gaps the Playwright journeys leave (FU-26 to FU-28 and FU-30 to FU-32).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

@@ -54,7 +54,7 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
 #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
 request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
-the same day (pull request #61) and FU-25 on 2026-11-12 (pull request #65); they are under "Done".
+the same day (pull request #61) and FU-25 and FU-29 on 2026-11-12 (pull request #65); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -166,28 +166,6 @@ the same day (pull request #61) and FU-25 on 2026-11-12 (pull request #65); they
 - **How to check it once done:** a dated result per engine and the Safari check in testing.md.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
-### FU-29: The second lockout and the 4-hour cap in a browser
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 15 covers the first lockout only).
-- **Area:** browser tests; sign-in (`backend/verdictum/api/auth.py`, `_lock_duration`).
-- **Priority:** Low (the backend tests freeze the clock and cover the doubling and the cap).
-- **Today:** five consecutive wrong passwords lock an account for 15 minutes; each further failure after the lock has
-  run out doubles it, up to 4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX`). While the account is locked, a sign-in is refused
-  without counting, so the next failure can only come after the first lock has expired: a browser journey would wait
-  15 minutes, and an administrator's *Unlock sign-in* resets the count instead. Journey 15 checks the first lock and
-  the unlock.
-- **Why it matters:** the message the user sees with a longer wait (30 minutes, then hours:
-  `errors:alert.retry_after`) and the badge in *Admin > Users* are checked in a browser for 15 minutes only.
-- **Proposal:** a second test-only CLI command next to `expire-invitation`, for example `expire-lock --email
-  <address>`, that lets a running lock end now and keeps the failure count (audited like `invitation.expired`); then a
-  step in journey 15: one more wrong password locks for 30 minutes (the translated wait), and with the count set high
-  enough the cap of 4 hours. It costs failed sign-ins of the IP, so it needs the rate limits off (as the suite does).
-- **Size:** Small.
-- **How to check it once done:** pytest for the command (as for `expire-invitation`), and the journey step shows
-  "Please try again in 30 minutes." and then the 4-hour wait.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
 ### FU-30: The firm's AI vision switch on a test stack
 
 - **Status:** Open.
@@ -258,6 +236,61 @@ the same day (pull request #61) and FU-25 on 2026-11-12 (pull request #65); they
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
 ## Done
+
+### FU-29: The second lockout and the 4-hour cap in a browser
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  A second test-only CLI command next to `expire-invitation`, `python -m verdictum.cli expire-lock --email <address>`
+  (`backend/verdictum/cli.py`, [development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock)), lets the
+  running sign-in lock of an account end now (`locked_until` set to now) and keeps `failed_login_count`, so the next
+  wrong password locks for twice as long. It audits the new action `user.lock_expired` without an actor in the user's
+  firm (`{failed_count, via: "cli"}`; the audit log labels it in all four languages) and exits 2, changing nothing,
+  for an unknown or invalid address and for an account that is not locked. Like `expire-invitation` it works in every
+  deployment, but for `expire-lock` that is the agent's default, taken by analogy with the owner's answer 19a for
+  `expire-invitation` ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)), and
+  the product owner's answer is pending: it lets in no one an administrator's *Unlock sign-in* would not, and the count
+  it keeps makes the next lock longer. Journey 15 now, with `E2E_CLI` (without it the step is skipped with the
+  annotation `E2E_CLI`), ends each lock with the command and types one more wrong password, up to the failure count 10
+  (`LAST_FAILED_COUNT` in `frontend/e2e/functional/accounts.spec.ts`): after the sixth the correct password gets "Please
+  try again in 30 minutes.", after the tenth "Please try again in 4 hours." (the cap, not 8 hours; `WAIT_SHOWN_AT`); the
+  locks in between are checked in their `auth.login.locked` entries (`lock_seconds` 900, doubling to 14,400 and staying
+  there). *Admin > Users* shows no *Locked* badge after the first end, with the count kept, and the badge again before
+  *Unlock sign-in*. The journeys' `retryAfterHint` (`support-g1.ts`) formats hours as the app does. With `E2E_CLI` the
+  journey uses 13 failed sign-ins of the IP instead of 6 (the suite's share with the rate limits on is now at most 15
+  per Chromium run, [frontend/e2e/README.md](../frontend/e2e/README.md#limits-when-the-rate-limits-are-on)). Checked
+  with pytest (`test_cli_worker.py`: a lock ended with the count kept, then locks of 30 and 60 minutes after the next
+  wrong passwords, the audit rows, the correct password signing in and resetting the count, a further run refused; an
+  unknown and an invalid address, an account never locked, one with failures below the threshold and one whose lock has
+  run out refused and left unchanged), on PostgreSQL 17 with `test-pg.sh -k expire`
+  (`test_postgres_rls.py::test_cli_expire_lock_runs_as_the_app_role`: as the application role, the audit row visible
+  only in the user's firm), with Vitest (the audit label in `pages/__tests__/AdminAuditPage.test.tsx`, the bundle
+  parity) and with journey 15 on a development stack: twice in a row and alone with `E2E_CLI` (its new step took 22
+  seconds), and once without it (the step skipped and annotated).
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 15 covered the first lockout only).
+- **Area:** browser tests; sign-in (`backend/verdictum/api/auth.py`, `_lock_duration`); the CLI
+  (`backend/verdictum/cli.py`).
+- **Priority:** Low (the backend tests freeze the clock and cover the doubling and the cap).
+- **Before:** five consecutive wrong passwords lock an account for 15 minutes; each further failure after the lock has
+  run out doubles it, up to 4 hours (`LOCKOUT_BASE`, `LOCKOUT_MAX`). While the account is locked, a sign-in is refused
+  without counting, so the next failure can only come after the first lock has expired: a browser journey would wait
+  15 minutes, and an administrator's *Unlock sign-in* resets the count instead. Journey 15 checked the first lock and
+  the unlock.
+- **Why it matters:** the message the user sees with a longer wait (30 minutes, then hours:
+  `errors:alert.retry_after`) and the badge in *Admin > Users* were checked in a browser for 15 minutes only.
+- **Proposal:** a second test-only CLI command next to `expire-invitation`, for example `expire-lock --email
+  <address>`, that lets a running lock end now and keeps the failure count (audited like `invitation.expired`); then a
+  step in journey 15: one more wrong password locks for 30 minutes (the translated wait), and with the count set high
+  enough the cap of 4 hours. It costs failed sign-ins of the IP, so it needs the rate limits off (as the suite does).
+- **Size:** Small.
+- **How to check it once done:** pytest for the command (as for `expire-invitation`), and the journey step shows
+  "Please try again in 30 minutes." and then the 4-hour wait.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also
+  [development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli) (and its Defaults), [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright), [security.md](security.md) (the testing aid),
+  [translations.md](translations.md) and [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md).
 
 ### FU-25: Delete a template that no draft uses
 

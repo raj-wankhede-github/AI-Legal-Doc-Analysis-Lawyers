@@ -321,6 +321,7 @@
       "user_reactivated": "User reactivated",
       "user_mfa_reset": "Two-step verification reset",
       "user_unlocked": "Sign-in lock removed",
+      "user_lock_expired": "Sign-in lock ended (testing command)",
       "invitation_accepted": "Invitation accepted",
       "invitation_revoked": "Invitation revoked",
       "invitation_expired": "Invitation expired (testing command)",
