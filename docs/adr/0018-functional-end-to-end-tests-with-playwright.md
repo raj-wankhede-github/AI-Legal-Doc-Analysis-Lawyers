@@ -191,7 +191,7 @@ Consequences: the suite covers most workflows of the application in a browser, a
 12.0 minutes in CI and 15.4 locally on the Docker stack on 2026-11-06) and changes more data on its stack (fresh users,
 inactive templates and categories, firm B's India categories); the stack of the journeys must run without rate limits,
 so it must never be a shared or production stack. What the journeys still leave out is in [testing.md
-§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 to FU-32. The "Revisit when"
+§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28, FU-30 and FU-32. The "Revisit when"
 item on the size of the suite applies now: parallel workers with one firm per worker, or a stack per worker, would
 shorten a run.
 

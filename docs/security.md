@@ -1204,15 +1204,17 @@ to end against the real server:
 - **the account switcher:** the stale-tab guard (`409 account_changed`), *Sign out of all accounts*, the
   three-account limit (`409 account_limit_reached` before the password), *Continue as*, and no return address to the
   previous account's page after a sign-out (journeys 07, 18, 19);
-- **uploads:** a wrong type, a renamed text file, macros and `.docm` refused, a duplicate warned (journey 34);
+- **uploads:** a wrong type, a renamed text file, macros and `.docm` refused, and since 2026-11-12 files made in the
+  test: a password-protected PDF, a PDF one page over the page limit, a compression bomb and a remote template
+  refused, each with its translated reason and the rule it hit
+  ([FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)); a duplicate warned (journey 34);
 - **the AI budget stop** (`402 ai_budget_exceeded`) and the audit trail of each of these actions, its filters and
   the CSV export (journeys 08, 24, 25).
 
-**Not yet done:** an independent penetration test, a dedicated multi-lens security review, browser checks of upload
-refusals that need special files (encrypted PDFs, compression bombs, remote templates:
-[FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)), the browser journeys on every pull request
-(they run weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and
-evaluation runs against the real Claude API.
+**Not yet done:** an independent penetration test, a dedicated multi-lens security review, a browser check of the
+server's own upload size limit (the backend tests cover it), the browser journeys on every pull request (they run
+weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs
+against the real Claude API.
 
 ## Known gaps and residual risks
 

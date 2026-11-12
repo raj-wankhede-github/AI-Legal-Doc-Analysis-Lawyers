@@ -54,7 +54,8 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
 #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
 request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
-the same day (pull request #61) and FU-25 and FU-29 on 2026-11-12 (pull request #65); they are under "Done".
+the same day (pull request #61) and FU-25, FU-29 and FU-31 on 2026-11-12 (pull request #65); they are under
+"Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -191,28 +192,6 @@ the same day (pull request #61) and FU-25 and FU-29 on 2026-11-12 (pull request 
   existing journeys.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
-### FU-31: Upload refusals that need special files
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 34 covers the refusals that need no special file).
-- **Area:** browser tests; upload validation (`backend/verdictum/services/ingestion/validate.py`).
-- **Priority:** Low (the backend tests cover each refusal with files made in memory by
-  `backend/tests/fixtures/ingestion/builders.py`).
-- **Today:** journey 34 checks in a browser the refusals of a wrong type, a size over the limit (in the browser only),
-  an empty file, a text file named `.pdf`, a Word file with macros and a `.docm`. Not checked in a browser: a
-  password-protected PDF (`pdf_encrypted`), a PDF with more pages than allowed (`too_many_pages`,
-  `VERDICTUM_MAX_PAGES`, 500 by default), a compression bomb (`archive_suspicious`), a Word file with a remote
-  template (`macro_not_allowed`), and the server's own size limit (it would upload 26 MB per run).
-- **Why it matters:** each refusal has its own translated reason in the upload list, which only the component tests
-  check against a mocked API.
-- **Proposal:** make those files in the test (as `docxWithMacros` and `unreadableDocx` do: a small encrypted PDF, a
-  PDF of blank pages one more than the stack's page limit, a DOCX whose parts inflate past the allowed ratio, a DOCX
-  with an external `attachedTemplate`) and upload them in one selection in journey 34 or a new journey, checking each
-  translated reason and that nothing reaches the case. The server's size limit can stay with the backend tests.
-- **Size:** Small.
-- **How to check it once done:** the journey shows each reason, and the case has no document of the refused files.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
 ### FU-32: AI output on a Hindi case
 
 - **Status:** Open.
@@ -236,6 +215,60 @@ the same day (pull request #61) and FU-25 and FU-29 on 2026-11-12 (pull request 
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
 ## Done
+
+### FU-31: Upload refusals that need special files
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  Journey 34 (`frontend/e2e/functional/case-documents.spec.ts`) now uploads one selection of eleven files instead of
+  seven. Four of them are made in the test by new helpers of `frontend/e2e/functional/support-g3.ts`, next to
+  `docxWithMacros`:
+  - a password-protected PDF (`passwordProtectedPdf`: one page whose text is encrypted with the standard security
+    handler, RC4 with a 40-bit key; PDFium opens it only with the user password), refused with `pdf_encrypted`;
+  - a PDF of blank pages, one more than the page limit (`blankPdf`), refused with `too_many_pages`;
+  - a Word file with an added part of 4 MiB deflated to about 4 KB (`docxCompressionBomb`; `zipArchive` can now
+    deflate a file), refused with `archive_suspicious`;
+  - a Word file whose settings attach a template through an external relationship to an `https:` address under
+    `.invalid` (`docxWithRemoteTemplate`), refused with `macro_not_allowed`.
+
+  The journey checks each translated reason in the upload list, that 8 of the 11 files were sent, and the code and
+  details of every refusal the server sent (`recordRefusals`): the reasons `content_mismatch`, `vba_project`,
+  `compression_ratio` and `remote_template`, no details for `pdf_encrypted`, and `page_count` 501 against
+  `max_pages` 500. Only the two accepted Word files reach the case. `/api/meta` does not expose
+  `VERDICTUM_MAX_PAGES`, so the journey assumes its default, 500 (`STACK_MAX_PAGES` in the spec, listed under
+  "Defaults you can change" in [frontend/e2e/README.md](../frontend/e2e/README.md#defaults-you-can-change)). On a
+  stack with a higher limit the journey fails at that file with a message that names the constant; with a lower one
+  it fails at the refusal's `max_pages`. The server's own size limit stays with the backend tests.
+
+  How it was checked:
+  - The four files were written out once and read by the backend's `validate_upload`: it refused each with the
+    expected code and reason.
+  - PDFium refused the PDF without a password (error 4) and opened it with the user password, and its page text read
+    back.
+  - The blank PDF has 501 pages and passes a limit of 501.
+  - Journey 34 passed on a development stack twice in a row and alone (29 and 23 seconds).
+  - With `STACK_MAX_PAGES` set to 499 for one run, the journey failed at the 500-page file with the constant's
+    message.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 34 covered the refusals that need no special file).
+- **Area:** browser tests; upload validation (`backend/verdictum/services/ingestion/validate.py`).
+- **Priority:** Low (the backend tests cover each refusal with files made in memory by
+  `backend/tests/fixtures/ingestion/builders.py`).
+- **Before:** journey 34 checked in a browser the refusals of a wrong type, a size over the limit (in the browser
+  only), an empty file, a text file named `.pdf`, a Word file with macros and a `.docm`. It did not check a
+  password-protected PDF (`pdf_encrypted`), a PDF with more pages than allowed (`too_many_pages`,
+  `VERDICTUM_MAX_PAGES`, 500 by default), a compression bomb (`archive_suspicious`), a Word file with a remote
+  template (`macro_not_allowed`), or the server's own size limit (it would upload 26 MB per run).
+- **Why it matters:** each refusal has its own translated reason in the upload list, which only the component tests
+  checked, against a mocked API.
+- **Proposal:** make those files in the test (as `docxWithMacros` and `unreadableDocx` do: a small encrypted PDF, a
+  PDF of blank pages one more than the stack's page limit, a DOCX whose parts inflate past the allowed ratio, a DOCX
+  with an external `attachedTemplate`) and upload them in one selection in journey 34 or a new journey, checking each
+  translated reason and that nothing reaches the case. The server's size limit can stay with the backend tests.
+- **Size:** Small.
+- **How to check it once done:** the journey shows each reason, and the case has no document of the refused files.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps),
+  [security.md](security.md#security-testing).
 
 ### FU-29: The second lockout and the 4-hour cap in a browser
 
