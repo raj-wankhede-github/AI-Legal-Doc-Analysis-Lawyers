@@ -43,33 +43,10 @@ Fields of an entry:
 
 ## Open
 
-OB-19 and OB-20 were found on 2026-11-05 in the work on the functional browser journeys
+OB-20 was found on 2026-11-05 in the work on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16 to
-OB-18, which were fixed on 2026-11-12 (under "Closed"). OB-19 is the violation that the accessibility journeys 47 and
-48 accept for now: it is an entry of `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts`, by rule and element, and
-removing the entry makes journey 48 fail again.
-
-### OB-19: Hungarian *Törlés* in the documents table is named with another word form
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
-- **Found:** 2026-11-05, journey 48 (`label-content-name-mismatch`, serious), on the sample case's documents in
-  Hungarian.
-- **Area:** the documents table (`frontend/src/features/documents/DocumentsTable.tsx`, `aria-label` from
-  `documents:list.delete_label`; `hu/documents.json`).
-- **Severity:** Low.
-- **Description:** in Hungarian the delete button shows "Törlés" and is named "<file> törlése" (another form of the
-  word), so the visible word is not part of the name. English, Hindi and Marathi pass. The same pattern (`<object>
-  <verb>-e`) probably occurs in other Hungarian labels on pages the journeys do not audit in Hungarian.
-- **Impact:** speech-input users of the Hungarian interface.
-- **How to reproduce:** remove the entry built with `ariaLabelOf('documents:list.delete_label', …)` and run journey
-  48.
-- **Workaround:** none needed.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** a Hungarian wording that keeps the visible word, for example "Törlés: {{name}}", and a check of
-  the other Hungarian `*_label` keys; `DocumentsTab.test.tsx` uses the current name.
-- **Revisit:** with the next Hungarian wording pass (the Hungarian interface is not machine-translated, so a native
-  speaker is at hand).
+OB-19, which were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48
+accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 
 ### OB-20: An empty scanned page whose OCR run failed gets no explanation
 
@@ -101,8 +78,52 @@ removing the entry makes journey 48 fail again.
 
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-18,
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-19,
 found in the same work, were fixed on 2026-11-12 (pull request #64).
+
+### OB-19: Hungarian *Törlés* in the documents table is named with another word form
+
+- **Status:** Fixed (2026-11-12, pull request #64). The Hungarian accessible name of the documents table's delete
+  button, `documents:list.delete_label`, now starts with the word the button shows: "Törlés: {{name}}" ("Törlés:
+  01_vallalkozasi_szerzodes.pdf"), no longer "{{name}} törlése". A check of every `aria-label` built from a UI text
+  found the same pattern on three more buttons, in Hungarian only, and their names now start with the visible word
+  too: `cases:members.remove_label` (*Eltávolítás* in a case team) "{{name}} eltávolítása az ügyből" became
+  "Eltávolítás az ügyből: {{name}}", `admin:invitations.revoke_label` (*Visszavonás* of a pending invitation) "{{email}}
+  meghívójának visszavonása" became "Visszavonás: {{email}} meghívója", and `admin:jobs.retry_label` (*Újraindítás* of
+  a failed job) "{{kind}} feladat újraindítása" became "Újraindítás: {{kind}} feladat"
+  ([translations.md](translations.md)). The visible Hungarian texts and the English, Hindi and Marathi names did not
+  change. The other names passed the check: icon-only buttons show no text, the links to a case, document, draft or
+  template show the title or file name their name contains, and *Kijelentkeztetés: {{device}}* already started with
+  its word. Checked with the new Vitest file `src/i18n/__tests__/labelInName.test.ts` (in all four languages, the
+  names of these four buttons and of the sessions' *Sign out* contain the visible text as whole words; it failed for
+  the four old Hungarian names), with the updated cases of `DocumentsTab.test.tsx`, `MembersTab.test.tsx`,
+  `AdminUsersPage.test.tsx` and `AdminJobsPage.test.tsx` (the new name, and the button shows its word), with a
+  scripted axe run of `label-content-name-mismatch` in Hungarian on a development stack (SQLite, the demo provider:
+  nine violations with the old names, on the five delete buttons of the sample case's documents, the three remove
+  buttons of its team and the revoke button of the seeded invitation, and none with the new ones; the stack had no
+  failed job, so the retry button was checked in Vitest only), and with journeys 47 and 48 on that stack after the
+  last `ALLOW_LIST` entry was removed: both passed on 2026-11-12. Journeys 11, 27, 31 and 34, which press these
+  buttons, run in English and take the names from the bundles, so they needed no change.
+- **Found:** 2026-11-05, journey 48 (`label-content-name-mismatch`, serious), on the sample case's documents in
+  Hungarian.
+- **Area:** the documents table (`frontend/src/features/documents/DocumentsTable.tsx`, `aria-label` from
+  `documents:list.delete_label`; `hu/documents.json`); the same pattern in the case team (`MembersTab.tsx`), the
+  pending invitations (`InvitationsPanel.tsx`) and the job monitor (`JobsTable.tsx`; `hu/cases.json`,
+  `hu/admin.json`).
+- **Severity:** Low.
+- **Description:** in Hungarian the delete button showed "Törlés" and was named "<file> törlése" (another form of
+  the word). axe compares the visible text and the name word by word, so the visible word was not part of the name.
+  English, Hindi and Marathi passed. The same pattern (`<object> <verb>-e`) named three more Hungarian buttons, on
+  pages that the journeys do not audit in Hungarian.
+- **Impact:** speech-input users of the Hungarian interface.
+- **How to reproduce (before the fix):** remove the entry built with `ariaLabelOf('documents:list.delete_label', …)`
+  from `ALLOW_LIST` and run journey 48.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry and the helper
+  `ariaLabelOf` are removed; the list is empty), [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe),
+  [testing.md §13](testing.md#13-gaps-and-next-steps), [translations.md](translations.md) (the four keys),
+  [requirements-traceability.md](requirements-traceability.md) (NF-21 and §10), [architecture.md](architecture.md)
+  (risk 4), [vision.md](vision.md) and the roadmap of [README.md](../README.md#status-and-roadmap).
 
 ### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
 

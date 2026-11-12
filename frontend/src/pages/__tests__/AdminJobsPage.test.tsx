@@ -51,7 +51,10 @@ describe('AdminJobsPage', () => {
     expect(within(failed).getByText(/A PDF jelszóval védett vagy titkosított/)).toBeInTheDocument();
     expect(within(failed).getByText('pdf_encrypted: The PDF is encrypted')).toBeInTheDocument();
     expect(within(failed).getByRole('link', { name: 'Ügy megnyitása' })).toHaveAttribute('href', `/cases/${CASE_ID}`);
-    expect(within(failed).getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' })).toBeInTheDocument();
+    // The name starts with the word the button shows (WCAG 2.5.3 "label in name", OB-19).
+    expect(within(failed).getByRole('button', { name: 'Újraindítás: Dokumentumfeldolgozás feladat' })).toHaveTextContent(
+      /^Újraindítás$/,
+    );
 
     const succeeded = rows[1]!;
     expect(within(succeeded).getByText('MI-elemzés')).toBeInTheDocument();
@@ -87,7 +90,7 @@ describe('AdminJobsPage', () => {
     const { user } = render();
     await screen.findAllByTestId('job-row');
 
-    await user.click(screen.getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' }));
+    await user.click(screen.getByRole('button', { name: 'Újraindítás: Dokumentumfeldolgozás feladat' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/újra a várakozási sorba kerül/)).toBeInTheDocument();
     expect(api.callsTo('POST', `/api/admin/jobs/${FAILED.id}/retry`)).toHaveLength(0);
@@ -106,7 +109,7 @@ describe('AdminJobsPage', () => {
     );
     const { user } = render();
     await screen.findAllByTestId('job-row');
-    await user.click(screen.getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' }));
+    await user.click(screen.getByRole('button', { name: 'Újraindítás: Dokumentumfeldolgozás feladat' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Újraindítás' }));
     expect(await screen.findByText('A feladathoz tartozó dokumentum, elemzés vagy tervezet már nem létezik.')).toBeInTheDocument();
@@ -124,7 +127,7 @@ describe('AdminJobsPage', () => {
     const { user } = render();
     await screen.findAllByTestId('job-row');
     const listLoads = api.callsTo('GET', '/api/admin/jobs').length;
-    await user.click(screen.getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' }));
+    await user.click(screen.getByRole('button', { name: 'Újraindítás: Dokumentumfeldolgozás feladat' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Újraindítás' }));
 
@@ -145,7 +148,7 @@ describe('AdminJobsPage', () => {
     api.on('POST', `/api/admin/jobs/${FAILED.id}/retry`, () => errorResponse(403, 'forbidden'));
     const { user } = render();
     await screen.findAllByTestId('job-row');
-    await user.click(screen.getByRole('button', { name: 'Dokumentumfeldolgozás feladat újraindítása' }));
+    await user.click(screen.getByRole('button', { name: 'Újraindítás: Dokumentumfeldolgozás feladat' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Újraindítás' }));
     expect(await within(dialog).findByText('Nincs jogosultsága ehhez a művelethez.')).toBeInTheDocument();

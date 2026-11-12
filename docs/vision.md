@@ -1297,9 +1297,8 @@ Verdictum deliberately does **not**:
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
 - The functional Playwright journeys run in CI only weekly and by hand, in Chromium, not on every pull request;
-  Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet, and one
-  accessibility defect is allow-listed ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-26 to FU-32,
-  OB-19).
+  Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet
+  ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-26 to FU-32).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.
 - E-mail is sent only for the AI budget alerts to administrators and for batch drafts to the lawyer who started

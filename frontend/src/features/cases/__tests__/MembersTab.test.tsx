@@ -48,7 +48,7 @@ describe('MembersTab', () => {
     const api = setup();
     api.on('DELETE', `${MEMBERS_PATH}/${LAWYER.id}`, () => errorResponse(409, 'last_owner'));
     const { user } = render();
-    await user.click(screen.getByRole('button', { name: 'Dr. Szabó Péter eltávolítása az ügyből' }));
+    await user.click(screen.getByRole('button', { name: 'Eltávolítás az ügyből: Dr. Szabó Péter' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Eltávolítás' }));
     expect(await within(dialog).findByText('Az ügynek legalább egy tulajdonossal kell rendelkeznie.')).toBeInTheDocument();
@@ -62,7 +62,10 @@ describe('MembersTab', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Nagy Eszter szerepköre' }), 'viewer');
     await waitFor(() => expect(api.callsTo('PATCH', `${MEMBERS_PATH}/${ASSISTANT.id}`)).toHaveLength(1));
 
-    await user.click(screen.getByRole('button', { name: 'Nagy Eszter eltávolítása az ügyből' }));
+    const remove = screen.getByRole('button', { name: 'Eltávolítás az ügyből: Nagy Eszter' });
+    // The name starts with the word the button shows (WCAG 2.5.3 "label in name", OB-19).
+    expect(remove).toHaveTextContent(/^Eltávolítás$/);
+    await user.click(remove);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eltávolítás' }));
     await waitFor(() => expect(api.callsTo('DELETE', `${MEMBERS_PATH}/${ASSISTANT.id}`)).toHaveLength(1));
   });
@@ -136,7 +139,7 @@ describe('MembersTab', () => {
     });
     api.on('DELETE', `${MEMBERS_PATH}/${LAWYER.id}`, () => new Response(null, { status: 204 }));
     const { user } = render(caseData);
-    await user.click(screen.getByRole('button', { name: 'Dr. Szabó Péter eltávolítása az ügyből' }));
+    await user.click(screen.getByRole('button', { name: 'Eltávolítás az ügyből: Dr. Szabó Péter' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eltávolítás' }));
     expect(await screen.findByText('CASES LIST')).toBeInTheDocument();
   });

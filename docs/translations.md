@@ -226,6 +226,15 @@ placeholder, `{{source}}`, the translated `drafts:source.*` label of the badge. 
 sentence end; the Hindi and Marathi texts are machine-written, **native review pending**, and the Hungarian one was
 written with the English one).
 
+The same day four Hungarian accessible names changed, again so that each starts with the word its button shows
+([OB-19](open-bugs.md#ob-19-hungarian-törlés-in-the-documents-table-is-named-with-another-word-form)): they used
+another form of that word, which axe does not count. `documents:list.delete_label` (the documents table's *Törlés*)
+was "{{name}} törlése" and is "Törlés: {{name}}"; `cases:members.remove_label` (*Eltávolítás* in a case team) was
+"{{name}} eltávolítása az ügyből" and is "Eltávolítás az ügyből: {{name}}"; `admin:invitations.revoke_label`
+(*Visszavonás* of a pending invitation) was "{{email}} meghívójának visszavonása" and is "Visszavonás: {{email}}
+meghívója"; `admin:jobs.retry_label` (*Újraindítás* of a failed job) was "{{kind}} feladat újraindítása" and is
+"Újraindítás: {{kind}} feladat". The visible Hungarian texts and the English, Hindi and Marathi values did not change.
+
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
 `backend/verdictum/services/draft_emails.py` (`TEXTS`, one `DraftEmailTexts` per language): the titles (Hindi
@@ -453,6 +462,11 @@ merges. The reviewer picks the way that suits them:
     (*2026. november 17.*);
   - the default language is English, also for a browser set to Hungarian (`hu-HU`) with nothing stored on the
     device: the browser language is never detected.
+- `frontend/src/i18n/__tests__/labelInName.test.ts`: in every language, a button whose accessible name replaces the
+  text it shows (the documents table's *Delete*, a case team's *Remove*, a pending invitation's *Revoke*, a failed
+  job's *Retry* and a session's *Sign out*) has a name that contains that text as whole words, in the order shown
+  (WCAG 2.5.3 *Label in Name*; another form of the word does not count,
+  [OB-19](open-bugs.md#ob-19-hungarian-törlés-in-the-documents-table-is-named-with-another-word-form)).
 - `frontend/src/i18n/__tests__/lazyLoad.test.ts`: a Hindi bundle loads on demand with all eleven namespaces, the
   English text shows until it arrives, and a later language switch wins over a slower earlier one.
 - `frontend/src/i18n/__tests__/format.test.ts`: Indian digit grouping and Latin digits in Hindi and Marathi; USD

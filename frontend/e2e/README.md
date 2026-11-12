@@ -493,18 +493,21 @@ A violation fails the journey when its impact is in `FAIL_IMPACTS` (critical, se
 owner's answer "12b"; minor ones are recorded as annotations `a11y`) and `ALLOW_LIST` does not accept
 it. The allow-list is per rule and, where an entry names one, per element (matched against the element
 as the page has it, since axe shortens long attributes), each entry with its reason; every entry is an
-open defect ([open-bugs.md OB-19](../../docs/open-bugs.md#open)). Today it accepts one
-`label-content-name-mismatch` case (the Hungarian *Törlés* of the documents table). The user menu's
+open defect ([open-bugs.md](../../docs/open-bugs.md#open)). Since 2026-11-12 it is empty. The user menu's
 entry is gone since its avatar shows a person icon instead of the initials (2026-11-12,
 [OB-16](../../docs/open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)),
 the analysis steps' since they have no `aria-label` and are named by the text they show, "2. Legal
 issues Completed" (2026-11-12,
 [OB-17](../../docs/open-bugs.md#ob-17-the-analysis-steps-accessible-names-leave-out-the-step-number-their-icon-shows)),
-and the draft history's version buttons' since their names start with the version and source they show,
+the draft history's version buttons' since their names start with the version and source they show,
 "v3, Manual edit: view this version" (2026-11-12,
-[OB-18](../../docs/open-bugs.md#ob-18-the-version-buttons-of-a-drafts-history-are-named-view-vn-but-show-vn-and-the-source)).
-Failures are soft: every page is audited and all violations are reported together. Remove an entry to
-make it fail again.
+[OB-18](../../docs/open-bugs.md#ob-18-the-version-buttons-of-a-drafts-history-are-named-view-vn-but-show-vn-and-the-source)),
+and the last one, the Hungarian *Törlés* of the documents table, since its name starts with the word it
+shows, "Törlés: 01_vallalkozasi_szerzodes.pdf", like three more Hungarian names that used another form of
+the visible word (2026-11-12,
+[OB-19](../../docs/open-bugs.md#ob-19-hungarian-törlés-in-the-documents-table-is-named-with-another-word-form)).
+Failures are soft: every page is audited and all violations are reported together. A new entry needs its
+reason and an open defect; removing it makes the violation fail again.
 
 ### Phone width
 
@@ -638,7 +641,7 @@ and every default the journeys took is one place to change, except where a row s
 | Old recovery codes tried at sign-in after new ones were made | `OLD_CODES_TRIED_AT_SIGN_IN` in `functional/accounts.spec.ts` (7 of the 8 with fresh users, so that journey 14 makes at most the 20 two-step attempts allowed per user, the authenticator code's one retry included; 2 with a shared user) | fewer: fewer two-step attempts; `Number.POSITIVE_INFINITY` tries all 8 (up to 21 attempts, only on a stack with the rate limits off) | 2b, 21b |
 | axe-core runs, and must | the devDependency `@axe-core/playwright` in `package.json`; `const REQUIRE_AXE = true;` in `functional/a11y.spec.ts` | `false`: where the package cannot be loaded, the journeys run their own checks only instead of failing | 11a |
 | axe impacts that fail | `const FAIL_IMPACTS = ['critical', 'serious', 'moderate'];` in `functional/a11y.spec.ts` | without `moderate`, moderate violations are only reported | 12b |
-| Accepted violations | `ALLOW_LIST` in `functional/a11y.spec.ts` (four element-targeted entries) | an entry removed fails again; a new entry needs a reason and an open bug | 11a |
+| Accepted violations | `ALLOW_LIST` in `functional/a11y.spec.ts` (empty since 2026-11-12; its four element-targeted entries, OB-16 to OB-19, were fixed) | an entry removed fails again; a new entry needs a reason and an open bug | 11a |
 | Firefox and WebKit by hand only | `default: false` of `EXTRA_BROWSERS` in `playwright.config.ts`; the npm script `e2e:browsers` in `package.json` | `default: true` runs them with `npm run e2e` (and in CI, whose command is in `.github/workflows/browser-journeys.yml`) | 13a |
 | Their timeout | `timeout: 360_000` of the extra projects in `playwright.config.ts` | – | default |
 | Phone sizes 390 × 844 and 360 × 740 | `PHONE_SIZES` in `functional/phone.spec.ts` | one entry per size; each adds two tests | 14b |

@@ -103,7 +103,7 @@
       "actions": "Műveletek"
     },
     "revoke": "Visszavonás",
-    "revoke_label": "{{email}} meghívójának visszavonása",
+    "revoke_label": "Visszavonás: {{email}} meghívója",
     "revoke_title": "Meghívó visszavonása",
     "revoke_message": "A(z) {{email}} címre szóló meghívó link azonnal érvénytelenné válik.",
     "revoked": "A meghívó visszavonva.",
@@ -407,7 +407,7 @@
     "next_run": "Következő futás: {{date}}",
     "open_case": "Ügy megnyitása",
     "retry": "Újraindítás",
-    "retry_label": "{{kind}} feladat újraindítása",
+    "retry_label": "Újraindítás: {{kind}} feladat",
     "retry_title": "Feladat újraindítása",
     "retry_message": "A(z) „{{kind}}” feladat újra a várakozási sorba kerül, a próbálkozások száma nullázódik. Az érintett dokumentum, elemzés vagy tervezet állapota ennek megfelelően frissül.",
     "retry_gone": "A feladat már nem létezik, például mert a dokumentumát törölték. A lista frissült.",

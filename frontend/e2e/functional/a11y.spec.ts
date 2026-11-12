@@ -20,9 +20,9 @@
  *
  * A violation fails the journey when its impact is one of {@link FAIL_IMPACTS} (`critical`, `serious`
  * and `moderate`), unless {@link ALLOW_LIST} accepts it (by rule and, where an entry names one, by element)
- * with a reason; each allow-listed violation is a known defect (`docs/open-bugs.md`). Accepted and minor
- * violations are recorded as annotations `a11y`. Failures are soft: every page is audited and all of them
- * are reported together.
+ * with a reason; each allow-listed violation is a known defect (`docs/open-bugs.md`), and since 2026-11-12 the
+ * list is empty. Accepted and minor violations are recorded as annotations `a11y`. Failures are soft: every
+ * page is audited and all of them are reported together.
  *
  * - 47 (firm A's admin, English): the sign-in page, the dashboard, the cases list and the new-case
  *   dialog, the sample case's six tabs, the document viewer, a draft, the templates and a template,
@@ -38,7 +38,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { CONTENT_TIMEOUT, ensureLanguage, openLanguageMenu } from '../support/app';
 import { caseDocuments, DEMO_ADMIN_EMAIL, DEMO_IN, revisedDraftId, SAMPLE_CASE_REFERENCE, sampleCaseId } from '../support/demo';
-import { escapeRegExp, tr, type Language } from '../support/i18n';
+import { tr, type Language } from '../support/i18n';
 import {
   apiJson,
   closePage,
@@ -86,35 +86,15 @@ interface AllowedViolation {
 }
 
 /**
- * `aria-label="…"` with the UI text `key` in any of the four interface languages; each value in `wildcards`
- * (e.g. `{ name: '[^"]+' }`) stands for its placeholder, so one pattern matches every file or version.
- */
-function ariaLabelOf(key: string, wildcards: Record<string, string>): RegExp {
-  const marks = Object.fromEntries(Object.keys(wildcards).map((name) => [name, `WILDCARD${name.toUpperCase()}`]));
-  const texts = (['en', 'hu', 'hi', 'mr'] as const).map((language) => {
-    let text = escapeRegExp(tr(key, marks, language));
-    for (const [name, pattern] of Object.entries(wildcards)) text = text.replace(marks[name] ?? '', pattern);
-    return text;
-  });
-  return new RegExp(`aria-label="(?:${texts.join('|')})"`);
-}
-
-/**
  * Known violations, by rule id, with the reason they are accepted for now and, where it can be narrowed,
  * the elements they are accepted for (any other element breaking the rule still fails). Each entry is a
  * defect recorded in `docs/open-bugs.md` (or to fix in the app). Remove an entry to make it fail again.
+ *
+ * Empty since 2026-11-12: its last entry, the Hungarian name of the documents table's *Törlés* (OB-19), was
+ * fixed with OB-16 to OB-18. An entry for an element named by a UI text can match its `aria-label="…"` in the
+ * four interface languages, built with `tr()` and `escapeRegExp()` of `../support/i18n`.
  */
-const ALLOW_LIST: Readonly<Record<string, readonly AllowedViolation[]>> = {
-  // WCAG 2.5.3 "label in name": the accessible name must contain the text the control shows.
-  'label-content-name-mismatch': [
-    {
-      element: ariaLabelOf('documents:list.delete_label', { name: '[^"]+' }),
-      reason:
-        'the documents table\'s Delete in Hungarian: the button shows "Törlés", its name says "<file> törlése" ' +
-        '(another word form; open bug)',
-    },
-  ],
-};
+const ALLOW_LIST: Readonly<Record<string, readonly AllowedViolation[]>> = {};
 
 /** The allow-list entry that accepts `violation`, if any. */
 function allowance(violation: Violation): AllowedViolation | undefined {

@@ -99,7 +99,7 @@
     "download": "Letöltés",
     "download_label": "{{name}} letöltése",
     "delete": "Törlés",
-    "delete_label": "{{name}} törlése",
+    "delete_label": "Törlés: {{name}}",
     "delete_title": "Dokumentum törlése",
     "delete_confirm": "Biztosan törli a(z) „{{name}}” dokumentumot? Az elemzésekben és tervezetekben a rá mutató hivatkozások nem lesznek megnyithatók.",
     "deleted": "A dokumentum törölve.",

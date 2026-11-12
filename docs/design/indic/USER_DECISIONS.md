@@ -353,7 +353,8 @@ What that means
   journeys 47 and 48. Its findings were fixed in the application where small and safe
   ([OB-14](../../open-bugs.md#ob-14-an-open-dialog-or-drawer-gave-the-page-a-second-banner-landmark),
   [OB-15](../../open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)); four were allow-listed at
-  first with their reasons as open defects ([OB-16 to OB-19](../../open-bugs.md#open)).
+  first with their reasons as open defects ([OB-16 to OB-19](../../open-bugs.md#closed), all fixed on 2026-11-12 in
+  pull request #64).
 - **12b:** `FAIL_IMPACTS` is critical, serious and moderate.
 - **13a:** the projects `functional-firefox` and `functional-webkit` have `default: false`; `npm run e2e:browsers`
   runs all three engines by hand; the weekly CI run stays Chromium only.
