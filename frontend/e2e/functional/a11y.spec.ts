@@ -108,12 +108,6 @@ const ALLOW_LIST: Readonly<Record<string, readonly AllowedViolation[]>> = {
   // WCAG 2.5.3 "label in name": the accessible name must contain the text the control shows.
   'label-content-name-mismatch': [
     {
-      element: /data-step="(?:facts|issues|evidence)"/,
-      reason:
-        'the analysis steps: the name ("2. Legal issues: Completed") leaves out the step number its icon shows ' +
-        '(open bug)',
-    },
-    {
       element: ariaLabelOf('drafts:history.show', { version: '\\d+' }),
       reason:
         'the version buttons of a draft\'s history: the name ("View v3") leaves out the source badge the button ' +

@@ -43,30 +43,11 @@ Fields of an entry:
 
 ## Open
 
-OB-17 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16, which
-was fixed on 2026-11-12 (under "Closed"). OB-17 to OB-19 are the violations that the accessibility journeys 47 and 48
-accept for now: each is an entry of `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts`, by rule and element, and
-removing the entry makes the journey fail again.
-
-### OB-17: The analysis steps' accessible names leave out the step number their icon shows
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05).
-- **Found:** 2026-11-05, journey 47 (`label-content-name-mismatch`, serious), on the sample case's analysis tab.
-- **Area:** the analysis stepper (`frontend/src/features/analysis/AnalysisTab.tsx`, `Stepper.Step` with `aria-label`
-  `${label}: ${description}`).
-- **Severity:** Low.
-- **Description:** a step button shows its icon's number, the label and the state ("2 2. Legal issues Completed"); its
-  accessible name is "2. Legal issues: Completed", without the icon's number.
-- **Impact:** the three steps (`data-step` facts, issues and evidence), in every language.
-- **How to reproduce:** remove the entry for `data-step` from `ALLOW_LIST` and run journey 47.
-- **Workaround:** none needed.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** drop the `aria-label` so the visible text is the name, or hide the icon's number from the
-  accessibility tree; either changes the names that journeys and Vitest tests use for the steps, which must change
-  with it.
-- **Revisit:** with the next change of the analysis tab.
+OB-18 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16 and
+OB-17, which were fixed on 2026-11-12 (under "Closed"). OB-18 and OB-19 are the violations that the accessibility
+journeys 47 and 48 accept for now: each is an entry of `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts`, by rule
+and element, and removing the entry makes the journey fail again.
 
 ### OB-18: The version buttons of a draft's history are named "View vN" but show "vN" and the source
 
@@ -139,8 +120,41 @@ removing the entry makes the journey fail again.
 
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16, found in
-the same work, was fixed on 2026-11-12 (pull request #64).
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 and OB-17,
+found in the same work, were fixed on 2026-11-12 (pull request #64).
+
+### OB-17: The analysis steps' accessible names leave out the step number their icon shows
+
+- **Status:** Fixed (2026-11-12, pull request #64). The step buttons of the analysis stepper (`Stepper.Step` in
+  `frontend/src/features/analysis/AnalysisTab.tsx`) have no `aria-label` any more, so each is named by the text it
+  shows: the label, then the state ("2. Legal issues Completed"; the browser puts a space between the two lines). The
+  icon with the step number (or the state's check or exclamation mark) stays `aria-hidden`, so the name holds one step
+  number, not two. axe's `label-content-name-mismatch` checks only controls with an `aria-label` or
+  `aria-labelledby`, so the steps are out of its scope, and WCAG 2.5.3 is met because the name is the visible text.
+  Hiding the icon's number alone would not have been enough: it was already `aria-hidden`, and axe compares the text
+  on screen (the hidden icon included). Checked with the Vitest case *names each step by the text it shows, without
+  the number of its hidden icon (OB-17)* in `src/features/analysis/__tests__/AnalysisTab.test.tsx` (no `aria-label`,
+  the icon `aria-hidden`, the name is the label and the state; jsdom loads no CSS and joins the two without the space;
+  this case and the layout case fail with the old `aria-label`), with a scripted axe run of
+  `label-content-name-mismatch` on the sample case's analysis tab of a development stack (three violations with the
+  old `aria-label`, none without; Chromium names the buttons "1. Facts and parties Completed" and so on, at 1440 and
+  375 px), and with journey 47 on that stack (SQLite, the demo provider) after the `data-step` entry of `ALLOW_LIST`
+  was removed: it passed on 2026-11-12. The journeys that select a step by its name, 04, 08 and 35 (now
+  `<label> <state>` instead of `<label>: <state>`), passed on that stack the same day.
+- **Found:** 2026-11-05, journey 47 (`label-content-name-mismatch`, serious), on the sample case's analysis tab.
+- **Area:** the analysis stepper (`frontend/src/features/analysis/AnalysisTab.tsx`, `Stepper.Step`, which had the
+  `aria-label` `${label}: ${description}`).
+- **Severity:** Low.
+- **Description:** a step button showed its icon's number, the label and the state ("2 2. Legal issues Completed");
+  its accessible name was "2. Legal issues: Completed", without the icon's number.
+- **Impact:** the three steps (`data-step` facts, issues and evidence), in every language.
+- **How to reproduce (before the fix):** remove the entry for `data-step` from `ALLOW_LIST` and run journey 47.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry is removed),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps), journey 04 in [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright) (the step's name), [requirements-traceability.md
+  NF-21](requirements-traceability.md#42-language-quality-and-engineering).
 
 ### OB-16: The user menu's visible text starts with initials that its accessible name leaves out
 

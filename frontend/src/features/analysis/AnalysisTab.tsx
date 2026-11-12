@@ -93,6 +93,9 @@ export function AnalysisTab({ caseId, myRole }: AnalysisTabProps) {
             const number = stepIndex(value) + 1;
             const label = t(`steps.${value}.label`);
             const description = t(`step_state.${state}`);
+            // A step button has no aria-label: its name is the text it shows, the label then the state ("2. Legal
+            // issues Completed"; the browser puts a space between the two lines), so speech-input users reach it
+            // by what they see (WCAG 2.5.3 "label in name"), and the hidden icon adds no second number.
             // The panel is keyed by its step: the Stepper renders the active step's panel in one slot, and a
             // reused panel would carry the run form's state (such as a start error) over to another step.
             return (
@@ -100,7 +103,6 @@ export function AnalysisTab({ caseId, myRole }: AnalysisTabProps) {
                 key={value}
                 label={label}
                 description={description}
-                aria-label={`${label}: ${description}`}
                 aria-current={value === step ? 'step' : undefined}
                 loading={state === 'active'}
                 color={state === 'none' && value !== step ? 'gray' : STEP_STATE_COLORS[state]}

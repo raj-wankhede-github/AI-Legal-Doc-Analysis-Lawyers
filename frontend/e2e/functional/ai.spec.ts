@@ -459,7 +459,7 @@ async function editableCase(page: Page): Promise<{ target: ReferencedCase; creat
 async function openAnalysisStep(page: Page, step: 'facts' | 'issues' | 'evidence'): Promise<Locator> {
   await page
     .getByRole('group', { name: tr('analysis:stepper_label'), exact: true })
-    .getByRole('button', { name: new RegExp(`^${escapeRegExp(tr(`analysis:steps.${step}.label`))}: `) })
+    .getByRole('button', { name: new RegExp(`^${escapeRegExp(tr(`analysis:steps.${step}.label`))} `) })
     .click();
   await expect(page).toHaveURL(new RegExp(`[?&]step=${step}(&|$)`));
   return page.getByTestId(`step-panel-${step}`);

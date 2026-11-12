@@ -65,6 +65,15 @@ function stepButton(step: 'facts' | 'issues' | 'evidence'): HTMLElement {
   return button;
 }
 
+/**
+ * The name of a step button: the text it shows, its label then its state ("2. Jogi kérdések Elkészült" in a
+ * browser, which puts a space between the two lines). jsdom loads no CSS, so it joins them without the space.
+ */
+function stepName(label: string, state: string): RegExp {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escape(label)} ?${escape(state)}$`);
+}
+
 function sourcesLines(container: HTMLElement, support: string): HTMLElement[] {
   return within(container)
     .getAllByTestId('sources-line')
@@ -81,9 +90,13 @@ describe('AnalysisTab – layout', () => {
   it('shows the three guided steps, the disclaimer and the step explanation', async () => {
     mockRuns(installFetchMock(), []);
     renderTab();
-    expect(await screen.findByRole('button', { name: '1. Tények és felek: Még nem futott' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '2. Jogi kérdések: Még nem futott' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '3. Bizonyítékok és hiányok: Még nem futott' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: stepName('1. Tények és felek', 'Még nem futott') }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: stepName('2. Jogi kérdések', 'Még nem futott') })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: stepName('3. Bizonyítékok és hiányok', 'Még nem futott') }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('ai-disclaimer')).toHaveTextContent(
       'Az MI által generált tartalom ügyvédi felülvizsgálatot igényel.',
     );
@@ -92,6 +105,24 @@ describe('AnalysisTab – layout', () => {
     expect(screen.getAllByText('Még nem futott')).toHaveLength(3);
     expect(stepButton('facts')).toHaveAttribute('aria-current', 'step');
     expect(stepButton('issues')).not.toHaveAttribute('aria-current');
+  });
+
+  it('names each step by the text it shows, without the number of its hidden icon (OB-17)', async () => {
+    mockRuns(installFetchMock(), [factsRun]);
+    renderTab({ search: '?step=issues' });
+    // The label and the state, as shown: the name holds the visible text (WCAG 2.5.3) and one step number.
+    expect(await screen.findByRole('button', { name: stepName('1. Tények és felek', 'Elkészült') })).toBe(
+      stepButton('facts'),
+    );
+    expect(stepButton('issues')).toHaveAccessibleName(stepName('2. Jogi kérdések', 'Még nem futott'));
+    expect(stepButton('evidence')).toHaveAccessibleName(stepName('3. Bizonyítékok és hiányok', 'Még nem futott'));
+    for (const step of ['facts', 'issues', 'evidence'] as const) {
+      const button = stepButton(step);
+      expect(button).not.toHaveAttribute('aria-label');
+      // The icon shows the number (or the state's mark) that the label already starts with.
+      expect(button.querySelector('.mantine-Stepper-stepIcon')).toHaveAttribute('aria-hidden', 'true');
+    }
+    expect(stepButton('issues').querySelector('.mantine-Stepper-stepIcon')).toHaveTextContent('2');
   });
 });
 

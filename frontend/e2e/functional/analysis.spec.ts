@@ -64,13 +64,13 @@ interface RunRow extends RunSummaryRow {
   } | null;
 }
 
-/** The stepper's button of `step` (its accessible name is "<label>: <state>"). */
+/** The stepper's button of `step` (its accessible name is the text it shows, "<label> <state>"). */
 function stepButton(page: Page, step: Step, state?: 'none' | 'succeeded'): Locator {
   const label = escapeRegExp(tr(`analysis:steps.${step}.label`));
   const suffix = state ? escapeRegExp(tr(`analysis:step_state.${state}`)) : '.+';
   return page
     .getByRole('group', { name: tr('analysis:stepper_label'), exact: true })
-    .getByRole('button', { name: new RegExp(`^${label}: ${suffix}$`) });
+    .getByRole('button', { name: new RegExp(`^${label} ${suffix}$`) });
 }
 
 /** The panel of the step shown. */
