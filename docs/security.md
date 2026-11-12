@@ -628,8 +628,9 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   deployment (the product owner's answer "19a" of 2026-11-05): it only ends a pending invitation, which is less than
   an administrator's *Revoke*.
 - **Not implemented:** e-mail delivery of invitations (the admin passes the link on; Verdictum e-mails only the
-  AI budget alerts to administrators, see [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow,
-  either self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
+  AI budget alerts to administrators and the batch-draft e-mail to the lawyer who started a draft in batch mode, see
+  [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow, either self-service or by an admin. See
+  [known gaps](#known-gaps-and-residual-risks).
 
 ## Authorization matrix
 
@@ -1113,6 +1114,13 @@ the job runs inside the API process).
   log line or `jobs.last_error`.
 - **Records:** `firm_budget_alerts.emailed_user_ids` keeps the ids (not the addresses) of the administrators
   reached, so a retried job does not write to anyone twice.
+- **The mail catcher of test stacks** (since 2026-11-12): the compose service `mailpit` (profile `mail`, an upstream
+  image pinned by digest) keeps every message in clear text and shows it, with its addresses and links, to anyone who
+  reaches its web port, and it needs `VERDICTUM_SMTP_SECURITY=none`. It is therefore for test stacks only: a plain
+  `docker compose up` does not start it (only `--profile mail` does, or naming the service on the command line), it
+  publishes its web page and API on `127.0.0.1` only, keeps SMTP inside the compose network, runs with the shared
+  container hardening as `nobody` (uid 65534; the image itself would run as root), and loses its messages with the
+  container. Nothing in Verdictum depends on it ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)).
 
 ## Deployment hardening
 
@@ -1127,7 +1135,7 @@ Details are in [Deployment](deployment.md); the security-relevant parts of `dock
 - Every service runs with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, tmpfs `/tmp` and
   log rotation. All long-running services (`db`, `api`, `worker`, `web`) and `migrate` also have memory and
   PID limits. `db` runs as uid 70, the backend image as uid 10001 and Caddy as `caddy` (uid 10002, file
-  capabilities removed).
+  capabilities removed); the mail catcher of test stacks (`mailpit`, profile `mail`) runs as `nobody` (uid 65534).
 - Backend image: wheels only, no compilers and no `pip` at runtime, source owned by root and read-only,
   `/data/storage` mode 0700, `VERDICTUM_ENV=production` by default, HEALTHCHECK on `/api/health`.
 - PostgreSQL: SCRAM for network logins, data checksums, separate owner and app roles (see
@@ -1208,6 +1216,10 @@ to end against the real server:
   test: a password-protected PDF, a PDF one page over the page limit, a compression bomb and a remote template
   refused, each with its translated reason and the rule it hit
   ([FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)); a duplicate warned (journey 34);
+- **the batch-draft e-mail** (on a stack with a mail catcher, since 2026-11-12; not in the weekly CI run): sent to
+  the lawyer who started the draft only, without a copy, with a link of ids only and no case or draft title, no
+  document line and no draft text in it (journey 38,
+  [FU-27](follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher));
 - **the AI budget stop** (`402 ai_budget_exceeded`) and the audit trail of each of these actions, its filters and
   the CSV export (journeys 08, 24, 25).
 

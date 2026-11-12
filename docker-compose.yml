@@ -3,12 +3,14 @@
 #   cp .env.example .env          # then fill in every secret (see the comments in .env.example)
 #   docker compose up -d --build  # db -> migrate (one-shot) -> api -> worker, web
 #   docker compose --profile demo run --rm seed     # optional demo data (python -m verdictum.seed)
+#   docker compose --profile mail up -d mailpit     # test stacks only: a mail catcher (see the service)
 #   docker compose run --rm api python -m verdictum.cli create-admin --firm-name ... --firm-slug ... \
 #       --email ... --full-name ...                  # bootstrap a real firm + first administrator
 #   docker compose down            # stop (data volumes are kept; add -v to DELETE all data)
 #
 # Security model:
-# * Only the web (Caddy) container publishes ports (bound to VERDICTUM_BIND_ADDRESS, default 127.0.0.1).
+# * Only the web (Caddy) container publishes ports (bound to VERDICTUM_BIND_ADDRESS, default 127.0.0.1); the
+#   optional mail catcher of test stacks (profile "mail") publishes its web page on 127.0.0.1 only.
 #   PostgreSQL and the API are reachable only on internal networks; the database network has no egress.
 # * The API/worker connect with the least-privilege application role (RLS enforced); only the one-shot
 #   migrate container uses the schema-owner role. Superuser credentials are used by nobody but the
@@ -280,13 +282,41 @@ services:
         condition: service_completed_successfully
     networks: [data]
 
+  # ------------------------------------------------------------------------ mail catcher (test stacks only)
+  # docker compose --profile mail up -d mailpit
+  # Mailpit keeps every e-mail the worker sends, sends nothing on, and shows the messages on its web page and
+  # API at http://127.0.0.1:${VERDICTUM_MAIL_CATCHER_PORT:-8025} (the browser journeys' E2E_MAIL_API). For it,
+  # set in .env VERDICTUM_SMTP_HOST=mailpit, VERDICTUM_SMTP_PORT=1025, VERDICTUM_SMTP_SECURITY=none and a
+  # VERDICTUM_SMTP_FROM, then `docker compose up -d`. SMTP (port 1025) is reachable on the compose network only.
+  # A test aid, never for production: anyone who reaches the web port reads every message, and no e-mail
+  # reaches its recipient. Not started by a plain `docker compose up` (only with --profile mail, or when the
+  # service is named on the command line).
+  mailpit:
+    <<: *hardening
+    profiles: ["mail"]
+    image: axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    # The image runs as root; Mailpit needs none (ports 1025 and 8025, writes only to its /tmp tmpfs).
+    user: "65534:65534" # nobody
+    restart: "no"
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:${VERDICTUM_MAIL_CATCHER_PORT:-8025}:8025"
+    tmpfs:
+      # Its message store (a temporary database, gone with the container).
+      - /tmp:size=64m,mode=1777
+    mem_limit: 256m
+    pids_limit: 100
+    networks: [egress]
+
 networks:
   # Database traffic only; no route to the outside world.
   data:
     internal: true
   # Caddy <-> API (and outbound HTTPS for the API, e.g. the Claude API when VERDICTUM_LLM_PROVIDER != demo).
   edge: {}
-  # Outbound HTTPS for the worker (Claude API / Bedrock).
+  # Outbound HTTPS for the worker (Claude API / Bedrock), and SMTP to the mail server (on a test stack the
+  # mailpit service).
   egress: {}
 
 volumes:

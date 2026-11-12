@@ -360,13 +360,15 @@ The journeys change data (cases, questions, drafts, templates, fresh users, firm
 run against a freshly seeded stack of their own, never against the stack the screenshots are captured from, one run at
 a time, with `VERDICTUM_RATE_LIMIT_ENABLED=false` (every journey makes its own fresh user; never on a production
 stack) and, for journey 11's expired link and journey 15's doubled sign-in lock, `E2E_CLI` set to the stack's
-`python -m verdictum.cli`. They put back what they change, also after a failure or a timeout. In CI they run weekly
+`python -m verdictum.cli`; journey 38 also reads its batch-draft e-mails when `E2E_MAIL_API` names a mail catcher that
+receives the stack's e-mail (Mailpit, the compose profile `mail`, a test stack only). They put back what they change,
+also after a failure or a timeout. In CI they run weekly
 and by hand, in Chromium, in the workflow *Browser journeys* against the Docker stack (`gh workflow run
 browser-journeys.yml`; the product owner's choice of 2026-11-05,
 [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions minutes; run them
 by hand before merging a change to a screen they cover. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
 most of them fixed in the same change; what they still leave out is in [docs/testing.md
-§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30. Each journey in
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26, FU-28 and FU-30. Each journey in
 detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
 data policy, the defaults that can be changed and how to write one:
 [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision: [ADR
@@ -452,9 +454,9 @@ a real server with a domain and automatic TLS, work through the *PRODUCTION CHEC
    categories and templates (for a Hungarian firm the four default templates of
    `backend/verdictum/services/template_library.py`).
 2. **Templates** (*Sablonok*): create or adapt the firm's drafting templates.
-3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not e-mail invitations (the only e-mail it sends
-   is the AI budget alert to administrators, when SMTP is configured); the admin copies the one-time invitation
-   link, which is valid for 72 hours.
+3. **Users** (*Felhasználók*): invite colleagues. Verdictum does not e-mail invitations (when SMTP is configured,
+   it e-mails only the AI budget alert to administrators and the batch-draft e-mail to the lawyer who started a
+   draft in batch mode); the admin copies the one-time invitation link, which is valid for 72 hours.
 4. Create a case, upload the five files from `samples/`, and run the guided analysis.
 
 ### Demo data (evaluation only)
@@ -855,13 +857,13 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
    2026-11-12 ([FU-32](docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case)), and run
    in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); since
    2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed), and what they leave out is in
-   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 (visual
-   comparison, the batch-draft e-mail, Safari on macOS, the AI vision switch).
+   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-26, FU-28 and FU-30 (visual
+   comparison, Safari on macOS, the AI vision switch).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
-   so far only for the AI budget alerts (`backend/verdictum/services/mail.py`); invitations are still copied by
-   hand.
+   so far only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`);
+   invitations are still copied by hand.
 6. **Review of the legal content** (templates, prompts, demo fixtures): the Hungarian content by a Hungarian
    lawyer, the India content by an Indian advocate.
 7. **Operational hardening.** A hashed Python lock file for reproducible images, egress filtering, monitoring and
@@ -872,7 +874,7 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- the gaps the Playwright journeys leave (FU-26 to FU-28 and FU-30).
+- the gaps the Playwright journeys leave (FU-26, FU-28 and FU-30).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and

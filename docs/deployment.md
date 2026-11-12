@@ -36,9 +36,9 @@ without Docker is in [Development](development.md).
 
 ## 1. What gets deployed
 
-`docker-compose.yml` defines one project (`name: verdictum`) with six services, built from two images: five run
-by default (four long-running, plus the one-shot `migrate`), and `seed` exists only in the opt-in `demo`
-profile:
+`docker-compose.yml` defines one project (`name: verdictum`) with seven services: five run by default (four
+long-running, plus the one-shot `migrate`), built from two images; `seed` exists only in the opt-in `demo` profile,
+and the mail catcher `mailpit` (a pinned upstream image) only in the opt-in `mail` profile of test stacks:
 
 ```mermaid
 flowchart LR
@@ -62,13 +62,15 @@ flowchart LR
 | `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs (also the waiting jobs of batch drafting), AI budget alert and batch-draft e-mails ([§5.10](#510-outgoing-e-mail-smtp)), housekeeping | `data`, `egress` | `storage` |
 | `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
 | `seed` | backend image, profile `demo` | One-shot, on demand only: `python -m verdictum.seed` loads the fictional demo data ([§9.1](#91-demo-data-evaluation-only)). Refuses production mode | `data` | `storage`, `./samples` (read-only) |
+| `mailpit` | `axllent/mailpit:v1.32.0` pinned by digest, profile `mail` | Test stacks only, never production: a mail catcher that keeps every e-mail the worker sends, delivers none, and shows them on its web page and API, published on `127.0.0.1:${VERDICTUM_MAIL_CATCHER_PORT:-8025}` only; SMTP on port 1025 inside the compose network ([§5.10](#510-outgoing-e-mail-smtp)) | `egress` | – (its messages live in a `tmpfs`) |
 
 Start order: `db` healthy → `migrate` completed successfully → `api` and `worker` start → `web` starts once `api`
 is healthy on `/api/ready`.
 
 Security properties of the stack (all from `docker-compose.yml`):
 
-- Only `web` publishes ports, bound to `VERDICTUM_BIND_ADDRESS` (default `127.0.0.1`).
+- Only `web` publishes ports, bound to `VERDICTUM_BIND_ADDRESS` (default `127.0.0.1`); on a test stack started with
+  `--profile mail`, `mailpit` publishes its web page and API on `127.0.0.1` only.
 - The `data` network is `internal: true` (no route to the outside); PostgreSQL has no published port.
 - `api` and `worker` connect as the least-privilege application role, which is subject to Row-Level Security;
   only `migrate` uses the schema-owner role; the superuser is used only by the postgres bootstrap and backups.
@@ -77,7 +79,8 @@ Security properties of the stack (all from `docker-compose.yml`):
   a memory limit and (all except `seed`) a PID limit. `db` sets the same restrictions individually, runs as
   uid 70 and keeps its socket directory and `/tmp` on `tmpfs`.
 - The backend image runs as uid 10001 with the application code owned by root and read-only; the web image runs
-  Caddy as uid 10002.
+  Caddy as uid 10002. The test stacks' mail catcher (`mailpit`, profile `mail`) runs as `nobody` (uid 65534), set in
+  `docker-compose.yml` because its upstream image would run as root.
 
 ## 2. Host requirements
 
@@ -290,6 +293,8 @@ The script reads these from `.env` as data (it never executes the file).
 | `VITE_API_PROXY_TARGET` | `frontend/vite.config.ts` | Backend origin of the Vite dev/preview proxy (default `http://localhost:8000`) |
 | `E2E_BASE_URL` | `frontend/playwright.config.ts` | Target of Playwright runs, the functional journeys and the screenshot specs (default `http://localhost:5173`) |
 | `E2E_CLI` | `frontend/e2e/functional/support-cli.ts` | The command that runs `python -m verdictum.cli` against the stack under test, for the steps of the functional journeys that need a testing aid (journey 11: `expire-invitation`; journey 15: `expire-lock`); for the compose stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`. Unset: those steps are skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli)) |
+| `E2E_MAIL_API` | `frontend/e2e/functional/support-mail.ts` | The address of the mail catcher's web page and API (Mailpit) that receives the stack's e-mail, e.g. `http://127.0.0.1:8025`, so that journey 38 reads its batch-draft e-mails. Unset: that step is skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-mail-catcher-e2e_mail_api)) |
+| `VERDICTUM_MAIL_CATCHER_PORT` | `docker-compose.yml` (`mailpit`, profile `mail`) | Host port of the test stack's mail catcher, published on `127.0.0.1` only (default `8025`; [§5.10](#510-outgoing-e-mail-smtp)) |
 | `E2E_FIRM` | `frontend/e2e/support/firm.ts`, `frontend/playwright.config.ts` | Demo firm of a Playwright run: `hu` (default, the Hungarian firm) or `in` (the Indian firm: spec `screenshots-in.spec.ts`, time zone Asia/Kolkata, folder `docs/images/screenshots-in/<lang>/`). The screenshot npm scripts set it themselves; the functional journeys (`npm run e2e`) need `hu` |
 | `E2E_LANG` | `frontend/e2e/support/i18n.ts`, `frontend/playwright.config.ts` | UI language of a Playwright run and the screenshot folder it writes: `en` (default, `docs/images/screenshots-en/`) or `hu` (`docs/images/screenshots/`) for the Hungarian firm; `en`, `hi` or `mr` for the Indian firm. The screenshot npm scripts set it themselves; the functional journeys need `en` |
 | `E2E_OVERWRITE_HU_SET` | `frontend/e2e/run-screenshots.js`, `frontend/e2e/support/app.ts` | `1` allows a Hungarian run to overwrite the published Hungarian screenshots in `docs/images/screenshots/`; without it the run stops before writing anything there |
@@ -407,6 +412,30 @@ VERDICTUM_SMTP_FROM=Verdictum <noreply@your.domain.tld>
 To check the configuration without spending money, lower a test firm's budget to a few cents on a stack with a
 paid provider, or look at the e-mail status of the alerts in the database (`firm_budget_alerts.email_status`); the
 demo provider costs nothing and therefore never triggers an alert.
+
+**A mail catcher on a test stack** (since 2026-11-12). The `mailpit` service of the compose profile `mail` (Mailpit
+1.32.0, pinned by digest) receives every e-mail the worker sends and delivers none: its web page and API on
+`http://127.0.0.1:8025` (`VERDICTUM_MAIL_CATCHER_PORT`) show the messages, and journey 38 of the browser journeys
+reads its batch-draft e-mails there (`E2E_MAIL_API`,
+[frontend/e2e/README.md](../frontend/e2e/README.md#the-mail-catcher-e2e_mail_api)). With the demo provider a batch
+draft sends a real e-mail, so the whole path from the job to the message can be watched at no cost. Set in `.env`
+(the commented lines of `.env.example`) and start the stack with the profile:
+
+```bash
+VERDICTUM_SMTP_HOST=mailpit
+VERDICTUM_SMTP_PORT=1025
+VERDICTUM_SMTP_SECURITY=none
+VERDICTUM_SMTP_FROM=Verdictum <noreply@verdictum.test>
+```
+
+```bash
+docker compose --profile mail up -d
+```
+
+Never on a production or shared stack: anyone who reaches the port reads every message, and no e-mail reaches its
+recipient. A plain `docker compose up` does not start the service (only `--profile mail` does, or naming it on the
+command line). It runs as `nobody` (uid 65534) with the shared hardening, its SMTP port is reachable only on the
+compose network (`egress`, the worker's), and the messages are gone with the container.
 
 ## 6. TLS and the Caddy edge
 

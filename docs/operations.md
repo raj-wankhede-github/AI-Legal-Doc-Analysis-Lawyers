@@ -298,7 +298,7 @@ Beállítások, Audit log / Naplózás) with the matching `/api/admin/*` endpoin
 
 | Task | How | Notes |
 |---|---|---|
-| Invite a user | Users → invite with e-mail and role (`admin`, `lawyer`, `assistant`) | Returns a one-time link valid for 72 hours. **Verdictum does not e-mail invitations** (its only e-mail is the AI budget alert to administrators): copy the link to the person through the firm's own channel. Re-inviting the same address revokes the earlier pending invitation. An address that already has an account in any firm is refused (`409 email_in_use`). Limit: 30 invitations per admin per hour |
+| Invite a user | Users → invite with e-mail and role (`admin`, `lawyer`, `assistant`) | Returns a one-time link valid for 72 hours. **Verdictum does not e-mail invitations** (it e-mails only the AI budget alert to administrators and the batch-draft e-mail to the lawyer who started a draft in batch mode): copy the link to the person through the firm's own channel. Re-inviting the same address revokes the earlier pending invitation. An address that already has an account in any firm is refused (`409 email_in_use`). Limit: 30 invitations per admin per hour |
 | Change a role | Users → role | The firm must keep at least one active admin (`409 last_admin`) |
 | Deactivate / reactivate | Users → active flag | Deactivation revokes all sessions immediately. Admins cannot deactivate themselves (`409 cannot_modify_self`). Users are never hard-deleted |
 | Unlock a locked account | Users → unlock | After 5 consecutive failed logins an account is locked for 15 minutes, doubling with each further lockout up to 4 hours. Unlock clears the lock and the failure counter (`user.unlocked`) |
@@ -604,7 +604,7 @@ Vulnerability reports from third parties follow [SECURITY.md](../SECURITY.md).
 | No metrics endpoint, dashboards or alerting | External probe of `/api/ready`; log-based alerts on `ERROR` lines and failed jobs | Prometheus metrics, alert rules |
 | No worker healthcheck | Watch container state, logs and queued-job age | Heartbeat row or file checked by a healthcheck |
 | Short local log retention (10 MB × 5 per container) | Ship logs to a central system | Logging driver or agent configuration |
-| E-mail only for AI budget alerts: no invitation, password-reset or job e-mails | Admins copy invitation links | Use the SMTP delivery of the budget alerts (`services/mail.py`) for invitations and a password-reset flow |
+| E-mail only for AI budget alerts and batch drafts: no invitation or password-reset e-mails, and none for other jobs | Admins copy invitation links | Use the SMTP delivery of the budget alerts and batch drafts (`services/mail.py`) for invitations and a password-reset flow |
 | No re-encryption tool after key rotation | Keep retired keys in `VERDICTUM_PREVIOUS_MASTER_KEYS` | Re-encryption command |
 | No retention periods for audit events, AI usage, finished jobs, invitations | Tables grow; monitor database size | Configurable retention jobs (audit retention needs a superuser-level design, because the table is append-only) |
 | No firm offboarding or deletion | – | Documented superuser procedure |

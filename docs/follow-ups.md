@@ -54,8 +54,8 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
 #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
 request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
-the same day (pull request #61) and FU-25, FU-29, FU-31 and FU-32 on 2026-11-12 (pull request #65); they are under
-"Done".
+the same day (pull request #61) and FU-25, FU-27, FU-29, FU-31 and FU-32 on 2026-11-12 (pull request #65); they
+are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -122,29 +122,6 @@ the same day (pull request #61) and FU-25, FU-29, FU-31 and FU-32 on 2026-11-12 
   unchanged run passes twice in a row.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
-### FU-27: Check the batch-draft e-mail in a mail catcher
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (journey 38 checks the batch draft but not its e-mail).
-- **Area:** browser tests; outgoing e-mail (`backend/verdictum/services/draft_emails.py`, `services/mail.py`).
-- **Priority:** Low.
-- **Today:** journey 38 waits for a batch draft in demo mode and checks the editor's line that says whether an e-mail
-  will be sent (`email_enabled` of `/api/meta`); the stacks of the journeys have no SMTP server, so no e-mail is sent
-  and none is read. The e-mail code is tested only against a fake `smtplib` ([testing.md
-  §13](testing.md#13-gaps-and-next-steps)). The AI budget alert e-mails need a charged usage row, which the demo
-  provider never writes (it costs nothing), so they cannot be reached from a browser without a paid call.
-- **Why it matters:** the lawyer learns that a batch draft is ready only from that e-mail; its link, language and
-  recipient are not checked end to end.
-- **Proposal:** a mail catcher such as Mailpit as an optional service of the test stack (`VERDICTUM_SMTP_HOST`
-  pointing at it, `VERDICTUM_SMTP_SECURITY=none`), and a step in journey 38 that reads the message through the
-  catcher's API when its address is given (an `E2E_MAIL_API` variable, skipped with an annotation when unset, like
-  `E2E_CLI`): the recipient is the lawyer who started the draft, the subject and text are in their interface language,
-  the link opens the draft, and no document text is in the message.
-- **Size:** Small.
-- **How to check it once done:** the step passes against a stack with the catcher and is skipped with its annotation
-  without it; a draft started by a Hungarian user gets a Hungarian e-mail.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
 ### FU-28: Run the journeys in Safari on macOS
 
 - **Status:** Open.
@@ -193,6 +170,74 @@ the same day (pull request #61) and FU-25, FU-29, FU-31 and FU-32 on 2026-11-12 
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
 ## Done
+
+### FU-27: Check the batch-draft e-mail in a mail catcher
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  - **The catcher:** Mailpit 1.32.0 (of 2026-10-22, the newest release at least two weeks old), pinned by digest
+    (`axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498`), is the
+    service `mailpit` of `docker-compose.yml` under the compose profile `mail`, so a plain `docker compose up` does not
+    start it (only `--profile mail` does, or naming the service): its web page and API on `127.0.0.1` only (port
+    `VERDICTUM_MAIL_CATCHER_PORT`, default 8025), its SMTP port 1025 on the compose network only (`egress`, the
+    worker's), the shared hardening (read-only root, no capabilities) as the user `nobody` (65534; the image would run
+    as root), its version check off. The stack sends to it with `VERDICTUM_SMTP_HOST=mailpit`,
+    `VERDICTUM_SMTP_PORT=1025`, `VERDICTUM_SMTP_SECURITY=none` and a sender (commented lines in `.env.example`). A
+    test aid, never for production ([deployment.md §5.10](deployment.md#510-outgoing-e-mail-smtp),
+    [security.md](security.md#outgoing-e-mail)).
+  - **Journey 38:** the draft is now started by a fresh firm A lawyer, an editor of the admin's case, so that its
+    e-mail goes to an address of the run's own. With `E2E_MAIL_API` (the catcher's address;
+    `frontend/e2e/functional/support-mail.ts`) a second fresh lawyer, who picked Hungarian on the invitation page,
+    starts a second batch draft through the API, and a new step reads each lawyer's message (only messages to that
+    address; it deletes only the ones it read): to that lawyer only, without a copy; plain text marked
+    `Auto-Submitted: auto-generated`; the subject and the whole text exactly the backend's own in the lawyer's
+    interface language (read from `TEXTS` of `services/draft_emails.py`, filled with the name, the firm, the draft's
+    day and the link); the link the draft's page with ids only, which, followed in the lawyer's signed-in page, shows
+    the draft's editor (in Hungarian for the second lawyer); none of the case's title and reference, the template's
+    and the drafts' names, the document's file name and lines, or the drafts' paragraphs in it. Without the variable
+    the step is skipped with the annotation `E2E_MAIL_API` (the CI stack has no catcher); with it, a stack that sends
+    no e-mail (`email_enabled` false) fails at once, before the batch wait. The editor's line that says whether an
+    e-mail will be sent follows `/api/meta` as before.
+
+  How it was checked: on a development stack with one Mailpit container and the API sending to it
+  (`VERDICTUM_SMTP_HOST=127.0.0.1`, port 1025, `none`), journey 38 passed twice in a row and alone with
+  `E2E_MAIL_API=http://127.0.0.1:8025` (58 and 59 seconds), without the variable (the step skipped and annotated), and
+  with e-mail off on the stack (the banner's "check back" line); journey 22, which also reads `email_enabled`, passed
+  with e-mail on. With `compose_email` changed to write English whatever the recipient's language, the journey failed
+  at the Hungarian lawyer's subject; the change was reverted exactly (`git diff` showed nothing), the API restarted,
+  and the passes above came after. `docker compose --env-file .env.example config` passes with and without
+  `--profile mail`; the compose service, started once on a throwaway compose project (`--profile mail up -d
+  mailpit`), became healthy as `nobody` and kept a test message in its `/tmp`, and a dry run showed that naming the
+  service starts it without the profile. The backend tests already cover the Hungarian e-mail of a Hungarian user
+  (`test_a_ready_batch_draft_is_mailed_once_to_the_lawyer_who_started_it` and
+  `test_the_email_is_written_in_the_recipients_language` in `backend/tests/test_draft_emails.py`). The places that
+  still called the AI budget alert the only e-mail (`README.md`, [operations.md](operations.md),
+  [workflows.md](workflows.md) §8, [third-party.md](third-party.md) §11, [security.md](security.md),
+  [requirements-traceability.md](requirements-traceability.md) FR-32 and §10) now name the batch-draft e-mail too.
+- **Raised:** 2026-11-05, in the work on FU-23 (journey 38 checks the batch draft but not its e-mail).
+- **Area:** browser tests; outgoing e-mail (`backend/verdictum/services/draft_emails.py`, `services/mail.py`).
+- **Priority:** Low.
+- **Before:** journey 38 waited for a batch draft in demo mode and checked the editor's line that says whether an
+  e-mail will be sent (`email_enabled` of `/api/meta`); the stacks of the journeys had no SMTP server, so no e-mail was
+  sent and none was read. The e-mail code was tested only against a fake `smtplib` ([testing.md
+  §13](testing.md#13-gaps-and-next-steps)). The AI budget alert e-mails need a charged usage row, which the demo
+  provider never writes (it costs nothing), so they still cannot be reached from a browser without a paid call.
+- **Why it matters:** the lawyer learns that a batch draft is ready only from that e-mail; its link, language and
+  recipient were not checked end to end.
+- **Proposal:** a mail catcher such as Mailpit as an optional service of the test stack (`VERDICTUM_SMTP_HOST`
+  pointing at it, `VERDICTUM_SMTP_SECURITY=none`), and a step in journey 38 that reads the message through the
+  catcher's API when its address is given (an `E2E_MAIL_API` variable, skipped with an annotation when unset, like
+  `E2E_CLI`): the recipient is the lawyer who started the draft, the subject and text are in their interface language,
+  the link opens the draft, and no document text is in the message.
+- **Size:** Small.
+- **How to check it once done:** the step passes against a stack with the catcher and is skipped with its annotation
+  without it; a draft started by a Hungarian user gets a Hungarian e-mail.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §6.1](testing.md#61-functional-browser-journeys-playwright), [frontend/e2e/README.md](../frontend/e2e/README.md)
+  (the mail catcher, the journey tables, the limits and the defaults), [deployment.md](deployment.md) (§1, §5.7 and
+  §5.10), [development.md](development.md) (§8.3), [security.md](security.md#outgoing-e-mail),
+  [third-party.md](third-party.md#9-container-images-and-system-packages), `docker-compose.yml` and `.env.example`.
 
 ### FU-32: AI output on a Hindi case
 

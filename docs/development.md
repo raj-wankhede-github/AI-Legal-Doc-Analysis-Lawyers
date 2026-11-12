@@ -587,7 +587,22 @@ journey 15 the doubled sign-in lock up to its 4-hour cap, when `E2E_CLI` holds t
 ([§7.2](#72-testing-aid-expire-an-invitation), [§7.3](#73-testing-aid-end-a-sign-in-lock)): for the compose stack
 `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`, for a local stack a script that
 runs `.venv/Scripts/python -m verdictum.cli "$@"` from `backend/`; unset, those steps are skipped with an
-annotation.
+annotation. Journey 38 also reads the batch-draft e-mails of its drafts when `E2E_MAIL_API` holds the address of a
+mail catcher that receives the stack's e-mail (since 2026-11-12,
+[FU-27](follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher)); unset, that step is skipped with an
+annotation. A test stack only, never production (the catcher shows every message to whoever reaches its port):
+
+```bash
+# the compose stack: VERDICTUM_SMTP_HOST=mailpit, VERDICTUM_SMTP_PORT=1025, VERDICTUM_SMTP_SECURITY=none and a
+# VERDICTUM_SMTP_FROM in .env (commented lines of .env.example), then
+docker compose --profile mail up -d     # the stack and the mailpit service (web page and API on 127.0.0.1:8025)
+# a local stack: one Mailpit container (the image and digest of the mailpit service in docker-compose.yml), and the
+# API started with VERDICTUM_SMTP_HOST=127.0.0.1 VERDICTUM_SMTP_PORT=1025 VERDICTUM_SMTP_SECURITY=none
+# VERDICTUM_SMTP_FROM="Verdictum <noreply@verdictum.test>"
+docker run -d --name verdictum-e2e-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 \
+  axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+cd frontend && E2E_MAIL_API=http://127.0.0.1:8025 npm run e2e -- --grep "38 batch"
+```
 
 They **change data**: run them against a freshly seeded stack of their own, never against the one you capture
 screenshots from, and reseed a fresh database before the next screenshot run. Run one at a time per stack: journeys
@@ -973,5 +988,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 48 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30 |
-| E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). Tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`); for a manual look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher such as Mailpit with `VERDICTUM_SMTP_SECURITY=none` |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 48 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26, FU-28 and FU-30 |
+| E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). The backend tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`). For a look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher with `VERDICTUM_SMTP_SECURITY=none`: the `mailpit` service of the compose profile `mail` (a test stack only), whose API journey 38 reads with `E2E_MAIL_API` ([§8.3](#83-functional-browser-journeys)) |

@@ -58,6 +58,7 @@ Why the suite looks the way it does: [ADR
 | `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), Word and PDF files made in the test (a macro project, a compression bomb, a remote template, a password-protected PDF, blank pages over the page limit), why the server refused a request (`recordRefusals`), drafts and templates through the API, a journey's template deleted permanently by a deferred clean-up (`deferTemplateDeletion`, also used by journey 28) |
 | `functional/support-g4.ts` | Helpers of journeys 40 to 49: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
+| `functional/support-mail.ts` | The stack's mail catcher (`E2E_MAIL_API`, [below](#the-mail-catcher-e2e_mail_api)): `mailCatcherAvailable`, `checkMailCatcher`, `waitForMessagesTo`, `deleteMessages`, and the backend's texts of the batch-draft e-mail read from `backend/verdictum/services/draft_emails.py` (`draftEmailTexts`, `readyDraftEmail`) |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
 | `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer; the demo password (`demoPassword()`) and `CONTENT_TIMEOUT`, which the journeys use too |
@@ -101,7 +102,9 @@ firm with its sample case, the second Hungarian firm Horváth Legal Kft., and th
 the India demo set, which the seed loads when `samples/in/` is present), an API started with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` ([The stack](#the-stack)), and a stack nobody uses for the
 screenshots ([Data policy](#data-policy)). The steps that need the stack's command line run only when
-`E2E_CLI` is set ([The test-only CLI step](#the-test-only-cli-step-e2e_cli)). Tesseract is optional
+`E2E_CLI` is set ([The test-only CLI step](#the-test-only-cli-step-e2e_cli)), and journey 38's e-mail step only
+when `E2E_MAIL_API` names a mail catcher that receives the stack's e-mail ([The mail
+catcher](#the-mail-catcher-e2e_mail_api)). Tesseract is optional
 ([the scan journeys' two branches](#the-scan-journeys-two-branches)).
 
 The Indian spec (`E2E_FIRM=in`) also needs the India demo set of the seed (`--only in` loads it alone)
@@ -122,6 +125,8 @@ npm run e2e -- --grep "45 phone.*360"                # one size of a phone journ
 E2E_BASE_URL=http://localhost:8080 npm run e2e       # the journeys against the docker-compose stack (Caddy)
 E2E_CLI="docker compose -p verdictum --env-file ../.env exec -T api python -m verdictum.cli" \
   E2E_BASE_URL=http://localhost:8080 npm run e2e     # with the test-only CLI steps of journeys 11 and 15
+E2E_MAIL_API=http://127.0.0.1:8025 \
+  npm run e2e -- --grep "38 batch"                   # with journey 38's e-mail step (a stack with a mail catcher)
 npm run e2e:browsers                                 # the journeys in Chromium, Firefox and WebKit, one after the other
 npm run e2e -- --output=<folder>                     # artifacts in a folder of this run's own
 npm run e2e -- --list                                # list the journeys without running them
@@ -162,6 +167,7 @@ time, even against different stacks, therefore clear each other's traces, and a 
 | `E2E_CLI` | unset | The command that runs `python -m verdictum.cli` against the stack under test; the journeys append the subcommand and its arguments. Unset: the steps that need it are skipped with the annotation `E2E_CLI`, and the journey still passes ([below](#the-test-only-cli-step-e2e_cli)) |
 | `E2E_FIRM` | `hu` | Demo firm: `hu` (Kovács & Társai, `screenshots.spec.ts`, time zone Europe/Budapest) or `in` (Deshpande & Associates, `screenshots-in.spec.ts`, time zone Asia/Kolkata); any other value fails at start-up. The functional journeys need `hu` (they sign in to the Indian demo firm's accounts by name) |
 | `E2E_LANG` | `en` | UI language of the run and output folder. Hungarian firm: `en` → `docs/images/screenshots-en/`, `hu` → `docs/images/screenshots/`. Indian firm: `en`, `hi` or `mr` → `docs/images/screenshots-in/<lang>/`. Any other value or combination fails at start-up. The functional journeys need `en`: with another value their files fail to load |
+| `E2E_MAIL_API` | unset | The address of the mail catcher's web page and API (Mailpit) that receives the stack's e-mail, e.g. `http://127.0.0.1:8025`. Journey 38 then reads its batch-draft e-mails there. Unset: that step is skipped with the annotation `E2E_MAIL_API`, and the journey still passes ([below](#the-mail-catcher-e2e_mail_api)) |
 | `E2E_OVERWRITE_HU_SET` | unset | `1` allows a Hungarian run to overwrite the published Hungarian set in `docs/images/screenshots/`; without it `npm run screenshots:hu` stops before Playwright starts and `snap()` refuses to write there |
 | `E2E_PASSWORD` | `Verdictum-Demo-2026!` | Password of the demo accounts (set it when the seed ran with its own password) |
 
@@ -284,7 +290,7 @@ invites itself and deactivates at the end.
 | 35 | Analysis steps 2 and 3, the run history and a re-run of step 2 with other guidance | Firm A's lawyer |
 | 36 | A firm template with an AI section and fixed text: created, offered for its case type and stage, edited, deactivated (`409 template_inactive`) and deleted permanently, which a template that drafts use does not offer | Firm A's admin, firm A's lawyer |
 | 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
-| 38 | Batch drafting: a draft waits for its simulated batch until version 1 is ready; the switch restored | Firm A's admin |
+| 38 | Batch drafting: a fresh lawyer's draft waits for its simulated batch until version 1 is ready; with `E2E_MAIL_API` the batch-draft e-mails of an English and a Hungarian lawyer read in the mail catcher (recipient, language, link, no document text); the switch restored | Firm A's admin, a fresh firm A lawyer (with `E2E_MAIL_API` also a fresh one in the Hungarian interface) |
 
 **India, languages and platforms (40 to 49)**
 
@@ -317,18 +323,22 @@ invites itself and deactivates at the end.
   and firm C's seeded accounts and use both sample cases.
 - **Rate limits off: `VERDICTUM_RATE_LIMIT_ENABLED=false`** on the API of the test stack (never in
   production). Every journey makes its own fresh user (the owner's answer "6b", `SHARE_ACCOUNT_USER =
-  false`), so a run accepts about 12 invitations, more than the 10 per 15 minutes per IP allow (and
-  firm B's admin creates about 13 of the 30 an hour). The per-account lockout (journey 15) is stored on
+  false`), so a run accepts about 13 invitations (14 with `E2E_MAIL_API`), more than the 10 per 15 minutes per IP
+  allow (and firm B's admin creates about 13 of the 30 an hour). The per-account lockout (journey 15) is stored on
   the user row and stays on. With the limits on, set `SHARE_ACCOUNT_USER = true`
   ([Limits](#limits-when-the-rate-limits-are-on)).
 - **`E2E_CLI`** for journey 11's expired link and journey 15's doubled lock up to the 4-hour cap
   ([below](#the-test-only-cli-step-e2e_cli)); without it those steps are skipped and annotated.
+- **`E2E_MAIL_API`** for journey 38's batch-draft e-mails, with the stack's e-mail sent to a mail catcher
+  ([below](#the-mail-catcher-e2e_mail_api)); without it that step is skipped and annotated. Journey 38 reads
+  whether the stack sends e-mail from the app (`email_enabled`) and passes either way.
 - **Tesseract is optional:** journeys 02 and 40 read which branch applies
   ([below](#the-scan-journeys-two-branches)).
 - **The batch poll may be the default:** journey 38 waits for up to three polls of
   `VERDICTUM_AI_BATCH_POLL_SECONDS` (60 seconds on the Docker stack and in CI, often 5 on a development
   stack) plus 120 seconds, but never longer than its 360 seconds leave after keeping 90 seconds for what
-  follows (`AFTER_BATCH_DRAFT`), so a batch that does not arrive fails with the wait's own message.
+  follows (`AFTER_BATCH_DRAFT`; 100 more for the e-mail step with `E2E_MAIL_API`, `MAIL_STEP_RESERVE`), so a
+  batch that does not arrive fails with the wait's own message.
 - **Timing:** one test at a time (`workers: 1`) with 180 seconds per test; 300 seconds for journeys 35
   and 37, 360 for 38, twice the project's timeout for 47 and 48, and 360 seconds per test in the Firefox
   and WebKit projects. Background jobs are waited for on what the page shows, never with fixed sleeps.
@@ -375,8 +385,9 @@ the two-step policy, the AI model, batch drafting) and users' interface language
   16, 20 to 24, 29 and 38 repair what such a run left at their next start and note it as the annotation
   `cleanup`.
 - **What stays behind after a run** (names unique to their run; no later run counts them):
-  - firm A: one question on the sample case (05; questions cannot be deleted) and one ended session of
-    the seeded assistant (18). No test template: since 2026-11-12 journeys 28, 36 and 38 delete their
+  - firm A: one question on the sample case (05; questions cannot be deleted), one ended session of
+    the seeded assistant (18), and since 2026-11-12 journey 38's deactivated fresh lawyer (two with
+    `E2E_MAIL_API`) with the accepted invitation. No test template: since 2026-11-12 journeys 28, 36 and 38 delete their
     `E2E template <stamp>-<n>` permanently at the end
     ([FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)), 28 and 38 after the
     case that holds the template's draft, also from the spec file's `afterEach`;
@@ -385,7 +396,9 @@ the two-step policy, the AI model, batch drafting) and users' interface language
     default template *Munkajogi jogi vélemény* (20) and one inactive case type (29) per run; after the
     first run also the India categories and starter templates of journey 20's profile switch, which the
     API cannot remove (the owner's answer "8a");
-  - every firm: audit entries, ended sign-in sessions and AI usage rows (US$0 with the demo provider).
+  - every firm: audit entries, ended sign-in sessions and AI usage rows (US$0 with the demo provider);
+  - in a mail catcher that receives the stack's e-mail: the batch-draft e-mail of a run of journey 38 without
+    `E2E_MAIL_API` (the journey deletes only the messages it read).
 
   After a timeout a `finally` comes too late (Playwright has closed the page), so a case of 02, 04, 19,
   24 to 27, 40 or 41, the draft of 06 or a still active invitee of 01 can stay behind as well; journeys
@@ -402,17 +415,18 @@ The counters are kept in the database, so restarting the API does not reset them
 
 - **Invitations** (10 acceptances, refused ones included, and 30 page views per 15 minutes per IP; 30
   invitations per hour per admin): with `SHARE_ACCOUNT_USER = false` a run needs more than that. With
-  `true`, journeys 12 to 17 and 19 share one fresh lawyer per worker process, a run accepts about 6
-  invitations (01: 1, 11: 3 with the refused and the expired attempt, the shared user: 1, 21: 1), and
-  **one Chromium run per 15 minutes** fits.
+  `true`, journeys 12 to 17 and 19 share one fresh lawyer per worker process, a run accepts about 7
+  invitations (01: 1, 11: 3 with the refused and the expired attempt, the shared user: 1, 21: 1, 38: 1; 8
+  with `E2E_MAIL_API`, whose step adds journey 38's Hungarian lawyer), and **one Chromium run per 15
+  minutes** fits.
 - **Failed password sign-ins:** at most 15 per Chromium run (12: 1, 15: 13 with `E2E_CLI` and 6 without,
   17: 1), against 20 per 15 minutes per IP. Journey 15 runs in Chromium only, so `npm run e2e:browsers`
   adds 2 per extra browser (19 in all). `LAST_FAILED_COUNT` and `WAIT_SHOWN_AT` in
   `functional/accounts.spec.ts` set journey 15's share ([Defaults](#defaults-you-can-change)).
 - **AI requests** (30 per hour and user, refused starts included): per run firm A's lawyer makes 9 (05,
-  06, 24, 26, 32 and the four steps of 35), firm A's admin 7 (04, 28, 36 to 38), firm C's advocate 5
+  06, 24, 26, 32 and the four steps of 35), firm A's admin 6 (04, 28, 36, 37), firm C's advocate 5
   (41 and 49), firm B's admin 2 (08), firm C's clerk 2 (49), firm A's assistant 1 (32's refused
-  revision), so about three runs an hour fit on one stack.
+  revision), and journey 38's fresh lawyers 1 each, so about three runs an hour fit on one stack.
 - **Uploads** (100 per hour and user, language changes included): about 25 per run of firm A's lawyer,
   15 of firm A's admin, 6 of firm C's admin and 7 of its advocate.
 - **Two-step attempts** (20 per user and 10 per session per 15 minutes) and password changes (5 per 15
@@ -457,6 +471,41 @@ On Windows the program must be an executable that `PATH` finds (`bash`, `docker`
 skipped with the annotation `E2E_CLI` naming it, and the journey still passes. `expire-invitation`
 prints the invitation's id and address, never its link; `expire-lock` the account's address, its firm and
 its count of failed sign-ins.
+
+### The mail catcher (`E2E_MAIL_API`)
+
+Journey 38 reads the batch-draft e-mail (since 2026-11-12,
+[FU-27](../../docs/follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher)) through the REST API of a
+[Mailpit](https://mailpit.axllent.org) catcher that receives the stack's e-mail. A test stack only: the catcher
+keeps every message, delivers none, and shows them to anyone who reaches its port.
+
+- **Docker stack:** set `VERDICTUM_SMTP_HOST=mailpit`, `VERDICTUM_SMTP_PORT=1025`,
+  `VERDICTUM_SMTP_SECURITY=none` and a `VERDICTUM_SMTP_FROM` in `.env` (the commented lines of `.env.example`),
+  start the stack with `docker compose --profile mail up -d` (the service `mailpit`, Mailpit 1.32.0 pinned by
+  digest, run as `nobody`, not started by a plain `docker compose up`), and run with
+  `E2E_MAIL_API=http://127.0.0.1:8025` (the port is `VERDICTUM_MAIL_CATCHER_PORT`; SMTP stays inside the compose
+  network).
+- **Development stack:** one Mailpit container with both ports on `127.0.0.1` (the image and digest of the
+  `mailpit` service; [docs/development.md §8.3](../../docs/development.md#83-functional-browser-journeys)), the API
+  started with `VERDICTUM_SMTP_HOST=127.0.0.1`, `VERDICTUM_SMTP_PORT=1025`, `VERDICTUM_SMTP_SECURITY=none` and
+  `VERDICTUM_SMTP_FROM="Verdictum <noreply@verdictum.test>"`, and `E2E_MAIL_API=http://127.0.0.1:8025`.
+
+With the variable set, journey 38 checks at its start that the catcher answers and that the stack sends e-mail
+(`email_enabled` of the AI settings; a stack that sends none fails at once, before the batch wait). A second fresh
+lawyer, who picks Hungarian on the invitation page, starts a second batch draft through the API, and after both
+drafts are ready the step reads each lawyer's messages (`waitForMessagesTo()` in `functional/support-mail.ts`,
+up to `MAIL_TIMEOUT`, 60 seconds): exactly one, to that lawyer only (no copy), plain text marked
+`Auto-Submitted: auto-generated`; the subject and the whole text exactly the backend's own in the lawyer's
+interface language, English and Hungarian (`TEXTS` of `backend/verdictum/services/draft_emails.py`, read from the
+source as `tr()` reads the locale bundles, filled with the name, the firm, the draft's day and the link); the link
+the draft's page with ids only, which opens the draft's editor in the lawyer's signed-in page (its path is
+followed, with the annotation `mail`, when `VERDICTUM_PUBLIC_URL` names another host than the journeys use); and
+none of the case's title and reference, the template's and the drafts' names, the document's file name and lines,
+or the drafts' paragraphs. It reads only messages to the fresh lawyers' addresses, which are unique to the run, so
+other runs' messages never confuse it, and it deletes the messages it read, no others. Unset (as in CI), the step
+is skipped with the annotation `E2E_MAIL_API`, and the journey still passes; the editor's line that says whether an
+e-mail will be sent follows the stack in both cases. The budget alert e-mails cannot be reached this way: they need
+a charged usage row, and the demo provider costs nothing.
 
 ### The scan journeys' two branches
 
@@ -565,7 +614,8 @@ webkit`. One project alone: `npx playwright test --project=functional-firefox`.
 - `facts` (04): the counts of the facts run; `batch` (38): the batch poll interval the journey waited
   for; `reinstall` (20): the reinstall step left out (`RENAMED_TEMPLATE` is null); `account-user` (12 to
   17, 19): a shared account user replaced (only with `SHARE_ACCOUNT_USER = true`); `cleanup`: state left
-  by a killed run was repaired; `E2E_CLI`, `axe` and `a11y`: above.
+  by a killed run was repaired; `mail` (38): the e-mail's link named another host than the journeys use, so
+  its path was followed; `E2E_CLI`, `E2E_MAIL_API`, `axe` and `a11y`: above.
 
 ### Results
 
@@ -591,7 +641,10 @@ same stack. On the development stack the suite has run per group only.
 
 On 2026-11-12 journey 49 passed twice in a row and alone on a development stack (26 and 36 seconds), and
 failed there while the demo provider's Hindi closing line, and then its Hindi "no answer", ended with a full
-stop instead of the danda.
+stop instead of the danda. The same day journey 38 with its e-mail step passed twice in a row and alone on a
+development stack with a Mailpit catcher and `E2E_MAIL_API` (58 and 59 seconds), once without the variable (the
+step skipped and annotated) and once with e-mail off on the stack, and failed at the Hungarian lawyer's subject
+while the backend wrote every e-mail in English.
 
 ### In CI (weekly and by hand)
 
@@ -600,7 +653,8 @@ The workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*, since
 secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request that changes the
 workflow file (the product owner's choice of 2026-11-05). Since pull request #62 its stack runs with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` and sets `E2E_CLI` to the stack's `docker compose … exec -T api
-python -m verdictum.cli`, so the CLI steps of journeys 11 and 15 run too (journey 15's since 2026-11-12).
+python -m verdictum.cli`, so the CLI steps of journeys 11 and 15 run too (journey 15's since 2026-11-12). It has
+no mail catcher, so journey 38's e-mail step is skipped there with its annotation.
 Firefox and WebKit do not run there. It
 does not run on other pull requests, so run the journeys before merging a change to a screen they cover:
 locally, or in CI on the branch:
@@ -638,7 +692,9 @@ session cookies, and never a trace or screenshot of the four files that keep non
   with `changeFirmSettings()`, `changeAiSettings()` or `deferCleanup()` before the change, with
   `test.afterEach(({ browser }) => runDeferredCleanups(browser))` in the file; `runCleanup()` restores
   early, `settleCleanup()` marks a restore the journey made itself.
-- A step that needs the stack's command line checks `cliAvailable()` first and calls `runCli()`.
+- A step that needs the stack's command line checks `cliAvailable()` first and calls `runCli()`; one that reads
+  the mail catcher checks `mailCatcherAvailable()` first, reads only messages to its own fresh users
+  (`waitForMessagesTo()`) and deletes only those (`deleteMessages()`).
 - Keep the shared limits, so that the suite still runs on a stack with the rate limits on: at most 15
   failed password sign-ins per Chromium run for the whole suite and at most 15 AI requests of one user
   per run ([Limits](#limits-when-the-rate-limits-are-on)), and spend lockouts, password changes and
@@ -660,7 +716,9 @@ and every default the journeys took is one place to change, except where a row s
 | One Hungarian default template is renamed and deactivated per run, so that *Install missing defaults* has something to reinstall | `const RENAMED_TEMPLATE = 'Munkajogi jogi vélemény';` in `functional/admin.spec.ts` | `null` leaves that step out (no more inactive renamed copies) | 8a |
 | Journeys 28, 36 and 38 delete their test templates permanently at the end (since 2026-11-12, [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses); before, each left one inactive template, as 3a and 22a accepted) | `deferTemplateDeletion()` in `functional/support-g3.ts`, called by journey 28 (`functional/isolation.spec.ts`) and journeys 36 and 38 (`functional/drafting.spec.ts`), in 28 and 38 registered after the case that holds the template's draft; journey 36 deletes its template in the editor in its last step | leaving out a journey's `deferTemplateDeletion(…)` call (and journey 36's last step) keeps that template, deactivated in 36 and active in 28 and 38 | 3a, 22a |
 | Longer timeouts of journeys 35, 37 (300 s) and 38 (360 s) | the first line of the test body of 35 (`functional/analysis.spec.ts`) and 37 (`functional/drafting.spec.ts`); `const BATCH_JOURNEY_TIMEOUT = 360_000;` for 38 in `functional/drafting.spec.ts` | the project's 180 s otherwise | 9 |
-| The AI work of 37 and 38 runs as firm A's admin, of 35 as firm A's lawyer | `signInAs(page, FIRM_A_ADMIN)` in journey 37 of `functional/drafting.spec.ts` | another owner of the case (37's editor is firm A's lawyer: swap the two) | 10 |
+| The AI work of 37 runs as firm A's admin, of 35 as firm A's lawyer; 38's batch draft as a fresh firm A lawyer, an editor of the admin's case (since 2026-11-12, [FU-27](../../docs/follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher), so that its e-mail goes to an address of the run's own; before, as firm A's admin) | `signInAs(page, FIRM_A_ADMIN)` in journey 37 of `functional/drafting.spec.ts`; `createUser(browser, page, { prefix: 'e2e-batch-lawyer' })` and the step that starts the draft in journey 38 there | 37: another owner of the case (37's editor is firm A's lawyer: swap the two); 38 as the admin again saves an invitation, but its e-mail then goes to a seeded address that other runs share | 10 (38's fresh lawyer: default) |
+| Journey 38's e-mail step, its wait, and its Hungarian lawyer (since 2026-11-12) | the environment variable `E2E_MAIL_API`; `MAIL_TIMEOUT = 60_000` in `functional/support-mail.ts`; `createUser(…, { prefix: 'e2e-batch-hu', language: 'hu' })` in journey 38 of `functional/drafting.spec.ts` | unset: the step is skipped and annotated; without the Hungarian lawyer (one invitation and one AI request less) the Hungarian e-mail is left to the backend tests | default |
+| The test stack's mail catcher | `image:` (Mailpit 1.32.0, pinned by digest) and `VERDICTUM_MAIL_CATCHER_PORT` (8025) of the `mailpit` service in `docker-compose.yml`, profile `mail` | another released version with its digest; another host port (then `E2E_MAIL_API` names it) | default |
 | The expired-link step of journey 11 and the doubled-lock step of journey 15 | the environment variable `E2E_CLI`; `CLI_TIMEOUT = 120_000` in `functional/support-cli.ts` | unset: the steps are skipped and annotated | 4b (journey 15's step: [FU-29](../../docs/follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)) |
 | How far journey 15 doubles the lock, and where the user sees the wait (since 2026-11-12) | `const LAST_FAILED_COUNT = 10;` and `const WAIT_SHOWN_AT = [LOCKOUT_THRESHOLD + 1, LAST_FAILED_COUNT];` in `functional/accounts.spec.ts` | `LAST_FAILED_COUNT` 9 stops when the 4-hour cap is reached (one failed sign-in less), 6 after the 30-minute lock; each count in `WAIT_SHOWN_AT` adds one failed sign-in of the IP; the other locks are checked in the audit only | default |
 | The page limit per PDF of the stack, for journey 34's PDF with one page more (since 2026-11-12, [FU-31](../../docs/follow-ups.md#fu-31-upload-refusals-that-need-special-files)) | `const STACK_MAX_PAGES = 500;` in `functional/case-documents.spec.ts`: the default of `VERDICTUM_MAX_PAGES`, which `/api/meta` does not expose | set it to the stack's `VERDICTUM_MAX_PAGES` when that differs; otherwise the journey fails at that file (a higher limit accepts it, a lower one names another `max_pages`) | default |

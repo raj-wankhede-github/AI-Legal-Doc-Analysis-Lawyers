@@ -170,6 +170,13 @@ stands, with these changes:
   ([FU-29](../follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)) journey 15 uses a second
   command the same way, `expire-lock`, which ends a sign-in lock now and keeps the count of failed sign-ins, to check
   the doubled lock up to its 4-hour cap.
+- **A mail catcher step** (since 2026-11-12,
+  [FU-27](../follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher)): journey 38 reads its batch-draft
+  e-mails through the API of a Mailpit catcher that receives the stack's e-mail (the compose service `mailpit`,
+  profile `mail`, a test stack only), named by the environment variable `E2E_MAIL_API`; unset, as in the weekly CI
+  run, the step is skipped with an annotation and the journey passes. It compares each message with the backend's own
+  texts (`services/draft_emails.py`), as `tr()` reads the locale bundles, and its drafts are started by fresh firm A
+  lawyers, so that their addresses are the run's own.
 - **Firefox and WebKit:** two more projects, `functional-firefox` and `functional-webkit`, with `default: false` and a
   timeout of 360 seconds, started by hand with `npm run e2e:browsers` (the answer "13a"); neither `npm run e2e` nor
   the weekly CI run starts them. The lockout journey runs in Chromium only ("5a").
@@ -193,7 +200,7 @@ Consequences: the suite covers most workflows of the application in a browser, a
 12.0 minutes in CI and 15.4 locally on the Docker stack on 2026-11-06) and changes more data on its stack (fresh users,
 inactive templates and categories, firm B's India categories); the stack of the journeys must run without rate limits,
 so it must never be a shared or production stack. What the journeys still leave out is in [testing.md
-§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26 to FU-28 and FU-30. The "Revisit when"
+§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-26, FU-28 and FU-30. The "Revisit when"
 item on the size of the suite applies now: parallel workers with one firm per worker, or a stack per worker, would
 shorten a run.
 
@@ -207,7 +214,8 @@ shorten a run.
   to 27), `isolation.spec.ts` (28), `cases.spec.ts` (30 to 32), `case-documents.spec.ts` (33, 34),
   `analysis.spec.ts` (35), `drafting.spec.ts` (36 to 38), `india.spec.ts` (40 to 42), `languages.spec.ts` (43, 44),
   `phone.spec.ts` (45, 46), `a11y.spec.ts` (47, 48), `support.ts`, `support-g1.ts` to `support-g4.ts`,
-  `support-cli.ts`; `frontend/e2e/support/`; `backend/verdictum/cli.py` (`expire-invitation`, `expire-lock`)
+  `support-cli.ts`, `support-mail.ts`; `frontend/e2e/support/`; `backend/verdictum/cli.py` (`expire-invitation`,
+  `expire-lock`); the `mailpit` service of `docker-compose.yml` (profile `mail`)
 - [frontend/e2e/README.md](../../frontend/e2e/README.md#functional-journeys),
   [testing.md §6.1](../testing.md#61-functional-browser-journeys-playwright),
   [ADR 0012](0012-offline-demo-provider.md), [ADR 0017](0017-multiple-signed-in-accounts-per-browser.md),
