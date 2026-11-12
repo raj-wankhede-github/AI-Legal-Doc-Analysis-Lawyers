@@ -43,43 +43,55 @@ Fields of an entry:
 
 ## Open
 
-OB-20 was found on 2026-11-05 in the work on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16 to
-OB-19, which were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48
-accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
-
-### OB-20: An empty scanned page whose OCR run failed gets no explanation
-
-- **Status:** Open (2026-11-05; left out of the fix of OB-13, whose rule the product owner's answer "15a" set).
-- **Found:** 2026-11-05, in the fix of OB-13.
-- **Area:** the document viewer (`frontend/src/pages/DocumentPage.tsx`, `ocrUnavailable`;
-  `frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`); ingestion
-  (`backend/verdictum/services/ingestion/ocr.py`, `recognize`).
-- **Severity:** Low.
-- **Description:** when Tesseract times out or crashes on a page, `recognize()` keeps the empty text layer with the
-  method `text`, and the document gets only the warning `ocr_failed`. The viewer then shows "This page has no
-  extractable text." and the *Text recognition failed* badge, but not the explanation
-  `documents:viewer.empty_page_ocr` ("The text of this scanned page could not be recognised, so the page is not
-  included in analyses."), which since OB-13 appears for `ocr_unavailable` and `ocr_language_unavailable` only.
-- **Impact:** the page itself says only that it has no text; that it is left out of analyses is said only in the
-  tooltip of the *Text recognition failed* badge.
-- **How to reproduce:** a document with the warning `ocr_failed` and an empty page of method `text` (a Vitest case of
-  `DocumentPage.test.tsx` with such a fixture shows the page without the explanation).
-- **Workaround:** the warning badge and its tooltip.
-- **Where it is referenced:**
-  [OB-13](#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation),
-  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05) (15a).
-- **Proposed fix:** show the explanation also when the document has `ocr_failed` and the page has the method `text`
-  and no text (OCR ran and delivered nothing; a blank page that Tesseract did read has the method `ocr`), with a
-  Vitest case.
-- **Revisit:** with the next change of the viewer.
+None at the moment: every entry below is closed. OB-16 to OB-20, found on 2026-11-05 in the work on the functional
+browser journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)),
+were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no
+violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 
 ## Closed
 
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-19,
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
 found in the same work, were fixed on 2026-11-12 (pull request #64).
+
+### OB-20: An empty scanned page whose OCR run failed gets no explanation
+
+- **Status:** Fixed (2026-11-12, pull request #64). The viewer (`PageTextView` in
+  `frontend/src/features/documents/DocumentViewer.tsx`, its new prop `ocrFailed` computed in `DocumentPage.tsx`)
+  now shows `documents:viewer.empty_page_ocr` also on an empty page of method `text` in a document with the warning
+  `ocr_failed`. An empty page of method `ocr` (a blank page Tesseract did read) or `vision` (a blank page the vision
+  fallback read) still shows only "This page has no extractable text.", and `ocr_unavailable` and
+  `ocr_language_unavailable` keep the rule of OB-13. Checked against ingestion: `ocr_failed` comes only from
+  `PageOcr.recognize()` (`backend/verdictum/services/ingestion/ocr.py`), for a page whose text layer is too thin
+  (`_extract_page` in `extract_pdf.py`), and such a page keeps the method `text` only when neither Tesseract nor
+  vision read it. The backend needed no change: the API already sends the document's warnings and the page's
+  method. Checked with two new cases of `pages/__tests__/DocumentPage.test.tsx` (an empty page of method `text` with
+  `ocr_failed` shows the explanation, which failed before the fix; a blank page of method `ocr` with `ocr_failed`
+  does not), with a scripted check in Chromium on a development stack (SQLite, the demo provider, no Tesseract) that
+  opened the seeded scan `03_vegszamla_szkennelt.pdf` with only its document response's `warnings` rewritten to
+  `ocr_failed` (the explanation showed with the page method `text`, not with `ocr`, and not with the fix reverted),
+  and with journeys 02 to 04 and 40 to 42, which open the viewer, on that stack: all passed on 2026-11-12. No
+  journey can make Tesseract fail on a page, so none covers this case.
+- **Found:** 2026-11-05, in the fix of OB-13.
+- **Area:** the document viewer (`frontend/src/pages/DocumentPage.tsx`, `ocrUnavailable`;
+  `frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`); ingestion
+  (`backend/verdictum/services/ingestion/ocr.py`, `recognize`).
+- **Severity:** Low.
+- **Description:** when Tesseract timed out or crashed on a page, `recognize()` kept the empty text layer with the
+  method `text`, and the document got only the warning `ocr_failed`. The viewer then showed "This page has no
+  extractable text." and the *Text recognition failed* badge, but not the explanation
+  `documents:viewer.empty_page_ocr` ("The text of this scanned page could not be recognised, so the page is not
+  included in analyses."), which since OB-13 appeared for `ocr_unavailable` and `ocr_language_unavailable` only.
+- **Impact:** the page itself said only that it had no text; that it was left out of analyses was said only in the
+  tooltip of the *Text recognition failed* badge.
+- **How to reproduce (before the fix):** a document with the warning `ocr_failed` and an empty page of method `text`
+  (the new case *explains an unreadable scan: an OCR run that failed on the page* of `DocumentPage.test.tsx` showed
+  the page without the explanation).
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:**
+  [OB-13](#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05) (15a).
 
 ### OB-19: Hungarian *Törlés* in the documents table is named with another word form
 
@@ -428,7 +440,8 @@ found in the same work, were fixed on 2026-11-12 (pull request #64).
 - **Workaround:** none needed after the fix.
 - **Where it is referenced:** [testing.md §6.1](testing.md#61-functional-browser-journeys-playwright) (journeys 02 and
   40), [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05),
-  [OB-20](#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation) (the case it leaves out).
+  [OB-20](#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation) (the case it left out, fixed on
+  2026-11-12).
 
 ### OB-14: An open dialog or drawer gave the page a second banner landmark
 

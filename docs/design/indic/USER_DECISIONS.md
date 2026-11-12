@@ -361,8 +361,9 @@ What that means
 - **14b:** journeys 45 and 46 run at 390 × 844 and at 360 × 740 (`PHONE_SIZES`), four tests.
 - **15a:** the explanation of an unreadable scanned page shows without Tesseract too
   ([OB-13](../../open-bugs.md#ob-13-without-tesseract-an-unreadable-scanned-page-never-showed-its-explanation));
-  journeys 02 and 40 assert it. An empty page whose OCR run failed still lacks it
-  ([OB-20](../../open-bugs.md#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation)).
+  journeys 02 and 40 assert it. An empty page whose OCR run failed lacked it until 2026-11-12
+  ([OB-20](../../open-bugs.md#ob-20-an-empty-scanned-page-whose-ocr-run-failed-gets-no-explanation), fixed in pull
+  request #64).
 - **16a:** after a sign-out, a link typed or pasted into the tab is followed only by the account that signed out; any
   other account lands on its dashboard. A link opened in a new tab is followed by any account, as before.
 - **17b:** the tab's own sign-out also covers a later page load reached with Back or Forward (`SIGNED_OUT_HERE_KEY` in

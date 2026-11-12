@@ -141,6 +141,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
                 ocrUnavailable={
                   document.warnings.includes('ocr_unavailable') || document.warnings.includes('ocr_language_unavailable')
                 }
+                ocrFailed={document.warnings.includes('ocr_failed')}
                 language={document.content_language}
               />
             )}
