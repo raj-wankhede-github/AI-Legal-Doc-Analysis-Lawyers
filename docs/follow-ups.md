@@ -55,7 +55,8 @@ left), FU-33 on 2026-11-12 in the work on FU-26. FU-4 to FU-7 and FU-10 were don
 FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for
 drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on
 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on
-2026-11-12 (pull request #65); they are under "Done".
+2026-11-12 (pull request #65); they are under "Done". The part of FU-28 that needs no Mac was done on 2026-11-13
+(pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -101,7 +102,10 @@ drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026
 
 ### FU-28: Run the journeys in Safari on macOS
 
-- **Status:** Open.
+- **Status:** Open; the part that needs no Mac was done on 2026-11-13 (pull request #65): every journey ran in
+  Firefox and WebKit on Windows and passed, with no difference to fix or file
+  ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)). The run on a Mac and the check in
+  Safari itself remain.
 - **Raised:** 2026-11-05, in the work on FU-23 (the WebKit project).
 - **Area:** browser tests.
 - **Priority:** Low (most Indian and Hungarian firms use Chrome or Edge on Windows; a firm with Macs would use
@@ -109,7 +113,10 @@ drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026
 - **Today:** `npm run e2e:browsers` runs the journeys in Playwright's WebKit (`functional-webkit`), which is Safari's
   engine but not Safari: on Windows and Linux it lacks Safari's own networking, cookie and storage policies
   (Intelligent Tracking Prevention among them), its fonts and its form controls. Firefox and WebKit run by hand only
-  (the owner's answer "13a"), and most journeys of 2026-11-05 have not run there yet.
+  (the owner's answer "13a"). On 2026-11-13 the whole suite of 51 tests ran once per engine on a development stack on
+  Windows (AI vision on, a Mailpit catcher, `E2E_MAIL_API`, `E2E_CLI`, freshly seeded before each run): 50 passed in
+  Firefox in 38.1 minutes and 50 in WebKit in 37.0 minutes, the lockout journey 15 skipped in both as intended
+  (Chromium only, the answer "5a"); all 51 passed in Chromium on the same stack.
 - **Why it matters:** the session cookies (`SameSite=Strict`, `vd_accounts` with `Path=/api`), `BroadcastChannel`,
   downloads and the date fields are where browsers differ.
 - **Proposal:** a run by hand of `npm run e2e:browsers` (or the WebKit project) on a Mac, then a manual check in
@@ -119,7 +126,9 @@ drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026
   ten times the Linux minutes, so only by hand.
 - **Size:** Small (a Mac is needed).
 - **How to check it once done:** a dated result per engine and the Safari check in testing.md.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
+- **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
+  (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
+  vision.md and workflows.md.
 
 ### FU-33: Linux baselines of the key screens and a CI run
 

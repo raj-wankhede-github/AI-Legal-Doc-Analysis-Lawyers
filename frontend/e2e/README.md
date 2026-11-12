@@ -674,8 +674,8 @@ embedded worker, the demo provider, no Tesseract, a batch poll of 5 seconds) and
 alone with `--grep`; the journeys changed after the owner's answers passed again alone and together, and
 journeys 11 to 19 also passed with `SHARE_ACCOUNT_USER = true` on a stack with the rate limits on.
 Journeys 01 to 10, 21, 33, 34 and 40 to 48 also passed in Firefox and WebKit, before the changes that
-followed the answers, and journey 19 after them and after the fix of OB-21 (its Back pressed at once); the other
-journeys have not run in those engines yet. On 2026-11-06 the whole suite of 49 tests ran on the Docker
+followed the answers, and journey 19 after them and after the fix of OB-21 (its Back pressed at once); on
+2026-11-13 all of them did (below). On 2026-11-06 the whole suite of 49 tests ran on the Docker
 stack (PostgreSQL 17, the worker with Tesseract, a batch poll of 60 seconds, the rate limits off): on a
 freshly seeded stack 48 passed in 14.9 minutes and journey 43 failed, because its bundle count included a
 page load whose bundles the browser took from its cache (see `trackLanguageBundles` in `support-g4.ts`);
@@ -694,6 +694,12 @@ seconds, the read-only switch, the rest skipped); it failed while the demo provi
 every language (`language_mismatch` on the Hindi scan). Journeys 02, 03, 20, 26, 33, 34, 40 and 46 passed on that
 stack with AI vision on (02 and 40 in their AI vision branch, 40 with firm C's switch on as well, then also with it
 off) and 02, 20 and 40 again with it off.
+
+On 2026-11-13 the whole suite of 51 tests ran once per engine on a development stack with AI vision on, a Mailpit
+catcher, `E2E_MAIL_API` and `E2E_CLI`, freshly seeded before each run: all 51 passed in Chromium (21.5 minutes),
+and 50 passed in Firefox (38.1 minutes) and in WebKit (37.0 minutes), journey 15 skipped there as intended. No
+difference between the engines was found; Safari itself on macOS has not run them (FU-28 in
+`docs/follow-ups.md`).
 
 ### In CI (weekly and by hand)
 
