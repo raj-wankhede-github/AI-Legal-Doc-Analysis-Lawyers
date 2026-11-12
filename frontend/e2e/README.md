@@ -699,7 +699,9 @@ On 2026-11-13 the whole suite of 51 tests ran once per engine on a development s
 catcher, `E2E_MAIL_API` and `E2E_CLI`, freshly seeded before each run: all 51 passed in Chromium (21.5 minutes),
 and 50 passed in Firefox (38.1 minutes) and in WebKit (37.0 minutes), journey 15 skipped there as intended. No
 difference between the engines was found; Safari itself on macOS has not run them (FU-28 in
-`docs/follow-ups.md`).
+`docs/follow-ups.md`). The same day all 51 passed in Chromium in 21.0 minutes on a freshly built and seeded
+Docker stack (PostgreSQL 17, the worker with Tesseract, AI vision on, the profile `mail` with `E2E_MAIL_API`,
+`E2E_CLI`).
 
 ### In CI (weekly and by hand)
 

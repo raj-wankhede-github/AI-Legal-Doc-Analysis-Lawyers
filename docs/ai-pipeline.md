@@ -1530,7 +1530,7 @@ are described in [Testing](testing.md).
 | `backend/tests/test_ai_pricing.py` | 18 | Prices, id normalisation, snapshots, unknown models, iterations |
 | `backend/tests/test_ai_usage.py` | 17 | Usage rows, failure statuses, month bounds, budget check |
 | `backend/tests/test_ai_schemas.py` | 30 | Schema rules, missing-marker auto-flag (also `[[MISSING: …]]` and Devanagari keywords), the India schema changes descriptions only |
-| `backend/tests/test_ai_provider.py`, `test_ai_demo.py` | 15 + 19 | Provider selection, error codes, demo provider contract, the language parameters |
+| `backend/tests/test_ai_provider.py`, `test_ai_demo.py` | 16 + 22 | Provider selection, error codes, demo provider contract, the language parameters |
 | `backend/tests/test_analysis_job.py`, `test_analysis_api.py` | 29 + 19 | Analysis job lifecycle, retries, prior-result view, API rules; India prompts, output language and focus terms |
 | `backend/tests/test_qa_citations.py`, `test_qa_api.py` | 43 + 31 | Citation grouping and resolution, `has_uncited_content` (also in Hindi and Marathi), API errors; India prompts in the case language |
 | `backend/tests/test_drafts_jobs.py`, `test_drafts_api.py`, `test_drafts_demo.py`, `test_drafts_lifecycle.py` | 22 + 39 + 35 + 2 | Generation and revision jobs, resume, optional sections, flags (also flagging by hand and clearing a flag once the empty case field is filled in), demo drafting (page labels in the draft language, no passage quoted twice); the draft language (template before case language) and the notes in it (shared fixtures in `test_drafts_helpers.py`, which holds no tests) |
