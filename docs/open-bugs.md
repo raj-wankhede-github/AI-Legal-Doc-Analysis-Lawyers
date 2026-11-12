@@ -43,33 +43,11 @@ Fields of an entry:
 
 ## Open
 
-OB-16 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-19 are
-the violations that the accessibility journeys 47 and 48 accept for now: each is an entry of `ALLOW_LIST` in
-`frontend/e2e/functional/a11y.spec.ts`, by rule and element, and removing the entry makes the journey fail again.
-
-### OB-16: The user menu's visible text starts with initials that its accessible name leaves out
-
-- **Status:** Open; allow-listed in the accessibility journeys (2026-11-05). The fix is a design choice for the
-  product owner.
-- **Found:** 2026-11-05, journey 47 with axe-core 4.14 (`label-content-name-mismatch`, serious, WCAG 2.5.3 *Label in
-  Name*).
-- **Area:** the header's user menu (`frontend/src/layout/AppLayout.tsx`, `UserMenu`).
-- **Severity:** Low (the name is meaningful; speech-input users who say the visible text may not reach the menu).
-- **Description:** the menu button shows the avatar's initials, then the name and the firm (for example "DK Dr. Kovács
-  Anna Kovács & Társai Ügyvédi Iroda"). Its accessible name was "User menu"; since 2026-11-05 it is "Dr. Kovács Anna,
-  Kovács & Társai Ügyvédi Iroda: user menu" (`nav.user_menu` with the name and firm), and the avatar is `aria-hidden`.
-  axe still compares the text on screen, the initials included, so the name does not contain the visible text.
-- **Impact:** every signed-in page, in every interface language.
-- **How to reproduce:** remove the user-menu entry of `ALLOW_LIST['label-content-name-mismatch']` and run `npm run e2e
-  -- --grep "47 accessibility"`: the violation names `data-testid="user-menu"`.
-- **Workaround:** none needed for mouse, keyboard and screen-reader users.
-- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (`ALLOW_LIST`),
-  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
-  §13](testing.md#13-gaps-and-next-steps).
-- **Proposed fix:** show a person icon instead of the initials, or start the accessible name with the initials. The
-  locked Hungarian screenshots show the initials, so the owner decides.
-- **Revisit:** with the next change of the header.
+OB-17 to OB-20 were found on 2026-11-05 in the work on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), with OB-16, which
+was fixed on 2026-11-12 (under "Closed"). OB-17 to OB-19 are the violations that the accessibility journeys 47 and 48
+accept for now: each is an entry of `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts`, by rule and element, and
+removing the entry makes the journey fail again.
 
 ### OB-17: The analysis steps' accessible names leave out the step number their icon shows
 
@@ -161,7 +139,49 @@ the violations that the accessibility journeys 47 and 48 accept for now: each is
 
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)).
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16, found in
+the same work, was fixed on 2026-11-12 (pull request #64).
+
+### OB-16: The user menu's visible text starts with initials that its accessible name leaves out
+
+- **Status:** Fixed (2026-11-12, pull request #64), with the person icon that the product owner chose that day ("OB-16
+  go with the person icon";
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  Two changes in `UserMenu` (`frontend/src/layout/AppLayout.tsx`): the avatar shows Tabler's `IconUser` instead of the
+  initials (it keeps the colour that the name picks, `color="initials"`, and stays `aria-hidden`), and a space
+  separates the name from the firm. The space was needed too: axe joins the text of the two lines as it is, and
+  "Dr. Kovács AnnaKovács & Társai Ügyvédi Iroda" contains the word "AnnaKovács", which the name does not; with the
+  icon alone, axe still reported the button. A flex container does not render text that is only white space, so
+  nothing moves. The visible text is now the name and the firm, which start the accessible name. Checked with the
+  Vitest case *names the user menu with the name and firm it shows…* in `src/layout/__tests__/AppLayout.test.tsx`
+  (the button's text is the name, a space and the firm; the avatar holds the icon and no text), with a scripted axe
+  run of `label-content-name-mismatch` on the dashboard of a development stack (reported with the icon alone, not
+  with the space), and with journeys 47 and 48 on that stack (SQLite, the demo provider) after the user-menu entry
+  of `ALLOW_LIST` was removed: both passed on 2026-11-12. The other avatars (the account switcher, the phone drawer,
+  *Continue as* on the sign-in page) keep their initials; their buttons have no `aria-label` and are named by what
+  they show.
+
+  The published screenshots show the initials in the user menu until they are next captured: the English and
+  Indian sets were not regenerated for this fix, and the Hungarian set is locked and stays as published
+  ([screenshots.md](screenshots.md#screenshots)).
+- **Found:** 2026-11-05, journey 47 with axe-core 4.14 (`label-content-name-mismatch`, serious, WCAG 2.5.3 *Label in
+  Name*).
+- **Area:** the header's user menu (`frontend/src/layout/AppLayout.tsx`, `UserMenu`).
+- **Severity:** Low (the name is meaningful; speech-input users who say the visible text may not reach the menu).
+- **Description:** the menu button showed the avatar's initials, then the name and the firm (for example "DK Dr.
+  Kovács Anna Kovács & Társai Ügyvédi Iroda"). Its accessible name was "User menu"; since 2026-11-05 it is "Dr. Kovács
+  Anna, Kovács & Társai Ügyvédi Iroda: user menu" (`nav.user_menu` with the name and firm), and the avatar is
+  `aria-hidden`. axe still compared the text on screen, the initials included and the two lines joined without a
+  space, so the name did not contain the visible text.
+- **Impact:** every signed-in page, in every interface language.
+- **How to reproduce (before the fix):** remove the user-menu entry of `ALLOW_LIST['label-content-name-mismatch']`
+  and run `npm run e2e -- --grep "47 accessibility"`: the violation named `data-testid="user-menu"`.
+- **Workaround:** none needed after the fix.
+- **Where it is referenced:** `frontend/e2e/functional/a11y.spec.ts` (its `ALLOW_LIST` entry is removed),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#accessibility-axe), [testing.md
+  §13](testing.md#13-gaps-and-next-steps),
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12),
+  [translations.md](translations.md) (`nav.user_menu`), [screenshots.md](screenshots.md#screenshots).
 
 ### OB-21: Back pressed right after Sign out left a blank page at the previous page's address
 

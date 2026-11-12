@@ -493,10 +493,13 @@ A violation fails the journey when its impact is in `FAIL_IMPACTS` (critical, se
 owner's answer "12b"; minor ones are recorded as annotations `a11y`) and `ALLOW_LIST` does not accept
 it. The allow-list is per rule and, where an entry names one, per element (matched against the element
 as the page has it, since axe shortens long attributes), each entry with its reason; every entry is an
-open defect ([open-bugs.md OB-16 to OB-19](../../docs/open-bugs.md#open)). Today it accepts four
-`label-content-name-mismatch` cases (the user menu's initials, the analysis steps, the draft history's
-version buttons, the Hungarian *Törlés* of the documents table). Failures are soft: every page is
-audited and all violations are reported together. Remove an entry to make it fail again.
+open defect ([open-bugs.md OB-17 to OB-19](../../docs/open-bugs.md#open)). Today it accepts three
+`label-content-name-mismatch` cases (the analysis steps, the draft history's version buttons, the
+Hungarian *Törlés* of the documents table). The user menu's entry is gone since its avatar shows a
+person icon instead of the initials (2026-11-12,
+[OB-16](../../docs/open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)).
+Failures are soft: every page is audited and all violations are reported together. Remove an entry to
+make it fail again.
 
 ### Phone width
 
@@ -672,7 +675,8 @@ and every default the journeys took is one place to change, except where a row s
   (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-28
   (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19. Both, and the
   Indian set, predate the darker colours of 2026-11-05 (OB-15: the sign-out entries in `25`, the current
-  page's method in the viewers, the selected version in `15`); see
+  page's method in the viewers, the selected version in `15`) and the person icon of 2026-11-12 in the
+  user menu's avatar (OB-16: they show the initials); see
   [docs/screenshots.md](../../docs/screenshots.md#screenshots).
 - `24` to `26` (English set only) show switching between signed-in accounts: `24-add-account.png` (the
   *Add another account* page), `25-account-switcher.png` (the open user menu with *Switch account*, a 2×

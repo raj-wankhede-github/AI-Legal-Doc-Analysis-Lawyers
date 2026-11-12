@@ -108,13 +108,6 @@ const ALLOW_LIST: Readonly<Record<string, readonly AllowedViolation[]>> = {
   // WCAG 2.5.3 "label in name": the accessible name must contain the text the control shows.
   'label-content-name-mismatch': [
     {
-      element: /data-testid="user-menu"/,
-      reason:
-        "the header's user menu: its visible text starts with the avatar's initials (e.g. DK), which axe counts as " +
-        'text on screen and the accessible name ("<name>, <firm>: user menu") does not repeat; a fix changes the ' +
-        "avatar's look or reads the initials out (open bug)",
-    },
-    {
       element: /data-step="(?:facts|issues|evidence)"/,
       reason:
         'the analysis steps: the name ("2. Legal issues: Completed") leaves out the step number its icon shows ' +

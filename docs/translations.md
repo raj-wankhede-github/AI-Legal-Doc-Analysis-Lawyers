@@ -209,9 +209,11 @@ stays रिकवरी कोड in Hindi and पुनर्प्राप�
   törölték. A lista frissült.".
 
 One existing key changed its value the same day: `common:nav.user_menu`, the user menu's accessible name, now starts
-with the name and firm the button shows (WCAG 2.5.3 *Label in Name*, [OB-16](open-bugs.md#open)): English
-"{{name}}, {{firm}}: user menu", Hungarian "{{name}}, {{firm}}: felhasználói menü", Hindi "{{name}}, {{firm}}:
-उपयोगकर्ता मेनू", Marathi "{{name}}, {{firm}}: वापरकर्ता मेनू" (machine-written, **native review pending**).
+with the name and firm the button shows (WCAG 2.5.3 *Label in Name*,
+[OB-16](open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out),
+fixed on 2026-11-12 with a person icon in the avatar; the key stayed as it is): English "{{name}}, {{firm}}: user
+menu", Hungarian "{{name}}, {{firm}}: felhasználói menü", Hindi "{{name}}, {{firm}}: उपयोगकर्ता मेनू", Marathi
+"{{name}}, {{firm}}: वापरकर्ता मेनू" (machine-written, **native review pending**).
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

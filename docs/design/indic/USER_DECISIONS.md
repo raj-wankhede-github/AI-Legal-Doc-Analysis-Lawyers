@@ -352,8 +352,8 @@ What that means
 - **11a:** `@axe-core/playwright` 4.14.0 (MPL-2.0, development only; [third-party.md](../../third-party.md)) runs in
   journeys 47 and 48. Its findings were fixed in the application where small and safe
   ([OB-14](../../open-bugs.md#ob-14-an-open-dialog-or-drawer-gave-the-page-a-second-banner-landmark),
-  [OB-15](../../open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)); four are allow-listed with
-  their reasons as open defects ([OB-16 to OB-19](../../open-bugs.md#open)).
+  [OB-15](../../open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)); four were allow-listed at
+  first with their reasons as open defects ([OB-16 to OB-19](../../open-bugs.md#open)).
 - **12b:** `FAIL_IMPACTS` is critical, serious and moderate.
 - **13a:** the projects `functional-firefox` and `functional-webkit` have `default: false`; `npm run e2e:browsers`
   runs all three engines by hand; the weekly CI run stays Chromium only.
@@ -386,3 +386,25 @@ What that means
   the batch-draft e-mail in a mail catcher, Safari on macOS, the second lockout and the 4-hour cap, the firm's AI
   vision switch, upload refusals that need special files, AI output on a Hindi case) and the rows of [testing.md
   §13](../../testing.md#13-gaps-and-next-steps).
+
+## Open bugs OB-16 to OB-20 and follow-ups FU-25 to FU-32 (2026-11-12)
+
+On the open defects OB-16 to OB-20 and follow-ups FU-25 to FU-32, and on the choice that OB-16 left to the owner (a
+person icon instead of the initials in the user menu's avatar, or an accessible name that starts with the
+initials), the product owner answered, verbatim:
+
+> "yes please start with the 5 bugs in single PR but with different commits. OB-16 go with the person icon. Then
+> merge PR and then start with FU-25 to FU 32 all in single PR but with multiple commits (1 commit for each FU)."
+
+What that means:
+- **One pull request per group, one commit per item:** pull request #64 fixes OB-16 to OB-20, each defect in a
+  commit of its own, and is merged by the agent once CI is green (the working instruction of 2026-10-28 above).
+  Then one more pull request takes follow-ups FU-25 to FU-32, one commit for each follow-up.
+- **OB-16:** the header's user menu shows a person icon (Tabler `IconUser`) in its avatar instead of the initials,
+  so its visible text is the name and the firm (with a space between them, which axe also needed), and they start
+  its accessible name (WCAG 2.5.3 *Label in Name*); the accessibility journeys no longer allow-list it
+  ([OB-16](../../open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)).
+  The avatar keeps the colour that the name picks and stays hidden from assistive technology. The other avatars
+  (the account switcher, the phone drawer, *Continue as* on the sign-in page) keep their initials: their buttons
+  are named by the text they show. The screenshot sets show the initials until they are next refreshed, and the
+  Hungarian set stays locked.
