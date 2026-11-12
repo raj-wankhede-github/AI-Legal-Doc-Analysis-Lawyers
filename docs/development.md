@@ -633,6 +633,31 @@ hand, in Chromium (the workflow *Browser journeys*, `.github/workflows/browser-j
 merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with `gh workflow run
 browser-journeys.yml --ref <branch>`.
 
+### 8.4 Screenshot baselines of key screens
+
+Since 2026-11-12 ([FU-26](follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) the Playwright
+project `visual` compares five screens with baselines committed next to its spec: the sign-in page (light and dark),
+the dashboard, the source drawer and the draft editor (`frontend/e2e/visual/key-screens.spec.ts`, baselines in
+`key-screens.spec.ts-snapshots/<name>-<platform>.png`; [Testing
+§6.2](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). It has `default: false`: neither `npm
+run e2e` nor CI runs it.
+
+```bash
+cd frontend
+npm run e2e:visual                     # compare with the baselines of this platform (by hand)
+npm run e2e:visual -- --grep "dashboard"   # one screen
+npm run e2e:visual:update              # write new baselines after an intended change; review and commit them
+```
+
+It needs the journeys' stack (the demo seed and the demo provider; it also runs with the rate limits on) and changes
+data like a journey (a fresh lawyer, deactivated at the end, and a case, deleted): run it on a test stack, not at
+the same time as the journeys. A failure leaves the expected, actual and diff images in the output folder. Update the
+baselines after an intended change of a covered screen, the seed's content shown on it or the Playwright version, never
+to silence an unintended difference. A baseline belongs to one operating system and browser build: the committed
+ones are `win32`; Linux baselines (the CI runner) are written on that platform with `npm run e2e:visual:update`
+([FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)). The masks, the tolerance and when to
+update: [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual).
+
 ## 9. OCR (Tesseract) on a developer machine
 
 The ingestion pipeline OCRs image-only PDF pages with Tesseract (`backend/verdictum/services/ingestion/ocr.py`)
@@ -902,12 +927,14 @@ make test          # backend pytest (SQLite) + frontend Vitest
 make security      # bandit, pip-audit, npm audit
 make test-pg ARGS="-m postgres"   # if you touched models, migrations, queries or tenant scoping
 cd frontend && npm run e2e        # if you touched a screen, label, route or seed record a journey uses (§8.3)
+cd frontend && npm run e2e:visual # on Windows, if you touched the look of a key screen (§8.4)
 ```
 
 CI runs the same checks plus (on `main`) the full suite on PostgreSQL, image builds, the Tesseract language packs and
 the Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
 [Testing §10](testing.md#10-ci-pipeline)); it does not run the browser journeys of
-[§8.3](#83-functional-browser-journeys). Commit messages and PR descriptions should say which requirement or document
+[§8.3](#83-functional-browser-journeys) or the screenshot baselines of [§8.4](#84-screenshot-baselines-of-key-screens).
+Commit messages and PR descriptions should say which requirement or document
 the change relates to.
 
 ### 14.1 Branches, pull requests and merging
@@ -1005,5 +1032,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 49 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-26 and FU-28 |
+| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 49 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; five key screens are compared with screenshot baselines by hand only, with Windows baselines only (since 2026-11-12, [§8.4](#84-screenshot-baselines-of-key-screens)); what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33 |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). The backend tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`). For a look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher with `VERDICTUM_SMTP_SECURITY=none`: the `mailpit` service of the compose profile `mail` (a test stack only), whose API journey 38 reads with `E2E_MAIL_API` ([§8.3](#83-functional-browser-journeys)) |

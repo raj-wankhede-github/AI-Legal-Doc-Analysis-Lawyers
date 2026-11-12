@@ -15,7 +15,15 @@ import { BROWSER_LOCALE, RUN_LANGUAGE } from './e2e/support/i18n';
  *   screenshot specs, started by the `screenshots*` npm scripts (`e2e/run-screenshots.js` passes
  *   `--project=screenshots`); they write `docs/images/`;
  * - `functional-firefox` and `functional-webkit` (`default: false`): the same journeys in desktop
- *   Firefox and WebKit, started by `npm run e2e:browsers` together with `functional`.
+ *   Firefox and WebKit, started by `npm run e2e:browsers` together with `functional`;
+ * - `visual` (`default: false`, by hand only; neither `npm run e2e` nor CI runs it): screenshot
+ *   baselines of a few key screens in `e2e/visual/`, compared with `toHaveScreenshot()`
+ *   (`npm run e2e:visual`; `npm run e2e:visual:update` writes new baselines). It runs in English
+ *   only (E2E_LANG and E2E_FIRM unset, as for the journeys), in Chromium at 1440 × 900 with the
+ *   locale en-GB and the time zone Europe/Budapest fixed, and keeps its
+ *   baselines next to its spec (`e2e/visual/<spec>-snapshots/<name>-<platform>.png`, never
+ *   `docs/images/`). A baseline belongs to one operating system and browser build: the committed
+ *   ones are `win32`; a Linux runner needs its own, written there with `npm run e2e:visual:update`.
  *
  * E2E_FIRM picks the demo firm (`hu`, the default, or `in`, the Indian firm) and with it the time
  * zone (Europe/Budapest / Asia/Kolkata). E2E_LANG picks the UI language of the run: `en` (default)
@@ -57,6 +65,22 @@ const EXTRA_BROWSERS = [
   { name: 'functional-webkit', device: devices['Desktop Safari'] },
 ] as const;
 
+/**
+ * Tolerance of the screenshot baselines (`visual`): the share of pixels that may differ (0.002 % of a
+ * 1440 × 900 shot, about 26 pixels), and how far a pixel's colour may move before it counts as different
+ * (`threshold`, 0 strict to 1 lax). Runs on the same machine differed by no pixel at a threshold of
+ * 0.1 (by 4 at 0, the corners of a focused field); a missing 18 px icon differed by 74 pixels and one
+ * more word in a case title by 419, which 0.1 % (about 1,300 pixels) would have let pass. Playwright's
+ * default threshold of 0.2 let the brand navy's buttons pass in the next lighter shade (navy-6 instead
+ * of navy-7); 0.1 does not.
+ */
+const VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002;
+const VISUAL_THRESHOLD = 0.1;
+
+/** The browser locale and time zone of the baselines (`visual`), fixed whatever E2E_LANG and E2E_FIRM say. */
+const VISUAL_LOCALE = BROWSER_LOCALE.en;
+const VISUAL_TIMEZONE = FIRM_TIMEZONE.hu;
+
 export default defineConfig({
   testDir: './e2e',
   outputDir: 'test-results',
@@ -88,7 +112,7 @@ export default defineConfig({
       name: 'screenshots',
       testDir: './e2e',
       testMatch: ['screenshots.spec.ts', 'screenshots-in.spec.ts'],
-      testIgnore: ['functional/**'],
+      testIgnore: ['functional/**', 'visual/**'],
       // Runs only when selected with `--project=screenshots` (the `screenshots*` npm scripts).
       default: false,
       use: desktopChromium,
@@ -102,5 +126,36 @@ export default defineConfig({
       default: false,
       use: { ...device, viewport: { width: 1440, height: 900 } },
     })),
+    {
+      name: 'visual',
+      testDir: './e2e/visual',
+      // Next to the spec: e2e/visual/key-screens.spec.ts-snapshots/dashboard-win32.png.
+      snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{platform}{ext}',
+      // Runs only when selected with `--project=visual` (`npm run e2e:visual`).
+      default: false,
+      // A fresh user and a case are made for the dashboard (a cold stack needs more than 60 s).
+      timeout: 120_000,
+      // A project's `expect` replaces the config's, so the timeout is repeated here.
+      expect: {
+        timeout: 10_000,
+        toHaveScreenshot: {
+          maxDiffPixelRatio: VISUAL_MAX_DIFF_PIXEL_RATIO,
+          threshold: VISUAL_THRESHOLD,
+          animations: 'disabled',
+          caret: 'hide',
+          scale: 'css',
+        },
+      },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+        locale: VISUAL_LOCALE,
+        timezoneId: VISUAL_TIMEZONE,
+        colorScheme: 'light',
+        reducedMotion: 'reduce',
+        launchOptions: { args: [`--lang=${VISUAL_LOCALE}`] },
+      },
+    },
   ],
 });

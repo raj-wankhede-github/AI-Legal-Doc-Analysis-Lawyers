@@ -51,11 +51,11 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the wor
 the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
 the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite, FU-25 to FU-32 on
 2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
-left). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request
-#44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull
-request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23
-the same day (pull request #61) and FU-25, FU-27, FU-29 to FU-32 on 2026-11-12 (pull request #65); they are under
-"Done".
+left), FU-33 on 2026-11-12 in the work on FU-26. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43),
+FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for
+drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on
+2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on
+2026-11-12 (pull request #65); they are under "Done".
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -99,29 +99,6 @@ the same day (pull request #61) and FU-25, FU-27, FU-29 to FU-32 on 2026-11-12 (
   the planned review in the [README](../README.md#status-and-roadmap) ("Still open for Hindi, Marathi and the India
   profile").
 
-### FU-26: Compare a few key screens with screenshot baselines
-
-- **Status:** Open.
-- **Raised:** 2026-11-05, in the work on FU-23 (the item *visual comparison of key screens* of its proposal, left
-  out).
-- **Area:** browser tests (`frontend/e2e/functional/`).
-- **Priority:** Low.
-- **Today:** the journeys check roles, names, texts and the server's answers, and the accessibility journeys check
-  contrast through axe-core, but nothing compares how a screen looks: a broken layout that keeps every label and role
-  (an overlapping panel, a missing icon, a theme colour gone wrong) passes. The screenshot specs write `docs/images/`
-  and compare nothing.
-- **Why it matters:** the published screenshots and the client demos depend on the layout, and a theme or CSS change
-  can break it without failing any test.
-- **Proposal:** `toHaveScreenshot()` baselines of a few stable screens (the sign-in page, the dashboard, the source
-  drawer, the draft editor), with dates, names and counts masked (`mask`) and animations off, kept next to the specs
-  (never in `docs/images/`), in a project of their own with `default: false` so that a plain run never needs them.
-  Baselines differ per operating system and browser build, so they belong to the machine or the CI runner that checks
-  them (for example the Linux runner of *Browser journeys*, updated with `--update-snapshots` in a run by hand).
-- **Size:** Small to Medium.
-- **How to check it once done:** a deliberate CSS change fails the comparison with a diff image in the report; an
-  unchanged run passes twice in a row.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
-
 ### FU-28: Run the journeys in Safari on macOS
 
 - **Status:** Open.
@@ -144,7 +121,110 @@ the same day (pull request #61) and FU-25, FU-27, FU-29 to FU-32 on 2026-11-12 (
 - **How to check it once done:** a dated result per engine and the Safari check in testing.md.
 - **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps).
 
+### FU-33: Linux baselines of the key screens and a CI run
+
+- **Status:** Open.
+- **Raised:** 2026-11-12, in the work on FU-26 (pull request #65), which changes nothing in `.github/`.
+- **Area:** browser tests (`frontend/e2e/visual/`); the CI workflow *Browser journeys*.
+- **Priority:** Low.
+- **Today:** the Playwright project `visual` compares five key screens with baselines
+  ([FU-26](#fu-26-compare-a-few-key-screens-with-screenshot-baselines)), but only the Windows baselines (`*-win32.png`)
+  exist, and only a run by hand on a Windows machine checks them. A baseline belongs to one operating system and
+  browser build, so the Linux runner of *Browser journeys* would have nothing to compare with, and the workflow does
+  not run the project.
+- **Why it matters:** a layout or theme change is caught only when someone runs `npm run e2e:visual` on Windows before
+  merging; the weekly run would catch it too.
+- **Proposal:** make the Linux baselines on the runner: a run by hand of the workflow with a step that runs `npx
+  playwright test --project=visual --update-snapshots` against its stack and uploads
+  `frontend/e2e/visual/key-screens.spec.ts-snapshots/*-linux.png` as an artifact, reviewed and committed; then a step
+  in `.github/workflows/browser-journeys.yml` that runs `npm run e2e:visual` after the journeys (about a minute) and
+  keeps the diff images with the report. Update both sets together whenever a covered screen changes on purpose.
+- **Size:** Small.
+- **How to check it once done:** the weekly run passes with the Linux baselines, and a deliberate CSS change on a
+  branch fails its run by hand with a diff image in the artifact.
+- **Where it is referenced:** [testing.md §6.2 and
+  §13](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual) (the bullet on one operating system
+  and browser build per baseline), [development.md](development.md) (§8.4 and §16), [ADR
+  0018](adr/0018-functional-end-to-end-tests-with-playwright.md), [architecture.md](architecture.md) (§12, the risk of
+  the browser tests), [requirements-traceability.md](requirements-traceability.md) (NF-14 and §10),
+  [vision.md](vision.md) (§12), [workflows.md](workflows.md) (§8), `README.md` (the functional journeys and the
+  roadmap) and FU-26.
+
 ## Done
+
+### FU-26: Compare a few key screens with screenshot baselines
+
+- **Status:** Done (2026-11-12, pull request #65), at the product owner's request of 2026-11-12 ("start with FU-25 to
+  FU 32 all in single PR but with multiple commits (1 commit for each FU)",
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#open-bugs-ob-16-to-ob-20-and-follow-ups-fu-25-to-fu-32-2026-11-12)).
+  - **A project of its own:** `visual` in `frontend/playwright.config.ts`, Chromium, `default: false`, so neither `npm
+    run e2e` nor the weekly CI run starts it; its spec `frontend/e2e/visual/key-screens.spec.ts` is outside
+    `functional/`, and the `screenshots` project ignores `visual/`. Its `snapshotPathTemplate` keeps the baselines next
+    to the spec (`frontend/e2e/visual/key-screens.spec.ts-snapshots/<name>-<platform>.png`, never `docs/images/`). New
+    npm scripts: `e2e:visual` and `e2e:visual:update` (`--update-snapshots`).
+  - **Five screens:** the sign-in page and, because it costs a few lines and checks the dark theme's colours, the
+    same in the dark scheme; the dashboard of a fresh firm A lawyer named `Visual Baseline`, an editor of one case the
+    test makes (*Minta Kft. kontra Példa Zrt.*, `VB/2026/0001`), which firm A's admin deletes at the end, also after a
+    failure or a timeout (`deferCleanup`), and the lawyer deactivated; the source drawer of the sample case's facts step
+    and the draft editor of its Keresetlevél (v3), seeded and only read. The viewport, 1440×900, of each.
+  - **The same image on every run and seed:** the project fixes English (the spec reuses `functional/support.ts`,
+    which refuses another `E2E_LANG` or `E2E_FIRM`), the viewport and `deviceScaleFactor` 1, the locale en-GB (also
+    `--lang`), the time zone Europe/Budapest, the light scheme and reduced motion, with animations disabled and the
+    caret hidden; every shot waits for `settle()` of `e2e/support/app.ts` (fonts and images loaded, no spinner,
+    skeleton, toast, tooltip or scrolling). Masked: every date and time the English interface writes (`DATE_TIME`), the
+    draft editor's version picker and the dashboard's greeting of the time of day. The tolerance is two named constants
+    of the config, `VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002` (about 26 pixels of a shot) and `VISUAL_THRESHOLD = 0.1`:
+    a missing 18 px icon differs by 74 pixels, which 0.1 % (about 1,300 pixels) would let pass, and at Playwright's
+    default threshold of 0.2 the brand navy's buttons one shade lighter passed.
+  - **Baselines:** the `win32` set is committed, made on Windows 10 with the Chromium of Playwright 1.64.1 against the
+    development stack. Linux baselines for the CI runner were not made (CI is `.github/`, out of scope here): how to
+    make them, and that a baseline belongs to one operating system and browser build, is in
+    [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual); the CI run is
+    [FU-33](#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run).
+
+  How it was checked: on the development stack (SQLite, the demo provider, no Tesseract) the five tests passed twice
+  in a row unchanged (27 and 29 seconds), twice more after a fresh reseed of the database, each test alone, and
+  twice more with the final tolerance; with the pixel ratio at 0 three runs differed by no pixel at a threshold of
+  0.1, and one run by 4 pixels at a threshold of 0 (the corners of the focused e-mail field of the dark sign-in
+  page). A deliberate CSS change, the theme's light primary shade 6 instead of 7 (`frontend/src/theme.ts`), failed
+  the sign-in page, the dashboard and the draft editor with an expected, an actual and a diff image each (15,124,
+  4,627 and 6,561 pixels), shown in the line reporter's output and in the HTML report; a quote highlight 3 pixels
+  wider (`padding` in `frontend/src/styles/global.css`) failed the source drawer (3,136 pixels), and a missing icon
+  on a dashboard tile (`frontend/src/pages/DashboardPage.tsx`) failed the dashboard with the final tolerance (74
+  pixels); one more word in the dashboard case's title differed by 419 pixels and passed the first tolerance of
+  0.1 %, which is why it was lowered. Each change was reverted exactly (`git diff` shows nothing of them) and the runs
+  passed again.
+  A failed dashboard test still deleted its case and deactivated its lawyer (the file's `afterEach`; checked in the
+  stack's database). `tsc -b` and ESLint clean; the `functional` and `screenshots` projects list the same tests as
+  before, and a plain `playwright test --list` none of `visual`.
+- **Raised:** 2026-11-05, in the work on FU-23 (the item *visual comparison of key screens* of its proposal, left
+  out).
+- **Area:** browser tests (`frontend/e2e/`).
+- **Priority:** Low.
+- **Before:** the journeys checked roles, names, texts and the server's answers, and the accessibility journeys
+  contrast through axe-core, but nothing compared how a screen looks: a broken layout that keeps every label and role
+  (an overlapping panel, a missing icon, a theme colour gone wrong) passed. The screenshot specs write `docs/images/`
+  and compare nothing.
+- **Why it matters:** the published screenshots and the client demos depend on the layout, and a theme or CSS change
+  can break it without failing any test.
+- **Proposal:** `toHaveScreenshot()` baselines of a few stable screens (the sign-in page, the dashboard, the source
+  drawer, the draft editor), with dates, names and counts masked (`mask`) and animations off, kept next to the specs
+  (never in `docs/images/`), in a project of their own with `default: false` so that a plain run never needs them.
+  Baselines differ per operating system and browser build, so they belong to the machine or the CI runner that checks
+  them (for example the Linux runner of *Browser journeys*, updated with `--update-snapshots` in a run by hand).
+- **Size:** Small to Medium.
+- **How to check it once done:** a deliberate CSS change fails the comparison with a diff image in the report; an
+  unchanged run passes twice in a row.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps); since it was done also [testing.md
+  §1, §6.1, §6.2 and §9](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual),
+  [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual) (the projects, the files, the
+  commands, the artifacts, the defaults and the section on the baselines), `frontend/playwright.config.ts` (its
+  header), [frontend/README.md](../frontend/README.md), [development.md](development.md) (§8.4, §14 and §16),
+  [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md),
+  [requirements-traceability.md](requirements-traceability.md) (NF-14 and §10), [third-party.md](third-party.md),
+  [docs/README.md](README.md), [vision.md](vision.md), [workflows.md](workflows.md),
+  [architecture.md](architecture.md) (the risk of the browser tests), `README.md`, `CLAUDE.md` and FU-33.
 
 ### FU-30: The firm's AI vision switch on a test stack
 

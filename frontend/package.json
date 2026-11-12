@@ -19,6 +19,8 @@
     "e2e": "playwright test --project=functional",
     "e2e:functional": "playwright test --project=functional",
     "e2e:browsers": "playwright test --project=functional --project=functional-firefox --project=functional-webkit",
+    "e2e:visual": "playwright test --project=visual",
+    "e2e:visual:update": "playwright test --project=visual --update-snapshots",
     "screenshots": "node e2e/run-screenshots.js en --firm hu",
     "screenshots:hu": "node e2e/run-screenshots.js hu --firm hu",
     "screenshots:in": "node e2e/run-screenshots.js en --firm in",

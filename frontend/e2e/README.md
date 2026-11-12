@@ -1,7 +1,7 @@
 # Verdictum – end-to-end tests (Playwright)
 
 End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running stack;
-nothing is mocked. `../playwright.config.ts` has four projects:
+nothing is mocked. `../playwright.config.ts` has five projects:
 
 - **`functional`** (the default, desktop Chromium): 49 user journeys in 20 spec files of `functional/`,
   51 tests in all, because the two phone journeys run at two sizes ([Functional
@@ -19,6 +19,12 @@ nothing is mocked. `../playwright.config.ts` has four projects:
   of each screen and carry out no workflow. The project runs only when selected with
   `--project=screenshots`, which the `screenshots*` npm scripts do, so a plain `playwright test` never
   writes into `docs/images/`.
+- **`visual`** (`default: false`, by hand only; since 2026-11-12,
+  [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)): screenshot
+  baselines of five key screens in `visual/`, compared with `toHaveScreenshot()`, in English (leave `E2E_LANG`
+  and `E2E_FIRM` unset, as for the journeys) and Chromium. `npm run e2e:visual` compares, `npm run
+  e2e:visual:update` writes new baselines
+  ([Screenshot baselines](#screenshot-baselines-visual)). It writes nothing into `docs/images/`.
 
 In CI only the `functional` project runs, in Chromium, weekly and by hand: the workflow *Browser
 journeys* (`.github/workflows/browser-journeys.yml`, [below](#in-ci-weekly-and-by-hand);
@@ -59,6 +65,8 @@ Why the suite looks the way it does: [ADR
 | `functional/support-g4.ts` | Helpers of journeys 40 to 50: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width |
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `functional/support-mail.ts` | The stack's mail catcher (`E2E_MAIL_API`, [below](#the-mail-catcher-e2e_mail_api)): `mailCatcherAvailable`, `checkMailCatcher`, `waitForMessagesTo`, `deleteMessages`, and the backend's texts of the batch-draft e-mail read from `backend/verdictum/services/draft_emails.py` (`draftEmailTexts`, `readyDraftEmail`) |
+| `visual/key-screens.spec.ts` | The `visual` project: the sign-in page (light and dark), the dashboard, the source drawer and the draft editor compared with their baselines ([Screenshot baselines](#screenshot-baselines-visual)) |
+| `visual/key-screens.spec.ts-snapshots/` | The baselines, `<name>-<platform>.png` (`sign-in`, `sign-in-dark`, `dashboard`, `source-drawer`, `draft-editor`; `win32` committed), written by `npm run e2e:visual:update` |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
 | `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer; the demo password (`demoPassword()`) and `CONTENT_TIMEOUT`, which the journeys use too |
@@ -130,6 +138,9 @@ E2E_MAIL_API=http://127.0.0.1:8025 \
 npm run e2e:browsers                                 # the journeys in Chromium, Firefox and WebKit, one after the other
 npm run e2e -- --output=<folder>                     # artifacts in a folder of this run's own
 npm run e2e -- --list                                # list the journeys without running them
+npm run e2e:visual                                   # the key screens compared with their baselines (by hand)
+npm run e2e:visual -- --grep "draft editor"          # one screen
+npm run e2e:visual:update                            # write new baselines (review them, then commit)
 npm run screenshots                                  # e2e/screenshots.spec.ts only, English set
 E2E_OVERWRITE_HU_SET=1 npm run screenshots:hu        # Hungarian set (overwrites docs/images/screenshots/)
 E2E_BASE_URL=http://localhost:8080 npm run screenshots     # against the docker-compose stack (Caddy)
@@ -172,7 +183,9 @@ time, even against different stacks, therefore clear each other's traces, and a 
 | `E2E_PASSWORD` | `Verdictum-Demo-2026!` | Password of the demo accounts (set it when the seed ran with its own password) |
 
 Artifacts (traces, failure screenshots, Playwright's `error-context.md`) go to `frontend/test-results/`
-(git-ignored; `--output <dir>` picks another folder). The functional journeys write nothing else. The
+(git-ignored; `--output <dir>` picks another folder). The functional journeys write nothing else; the `visual`
+project also writes its actual and diff images there on a failure, and its baselines next to its spec only with
+`npm run e2e:visual:update` (or a first run without a baseline). The
 traces hold what a failed journey typed and saw (the demo accounts' public password, session cookies of
 the stack). The files that type or show a fresh user's password, a TOTP key or code or recovery codes
 (`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`) keep no trace and no
@@ -773,6 +786,76 @@ and every default the journeys took is one place to change, except where a row s
 | Journey 50 (since 2026-11-12, [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) runs in firm C (the AI vision hints show only for Hindi and Marathi uploads), with the proof scans `hi_clean.pdf` and `mr_degraded.pdf` while the switch is on and `mr_clean.pdf` after it is off, and puts firm C's switch back to the seed's value | `FIRM_C_SEED_VISION`, `VISION_ON_SCANS` and `VISION_OFF_SCAN` in `functional/india.spec.ts` (files under `samples/ocr-smoke/`) | other scans of `samples/` with no text layer (a Hungarian one needs a Hungarian firm, and the hints are not shown there); a seed with firm C's switch on needs `FIRM_C_SEED_VISION = true` | default |
 | The demo provider's simulated AI vision text per language (since 2026-11-12, FU-30) | `texts` of `backend/verdictum/ai/demo/vision_texts.json`, read by the backend and by `demoVisionText()` in `functional/support.ts` | another text: the journeys follow it (the backend tests check its form, its marker and its detected language) | default |
 | The weekly CI run of all 49 journeys (the 47 of 2026-11-06 took 16 minutes, their 49 tests 12.0 of them) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 64 to 80 of the 2,000 free minutes a month when weekly) | 23a |
+| The screenshot baselines run by hand only (since 2026-11-12, [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | `default: false` of the `visual` project in `playwright.config.ts`; the npm scripts `e2e:visual` and `e2e:visual:update` in `package.json` | `default: true` runs them with every plain `playwright test`, which then needs baselines of that platform (CI's command is `npm run e2e`, which names its project and would not run them) | default |
+| Their tolerance | `VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002` (about 26 pixels of a shot) and `VISUAL_THRESHOLD = 0.1` in `playwright.config.ts` | higher: small changes pass unnoticed (at 0.001 one more word in a title, 419 pixels, passed, and a missing 18 px icon, 74 pixels, would; at Playwright's default threshold of 0.2 the brand navy's buttons one shade lighter passed); lower: closer to the noise (no pixel at a threshold of 0.1, 4 at 0) | default |
+| Their screens and fixed content | `visual/key-screens.spec.ts`: one test per screen; `DASHBOARD_USER` and `DASHBOARD_CASE` (the dashboard's fresh lawyer and case), `DATE_TIME` and `MASK_COLOR` (the masks) | another screen: a test with its own baseline; another name or case: new baselines | default |
+| Their language, size, locale and time zone | the `visual` project in `playwright.config.ts` (English, 1440 × 900, `VISUAL_LOCALE` en-GB, `VISUAL_TIMEZONE` Europe/Budapest, light, reduced motion) and its `snapshotPathTemplate` | new baselines | default |
+
+## Screenshot baselines (`visual`)
+
+Since 2026-11-12 ([FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines))
+the project `visual` compares a few key screens with baselines committed next to its spec, so that a broken layout
+that keeps every label and role (an overlapping panel, a missing icon, a theme colour gone wrong) fails a test. The
+journeys check roles, texts and the server's answers; the screenshot specs above write `docs/images/` and compare
+nothing.
+
+- **The screens** (`visual/key-screens.spec.ts`, one test each, baselines in `visual/key-screens.spec.ts-snapshots/`):
+  the sign-in page (`sign-in`) and the same in the dark scheme (`sign-in-dark`), a fresh browser, signed out; the
+  dashboard (`dashboard`) of a fresh firm A lawyer named `Visual Baseline`, an editor of one case the test makes
+  (*Minta Kft. kontra Példa Zrt.*, `VB/2026/0001`, commercial law, first instance); the source drawer
+  (`source-drawer`) of the sample case's facts step, its first verified source, scrolled to its top; the draft editor
+  (`draft-editor`) of the sample case's Keresetlevél (v3). The last two are seeded and only read, as firm A's admin.
+  Each shot is the 1440 × 900 viewport.
+- **The same image on every run and seed:** the project fixes English (the spec imports `functional/support.ts`,
+  which refuses another `E2E_LANG` or `E2E_FIRM`), Chromium, the viewport, `deviceScaleFactor` 1, the locale en-GB
+  (also `--lang`), the time zone Europe/Budapest, the light scheme (the dark shot sets it on the device, as the app's
+  switch does) and reduced motion; `toHaveScreenshot` disables animations and hides the caret. Before each shot the
+  page settles (`settle()` of `support/app.ts`: no spinner, skeleton, toast or tooltip, the pointer parked, fonts and
+  images loaded, no scrolling), and Playwright waits for two identical screenshots in a row.
+- **Masks** (grey boxes, `MASK_COLOR`): every date and time the app writes in English (`DATE_TIME`, e.g. "12 Nov
+  2026, 10:15", masked as the line that holds it: the case card's *Updated*, the version history), the draft editor's
+  version picker (its options carry the dates) and the dashboard's greeting, which follows the time of day. Names,
+  counts and ids on these screens are fixed: the seed's, or the test's own (the lawyer's name, the case, its
+  0 documents). A new screen masks whatever differs between runs or seeds the same way.
+- **Tolerance:** at most 0.002 % of the pixels, about 26 of a shot, may differ (`VISUAL_MAX_DIFF_PIXEL_RATIO`), and a
+  pixel counts as different past a colour distance of 0.1 (`VISUAL_THRESHOLD`; Playwright's default is 0.2). Runs on
+  the same machine differed by no pixel at that threshold, and by 4 at a threshold of 0 (the corners of the sign-in
+  page's focused e-mail field in the dark scheme). A missing 18 px icon differs by 74 pixels, one more word in a
+  title by 419: so a text change can fail a baseline too, and the journeys stay the check of texts.
+- **The stack:** the journeys' ([The stack](#the-stack)): the demo seed and the demo provider (the header shows its
+  *Demo mode* badge). The dashboard's test costs one invitation and one acceptance (it also runs with the rate limits
+  on). It changes data like a journey: run it against a test stack, never at the same time as the journeys (a budget
+  or a setting they change for a while shows on these screens), and not on a stack the README screenshots are
+  captured from ([Data policy](#data-policy)). What stays behind: per run a deactivated lawyer `Visual Baseline`
+  (`e2e-visual-<stamp>-<n>@kovacs-tarsai.example`) with the accepted invitation; the case is deleted at the end, also
+  after a failure or a timeout (through `deferCleanup`), and only a run killed outright can leave it with firm A's
+  admin. The trace of a failed dashboard test holds the fresh lawyer's random password (typed on the invitation
+  page), like journey 38's.
+- **A failure** names the three images in the output folder (`frontend/test-results/` or `--output`):
+  `<name>-expected.png` (the baseline), `<name>-actual.png` and `<name>-diff.png` (the differing pixels in red);
+  with `--reporter=line,html` the HTML report (`frontend/playwright-report/`, git-ignored; `PLAYWRIGHT_HTML_OPEN=never`
+  keeps it from starting a server after a failure) shows them side by side and as a slider (`npx playwright
+  show-report`).
+- **When to update the baselines:** after an intended change of a covered screen (the theme, the layout, a text, an
+  icon, the version in the navigation, the seed's or the demo provider's content shown there) and after a new
+  Playwright version (a new Chromium build). Look at the diff images first, then write new ones with `npm run
+  e2e:visual:update` (`--update-snapshots`; one screen with `-- --grep "<title>"`), look at the new PNGs and commit
+  them with the change. A failure nobody intended is a defect: fix the cause, not the baseline.
+- **One operating system and browser build per baseline:** the file name ends with the platform (`win32`, `linux`,
+  `darwin`); fonts, anti-aliasing and Chromium's rendering differ between them, so a baseline of one never checks
+  another. The committed `win32` baselines were made on Windows 10 with the Chromium of Playwright 1.64.1 against
+  the development stack. There are no Linux baselines yet: the CI runner needs its own, made on that runner (or in
+  the Playwright Docker image of the same version) by a run by hand of `npm run e2e:visual:update` against its stack,
+  and committed; a weekly CI run of the project would need a step in `.github/workflows/browser-journeys.yml`
+  (both are [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)).
+- **Results (2026-11-12):** on the development stack (SQLite, the demo provider, no Tesseract) two unchanged runs in a
+  row passed (27 and 29 seconds), two more on a freshly reseeded stack and two with the final tolerance; each test
+  passed alone. The brand navy's buttons one shade lighter (`primaryShade` 6 instead of 7 in `src/theme.ts`) failed
+  the sign-in page, the dashboard and the draft editor (15,124, 4,627 and 6,561 pixels) with a diff image in the
+  report, a quote highlight 3 pixels wider (`padding` of `mark.vd-quote-highlight` in `src/styles/global.css`) the
+  source drawer (3,136 pixels), and a dashboard tile without its icon (`src/pages/DashboardPage.tsx`) the dashboard
+  (74 pixels); each change reverted exactly, the runs passed again. A failed dashboard test still deleted its case
+  and deactivated its lawyer (the file's `afterEach`).
 
 ## Screenshot spec
 
