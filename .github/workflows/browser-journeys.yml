@@ -12,7 +12,9 @@
 # * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
 # * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
 # Not on other pushes or pull requests (Actions minutes are limited): the ten journeys of 2026-11-05 took about 5
-# minutes a run; the 47 since pull request #61 took about 16 (15 min 56 s on 2026-11-06, the tests 12.0 min).
+# minutes a run; the 47 since pull request #61 took about 16 (15 min 56 s on 2026-11-06, the tests 12.0 min); the 49
+# journeys and the five key screens since 2026-11-13 take about 19 (18 min 56 s, the screens 21 s, the journeys'
+# 51 tests 14.3 min), about 76 to 95 minutes a month.
 # Weekly stays the schedule (the owner's answer "23a" of 2026-11-06).
 #
 # What a run does (the input "run" of a run by hand; the weekly run and pull requests do the first):

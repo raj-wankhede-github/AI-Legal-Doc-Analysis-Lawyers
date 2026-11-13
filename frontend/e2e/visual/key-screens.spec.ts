@@ -24,8 +24,10 @@
  * The stack is the journeys' (e2e/README.md, "The stack"): the demo seed and the demo provider (the
  * header shows its *Demo* badge). The run changes data like a journey (a fresh user, a case), so it
  * runs against a test stack, one run at a time. Baselines belong to one operating system and browser
- * build: the committed ones are `win32`, made on Windows with the Chromium of the Playwright version in
- * `package-lock.json`; another platform writes its own with `npm run e2e:visual:update`.
+ * build, with the Chromium of the Playwright version in `package-lock.json`: the committed ones are
+ * `win32`, made on Windows, and `linux`, made on the runner of the CI workflow *Browser journeys*, which
+ * compares them before its journeys (FU-33); another platform writes its own with
+ * `npm run e2e:visual:update`.
  */
 import type { Locator, Page } from '@playwright/test';
 import { CONTENT_TIMEOUT, settle, waitForScrollIdle } from '../support/app';

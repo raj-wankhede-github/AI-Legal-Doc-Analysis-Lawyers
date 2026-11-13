@@ -412,3 +412,19 @@ What that means:
   (the account switcher, the phone drawer, *Continue as* on the sign-in page) keep their initials: their buttons
   are named by the text they show. The screenshot sets show the initials until they are next refreshed, and the
   Hungarian set stays locked.
+
+## Follow-up FU-33 (2026-11-13)
+
+After pull request #65 (FU-25 to FU-32) was merged, the product owner asked, verbatim:
+
+> "implement FU-33 as well."
+
+What that means:
+- **FU-33, Linux baselines of the key screens and a CI run**
+  ([follow-ups.md](../../follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)): one pull request that
+  changes `.github/workflows/browser-journeys.yml`, the CI change this follow-up is about. The workflow compares the
+  five key screens of the Playwright project `visual` with their Linux baselines before the journeys, in the weekly
+  run, a run by hand and a pull request that changes the workflow (the schedule of 2026-11-05 and the answer "23a"
+  stay as they are). A run by hand can also run the screens only or write new Linux baselines (the input `run`). The
+  Linux baselines are written on the CI runner and committed next to the Windows ones, and the runner image is pinned
+  (`ubuntu-26.04`) so that the baselines keep matching it.

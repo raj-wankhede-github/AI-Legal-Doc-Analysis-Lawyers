@@ -20,7 +20,7 @@ downloads only for text with Devanagari characters.
 | `npm run typecheck` | TypeScript only |
 | `npm run e2e` / `npm run e2e:functional` | Playwright, the 49 functional journeys of `e2e/functional/` in Chromium (both scripts run the `functional` project only) against a running, freshly seeded stack with the rate limits off; they change data, so never against the stack the screenshots are captured from; see `e2e/README.md` |
 | `npm run e2e:browsers` | the same journeys in Chromium, Firefox and WebKit one after the other (by hand; `npx playwright install firefox webkit` once) |
-| `npm run e2e:visual` / `npm run e2e:visual:update` | Playwright, the `visual` project (by hand): five key screens compared with their screenshot baselines in `e2e/visual/key-screens.spec.ts-snapshots/` / new baselines of this platform written after an intended change (review and commit them); see `e2e/README.md` |
+| `npm run e2e:visual` / `npm run e2e:visual:update` | Playwright, the `visual` project (by hand, and in the CI workflow *Browser journeys* with Linux baselines): five key screens compared with their screenshot baselines in `e2e/visual/key-screens.spec.ts-snapshots/` / new baselines of this platform written after an intended change (review and commit them); see `e2e/README.md` |
 | `npm run screenshots` / `npm run screenshots:hu` | Playwright, the `screenshots` project (English screenshot set / Hungarian set, which is only overwritten with `E2E_OVERWRITE_HU_SET=1`), see `e2e/README.md` |
 | `npm run screenshots:in` / `screenshots:in:hi` / `screenshots:in:mr` | the Indian demo firm's screenshot sets (`E2E_FIRM=in`, set by the script; English; the Hindi and Marathi subsets) in `docs/images/screenshots-in/`, see `e2e/README.md` |
 
