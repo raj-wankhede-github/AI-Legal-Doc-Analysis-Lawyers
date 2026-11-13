@@ -19,16 +19,18 @@ nothing is mocked. `../playwright.config.ts` has five projects:
   of each screen and carry out no workflow. The project runs only when selected with
   `--project=screenshots`, which the `screenshots*` npm scripts do, so a plain `playwright test` never
   writes into `docs/images/`.
-- **`visual`** (`default: false`, by hand only; since 2026-11-12,
-  [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)): screenshot
-  baselines of five key screens in `visual/`, compared with `toHaveScreenshot()`, in English (leave `E2E_LANG`
-  and `E2E_FIRM` unset, as for the journeys) and Chromium. `npm run e2e:visual` compares, `npm run
+- **`visual`** (`default: false`; since 2026-11-12,
+  [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines), by hand, and in CI
+  since 2026-11-13, [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)):
+  screenshot baselines of five key screens in `visual/`, compared with `toHaveScreenshot()`, in English (leave
+  `E2E_LANG` and `E2E_FIRM` unset, as for the journeys) and Chromium. `npm run e2e:visual` compares, `npm run
   e2e:visual:update` writes new baselines
   ([Screenshot baselines](#screenshot-baselines-visual)). It writes nothing into `docs/images/`.
 
-In CI only the `functional` project runs, in Chromium, weekly and by hand: the workflow *Browser
+In CI the `functional` and `visual` projects run, in Chromium, weekly and by hand: the workflow *Browser
 journeys* (`.github/workflows/browser-journeys.yml`, [below](#in-ci-weekly-and-by-hand);
-[FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). The journeys of 11
+[FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci), and FU-33 for the `visual`
+project). The journeys of 11
 onwards came with
 [FU-23](../../docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)
 and the product owner's answers of 2026-11-05
@@ -66,7 +68,7 @@ Why the suite looks the way it does: [ADR
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `functional/support-mail.ts` | The stack's mail catcher (`E2E_MAIL_API`, [below](#the-mail-catcher-e2e_mail_api)): `mailCatcherAvailable`, `checkMailCatcher`, `waitForMessagesTo`, `deleteMessages`, and the backend's texts of the batch-draft e-mail read from `backend/verdictum/services/draft_emails.py` (`draftEmailTexts`, `readyDraftEmail`) |
 | `visual/key-screens.spec.ts` | The `visual` project: the sign-in page (light and dark), the dashboard, the source drawer and the draft editor compared with their baselines ([Screenshot baselines](#screenshot-baselines-visual)) |
-| `visual/key-screens.spec.ts-snapshots/` | The baselines, `<name>-<platform>.png` (`sign-in`, `sign-in-dark`, `dashboard`, `source-drawer`, `draft-editor`; `win32` committed), written by `npm run e2e:visual:update` |
+| `visual/key-screens.spec.ts-snapshots/` | The baselines, `<name>-<platform>.png` (`sign-in`, `sign-in-dark`, `dashboard`, `source-drawer`, `draft-editor`; `win32` and `linux` committed), written by `npm run e2e:visual:update` (`linux`: by the CI workflow's run by hand `update-linux-baselines`) |
 | `screenshots.spec.ts` | Hungarian demo firm (`E2E_FIRM=hu`, default): English set in `docs/images/screenshots-en/` (`01-login.png` … `26-account-switched.png`), Hungarian set in `docs/images/screenshots/` (`01-login.png` … `22-english-ui.png`) |
 | `screenshots-in.spec.ts` | Indian demo firm (`E2E_FIRM=in`): `docs/images/screenshots-in/en/` (`01-cases-list.png` … `13-language-menu.png`), `hi/` (01, 09, 13) and `mr/` (04, 06, 11) |
 | `support/app.ts` | Worker-scoped signed-in page, navigation, language dropdown, "page is settled" checks, screenshot writer; the demo password (`demoPassword()`) and `CONTENT_TIMEOUT`, which the journeys use too |
@@ -138,7 +140,7 @@ E2E_MAIL_API=http://127.0.0.1:8025 \
 npm run e2e:browsers                                 # the journeys in Chromium, Firefox and WebKit, one after the other
 npm run e2e -- --output=<folder>                     # artifacts in a folder of this run's own
 npm run e2e -- --list                                # list the journeys without running them
-npm run e2e:visual                                   # the key screens compared with their baselines (by hand)
+npm run e2e:visual                                   # the key screens compared with this platform's baselines
 npm run e2e:visual -- --grep "draft editor"          # one screen
 npm run e2e:visual:update                            # write new baselines (review them, then commit)
 npm run screenshots                                  # e2e/screenshots.spec.ts only, English set
@@ -706,9 +708,15 @@ Docker stack (PostgreSQL 17, the worker with Tesseract, AI vision on, the profil
 ### In CI (weekly and by hand)
 
 The workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05) runs the
-`functional` project, in Chromium, against the Docker Compose stack with the demo seed and fresh random
-secrets: weekly on Monday at 03:17 UTC on `main`, by hand, and on a pull request that changes the
-workflow file (the product owner's choice of 2026-11-05). Since pull request #62 its stack runs with
+`functional` project, and since 2026-11-13 the `visual` project before it
+([FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)), in Chromium, against
+the Docker Compose stack with the demo seed and fresh random secrets: weekly on Monday at 03:17 UTC on `main`, by
+hand, and on a pull request that changes the workflow file (the product owner's choice of 2026-11-05). The five key
+screens are compared with their Linux baselines first, on the freshly seeded stack, and the journeys then run also
+when a screen differs; either failing fails the run. A run by hand chooses what it runs with the input `run`:
+`journeys-and-screenshots` (the default, as the weekly run), `screenshots-only` (a few minutes, e.g. a layout
+change on a branch), or `update-linux-baselines` ([Screenshot baselines](#screenshot-baselines-visual)). Since pull
+request #62 its stack runs with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` and sets `E2E_CLI` to the stack's `docker compose … exec -T api
 python -m verdictum.cli`, so the CLI steps of journeys 11 and 15 run too (journey 15's since 2026-11-12). It has
 no mail catcher, so journey 38's e-mail step is skipped there with its annotation, and it has AI vision off
@@ -719,13 +727,17 @@ locally, or in CI on the branch:
 
 ```bash
 gh workflow run browser-journeys.yml --ref <branch>   # or Actions > Browser journeys > Run workflow
+gh workflow run browser-journeys.yml --ref <branch> -f run=screenshots-only   # the five key screens only
 gh run watch                                         # follow it
 ```
 
 A failed run keeps the HTML report and the traces of the failed journeys as the artifact
 `browser-journeys-report` for 5 days (`gh run download <run-id>`); open a trace with `npx playwright
-show-trace <trace.zip>`. The artifact holds the demo accounts' public password and the throwaway stack's
-session cookies, and never a trace or screenshot of the four files that keep none (above).
+show-trace <trace.zip>`. A screen that differs adds its expected, actual and diff images in
+`test-results-visual/` and its own HTML report, `playwright-report-visual/`, to the same artifact (each Playwright
+run empties its output folder and rewrites its report, so the two runs keep theirs apart). The artifact holds the
+demo accounts' public password and the throwaway stack's session cookies, and never a trace or screenshot of the
+four files that keep none (above).
 
 ### Writing a journey
 
@@ -793,8 +805,9 @@ and every default the journeys took is one place to change, except where a row s
 | Journey 19 presses Back at once after signing out, without waiting for the Documents tab or the sign-in page | the step after the sign-out in journey 19 of `functional/accounts.spec.ts` | waiting there again would no longer check the fix of [OB-21](../../docs/open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address) | 20a |
 | Journey 50 (since 2026-11-12, [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) runs in firm C (the AI vision hints show only for Hindi and Marathi uploads), with the proof scans `hi_clean.pdf` and `mr_degraded.pdf` while the switch is on and `mr_clean.pdf` after it is off, and puts firm C's switch back to the seed's value | `FIRM_C_SEED_VISION`, `VISION_ON_SCANS` and `VISION_OFF_SCAN` in `functional/india.spec.ts` (files under `samples/ocr-smoke/`) | other scans of `samples/` with no text layer (a Hungarian one needs a Hungarian firm, and the hints are not shown there); a seed with firm C's switch on needs `FIRM_C_SEED_VISION = true` | default |
 | The demo provider's simulated AI vision text per language (since 2026-11-12, FU-30) | `texts` of `backend/verdictum/ai/demo/vision_texts.json`, read by the backend and by `demoVisionText()` in `functional/support.ts` | another text: the journeys follow it (the backend tests check its form, its marker and its detected language) | default |
-| The weekly CI run of all 49 journeys (the 47 of 2026-11-06 took 16 minutes, their 49 tests 12.0 of them) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 64 to 80 of the 2,000 free minutes a month when weekly) | 23a |
-| The screenshot baselines run by hand only (since 2026-11-12, [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | `default: false` of the `visual` project in `playwright.config.ts`; the npm scripts `e2e:visual` and `e2e:visual:update` in `package.json` | `default: true` runs them with every plain `playwright test`, which then needs baselines of that platform (CI's command is `npm run e2e`, which names its project and would not run them) | default |
+| The weekly CI run of all 49 journeys and the five key screens (19 minutes on 2026-11-13: the screens 21 seconds, the journeys' 51 tests 14.3 minutes; the 47 journeys of 2026-11-06 took 16 minutes) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 76 to 95 of the 2,000 free minutes a month when weekly) | 23a |
+| The screenshot baselines run by hand (since 2026-11-12, [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) and in CI with the journeys, before them (since 2026-11-13, [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) | `default: false` of the `visual` project in `playwright.config.ts`; the npm scripts `e2e:visual` and `e2e:visual:update` in `package.json`; the step "Compare the five key screens with their Linux baselines" and the input `run` in `.github/workflows/browser-journeys.yml` | `default: true` runs them with every plain `playwright test`, which then needs baselines of that platform; without the CI step they run by hand only again; after the journeys instead of before, a budget or setting a journey left changed would show on the screens | default |
+| The CI runner image of *Browser journeys*, which the Linux baselines belong to | `runs-on: ubuntu-26.04` in `.github/workflows/browser-journeys.yml` (pinned, not `ubuntu-latest`, since 2026-11-13) | another image: write the Linux baselines anew on it (`update-linux-baselines`) in the same change | default |
 | Their tolerance | `VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002` (about 26 pixels of a shot) and `VISUAL_THRESHOLD = 0.1` in `playwright.config.ts` | higher: small changes pass unnoticed (at 0.001 one more word in a title, 419 pixels, passed, and a missing 18 px icon, 74 pixels, would; at Playwright's default threshold of 0.2 the brand navy's buttons one shade lighter passed); lower: closer to the noise (no pixel at a threshold of 0.1, 4 at 0) | default |
 | Their screens and fixed content | `visual/key-screens.spec.ts`: one test per screen; `DASHBOARD_USER` and `DASHBOARD_CASE` (the dashboard's fresh lawyer and case), `DATE_TIME` and `MASK_COLOR` (the masks) | another screen: a test with its own baseline; another name or case: new baselines | default |
 | Their language, size, locale and time zone | the `visual` project in `playwright.config.ts` (English, 1440 × 900, `VISUAL_LOCALE` en-GB, `VISUAL_TIMEZONE` Europe/Budapest, light, reduced motion) and its `snapshotPathTemplate` | new baselines | default |
@@ -843,19 +856,32 @@ nothing.
   `<name>-expected.png` (the baseline), `<name>-actual.png` and `<name>-diff.png` (the differing pixels in red);
   with `--reporter=line,html` the HTML report (`frontend/playwright-report/`, git-ignored; `PLAYWRIGHT_HTML_OPEN=never`
   keeps it from starting a server after a failure) shows them side by side and as a slider (`npx playwright
-  show-report`).
+  show-report`). In CI the same images and report are in the artifact `browser-journeys-report`
+  (`test-results-visual/`, `playwright-report-visual/`; [In CI](#in-ci-weekly-and-by-hand)).
 - **When to update the baselines:** after an intended change of a covered screen (the theme, the layout, a text, an
   icon, the version in the navigation, the seed's or the demo provider's content shown there) and after a new
   Playwright version (a new Chromium build). Look at the diff images first, then write new ones with `npm run
   e2e:visual:update` (`--update-snapshots`; one screen with `-- --grep "<title>"`), look at the new PNGs and commit
-  them with the change. A failure nobody intended is a defect: fix the cause, not the baseline.
+  them with the change. Update both committed sets in the same change: the `win32` set on Windows that way, the
+  `linux` set on the CI runner (below). A failure nobody intended is a defect: fix the cause, not the baseline.
 - **One operating system and browser build per baseline:** the file name ends with the platform (`win32`, `linux`,
   `darwin`); fonts, anti-aliasing and Chromium's rendering differ between them, so a baseline of one never checks
   another. The committed `win32` baselines were made on Windows 10 with the Chromium of Playwright 1.64.1 against
-  the development stack. There are no Linux baselines yet: the CI runner needs its own, made on that runner (or in
-  the Playwright Docker image of the same version) by a run by hand of `npm run e2e:visual:update` against its stack,
-  and committed; a weekly CI run of the project would need a step in `.github/workflows/browser-journeys.yml`
-  (both are [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)).
+  the development stack; the committed `linux` baselines (since 2026-11-13,
+  [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) belong to the CI runner:
+  the image `ubuntu-26.04` of *Browser journeys* (pinned in the workflow), the Chromium of the same Playwright version
+  installed there, and the Docker Compose stack. A Linux machine of your own may render them differently (other
+  fonts); compare there only with baselines of your own, not committed. To write new Linux baselines, run the
+  workflow by hand with `update-linux-baselines` on the branch of the change (it runs the five screens with
+  `--update-snapshots` instead of the journeys and uploads all five `*-linux.png` as the artifact
+  `visual-baselines-linux` for 5 days), look at them, then take them over and commit them:
+
+  ```bash
+  gh workflow run browser-journeys.yml --ref <branch> -f run=update-linux-baselines
+  gh run download <run-id> -n visual-baselines-linux -D frontend/e2e/visual/key-screens.spec.ts-snapshots
+  ```
+
+  The run's summary prints the second command with its id. A run by hand with `screenshots-only` then checks them.
 - **Results (2026-11-12):** on the development stack (SQLite, the demo provider, no Tesseract) two unchanged runs in a
   row passed (27 and 29 seconds), two more on a freshly reseeded stack and two with the final tolerance; each test
   passed alone. The brand navy's buttons one shade lighter (`primaryShade` 6 instead of 7 in `src/theme.ts`) failed
@@ -864,6 +890,13 @@ nothing.
   source drawer (3,136 pixels), and a dashboard tile without its icon (`src/pages/DashboardPage.tsx`) the dashboard
   (74 pixels); each change reverted exactly, the runs passed again. A failed dashboard test still deleted its case
   and deactivated its lawyer (the file's `afterEach`).
+- **Results in CI (2026-11-13, the Linux baselines):** the run by hand `update-linux-baselines` passed in 3 min 20 s
+  (the five screens in 14.2 seconds); `journeys-and-screenshots` with the new baselines, on another runner and a
+  freshly seeded stack, passed the five screens in 21.1 seconds and then the 51 journey tests in 14.3 minutes (18 min
+  56 s in all). On a throwaway branch with the brand navy one shade lighter, `screenshots-only` failed the sign-in
+  page (15,150 pixels), the dashboard (4,663), the source drawer (580: the logo under the drawer's overlay, which the
+  Windows run let pass) and the draft editor (6,843), each on both attempts, with the expected, actual and diff
+  images and the HTML report in the artifact; the dark sign-in page passed.
 
 ## Screenshot spec
 

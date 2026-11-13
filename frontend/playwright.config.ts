@@ -16,14 +16,16 @@ import { BROWSER_LOCALE, RUN_LANGUAGE } from './e2e/support/i18n';
  *   `--project=screenshots`); they write `docs/images/`;
  * - `functional-firefox` and `functional-webkit` (`default: false`): the same journeys in desktop
  *   Firefox and WebKit, started by `npm run e2e:browsers` together with `functional`;
- * - `visual` (`default: false`, by hand only; neither `npm run e2e` nor CI runs it): screenshot
- *   baselines of a few key screens in `e2e/visual/`, compared with `toHaveScreenshot()`
- *   (`npm run e2e:visual`; `npm run e2e:visual:update` writes new baselines). It runs in English
+ * - `visual` (`default: false`, so `npm run e2e` does not run it; by hand, and in the CI workflow
+ *   *Browser journeys* before the journeys): screenshot baselines of a few key screens in
+ *   `e2e/visual/`, compared with `toHaveScreenshot()` (`npm run e2e:visual`;
+ *   `npm run e2e:visual:update` writes new baselines). It runs in English
  *   only (E2E_LANG and E2E_FIRM unset, as for the journeys), in Chromium at 1440 × 900 with the
  *   locale en-GB and the time zone Europe/Budapest fixed, and keeps its
  *   baselines next to its spec (`e2e/visual/<spec>-snapshots/<name>-<platform>.png`, never
  *   `docs/images/`). A baseline belongs to one operating system and browser build: the committed
- *   ones are `win32`; a Linux runner needs its own, written there with `npm run e2e:visual:update`.
+ *   ones are `win32` (Windows) and `linux` (the CI runner, written there by the workflow's run by
+ *   hand `update-linux-baselines`).
  *
  * E2E_FIRM picks the demo firm (`hu`, the default, or `in`, the Indian firm) and with it the time
  * zone (Europe/Budapest / Asia/Kolkata). E2E_LANG picks the UI language of the run: `en` (default)
@@ -129,7 +131,7 @@ export default defineConfig({
     {
       name: 'visual',
       testDir: './e2e/visual',
-      // Next to the spec: e2e/visual/key-screens.spec.ts-snapshots/dashboard-win32.png.
+      // Next to the spec: e2e/visual/key-screens.spec.ts-snapshots/dashboard-win32.png (and -linux.png).
       snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{platform}{ext}',
       // Runs only when selected with `--project=visual` (`npm run e2e:visual`).
       default: false,

@@ -55,8 +55,8 @@ left), FU-33 on 2026-11-12 in the work on FU-26. FU-4 to FU-7 and FU-10 were don
 FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for
 drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on
 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on
-2026-11-12 (pull request #65); they are under "Done". The part of FU-28 that needs no Mac was done on 2026-11-13
-(pull request #65); FU-28 stays open for Safari on macOS.
+2026-11-12 (pull request #65), and FU-33 on 2026-11-13 (pull request #66); they are under "Done". The part of
+FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -130,37 +130,76 @@ drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
 
+## Done
+
 ### FU-33: Linux baselines of the key screens and a CI run
 
-- **Status:** Open.
-- **Raised:** 2026-11-12, in the work on FU-26 (pull request #65), which changes nothing in `.github/`.
+- **Status:** Done (2026-11-13, pull request #66), at the product owner's request of 2026-11-13 ("implement FU-33 as
+  well.", [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#follow-up-fu-33-2026-11-13)).
+  - **The workflow** `.github/workflows/browser-journeys.yml` compares the five key screens of the `visual` project
+    with their Linux baselines (`npm run e2e:visual`) before the journeys, on the freshly seeded stack (the journeys
+    change firm settings and users for a while), in the weekly run, a run by hand and a pull request that changes the
+    workflow; the journeys then run also when a screen differs, and either failing fails the run. The screens write
+    to folders of their own, `test-results-visual/` and the report `playwright-report-visual/`, both in the artifact
+    `browser-journeys-report` on a failure (each Playwright run empties its output folder and rewrites its report).
+  - **What a run by hand runs** (the input `run`): `journeys-and-screenshots` (the default, as the weekly run),
+    `screenshots-only`, or `update-linux-baselines`, which writes them with `npm run e2e:visual:update` instead of
+    comparing, skips the journeys, uploads all five `*-linux.png` as the artifact `visual-baselines-linux` (5 days)
+    and prints in its summary the `gh run download` command that takes them over.
+  - **The runner image is pinned:** `runs-on: ubuntu-26.04` instead of `ubuntu-latest` (which pointed at it), because
+    the Linux baselines belong to that image's fonts and libraries; another image needs new baselines. The header of
+    the workflow now says 49 journeys (51 tests) and names journey 15's `expire-lock` step and why journeys 38 and 50
+    skip there.
+  - **The Linux baselines:** `frontend/e2e/visual/key-screens.spec.ts-snapshots/*-linux.png`, written by the run by
+    hand `update-linux-baselines` (run 43366524392: `ubuntu-26.04`, the Chromium of Playwright 1.64.1, the Docker
+    Compose stack with PostgreSQL 17) and looked at before they were committed (the fonts, the masks over the dates,
+    the greeting and the version picker, the person icon of OB-16). The `win32` set is unchanged.
+  - Also: `.gitignore` (the two new folders), the comments of `frontend/playwright.config.ts` and
+    `frontend/e2e/visual/key-screens.spec.ts`, and the documents listed below.
+
+  How it was checked, on GitHub Actions:
+  - the run by hand `update-linux-baselines` passed in 3 min 20 s (the five screens in 14.2 seconds);
+  - a run by hand `journeys-and-screenshots` on the branch with the new baselines, on another runner and a freshly
+    seeded stack: the five screens passed (21.1 seconds), then the 51 journey tests (49 journeys; all passed, no
+    retry); the whole run took 18 min 56 s;
+  - a run by hand `screenshots-only` on a throwaway branch with the brand navy one shade lighter (`primaryShade`
+    light 6 instead of 7 in `frontend/src/theme.ts`) failed as intended: the sign-in page by 15,150 pixels, the
+    dashboard by 4,663, the source drawer by 580 (the logo under the drawer's overlay) and the draft editor by 6,843,
+    each on both attempts (CI retries once); the dark sign-in page passed (its shade was not changed), and the
+    journeys did not run. The artifact `browser-journeys-report` held each screen's expected, actual and diff image
+    and the HTML report; the throwaway branch and the artifact were deleted afterwards. Its first attempt stopped
+    before any test at a Docker Hub error (`502 Bad Gateway` while resolving `docker/dockerfile:1` for the web
+    image) and passed that step when rerun.
+- **Raised:** 2026-11-12, in the work on FU-26 (pull request #65), which changed nothing in `.github/`.
 - **Area:** browser tests (`frontend/e2e/visual/`); the CI workflow *Browser journeys*.
 - **Priority:** Low.
-- **Today:** the Playwright project `visual` compares five key screens with baselines
+- **Before:** the Playwright project `visual` compared five key screens with baselines
   ([FU-26](#fu-26-compare-a-few-key-screens-with-screenshot-baselines)), but only the Windows baselines (`*-win32.png`)
-  exist, and only a run by hand on a Windows machine checks them. A baseline belongs to one operating system and
-  browser build, so the Linux runner of *Browser journeys* would have nothing to compare with, and the workflow does
-  not run the project.
-- **Why it matters:** a layout or theme change is caught only when someone runs `npm run e2e:visual` on Windows before
-  merging; the weekly run would catch it too.
+  existed, and only a run by hand on a Windows machine checked them. A baseline belongs to one operating system and
+  browser build, so the Linux runner of *Browser journeys* had nothing to compare with, and the workflow did not run
+  the project.
+- **Why it matters:** a layout or theme change was caught only when someone ran `npm run e2e:visual` on Windows
+  before merging; the weekly run catches it too now.
 - **Proposal:** make the Linux baselines on the runner: a run by hand of the workflow with a step that runs `npx
   playwright test --project=visual --update-snapshots` against its stack and uploads
   `frontend/e2e/visual/key-screens.spec.ts-snapshots/*-linux.png` as an artifact, reviewed and committed; then a step
   in `.github/workflows/browser-journeys.yml` that runs `npm run e2e:visual` after the journeys (about a minute) and
-  keeps the diff images with the report. Update both sets together whenever a covered screen changes on purpose.
+  keeps the diff images with the report. Update both sets together whenever a covered screen changes on purpose. (The
+  step runs before the journeys instead, on the stack as seeded.)
 - **Size:** Small.
 - **How to check it once done:** the weekly run passes with the Linux baselines, and a deliberate CSS change on a
   branch fails its run by hand with a diff image in the artifact.
-- **Where it is referenced:** [testing.md §6.2 and
+- **Where it is referenced:** [testing.md §1, §6.2, §9, §10 and
   §13](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual),
-  [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual) (the bullet on one operating system
-  and browser build per baseline), [development.md](development.md) (§8.4 and §16), [ADR
-  0018](adr/0018-functional-end-to-end-tests-with-playwright.md), [architecture.md](architecture.md) (§12, the risk of
-  the browser tests), [requirements-traceability.md](requirements-traceability.md) (NF-14 and §10),
-  [vision.md](vision.md) (§12), [workflows.md](workflows.md) (§8), `README.md` (the functional journeys and the
-  roadmap) and FU-26.
-
-## Done
+  [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual) (the projects, the files, the CI
+  section, the defaults and the section on the baselines), [frontend/README.md](../frontend/README.md),
+  [development.md](development.md) (§8.4, §14 and §16),
+  [ADR 0018](adr/0018-functional-end-to-end-tests-with-playwright.md), [architecture.md](architecture.md) (§12, the
+  risk of the browser tests),
+  [requirements-traceability.md](requirements-traceability.md) (NF-14 and §10), [third-party.md](third-party.md),
+  [docs/README.md](README.md), [vision.md](vision.md) (§12), [workflows.md](workflows.md) (§8), `README.md` (the test
+  table, the functional journeys and the roadmap), `CLAUDE.md`, `frontend/playwright.config.ts`, the header of
+  `.github/workflows/browser-journeys.yml` and FU-26.
 
 ### FU-26: Compare a few key screens with screenshot baselines
 
@@ -190,7 +229,7 @@ drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026
     development stack. Linux baselines for the CI runner were not made (CI is `.github/`, out of scope here): how to
     make them, and that a baseline belongs to one operating system and browser build, is in
     [frontend/e2e/README.md](../frontend/e2e/README.md#screenshot-baselines-visual); the CI run is
-    [FU-33](#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run).
+    [FU-33](#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run), done on 2026-11-13 (pull request #66).
 
   How it was checked: on the development stack (SQLite, the demo provider, no Tesseract) the five tests passed twice
   in a row unchanged (27 and 29 seconds), twice more after a fresh reseed of the database, each test alone, and

@@ -187,12 +187,14 @@ stands, with these changes:
   the weekly CI run starts them. The lockout journey runs in Chromium only ("5a").
 - **Screenshot baselines** (since 2026-11-12,
   [FU-26](../follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)): a fifth project, `visual`
-  (Chromium, `default: false`, by hand with `npm run e2e:visual`), compares five key screens with baselines through
+  (Chromium, `default: false`, by hand with `npm run e2e:visual`, and since 2026-11-13 in the CI workflow before the
+  journeys, [FU-33](../follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)), compares five key
+  screens with baselines through
   `toHaveScreenshot()`, in English at 1440×900, with the locale en-GB and the time zone Europe/Budapest fixed by the
   project, with dates and the greeting masked and a tolerance of about 26 pixels (0.002 %) at a colour distance of
   0.1. Its spec and baselines live in `frontend/e2e/visual/`, never in `docs/images/`, so the screenshot specs keep
   writing and the journeys keep checking behaviour; a baseline belongs to one operating system and browser build
-  (`win32` committed, Linux for CI in [FU-33](../follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)).
+  (`win32` committed, and `linux`, written on the CI runner, whose image the workflow pins: `ubuntu-26.04`).
 - **A new development dependency:** `@axe-core/playwright` 4.14.0 (MPL-2.0, [third-party.md](../third-party.md); the
   answer "11a"), which revises "no new dependency" above. Journeys 47 and 48 run its WCAG 2.0 to 2.2 A and AA rules
   next to their own checks, and fail on critical, serious and moderate violations ("12b") unless a documented
@@ -213,7 +215,7 @@ Consequences: the suite covers most workflows of the application in a browser, a
 12.0 minutes in CI and 15.4 locally on the Docker stack on 2026-11-06) and changes more data on its stack (fresh users,
 inactive templates and categories, firm B's India categories); the stack of the journeys must run without rate limits,
 so it must never be a shared or production stack. What the journeys still leave out is in [testing.md
-§13](../testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33. The "Revisit when"
+§13](../testing.md#13-gaps-and-next-steps) and follow-up FU-28. The "Revisit when"
 item on the size of the suite applies now: parallel workers with one firm per worker, or a stack per worker, would
 shorten a run.
 

@@ -273,7 +273,7 @@ independent penetration test. Before production use, work through the
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
 | Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 49 user journeys, 51 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
-| Browser, screenshot baselines, `frontend/e2e/visual/` | Playwright in Chromium against the journeys' stack: five key screens (the sign-in page, light and dark, the dashboard, the source drawer, the draft editor) compared with committed baselines through `toHaveScreenshot()`, dates and the greeting masked (since 2026-11-12, [FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | **5 passed** twice in a row on the local development stack, and twice after a fresh reseed (2026-11-12); a deliberate theme or CSS change failed them with a diff image. By hand only, with Windows baselines; not in CI ([docs/testing.md §6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). |
+| Browser, screenshot baselines, `frontend/e2e/visual/` | Playwright in Chromium against the journeys' stack: five key screens (the sign-in page, light and dark, the dashboard, the source drawer, the draft editor) compared with committed baselines through `toHaveScreenshot()`, dates and the greeting masked (since 2026-11-12, [FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | **5 passed** twice in a row on the local development stack, and twice after a fresh reseed (2026-11-12); a deliberate theme or CSS change failed them with a diff image. By hand with the Windows baselines, and since 2026-11-13 in CI before the journeys with Linux baselines written on the runner ([FU-33](docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)): 5 passed there in two runs, and the brand navy one shade lighter failed four of them with diff images ([docs/testing.md §6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
 
@@ -359,7 +359,7 @@ cd frontend && npx playwright install chromium   # once
 npm run e2e                                      # = npm run e2e:functional (default target http://localhost:5173)
 npm run e2e -- --grep "07 switcher"              # one journey
 npm run e2e:browsers                             # by hand: Chromium, Firefox and WebKit (npx playwright install firefox webkit)
-npm run e2e:visual                               # by hand: five key screens compared with their screenshot baselines
+npm run e2e:visual                               # five key screens compared with their screenshot baselines
 ```
 
 The journeys change data (cases, questions, drafts, templates, fresh users, firm-wide settings for a while), so they
@@ -375,11 +375,13 @@ browser-journeys.yml`; the product owner's choice of 2026-11-05,
 [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions minutes; run them
 by hand before merging a change to a screen they cover. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
 most of them fixed in the same change; what they still leave out is in [docs/testing.md
-§13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33. Since 2026-11-12 the project `visual`
-(`npm run e2e:visual`, by hand, with Windows baselines) also compares how five key screens look (the sign-in page,
-light and dark, the dashboard, the source drawer and the draft editor) with screenshot baselines
+§13](docs/testing.md#13-gaps-and-next-steps) and follow-up FU-28. Since 2026-11-12 the project `visual`
+(`npm run e2e:visual`) also compares how five key screens look (the sign-in page, light and dark, the dashboard,
+the source drawer and the draft editor) with screenshot baselines
 ([FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines), [docs/testing.md
-§6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). Each journey in
+§6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)): by hand with the Windows
+baselines, and since 2026-11-13 in the same CI runs as the journeys, before them, with Linux baselines written on
+the CI runner ([FU-33](docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)). Each journey in
 detail: [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright); the stack they need, the
 data policy, the defaults that can be changed and how to write one:
 [frontend/e2e/README.md](frontend/e2e/README.md#functional-journeys); the decision: [ADR
@@ -773,7 +775,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md)). In CI weekly and by hand since
   2026-11-05 (`.github/workflows/browser-journeys.yml`). The work fixed eight defects it found (OB-8 to OB-15) and
   added new recovery codes and the test-only CLI command `expire-invitation`. Since 2026-11-12 five key screens are
-  also compared with screenshot baselines, by hand (`npm run e2e:visual`, FU-26).
+  also compared with screenshot baselines, by hand (`npm run e2e:visual`, FU-26), and since 2026-11-13 in the
+  weekly CI run too (FU-33).
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
   `make stack-seed`) loads two fictional Hungarian firms (and, since phase 3, an Indian one), their users,
   categories, default templates and cases, and the sample case with its documents, analyses, questions and drafts,
@@ -871,10 +874,10 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
    [FU-30](docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)), and run
    in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); since
    2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed) and five key screens are compared
-   with Windows screenshot baselines by hand
-   ([FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)); what they leave out is in
-   [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-ups FU-28 and FU-33 (Safari on macOS,
-   Linux baselines and a CI run of the screenshot comparison).
+   with screenshot baselines
+   ([FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)), since 2026-11-13 also
+   in CI ([FU-33](docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)); what they leave out
+   is in [docs/testing.md §13](docs/testing.md#13-gaps-and-next-steps) and follow-up FU-28 (Safari on macOS).
 3. **Independent security review and penetration test.**
 4. **Malware scanning of uploads**, e.g. ClamAV in the ingestion job.
 5. **E-mail delivery of invitations, and a password-reset flow.** The SMTP delivery exists since 2026-11-02, used
@@ -890,7 +893,7 @@ happens today, a proposal and how to check it. They include:
 
 - comparing Sonnet 5.5 and Haiku 5.5 with Opus 5.5 per feature before a firm moves off Opus;
 - the native-speaker review of the newer Hindi and Marathi texts (skipped for now by the product owner);
-- the gaps the Playwright journeys leave (FU-28 and FU-33).
+- the gap the Playwright journeys leave in Safari on macOS (FU-28).
 
 The longer-term product roadmap is in [docs/vision.md §9](docs/vision.md#9-v1-this-repository-compared-with-the-full-product).
 It covers SSO, large-case retrieval, firm letterhead in DOCX, linked legal sources, streaming answers and
