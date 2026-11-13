@@ -1,16 +1,29 @@
-# Verdictum browser journeys: the 47 functional Playwright journeys (49 tests) of frontend/e2e/functional/ (ADR
-# 0018) in Chromium against the Docker Compose stack (PostgreSQL 17, the worker with Tesseract, Caddy) with the demo
-# seed and the offline demo provider (no Claude API call). Every journey invites a fresh user (the owner's answer
-# "6b" of 2026-11-05), so this throwaway stack runs with VERDICTUM_RATE_LIMIT_ENABLED=false (never in production;
-# the per-account lockout stays on), and E2E_CLI lets journey 11 expire an invitation with the stack's command line.
+# Verdictum browser journeys: the 49 functional Playwright journeys (51 tests) of frontend/e2e/functional/ (ADR
+# 0018) and the screenshot baselines of five key screens (the project `visual`, frontend/e2e/visual/; FU-26, FU-33)
+# in Chromium against the Docker Compose stack (PostgreSQL 17, the worker with Tesseract, Caddy) with the demo seed
+# and the offline demo provider (no Claude API call). Every journey invites a fresh user (the owner's answer "6b" of
+# 2026-11-05), so this throwaway stack runs with VERDICTUM_RATE_LIMIT_ENABLED=false (never in production; the
+# per-account lockout stays on), and E2E_CLI lets journey 11 expire an invitation and journey 15 end a sign-in lock
+# with the stack's command line. Without a mail catcher (E2E_MAIL_API) journey 38 skips its e-mail step, and with
+# AI vision off (the default) journey 50 skips; both annotate the run.
 #
 # When (the product owner's choice of 2026-11-05, "Weekly and by hand please"; FU-24):
 # * weekly, on Monday at 03:17 UTC (08:47 in India, 04:17 or 05:17 in Budapest), on main;
 # * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
 # * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
 # Not on other pushes or pull requests (Actions minutes are limited): the ten journeys of 2026-11-05 took about 5
-# minutes a run; the 47 since pull request #61 take about 16 (15 min 56 s on 2026-11-06, the tests 12.0 min).
+# minutes a run; the 47 since pull request #61 took about 16 (15 min 56 s on 2026-11-06, the tests 12.0 min).
 # Weekly stays the schedule (the owner's answer "23a" of 2026-11-06).
+#
+# What a run does (the input "run" of a run by hand; the weekly run and pull requests do the first):
+# * journeys-and-screenshots: the five key screens are compared with their Linux baselines first, on the freshly
+#   seeded stack, then the journeys run, also when a screen differs; either failing fails the run;
+# * screenshots-only: only the five key screens (a few minutes; e.g. to check a layout change on a branch);
+# * update-linux-baselines: writes new Linux baselines on this runner instead of comparing them and uploads them as
+#   the artifact visual-baselines-linux, to review and commit (frontend/e2e/README.md, "Screenshot baselines").
+# A baseline belongs to one operating system and browser build: the committed `*-linux.png` were written by this
+# workflow on the runner image below with the Chromium of the Playwright version in frontend/package-lock.json.
+# After a Playwright update or a move to another runner image, write them anew with update-linux-baselines.
 #
 # Third-party actions are pinned to full commit SHAs (tag in the trailing comment), as in ci.yml; Dependabot keeps
 # them current. The workflow token is read-only.
@@ -21,6 +34,15 @@ on:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
+    inputs:
+      run:
+        description: What to run
+        type: choice
+        default: journeys-and-screenshots
+        options:
+          - journeys-and-screenshots
+          - screenshots-only
+          - update-linux-baselines
   pull_request:
     paths:
       - .github/workflows/browser-journeys.yml
@@ -39,11 +61,14 @@ env:
 jobs:
   journeys:
     name: Browser journeys
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: the Linux screenshot baselines belong to this image (its fonts and libraries).
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
       VERDICTUM_IMAGE_PREFIX: verdictum-e2e
       VERDICTUM_IMAGE_TAG: ${{ github.sha }}
+      # The schedule and pull requests have no inputs: they run both.
+      RUN: ${{ inputs.run || 'journeys-and-screenshots' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,13 +131,60 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install (lockfile, no install scripts) and Chromium
+        id: install
         working-directory: frontend
         run: |
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
 
-      # CI is set by GitHub: one retry, forbidOnly and the HTML report (frontend/playwright.config.ts).
-      - name: Run the 47 journeys
+      # CI is set by GitHub: one retry, forbidOnly and the HTML report (frontend/playwright.config.ts). The screens
+      # come first, on the freshly seeded stack the baselines were written on (the journeys change firm settings and
+      # users for a while); they make a fresh lawyer and a case and remove them again. Their report and results go
+      # to folders of their own, because each Playwright run empties its output folder and rewrites its report.
+      - name: Compare the five key screens with their Linux baselines
+        if: env.RUN != 'update-linux-baselines'
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://localhost:8080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-visual
+        run: npm run e2e:visual -- --output=test-results-visual
+
+      # Writes a baseline only where none exists or the screen differs beyond the tolerance (Playwright's
+      # `--update-snapshots`, "changed"); the artifact holds all five Linux baselines of the run.
+      - name: Write new Linux baselines of the five key screens
+        if: env.RUN == 'update-linux-baselines'
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://localhost:8080
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-visual
+        run: npm run e2e:visual:update -- --output=test-results-visual
+
+      # The baselines show the fictional seed's content and a lawyer of this run; nothing secret. Kept briefly.
+      - name: Upload the new Linux baselines
+        if: env.RUN == 'update-linux-baselines'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baselines-linux
+          path: frontend/e2e/visual/key-screens.spec.ts-snapshots/*-linux.png
+          retention-days: 5
+          if-no-files-found: error
+
+      - name: How to take over the new baselines
+        if: env.RUN == 'update-linux-baselines'
+        run: |
+          dir=frontend/e2e/visual/key-screens.spec.ts-snapshots
+          {
+            echo "### New Linux baselines of the key screens"
+            echo "Review them, then from the repository root:"
+            echo '```'
+            echo "gh run download $GITHUB_RUN_ID -n visual-baselines-linux -D $dir"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Also after a screen differed, but not when an earlier step (the stack, the install) failed or a run by hand
+      # asked for the screens only.
+      - name: Run the 49 journeys
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.RUN == 'journeys-and-screenshots' }}
         working-directory: frontend
         env:
           E2E_BASE_URL: http://localhost:8080
@@ -123,8 +195,9 @@ jobs:
       # public password, session cookies of this throwaway stack and the fictional seed's content (the files that
       # type fresh users' passwords or show TOTP keys and recovery codes, mfa.spec.ts, accounts.spec.ts,
       # users.spec.ts and admin-mfa.spec.ts, keep no trace or screenshot, but their error-context.md can show such a
-      # value of this throwaway stack). Kept briefly.
-      - name: Upload the Playwright report and traces
+      # value of this throwaway stack). A screen that differs leaves its expected, actual and diff images in
+      # test-results-visual/ and in the report playwright-report-visual/. Kept briefly.
+      - name: Upload the Playwright reports and traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -132,6 +205,8 @@ jobs:
           path: |
             frontend/playwright-report/
             frontend/test-results/
+            frontend/playwright-report-visual/
+            frontend/test-results-visual/
           retention-days: 5
           if-no-files-found: ignore
 

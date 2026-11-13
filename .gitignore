@@ -17,6 +17,8 @@ frontend/dist/
 frontend/coverage/
 frontend/test-results/
 frontend/playwright-report/
+frontend/test-results-visual/
+frontend/playwright-report-visual/
 frontend/blob-report/
 *.tsbuildinfo
 
