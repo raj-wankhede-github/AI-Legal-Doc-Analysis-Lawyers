@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-37 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-38 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,24 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-38: Copy a template
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** templates (`backend/verdictum/api/templates.py`, `frontend/src/pages/TemplateEditorPage.tsx`).
-- **Priority:** Low.
-- **Today:** a template can be created, edited (each save is a new version), deactivated and, while no draft uses
-  it, deleted. A variant (another court, a shorter payment demand) means a new template from scratch: up to 20
-  sections with instructions of up to 4,000 characters each.
-- **Why it matters:** firms keep families of similar templates; copying one is the usual way to start a variant.
-- **Proposal:** *Copy template* on the template page (`POST /api/templates/{id}/copy` or a prefilled *New template*
-  form): the same sections, filters and language, the name with "(copy)", version 1, inactive until saved;
-  audited like a new template.
-- **Size:** Small.
-- **How to check it once done:** backend tests (admin only, another firm's template gives 404, the copy is
-  independent of the original), a Vitest case and a journey step.
-- **Where it is referenced:** this file only.
 
 ### FU-39: Sort the cases list and filter it by case type and stage
 
@@ -346,6 +328,30 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-38: Copy a template
+
+- **Status:** Done (2026-11-16, pull request #71). `POST /api/templates/{id}/copy` (administrators, like other
+  template writes) with an optional `{name}` creates version 1 of a copy with the same description, filters, language,
+  starter flag and sections, INACTIVE so that it is not offered in the draft picker until the administrator activates
+  it; audited `template.created` with the source template and version. *Copy template* on the template page (disabled
+  while the form has unsaved changes) names the copy with the interface language's suffix, opens it and says so.
+  Checked with new cases of `test_templates_api.py` (permissions, another firm's template 404, independence of the
+  copy) and of the template page and API tests in Vitest.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** templates (`backend/verdictum/api/templates.py`, `frontend/src/pages/TemplateEditorPage.tsx`).
+- **Priority:** Low.
+- **Today:** a template can be created, edited (each save is a new version), deactivated and, while no draft uses
+  it, deleted. A variant (another court, a shorter payment demand) means a new template from scratch: up to 20
+  sections with instructions of up to 4,000 characters each.
+- **Why it matters:** firms keep families of similar templates; copying one is the usual way to start a variant.
+- **Proposal:** *Copy template* on the template page (`POST /api/templates/{id}/copy` or a prefilled *New template*
+  form): the same sections, filters and language, the name with "(copy)", version 1, inactive until saved;
+  audited like a new template.
+- **Size:** Small.
+- **How to check it once done:** backend tests (admin only, another firm's template gives 404, the copy is
+  independent of the original), a Vitest case and a journey step.
+- **Where it is referenced:** this file only.
 
 ### FU-37: Export AI usage and costs per case as CSV
 

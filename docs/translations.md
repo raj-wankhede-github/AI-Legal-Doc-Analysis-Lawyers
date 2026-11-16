@@ -58,12 +58,12 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
-| `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
+| `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 494 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,730** | | | |
+| **Total** | **1,733** | | | |
 
-The 1,730 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,733 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -108,17 +108,9 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible
-description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint
-of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
-
-keys, listed below), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of
-the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`). Both
-translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21
-for the English default (placeholder examples, missing-data marker hints, the illustrative label) were machine-written
-that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
 "wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for
@@ -300,6 +292,15 @@ interface language. For example `admin:usage.export_done` Hindi "AI उपयो
 वापराची CSV फाइल डाउनलोड झाली.", Hungarian "Az MI-használat CSV-fájlja letöltve."; the audit label
 `admin:audit.actions.usage_exported` ("AI usage exported", without a sentence end) Hindi "AI उपयोग निर्यात किया
 गया", Marathi "AI वापर निर्यात केला", Hungarian "MI-használat exportálva".
+
+The Hindi and Marathi texts of the 3 keys of the copy of a template of 2026-11-16
+([FU-38](follow-ups.md#fu-38-copy-a-template)) are machine-written, **native review pending**; the Hungarian ones
+were written with the English ones. *Copy* (the noun) is प्रति in Hindi and प्रत in Marathi; *template* stays
+टेम्पलेट and नमुना, *draft* मसौदा and मसुदा, and the switch is named by its label “सक्रिय” (*Active*), as in
+`templates:editor.inactive_notice`. `templates:editor.copy` is Hindi "टेम्पलेट की प्रति बनाएँ", Marathi "नमुन्याची
+प्रत तयार करा", Hungarian "Sablon másolása"; `editor.copy_suffix`, added to the copy's name by the editor, is
+"(प्रति)", "(प्रत)" and "(másolat)"; `editor.copied` ("The copy was made and opened. …") Hindi "प्रति बना दी गई
+और खोल दी गई। …", Marathi "प्रत तयार झाली आणि उघडली. …", Hungarian "A másolat elkészült és megnyílt. …".
 
 **Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
 sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from

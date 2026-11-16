@@ -14,7 +14,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { IconAlertCircle, IconDeviceFloppy, IconInfoCircle, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAlertCircle, IconCopy, IconDeviceFloppy, IconInfoCircle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -24,6 +24,8 @@ import {
   MAX_TEMPLATE_NAME,
   MAX_TEMPLATE_SECTIONS,
   TEMPLATE_IN_USE,
+  copyTemplateName,
+  useCopyTemplate,
   useCreateTemplate,
   useDeactivateTemplate,
   useDeleteTemplate,
@@ -104,7 +106,7 @@ export interface TemplateFormProps {
 }
 
 /**
- * Admin editor of a drafting template (create / replace / deactivate / delete permanently). The
+ * Admin editor of a drafting template (create / replace / copy / deactivate / delete permanently). The
  * permanent delete is offered only for a template no draft of the firm was made from (`draft_count` 0);
  * for one that drafts use, a note says why it can only be deactivated.
  */
@@ -123,6 +125,7 @@ export function TemplateForm({ template }: TemplateFormProps) {
   const deactivateMutation = useDeactivateTemplate(template?.id ?? 'new');
   const deleteMutation = useDeleteTemplate(template?.id ?? 'new');
   const reviewMutation = useUpdateTemplate(template?.id ?? 'new');
+  const copyMutation = useCopyTemplate(template?.id ?? 'new');
   const notifyError = useNotifyError();
   const mutation = template ? updateMutation : createMutation;
 
@@ -200,6 +203,24 @@ export function TemplateForm({ template }: TemplateFormProps) {
     release();
     notifySuccess(t('editor.deleted'));
     void navigate('/templates', { replace: true });
+  };
+
+  /**
+   * "Copy template": the server makes an inactive copy of the stored template (version 1), named after the
+   * original with the UI language's suffix; the editor then opens the copy. Disabled while the form has
+   * unsaved changes, which the copy would not contain.
+   */
+  const copy = async (): Promise<void> => {
+    if (!template || copyMutation.isPending) return;
+    let copied: Template;
+    try {
+      copied = await copyMutation.mutateAsync(copyTemplateName(template.name, t('editor.copy_suffix')));
+    } catch (error) {
+      notifyError(error);
+      return;
+    }
+    notifySuccess(t('editor.copied'));
+    void navigate(`/templates/${encodeURIComponent(copied.id)}`);
   };
 
   const sectionsError = errors['sections'];
@@ -362,6 +383,18 @@ export function TemplateForm({ template }: TemplateFormProps) {
                 <Button type="submit" leftSection={<IconDeviceFloppy size={16} />} loading={mutation.isPending}>
                   {template ? t('editor.save') : t('editor.create')}
                 </Button>
+                {template && (
+                  <Button
+                    variant="default"
+                    leftSection={<IconCopy size={16} aria-hidden="true" />}
+                    disabled={dirty}
+                    loading={copyMutation.isPending}
+                    onClick={() => void copy()}
+                    data-testid="template-copy"
+                  >
+                    {t('editor.copy')}
+                  </Button>
+                )}
               </Group>
               {template && (template.is_active || draftCount === 0) && (
                 <Group gap="sm">

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { emptyResponse, installFetchMock } from '../../test/fetchMock';
-import { cleanTemplateFilters, normalizeTemplate, templateKeys, templatesApi } from '../templates';
+import {
+  cleanTemplateFilters,
+  copyTemplateName,
+  MAX_TEMPLATE_NAME,
+  normalizeTemplate,
+  templateKeys,
+  templatesApi,
+} from '../templates';
 
 const TEMPLATE = {
   id: '77777777-7777-4777-8777-777777777701',
@@ -79,5 +86,19 @@ describe('template list language filter', () => {
 
     await templatesApi.list({});
     expect(api.callsTo('GET', '/api/templates')[1]?.url.search).toBe('');
+  });
+});
+
+describe('copyTemplateName (FU-38)', () => {
+  it('adds the suffix and shortens the original so that the name stays within the limit', () => {
+    expect(copyTemplateName('Kereset', '(másolat)')).toBe('Kereset (másolat)');
+    expect(copyTemplateName('कायदेशीर नोटीस', '(प्रत)')).toBe('कायदेशीर नोटीस (प्रत)');
+    const cut = copyTemplateName(`${'x'.repeat(190)} end of name`, '(copy)');
+    expect(cut).toBe(`${'x'.repeat(190)} en (copy)`);
+    expect(Array.from(cut)).toHaveLength(MAX_TEMPLATE_NAME);
+    // Counted in code points, as the server counts them, and never splitting one.
+    const astral = copyTemplateName('𝒜'.repeat(250), '(copy)');
+    expect(Array.from(astral)).toHaveLength(MAX_TEMPLATE_NAME);
+    expect(astral.endsWith('𝒜 (copy)')).toBe(true);
   });
 });

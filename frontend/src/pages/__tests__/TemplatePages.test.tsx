@@ -499,6 +499,65 @@ describe('TemplateEditorPage – admin editor', () => {
     expect(api.callsTo('DELETE', DETAIL_PATH)).toHaveLength(1);
   });
 
+  it('copies a template with the suffix of the UI language and opens the inactive copy (FU-38)', async () => {
+    const COPY_ID = '70000000-0000-4000-8000-000000000042';
+    const copied = makeTemplate({
+      id: COPY_ID,
+      name: 'Fizetési felszólítás (ügyvédi) (másolat)',
+      is_active: false,
+      version: 1,
+      draft_count: 0,
+    });
+    const api = setup()
+      .on('GET', DETAIL_PATH, () => jsonResponse(makeTemplate({ draft_count: 2 })))
+      .on('POST', `${DETAIL_PATH}/copy`, () => jsonResponse(copied, { status: 201 }))
+      .on('GET', `/api/templates/${COPY_ID}`, () => jsonResponse(copied));
+    const { user } = renderEditor(makeAdmin());
+    const name = await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi)');
+    const copy = screen.getByRole('button', { name: 'Sablon másolása' });
+    // Not while the form has unsaved changes, which the copy would not contain.
+    await enterText(user, name, ' (új)');
+    expect(copy).toBeDisabled();
+    await user.clear(name);
+    await enterText(user, name, 'Fizetési felszólítás (ügyvédi)');
+    expect(copy).toBeEnabled();
+
+    await user.click(copy);
+    await waitFor(() => expect(api.callsTo('POST', `${DETAIL_PATH}/copy`)).toHaveLength(1));
+    expect(api.callsTo('POST', `${DETAIL_PATH}/copy`)[0]?.body).toEqual({
+      name: 'Fizetési felszólítás (ügyvédi) (másolat)',
+    });
+    expect(await screen.findByText(/A másolat elkészült és megnyílt\. Inaktív/)).toBeInTheDocument();
+    // The editor now shows the copy: its name, the inactive notice and version 1.
+    expect(await screen.findByDisplayValue('Fizetési felszólítás (ügyvédi) (másolat)')).toBeInTheDocument();
+    expect(screen.getByTestId('template-inactive')).toBeInTheDocument();
+    expect(screen.getByTestId('template-version-info')).toHaveTextContent('v1');
+  });
+
+  it('[en] names a copy "(copy)" and keeps a long name within the limit', async () => {
+    const long = 'A'.repeat(198);
+    const api = setup()
+      .on('GET', DETAIL_PATH, () => jsonResponse(makeTemplate({ name: long })))
+      .on('POST', `${DETAIL_PATH}/copy`, () => errorResponse(403, 'forbidden'));
+    const { user } = renderEditor(makeAdmin({ locale: 'en' }));
+    await screen.findByDisplayValue(long);
+    await user.click(screen.getByRole('button', { name: 'Copy template' }));
+    await waitFor(() => expect(api.callsTo('POST', `${DETAIL_PATH}/copy`)).toHaveLength(1));
+    const sent = (api.callsTo('POST', `${DETAIL_PATH}/copy`)[0]?.body as { name: string }).name;
+    expect(sent).toBe(`${'A'.repeat(193)} (copy)`);
+    expect(sent).toHaveLength(200);
+    // A refused copy stays in the editor of the original.
+    expect(await screen.findByText(/permission/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
+  });
+
+  it('offers no copy to non-admins', async () => {
+    setup().on('GET', DETAIL_PATH, makeTemplate());
+    renderEditor(makeMe());
+    expect(await screen.findByTestId('template-read-only')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sablon másolása' })).not.toBeInTheDocument();
+  });
+
   it('treats a malformed id as not found without calling the API', async () => {
     const api = setup();
     renderEditor(makeAdmin(), 't1');

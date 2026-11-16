@@ -553,7 +553,7 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Read the Q&A history | `GET /api/cases/{id}/qa` | any | viewer | no (404) |
 | Export the Q&A history to Word | `GET /api/cases/{id}/qa/export.docx` | any | viewer | no (404) |
 | Browse templates | `GET /api/templates…` | any (the list shows inactive templates to admins only; a single template is readable by id whatever its state) | n/a | n/a |
-| Create, replace, deactivate or permanently delete templates | `POST`, `PUT`, `DELETE /api/templates…` | admin | n/a | n/a |
+| Create, copy, replace, deactivate or permanently delete templates | `POST`, `PUT`, `DELETE /api/templates…`, `POST /api/templates/{id}/copy` | admin | n/a | n/a |
 | Create a draft | `POST /api/cases/{id}/drafts` | any | editor | no (404) |
 | Read drafts and versions | `GET /api/cases/{id}/drafts`, `/drafts/{id}…` | any | viewer | no (404) |
 | Edit, revise or rename a draft | `POST /drafts/{id}/versions`, `/revise`, `PATCH` | any | editor | no (404) |
@@ -729,6 +729,7 @@ Sablonok (`/templates`, `/templates/:templateId`).
 
 - **Viewing.** Lawyers and assistants see templates read-only.
 - **Editing.** Admins create, replace, deactivate and permanently delete templates (`POST`, `PUT`, `DELETE /api/templates`, `DELETE …?permanent=true`).
+- **Copying.** *Copy template* in the editor (since 2026-11-16; disabled while the form has unsaved changes) makes a copy of the stored template, named after it with "(copy)" in the interface language, and opens it: the same sections, filters, language and description, version 1, inactive. A variant (another court, a shorter demand) starts from it; it is offered for new drafts once the admin switches on *Active* and saves it (`POST /api/templates/{id}/copy`, audited as `template.created` with the source template's id).
 - **Structure.** A template has 1–20 sections. Each section is either:
   - `fixed`: firm boilerplate with allowlisted placeholders;
   - `ai`: instructions for Claude, with an optional `required: false` that lets the draft continue with a flagged placeholder if the section cannot be written.

@@ -672,7 +672,7 @@ only from the case role.
 | View case metadata without membership | `GET /api/cases/{id}` | Yes (metadata only) | No (404) | No (404) |
 | Manage members of any firm case (including adding themselves; audited `self_added`) | `POST/PATCH/DELETE /api/cases/{id}/members…` | Yes | owner only | owner only |
 | Read templates | `GET /api/templates`, `GET /api/templates/{id}` | Yes (inactive too) | Yes | Yes |
-| Create, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
+| Create, copy, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…`, `POST /api/templates/{id}/copy` | Yes | No (403) | No (403) |
 | Directory, taxonomy, meta | `GET /api/users/directory`, `/api/taxonomy`, `/api/meta` | Yes | Yes | Yes |
 | Own account (profile, password, MFA, sessions) | `/api/auth/*` | Yes | Yes | Yes |
 | Admin console: users, invitations, settings and budget, usage and its CSV, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |

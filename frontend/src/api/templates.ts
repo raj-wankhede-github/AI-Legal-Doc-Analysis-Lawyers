@@ -7,6 +7,7 @@
  * - `GET    /api/templates/{id}` → {@link Template}
  * - `POST   /api/templates` (admin) → 201 {@link Template}
  * - `PUT    /api/templates/{id}` (admin) → {@link Template} (full replacement, bumps `version`)
+ * - `POST   /api/templates/{id}/copy` (admin) → 201 {@link Template} (an inactive copy at version 1)
  * - `DELETE /api/templates/{id}` (admin) → 204 (soft deactivation; existing drafts keep it)
  * - `DELETE /api/templates/{id}?permanent=true` (admin) → 204 (deleted for good; only while no draft of
  *   the firm was made from it, else 409 `template_in_use`)
@@ -242,6 +243,8 @@ export const templatesApi = {
     normalizeTemplateOrThrow(await api.post<unknown>('/api/templates', body)),
   update: async (templateId: Id, body: TemplateInput): Promise<Template> =>
     normalizeTemplateOrThrow(await api.put<unknown>(apiPath`/api/templates/${templateId}`, body)),
+  copy: async (templateId: Id, name: string): Promise<Template> =>
+    normalizeTemplateOrThrow(await api.post<unknown>(apiPath`/api/templates/${templateId}/copy`, { name })),
   deactivate: (templateId: Id): Promise<void> => api.delete(apiPath`/api/templates/${templateId}`),
   deletePermanently: (templateId: Id): Promise<void> =>
     api.delete(apiPath`/api/templates/${templateId}`, { query: { permanent: 'true' } }),
@@ -285,6 +288,31 @@ export function useUpdateTemplate(templateId: Id) {
     mutationFn: (body: TemplateInput) => templatesApi.update(templateId, body),
     onSuccess: async (template) => {
       queryClient.setQueryData(templateKeys.detail(templateId), template);
+      await queryClient.invalidateQueries({ queryKey: templateKeys.lists() });
+    },
+  });
+}
+
+/**
+ * The name of a copy: the original name and `suffix` (such as "(copy)" in the UI language), the original
+ * shortened so that the whole name stays within {@link MAX_TEMPLATE_NAME} characters (code points, as the
+ * server counts them; the server also cuts a longer name).
+ */
+export function copyTemplateName(name: string, suffix: string): string {
+  const tail = ` ${suffix}`;
+  const room = Math.max(0, MAX_TEMPLATE_NAME - Array.from(tail).length);
+  const chars = Array.from(name);
+  const base = chars.length > room ? chars.slice(0, room).join('').trimEnd() : name;
+  return `${base}${tail}`;
+}
+
+/** Copies a template (an inactive copy at version 1); the copy's detail is cached and the lists reload. */
+export function useCopyTemplate(templateId: Id) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => templatesApi.copy(templateId, name),
+    onSuccess: async (template) => {
+      queryClient.setQueryData(templateKeys.detail(template.id), template);
       await queryClient.invalidateQueries({ queryKey: templateKeys.lists() });
     },
   });

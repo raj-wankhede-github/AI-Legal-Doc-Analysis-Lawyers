@@ -653,7 +653,7 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
 | `language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_templates_language`, migration `0002`). The API accepts one of the firm profile's output languages (a stored language is kept on `PUT`); `hu` for every Hungarian template |
 | `sections` | JSON | Ordered section definitions (§7.4) |
-| `is_active` | boolean | `DELETE /api/templates/{id}` deactivates a template; `?permanent=true` deletes the row instead, only while no draft refers to it (§10) |
+| `is_active` | boolean | `DELETE /api/templates/{id}` deactivates a template; `?permanent=true` deletes the row instead, only while no draft refers to it (§10). A copy (`POST /api/templates/{id}/copy`) starts inactive, at `version` 1 |
 | `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter`; clearing it on `PUT` (*Mark as reviewed*) also removes the starter notice from the start of `description` (`legal_content.strip_starter_disclaimer`) |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |

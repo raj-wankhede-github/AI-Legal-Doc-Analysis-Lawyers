@@ -909,6 +909,7 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 | GET | `/api/templates/{template_id}` | Full, any firm role | — | — | 200 |
 | POST | `/api/templates` | Full; firm `admin` | yes | — | 201 |
 | PUT | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 200 |
+| POST | `/api/templates/{template_id}/copy` | Full; firm `admin` | yes | — | 201 |
 | DELETE | `/api/templates/{template_id}` (`?permanent=true`: for good) | Full; firm `admin` | yes | — | 204 |
 
 **`GET /api/templates`**
@@ -950,6 +951,14 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 - **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved. `language` and `is_starter` left out keep their stored values; the stored language is accepted even when the profile no longer allows it. Clearing the starter flag (`is_starter: false` on a starter template, *Mark as reviewed*) also removes the starter notice ("Starter template – must be reviewed by an advocate before use…", in the template's language) from the start of the description.
 - **Existing drafts:** stored draft versions never change. `drafts.template_version` records the template version a draft was generated from. A later AI revision of a section reads that section's *current* template instructions.
 - **Audit:** `template.updated` (with `language` and `is_starter`).
+
+**`POST /api/templates/{template_id}/copy`**
+
+- **Body** (optional, since 2026-11-16, [FU-38](follow-ups.md#fu-38-copy-a-template)): `{name?}`, non-blank, at most 400 characters; no other field.
+- **Behaviour:** creates a new template of the firm with the source's description, `case_type`, `procedural_stage`, `objective`, `language`, `is_starter` and sections, at `version` 1 and **inactive** (`is_active: false`), so it is not offered for new drafts until an administrator switches it on and saves it. The copy shares nothing with the source: later changes of either leave the other as it is. `name` is cut to 200 characters; without it the copy keeps the source's name. The editor sends the source's name with a suffix in the user's interface language ("(copy)", "(másolat)", "(प्रति)", "(प्रत)"), shortening the source's name so that the whole name fits. Nothing is validated again: a taxonomy key deactivated since, or a stored language the profile no longer allows, is copied as it is, and the next `PUT` of the copy validates as usual. The source may be active or inactive.
+- **Returns:** `201` with the copy's `TemplateOut` (`draft_count` 0).
+- **Errors:** `404 not_found` for another firm's template, as for an unknown id; `403 forbidden` for lawyers and assistants; `422 validation_error` for a blank or too long `name` or an unknown field.
+- **Audit:** `template.created` with `{version: 1, sections, is_active: false, language, is_starter, source_template_id, source_version}`.
 
 **`DELETE /api/templates/{template_id}`**
 
@@ -1430,7 +1439,7 @@ holds the purpose or outcome text:
 
 `case.updated` lists the court details among its `fields` when they change.
 
-Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
+Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter` (`template.created` of a copy, `POST /api/templates/{template_id}/copy`, also `source_template_id` and `source_version`), `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
 ---
 

@@ -51,7 +51,7 @@ from verdictum.languages import (
 )
 from verdictum.legal_content import strip_starter_disclaimer
 from verdictum.models import Case, Draft, Firm, TaxonomyItem, Template
-from verdictum.schemas.templates import TemplateIn
+from verdictum.schemas.templates import MAX_NAME, TemplateIn
 from verdictum.services import taxonomy
 from verdictum.services.template_library import DEFAULT_TEMPLATES, TemplateSpec
 from verdictum.timeutils import utcnow
@@ -440,6 +440,40 @@ def replace_template(db: Session, template: Template, data: TemplateIn) -> Templ
     template.is_active = data.is_active
     template.version = (template.version or 0) + 1
     template.updated_at = utcnow()
+    db.flush()
+    return template
+
+
+def copy_template(
+    db: Session, source: Template, *, name: str | None, created_by_id: uuid.UUID | None
+) -> Template:
+    """A copy of ``source`` in its firm (flushed, not committed): a new template at version 1, **inactive**
+    (not offered for new drafts until an administrator activates it), with the source's description,
+    taxonomy filters, language, starter flag and sections; it shares nothing with the source.
+
+    ``name`` is cut to the name limit; without it the copy keeps the source's name. Nothing is validated
+    again: the copy holds what the source holds (a taxonomy item deactivated since, or a language another
+    legal profile allows, is kept, and the editor shows it as such until the next save).
+    """
+    now = utcnow()
+    template = Template(
+        id=uuid.uuid4(),
+        firm_id=source.firm_id,
+        name=(name or source.name)[:MAX_NAME].rstrip(),
+        description=source.description,
+        case_type=source.case_type,
+        procedural_stage=source.procedural_stage,
+        objective=source.objective,
+        language=source.language,
+        sections=template_sections(source),
+        is_active=False,
+        is_starter=bool(source.is_starter),
+        version=1,
+        created_by_id=created_by_id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(template)
     db.flush()
     return template
 

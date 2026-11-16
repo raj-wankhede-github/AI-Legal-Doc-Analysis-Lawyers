@@ -706,3 +706,137 @@ def test_a_deleted_starter_template_comes_back_with_install_missing_defaults(db,
         1,
         starter["sections"],
     )
+
+
+# --------------------------------------------------------------------------- copy (FU-38)
+COMPARED_FIELDS = ("description", "case_type", "procedural_stage", "objective", "language", "is_starter")
+
+
+def _created_events(db, template_id: object) -> list[AuditEvent]:
+    return list(
+        db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "template.created", AuditEvent.target_id == str(template_id)
+            )
+        )
+    )
+
+
+def test_copy_is_an_inactive_version_one_copy_and_audited(world, admin_client, db):
+    source = admin_client.get(f"/api/templates/{world.template('keresetlevel').id}").json()
+    response = admin_client.post(
+        f"/api/templates/{source['id']}/copy", json={"name": "Keresetlevél (másolat)"}
+    )
+    assert response.status_code == 201, response.text
+    copied = response.json()
+    assert copied["id"] != source["id"]
+    assert copied["name"] == "Keresetlevél (másolat)"
+    assert (copied["version"], copied["is_active"], copied["draft_count"]) == (1, False, 0)
+    assert {f: copied[f] for f in COMPARED_FIELDS} == {f: source[f] for f in COMPARED_FIELDS}
+    assert copied["sections"] == source["sections"]
+    (event,) = _created_events(db, copied["id"])
+    assert event.actor_user_id == world.admin.id
+    assert event.details == {
+        "version": 1,
+        "sections": len(source["sections"]),
+        "is_active": False,
+        "language": "hu",
+        "is_starter": False,
+        "source_template_id": source["id"],
+        "source_version": source["version"],
+    }
+    # an inactive copy is not offered for new drafts: only the admin's list with inactive templates has it
+    assert copied["id"] not in {t["id"] for t in admin_client.get("/api/templates").json()}
+    listed = admin_client.get("/api/templates", params={"include_inactive": "true"}).json()
+    assert copied["id"] in {t["id"] for t in listed}
+
+
+def test_copy_is_independent_of_its_original(world, admin_client):
+    source_id = world.template("keresetlevel").id
+    copied = admin_client.post(f"/api/templates/{source_id}/copy", json={"name": "Változat"}).json()
+    changed = admin_client.put(
+        f"/api/templates/{copied['id']}", json=body(name="Változat", is_active=True, description="Új leírás")
+    )
+    assert changed.status_code == 200, changed.text
+    source = admin_client.get(f"/api/templates/{source_id}").json()
+    assert source["description"] != "Új leírás" and source["version"] == 1
+    assert [s["key"] for s in source["sections"]] != ["fejlec", "tenyallas"]
+    # and the other way round: changing the original leaves the copy as it is
+    second = admin_client.post(f"/api/templates/{source_id}/copy", json={"name": "Második"}).json()
+    replacement = {k: v for k, v in source.items() if k not in READ_ONLY_FIELDS}
+    replacement["sections"] = replacement["sections"][:1]
+    assert admin_client.put(f"/api/templates/{source_id}", json=replacement).status_code == 200
+    again = admin_client.get(f"/api/templates/{second['id']}").json()
+    assert again["sections"] == second["sections"] and len(again["sections"]) > 1
+
+
+def test_copy_name_defaults_to_the_original_and_is_cut_to_the_limit(world, admin_client):
+    source = world.template("keresetlevel")
+    unnamed = admin_client.post(f"/api/templates/{source.id}/copy")
+    assert unnamed.status_code == 201, unnamed.text
+    assert unnamed.json()["name"] == source.name
+    assert admin_client.post(f"/api/templates/{source.id}/copy", json={}).json()["name"] == source.name
+    long_name = "Á" * 195 + " (másolat)"
+    cut = admin_client.post(f"/api/templates/{source.id}/copy", json={"name": long_name})
+    assert cut.status_code == 201, cut.text
+    assert cut.json()["name"] == "Á" * 195 + " (más"
+    for bad in ("   ", "x" * 401, 7):
+        refused = admin_client.post(f"/api/templates/{source.id}/copy", json={"name": bad})
+        assert refused.status_code == 422, bad
+        assert refused.json()["error"]["code"] == "validation_error"
+    extra = admin_client.post(f"/api/templates/{source.id}/copy", json={"name": "X", "is_active": True})
+    assert extra.status_code == 422
+
+
+def test_copy_keeps_what_the_original_holds(world, admin_client, db):
+    """An inactive original, and a category deactivated since, are copied as they are."""
+    created = admin_client.post("/api/templates", json=body(case_type="munkajog")).json()
+    assert admin_client.delete(f"/api/templates/{created['id']}").status_code == 204
+    item = db.scalar(
+        select(TaxonomyItem).where(TaxonomyItem.firm_id == world.firm.id, TaxonomyItem.key == "munkajog")
+    )
+    taxonomy.update_item(db, world.firm.id, item.id, is_active=False)
+    db.commit()
+    copied = admin_client.post(f"/api/templates/{created['id']}/copy", json={"name": "Régi"})
+    assert copied.status_code == 201, copied.text
+    assert (copied.json()["case_type"], copied.json()["is_active"]) == ("munkajog", False)
+    assert copied.json()["sections"] == created["sections"]
+
+
+def test_copy_of_an_india_starter_template_keeps_its_language_and_starter_flag(india, db):
+    _, client = india
+    created = client.post("/api/templates", json=_india_body(language="mr", is_starter=True)).json()
+    copied = client.post(f"/api/templates/{created['id']}/copy", json={"name": f"{created['name']} (प्रत)"})
+    assert copied.status_code == 201, copied.text
+    data = copied.json()
+    assert (data["language"], data["is_starter"], data["is_active"]) == ("mr", True, False)
+    assert data["name"] == "कायदेशीर नोटीस (फर्मचा नमुना) (प्रत)"
+    assert data["sections"] == created["sections"]
+
+
+def test_copy_is_for_firm_admins_of_the_same_firm(world, admin_client, make_client, db):
+    template = world.template("keresetlevel")
+    before = db.query(Template).count()
+    for user in (world.owner, world.viewer):
+        client = make_client()
+        login(client, user)
+        response = client.post(f"/api/templates/{template.id}/copy", json={"name": "X"})
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "forbidden"
+
+    other_firm = make_firm(db)
+    other_admin = make_user(db, other_firm, role="admin")
+    other = make_client()
+    login(other, other_admin)
+    response = other.post(f"/api/templates/{template.id}/copy", json={"name": "X"})
+    unknown = other.post(f"/api/templates/{uuid.uuid4()}/copy", json={"name": "X"})
+    assert response.status_code == unknown.status_code == 404
+    assert response.json()["error"] == unknown.json()["error"]
+
+    admin_client.auto_csrf = False
+    response = admin_client.post(f"/api/templates/{template.id}/copy", json={"name": "X"})
+    assert response.status_code == 403 and response.json()["error"]["code"] == "csrf_failed"
+
+    db.expire_all()
+    assert db.query(Template).count() == before
+    assert db.scalars(select(AuditEvent).where(AuditEvent.action == "template.created")).all() == []
