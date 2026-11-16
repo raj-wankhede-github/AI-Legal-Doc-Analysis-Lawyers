@@ -1,8 +1,10 @@
-import { Button, Group, NativeSelect, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Fieldset, Group, NativeSelect, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { profileContext, useFirm, useTaxonomyLabel } from '../../api/auth';
 import { CASE_STATUSES, isCaseStatus } from '../../api/cases';
+import { hasHearingDiary } from '../../api/hearings';
 import { isContentLanguage } from '../../api/types';
+import { DayInput } from '../admin/DayInput';
 import { useTaxonomyOptions, type SelectOption } from './caseQueries';
 import {
   CASE_FIELD_LIMITS,
@@ -29,10 +31,19 @@ function withCurrent(options: SelectOption[], current: string, inactiveLabel: (k
   return [...options, { value: current, label: inactiveLabel(current) }];
 }
 
+/** Today as `YYYY-MM-DD` in the browser's calendar (the API checks the filing day in Kolkata). */
+function todayIso(): string {
+  const now = new Date();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+type CourtTextField = 'court_name' | 'court_case_number' | 'cnr_number' | 'judge_name' | 'court_hall' | 'opposing_advocate';
+
 /**
  * Fields shared by the create and edit case forms. The case language select appears only for firms
- * whose legal profile offers several case languages (India); examples in the placeholders follow
- * the profile.
+ * whose legal profile offers several case languages (India), and so do the court details (the
+ * profiles with a hearing diary); examples in the placeholders follow the profile.
  */
 export function CaseFormFields({ values, errors, onChange, showStatus = false, disabled = false }: CaseFormFieldsProps) {
   const { t } = useTranslation('cases');
@@ -47,6 +58,20 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
   const label = useTaxonomyLabel();
   const inactiveLabel = (kind: 'case_type' | 'procedural_stage') => (key: string): string =>
     t('form.inactive_option', { key: label(kind, key) });
+  const courtText = (field: CourtTextField, limit: number) => (
+    <TextInput
+      key={field}
+      label={t(`fields.${field}`)}
+      placeholder={t(`court.${field}_placeholder`)}
+      description={field === 'cnr_number' ? t('court.cnr_number_hint') : undefined}
+      value={values[field]}
+      onChange={(event) => onChange(field, event.currentTarget.value)}
+      error={errorText(field)}
+      maxLength={limit}
+      disabled={disabled}
+      data-testid={`case-${field}`}
+    />
+  );
 
   return (
     <Stack gap="md">
@@ -162,6 +187,29 @@ export function CaseFormFields({ values, errors, onChange, showStatus = false, d
         maxLength={CASE_FIELD_LIMITS.description + 200}
         disabled={disabled}
       />
+      {hasHearingDiary(firm) && (
+        <Fieldset legend={t('court.title')} variant="filled" data-testid="court-details">
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            {courtText('court_name', CASE_FIELD_LIMITS.court_name + 50)}
+            {courtText('court_case_number', CASE_FIELD_LIMITS.court_case_number + 50)}
+            {courtText('cnr_number', 40)}
+            {courtText('judge_name', CASE_FIELD_LIMITS.judge_name + 50)}
+            {courtText('court_hall', CASE_FIELD_LIMITS.court_hall + 50)}
+            <DayInput
+              label={t('fields.filing_date')}
+              value={values.filing_date}
+              onChange={(value) => onChange('filing_date', value)}
+              error={errorText('filing_date')}
+              clearable
+              w="100%"
+              minDate="1950-01-01"
+              maxDate={todayIso()}
+              disabled={disabled}
+            />
+            {courtText('opposing_advocate', CASE_FIELD_LIMITS.opposing_advocate + 50)}
+          </SimpleGrid>
+        </Fieldset>
+      )}
       {taxonomy.error !== null && (
         <Group gap="xs">
           <Text size="sm" c="red.7" role="alert">

@@ -1,10 +1,12 @@
 import { Anchor, Stack, Table, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { useTaxonomyLabel } from '../../api/auth';
+import { useFirm, useTaxonomyLabel } from '../../api/auth';
 import type { CaseSummary } from '../../api/cases';
+import { hasHearingDiary } from '../../api/hearings';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useFormatters } from '../../i18n/format';
+import { formatHearingDay, formatHearingTime } from '../hearings/hearingUtils';
 import { CaseRoleBadge } from './CaseBadges';
 import { casePath } from './caseUtils';
 
@@ -12,9 +14,13 @@ export interface CasesTableProps {
   cases: CaseSummary[];
 }
 
-/** Case list table; the title is a real link, the whole row is also clickable. */
+/**
+ * Case list table; the title is a real link, the whole row is also clickable. Firms with a hearing
+ * diary (India) also see each case's next hearing.
+ */
 export function CasesTable({ cases }: CasesTableProps) {
-  const { t } = useTranslation('cases');
+  const { t, i18n } = useTranslation('cases');
+  const showHearings = hasHearingDiary(useFirm());
   const format = useFormatters();
   const label = useTaxonomyLabel();
   const navigate = useNavigate();
@@ -29,6 +35,7 @@ export function CasesTable({ cases }: CasesTableProps) {
             <Table.Th>{t('fields.client_name')}</Table.Th>
             <Table.Th>{t('fields.case_type')}</Table.Th>
             <Table.Th>{t('fields.procedural_stage')}</Table.Th>
+            {showHearings && <Table.Th>{t('hearings.next')}</Table.Th>}
             <Table.Th>{t('fields.my_role')}</Table.Th>
             <Table.Th ta="right">{t('fields.documents')}</Table.Th>
             <Table.Th>{t('fields.updated_at')}</Table.Th>
@@ -59,6 +66,24 @@ export function CasesTable({ cases }: CasesTableProps) {
               <Table.Td miw={140}>{item.client_name || '–'}</Table.Td>
               <Table.Td>{label('case_type', item.case_type)}</Table.Td>
               <Table.Td>{label('procedural_stage', item.procedural_stage)}</Table.Td>
+              {showHearings && (
+                <Table.Td data-testid="case-next-hearing">
+                  {item.next_hearing ? (
+                    <Stack gap={0}>
+                      <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+                        {formatHearingDay(item.next_hearing.hearing_date, i18n.resolvedLanguage)}
+                      </Text>
+                      {item.next_hearing.hearing_time && (
+                        <Text size="xs" c="dimmed">
+                          {formatHearingTime(item.next_hearing.hearing_time, i18n.resolvedLanguage)}
+                        </Text>
+                      )}
+                    </Stack>
+                  ) : (
+                    '–'
+                  )}
+                </Table.Td>
+              )}
               <Table.Td>
                 <CaseRoleBadge role={item.my_role} size="sm" />
               </Table.Td>

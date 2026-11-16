@@ -15,10 +15,16 @@ export interface DayInputProps {
   value: string | null | undefined;
   /** Called with `YYYY-MM-DD`, or `''` when the field is cleared. */
   onChange: (value: string) => void;
-  error?: boolean;
+  /** `true` marks the field; a text is also shown below it. */
+  error?: boolean | string;
   /** Offers a clear button while a day is chosen. */
   clearable?: boolean;
-  w?: number;
+  w?: number | string;
+  /** Earliest and latest selectable day (`YYYY-MM-DD`; default 2000-01-01 to 2999-12-31). */
+  minDate?: string;
+  maxDate?: string;
+  disabled?: boolean;
+  withAsterisk?: boolean;
 }
 
 /**
@@ -27,13 +33,24 @@ export interface DayInputProps {
  * browser's own language: the browser's `<input type="date">` shows its own locale's format
  * (`mm/dd/yyyy` in an English Chrome), not the app's. The calendar's month and weekday names,
  * first day of the week and button names follow the UI language too, and so does the month header
- * (`October 2026`, `2026. október`; {@link formatIsoMonth}). Days from 2000 to 2999, as the API
- * accepts.
+ * (`October 2026`, `2026. október`; {@link formatIsoMonth}). Days from 2000 to 2999 by default, as
+ * the audit and usage filters accept; the hearing diary allows days from 1950 (`minDate`).
  */
-export function DayInput({ label, value, onChange, error, clearable = false, w = 170 }: DayInputProps) {
+export function DayInput({
+  label,
+  value,
+  onChange,
+  error,
+  clearable = false,
+  w = 170,
+  minDate = '2000-01-01',
+  maxDate = '2999-12-31',
+  disabled = false,
+  withAsterisk = false,
+}: DayInputProps) {
   const { t, i18n } = useTranslation();
   const language: Locale = isLocale(i18n.resolvedLanguage) ? i18n.resolvedLanguage : DEFAULT_LANGUAGE;
-  const day = isIsoDate(value) ? value : null;
+  const day = isIsoDate(value, Number(minDate.slice(0, 4))) ? value : null;
   // One id for the field and the popover: its calendar dialog is then named by the field
   // (aria-labelledby), which otherwise pointed at an id no element had (axe aria-dialog-name).
   const id = useId();
@@ -65,8 +82,10 @@ export function DayInput({ label, value, onChange, error, clearable = false, w =
       }}
       clearable={clearable}
       clearButtonProps={{ 'aria-label': t('date_picker.clear') }}
-      minDate="2000-01-01"
-      maxDate="2999-12-31"
+      minDate={minDate}
+      maxDate={maxDate}
+      disabled={disabled}
+      withAsterisk={withAsterisk}
       leftSection={<IconCalendar size={16} aria-hidden="true" />}
       leftSectionPointerEvents="none"
       error={error}

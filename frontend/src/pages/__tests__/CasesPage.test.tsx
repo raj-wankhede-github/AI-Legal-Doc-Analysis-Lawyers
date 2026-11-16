@@ -43,6 +43,32 @@ async function chooseOption(user: ReturnType<typeof render>['user'], label: stri
 }
 
 describe('CasesPage', () => {
+  it('shows the next hearing of each case in an India-profile firm', async () => {
+    setup([
+      makeCaseSummary({
+        title: 'State v. Amit Pawar – regular bail',
+        content_language: 'en',
+        next_hearing: { id: 'h1', hearing_date: '2026-11-20', hearing_time: '11:30' },
+      }),
+      makeCaseSummary({ id: 'c2', title: 'Joshi v. Namuna Motors', content_language: 'en' }),
+    ]);
+    render(makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Next hearing' })).toBeInTheDocument();
+    const cells = await within(table).findAllByTestId('case-next-hearing');
+    expect(cells[0]).toHaveTextContent('Fri, 20 Nov 202611:30');
+    expect(cells[1]).toHaveTextContent('–');
+  });
+
+  it('has no next hearing column in a Hungarian firm', async () => {
+    setup();
+    render();
+    const table = await screen.findByRole('table');
+    await within(table).findAllByTestId('case-row');
+    expect(within(table).queryByTestId('case-next-hearing')).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
+  });
+
   it('lists cases with localised taxonomy labels, my role and a link to each case', async () => {
     const api = setup([
       makeCaseSummary(),

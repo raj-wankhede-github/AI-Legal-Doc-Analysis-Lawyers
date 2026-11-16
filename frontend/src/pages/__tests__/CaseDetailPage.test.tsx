@@ -5,7 +5,7 @@ import type { Me } from '../../api/types';
 import { CASE_ID, makeCaseDetail } from '../../features/cases/__tests__/caseFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
-import { renderWithProviders } from '../../test/utils';
+import { enterText, renderWithProviders } from '../../test/utils';
 import CaseDetailPage from '../CaseDetailPage';
 
 const CASE_PATH = `/api/cases/${CASE_ID}`;
@@ -221,6 +221,61 @@ describe('CaseDetailPage', () => {
     setup(makeCaseDetail({ content_language: 'hi' }));
     render(`/cases/${CASE_ID}/documents`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
     expect(await screen.findByTestId('upload-language')).toHaveValue('hi');
+  });
+
+  it('shows the Hearings tab, the court details and the next hearing in an India-profile firm', async () => {
+    setup(
+      makeCaseDetail({
+        content_language: 'en',
+        court_name: 'Court of Sessions, Pune',
+        cnr_number: 'MHPU010011872026',
+        filing_date: '2026-10-05',
+        next_hearing: { id: 'h1', hearing_date: '2026-11-20', hearing_time: '11:30' },
+      }),
+    ).on('GET', `${CASE_PATH}/hearings`, { items: [], today: '2026-11-16', next_hearing_id: null });
+    const { user, router } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const card = await screen.findByTestId('court-details-card');
+    expect(within(card).getByTestId('next-hearing-row')).toHaveTextContent('Fri, 20 Nov 2026, 11:30');
+    expect(card).toHaveTextContent('Court of Sessions, Pune');
+    expect(card).toHaveTextContent('MHPU010011872026');
+    expect(card).toHaveTextContent('Mon, 5 Oct 2026');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toContain('Hearings');
+    await user.click(within(card).getByRole('link', { name: 'Open the hearings' }));
+    expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}/hearings`);
+    expect(await screen.findByText('No hearings yet')).toBeInTheDocument();
+  });
+
+  it('edits the court details in an India-profile firm, with the CNR number checked and normalised', async () => {
+    const api = setup(makeCaseDetail({ content_language: 'en' }));
+    api.on('PATCH', CASE_PATH, () => jsonResponse(makeCaseDetail({ content_language: 'en' })));
+    const { user } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    await user.click(await screen.findByRole('button', { name: 'Edit details' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit case details' });
+    const court = within(dialog).getByTestId('court-details');
+    await enterText(user, within(court).getByTestId('case-court_name'), 'Court of Sessions, Pune');
+    await enterText(user, within(court).getByTestId('case-cnr_number'), 'MHPU-0100');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByText('A CNR number has 16 letters and digits.')).toBeInTheDocument();
+    await enterText(user, within(court).getByTestId('case-cnr_number'), '-1187-2026');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.callsTo('PATCH', CASE_PATH)).toHaveLength(1));
+    expect(api.callsTo('PATCH', CASE_PATH)[0]?.body).toEqual({
+      court_name: 'Court of Sessions, Pune',
+      cnr_number: 'MHPU010011872026',
+    });
+  });
+
+  it('has no Hearings tab, court details or court fields in a Hungarian firm', async () => {
+    setup();
+    const { user, router } = render(`/cases/${CASE_ID}/hearings`);
+    // The Hearings URL of a Hungarian case opens the overview.
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${CASE_ID}`));
+    expect(await screen.findByTestId('case-details')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(6);
+    expect(screen.queryByTestId('court-details-card')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Adatok szerkesztése' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByTestId('court-details')).not.toBeInTheDocument();
   });
 
   it('has no case language row in a Hungarian firm', async () => {

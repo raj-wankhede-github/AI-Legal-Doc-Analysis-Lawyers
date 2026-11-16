@@ -3,6 +3,7 @@
  * workflow progress and greeting selection. Kept free of React so they are easy to test.
  */
 import type { CaseDetail, CaseStatus, CreateCaseRequest, UpdateCaseRequest } from '../../api/cases';
+import { hasHearingDiary } from '../../api/hearings';
 import { isContentLanguage, type CaseRole, type MeFirm } from '../../api/types';
 
 // ---------------------------------------------------------------------------------------------
@@ -10,11 +11,19 @@ import { isContentLanguage, type CaseRole, type MeFirm } from '../../api/types';
 // ---------------------------------------------------------------------------------------------
 
 /** Tab segment values accepted by `/cases/:caseId/:tab` (mirrors `CASE_TABS` in router.tsx). */
-export const CASE_TAB_KEYS = ['overview', 'documents', 'analysis', 'qa', 'drafts', 'members'] as const;
+export const CASE_TAB_KEYS = ['overview', 'hearings', 'documents', 'analysis', 'qa', 'drafts', 'members'] as const;
 export type CaseTab = (typeof CASE_TAB_KEYS)[number];
 
 /** Tabs whose content requires case membership (firm admins without membership see a notice). */
-export const MEMBER_ONLY_TABS: ReadonlySet<CaseTab> = new Set(['documents', 'analysis', 'qa', 'drafts']);
+export const MEMBER_ONLY_TABS: ReadonlySet<CaseTab> = new Set(['hearings', 'documents', 'analysis', 'qa', 'drafts']);
+
+/**
+ * The tabs a firm's cases show: every tab, but *Hearings* only where the legal profile keeps a
+ * hearing diary (India), so Hungarian firms keep exactly their six tabs.
+ */
+export function caseTabsFor(firm: Pick<MeFirm, 'legal_profile'> | null | undefined): readonly CaseTab[] {
+  return hasHearingDiary(firm) ? CASE_TAB_KEYS : CASE_TAB_KEYS.filter((tab) => tab !== 'hearings');
+}
 
 export function isCaseTab(value: string | undefined | null): value is CaseTab {
   return typeof value === 'string' && (CASE_TAB_KEYS as readonly string[]).includes(value);
@@ -41,6 +50,15 @@ export interface CaseFormValues {
   status: CaseStatus;
   /** Case language (content language code); '' = not chosen, the server uses the firm default. */
   content_language: string;
+  // Court details (India profile only; '' = not set).
+  court_name: string;
+  court_case_number: string;
+  cnr_number: string;
+  judge_name: string;
+  court_hall: string;
+  /** `YYYY-MM-DD` or ''. */
+  filing_date: string;
+  opposing_advocate: string;
 }
 
 export type CaseFormField = keyof CaseFormValues;
@@ -52,7 +70,25 @@ export const CASE_FIELD_LIMITS = {
   client_name: 300,
   opposing_party: 300,
   description: 20_000,
+  court_name: 300,
+  court_case_number: 100,
+  judge_name: 300,
+  court_hall: 100,
+  opposing_advocate: 300,
 } as const;
+
+/**
+ * The CNR number of eCourts as the API stores it: spaces, hyphens and slashes removed, letters in
+ * capitals (`mhpu-0100-1234-2026` → `MHPU010012342026`).
+ */
+export function normalizeCnr(value: string): string {
+  return value.replace(/[\s/-]/g, '').toUpperCase();
+}
+
+/** A CNR number is 16 Latin letters and digits (after {@link normalizeCnr}). */
+export function isValidCnr(value: string): boolean {
+  return /^[A-Z0-9]{16}$/.test(normalizeCnr(value));
+}
 
 export interface FieldError {
   /** i18n key in the `cases` namespace. */
@@ -72,6 +108,13 @@ export const EMPTY_CASE_FORM: CaseFormValues = {
   description: '',
   status: 'open',
   content_language: '',
+  court_name: '',
+  court_case_number: '',
+  cnr_number: '',
+  judge_name: '',
+  court_hall: '',
+  filing_date: '',
+  opposing_advocate: '',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -125,6 +168,13 @@ export function caseFormFromDetail(detail: CaseDetail): CaseFormValues {
     description: detail.description ?? '',
     status: detail.status,
     content_language: detail.content_language,
+    court_name: detail.court_name ?? '',
+    court_case_number: detail.court_case_number ?? '',
+    cnr_number: detail.cnr_number ?? '',
+    judge_name: detail.judge_name ?? '',
+    court_hall: detail.court_hall ?? '',
+    filing_date: detail.filing_date ?? '',
+    opposing_advocate: detail.opposing_advocate ?? '',
   };
 }
 
@@ -139,7 +189,28 @@ export function validateCaseForm(values: CaseFormValues): CaseFormErrors {
       errors[field] = { key: 'validation.too_long', values: { max } };
     }
   }
+  if (values.cnr_number.trim() && !isValidCnr(values.cnr_number)) errors.cnr_number = { key: 'validation.cnr' };
   return errors;
+}
+
+/** Optional text fields, sent trimmed (the CNR number normalised); the court details only in India. */
+const OPTIONAL_TEXT_FIELDS = [
+  'reference_no',
+  'client_name',
+  'opposing_party',
+  'description',
+  'court_name',
+  'court_case_number',
+  'cnr_number',
+  'judge_name',
+  'court_hall',
+  'filing_date',
+  'opposing_advocate',
+] as const;
+
+function cleaned(field: (typeof OPTIONAL_TEXT_FIELDS)[number], values: CaseFormValues): string {
+  const value = values[field].trim();
+  return field === 'cnr_number' ? normalizeCnr(value) : value;
 }
 
 /** Body for `POST /api/cases`: trimmed, optional empty fields omitted (no case language: the firm default). */
@@ -149,9 +220,8 @@ export function toCreateCaseRequest(values: CaseFormValues): CreateCaseRequest {
     case_type: values.case_type,
     procedural_stage: values.procedural_stage,
   };
-  const optional = ['reference_no', 'client_name', 'opposing_party', 'description'] as const;
-  for (const field of optional) {
-    const value = values[field].trim();
+  for (const field of OPTIONAL_TEXT_FIELDS) {
+    const value = cleaned(field, values);
     if (value) body[field] = value;
   }
   if (isContentLanguage(values.content_language)) body.content_language = values.content_language;
@@ -169,10 +239,9 @@ export function toUpdateCaseRequest(values: CaseFormValues, original: CaseFormVa
   if (values.content_language !== original.content_language && isContentLanguage(values.content_language)) {
     body.content_language = values.content_language;
   }
-  const optional = ['reference_no', 'client_name', 'opposing_party', 'description'] as const;
-  for (const field of optional) {
-    const value = values[field].trim();
-    if (value !== original[field].trim()) body[field] = value ? value : null;
+  for (const field of OPTIONAL_TEXT_FIELDS) {
+    const value = cleaned(field, values);
+    if (value !== cleaned(field, original)) body[field] = value ? value : null;
   }
   return body;
 }

@@ -73,6 +73,20 @@ describe('AppLayout', () => {
     expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument();
   });
 
+  it('offers the hearing calendar in India-profile firms only', async () => {
+    installFetchMock().on('GET', '/api/meta', makeMeta());
+    renderLayout(makeIndiaMe({ locale: 'en' }));
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(within(navigation('Main menu')).getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/calendar');
+  });
+
+  it('has no calendar in a Hungarian firm', async () => {
+    installFetchMock().on('GET', '/api/meta', makeMeta());
+    renderLayout(makeMe());
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(within(navigation()).queryByText('Naptár')).not.toBeInTheDocument();
+  });
+
   it('keeps a phone header to language and user menu, and offers the rest in the drawer', async () => {
     const api = installFetchMock()
       .on('GET', '/api/meta', makeMeta({ demo_mode: true }))

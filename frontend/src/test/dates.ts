@@ -36,13 +36,15 @@ function shownMonth(dropdown: HTMLElement, language: string): string {
 }
 
 /**
- * Opens the calendar of `field` (the day field's button, found by its label), goes to the month of
+ * Opens the calendar of `field` (the day field's button, found by its label; also inside a modal), goes to the month of
  * `iso` (`YYYY-MM-DD`; through the year level for another year) and clicks that day. `language` is
  * the UI language of the test (Hungarian by default, see setup.ts): it names the buttons.
  */
 export async function pickDay(user: UserEvent, field: HTMLElement, iso: string, language = 'hu'): Promise<void> {
   await user.click(field);
-  const dropdown = await screen.findByRole('dialog');
+  // Inside a modal (the hearing dialog) the calendar is the newest of two dialogs: it opens on top.
+  const dialogs = await screen.findAllByRole('dialog');
+  const dropdown = dialogs[dialogs.length - 1]!;
   const target = iso.slice(0, 7);
   const buttons = PAGING_BUTTONS[language] ?? PAGING_BUTTONS.en!;
   if (shownMonth(dropdown, language).slice(0, 4) !== iso.slice(0, 4)) {

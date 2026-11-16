@@ -25,15 +25,28 @@ export function makeCaseSummary(overrides: Partial<CaseSummary> = {}): CaseSumma
     my_role: 'owner',
     document_count: 5,
     content_language: 'hu',
+    next_hearing: null,
     created_at: '2026-09-01T08:00:00Z',
     updated_at: '2026-09-12T10:30:00Z',
     ...overrides,
   };
 }
 
+/** Court details of a Hungarian case: all empty (only India-profile cases have them). */
+export const NO_COURT_DETAILS = {
+  court_name: null,
+  court_case_number: null,
+  cnr_number: null,
+  judge_name: null,
+  court_hall: null,
+  filing_date: null,
+  opposing_advocate: null,
+} as const;
+
 export function makeCaseDetail(overrides: Partial<CaseDetail> = {}): CaseDetail {
   return {
     ...makeCaseSummary(),
+    ...NO_COURT_DETAILS,
     opposing_party: 'Lakóház Beruházó Zrt.',
     description: 'Vállalkozási díj megfizetése iránti igény a Mintakert Lakópark kivitelezése kapcsán.',
     created_by: LAWYER,

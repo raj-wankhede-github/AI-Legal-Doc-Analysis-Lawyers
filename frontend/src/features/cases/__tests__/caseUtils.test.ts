@@ -4,13 +4,16 @@ import {
   caseFormFromDetail,
   caseLanguageOptions,
   casePath,
+  caseTabsFor,
   computeWorkflow,
   defaultCaseLanguage,
   EMPTY_CASE_FORM,
   greetingKey,
   hasCaseLanguageChoice,
   isCaseTab,
+  isValidCnr,
   newCaseForm,
+  normalizeCnr,
   serverFieldErrors,
   sortByUpdatedDesc,
   toCreateCaseRequest,
@@ -131,8 +134,16 @@ describe('case language', () => {
         my_role: 'owner',
         document_count: 5,
         content_language: 'mr',
+        next_hearing: null,
         created_at: '2026-10-01T08:00:00Z',
         updated_at: '2026-10-01T08:00:00Z',
+        court_name: 'Judicial Magistrate First Class, Pune',
+        court_case_number: null,
+        cnr_number: 'MHPU010012342026',
+        judge_name: null,
+        court_hall: null,
+        filing_date: '2026-10-05',
+        opposing_advocate: null,
         opposing_party: null,
         description: null,
         created_by: null,
@@ -140,6 +151,45 @@ describe('case language', () => {
         counts: { documents: 5, analyses: 0, drafts: 0, questions: 0 },
       }).content_language,
     ).toBe('mr');
+  });
+});
+
+describe('court details (India profile)', () => {
+  it('shows the Hearings tab only where the profile keeps a hearing diary', () => {
+    expect(caseTabsFor(makeIndiaFirm())).toEqual(['overview', 'hearings', 'documents', 'analysis', 'qa', 'drafts', 'members']);
+    expect(caseTabsFor(makeFirm())).toEqual(['overview', 'documents', 'analysis', 'qa', 'drafts', 'members']);
+    expect(isCaseTab('hearings')).toBe(true);
+  });
+
+  it('normalises and checks the CNR number', () => {
+    expect(normalizeCnr(' mhpu-0100 1234/2026 ')).toBe('MHPU010012342026');
+    expect(isValidCnr('mhpu-0100-1234-2026')).toBe(true);
+    expect(isValidCnr('MHPU01001234202')).toBe(false);
+    expect(validateCaseForm({ ...filled, cnr_number: 'MHPU0100' }).cnr_number?.key).toBe('validation.cnr');
+    expect(validateCaseForm({ ...filled, cnr_number: '' }).cnr_number).toBeUndefined();
+    expect(validateCaseForm({ ...filled, court_hall: 'x'.repeat(101) }).court_hall?.values).toEqual({ max: 100 });
+  });
+
+  it('sends the court details that are filled in, and on update only the changed ones', () => {
+    const court: CaseFormValues = {
+      ...filled,
+      court_name: ' Court of Sessions, Pune ',
+      cnr_number: 'mhpu-0100-1187-2026',
+      filing_date: '2026-10-05',
+    };
+    expect(toCreateCaseRequest(court)).toMatchObject({
+      court_name: 'Court of Sessions, Pune',
+      cnr_number: 'MHPU010011872026',
+      filing_date: '2026-10-05',
+    });
+    expect(toCreateCaseRequest(court)).not.toHaveProperty('judge_name');
+    expect(toCreateCaseRequest(filled)).not.toHaveProperty('court_name'); // a Hungarian form sends none
+    const original: CaseFormValues = { ...court, cnr_number: 'MHPU010011872026' };
+    expect(toUpdateCaseRequest(court, original)).toEqual({}); // the same CNR, written differently
+    expect(toUpdateCaseRequest({ ...original, court_hall: '12', filing_date: '' }, original)).toEqual({
+      court_hall: '12',
+      filing_date: null,
+    });
   });
 });
 
