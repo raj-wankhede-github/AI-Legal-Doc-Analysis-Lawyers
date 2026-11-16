@@ -43,10 +43,155 @@ Fields of an entry:
 
 ## Open
 
-None at the moment: every entry below is closed. OB-16 to OB-20, found on 2026-11-05 in the work on the functional
+OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
+PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
+the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
+five are of low severity: no user gets a wrong legal result. The add-on features found in the same scan are FU-34 to
+FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20, found on 2026-11-05 in the work on the functional
 browser journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)),
 were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no
-violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty; axe does not flag OB-22, whose buttons
+have names.
+
+### OB-22: Unnumbered source chips are named with the shortened file name, and chips of one passage look alike
+
+- **Status:** Open.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the source chips (`frontend/src/components/SourceChip.tsx`; `shortenFilename` in
+  `frontend/src/components/sourceView.ts`) where they carry no number: the analysis results
+  (`frontend/src/features/analysis/SourcesLine.tsx`) and the draft paragraphs
+  (`frontend/src/features/drafts/ParagraphCard.tsx`). The numbered chips of answers (`features/qa/QAExchangeView.tsx`)
+  are named with the full file name.
+- **Severity:** Low.
+- **Description:** a chip without a number shows the file name shortened to 28 characters, and its accessible name is
+  built from the same text: "Open source: 01_vallalkozasi_szerzod….pdf · Page 1" instead of the full name
+  `01_vallalkozasi_szerzodes.pdf`, which numbered chips use (`source.open_numbered`). When a finding or a paragraph
+  cites several quotes of one passage, its chips have the same text and the same name. In the sample case's facts
+  analysis the first claim under *Assertions and claims of the parties* has two chips "05_fizetesi_felszolitas.pdf ·
+  Page 1" for two different quotes of one passage (ref `S28`, one chunk), and in the draft *Keresetlevél – vállalkozói
+  díj megfizetése* the paragraph *Felperes: Építő-Mester Kft. …* has four chips "01_vallalkozasi_szerzod….pdf · Page
+  1". The quote that tells such chips apart is shown only in the chip's tooltip, which opens on mouse hover (the
+  Mantine default; not on keyboard focus).
+- **Impact:** a screen reader reads a cut-off file name and several identical buttons; a keyboard user sees several
+  identical chips and has to open each drawer to find a quote. With a mouse the tooltip shows it. No source is cited
+  wrongly.
+- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example`, open the sample case
+  *Építő-Mester Kft. kontra Lakóház Beruházó Zrt.*, tab *Analysis*, section *Assertions and claims of the parties*
+  (or tab *Drafts*, *Keresetlevél*), and list the buttons in the browser's accessibility tree.
+- **Workaround:** open the chip: the drawer shows the whole file name and the quote.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** name a chip with the full file name and the location, as `source.open_numbered` does; tell chips
+  of one passage apart (a running number such as "· Page 1 (2)", or the quote's first words in the accessible name);
+  let the tooltip open on focus as well (`events={{ hover: true, focus: true, touch: false }}`). Cases in
+  `components/__tests__/SourceChip.test.tsx`; journeys 47 and 48 must stay green. Merging the chips of one passage
+  into one chip is a fix only if its drawer then shows every quote.
+- **Revisit:** with the next accessibility work, at the latest before a formal WCAG audit
+  ([requirements-traceability.md](requirements-traceability.md) NF-21).
+
+### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
+
+- **Status:** Open.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the *Questions and answers* tab (`frontend/src/features/qa/QATab.tsx`, the effect on `entryCount`;
+  `frontend/src/api/qa.ts`, `useAskQuestion` and `usePendingQuestions`).
+- **Severity:** Low.
+- **Description:** the tab scrolls to its end when the number of entries grows (`entryCount` = answered exchanges +
+  questions still being answered; the code comment says "when a question is sent or answered"). Sending a question
+  adds a pending entry, so the page scrolls to it. When the answer comes, `onSuccess` puts the exchange into the
+  cached list while the request still counts as pending, and the pending entry goes in the same render, so the count
+  does not change and the page does not scroll. Measured on the sample case in a window of 1920 × 953 CSS pixels:
+  after the question "Ki a műszaki ellenőr?", `scrollIntoView` ran once (on sending), and with the answer shown the
+  page stood at `scrollY` 1767 of 2320, so 553 pixels with the answer and the question box were below the window.
+- **Impact:** with the demo provider the answer comes at once and the page seems not to react; with Claude (seconds
+  to a minute) the lawyer sees the pending entry and then has to scroll to read the answer and to reach the box for
+  the next question. Nothing is lost.
+- **How to reproduce:** on a seeded stack, open the sample case's *Questions and answers* tab, scroll to the box, ask
+  a question and wait for the answer: the window still ends with the question; `window.scrollY` stays below
+  `document.documentElement.scrollHeight - innerHeight`.
+- **Workaround:** scroll down, or press End.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** scroll when the newest answer changes (its id, or a pending question that turned into an
+  answer), not only when the count grows; a Vitest case in `features/qa/__tests__/` with `scrollIntoView` mocked (no
+  test covers the scrolling today).
+- **Revisit:** with the next change to the tab, at the latest with streamed answers (roadmap, "Streaming Q&A answers
+  to the screen").
+
+### OB-24: The daily cost chart's rupee axis shows uneven amounts
+
+- **Status:** Open.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Usage and costs* (`frontend/src/features/admin/UsageCharts.tsx`, `CostByDayChart`;
+  `frontend/src/i18n/useMoney.ts`).
+- **Severity:** Low.
+- **Description:** the chart gets the daily costs in US$ and converts only the labels (`valueFormatter` →
+  `formatCost(value, money)`), so the axis steps are chosen in US$ and shown in rupees. For the Hungarian demo firm in
+  the English interface (period *This month*, 16 November 2026) the axis read ₹0.00, ₹67.16, ₹134.33, ₹201.50 and
+  ₹268.66, steps of US$0.70 at 95.95 rupees; in the Hungarian interface the same chart reads 0,00, 0,70, 1,40, 2,10
+  and 2,80 USD.
+- **Impact:** in the English, Hindi and Marathi interface the axis is hard to read; the bars and the tooltips are
+  right.
+- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example` (English) and open *Usage and
+  costs*; the axis of *Daily breakdown*.
+- **Workaround:** read the amounts from the tooltips.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** when `money.currency` is `INR`, hand the chart the amounts in rupees (US$ × `usd_inr_rate`) and
+  format them without a second conversion, whole rupees on the axis; a Vitest case on the data or ticks the chart
+  gets. Rounding the converted labels is no fix (the steps stay uneven). Amounts stay stored and sent in US$.
+- **Revisit:** with the next change to the usage page.
+
+### OB-25: The notice after a switch of accounts is in the previous account's interface language
+
+- **Status:** Open.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open"), in the gap "Switching accounts not driven
+  with an account of another interface language" of [testing.md §13](testing.md#13-gaps-and-next-steps).
+- **Area:** the account switcher (`frontend/src/layout/AppLayout.tsx`, `useIdentityChangeWatcher`;
+  `frontend/src/auth/AuthProvider.tsx`, which sets the account's language with `setLanguage` in an effect).
+- **Severity:** Low.
+- **Description:** after *Switch account* the dashboard opens in the new account's language, but the notice (shown
+  for 8 seconds) keeps the text it got in the language that was active when the account changed. Switching from
+  `advocate@deshpande-advocates.example` (Marathi) to `admin@kovacs-tarsai.example` (English) showed "आपण आता Dr.
+  Kovács Anna (Kovács & Társai Ügyvédi Iroda) म्हणून साइन इन आहात." on the English dashboard; switching back showed
+  "You are now signed in as Adv. Rohan Patil (Deshpande & Associates, Advocates)." on the Marathi one. The hand-over
+  notice of *Sign out* (`auth:logged_out_switched`, `useSignOut`) is made the same way and was not checked.
+- **Impact:** the message that confirms the switch is in a language the new user may not read. Accounts of one
+  language, such as those of the Hungarian firms, are not affected.
+- **How to reproduce:** on a seeded stack, sign in as `advocate@deshpande-advocates.example`, add
+  `admin@kovacs-tarsai.example` with *Add another account*, switch between the two in the user menu, and read the
+  notice at the top right.
+- **Workaround:** none needed: the notice closes by itself and only names the account.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps) (the row on switching accounts).
+- **Proposed fix:** give the notice a small component as its `message` that translates with the current language
+  (so it follows the switch), or show it once the new account's language is active; the same for the hand-over
+  notice. A Vitest case in `layout/__tests__/` with two accounts of different locales, and the step the gap in
+  testing.md §13 already names: the Indian advocate as the second account in a journey, asserting the notice's
+  language.
+- **Revisit:** with that journey.
+
+### OB-26: The profile says the administrator changes e-mail addresses, but no one can
+
+- **Status:** Open.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Account security* › *Profile* (`frontend/src/features/account/ProfileCard.tsx`, the key
+  `profile.email_hint` of `frontend/src/i18n/locales/{en,hu,hi,mr}/account.json`); the users API
+  (`AdminUserUpdate` in `backend/verdictum/schemas/admin.py`); `backend/verdictum/cli.py`.
+- **Severity:** Low.
+- **Description:** the profile says "Contact your firm administrator to change your email address." (Hungarian: "Az
+  e-mail-cím módosításához forduljon az iroda adminisztrátorához."), to administrators as well. An administrator
+  cannot do it: the actions of the *Users* page are the role, deactivate or activate, reset two-step verification,
+  sign out the sessions and unlock, `PATCH /api/admin/users/{id}` accepts only `role` and `is_active`, and no CLI
+  command (`create-admin`, `expire-invitation`, `expire-lock`) changes an address. An invitation to the new address
+  makes a second account, without the case memberships of the first.
+- **Impact:** a user whose address changes (a new name, a new firm domain) is sent to an administrator who cannot
+  help; only a manual database change by the operator does.
+- **How to reproduce:** sign in with any demo account and open *Account security*; as `admin@kovacs-tarsai.example`,
+  open *Users* and a user's actions menu.
+- **Workaround:** the operator changes `users.email` in the database (lower case, unique), or the firm invites the
+  new address and adds the new account to the cases again.
+- **Where it is referenced:** [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address).
+- **Proposed fix:** make the hint true with FU-41, or, until then, change it in all four bundles to say that the
+  address cannot be changed in the application (and whom the administrator can ask). Not a fix: dropping the hint,
+  which leaves the user without an answer.
+- **Revisit:** with FU-41, or with the password reset of the roadmap (it also turns on the account's e-mail).
 
 ## Closed
 
