@@ -288,8 +288,8 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Area:** *Users* (`frontend/src/features/admin/UsersPanel.tsx`, `UserActionModal.tsx`); `PATCH
   /api/admin/users/{id}` (`AdminUserUpdate`: `role` and `is_active` only).
 - **Priority:** Low (Medium once a firm uses the product in earnest: addresses change).
-- **Today:** no one can change an account's e-mail address in the application or with the CLI; the profile still
-  tells users to ask the administrator (OB-26).
+- **Today:** no one can change an account's e-mail address in the application or with the CLI; since the fix of
+  OB-26 the profile says so (an administrator can ask the operator of the installation).
 - **Why it matters:** the e-mail is the sign-in name; a changed firm domain or name otherwise needs a database
   change by the operator or a second account without the first one's cases.
 - **Proposal:** an action *Change e-mail address* for administrators: the new address normalised and unique across

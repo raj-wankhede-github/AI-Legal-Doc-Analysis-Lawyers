@@ -60,10 +60,10 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 484 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
-| `account` | 89 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,706** | | | |
+| `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
+| **Total** | **1,707** | | | |
 
-The 1,706 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,707 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -109,7 +109,8 @@ and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
 keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible
-description of a source chip). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint
+of administrators). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -301,6 +302,20 @@ has two keys made only of placeholders and punctuation: `common:source.chip_desc
 values are the English ones; the Hindi values end their sentences with the danda ("{{source}}। {{status}}: {{quote}}",
 "{{source}}। {{status}}।"). The words read out come from existing keys (`source.verified`, `source.not_verified`,
 `source.deleted_badge`, `source.quoted`).
+
+The same day the profile's e-mail hint stopped sending users to the administrator, who cannot change an address
+([OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can)):
+`account:profile.email_hint` changed its value and `account:profile.email_hint_admin` is new (administrators see
+it). English "Email addresses cannot be changed in Verdictum yet. Your firm administrator can ask the operator of
+this installation to change yours." and "… The operator of this installation can change them."; Hungarian "Az
+e-mail-címek egyelőre nem módosíthatók a Verdictumban. Az iroda adminisztrátora kérheti a telepítés üzemeltetőjétől
+az Ön címének módosítását." and "… A telepítés üzemeltetője tudja módosítani őket."; Hindi "ईमेल पते अभी Verdictum
+में नहीं बदले जा सकते। आपकी फ़र्म के प्रशासक इस इंस्टॉलेशन के संचालक से आपका पता बदलवा सकते हैं।" and "… इस
+इंस्टॉलेशन के संचालक उन्हें बदल सकते हैं।"; Marathi "ईमेल पत्ते अद्याप Verdictum मध्ये बदलता येत नाहीत. आपल्या
+फर्मचे प्रशासक या इंस्टॉलेशनच्या संचालकाकडून आपला पत्ता बदलून घेऊ शकतात." and "… या इंस्टॉलेशनचा संचालक ते बदलू
+शकतो.". *Operator of this installation* follows `admin:batch_drafting.unavailable_disabled_by_deployment` (इस
+इंस्टॉलेशन के संचालक, या इंस्टॉलेशनच्या संचालक, *a telepítés üzemeltetője*). The Hindi and Marathi texts are
+machine-written, **native review pending**; the Hungarian ones were written with the English ones.
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

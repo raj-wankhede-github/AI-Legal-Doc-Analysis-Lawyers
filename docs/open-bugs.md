@@ -43,19 +43,29 @@ Fields of an entry:
 
 ## Open
 
-OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
-PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
-the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
-five are of low severity: no user gets a wrong legal result. OB-22 to OB-25 were fixed the same day (under "Closed"). The
-add-on features found in the same scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20,
-found on 2026-11-05 in the work on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), were fixed on
-2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
-`ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+None at the moment: every entry below is closed. OB-22 to OB-26, found on 2026-11-16 in a scan of the interface by
+hand (the Docker stack of `main` in Chrome), were fixed the same day (under "Closed"); the add-on features found in
+that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md). Since the fix of OB-19 the accessibility journeys 47
+and 48 accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+
+## Closed
+
+OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
+on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
+found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a
+scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
+#70).
 
 ### OB-26: The profile says the administrator changes e-mail addresses, but no one can
 
-- **Status:** Open.
+- **Status:** Fixed (2026-11-16, pull request #70) by making the hint true; the administrator's action itself is
+  [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address). The profile now says that e-mail
+  addresses cannot be changed in Verdictum yet: lawyers and assistants read that their firm administrator can ask the
+  operator of the installation (`account:profile.email_hint`, new value), administrators that the operator can change
+  them (`account:profile.email_hint_admin`, new). Checked with the new case *says that e-mail addresses cannot be
+  changed in the application yet, to lawyers and to administrators (OB-26)* of
+  `pages/__tests__/AccountSecurityPage.test.tsx` and the bundle parity tests.
 - **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
 - **Area:** *Account security* › *Profile* (`frontend/src/features/account/ProfileCard.tsx`, the key
   `profile.email_hint` of `frontend/src/i18n/locales/{en,hu,hi,mr}/account.json`); the users API
@@ -78,14 +88,6 @@ found on 2026-11-05 in the work on the functional browser journeys
   address cannot be changed in the application (and whom the administrator can ask). Not a fix: dropping the hint,
   which leaves the user without an answer.
 - **Revisit:** with FU-41, or with the password reset of the roadmap (it also turns on the account's e-mail).
-
-## Closed
-
-OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
-on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
-found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by
-hand (see "Open"); OB-22 to OB-25 were fixed the same day (pull request #70).
 
 ### OB-25: The notice after a switch of accounts is in the previous account's interface language
 
