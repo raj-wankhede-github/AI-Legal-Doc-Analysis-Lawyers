@@ -453,9 +453,11 @@ What that means:
 - **Calendar:** a *Calendar* page in Verdictum shows the hearings of the user's cases by month, and *Add to my
   calendar* downloads an `.ics` file (one hearing, or all upcoming ones) for Google, Outlook or a phone. No
   subscription link (changed later the same day: each user may create a private subscription link, FU-48; see
-  "UI scan, OB-22 to OB-26 and FU-34 to FU-48" below).
+  "UI scan, OB-22 to OB-26 and FU-34 to FU-48" below; and later still: each user's calendar holds the cases they
+  added, FU-50, see "Answers after FU-34 to FU-48" below).
 - **E-mail reminders:** the day before a hearing the worker e-mails the members of its case (when e-mail is
-  configured).
+  configured; changed later the same day: also on the morning of the hearing, at hours the firm's administrator
+  sets, and to the members who added the case to their calendar, FU-50 and FU-51, see below).
 
 ## UI scan, OB-22 to OB-26 and FU-34 to FU-48 (2026-11-16)
 
@@ -492,3 +494,64 @@ What that means:
   [follow-ups.md](../../follow-ups.md#done): among them, a copied template starts inactive, the AI usage CSV has one
   row per call, the search across cases shows the best 30 hits, the viewer flows PDF lines by default, and the CLI
   testing aid `queue-hearing-reminders` is available in every deployment, like `expire-invitation`.
+
+## Answers after FU-34 to FU-48 (2026-11-16, night)
+
+The agent's questions at the end of the work on OB-22 to OB-26 and FU-34 to FU-48, and the product owner's answers,
+verbatim (the question first, the answer after the arrow):
+
+> "1. FU-47: do you want an automatic eCourts lookup? eCourts has no public API and asks for a CAPTCHA on every
+> lookup, so it would need a paid provider, with a cost and case numbers sent to them. My default is the manual button
+> only. -> default is fine for now."
+
+> "2. FU-48: do you want an independent security review of the calendar link before real client use? Anyone holding
+> the link sees the hearings' case titles. The link is protected: only a hash of it is stored, it can be revoked and it
+> is rate-limited. -> individual login should store in its own calendar. if another lawyer needs same case, he/she has
+> to add it."
+
+> "3. OB-27: should I switch the Marathi e-mails to आपण now, or wait for the native-speaker review (FU-9)? -> switch
+> now. dont wait for FU-9 review."
+
+> "4. FU-49: may I fix the journey count in .github/workflows/browser-journeys.yml in a small separate PR? -> yes
+> please fix."
+
+> "5. queue-hearing-reminders: this testing command queues tomorrow's reminders at once. Should it stay in every
+> deployment, like expire-invitation? My default is yes. -> keep default"
+
+> "6. FU-46: I built only the on/off switch. Do you also want a "morning of the hearing" reminder, or a reminder time
+> per firm? -> yes also need morning of the hearing reminder and also reminder per firm for the admin."
+
+> "7. Other defaults to confirm:
+>  - A copied template starts inactive. -> this is fine.
+>  - The usage CSV has one row per AI call, with no per-case summary. -> thats fine.
+>  - Search across cases covers only your member cases (admins too) and shows the best 30 hits. -> thats fine.
+>  - The viewer shows running text by default. -> ok.
+>  - An e-mail change signs the user out everywhere and notifies both the old and the new address. -> ok.
+>  - The Q&A export button appears after a case's first question. -> thats fine."
+
+And, in the same message:
+
+> "Also create new snapshots for english UI and update README.md. Also create a video for demo on Desktop/ver.mp4"
+
+What that means:
+- **FU-47:** the manual *Check on eCourts* aid stays the only eCourts feature for now; FU-47 stays open for an
+  automatic lookup, which needs the owner's go-ahead (a provider, its cost, case numbers sent to it).
+- **Personal calendars (FU-50):** each user's calendar holds the cases that user added, not every case they are a
+  member of: the *Calendar* page, *Add upcoming hearings to my calendar* (`.ics`) and the subscription link of FU-48.
+  Adding a hearing puts its case into the calendar of the user who added it; another lawyer of the same case adds the
+  case on its *Hearings* tab. The case's own pages (its *Hearings* tab, the next hearing in the cases list) still show
+  every member all its hearings. The agent's default, to be confirmed: the e-mail reminders follow the personal
+  calendar too (a member who has not added the case gets none). No independent security review was asked for; the
+  link's residual risk now covers only the cases its owner added.
+- **OB-27:** the Marathi e-mails use the formal आपण now; FU-9's native review still covers them.
+- **FU-49:** fixed in a pull request of its own (#72).
+- **`queue-hearing-reminders`** stays available in every deployment, like `expire-invitation`.
+- **Reminders (FU-51):** besides the evening before, a reminder on the morning of the hearing; a firm administrator
+  sets the hours of both for the firm (Admin > Settings), and each user can switch each one off.
+- **Confirmed as built:** a copied template starts inactive; the AI usage CSV has one row per AI call and no per-case
+  summary; the search across cases covers the caller's member cases (administrators too) and shows the best 30 hits;
+  the document viewer shows running text by default; an e-mail change signs the user out everywhere and notifies the
+  old and the new address; the Q&A export button appears once a case has its first question.
+- **English screenshots and README:** the English screenshot sets (`docs/images/screenshots-en/` of the Hungarian demo
+  firm and `docs/images/screenshots-in/en/` of the Indian one) are captured anew and the README updated; the Hungarian
+  set stays locked. The demo video is a file on the owner's desktop, not part of the repository.
