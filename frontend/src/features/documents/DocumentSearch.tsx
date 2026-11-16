@@ -54,12 +54,20 @@ export function SnippetText({
   );
 }
 
-/** One search hit: the document (a link that opens the passage in the viewer as a search hit), its page and snippet. */
-export function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
+/**
+ * One search hit: the document (a link that opens the passage in the viewer as a search hit, with the query so the
+ * viewer marks the matched words), its page and snippet.
+ */
+export function SearchResult({ caseId, hit, query }: { caseId: string; hit: SearchHit; query: string }) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   const page = pageLabel(hit.label);
-  const to = documentViewerPath(caseId, hit.document_id, { page: hit.page_no, chunk: hit.chunk_id, from: 'search' });
+  const to = documentViewerPath(caseId, hit.document_id, {
+    page: hit.page_no,
+    chunk: hit.chunk_id,
+    from: 'search',
+    q: query,
+  });
   return (
     <Paper component="li" withBorder p="sm" radius="md" style={{ listStyle: 'none' }} data-testid="search-result">
       <Stack gap={6}>
@@ -200,7 +208,7 @@ export function DocumentSearch({ caseId }: { caseId: string }) {
           {items.length > 0 && (
             <Stack component="ul" gap="xs" m={0} p={0} aria-label={t('search.results_label')}>
               {items.map((hit) => (
-                <SearchResult key={hit.chunk_id} caseId={caseId} hit={hit} />
+                <SearchResult key={hit.chunk_id} caseId={caseId} hit={hit} query={submitted} />
               ))}
             </Stack>
           )}

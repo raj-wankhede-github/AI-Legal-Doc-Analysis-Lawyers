@@ -75,7 +75,7 @@ import heapq
 import math
 import re
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, NamedTuple
 
@@ -1077,6 +1077,39 @@ def search(
     return run_search(db, firm_id, case_id, q, limit).hits
 
 
+def match_ranges(
+    db: Session, passages: Sequence[tuple[str, str]], q: str | None
+) -> list[list[tuple[int, int]]]:
+    """For each ``(text, content language)``, the spans ``[start, end)`` of the words a search for ``q``
+    matches in it, with the search's own matching: the include terms of every alternative by the language's
+    profile (stem prefixes, accents kept, Devanagari folding, both digit forms) and, on PostgreSQL, also by
+    Snowball lexeme, as the hits' highlights (:func:`highlight_spans`). The document viewer marks them
+    (``?q=`` of a search hit). 422 for an empty or too long query; a query of invisible characters only marks
+    nothing."""
+    query = normalize_query(validate_query(q)).strip()
+    if not query:
+        return [[] for _ in passages]
+    queries = _ProfileQueries(query)
+    lexemes: dict[SearchProfile, dict[str, str]] = {}
+    if db.get_bind().dialect.name == "postgresql":
+        words: set[str] = set()
+        for text, language in passages:
+            profile = profile_of(language)
+            if profile != "deva":
+                words.update(token for token, _, _ in tokenize(text))
+                words.update(
+                    token
+                    for alt in queries.get(profile).alternatives
+                    for term in alt
+                    for token in term.tokens
+                )
+        lexemes = snowball_lexemes(db, words) if words else {}
+    return [
+        highlight_spans(queries.for_language(language), text, lexemes.get(profile_of(language)))
+        for text, language in passages
+    ]
+
+
 @dataclass(frozen=True)
 class CaseRef:
     """The case of a hit of the search across cases."""
@@ -1148,6 +1181,7 @@ __all__ = [
     "deva_tsquery",
     "digit_forms",
     "highlight_spans",
+    "match_ranges",
     "match_text",
     "parse_query",
     "profile_of",

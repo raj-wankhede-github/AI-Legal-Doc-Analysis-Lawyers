@@ -22,8 +22,10 @@ import {
   parseHighlightKind,
   parseIdParam,
   parsePageParam,
+  parseSearchQueryParam,
   rerunLanguage,
   resolvePage,
+  segmentMatchRanges,
   toHighlightRanges,
   uploadErrorCode,
   uploadLanguageHints,
@@ -216,6 +218,20 @@ describe('viewer links and params', () => {
       '/cases/c1/documents/d1?page=3&chunk=ch-9&from=search',
     );
     expect(documentViewerPath('c1', 'd1', { page: 3, from: 'search' })).toBe('/cases/c1/documents/d1?page=3');
+    // The search query travels with a search hit only (trimmed, at most 200 characters), for the viewer's marks.
+    expect(documentViewerPath('c1', 'd1', { page: 3, chunk: 'ch-9', from: 'search', q: ' kötbér or "napi díj" ' })).toBe(
+      '/cases/c1/documents/d1?page=3&chunk=ch-9&from=search&q=k%C3%B6tb%C3%A9r+or+%22napi+d%C3%ADj%22',
+    );
+    expect(documentViewerPath('c1', 'd1', { page: 3, chunk: 'ch-9', q: 'kötbér' })).toBe(
+      '/cases/c1/documents/d1?page=3&chunk=ch-9',
+    );
+    expect(documentViewerPath('c1', 'd1', { chunk: 'ch-9', from: 'search', q: 'x'.repeat(250) })).toContain(
+      `q=${'x'.repeat(200)}`,
+    );
+    expect(documentViewerPath('c1', 'd1', { chunk: 'ch-9', from: 'search', q: '   ' })).not.toContain('q=');
+    expect(parseSearchQueryParam(null)).toBe('');
+    expect(parseSearchQueryParam('  धनादेश ')).toBe('धनादेश');
+    expect(parseSearchQueryParam('y'.repeat(300))).toHaveLength(200);
     expect(parseHighlightKind('search')).toBe('search');
     expect(parseHighlightKind(null)).toBe('cited');
     expect(parseHighlightKind('<script>')).toBe('cited');
@@ -250,11 +266,19 @@ describe('buildPageSegments', () => {
 
   it('splits text along sorted chunk boundaries and keeps uncovered text', () => {
     const segments = buildPageSegments(text, chunks);
-    expect(segments.map((segment) => [segment.kind, segment.text])).toEqual([
-      ['chunk', 'Első bekezdés.'],
-      ['chunk', 'Második bekezdés.'],
-      ['gap', '\n\nHarmadik.'],
+    expect(segments.map((segment) => [segment.kind, segment.text, segment.start])).toEqual([
+      ['chunk', 'Első bekezdés.', 0],
+      ['chunk', 'Második bekezdés.', 16],
+      ['gap', '\n\nHarmadik.', 33],
     ]);
+  });
+
+  it("maps a passage's search matches (page offsets) onto its segment", () => {
+    expect(segmentMatchRanges([[16, 23], [24, 32]], 16)).toEqual([
+      { start: 0, end: 7 },
+      { start: 8, end: 16 },
+    ]);
+    expect(segmentMatchRanges('nope', 16)).toEqual([]);
   });
 
   it('clamps out-of-range and overlapping chunks', () => {
@@ -266,7 +290,7 @@ describe('buildPageSegments', () => {
   });
 
   it('returns the whole text as a gap when there are no chunks', () => {
-    expect(buildPageSegments('csak szöveg', [])).toEqual([{ kind: 'gap', text: 'csak szöveg' }]);
+    expect(buildPageSegments('csak szöveg', [])).toEqual([{ kind: 'gap', text: 'csak szöveg', start: 0 }]);
   });
 });
 

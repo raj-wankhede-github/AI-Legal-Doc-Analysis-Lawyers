@@ -413,7 +413,7 @@ describe('CasesPage', () => {
     expect(firstHits).toHaveLength(2);
     expect(
       within(firstHits[1]!).getByRole('link', { name: 'Megnyitás a dokumentumban: 01_vallalkozasi_szerzodes.pdf, 5. oldal' }),
-    ).toHaveAttribute('href', '/cases/case-a/documents/d-1?page=5&chunk=ch-3&from=search');
+    ).toHaveAttribute('href', '/cases/case-a/documents/d-1?page=5&chunk=ch-3&from=search&q=k%C3%B6tb%C3%A9r');
     const marks = within(firstHits[0]!).getByTestId('search-snippet').querySelectorAll('mark');
     expect([...marks].map((mark) => mark.textContent)).toEqual(['kötbér']);
 
@@ -421,7 +421,7 @@ describe('CasesPage', () => {
     expect(second.getByText('Archivált')).toBeInTheDocument();
     expect(second.getByRole('link', { name: 'Megnyitás a dokumentumban: berlet.pdf, 1. oldal' })).toHaveAttribute(
       'href',
-      '/cases/case-b/documents/d-2?page=1&chunk=ch-2&from=search',
+      '/cases/case-b/documents/d-2?page=1&chunk=ch-2&from=search&q=k%C3%B6tb%C3%A9r',
     );
     expect(second.getByRole('list', { name: 'Találatok ebben az ügyben: Régi bérleti vita' })).toBeInTheDocument();
 

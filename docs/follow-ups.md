@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-43 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-44 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,25 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-44: Mark the search words inside the opened passage
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** search and the document viewer (`?chunk=…&from=search`; `GET /api/documents/{id}/pages/{n}`).
-- **Priority:** Low.
-- **Today:** a search hit shows its snippet with the matched words marked (`highlights` of `SearchHitOut`). Opening
-  it highlights the whole passage on the page, which can be 20 lines, but not the words that matched, so the lawyer
-  searches the passage again by eye.
-- **Why it matters:** it saves a second search on every opened hit, most of all in long passages and in Devanagari
-  text, where a stem match is not the typed word.
-- **Proposal:** carry the query to the viewer (`&q=`) and mark its matches within the highlighted passage, with the
-  ranges computed by the server with the same matching as the search (stems, Devanagari folding), not by a client
-  string search.
-- **Size:** Small to Medium.
-- **How to check it once done:** backend tests of the ranges (Hungarian accents, Devanagari), Vitest cases of the
-  marks, journey 03 (search) extended.
-- **Where it is referenced:** this file only.
 
 ### FU-45: A browser journey and screenshots of the hearing diary and calendar
 
@@ -234,6 +215,31 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-44: Mark the search words inside the opened passage
+
+- **Status:** Done (2026-11-16, pull request #71). Search hits (of a case and across one's cases) open the viewer
+  with `&q=`; `GET /api/documents/{id}/pages/{n}?q=` then adds to each chunk the page offsets of its matches
+  (`match_ranges` in `services/search.py`, the search's own matching: stems, Snowball lexemes on PostgreSQL,
+  Devanagari folding, accents), and the viewer marks them with `<mark>` on every page while `q` stays in the address;
+  the opened passage stays highlighted and its screen-reader cue is unchanged. Without `q` the response is exactly as
+  before; a blank `q` counts as none and one over 200 characters gives 422. Journey 03 checks the marks. Checked
+  with the new `backend/tests/test_page_search_marks.py`, `test_documents_api.py` and the viewer's Vitest cases.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** search and the document viewer (`?chunk=…&from=search`; `GET /api/documents/{id}/pages/{n}`).
+- **Priority:** Low.
+- **Today:** a search hit shows its snippet with the matched words marked (`highlights` of `SearchHitOut`). Opening
+  it highlights the whole passage on the page, which can be 20 lines, but not the words that matched, so the lawyer
+  searches the passage again by eye.
+- **Why it matters:** it saves a second search on every opened hit, most of all in long passages and in Devanagari
+  text, where a stem match is not the typed word.
+- **Proposal:** carry the query to the viewer (`&q=`) and mark its matches within the highlighted passage, with the
+  ranges computed by the server with the same matching as the search (stems, Devanagari folding), not by a client
+  string search.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests of the ranges (Hungarian accents, Devanagari), Vitest cases of the
+  marks, journey 03 (search) extended.
+- **Where it is referenced:** this file only.
 
 ### FU-43: Readable line breaks of PDF text in the document viewer
 

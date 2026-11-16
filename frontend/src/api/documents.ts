@@ -77,6 +77,11 @@ export interface PageChunk {
   chunk_index: number;
   char_start: number;
   char_end: number;
+  /**
+   * Only when the page was asked for with a search query (`?q=`): the `[start, end)` spans of the words the
+   * search matches in this passage, as offsets into the page `text`, computed by the server's search matching.
+   */
+  matches?: [number, number][];
 }
 
 /** `GET /api/documents/{id}/pages/{page_no}`. */
@@ -158,8 +163,8 @@ export const documentKeys = {
    * stores new pages (a language change, a retried job), so text cached for an earlier run is never shown for a
    * newer one, in this tab or after another tab or user had the document processed again.
    */
-  page: (documentId: string, pageNo: number, processedAt: string | null) =>
-    ['documents', documentId, 'pages', pageNo, processedAt] as const,
+  page: (documentId: string, pageNo: number, processedAt: string | null, q = '') =>
+    ['documents', documentId, 'pages', pageNo, processedAt, q] as const,
   search: (caseId: string, q: string) => ['cases', caseId, 'search', q] as const,
   /** The search across the user's cases (`GET /api/search`); `searchAllPrefix` matches every query of it. */
   searchAll: (q: string) => ['search-all', q] as const,
@@ -309,8 +314,12 @@ export const documentsApi = {
     api.get<CaseDocument[]>(apiPath`/api/cases/${caseId}/documents`, { signal }),
   get: (documentId: string, signal?: AbortSignal) =>
     api.get<DocumentDetail>(apiPath`/api/documents/${documentId}`, { signal }),
-  page: (documentId: string, pageNo: number, signal?: AbortSignal) =>
-    api.get<DocumentPageText>(apiPath`/api/documents/${documentId}/pages/${pageNo}`, { signal }),
+  /** A page's text and passages; with `q` (a search hit's query) each passage also carries its search `matches`. */
+  page: (documentId: string, pageNo: number, signal?: AbortSignal, q?: string) =>
+    api.get<DocumentPageText>(apiPath`/api/documents/${documentId}/pages/${pageNo}`, {
+      query: q ? { q } : undefined,
+      signal,
+    }),
   remove: (documentId: string) => api.delete(apiPath`/api/documents/${documentId}`),
   /**
    * `PATCH /api/documents/{id}`: process the document again in another content language (OCR,
@@ -378,11 +387,13 @@ export function useDocumentPage(
   document: Pick<CaseDocument, 'id' | 'processed_at'> | undefined,
   pageNo: number | null,
   enabled = true,
+  /** A search query whose matches the passages should carry (`?q=` of a search hit); empty: none. */
+  q = '',
 ) {
   const documentId = document?.id ?? '';
   return useQuery({
-    queryKey: documentKeys.page(documentId, pageNo ?? 0, document?.processed_at ?? null),
-    queryFn: ({ signal }) => documentsApi.page(documentId, pageNo ?? 0, signal),
+    queryKey: documentKeys.page(documentId, pageNo ?? 0, document?.processed_at ?? null, q),
+    queryFn: ({ signal }) => documentsApi.page(documentId, pageNo ?? 0, signal, q || undefined),
     enabled: enabled && !!documentId && pageNo !== null && pageNo > 0,
     staleTime: 5 * 60_000,
   });

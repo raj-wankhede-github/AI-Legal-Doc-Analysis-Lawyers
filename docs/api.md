@@ -759,8 +759,9 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`GET /api/documents/{document_id}/pages/{page_no}`**
 
 - **Path:** `page_no` ≥ 1.
-- **Returns:** `{page_no, label, method, ocr_confidence, text, chunks: [{id, chunk_index, char_start, char_end}]}`.
-- **Errors:** `404 not_found` ("Page not found").
+- **Query:** `q` (optional, at most 200 characters, the search syntax): the query of a search hit the page was opened from. A blank `q` counts as none.
+- **Returns:** `{page_no, label, method, ocr_confidence, text, chunks: [{id, chunk_index, char_start, char_end}]}`. With `q` every chunk also has `matches: [[start, end]]`: the words the search matches in that passage, as offsets into the page `text`, computed with the search's own matching (`services/search.py::match_ranges`: the include terms of every alternative by the passage language's profile, so stems, accents kept, Devanagari folding and both digit forms, and on PostgreSQL also the Snowball lexemes, as the hits' `highlights`; excluded words and stopwords are not marked). Without `q` the response is exactly as before (no `matches` key). The document viewer marks them (since 2026-11-16, FU-44).
+- **Errors:** `404 not_found` ("Page not found"); `422 validation_error` for a `q` over 200 characters.
 
 **`GET /api/documents/{document_id}/file`**
 
@@ -1459,7 +1460,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
 | Cases and members | `test_cases_api.py`, `test_cases_list_sort.py` |
-| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_all.py`, `test_search_language_field.py` |
+| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_page_search_marks.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_all.py`, `test_search_language_field.py` |
 | Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |
 | Q&A | `test_qa_api.py`, `test_qa_citations.py`, `test_docx_export_results.py` (Word export) |

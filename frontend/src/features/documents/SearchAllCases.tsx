@@ -56,7 +56,7 @@ function rememberSearch(queryClient: QueryClient, query: string): void {
   queryClient.setQueryData(LAST_SEARCH_KEY, query);
 }
 
-function CaseHits({ group }: { group: CaseGroup }) {
+function CaseHits({ group, query }: { group: CaseGroup; query: string }) {
   const { t } = useTranslation('cases');
   return (
     <Stack component="li" gap="xs" style={{ listStyle: 'none' }} data-testid="search-all-case">
@@ -79,7 +79,7 @@ function CaseHits({ group }: { group: CaseGroup }) {
         aria-label={t('document_search.case_hits', { title: group.case.title })}
       >
         {group.hits.map((hit) => (
-          <SearchResult key={hit.chunk_id} caseId={group.case.id} hit={hit} />
+          <SearchResult key={hit.chunk_id} caseId={group.case.id} hit={hit} query={query} />
         ))}
       </Stack>
     </Stack>
@@ -196,7 +196,7 @@ export function SearchAllCases() {
             {groups.length > 0 && (
               <Stack component="ul" gap="md" m={0} p={0} aria-label={t('document_search.results_label')}>
                 {groups.map((group) => (
-                  <CaseHits key={group.case.id} group={group} />
+                  <CaseHits key={group.case.id} group={group} query={submitted} />
                 ))}
               </Stack>
             )}

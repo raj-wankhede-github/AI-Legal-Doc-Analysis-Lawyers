@@ -126,6 +126,53 @@ describe('DocumentPage', () => {
     expect(highlighted).not.toHaveTextContent('Hivatkozott szakasz');
   });
 
+  it("marks the words a search hit's query matched (server ranges), and keeps the query on other pages", async () => {
+    const text = makePage(2).text;
+    const at = (word: string): [number, number] => [text.indexOf(word), text.indexOf(word) + word.length];
+    const api = setup();
+    api.on('GET', `${DOC_PATH}/pages/2`, (request) => {
+      const base = makePage(2);
+      if (!request.url.searchParams.get('q')) return jsonResponse(base);
+      const [first, second] = base.chunks;
+      return jsonResponse({
+        ...base,
+        chunks: [
+          { ...first!, matches: [at('díj')] },
+          { ...second!, matches: [at('Késedelmes'), at('kamat')] },
+        ],
+      });
+    });
+    const { user } = render('?page=2&chunk=ch-2b&from=search&q=k%C3%A9sedelmes%20or%20d%C3%ADj%20or%20kamat');
+    await waitFor(() => expect(pageText().querySelectorAll('mark[data-search-match]')).toHaveLength(3));
+    expect(api.callsTo('GET', `${DOC_PATH}/pages/2`)[0]?.url.searchParams.get('q')).toBe('késedelmes or díj or kamat');
+    const marks = [...pageText().querySelectorAll('mark[data-search-match]')].map((mark) => mark.textContent);
+    expect(marks).toEqual(['díj', 'Késedelmes', 'kamat']);
+    // The opened passage stays highlighted and announced as a search hit; its text is complete.
+    const highlighted = pageText().querySelector('[data-highlighted="true"]');
+    expect(highlighted).toHaveAttribute('data-chunk-id', 'ch-2b');
+    expect(highlighted).toHaveTextContent('Keresési találat:');
+    expect(highlighted).toHaveTextContent('4.3. Késedelmes fizetés esetén kamat jár.');
+    expect(highlighted?.querySelectorAll('mark[data-search-match]')).toHaveLength(2);
+
+    // Another page keeps the query, so its matches are marked too.
+    await user.click(screen.getByRole('button', { name: 'Előző oldal' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('page=1'));
+    expect(screen.getByTestId('location')).toHaveTextContent('q=k%C3%A9sedelmes+or+d%C3%ADj+or+kamat');
+    await waitFor(() =>
+      expect(api.callsTo('GET', `${DOC_PATH}/pages/1`).at(-1)?.url.searchParams.get('q')).toBe(
+        'késedelmes or díj or kamat',
+      ),
+    );
+  });
+
+  it('asks for no matches and marks nothing without a query', async () => {
+    const api = setup();
+    render('?page=2&chunk=ch-2b&from=search');
+    await waitFor(() => expect(pageText()).toHaveTextContent('Késedelmes fizetés'));
+    expect(api.callsTo('GET', `${DOC_PATH}/pages/2`)[0]?.url.search).toBe('');
+    expect(pageText().querySelectorAll('mark')).toHaveLength(0);
+  });
+
   it('finds the page of a ?chunk= link without a page via the chunk endpoint', async () => {
     const api = setup();
     api.on('GET', '/api/chunks/ch-2a', makeChunk({ id: 'ch-2a', document_id: DOCUMENT_ID, page_no: 2 }));

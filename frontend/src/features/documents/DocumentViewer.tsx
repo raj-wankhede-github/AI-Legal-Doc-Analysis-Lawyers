@@ -1,9 +1,10 @@
 import { ActionIcon, Alert, Badge, Group, NavLink, Stack, Text, Tooltip, VisuallyHidden } from '@mantine/core';
 import { IconAlertTriangle, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DocumentPageInfo, DocumentPageText, PageMethod } from '../../api/documents';
 import { EmptyState } from '../../components/EmptyState';
+import { buildHighlightSegments } from '../../components/highlight';
 import { usePageLabel } from '../../i18n/pageLabel';
 import {
   buildPageSegments,
@@ -11,6 +12,7 @@ import {
   confidencePercent,
   flowLineBreaks,
   isLowConfidence,
+  segmentMatchRanges,
   type HighlightKind,
 } from './documentUtils';
 import classes from './DocumentViewer.module.css';
@@ -174,8 +176,30 @@ export interface PageTextViewProps {
 }
 
 /**
+ * The text of a passage, with the words a search matched (`chunk.matches`, page offsets) in `<mark>`: plain string
+ * slices as text nodes, never parsed as HTML.
+ */
+function MarkedText({ text, matches, start }: { text: string; matches: unknown; start: number }) {
+  const parts = useMemo(() => buildHighlightSegments(text, segmentMatchRanges(matches, start)), [text, matches, start]);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.highlight ? (
+          <mark key={index} className={classes.searchMark} data-search-match="true">
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+/**
  * Page text in a serif reading layout with chunk boundaries marked. Untrusted document text is
- * rendered as plain text nodes only.
+ * rendered as plain text nodes only. Passages that carry search `matches` (the page was loaded with a search
+ * hit's query) show the matched words marked.
  */
 export function PageTextView({
   page,
@@ -254,7 +278,11 @@ export function PageTextView({
               <span className={classes.chunkLabel} aria-hidden="true">
                 {t('viewer.chunk_label', { index: segment.chunk.chunk_index + 1 })}
               </span>
-              {segment.text}
+              {segment.chunk.matches?.length ? (
+                <MarkedText text={segment.text} matches={segment.chunk.matches} start={segment.start} />
+              ) : (
+                segment.text
+              )}
             </div>
           );
         })}

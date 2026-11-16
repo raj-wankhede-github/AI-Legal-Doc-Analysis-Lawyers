@@ -63,6 +63,9 @@ class PageChunkRef(BaseModel):
     chunk_index: int
     char_start: int
     char_end: int
+    # Only with ``?q=`` (the endpoint leaves an unset field out): the spans ``[start, end)`` of the words the
+    # search matches in this passage, as offsets into the page text.
+    matches: list[tuple[int, int]] | None = None
 
 
 class PageDetail(BaseModel):

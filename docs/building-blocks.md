@@ -341,7 +341,7 @@ PostgreSQL does not use the GIN indexes and filters through `ix_chunks_case_id` 
 
 **Owner tests:** `test_ingestion_validate.py`, `test_ingestion_extract.py`, `test_ingestion_normalize.py`,
 `test_ingestion_chunking.py`, `test_ingestion_pipeline.py`, `test_documents_api.py`, `test_storage.py`,
-`test_search_service.py`, `test_search_all.py`, `test_search_language_field.py`,
+`test_search_service.py`, `test_search_all.py`, `test_page_search_marks.py`, `test_search_language_field.py`,
 `test_postgres_document_language.py` (marked `postgres`), `test_ocr_selftest.py`, `test_worker_ocr_packs.py`;
 frontend `features/documents/__tests__/`.
 

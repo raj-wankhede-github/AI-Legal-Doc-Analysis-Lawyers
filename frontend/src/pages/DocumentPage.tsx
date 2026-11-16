@@ -28,6 +28,7 @@ import {
   parseHighlightKind,
   parseIdParam,
   parsePageParam,
+  parseSearchQueryParam,
   rerunLanguage,
   resolvePage,
 } from '../features/documents/documentUtils';
@@ -66,6 +67,8 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
   const requestedPage = parsePageParam(searchParams.get('page'));
   const chunkId = parseIdParam(searchParams.get('chunk'));
   const highlightKind = parseHighlightKind(searchParams.get('from'));
+  // A search hit's query: the passages' matched words are marked, on every page the user turns to.
+  const searchQuery = parseSearchQueryParam(searchParams.get('q'));
 
   const pages = useMemo(() => [...document.pages].sort((a, b) => a.page_no - b.page_no), [document.pages]);
   const pageNumbers = useMemo(() => pages.map((page) => page.page_no), [pages]);
@@ -77,12 +80,12 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
     chunkQuery.data && chunkQuery.data.document_id === document.id ? chunkQuery.data.page_no : null;
   const waitingForChunk = needsChunkLookup && chunkQuery.isPending;
   const selected = waitingForChunk ? null : resolvePage(pageNumbers, requestedPage, chunkPage);
-  const pageQuery = useDocumentPage(document, selected);
+  const pageQuery = useDocumentPage(document, selected, true, searchQuery);
   const selectedInfo = pages.find((page) => page.page_no === selected);
   const [flowText, setFlowText] = useFlowText();
 
   const selectPage = (pageNo: number): void => {
-    setSearchParams({ page: String(pageNo) }, { replace: true });
+    setSearchParams(searchQuery ? { page: String(pageNo), q: searchQuery } : { page: String(pageNo) }, { replace: true });
   };
 
   if (pages.length === 0) {

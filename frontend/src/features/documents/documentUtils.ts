@@ -172,22 +172,35 @@ export function rerunLanguage(
 /** Why a passage is highlighted in the viewer: a search hit (`?from=search`) or, by default, a cited source. */
 export type HighlightKind = 'cited' | 'search';
 
+/** Longest search query a viewer link carries (`?q=`), as the search accepts. */
+export const VIEWER_QUERY_MAX_LENGTH = 200;
+
 /**
  * In-app link to the document viewer, optionally at a page and with a highlighted chunk. `from: 'search'`
- * marks the chunk as a search hit (screen readers then hear "Search hit", not "Cited passage").
+ * marks the chunk as a search hit (screen readers then hear "Search hit", not "Cited passage"); with it, `q` (the
+ * search query) lets the viewer mark the words the search matched.
  */
 export function documentViewerPath(
   caseId: string,
   documentId: string,
-  target: { page?: number | null; chunk?: string | null; from?: HighlightKind } = {},
+  target: { page?: number | null; chunk?: string | null; from?: HighlightKind; q?: string | null } = {},
 ): string {
   const base = `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}`;
   const params = new URLSearchParams();
   if (target.page && Number.isInteger(target.page) && target.page > 0) params.set('page', String(target.page));
   if (target.chunk) params.set('chunk', target.chunk);
-  if (target.chunk && target.from === 'search') params.set('from', 'search');
+  if (target.chunk && target.from === 'search') {
+    params.set('from', 'search');
+    const q = target.q?.trim().slice(0, VIEWER_QUERY_MAX_LENGTH);
+    if (q) params.set('q', q);
+  }
   const query = params.toString();
   return query ? `${base}?${query}` : base;
+}
+
+/** `?q=` of a viewer link: the trimmed search query (at most 200 characters), or `''` for none. */
+export function parseSearchQueryParam(raw: string | null): string {
+  return (raw ?? '').trim().slice(0, VIEWER_QUERY_MAX_LENGTH);
 }
 
 /** `?from=` of a viewer link: `search` for a search hit, anything else a cited passage. */
@@ -228,8 +241,8 @@ export function resolvePage(
 // ---------------------------------------------------------------------------------------------
 
 export type PageSegment =
-  | { kind: 'chunk'; chunk: PageChunk; text: string }
-  | { kind: 'gap'; text: string };
+  | { kind: 'chunk'; chunk: PageChunk; text: string; start: number }
+  | { kind: 'gap'; text: string; start: number };
 
 /**
  * Splits page text along chunk boundaries. Chunks are sorted, clamped to the text and
@@ -246,7 +259,7 @@ export function buildPageSegments(text: string, chunks: readonly PageChunk[]): P
   const pushGap = (end: number): void => {
     if (end > cursor) {
       const gap = text.slice(cursor, end);
-      if (gap.trim()) segments.push({ kind: 'gap', text: gap });
+      if (gap.trim()) segments.push({ kind: 'gap', text: gap, start: cursor });
     }
   };
   for (const chunk of sorted) {
@@ -254,7 +267,7 @@ export function buildPageSegments(text: string, chunks: readonly PageChunk[]): P
     const end = Math.max(start, Math.min(text.length, chunk.char_end));
     if (end <= start) continue;
     pushGap(start);
-    segments.push({ kind: 'chunk', chunk, text: text.slice(start, end) });
+    segments.push({ kind: 'chunk', chunk, text: text.slice(start, end), start });
     cursor = end;
   }
   pushGap(text.length);
@@ -346,6 +359,14 @@ export function isLowConfidence(confidence: number | null | undefined, language:
 export function displayQuery(query: string): string {
   const quoted = /^["„“”](.+)["”“]$/u.exec(query);
   return quoted?.[1] ?? query;
+}
+
+/**
+ * The search matches of a passage (page offsets, see `PageChunk.matches`) as ranges into the passage's segment text,
+ * which starts at the page offset `segmentStart` (and may be shorter than the passage when passages overlap).
+ */
+export function segmentMatchRanges(matches: unknown, segmentStart: number): TextRange[] {
+  return toHighlightRanges(matches).map((range) => ({ start: range.start - segmentStart, end: range.end - segmentStart }));
 }
 
 /** Validates `[[start, end], …]` from the API and converts it into ranges for highlighting. */

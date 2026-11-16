@@ -502,7 +502,7 @@ describe('DocumentsTab – search', () => {
       within(result).getByRole('link', { name: 'Megnyitás a dokumentumban: 01_vallalkozasi_szerzodes.pdf, 3. oldal' }),
     ).toHaveAttribute(
       'href',
-      `/cases/${DOC_CASE_ID}/documents/d0c00000-0000-4000-8000-000000000001?page=3&chunk=ch-77&from=search`,
+      `/cases/${DOC_CASE_ID}/documents/d0c00000-0000-4000-8000-000000000001?page=3&chunk=ch-77&from=search&q=k%C3%B6tb%C3%A9r`,
     );
     // A hit without a language (older server) gets no `lang` attribute.
     expect(snippetElement).not.toHaveAttribute('lang');

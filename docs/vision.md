@@ -570,7 +570,9 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
   one: the stored text, the quotes and their verification, the highlighted passage and search offsets stay as
   they are.
 - A link from a source chip scrolls to the cited passage and highlights it. A link from a search hit is
-  announced to screen readers as a search hit, not as a cited passage.
+  announced to screen readers as a search hit, not as a cited passage, and carries the query: the words the
+  search matched are marked in the page's passages (the server's matching, so *kötbért* is marked for
+  *kötbér*, and `००४५१२` for `004512`), also on the next pages the lawyer turns to.
 - Every document in the list opens the viewer. A failed one shows its error, and one still waiting or being
   processed shows a notice and refreshes itself when it is ready.
 - The document's language as a badge and, for editors and owners of a processed or failed document, *Nyelv
