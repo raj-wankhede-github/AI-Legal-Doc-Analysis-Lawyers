@@ -1,0 +1,353 @@
+"""E-mail reminders the day before a hearing (``services/hearing_reminders.py``; India profile).
+
+When the worker queues them (from the reminder hour in Kolkata, for the next day, open cases only, India firms
+only, never twice, again after a hearing moves), whom it mails (each active member, one e-mail per member and
+day), what the e-mail holds (time, court and court hall, links; no case title, party or purpose), and how
+e-mail off, moved or deleted hearings and mail errors are handled. The mail server is the fake ``smtplib`` of
+``tests/test_budget_alerts.py`` (never a real server).
+"""
+
+from __future__ import annotations
+
+import logging
+import smtplib
+from collections.abc import Callable
+from datetime import UTC, date, datetime, time
+
+import pytest
+from sqlalchemy import select
+
+from tests.factories import make_case, make_user, run_jobs
+from tests.fixtures.ingestion.builders import World, make_world
+from tests.test_budget_alerts import SMTP, FakeMailServer, install_fake_smtp
+from verdictum import jobs
+from verdictum.config import Settings, override_settings
+from verdictum.models import Case, Hearing, Job
+from verdictum.services import hearing_reminders
+from verdictum.services.hearing_reminders import (
+    HEARING_REMINDER_JOB,
+    MAX_HEARINGS_PER_JOB,
+    TEXTS,
+    queue_due_reminders,
+    reminder_day,
+)
+from verdictum.worker import run_hearing_reminders
+
+# 12:30 UTC = 18:00 in Kolkata on 2026-11-16: the reminders of 2026-11-17 are due.
+DUE = datetime(2026, 11, 16, 12, 30, tzinfo=UTC)
+TOMORROW = date(2026, 11, 17)
+
+
+@pytest.fixture
+def mail_server(monkeypatch: pytest.MonkeyPatch) -> FakeMailServer:
+    return install_fake_smtp(monkeypatch)
+
+
+@pytest.fixture
+def mail_on(make_settings: Callable[..., Settings]) -> Settings:
+    settings = make_settings(**SMTP)
+    override_settings(settings)
+    return settings
+
+
+@pytest.fixture
+def india(db, frozen_time) -> World:
+    frozen_time.set(DUE)
+    world = make_world(db, legal_profile="in")
+    world.case.court_name = "Civil Judge Senior Division, Pune"
+    world.case.court_hall = "4"
+    world.case.title = "Shinde v. Kulkarni Builders (confidential)"
+    db.commit()
+    return world
+
+
+def _hearing(db, case: Case, day: date = TOMORROW, at: time | None = None, **fields) -> Hearing:
+    hearing = Hearing(
+        firm_id=case.firm_id,
+        case_id=case.id,
+        hearing_date=day,
+        hearing_time=at,
+        created_by_id=case.created_by_id,
+        **fields,
+    )
+    db.add(hearing)
+    db.commit()
+    return hearing
+
+
+def _jobs(db) -> list[Job]:
+    db.expire_all()
+    return list(db.scalars(select(Job).where(Job.kind == HEARING_REMINDER_JOB).order_by(Job.created_at)))
+
+
+def _queue(app, settings: Settings, now: datetime = DUE) -> int:
+    return queue_due_reminders(app.state.session_factory, settings, now=now)
+
+
+# --------------------------------------------------------------------------- when
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        (datetime(2026, 11, 16, 12, 29, tzinfo=UTC), None),  # 17:59 in Kolkata
+        (datetime(2026, 11, 16, 12, 30, tzinfo=UTC), TOMORROW),  # 18:00
+        (datetime(2026, 11, 16, 18, 29, tzinfo=UTC), TOMORROW),  # 23:59
+        (datetime(2026, 11, 16, 18, 30, tzinfo=UTC), None),  # 00:00 of the 17th: too early for the 18th
+    ],
+)
+def test_the_reminder_day_is_tomorrow_in_kolkata_from_the_reminder_hour_on(now, expected):
+    assert reminder_day("in", now, 18) == expected
+
+
+def test_tomorrows_hearings_of_open_cases_are_queued_once_per_member(db, app, india, mail_on):
+    first = _hearing(db, india.case, at=time(10, 30))
+    second = _hearing(db, india.case)
+    _hearing(db, india.case, date(2026, 11, 18))  # the day after: not yet
+    _hearing(db, india.case, date(2026, 11, 16))  # today: no reminder
+    closed = make_case(db, india.firm, india.owner, status="closed")
+    _hearing(db, closed, TOMORROW)
+    india.viewer.is_active = False  # a deactivated member is not mailed
+    db.commit()
+    assert _queue(app, mail_on, DUE.replace(minute=29, hour=12)) == 0  # 17:59: too early
+    assert _queue(app, mail_on) == 2
+    queued = _jobs(db)
+    assert sorted(job.payload["user_id"] for job in queued) == sorted(
+        [str(india.owner.id), str(india.editor.id)]
+    )
+    for job in queued:
+        assert job.payload["date"] == "2026-11-17"
+        assert job.payload["queued_at"] == DUE.isoformat()
+        assert sorted(job.payload["hearing_ids"]) == sorted([str(first.id), str(second.id)])
+        assert job.firm_id == india.firm.id
+    assert _queue(app, mail_on, DUE.replace(hour=15)) == 0  # later passes: nothing new
+    assert len(_jobs(db)) == 2
+    # a hearing added later that evening is queued by the next pass
+    late = _hearing(db, india.case, at=time(11, 0))
+    assert _queue(app, mail_on, DUE.replace(hour=16)) == 1
+    assert [job.payload["hearing_ids"] for job in _jobs(db)[2:]] == [[str(late.id)]] * 2
+
+
+def test_hungarian_firms_get_no_reminders(db, app, mail_on, frozen_time):
+    world = make_world(db)
+    _hearing(db, world.case, date(2026, 11, 17))
+    # 18:00 in Budapest is 17:00 UTC; Hungarian firms have no hearing diary at any hour
+    assert _queue(app, mail_on, datetime(2026, 11, 16, 20, 0, tzinfo=UTC)) == 0
+    assert _jobs(db) == []
+
+
+def test_nothing_is_queued_when_email_or_the_reminders_are_off(db, app, india, make_settings):
+    _hearing(db, india.case)
+    assert _queue(app, make_settings()) == 0  # e-mail off
+    assert _queue(app, make_settings(**SMTP, hearing_reminders_enabled=False)) == 0
+    db.expire_all()
+    assert db.scalars(select(Hearing.reminder_queued_at)).all() == [None]  # still due once e-mail is on
+    assert _queue(app, make_settings(**SMTP, hearing_reminder_hour=20)) == 0  # 18:00 < 20
+    assert _queue(app, make_settings(**SMTP, hearing_reminder_hour=20), DUE.replace(hour=14, minute=31)) == 1
+
+
+def test_a_moved_hearing_is_reminded_again_and_the_old_job_leaves_it_out(
+    db, app, india, mail_on, mail_server, make_client
+):
+    from tests.factories import login
+
+    hearing = _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1
+    client = make_client()
+    login(client, india.owner)
+    response = client.patch(
+        f"/api/cases/{india.case.id}/hearings/{hearing.id}", json={"hearing_time": "14:00"}
+    )
+    assert response.status_code == 200
+    assert run_jobs(app) == 3  # the queued jobs send nothing: the claim was cleared by the move
+    assert mail_server.sent == []
+    assert _queue(app, mail_on, DUE.replace(minute=45)) == 1
+    run_jobs(app)
+    assert len(mail_server.sent) == 3 and all("14:00" in m.get_content() for m in mail_server.sent)
+
+
+def test_a_job_of_an_earlier_claim_never_sends_a_hearing_claimed_again(db, app, india, mail_on, mail_server):
+    """The old jobs still wait when the hearing is moved and claimed again: only the new jobs send it."""
+    hearing = _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1  # jobs of the first claim, not run yet
+    hearing.hearing_time = time(14, 0)
+    hearing.reminder_queued_at = None  # what moving it through the API does
+    db.commit()
+    assert _queue(app, mail_on, DUE.replace(minute=45)) == 1  # the second claim
+    assert len(_jobs(db)) == 6
+    run_jobs(app)
+    assert len(mail_server.sent) == 3  # one e-mail per member, from the second claim's jobs
+    assert all("14:00" in m.get_content() and "10:30" not in m.get_content() for m in mail_server.sent)
+
+
+def test_many_hearings_are_split_into_jobs_that_fit_the_payload_limit(db, app, india, mail_on):
+    for _ in range(MAX_HEARINGS_PER_JOB + 1):
+        db.add(
+            Hearing(
+                firm_id=india.firm.id,
+                case_id=india.case.id,
+                hearing_date=TOMORROW,
+                created_by_id=india.owner.id,
+            )
+        )
+    db.commit()
+    assert _queue(app, mail_on) == MAX_HEARINGS_PER_JOB + 1
+    owner_jobs = [job for job in _jobs(db) if job.payload["user_id"] == str(india.owner.id)]
+    assert sorted(len(job.payload["hearing_ids"]) for job in owner_jobs) == [1, MAX_HEARINGS_PER_JOB]
+
+
+def test_the_worker_pass_logs_a_failure_and_carries_on(app, mail_on, monkeypatch, caplog):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr("verdictum.worker.queue_due_reminders", broken)
+    with caplog.at_level(logging.ERROR):
+        assert run_hearing_reminders(app.state.session_factory, mail_on) == 0
+    assert "hearing reminders failed" in caplog.text
+
+
+# --------------------------------------------------------------------------- what
+def test_each_member_gets_one_email_without_the_case_title(db, app, india, mail_on, mail_server, caplog):
+    india.editor.locale = "en"
+    db.commit()
+    _hearing(db, india.case, at=time(10, 30), purpose="Cross-examination of PW-2 Suresh Shinde")
+    _hearing(db, india.case)
+    _queue(app, mail_on)
+    with caplog.at_level(logging.INFO):
+        run_jobs(app)
+    assert sorted(mail_server.recipients()) == sorted(
+        [india.owner.email, india.editor.email, india.viewer.email]
+    )
+    [message] = [m for m in mail_server.sent if str(m["To"]) == india.editor.email]
+    assert str(message["Subject"]) == f"Verdictum: Hearings tomorrow, 2026-11-17 – {india.firm.name}"
+    body = message.get_content()
+    assert body.startswith(f"Hello {india.editor.full_name},")
+    assert "These hearings of your cases in Verdictum are tomorrow, 2026-11-17:" in body
+    lines = body.splitlines()
+    first = lines.index("- time not set, Civil Judge Senior Division, Pune, court hall 4")
+    assert lines[first + 2] == "- 10:30, Civil Judge Senior Division, Pune, court hall 4"
+    assert f"{mail_on.public_url}/cases/{india.case.id}/hearings" in body
+    assert f"{mail_on.public_url}/calendar" in body
+    for private in ("Shinde", "Kulkarni", "Suresh", "Cross-examination", india.case.title):
+        assert private not in body and private not in str(message["Subject"])
+    sent = [r for r in caplog.records if r.getMessage() == "hearing_reminder.sent"]
+    assert sorted(r.user_id for r in sent) == sorted(
+        str(u.id) for u in (india.owner, india.editor, india.viewer)
+    )
+    assert all(r.hearings == 2 for r in sent)
+    assert india.editor.email not in caplog.text and india.editor.full_name not in caplog.text
+    assert run_jobs(app) == 0 and len(mail_server.sent) == 3
+
+
+@pytest.mark.parametrize(
+    ("locale", "greeting", "fragment"),
+    [
+        ("hu", "Tisztelt", "holnap, 2026-11-17 napon"),
+        ("hi", "नमस्ते", "कल, 2026-11-17 को"),
+        ("mr", "नमस्कार", "उद्या, 2026-11-17 रोजी"),
+    ],
+)
+def test_the_email_is_written_in_the_members_language(
+    db, app, india, mail_on, mail_server, locale, greeting, fragment
+):
+    for user in (india.owner, india.editor, india.viewer):
+        user.locale = locale
+    db.commit()
+    _hearing(db, india.case, at=time(10, 30))
+    _queue(app, mail_on)
+    run_jobs(app)
+    body = mail_server.sent[0].get_content()
+    assert body.startswith(greeting) and fragment in body
+    assert TEXTS[locale].privacy_note in body
+
+
+def test_every_language_has_the_same_fields_and_its_own_full_stop() -> None:
+    assert set(TEXTS) == {"en", "hu", "hi", "mr"}
+    assert TEXTS["hi"].privacy_note.endswith("।") and TEXTS["hi"].footer.endswith("।")
+    assert TEXTS["mr"].privacy_note.endswith(".") and "।" not in "".join(vars(TEXTS["mr"]).values())
+
+
+def test_a_member_who_left_the_case_or_a_closed_case_gets_nothing(db, app, india, mail_on, mail_server):
+    _hearing(db, india.case)
+    _queue(app, mail_on)
+    india.case.status = "closed"
+    db.commit()
+    run_jobs(app)
+    assert mail_server.sent == []
+
+
+def test_nothing_is_sent_when_email_is_turned_off_after_queueing(
+    db, app, india, mail_on, mail_server, make_settings, caplog
+):
+    _hearing(db, india.case)
+    _queue(app, mail_on)
+    override_settings(make_settings())
+    with caplog.at_level(logging.INFO):
+        run_jobs(app)
+    assert mail_server.sent == []
+    assert "hearing_reminder.email_off" in caplog.text
+    assert {job.status for job in _jobs(db)} == {"succeeded"}
+
+
+def test_a_mail_server_that_is_down_retries_and_a_refused_address_fails_the_job(
+    db, app, india, mail_on, mail_server
+):
+    _hearing(db, india.case)
+    _queue(app, mail_on)
+    mail_server.connect_error = smtplib.SMTPConnectError(421, b"busy")
+    run_jobs(app)
+    assert {(job.status, job.attempts) for job in _jobs(db)} == {("queued", 1)}
+    mail_server.connect_error = None
+    mail_server.refuse = {india.viewer.email}
+    for job in _jobs(db):
+        job.run_after = DUE
+    db.commit()
+    run_jobs(app)
+    statuses = {job.payload["user_id"]: job.status for job in _jobs(db)}
+    assert statuses[str(india.viewer.id)] == "failed"
+    assert statuses[str(india.owner.id)] == statuses[str(india.editor.id)] == "succeeded"
+    assert sorted(mail_server.recipients()) == sorted([india.owner.email, india.editor.email])
+
+
+def test_a_malformed_payload_fails_the_job(db, app, india, mail_on, mail_server):
+    valid = {"date": "2026-11-17", "user_id": str(india.owner.id), "queued_at": DUE.isoformat()}
+    for payload in (
+        {**valid},
+        {**valid, "date": "x", "hearing_ids": [str(india.case.id)]},
+        {**valid, "user_id": "x", "hearing_ids": [str(india.case.id)]},
+        {**valid, "hearing_ids": ["x"]},
+        {**valid, "queued_at": "yesterday", "hearing_ids": [str(india.case.id)]},
+    ):
+        jobs.enqueue(db, firm_id=india.firm.id, kind=HEARING_REMINDER_JOB, payload=payload, max_attempts=1)
+    db.commit()
+    run_jobs(app)
+    assert {(job.status, job.last_error.split(":")[0]) for job in _jobs(db)} == {
+        ("failed", "invalid_payload")
+    }
+    assert mail_server.sent == []
+
+
+def test_a_user_of_another_firm_in_the_payload_is_never_mailed(db, app, india, mail_on, mail_server):
+    stranger = make_user(db, india.other_firm)
+    hearing = _hearing(db, india.case)
+    hearing.reminder_queued_at = DUE
+    db.commit()
+    jobs.enqueue(
+        db,
+        firm_id=india.firm.id,
+        kind=HEARING_REMINDER_JOB,
+        payload={
+            "date": "2026-11-17",
+            "user_id": str(stranger.id),
+            "queued_at": DUE.isoformat(),
+            "hearing_ids": [str(hearing.id)],
+        },
+    )
+    db.commit()
+    run_jobs(app)
+    assert mail_server.sent == []
+
+
+def test_the_handler_is_registered_with_the_worker() -> None:
+    assert "verdictum.services.hearing_reminders" in jobs.HANDLER_MODULES
+    jobs.load_handlers()
+    assert jobs.get_registration(HEARING_REMINDER_JOB) is not None
+    assert hearing_reminders.send_hearing_reminder is not None

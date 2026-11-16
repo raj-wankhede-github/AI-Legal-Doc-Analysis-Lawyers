@@ -5,7 +5,7 @@ from __future__ import annotations
 from verdictum.db import Base
 from verdictum.models.analysis import ANALYSIS_STATUSES, ANALYSIS_STEPS, AnalysisRun, QAExchange
 from verdictum.models.auth import AuthSession, Invitation, RateLimitBucket, Session
-from verdictum.models.cases import CASE_ROLES, CASE_STATUSES, Case, CaseMember
+from verdictum.models.cases import CASE_ROLES, CASE_STATUSES, COURT_FIELDS, Case, CaseMember, Hearing
 from verdictum.models.documents import DOCUMENT_STATUSES, PAGE_METHODS, Chunk, Document, DocumentPage
 from verdictum.models.drafting import (
     DRAFT_STATUSES,
@@ -43,6 +43,7 @@ __all__ = [
     "BUDGET_ALERT_THRESHOLDS",
     "CASE_ROLES",
     "CASE_STATUSES",
+    "COURT_FIELDS",
     "DEFAULT_LOCALE",
     "DOCUMENT_STATUSES",
     "DRAFT_STATUSES",
@@ -67,6 +68,7 @@ __all__ = [
     "DraftVersion",
     "Firm",
     "FirmBudgetAlert",
+    "Hearing",
     "Invitation",
     "Job",
     "QAExchange",

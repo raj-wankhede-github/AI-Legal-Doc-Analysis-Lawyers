@@ -5,6 +5,8 @@ Authorization (spec §4):
 * ``GET /cases``: members see their cases; firm admins see every case of the firm (``my_role`` is ``null``
   where they are not members).
 * ``GET /cases/{id}``: members, plus firm admins (metadata only; this endpoint exposes no document content).
+  In firms with a hearing diary (India) the case carries its court details and ``next_hearing`` (day and time
+  only, also in the list); elsewhere they are ``null``.
 * ``POST /cases``: firm role ``admin`` or ``lawyer``. The creator becomes the owner. ``content_language``
   defaults to the firm's default language and must be one of the legal profile's output languages.
 * ``PATCH`` / ``DELETE /cases/{id}``: case owner (a firm admin who is not the owner gets 403, since the case
@@ -33,7 +35,7 @@ from verdictum.api.deps import (
     require_firm_role,
 )
 from verdictum.errors import forbidden, validation_failed
-from verdictum.models import Case, CaseMember, User
+from verdictum.models import COURT_FIELDS, Case, CaseMember, Firm, Hearing, User
 from verdictum.schemas.cases import (
     NON_NULLABLE_UPDATE_FIELDS,
     CaseCounts,
@@ -46,9 +48,11 @@ from verdictum.schemas.cases import (
     CaseUpdate,
     MemberCreate,
     MemberUpdate,
+    NextHearing,
 )
 from verdictum.schemas.common import UserRef
 from verdictum.services import cases as case_service
+from verdictum.services import hearings as hearing_service
 from verdictum.services.storage import get_storage
 
 router = APIRouter(tags=["cases"])
@@ -61,7 +65,25 @@ def user_ref(user: User | None, user_id: uuid.UUID) -> UserRef:
     return UserRef(id=user.id, full_name=user.full_name, email=user.email)
 
 
-def _summary(case: Case, my_role: str | None, document_count: int) -> CaseSummary:
+def _next(hearing: Hearing | None) -> NextHearing | None:
+    if hearing is None:
+        return None
+    return NextHearing(id=hearing.id, hearing_date=hearing.hearing_date, hearing_time=hearing.hearing_time)
+
+
+def _next_hearings(db: Session, firm_id: uuid.UUID, case_ids: list[uuid.UUID]) -> dict[uuid.UUID, Hearing]:
+    """The next hearing per case, only in firms with a hearing diary (no query elsewhere)."""
+    firm = db.get(Firm, firm_id)
+    if firm is None or not hearing_service.has_hearing_diary(firm):
+        return {}
+    return hearing_service.next_hearings(
+        db, firm_id=firm_id, case_ids=case_ids, today=hearing_service.firm_today(firm)
+    )
+
+
+def _summary(
+    case: Case, my_role: str | None, document_count: int, next_hearing: Hearing | None = None
+) -> CaseSummary:
     return CaseSummary(
         id=case.id,
         title=case.title,
@@ -73,6 +95,7 @@ def _summary(case: Case, my_role: str | None, document_count: int) -> CaseSummar
         content_language=case.content_language,
         my_role=my_role,
         document_count=document_count,
+        next_hearing=_next(next_hearing),
         created_at=case.created_at,
         updated_at=case.updated_at,
     )
@@ -82,11 +105,13 @@ def build_case_detail(db: Session, case: Case, my_role: str | None) -> CaseDetai
     counts = case_service.case_counts(db, case)
     members = case_service.case_members(db, case)
     creator = case_service.users_by_id(db, case.firm_id, [case.created_by_id]).get(case.created_by_id)
-    summary = _summary(case, my_role, counts["documents"])
+    upcoming = _next_hearings(db, case.firm_id, [case.id]).get(case.id)
+    summary = _summary(case, my_role, counts["documents"], upcoming)
     return CaseDetail(
         **summary.model_dump(),
         opposing_party=case.opposing_party,
         description=case.description,
+        **{name: getattr(case, name) for name in COURT_FIELDS},
         created_by=user_ref(creator, case.created_by_id),
         members=[CaseMemberOut(user=user_ref(user, user.id), role=m.role) for m, user in members],
         counts=CaseCounts(**counts),
@@ -133,9 +158,15 @@ def list_cases(
         limit=page.limit,
         offset=page.offset,
     )
+    upcoming = _next_hearings(db, auth.firm_id, [case.id for case in listing.cases])
     return CaseList(
         items=[
-            _summary(case, listing.my_roles.get(case.id), listing.document_counts.get(case.id, 0))
+            _summary(
+                case,
+                listing.my_roles.get(case.id),
+                listing.document_counts.get(case.id, 0),
+                upcoming.get(case.id),
+            )
             for case in listing.cases
         ],
         total=listing.total,

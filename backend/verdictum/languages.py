@@ -50,6 +50,9 @@ class ProfileSpec:
     metadata_labels: Literal["hu", "en"]
     # firms.ocr_vision_fallback of NEW firms. Existing firms were backfilled to true (today's behaviour).
     vision_fallback_default: bool
+    # Court details of a case, the hearing diary, the calendar and the hearing reminders (India only, the
+    # owner's decision of 2026-11-16).
+    hearing_diary: bool = False
 
 
 PROFILES: Final[Mapping[LegalProfile, ProfileSpec]] = {
@@ -74,6 +77,7 @@ PROFILES: Final[Mapping[LegalProfile, ProfileSpec]] = {
         prompt_suffix="_in",
         metadata_labels="en",
         vision_fallback_default=False,
+        hearing_diary=True,
     ),
 }
 

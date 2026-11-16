@@ -9,6 +9,11 @@ The case language (``content_language``) must be one of the output languages of 
 (``verdictum.languages``; Hungarian firms: ``hu`` only). Without one, a new case gets the firm's default
 language. An update that resends the stored language is accepted even when the profile no longer allows it
 (after a profile switch), so old cases stay editable.
+
+The court details (``models.cases.COURT_FIELDS``) can be set only in firms whose legal profile keeps a
+hearing diary (India): elsewhere a value is refused with ``422 {fields: {<field>: ["not_available"]}}``
+(clearing one is accepted, so a case stays editable after a profile switch). A filing date after today (the
+profile's timezone) is refused with ``in_future``.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from starlette.requests import Request
 from verdictum.errors import AppError, conflict, not_found, validation_failed
 from verdictum.languages import profile_spec
 from verdictum.models import (
+    COURT_FIELDS,
     AnalysisRun,
     Case,
     CaseMember,
@@ -35,6 +41,7 @@ from verdictum.models import (
     Draft,
     DraftVersion,
     Firm,
+    Hearing,
     Job,
     QAExchange,
     User,
@@ -42,7 +49,7 @@ from verdictum.models import (
 from verdictum.services import audit, taxonomy
 from verdictum.services.ingestion.pipeline import delete_blob
 from verdictum.services.storage import StorageBackend
-from verdictum.services.templates import default_output_language
+from verdictum.services.templates import default_output_language, local_today
 from verdictum.timeutils import utcnow
 
 logger = logging.getLogger("verdictum.cases")
@@ -218,6 +225,19 @@ def _check_language(firm: Firm, language: str, *, stored: str | None = None) -> 
         raise validation_failed({"content_language": ["invalid_language"]})
 
 
+def _check_court_details(firm: Firm, values: Mapping[str, Any]) -> None:
+    """422 when a court detail is set in a firm without a hearing diary, or the filing date is in the
+    future."""
+    given = [name for name in COURT_FIELDS if values.get(name) is not None]
+    if not given:
+        return
+    if not profile_spec(firm.legal_profile).hearing_diary:
+        raise validation_failed({name: ["not_available"] for name in given})
+    filing_date = values.get("filing_date")
+    if filing_date is not None and filing_date > local_today(firm.legal_profile):
+        raise validation_failed({"filing_date": ["in_future"]})
+
+
 def create_case(db: Session, *, actor: User, data: Mapping[str, Any], request: Request | None = None) -> Case:
     """Create a case with ``actor`` as owner (not committed)."""
     firm = _firm(db, actor.firm_id)
@@ -225,6 +245,7 @@ def create_case(db: Session, *, actor: User, data: Mapping[str, Any], request: R
     if language is None:
         language = default_output_language(firm)
     _check_language(firm, language)
+    _check_court_details(firm, data)
     _check_taxonomy(db, actor.firm_id, data)
     now = utcnow()
     case = Case(
@@ -239,6 +260,7 @@ def create_case(db: Session, *, actor: User, data: Mapping[str, Any], request: R
         description=data.get("description"),
         status="open",
         content_language=language,
+        **{name: data.get(name) for name in COURT_FIELDS},
         created_by_id=actor.id,
         created_at=now,
         updated_at=now,
@@ -281,6 +303,13 @@ def update_case(
     """Apply ``changes`` (already validated field values). Returns the names of the fields that changed."""
     if "content_language" in changes:
         _check_language(_firm(db, case.firm_id), changes["content_language"], stored=case.content_language)
+    court_changes = {
+        name: value
+        for name, value in changes.items()
+        if name in COURT_FIELDS and value != getattr(case, name)
+    }
+    if court_changes:
+        _check_court_details(_firm(db, case.firm_id), court_changes)
     taxonomy_changes = {
         name: value
         for name, value in changes.items()
@@ -440,6 +469,7 @@ def purge_case_rows(db: Session, case: Case) -> list[str]:
         delete(DraftVersion).where(DraftVersion.firm_id == firm_id, DraftVersion.draft_id.in_(draft_ids)),
         delete(Draft).where(Draft.firm_id == firm_id, Draft.case_id == case_id),
         delete(Job).where(Job.firm_id == firm_id, Job.case_id == case_id),
+        delete(Hearing).where(Hearing.firm_id == firm_id, Hearing.case_id == case_id),
         delete(CaseMember).where(CaseMember.firm_id == firm_id, CaseMember.case_id == case_id),
         delete(Case).where(Case.firm_id == firm_id, Case.id == case_id),
     )

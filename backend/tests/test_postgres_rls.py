@@ -26,7 +26,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -69,6 +69,7 @@ from verdictum.models import (
     DraftVersion,
     Firm,
     FirmBudgetAlert,
+    Hearing,
     Invitation,
     Job,
     QAExchange,
@@ -232,6 +233,14 @@ def _seed_firm(session: Session, label: str) -> SeededFirm:
             threshold=90,
             budget_usd=Decimal("100.00"),
             spent_usd=Decimal("90.5"),
+        ),
+        Hearing(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            case_id=case.id,
+            hearing_date=date(2026, 12, 12),
+            purpose="Evidence",
+            created_by_id=user.id,
         ),
     ]
     session.add_all(rows)
@@ -1306,3 +1315,74 @@ def test_template_permanent_delete_races_as_the_app_role(rls_env: RlsEnv, tmp_pa
     finally:
         app.state.engine.dispose()
         override_settings(None)
+
+
+def test_hearing_reminders_are_queued_per_firm_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """The worker's reminder pass (``services/hearing_reminders.py``) as the application role.
+
+    ``firms`` has no RLS, so the pass lists every firm without a tenant; it then claims and queues the
+    hearings of each India firm under that firm's tenant. Hungarian firms (A and B) are left alone, and a
+    second pass queues nothing (the claim is ``reminder_queued_at``).
+    """
+    from verdictum.services.hearing_reminders import HEARING_REMINDER_JOB, queue_due_reminders
+
+    settings = build_test_settings(
+        tmp_path,
+        database_url=rls_env.app_url.render_as_string(hide_password=False),
+        smtp_host="mail.example.invalid",
+        smtp_from="verdictum@example.invalid",
+    )
+    engine = make_engine(settings)
+    factory = make_session_factory(engine)
+    tomorrow = date(2026, 11, 17)
+    now = datetime(2026, 11, 16, 13, 0, tzinfo=UTC)  # 18:30 in Kolkata
+    try:
+        with factory() as session:
+            firm = Firm(
+                id=uuid.uuid4(),
+                name="Deshmukh RLS Associates",
+                slug=f"deshmukh-rls-{uuid.uuid4().hex[:6]}",
+                legal_profile="in",
+                default_content_language="en",
+            )
+            session.add(firm)
+            session.commit()
+            set_tenant(session, firm.id)
+            user = make_user(session, firm, role="lawyer", full_name="Adv. Priya Deshmukh")
+            case = Case(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                title="Patil v. Kulkarni",
+                case_type="civil",
+                procedural_stage="evidence",
+                content_language="en",
+                created_by_id=user.id,
+            )
+            session.add(case)
+            session.flush()
+            session.add(
+                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+            )
+            hearing = Hearing(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                case_id=case.id,
+                hearing_date=tomorrow,
+                created_by_id=user.id,
+            )
+            session.add(hearing)
+            session.commit()
+        assert queue_due_reminders(factory, settings, now=now) == 1
+        assert queue_due_reminders(factory, settings, now=now) == 0  # claimed once
+        with factory() as session:
+            set_tenant(session, firm.id)
+            stored = session.get(Hearing, hearing.id)
+            assert stored is not None and stored.reminder_queued_at is not None
+            queued = session.scalars(select(Job).where(Job.kind == HEARING_REMINDER_JOB)).all()
+            assert [job.firm_id for job in queued] == [firm.id]
+            assert queued[0].payload["hearing_ids"] == [str(hearing.id)]
+            # the Hungarian firms' hearings were not touched
+            set_tenant(session, rls_env.firm_a.firm_id)
+            assert session.scalars(select(Hearing.reminder_queued_at)).all() == [None]
+    finally:
+        engine.dispose()

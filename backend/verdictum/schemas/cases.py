@@ -3,16 +3,21 @@
 ``content_language`` is the case language: the default language of new documents and, in India-profile firms,
 the language of AI analysis and answers. It must be one of the firm profile's output languages (checked by
 :mod:`verdictum.services.cases`; Hungarian firms: ``hu`` only).
+
+The court details (``court_name`` to ``opposing_advocate``, ``models.cases.COURT_FIELDS``) belong to firms
+whose legal profile keeps a hearing diary (India); elsewhere a value is refused with ``not_available`` and
+they stay ``null``. ``next_hearing`` is the case's first hearing from today on (the profile's timezone), else
+``null``.
 """
 
 from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, StringConstraints
+from pydantic import AfterValidator, BaseModel, PlainSerializer, StringConstraints
 
 from verdictum.languages import ContentLanguage
 from verdictum.schemas.common import Paginated, StrictRequest, UserRef, clean_text
@@ -46,6 +51,36 @@ ReferenceNo = Annotated[str, StringConstraints(max_length=100), AfterValidator(c
 Description = Annotated[str, StringConstraints(max_length=20_000), AfterValidator(_clean_multiline)]
 TaxonomyKey = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_]*$")]
 
+# Days the API accepts for court and hearing dates: old Indian cases run for decades.
+MIN_DAY = date(1950, 1, 1)
+MAX_DAY = date(2999, 12, 31)
+_CNR_SEPARATORS_RE = re.compile(r"[\s\-/]")
+_CNR_RE = re.compile(r"^[A-Z0-9]{16}$")
+
+
+def _day_in_range(value: date) -> date:
+    if not MIN_DAY <= value <= MAX_DAY:
+        raise ValueError("out_of_range")
+    return value
+
+
+def _normalise_cnr(value: str) -> str:
+    """The CNR number of eCourts: 16 Latin letters and digits (``MHPU010012342026``). Spaces, hyphens and
+    slashes are removed and letters capitalised; anything else is refused."""
+    cnr = _CNR_SEPARATORS_RE.sub("", value).upper()
+    if cnr and not _CNR_RE.fullmatch(cnr):
+        raise ValueError("invalid_cnr")
+    return cnr
+
+
+Day = Annotated[date, AfterValidator(_day_in_range)]
+ShortLine = Annotated[str, StringConstraints(max_length=100), AfterValidator(clean_text)]
+CnrNumber = Annotated[
+    str, StringConstraints(max_length=40), AfterValidator(clean_text), AfterValidator(_normalise_cnr)
+]
+# A time of day without seconds, written ``HH:MM``.
+ClockTime = Annotated[time, PlainSerializer(lambda value: value.strftime("%H:%M"), return_type=str)]
+
 
 # --------------------------------------------------------------------------- requests
 class CaseCreate(StrictRequest):
@@ -58,6 +93,14 @@ class CaseCreate(StrictRequest):
     description: Annotated[Description | None, AfterValidator(_empty_to_none)] = None
     # Omitted: the firm's default content language (when the profile allows it as an output language).
     content_language: ContentLanguage | None = None
+    # Court details (India profile).
+    court_name: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
+    court_case_number: Annotated[ShortLine | None, AfterValidator(_empty_to_none)] = None
+    cnr_number: Annotated[CnrNumber | None, AfterValidator(_empty_to_none)] = None
+    judge_name: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
+    court_hall: Annotated[ShortLine | None, AfterValidator(_empty_to_none)] = None
+    filing_date: Day | None = None
+    opposing_advocate: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
 
 
 class CaseUpdate(StrictRequest):
@@ -72,6 +115,14 @@ class CaseUpdate(StrictRequest):
     description: Annotated[Description | None, AfterValidator(_empty_to_none)] = None
     status: CaseStatus | None = None
     content_language: ContentLanguage | None = None
+    # Court details (India profile).
+    court_name: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
+    court_case_number: Annotated[ShortLine | None, AfterValidator(_empty_to_none)] = None
+    cnr_number: Annotated[CnrNumber | None, AfterValidator(_empty_to_none)] = None
+    judge_name: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
+    court_hall: Annotated[ShortLine | None, AfterValidator(_empty_to_none)] = None
+    filing_date: Day | None = None
+    opposing_advocate: Annotated[OptionalLine | None, AfterValidator(_empty_to_none)] = None
 
 
 class MemberCreate(StrictRequest):
@@ -84,6 +135,14 @@ class MemberUpdate(StrictRequest):
 
 
 # --------------------------------------------------------------------------- responses
+class NextHearing(BaseModel):
+    """The first hearing of a case from today on: its day and, when known, its time (``HH:MM``)."""
+
+    id: uuid.UUID
+    hearing_date: date
+    hearing_time: ClockTime | None
+
+
 class CaseSummary(BaseModel):
     id: uuid.UUID
     title: str
@@ -95,6 +154,7 @@ class CaseSummary(BaseModel):
     content_language: ContentLanguage
     my_role: CaseRole | None
     document_count: int
+    next_hearing: NextHearing | None
     created_at: datetime
     updated_at: datetime
 
@@ -114,6 +174,13 @@ class CaseCounts(BaseModel):
 class CaseDetail(CaseSummary):
     opposing_party: str | None
     description: str | None
+    court_name: str | None
+    court_case_number: str | None
+    cnr_number: str | None
+    judge_name: str | None
+    court_hall: str | None
+    filing_date: date | None
+    opposing_advocate: str | None
     created_by: UserRef
     members: list[CaseMemberOut]
     counts: CaseCounts
@@ -127,6 +194,8 @@ NON_NULLABLE_UPDATE_FIELDS = frozenset(
 )
 
 __all__ = [
+    "MAX_DAY",
+    "MIN_DAY",
     "NON_NULLABLE_UPDATE_FIELDS",
     "CaseCounts",
     "CaseCreate",
@@ -137,6 +206,10 @@ __all__ = [
     "CaseStatus",
     "CaseSummary",
     "CaseUpdate",
+    "ClockTime",
+    "Day",
     "MemberCreate",
     "MemberUpdate",
+    "NextHearing",
+    "OptionalLine",
 ]

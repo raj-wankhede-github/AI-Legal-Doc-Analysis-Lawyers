@@ -22,6 +22,7 @@ from verdictum.api import (
     documents,
     drafts,
     health,
+    hearings,
     invitations,
     qa,
     templates,
@@ -99,7 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(auth.router, prefix="/api/auth")
     app.include_router(invitations.router, prefix="/api/invitations")
-    for module in (health, users, cases, documents, analysis, qa, templates, drafts, admin):
+    for module in (health, users, cases, hearings, documents, analysis, qa, templates, drafts, admin):
         app.include_router(module.router, prefix="/api")
     return app
 

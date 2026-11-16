@@ -1,7 +1,8 @@
 """Background worker: ``python -m verdictum.worker`` (or the ``verdictum-worker`` script).
 
 Polls the job table, runs due jobs (see :mod:`verdictum.jobs`), recovers stale locks and periodically performs
-housekeeping (expired rate-limit buckets, long-expired sessions). Stops gracefully on SIGINT/SIGTERM.
+housekeeping (expired rate-limit buckets, long-expired sessions) and queues the e-mail reminders of the next
+day's hearings (:mod:`verdictum.services.hearing_reminders`). Stops gracefully on SIGINT/SIGTERM.
 :class:`EmbeddedWorker` runs the same loop in a daemon thread inside the API process (dev convenience,
 ``VERDICTUM_WORKER_EMBEDDED=true``).
 
@@ -33,6 +34,7 @@ from verdictum.jobs import load_handlers, run_pending_jobs
 from verdictum.logging import configure_logging
 from verdictum.models import AuthSession
 from verdictum.security.rate_limit import purge_expired
+from verdictum.services.hearing_reminders import queue_due_reminders
 from verdictum.services.ingestion.ocr import missing_language_packs, ocr_languages
 from verdictum.timeutils import utcnow
 
@@ -58,6 +60,15 @@ def run_maintenance(session_factory: sessionmaker[Session]) -> dict[str, int]:
         db.commit()
     sessions = int(getattr(result, "rowcount", 0) or 0)
     return {"rate_limit_buckets": buckets, "sessions": sessions}
+
+
+def run_hearing_reminders(session_factory: sessionmaker[Session], settings: Settings) -> int:
+    """Queue the due hearing reminders; a failure is logged and never stops the worker loop."""
+    try:
+        return queue_due_reminders(session_factory, settings)
+    except Exception:
+        logger.exception("hearing reminders failed")
+        return 0
 
 
 def check_ocr_language_packs(settings: Settings) -> list[str]:
@@ -93,6 +104,7 @@ def worker_loop(
                 stats = run_maintenance(session_factory)
                 last_maintenance = time.monotonic()
                 logger.info("maintenance finished", extra=stats)
+                run_hearing_reminders(session_factory, settings)
         except Exception:
             logger.exception("worker iteration failed")
         iterations += 1
