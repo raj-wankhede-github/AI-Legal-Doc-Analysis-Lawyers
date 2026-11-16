@@ -428,3 +428,29 @@ What that means:
   stay as they are). A run by hand can also run the screens only or write new Linux baselines (the input `run`). The
   Linux baselines are written on the CI runner and committed next to the Windows ones, and the runner image is pinned
   (`ubuntu-26.04`) so that the baselines keep matching it.
+
+## Hearing diary and calendar (2026-11-16)
+
+The product owner asked, verbatim:
+
+> "i want option in UI where i can save my open cases where i am allowed to manually save case details, next
+> hearing, add next hearing and past hearing dates to the calendar. I mostly want this for Indian cases only."
+
+Asked four questions, the owner chose, verbatim (the options' labels):
+
+> Calendar: "In-app + .ics (Recommended)"; firms: "Indian firms only (Recommended)"; extra case details: "Court and
+> case number, Judge and court hall, Filing date, Opposing advocate"; e-mail reminders: "E-mail a day before".
+
+What that means:
+- **India profile only:** the court details, the hearing diary, the *Calendar* page and the reminders appear only in
+  firms with the India legal profile (`in`). A Hungarian firm behaves exactly as before: its forms and pages do not
+  change, the new case fields of the API stay empty (`null`) there, and the hearing endpoints answer 404.
+- **Court details of a case:** court or forum, case number and year, the 16-character CNR number of eCourts, judge
+  or bench, court hall, filing date and the opposing advocate, typed by hand (no eCourts lookup).
+- **Hearing diary:** each case keeps its hearings (date, optional time, purpose, outcome); the next one is shown on
+  the case and in the cases list, past ones keep their outcome.
+- **Calendar:** a *Calendar* page in Verdictum shows the hearings of the user's cases by month, and *Add to my
+  calendar* downloads an `.ics` file (one hearing, or all upcoming ones) for Google, Outlook or a phone. No
+  subscription link.
+- **E-mail reminders:** the day before a hearing the worker e-mails the members of its case (when e-mail is
+  configured).

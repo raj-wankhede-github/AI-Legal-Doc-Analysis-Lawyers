@@ -235,6 +235,7 @@ What each action costs, the model and effort per feature and a cost estimate in 
 | `draft.generate` | New draft from a template | `draft_id`, `request_id` | Draft `generation_state` back to `running`; finished sections are kept and generation resumes |
 | `draft.revise` | Revision request | `draft_id`, `request_id` | As above; refused if the draft changed since the revision was requested |
 | `budget_alert.email` | A firm's spend first reaching 90% or 100% of its monthly AI budget in a UTC month (`services/usage.py`); five attempts | `alert_id` | Nothing to reset; the job e-mails the active administrators who have not got the e-mail yet ([§5](#5-ai-usage-costs-and-budgets)) |
+| `hearing.reminder` | The worker's reminder pass, about every ten minutes from `VERDICTUM_HEARING_REMINDER_HOUR` (default 18:00, Asia/Kolkata) on the day before a hearing (India firms, open cases, e-mail on); one job per active case member and day; three attempts | `date`, `user_id`, `queued_at`, `hearing_ids` | Nothing to reset; *Retry* sends that member's one e-mail again, leaving out hearings moved, deleted or whose case was closed meanwhile. Shown as *Hearing reminder e-mail* |
 
 ### 6.2 Lifecycle
 
@@ -299,7 +300,7 @@ Beállítások, Audit log / Naplózás) with the matching `/api/admin/*` endpoin
 
 | Task | How | Notes |
 |---|---|---|
-| Invite a user | Users → invite with e-mail and role (`admin`, `lawyer`, `assistant`) | Returns a one-time link valid for 72 hours. **Verdictum does not e-mail invitations** (it e-mails only the AI budget alert to administrators and the batch-draft e-mail to the lawyer who started a draft in batch mode): copy the link to the person through the firm's own channel. Re-inviting the same address revokes the earlier pending invitation. An address that already has an account in any firm is refused (`409 email_in_use`). Limit: 30 invitations per admin per hour |
+| Invite a user | Users → invite with e-mail and role (`admin`, `lawyer`, `assistant`) | Returns a one-time link valid for 72 hours. **Verdictum does not e-mail invitations** (it e-mails only the AI budget alert to administrators, the batch-draft e-mail to the lawyer who started a draft in batch mode and, in India-profile firms, the hearing reminders to case members): copy the link to the person through the firm's own channel. Re-inviting the same address revokes the earlier pending invitation. An address that already has an account in any firm is refused (`409 email_in_use`). Limit: 30 invitations per admin per hour |
 | Change a role | Users → role | The firm must keep at least one active admin (`409 last_admin`) |
 | Deactivate / reactivate | Users → active flag | Deactivation revokes all sessions immediately. Admins cannot deactivate themselves (`409 cannot_modify_self`). Users are never hard-deleted |
 | Unlock a locked account | Users → unlock | After 5 consecutive failed logins an account is locked for 15 minutes, doubling with each further lockout up to 4 hours. Unlock clears the lock and the failure counter (`user.unlocked`) |
@@ -605,7 +606,7 @@ Vulnerability reports from third parties follow [SECURITY.md](../SECURITY.md).
 | No metrics endpoint, dashboards or alerting | External probe of `/api/ready`; log-based alerts on `ERROR` lines and failed jobs | Prometheus metrics, alert rules |
 | No worker healthcheck | Watch container state, logs and queued-job age | Heartbeat row or file checked by a healthcheck |
 | Short local log retention (10 MB × 5 per container) | Ship logs to a central system | Logging driver or agent configuration |
-| E-mail only for AI budget alerts and batch drafts: no invitation or password-reset e-mails, and none for other jobs | Admins copy invitation links | Use the SMTP delivery of the budget alerts and batch drafts (`services/mail.py`) for invitations and a password-reset flow |
+| E-mail only for AI budget alerts, batch drafts and hearing reminders: no invitation or password-reset e-mails, and none for other jobs | Admins copy invitation links | Use the SMTP delivery of the budget alerts, batch drafts and hearing reminders (`services/mail.py`) for invitations and a password-reset flow |
 | No re-encryption tool after key rotation | Keep retired keys in `VERDICTUM_PREVIOUS_MASTER_KEYS` | Re-encryption command |
 | No retention periods for audit events, AI usage, finished jobs, invitations | Tables grow; monitor database size | Configurable retention jobs (audit retention needs a superuser-level design, because the table is append-only) |
 | No firm offboarding or deletion | – | Documented superuser procedure |

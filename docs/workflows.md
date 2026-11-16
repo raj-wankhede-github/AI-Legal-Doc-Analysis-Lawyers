@@ -101,7 +101,7 @@ For case members, the Overview tab shows a five-step progress strip: documents �
 | **Who** | Firm `admin` or `lawyer`. Assistants do not see the button, and the API returns `403`. |
 | **Where** | Irányítópult (Dashboard) or Ügyek (Cases) → "new case" dialog (`frontend/src/features/cases/CreateCaseModal.tsx`) |
 | **API** | `POST /api/cases` |
-| **Input** | Title (required), case type and procedural stage (required, from the firm's taxonomy), reference number (ügyszám), client, opposing party, description. Firms whose legal profile offers several case languages (India: English, Hindi, Marathi) also pick the **case language**, which defaults to the firm's default language. It is the default language of the case's uploads and, in India-profile firms, the language of AI analysis and answers. Hungarian cases are always `hu`. |
+| **Input** | Title (required), case type and procedural stage (required, from the firm's taxonomy), reference number (ügyszám), client, opposing party, description. Firms whose legal profile offers several case languages (India: English, Hindi, Marathi) also pick the **case language**, which defaults to the firm's default language. It is the default language of the case's uploads and, in India-profile firms, the language of AI analysis and answers. Hungarian cases are always `hu`. India-profile firms also see the optional **court details** (court or forum, case number and year, CNR number, judge or bench, court hall, filing date, opposing advocate; [2.2.1](#221-keep-the-hearing-diary-india-profile)). |
 | **Result** | The case exists with status `open`, and the creator is its `owner`. Audited as `case.created`. A case language the profile does not allow gives 422 `validation_error` (field code `invalid_language`). |
 
 The case type and procedural stage must be **active taxonomy items** of the firm. A freshly bootstrapped firm has none, so an administrator must create them first (see [6.1](#61-first-time-setup)).
@@ -114,6 +114,19 @@ The case type and procedural stage must be **active taxonomy items** of the firm
 | **Where** | Tagok (Members) tab (`frontend/src/features/cases/MembersTab.tsx`). The picker lists the firm's active users from `GET /api/users/directory`. |
 | **API** | `POST /api/cases/{id}/members`, `PATCH /api/cases/{id}/members/{userId}`, `DELETE /api/cases/{id}/members/{userId}` |
 | **Rules** | Deactivated users cannot be added (`409 user_inactive`). Duplicates are refused (`409 already_member`). The last owner cannot be removed or demoted (`409 last_owner`). Any member may remove themselves. |
+
+### 2.2.1 Keep the hearing diary (India profile)
+
+Since 2026-11-16 (the owner's decision in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), firms of the India
+legal profile keep a case diary of hearings; Hungarian firms see none of it.
+
+| | |
+|---|---|
+| **Who** | Case members read the diary and download hearings for their own calendar; editors and owners add, change and delete hearings and record outcomes; the owner edits the court details (with the other case details) |
+| **Where** | The case's *Hearings* tab (`frontend/src/features/hearings/HearingsTab.tsx`), the court details card on the overview, the *Next hearing* column of the cases list and the dashboard's case cards, and the *Calendar* page (`/calendar`, `frontend/src/pages/CalendarPage.tsx`) in the main menu |
+| **API** | `GET`, `POST /api/cases/{id}/hearings`, `PATCH`, `DELETE /api/cases/{id}/hearings/{hearingId}`, `GET …/{hearingId}/calendar.ics`, `GET /api/hearings`, `GET /api/hearings/upcoming.ics` ([API §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile)) |
+| **Flow** | 1. Add the next hearing: day (required), time (the court's local time, optional), purpose. 2. The next hearing appears on the case, in the cases list and in the calendar; *Add to my calendar* downloads it as an `.ics` file (Google Calendar, Outlook, phone). 3. The evening before (from 18:00 in Kolkata, `VERDICTUM_HEARING_REMINDER_HOUR`), every active member of the open case gets one e-mail listing their hearings of the next day, without the case title (when e-mail is configured). 4. After the hearing, *Record outcome* stores what happened and can add the next date in the same step. Earlier hearings can be added with their outcomes to complete the diary. |
+| **Rules** | A day from 1950 to 2999; the purpose one line of ≤ 300 characters, the outcome ≤ 5,000. A hearing from today on (the firm's timezone) is upcoming. Moving a hearing to another day or time reminds it again. A closed or archived case gets no reminders. Audited as `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted` and `hearing.calendar_downloaded` (days and counts only). |
 
 ### 2.3 Upload documents
 
@@ -286,7 +299,7 @@ Drafts in English, Hindi or Marathi are exported with these texts in their own l
 | Change case status (`open` / `closed` / `archived`) | case `owner` | Informational in v1: it filters the case list but does not block any action |
 | Delete a document | case `owner` | Removes its pages, chunks, any queued or failed ingest job, and the encrypted file |
 | Delete a draft | case `owner` | Removes the draft and all of its versions |
-| Delete a case | case `owner` | Permanently purges all case content (members, documents, files, analyses, Q&A, drafts, jobs). The audit trail and the AI-usage records are kept. |
+| Delete a case | case `owner` | Permanently purges all case content (members, documents, files, analyses, Q&A, drafts, hearings, jobs). The audit trail and the AI-usage records are kept. |
 
 There is no "undo" and no soft delete for case content. See [Data model](data-model.md) for retention and deletion details.
 
@@ -520,6 +533,9 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Remove a member | `DELETE /api/cases/{id}/members/{userId}` | any | owner, or the member themselves | yes |
 | List and read documents, pages, sources | `GET /api/cases/{id}/documents`, `/documents/{id}…`, `/chunks/{id}` | any | viewer | no (404) |
 | Search the case | `GET /api/cases/{id}/search` | any | viewer | no (404) |
+| Read the hearing diary, download a hearing (`.ics`) (India profile; 404 elsewhere) | `GET /api/cases/{id}/hearings`, `…/calendar.ics` | any | viewer | no (404) |
+| Add, change or delete a hearing, record its outcome (India profile) | `POST`, `PATCH`, `DELETE /api/cases/{id}/hearings…` | any | editor | no (404) |
+| See the calendar, download upcoming hearings (India profile) | `GET /api/hearings`, `/api/hearings/upcoming.ics` | any | member (own cases) | own cases only |
 | Download an original file | `GET /api/documents/{id}/file` | any | viewer | no (404) |
 | Upload a document | `POST /api/cases/{id}/documents` | any | editor | no (404) |
 | Change a document's language (it is processed again) | `PATCH /api/documents/{id}` | any | editor | no (404) |

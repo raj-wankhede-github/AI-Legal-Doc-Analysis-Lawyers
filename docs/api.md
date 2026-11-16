@@ -38,6 +38,7 @@ Related documents: [Security](security.md) (threat model and controls), [Workflo
    - [Invitations (public)](#23-invitations-public-apiinvitations)
    - [Directory, taxonomy and metadata](#24-directory-taxonomy-and-metadata)
    - [Cases and members](#25-cases-and-members)
+   - [Hearing diary and calendar (India profile)](#251-hearing-diary-and-calendar-india-profile)
    - [Documents and search](#26-documents-and-search)
    - [Guided analysis](#27-guided-analysis)
    - [Questions and answers](#28-questions-and-answers)
@@ -596,7 +597,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 - **Visibility:** a firm admin sees every case of the firm; everybody else sees the cases they are a member of. `mine=true` limits a firm admin to their own cases as well, so `total` counts them (the dashboard's tiles read every page of `?status=open&mine=true&limit=200`).
 - **Search:** `q` is a case-insensitive substring match on title, reference number (`ügyszám`), client and opposing party.
 - **Order:** most recently updated first.
-- **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, content_language, my_role, document_count, created_at, updated_at}`. `content_language` is the case language (`hu`, `en`, `hi`, `mr`). `my_role` is `null` for an admin who is not a member.
+- **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, content_language, my_role, document_count, next_hearing, created_at, updated_at}`. `content_language` is the case language (`hu`, `en`, `hi`, `mr`). `my_role` is `null` for an admin who is not a member. `next_hearing` is `{id, hearing_date, hearing_time}` of the case's first hearing from today on (the firm's timezone; `hearing_time` `HH:MM` or `null`), or `null`: always `null` in a firm without a hearing diary (Hungarian firms), where no hearing query runs.
 
 **`POST /api/cases`**
 
@@ -610,10 +611,14 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
   | `client_name`, `opposing_party` | Optional, ≤ 300 characters each |
   | `description` | Optional, ≤ 20,000 characters |
   | `content_language` | Optional; one of the output languages of the firm's legal profile (Hungarian firms: `hu`; India firms: `en`, `hi`, `mr`). Omitted: the firm's default language |
+  | `court_name`, `judge_name`, `opposing_advocate` | Optional, ≤ 300 characters each; **India profile only** |
+  | `court_case_number`, `court_hall` | Optional, ≤ 100 characters each; India profile only |
+  | `cnr_number` | Optional; India profile only. The 16-character CNR number of eCourts: spaces, hyphens and slashes are removed and letters capitalised, then it must be 16 Latin letters and digits (`MHPU010012342026`) |
+  | `filing_date` | Optional `YYYY-MM-DD`, 1950-01-01 to today in the firm's timezone; India profile only |
 
 - **Effects:** the creator becomes `owner`.
-- **Returns:** `CaseDetail` (the summary plus `opposing_party`, `description`, `created_by`, `members`, and `counts {documents, analyses, drafts, questions}`).
-- **Errors:** `403 forbidden` for assistants, `422 validation_error` (`fields.case_type: ["invalid_key"]`, `fields.content_language: ["invalid_language"]`).
+- **Returns:** `CaseDetail` (the summary plus `opposing_party`, `description`, the seven court details, `created_by`, `members`, and `counts {documents, analyses, drafts, questions}`). The court details are `null` in Hungarian firms.
+- **Errors:** `403 forbidden` for assistants, `422 validation_error` (`fields.case_type: ["invalid_key"]`, `fields.content_language: ["invalid_language"]`, `fields.cnr_number: ["Value error, invalid_cnr"]`, `fields.filing_date: ["in_future"]`, and `fields.<court field>: ["not_available"]` for a court detail in a firm without a hearing diary).
 - **Audit:** `case.created` (with `content_language`).
 
 **`GET /api/cases/{case_id}`**
@@ -623,13 +628,13 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 **`PATCH /api/cases/{case_id}`**
 
 - **Body:** a partial `CaseDetail` field set, including `status`.
-- **Rules:** `title`, `case_type`, `procedural_stage`, `status` and `content_language` cannot be set to `null`. A *changed* `case_type` or `procedural_stage` must be an active taxonomy key; an unchanged key stays valid even if its taxonomy item was deactivated later. A changed `content_language` must be an output language of the firm's profile; resending the stored one is always accepted (after a profile switch).
+- **Rules:** `title`, `case_type`, `procedural_stage`, `status` and `content_language` cannot be set to `null`. A *changed* `case_type` or `procedural_stage` must be an active taxonomy key; an unchanged key stays valid even if its taxonomy item was deactivated later. A changed `content_language` must be an output language of the firm's profile; resending the stored one is always accepted (after a profile switch). The court details follow the rules of `POST`; `null` clears one, which a firm without a hearing diary may also send (nothing to clear).
 - **Errors:** `403 forbidden` for editors, viewers and non-owner admins.
 - **Audit:** `case.updated` (with `content_language` when it changed).
 
 **`DELETE /api/cases/{case_id}`**
 
-- **Effects:** permanently purges the case together with its members, documents, pages, chunks, Q&A, analysis runs, drafts, versions and jobs. The encrypted blobs are removed *after* the commit.
+- **Effects:** permanently purges the case together with its members, documents, pages, chunks, Q&A, analysis runs, drafts, versions, hearings and jobs. The encrypted blobs are removed *after* the commit.
 - **Kept:** the audit trail and the AI-usage records.
 - **Audit:** `case.deleted`.
 
@@ -651,7 +656,57 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 - **Errors:** `409 last_owner`.
 - **Audit:** `case.member.removed`.
 
-> Case `status` (`open` / `closed` / `archived`) is informational in v1. It filters the case list but does not block uploads, analysis or drafting.
+> Case `status` (`open` / `closed` / `archived`) is informational in v1. It filters the case list but does not block uploads, analysis or drafting. A closed or archived case gets no hearing reminders.
+
+### 2.5.1 Hearing diary and calendar (India profile)
+
+Router: `backend/verdictum/api/hearings.py` · Services: `backend/verdictum/services/hearings.py`, `hearing_calendar.py` (`.ics`), `hearing_reminders.py` (e-mails) · Schemas: `backend/verdictum/schemas/hearings.py`
+
+Only firms whose legal profile keeps a hearing diary (India, `ProfileSpec.hearing_diary`) have these endpoints; in any other firm **every one answers `404 not_found`** (the owner's decision of 2026-11-16). Days and times are the court's local ones (the profile's timezone, Asia/Kolkata).
+
+| Method | Path | Access | CSRF | Limit | OK |
+|---|---|---|---|---|---|
+| GET | `/api/cases/{case_id}/hearings` | Full; any case role | — | — | 200 |
+| POST | `/api/cases/{case_id}/hearings` | Full; case `editor` or `owner` | yes | — | 201 |
+| PATCH | `/api/cases/{case_id}/hearings/{hearing_id}` | Full; case `editor` or `owner` | yes | — | 200 |
+| DELETE | `/api/cases/{case_id}/hearings/{hearing_id}` | Full; case `editor` or `owner` | yes | — | 204 |
+| GET | `/api/cases/{case_id}/hearings/{hearing_id}/calendar.ics` | Full; any case role | — | — | 200 |
+| GET | `/api/hearings` | Full; the caller's member cases | — | — | 200 |
+| GET | `/api/hearings/upcoming.ics` | Full; the caller's member cases | — | — | 200 |
+
+A firm admin who is not a member of the case gets `404` (purposes and outcomes are case content, as documents are); the next hearing's day and time are in the case metadata (`next_hearing`) that they can read.
+
+**`GET /api/cases/{case_id}/hearings`**
+
+- **Returns:** `{items: [Hearing], today, next_hearing_id}`, latest day first. `Hearing` is `{id, case_id, hearing_date, hearing_time, purpose, outcome, created_by, created_at, updated_at}`; `hearing_time` is `HH:MM` or `null`. `today` is the day in the firm's timezone, so the interface splits upcoming (from `today` on) and past hearings as the server does; `next_hearing_id` is the first upcoming one (on one day, a hearing without a time comes first).
+
+**`POST /api/cases/{case_id}/hearings`**
+
+- **Body:** `hearing_date` (required, `YYYY-MM-DD`, 1950-01-01 to 2999-12-31), `hearing_time` (optional `HH:MM`, seconds dropped, no timezone), `purpose` (optional, one line, ≤ 300 characters), `outcome` (optional, ≤ 5,000 characters, newlines kept).
+- **Returns:** `Hearing`. The case's `updated_at` moves.
+- **Errors:** `403 forbidden` for viewers, `422 validation_error`.
+- **Audit:** `case.hearing.added` (`{hearing_date}`; never the purpose or outcome text).
+
+**`PATCH /api/cases/{case_id}/hearings/{hearing_id}`**
+
+- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder.
+- **Errors:** `404` for a hearing of another case or firm.
+- **Audit:** `case.hearing.updated` (`{fields, hearing_date, old_hearing_date?}`); no event when nothing changed.
+
+**`DELETE /api/cases/{case_id}/hearings/{hearing_id}`**
+
+- **Audit:** `case.hearing.deleted` (`{hearing_date}`).
+
+**`GET /api/hearings`**
+
+- **Query:** `date_from`, `date_to` (both required `YYYY-MM-DD`; `date_to` not before `date_from`, at most 366 days).
+- **Returns:** `{items: [CalendarHearing], today, date_from, date_to}` by day and time. `CalendarHearing` is `{id, hearing_date, hearing_time, purpose, outcome, case: {id, title, reference_no, status, court_name, court_case_number, court_hall}}`. Only the cases the caller is a member of, firm admins included (as the dashboard).
+- **Errors:** `422 validation_error` (`fields.date_to: ["before_date_from"]` or `["range_too_long"]`).
+
+**`GET …/calendar.ics` and `GET /api/hearings/upcoming.ics`**
+
+- **Returns:** `text/calendar; charset=utf-8` as an attachment (`hearing-<day>.ics`, `verdictum-hearings.ics`): one hearing, or every hearing of the caller's cases from today on. Each event is in the caller's interface language: *Hearing: <case title>*, the court and court hall as the location, the purpose, case number, CNR number, judge and a link to the case's hearings in the description, a one-hour slot at the court's time (in UTC) or an all-day event without a time, a display reminder one day before, and the stable `UID` `<hearing id>@verdictum`. The file names the case: the user decides where to import it.
+- **Audit:** `hearing.calendar_downloaded` (`{scope: "hearing" | "upcoming", hearings}`).
 
 ### 2.6 Documents and search
 
@@ -1285,7 +1340,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
-| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed` |
+| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `qa.asked` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
@@ -1327,6 +1382,18 @@ The permanent delete of a template (since 2026-11-12,
 | Action | Written by | `details` |
 |---|---|---|
 | `template.deleted` | `DELETE /api/templates/{template_id}?permanent=true`; actor the administrator, `target_type` `template`, `target_id` the deleted template's id | `{name, language, is_starter, version}` |
+
+The hearing diary (since 2026-11-16, India profile, [2.5.1](#251-hearing-diary-and-calendar-india-profile)); none
+holds the purpose or outcome text:
+
+| Action | Written by | `details` |
+|---|---|---|
+| `case.hearing.added` | `POST /api/cases/{case_id}/hearings`; `target_type` `hearing` | `{hearing_date}` |
+| `case.hearing.updated` | `PATCH /api/cases/{case_id}/hearings/{hearing_id}` when something changed | `{fields, hearing_date}`, plus `old_hearing_date` when the day changed |
+| `case.hearing.deleted` | `DELETE /api/cases/{case_id}/hearings/{hearing_id}` | `{hearing_date}` |
+| `hearing.calendar_downloaded` | `GET …/hearings/{hearing_id}/calendar.ics` (`target_type` `hearing`, with the case) and `GET /api/hearings/upcoming.ics` (no target, no case) | `{scope, hearings}`: `hearing` or `upcoming`, and the number of events in the file |
+
+`case.updated` lists the court details among its `fields` when they change.
 
 Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
