@@ -369,6 +369,8 @@
       "draft_status_changed": "Draft status changed",
       "draft_deleted": "Draft deleted",
       "hearing_calendar_downloaded": "Hearings downloaded for a calendar (.ics)",
+      "hearing_calendar_added": "Case added to a personal calendar",
+      "hearing_calendar_removed": "Case removed from a personal calendar",
       "hearing_feed_created": "Calendar subscription link created",
       "hearing_feed_revoked": "Calendar subscription link revoked",
       "template_created": "Template created",

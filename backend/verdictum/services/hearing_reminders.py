@@ -7,15 +7,17 @@ Two steps, both in the worker:
    timezone, Asia/Kolkata) has reached ``VERDICTUM_HEARING_REMINDER_HOUR`` (default 18), the hearings of the
    next day in open cases that have no reminder yet are claimed (``reminder_queued_at``, one ``UPDATE …
    RETURNING``, so two workers never claim the same hearing) and one ``hearing.reminder`` job is queued per
-   active case member who has not switched the reminders off (``users.hearing_reminders``, FU-46) with the ids
-   of their hearings (at most :data:`MAX_HEARINGS_PER_JOB` per job). A hearing added later that evening is
-   picked up by the next pass; a hearing moved to another day or time is reminded again
-   (``services/hearings.update_hearing`` clears the claim).
+   active case member who has the case in their own calendar (``case_members.in_calendar``, FU-50) and has not
+   switched the reminders off (``users.hearing_reminders``, FU-46) with the ids of their hearings (at most
+   :data:`MAX_HEARINGS_PER_JOB` per job). A hearing added later that evening is picked up by the next pass; a
+   hearing moved to another day or time is reminded again (``services/hearings.update_hearing`` clears the
+   claim).
 2. **Send** (:func:`send_hearing_reminder`, the job): one plain-text e-mail to that member in their interface
    language (``users.locale``: en, hu, hi, mr) listing each hearing's time, court and court hall and a link to
    the case's hearings. Hearings that were moved, deleted or whose case was closed meanwhile, and cases the
-   user has left, are left out; nothing left means nothing is sent, and neither is anything to a member who
-   switched the reminders off after the job was queued. A job sends only the hearings whose claim it made
+   user has left or taken out of their calendar, are left out; nothing left means nothing is sent, and neither
+   is anything to a member who switched the reminders off after the job was queued. A job sends only the
+   hearings whose claim it made
    (``queued_at`` of its payload equals ``reminder_queued_at``), so a hearing moved and claimed again by a
    later pass is never sent by both jobs.
 
@@ -201,6 +203,7 @@ def _queue_for_firm(db: Session, firm_id: uuid.UUID, day: date, now: datetime) -
         .where(
             CaseMember.firm_id == firm_id,
             CaseMember.case_id.in_(case_ids),
+            CaseMember.in_calendar.is_(True),
             User.firm_id == firm_id,
             User.is_active.is_(True),
             User.hearing_reminders.is_(True),
@@ -346,10 +349,8 @@ def reminder_rows(
     db: Session, job: Job, day: date, user: User, ids: Sequence[uuid.UUID], queued_at: datetime
 ) -> list[tuple[Hearing, Case]]:
     """The hearings of the job that still fall on ``day``, still carry the job's claim (``queued_at``) and are
-    in an open case of which ``user`` is a member."""
-    member_cases = select(CaseMember.case_id).where(
-        CaseMember.firm_id == job.firm_id, CaseMember.user_id == user.id
-    )
+    in an open case of ``user``'s own calendar (a member who put it there, FU-50)."""
+    member_cases = hearing_service.calendar_case_ids(job.firm_id, user.id)
     rows = db.execute(
         select(Hearing, Case)
         .join(Case, Case.id == Hearing.case_id)

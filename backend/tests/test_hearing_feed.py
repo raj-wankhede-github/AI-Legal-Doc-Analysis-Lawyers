@@ -1,7 +1,8 @@
 """The private calendar subscription link (``services/hearing_feed.py``, ``api/hearings.py``; FU-48).
 
 Making a link (shown once, only its SHA-256 stored, audited), fetching the feed without a session (the
-user's upcoming hearings of their member cases, ``private, no-store``, the refresh hint), replacing and
+user's upcoming hearings of the cases in their own calendar, FU-50; ``private, no-store``, the refresh hint),
+replacing and
 revoking it, the answers to unknown, malformed and stale tokens (404 alike), a deactivated user and a firm
 without a hearing diary, the revocation by a password change, an administrator's *Sign out everywhere* and
 deactivation, the rate limits, Hungarian firms (404, nothing audited) and the token kept out of the logs.
@@ -18,7 +19,7 @@ from urllib.parse import urlsplit
 import pytest
 from sqlalchemy import select
 
-from tests.factories import DEFAULT_PASSWORD, login, make_case
+from tests.factories import DEFAULT_PASSWORD, login, make_case, put_in_calendar
 from tests.fixtures.ingestion.builders import World, make_world
 from verdictum.models import AuditEvent, Case, Hearing, User
 
@@ -73,6 +74,8 @@ def test_a_link_is_shown_once_stored_hashed_and_fetched_without_a_session(db, in
     _hearing(db, india.case, "2026-11-10", purpose="Admission")  # past: not in the feed
     other_case = make_case(db, india.firm, india.stranger, title="Stranger's own case")
     _hearing(db, other_case, "2026-11-21", purpose="Not my case")  # the owner is no member
+    put_in_calendar(db, india.case, india.owner)
+    put_in_calendar(db, other_case, india.stranger)
     owner = _client(make_client, india.owner)
     assert owner.get("/api/hearings/feed").json() == {
         "active": False,
@@ -108,13 +111,22 @@ def test_a_link_is_shown_once_stored_hashed_and_fetched_without_a_session(db, in
     assert _audit(db, "hearing.calendar_downloaded") == []  # fetches are not audited
 
 
-def test_the_feed_follows_membership_not_the_firm_role(db, india, make_client):
+def test_the_feed_follows_the_users_own_calendar_not_membership_or_the_firm_role(db, india, make_client):
+    """FU-50: the viewer who added the case sees it; the owner, a member who did not, and a firm admin who is
+    no member see nothing; once the owner adds the case, the same link holds it too."""
     _hearing(db, india.case, "2026-11-20", purpose="Evidence of PW-1")
-    viewer_path, _ = _make_link(_client(make_client, india.viewer))
+    viewer = _client(make_client, india.viewer)
+    assert viewer.put(f"/api/cases/{india.case.id}/calendar").status_code == 204
+    viewer_path, _ = _make_link(viewer)
+    owner = _client(make_client, india.owner)
+    owner_path, _ = _make_link(owner)
     admin_path, _ = _make_link(_client(make_client, india.admin))  # a firm admin who is no member
     calendar = make_client()
     assert "Evidence of PW-1" in calendar.get(viewer_path).text
+    assert "BEGIN:VEVENT" not in calendar.get(owner_path).text
     assert "BEGIN:VEVENT" not in calendar.get(admin_path).text
+    assert owner.put(f"/api/cases/{india.case.id}/calendar").status_code == 204
+    assert "Evidence of PW-1" in calendar.get(owner_path).text
 
 
 def test_a_new_link_replaces_the_old_one_and_revoking_ends_it(db, india, make_client):

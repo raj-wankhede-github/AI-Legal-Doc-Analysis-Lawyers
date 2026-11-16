@@ -1,4 +1,4 @@
-"""The hearing diary of a case and the calendar of a user's cases (India profile; decided 2026-11-16).
+"""The hearing diary of a case and each user's own calendar (India profile; decided 2026-11-16).
 
 Only firms whose legal profile keeps a hearing diary (``ProfileSpec.hearing_diary``: India) have hearings; for
 every other firm the API answers 404 (:func:`require_hearing_diary`), as for a feature that does not exist
@@ -18,6 +18,15 @@ all-day events of a calendar), then by time.
 
 Moving a hearing to another day or time clears ``reminder_queued_at``, so the new day gets its own e-mail
 reminder (``services/hearing_reminders.py``).
+
+**Each user's own calendar** (FU-50; the owner, 2026-11-16: "individual login should store in its own
+calendar. if another lawyer needs same case, he/she has to add it."): a member puts a case into their calendar
+(``case_members.in_calendar``, :func:`set_in_calendar`, audited ``hearing.calendar_added`` and
+``hearing.calendar_removed`` with ``via``: ``user`` or ``hearing_added``), and adding a hearing puts its case
+into the calendar of the member who added it. The personal views (the Calendar page, the ``.ics`` file of
+upcoming hearings, the subscription link and the reminder e-mails) hold the hearings of those cases only
+(:func:`calendar_hearings`); the case's own views (its Hearings tab, its next hearing in the case list and on
+the case page) stay the same for every member.
 """
 
 from __future__ import annotations
@@ -25,9 +34,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import date, time
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -113,7 +122,15 @@ def get_hearing(db: Session, case: Case, hearing_id: uuid.UUID) -> Hearing:
     return hearing
 
 
-def member_hearings(
+def calendar_case_ids(firm_id: uuid.UUID, user_id: uuid.UUID) -> Select[uuid.UUID]:
+    """The ids of the cases in the calendar of ``user_id`` (a subquery): their memberships with
+    ``in_calendar``."""
+    return select(CaseMember.case_id).where(
+        CaseMember.firm_id == firm_id, CaseMember.user_id == user_id, CaseMember.in_calendar.is_(True)
+    )
+
+
+def calendar_hearings(
     db: Session,
     *,
     firm_id: uuid.UUID,
@@ -121,18 +138,16 @@ def member_hearings(
     date_from: date,
     date_to: date | None = None,
 ) -> list[tuple[Hearing, Case]]:
-    """The hearings of the cases ``user_id`` is a member of, from ``date_from`` (to ``date_to``), in order.
+    """The hearings of the cases in the calendar of ``user_id``, from ``date_from`` (to ``date_to``), in
+    order.
 
-    Membership, not the firm role, decides: a firm administrator's calendar shows the cases they are a member
-    of, as their dashboard does.
+    Only the cases the user is a member of and put into their calendar count (FU-50): neither the firm role
+    nor membership alone, so a firm administrator's calendar, like everyone's, holds the cases they added.
     """
-    member_cases = select(CaseMember.case_id).where(
-        CaseMember.firm_id == firm_id, CaseMember.user_id == user_id
-    )
     conditions: list[Any] = [
         Hearing.firm_id == firm_id,
         Case.firm_id == firm_id,
-        Hearing.case_id.in_(member_cases),
+        Hearing.case_id.in_(calendar_case_ids(firm_id, user_id)),
         Hearing.hearing_date >= date_from,
     ]
     if date_to is not None:
@@ -141,6 +156,30 @@ def member_hearings(
     pairs = [(hearing, case) for hearing, case in rows]
     pairs.sort(key=lambda pair: sort_key(pair[0]))
     return pairs
+
+
+def calendar_case_count(db: Session, *, firm_id: uuid.UUID, user_id: uuid.UUID) -> int:
+    """How many cases (of any status) the user put into their calendar: the Calendar page's empty state."""
+    count = db.scalar(
+        select(func.count())
+        .select_from(CaseMember)
+        .where(CaseMember.firm_id == firm_id, CaseMember.user_id == user_id, CaseMember.in_calendar.is_(True))
+    )
+    return int(count or 0)
+
+
+def _membership(db: Session, case: Case, user_id: uuid.UUID) -> CaseMember | None:
+    return db.scalar(
+        select(CaseMember).where(
+            CaseMember.firm_id == case.firm_id, CaseMember.case_id == case.id, CaseMember.user_id == user_id
+        )
+    )
+
+
+def in_calendar(db: Session, case: Case, user_id: uuid.UUID) -> bool:
+    """Whether ``case`` is in the calendar of ``user_id`` (false for a non-member)."""
+    member = _membership(db, case, user_id)
+    return bool(member is not None and member.in_calendar)
 
 
 # --------------------------------------------------------------------------- writing
@@ -167,10 +206,46 @@ def _audit(
     )
 
 
+CalendarVia = Literal["user", "hearing_added"]
+
+
+def set_in_calendar(
+    db: Session,
+    *,
+    case: Case,
+    actor: User,
+    value: bool,
+    via: CalendarVia = "user",
+    request: Request | None = None,
+) -> bool:
+    """Put ``case`` into the calendar of ``actor`` (``value`` true) or take it out (not committed).
+
+    Returns whether anything changed. Only a change is audited (``hearing.calendar_added`` or
+    ``hearing.calendar_removed``, target the case, details ``via``), so repeating a request is a no-op.
+    ``actor`` must be a member of ``case`` (the API checks it); without a membership nothing changes.
+    """
+    member = _membership(db, case, actor.id)
+    if member is None or bool(member.in_calendar) == value:
+        return False
+    member.in_calendar = value
+    audit.record(
+        db,
+        action="hearing.calendar_added" if value else "hearing.calendar_removed",
+        actor=actor,
+        firm_id=case.firm_id,
+        target_type="case",
+        target_id=case.id,
+        case_id=case.id,
+        request=request,
+        details={"via": via},
+    )
+    return True
+
+
 def create_hearing(
     db: Session, *, case: Case, actor: User, data: Mapping[str, Any], request: Request | None = None
 ) -> Hearing:
-    """Add a hearing to ``case`` (not committed)."""
+    """Add a hearing to ``case`` and put the case into the calendar of ``actor`` (not committed)."""
     now = utcnow()
     hearing = Hearing(
         id=uuid.uuid4(),
@@ -195,6 +270,7 @@ def create_hearing(
         request=request,
         details={"hearing_date": hearing.hearing_date.isoformat()},
     )
+    set_in_calendar(db, case=case, actor=actor, value=True, via="hearing_added", request=request)
     return hearing
 
 
@@ -247,16 +323,21 @@ def delete_hearing(
 
 __all__ = [
     "HEARING_FIELDS",
+    "CalendarVia",
+    "calendar_case_count",
+    "calendar_case_ids",
+    "calendar_hearings",
     "case_hearings",
     "create_hearing",
     "delete_hearing",
     "firm_today",
     "get_hearing",
     "has_hearing_diary",
-    "member_hearings",
+    "in_calendar",
     "next_hearing",
     "next_hearings",
     "require_hearing_diary",
+    "set_in_calendar",
     "sort_key",
     "update_hearing",
 ]

@@ -54,14 +54,15 @@ the product owner's answer "3a", the others the gaps the new journeys left), FU-
 FU-34 to FU-44 on 2026-11-16 in a scan of the interface by hand (the Docker stack of `main` with the demo provider and
 the demo seed, in Chrome on Windows; the defects of that scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)),
 and FU-45 to FU-48 the same day in the work on the hearing diary and calendar of the India profile (the owner's decision
-of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45. FU-4
+of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45,
+and FU-50 the same day at the owner's answer on the calendar subscription link. FU-4
 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to
 FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
 FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61)
 and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34
-to FU-46 and FU-48 on 2026-11-16 (pull request #71) and FU-49 the same day (pull request #72); they are under "Done".
-The part of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS, and
-FU-47 for the automatic eCourts lookup (a manual aid was added).
+to FU-46 and FU-48 on 2026-11-16 (pull request #71), FU-49 the same day (pull request #72) and FU-50 the next day (pull
+request #75); they are under "Done". The part of FU-28 that needs no Mac was done on 2026-11-13 (pull request
+#65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic eCourts lookup (a manual aid was added).
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -164,6 +165,51 @@ FU-47 for the automatic eCourts lookup (a manual aid was added).
 
 ## Done
 
+### FU-50: Each user keeps their own calendar of hearings
+
+- **Status:** Done (2026-11-17, pull request #75), at the product owner's answer of 2026-11-16 on the calendar subscription
+  link ([FU-48](#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)): "individual login should store in
+  its own calendar. if another lawyer needs same case, he/she has to add it." Migration `0010` adds
+  `case_members.in_calendar` (not null, default false; backfilled true for each member who added a hearing of the case,
+  on PostgreSQL one firm at a time under its tenant, as `FORCE` RLS binds the schema owner too). Adding a hearing puts
+  its case into its author's calendar; any member, viewers included, adds a case or takes it out with `PUT`/`DELETE
+  /api/cases/{id}/calendar` (`204`, idempotent, `404` without membership or a hearing diary; audited
+  `hearing.calendar_added` and `hearing.calendar_removed` with `via`), and `GET /api/cases/{id}/hearings` says
+  `in_my_calendar`. The Calendar page (`GET /api/hearings`, now with `calendar_cases`), the file of upcoming hearings,
+  the subscription link and the evening reminder e-mails
+  ([FU-46](#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) hold only the cases in the user's
+  own calendar; the case's *Hearings* tab, its next hearing in the case list and on the case page stay the same for
+  every member. The *Hearings* tab shows *Add to my calendar*, or *In my calendar* with *Remove*; the `.ics` buttons
+  became *Download for my calendar app* so that the two are not confused; the Calendar page says how to add a case while
+  the calendar holds none. The Indian demo seed puts each diary into its author's calendar and the consumer case into
+  the admin's too, so screenshots 14 and 15 still show both diaries. Checked with new and changed cases of
+  `test_hearings_api.py`, `test_hearing_feed.py`, `test_hearing_reminders.py`, `test_seed.py`, `test_migrations.py`
+  (offline SQL, the SQLite round trip with the backfill, and a PostgreSQL downgrade test that runs the migration as a
+  schema owner without `BYPASSRLS`), `test_postgres_rls.py`, and Vitest (`HearingsTab.test.tsx`,
+  `CalendarPage.test.tsx`, `labelInName.test.ts`); journey 51 gained the clerk adding the case to their own calendar
+  (written without a stack, not run yet), and the Indian screenshots 14 and 15 still show the screens before this change
+  ([testing.md §13](testing.md#13-gaps-and-next-steps)).
+- **Raised:** 2026-11-16, the owner's answer on FU-48.
+- **Area:** the hearing diary of the India profile: the calendar, the `.ics` file of upcoming hearings, the subscription
+  link and the reminders (`backend/verdictum/services/hearings.py`, `api/hearings.py`, `services/hearing_reminders.py`,
+  `frontend/src/features/hearings/HearingsTab.tsx`, `frontend/src/pages/CalendarPage.tsx`).
+- **Priority:** Medium.
+- **Today (before):** every personal view held the hearings of every case the user was a member of, so a lawyer added
+  to a colleague's case for reading got its hearings in their calendar, their subscribed calendar app and their
+  reminder e-mails.
+- **Why it matters:** a calendar crowded with other people's hearings is not read; the owner wants each login's
+  calendar to hold what that user chose.
+- **Proposal:** a per-member flag on `case_members`, set by adding a hearing and by an *Add to my calendar* control,
+  read by the calendar, the `.ics` file, the feed and the reminder pass.
+- **Size:** Medium.
+- **How to check it once done:** a member who has not added a case sees none of its hearings on the Calendar page, in
+  the `.ics` file and the feed, and gets no reminder; after *Add to my calendar* they do; leaving the case drops it.
+- **Where it is referenced:** [api.md §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile),
+  [data-model.md](data-model.md) (`case_members.in_calendar`, migration `0010`, the audit actions),
+  [workflows.md §2.2.1](workflows.md#221-keep-the-hearing-diary-india-profile), [security.md](security.md) (the hearing
+  diary controls, the authorization matrix, known gap 29), [translations.md](translations.md),
+  [testing.md §13](testing.md#13-gaps-and-next-steps), [screenshots.md](screenshots.md), [../README.md](../README.md).
+
 ### FU-49: Name the journey count of the CI workflow after journey 51
 
 - **Status:** Done (2026-11-16, pull request #72) at the product owner's "yes please fix." (the answer to "may I fix the
@@ -235,7 +281,9 @@ FU-47 for the automatic eCourts lookup (a manual aid was added).
   that anyone with the link sees the hearings' case titles ([security.md](security.md), known gap 29). An independent
   security review of the feed is still advised before production use. Checked with the new tests of the feed (token
   hash only, revocation, another firm, rate limit, the RLS test as the application role), `test_migrations.py` for
-  `0009`, and `CalendarPage.test.tsx`; no real calendar app has subscribed yet.
+  `0009`, and `CalendarPage.test.tsx`; no real calendar app has subscribed yet. Since
+  [FU-50](#fu-50-each-user-keeps-their-own-calendar-of-hearings) (the same day) the feed holds the cases in the user's
+  own calendar instead of every member case.
 - **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
 - **Area:** the calendar (`GET /api/hearings/upcoming.ics`).
 - **Priority:** Low.

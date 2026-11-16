@@ -369,6 +369,8 @@
       "draft_status_changed": "मसौदे की स्थिति बदली गई",
       "draft_deleted": "मसौदा हटाया गया",
       "hearing_calendar_downloaded": "कैलेंडर के लिए सुनवाइयाँ डाउनलोड की गईं (.ics)",
+      "hearing_calendar_added": "मामला किसी निजी कैलेंडर में जोड़ा गया",
+      "hearing_calendar_removed": "मामला किसी निजी कैलेंडर से हटाया गया",
       "hearing_feed_created": "कैलेंडर सदस्यता लिंक बनाया गया",
       "hearing_feed_revoked": "कैलेंडर सदस्यता लिंक रद्द किया गया",
       "template_created": "टेम्पलेट बनाया गया",

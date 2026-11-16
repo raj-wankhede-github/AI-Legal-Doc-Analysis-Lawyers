@@ -60,10 +60,12 @@
  *   shows the CNR number with *Check on eCourts*, whose two links open the official pages in a new tab
  *   (`rel="noopener noreferrer"`; not followed). A past hearing is added in the dialog with the date and time
  *   pickers, its outcome is recorded with the next date (today in Kolkata, 09:05), and that date is the next
- *   hearing on the diary, the overview, the cases list and the calendar (its month grid and agenda). The `.ics`
- *   files of every upcoming hearing and of the next one are downloaded (file names, `BEGIN:VCALENDAR`, the
- *   hearing's `UID`). The clerk, added as a viewer, reads the diary in Hindi without an add, outcome, edit or
- *   delete action (the API refuses them with 403) and finds the hearing in their calendar. With `E2E_CLI` and
+ *   hearing on the diary, the overview, the cases list and the calendar (its month grid and agenda); the case
+ *   is in the admin's own calendar (FU-50: the seed put it there, and adding a hearing keeps it there). The
+ *   `.ics` files of every upcoming hearing and of the next one are downloaded (file names, `BEGIN:VCALENDAR`,
+ *   the hearing's `UID`). The clerk, added as a viewer, reads the diary in Hindi without an add, outcome, edit
+ *   or delete action (the API refuses them with 403); the hearing is not in the clerk's calendar until they
+ *   choose *Add to my calendar* on the Hearings tab (each user's own calendar, FU-50). With `E2E_CLI` and
  *   `E2E_MAIL_API`, a hearing of tomorrow is reminded at once by the testing aid `queue-hearing-reminders`, and
  *   the reminder e-mails to the admin (English, no case title, party or purpose; the link to the hearings and
  *   to *Account security*), the clerk (Hindi) and the advocate are read in the catcher and deleted; without
@@ -1557,6 +1559,8 @@ interface HearingListBody {
   /** Today in the firm's timezone (Asia/Kolkata). */
   today: string;
   next_hearing_id: string | null;
+  /** Whether the case is in the caller's own calendar (FU-50). */
+  in_my_calendar: boolean;
 }
 
 interface CaseWithNextHearing {
@@ -1641,9 +1645,13 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
         description: `${leftHearings} hearing(s) of an earlier run${leftClerk ? ' and the clerk as a member' : ''} removed first`,
       });
     }
+    // The seed puts the diary case into the admin's own calendar (FU-50); adding a hearing would put it there
+    // too, so the clean-up takes it out again only when it was not there before.
+    const adminHadCase = (await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`)).in_my_calendar;
     deferCleanup(CLEANUP, IN_ADMIN, `delete the journey's hearings of ${DIARY_CASE.reference} and remove the clerk`, async (p) => {
       await deleteJourneyHearings(p, caseId);
       await removeClerk(p, caseId, clerkId);
+      if (!adminHadCase) await api(p, `/api/cases/${caseId}/calendar`, { method: 'DELETE' });
     });
 
     const seeded = await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`);
@@ -1738,6 +1746,9 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
       const list = await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`);
       expect(list.next_hearing_id, 'the next hearing of the case').toBe(nextId);
       expect(list.items.find((item) => item.purpose === pastPurpose)?.outcome).toBe(outcome);
+      // Adding a hearing puts its case into its author's own calendar (FU-50).
+      expect(list.in_my_calendar, "the case is in the admin's own calendar").toBe(true);
+      await expect(page.getByTestId('my-calendar-badge')).toHaveText(tr('cases:hearings.my_calendar.in'));
     });
 
     await test.step('the next hearing on the overview, in the cases list and in the calendar', async () => {
@@ -1826,12 +1837,20 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
         json: { outcome: 'not allowed' },
       });
       expect(patched.status).toBe(403);
-      // The clerk's calendar holds the case's hearing now, as for every member.
-      const calendar = await apiJson<{ items: { id: string }[] }>(
-        hindi,
-        `/api/hearings?date_from=${today}&date_to=${today}`,
-      );
-      expect(calendar.items.map((entry) => entry.id)).toContain(nextId);
+      // Each user's own calendar (FU-50): a member's calendar holds the case only once they add it.
+      type CalendarBody = { items: { id: string }[] };
+      const before = await apiJson<CalendarBody>(hindi, `/api/hearings?date_from=${today}&date_to=${today}`);
+      expect(before.items.map((entry) => entry.id), "not in the clerk's calendar yet").not.toContain(nextId);
+      const control = hindi.getByTestId('my-calendar');
+      await expect(control.getByTestId('my-calendar-badge')).toHaveCount(0);
+      const [toCalendar] = await Promise.all([
+        hindi.waitForResponse((response) => answers(response, 'PUT', `/api/cases/${caseId}/calendar`)),
+        control.getByRole('button', { name: tr('cases:hearings.my_calendar.add', {}, 'hi'), exact: true }).click(),
+      ]);
+      expect(toCalendar.status(), 'PUT /calendar').toBe(204);
+      await expect(control.getByTestId('my-calendar-badge')).toHaveText(tr('cases:hearings.my_calendar.in', {}, 'hi'));
+      const after = await apiJson<CalendarBody>(hindi, `/api/hearings?date_from=${today}&date_to=${today}`);
+      expect(after.items.map((entry) => entry.id), "in the clerk's calendar now").toContain(nextId);
     });
 
     await test.step('the reminder e-mail the evening before, in a mail catcher', async () => {
@@ -1880,7 +1899,7 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
         expect(message.text, 'the e-mail names no case, party or purpose').not.toContain(secret);
         expect(message.subject).not.toContain(secret);
       }
-      // The clerk, a viewer now, is a member too and gets the e-mail in their Hindi interface.
+      // The clerk, a viewer now who added the case to their calendar, gets the e-mail in their Hindi interface.
       let clerkMessages: CaughtMessage[] = [];
       await expect
         .poll(async () => (clerkMessages = (await waitForMessagesTo(IN_CLERK)).filter(ours)).length, {
@@ -1890,7 +1909,8 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
         .toBeGreaterThan(0);
       expect(clerkMessages[0]?.subject.startsWith('Verdictum: कल की सुनवाइयाँ')).toBe(true);
       expect(clerkMessages[0]?.text).toContain(DANDA);
-      // Only the messages of this pass are deleted (the advocate, the case owner, got one too).
+      // Only the messages of this pass are deleted (the advocate, the case owner and author of its seeded
+      // hearings, has it in their calendar and got one too).
       let ownerMessages: CaughtMessage[] = [];
       await expect
         .poll(async () => (ownerMessages = (await waitForMessagesTo(IN_ADVOCATE)).filter(ours)).length, {

@@ -75,11 +75,13 @@ class HearingOut(BaseModel):
 
 
 class HearingList(BaseModel):
-    """The hearings of one case, latest day first. ``next_hearing_id``: the first one from ``today`` on."""
+    """The hearings of one case, latest day first. ``next_hearing_id``: the first one from ``today`` on.
+    ``in_my_calendar``: whether the caller put the case into their own calendar (FU-50)."""
 
     items: list[HearingOut]
     today: date
     next_hearing_id: uuid.UUID | None
+    in_my_calendar: bool
 
 
 class CalendarCase(BaseModel):
@@ -104,13 +106,15 @@ class CalendarHearing(BaseModel):
 
 
 class CalendarResponse(BaseModel):
-    """The hearings of the caller's cases from ``date_from`` to ``date_to`` (both included), by day and
-    time."""
+    """The hearings of the cases in the caller's own calendar from ``date_from`` to ``date_to`` (both
+    included), by day and time. ``calendar_cases``: how many cases the caller put into their calendar (FU-50),
+    so that an empty month and an empty calendar read differently."""
 
     items: list[CalendarHearing]
     today: date
     date_from: date
     date_to: date
+    calendar_cases: int
 
 
 class HearingFeedStatus(BaseModel):

@@ -504,7 +504,8 @@ docker compose exec -T api python -m verdictum.cli queue-hearing-reminders --fir
 
 - **Selection:** `--firm-slug` (required; trimmed and lower-cased), the firm's slug.
 - **Effect:** the hearings of tomorrow (in the firm's timezone) in its open cases that no pass has claimed yet are
-  claimed (`reminder_queued_at`), and one `hearing.reminder` job is queued per active member who has not switched the
+  claimed (`reminder_queued_at`), and one `hearing.reminder` job is queued per active member who has the case in their
+  own calendar ([FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)) and has not switched the
   reminders off ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)); the
   worker then sends the e-mails. No audit row (the worker's pass writes none either); the log line
   `hearing_reminder.queued` carries `via: "cli"`.

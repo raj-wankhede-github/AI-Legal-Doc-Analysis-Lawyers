@@ -326,7 +326,7 @@ invites itself and deactivates at the end.
 | 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
 | 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
 | 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
-| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar; the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403); with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, read in the catcher | Firm C's admin, firm C's clerk (Hindi interface) |
+| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar (the case is in the admin's own calendar, FU-50); the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403) and the hearing not in their calendar until they choose *Add to my calendar*; with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, read in the catcher | Firm C's admin, firm C's clerk (Hindi interface) |
 | 50 | *AI vision for low-confidence scans*: read-only while the deployment has it off (the rest skipped with the annotation `vision`); otherwise switched on in the page (audited), the Hindi and Marathi upload hints follow, a Hindi and a Marathi proof scan read by AI vision (the demo provider's simulated text, *AI transcription*, one $0 call each), switched off again (audited) and a third scan not read by it | Firm C's admin |
 
 ### The stack
@@ -404,8 +404,10 @@ the two-step policy, the AI model, batch drafting) and users' interface language
     advocate Marathi), not English. Journey 50 switches firm C's *AI vision for low-confidence scans* on
     for a while (only where the deployment has AI vision on) and back off, as the seed has it; journey 40
     reads that switch instead of assuming it. Journey 51 adds hearings (purposes starting `E2E 51`) to the
-    seeded case DA/2026/0121 and makes the clerk a viewer of it for a while; both are undone through
-    `deferCleanup`, and a run killed outright is repaired at the next start (the annotation `cleanup`).
+    seeded case DA/2026/0121 and makes the clerk a viewer of it for a while (who then adds the case to their
+    own calendar, which goes with the membership); both are undone through `deferCleanup`, and a run killed
+    outright is repaired at the next start (the annotation `cleanup`). The diary case stays in the admin's own
+    calendar, where the seed puts it; were it not there at the start, the clean-up takes it out again.
 - **Restores:** each journey changes as little as it can and puts back what it changes, with a soft
   check, so that a failed clean-up does not hide the error that stopped the journey. What it made (a
   case, a draft) it deletes at the end, in `finally` or through `deferCleanup`; firm-wide and
@@ -552,7 +554,8 @@ Journey 51 (since 2026-11-16) reads the hearing reminder e-mails, with `E2E_CLI`
 and day: the admin's English e-mail (the subject and the opening sentence of `TEXTS` in
 `backend/verdictum/services/hearing_reminders.py`, the time, court and court hall, the links to the case's hearings
 and to *Account security*, and none of the case's title, the client or the purposes), the clerk's Hindi one (a
-viewer of the case during the journey) and the advocate's, and deletes those, no others. Without one of the two
+viewer of the case during the journey, who added it to their own calendar; FU-50) and the advocate's (whose calendar
+holds the case as the author of its seeded hearings), and deletes those, no others. Without one of the two
 variables the step is skipped with its annotation.
 
 ### The scan journeys' branches

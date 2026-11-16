@@ -10,7 +10,8 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, time
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, String, Text, Time, UniqueConstraint
+import sqlalchemy as sa
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from verdictum.db import Base, utcnow_default
@@ -82,6 +83,10 @@ class CaseMember(Base):
     added_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
+    # The member put the case into their own calendar (India profile, migration 0010, FU-50): their Calendar
+    # page, upcoming-hearings ``.ics``, subscription link and hearing reminders hold its hearings. Adding a
+    # hearing sets it for the member who added it; leaving the case drops it with the membership.
+    in_calendar: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     case: Mapped[Case] = relationship(back_populates="members", lazy="select")

@@ -53,17 +53,17 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `common` | 159 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
-| `cases` | 263 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
+| `cases` | 274 | cases, members, workflow, dashboard, court details, hearing diary and each user's own calendar (India profile) | MT, review pending | MT, review pending |
 | `documents` | 135 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 515 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 517 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary and the users' own calendars), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 96 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,792** | | | |
+| **Total** | **1,805** | | | |
 
-The 1,792 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,805 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -127,25 +127,26 @@ change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.acti
 `documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6
 `account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the
 same day (FU-47, listed below), plus the 21 keys of the calendar subscription link of the same day (FU-48, listed
-below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
-2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
-machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
-`drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
-`errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
-"wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for
-a Hungarian-profile firm say how to search instead of naming translated terms that cannot match Hungarian documents).
-The Hindi and Marathi texts of the 4 rupee keys of 2026-10-28 and of the reworded `admin:usage.budget.disabled` (no
-longer "USD 0 budget", since these interfaces show rupees) were machine-written on 2026-10-28, **native review
-pending**. So were the Hindi and Marathi texts of the 35 AI model keys of 2026-10-28 (`admin:ai_models.*`,
-`admin:audit.actions.firm_ai_model_settings_changed`): machine-written, **native review pending**. The Hungarian texts
-of those keys were written with the English ones; "alaposság" renders *effort*. Model names (Claude Opus 5.5, Sonnet
-5.5, Haiku 5.5) are product names and are not translated. The Hindi and Marathi texts of `common:ai_paused` (2026-10-30)
-were machine-written, **native review pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI बजट नहीं बढ़ाता, तब तक AI सुविधाएँ
-रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI वैशिष्ट्ये थांबवलेली आहेत." (the Marathi
-*budget* term अंदाजपत्रक of section 4.1; प्रशासक for *administrator*, as in `errors:ai_budget_exceeded`). The Hungarian
-text was written with the English one. The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30
-(`admin:usage.budget.notice.*`) are machine-written, **native review pending**; the Hungarian ones were written with the
-English ones and use *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded` does.
+below), plus the 13 keys of each user's own calendar of the same day (FU-50, listed below). Both translations were
+machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21 for the English
+default (placeholder examples, missing-data marker hints, the illustrative label) were machine-written that day, and so
+were the Hindi and Marathi texts of the 2026-10-27 keys, of `drafts:review.deleted_sources` (2026-10-28; native review
+pending, like the rest) and of the reworded `errors:alert.retry_after` (now a duration such as "15 minutes" instead of
+seconds), `errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
+`documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of naming
+translated terms that cannot match Hungarian documents). The Hindi and Marathi texts of the 4 rupee keys of 2026-10-28
+and of the reworded `admin:usage.budget.disabled` (no longer "USD 0 budget", since these interfaces show rupees) were
+machine-written on 2026-10-28, **native review pending**. So were the Hindi and Marathi texts of the 35 AI model keys of
+2026-10-28 (`admin:ai_models.*`, `admin:audit.actions.firm_ai_model_settings_changed`): machine-written, **native review
+pending**. The Hungarian texts of those keys were written with the English ones; "alaposság" renders *effort*. Model
+names (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5) are product names and are not translated. The Hindi and Marathi texts of
+`common:ai_paused` (2026-10-30) were machine-written, **native review pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI
+बजट नहीं बढ़ाता, तब तक AI सुविधाएँ रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI
+वैशिष्ट्ये थांबवलेली आहेत." (the Marathi *budget* term अंदाजपत्रक of section 4.1; प्रशासक for *administrator*, as in
+`errors:ai_budget_exceeded`). The Hungarian text was written with the English one. The Hindi and Marathi texts of the 4
+budget notice keys of 2026-10-30 (`admin:usage.budget.notice.*`) are machine-written, **native review pending**; the
+Hungarian ones were written with the English ones and use *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded`
+does.
 
 The Hindi and Marathi texts of the 2 AI budget alert keys of 2026-11-02 are machine-written, **native review
 pending**: `admin:audit.actions.firm_ai_budget_threshold_reached` Hindi "मासिक AI बजट का 90% या 100% उपयोग हुआ",
@@ -391,6 +392,22 @@ is सदस्यता लिंक in Hindi, सदस्यता दुव�
 English versions call them (the Hindi and Marathi texts say so; verify against the apps' Hindi and Marathi menus), and
 the Hungarian one as their Hungarian versions do (verify).
 
+The 13 keys of each user's own calendar of 2026-11-16
+([FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)) are the 8 `cases:hearings.my_calendar.*`
+keys of the control on the *Hearings* tab (`add`, `in`, `remove`, `remove_label`, `hint_out`, `hint_in`, `added`,
+`removed`), the 3 keys of the empty calendar on the *Calendar* page (`cases:calendar.no_cases_title`, `no_cases_text`,
+`open_cases`) and the audit labels `admin:audit.actions.hearing_calendar_added` and `hearing_calendar_removed`. The same
+day 7 texts changed with them, so that *Add to my calendar* means only the new control: the `.ics` buttons
+`cases:hearings.add_to_calendar` and `add_to_calendar_of` ("Download for my calendar app") and
+`cases:calendar.download_upcoming` ("Download upcoming hearings for my calendar app"), and `cases:calendar.description`,
+`cases:calendar.empty`, `cases:calendar.feed.intro` and `account:hearing_reminders.description`, which now speak of the
+cases in the user's calendar. Their Hindi and Marathi texts are machine-written, **native review pending**; the
+Hungarian ones were written with the English ones. *My calendar* is मेरा कैलेंडर in Hindi, माझे कॅलेंडर in Marathi and
+*a naptáram* in Hungarian; *calendar app* is कैलेंडर ऐप, कॅलेंडर ॲप and *naptáralkalmazás*. The Marathi texts use the
+formal आपण, आपला and आपल्या (`cases:calendar.description` and `empty`, which had तुमच्या, were rewritten with आपल्या).
+The Hungarian `remove_label` puts the visible *Eltávolítás* first ("Eltávolítás a naptáramból: ez az ügy"), as
+`labelInName.test.ts` requires.
+
 **Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
 sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
 `backend/verdictum/services/hearing_reminders.py` (`TEXTS`, one `ReminderTexts` per language): the subject (Hindi
@@ -400,7 +417,7 @@ confidentiality note (the e-mail names no case and no party), the closing line a
 reminders off (Hindi "आप Verdictum में खाता सुरक्षा पृष्ठ पर ये अनुस्मारक ई-मेल बंद कर सकते हैं।", Marathi "आपण
 Verdictum मधील खात्याची सुरक्षा या पृष्ठावर हे स्मरण ई-मेल बंद करू शकता.", Hungarian "Az emlékeztetőket a Verdictum
 Fiók biztonsága oldalán kapcsolhatja ki.", followed by the page's link); the greetings are those of the other
-e-mails. The `.ics` files of *Add to my calendar* carry their own labels from
+e-mails. The `.ics` files of *Download for my calendar app* and of the subscription link carry their own labels from
 `backend/verdictum/services/hearing_calendar.py` (`TEXTS`: the calendar name, *Hearing: <title>*, *Court hall*,
 *Purpose*, *Case number*, *CNR number*, *Judge*, *Open in Verdictum*). The Hindi and Marathi texts of both are
 machine-written, **native review pending**; `backend/tests/test_hearing_reminders.py` checks that the Hindi e-mail

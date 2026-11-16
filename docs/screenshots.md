@@ -718,15 +718,17 @@ is seeded.
 #### 14 Hearing diary of a case
 
 The *Hearings* tab of the regular bail application *State v. Amit Pawar – regular bail* (*DA/2026/0129*, Court of
-Sessions, Pune, court hall 12), of which the signed-in admin is the owner. The next hearing stands on top, *Arguments
-on bail* at 11:30 on the working day after the seed day, with *Add to my calendar*, which downloads it as an `.ics`
-file. Below it come the upcoming hearings, among them *Order on the bail application* without a time, and the past
-one, *Say of the prosecution* at 14:30, with its outcome (*Adjourned: the prosecution sought time to file its say on
-the bail application.*). Editors and owners see *Add hearing* and, per hearing, edit and delete (*Record outcome* on
-a past hearing without an outcome); a viewer sees the same diary without them. The court details, with the CNR
-number and *Check on eCourts*, are on the case's overview.
+Sessions, Pune, court hall 12), of which the signed-in admin is the owner. The next hearing stands on top, *Arguments on
+bail* at 11:30 on the working day after the seed day, with *Download for my calendar app*, which downloads it as an
+`.ics` file. Under the tab's title, *In my calendar* (with *Remove*) says that the case is in the admin's own calendar;
+a member who has not added it sees *Add to my calendar*
+([FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)). Below it come the upcoming hearings,
+among them *Order on the bail application* without a time, and the past one, *Say of the prosecution* at 14:30, with its
+outcome (*Adjourned: the prosecution sought time to file its say on the bail application.*). Editors and owners see *Add
+hearing* and, per hearing, edit and delete (*Record outcome* on a past hearing without an outcome); a viewer sees the
+same diary without them. The court details, with the CNR number and *Check on eCourts*, are on the case's overview.
 
-![The hearing diary of the bail application: the next hearing with Add to my calendar, the upcoming hearings and a past hearing with its outcome](images/screenshots-in/en/14-hearings.png)
+![The hearing diary of the bail application: the next hearing with its calendar download, the upcoming hearings and a past hearing with its outcome](images/screenshots-in/en/14-hearings.png)
 
 **Marathi interface** (`mr/14-hearings.png`): the same diary with the Marathi interface (*सुनावण्या*, hearings;
 *पुढील सुनावणी*, next hearing). The purposes and the outcome stay English: they are case content.
@@ -735,11 +737,11 @@ number and *Check on eCourts*, are on the case's overview.
 
 #### 15 Calendar
 
-The *Calendar* page of the month: a month grid, its weeks starting on Monday in English, with the hearings of the
-admin's cases on their days and today marked, and below it the month's agenda by day with each hearing's time (or
-*Time not set*), case, purpose, case number and court. A day's link opens the case's hearings. *Add upcoming hearings
-to my calendar* downloads every coming hearing as one `.ics` file, and *Subscribe in your calendar app* at the foot
-of the page makes the private link that a calendar app follows by itself
+The *Calendar* page of the month: a month grid, its weeks starting on Monday in English, with the hearings of the cases
+in the admin's own calendar (both seeded diaries) on their days and today marked, and below it the month's agenda by day
+with each hearing's time (or *Time not set*), case, purpose, case number and court. A day's link opens the case's
+hearings. *Download upcoming hearings for my calendar app* downloads every coming hearing as one `.ics` file, and
+*Subscribe in your calendar app* at the foot of the page makes the private link that a calendar app follows by itself
 ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)).
 
 ![The Calendar page with the month grid, the hearings on their days and the agenda of the month](images/screenshots-in/en/15-calendar.png)

@@ -1381,7 +1381,14 @@ def test_hearing_reminders_are_queued_per_firm_as_the_app_role(rls_env: RlsEnv, 
             session.add(case)
             session.flush()
             session.add(
-                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+                CaseMember(
+                    id=uuid.uuid4(),
+                    firm_id=firm.id,
+                    case_id=case.id,
+                    user_id=user.id,
+                    role="owner",
+                    in_calendar=True,  # the user's own calendar holds the case (FU-50)
+                )
             )
             hearing = Hearing(
                 id=uuid.uuid4(),
@@ -1450,7 +1457,14 @@ def test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_r
             session.add(case)
             session.flush()
             session.add(
-                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+                CaseMember(
+                    id=uuid.uuid4(),
+                    firm_id=firm.id,
+                    case_id=case.id,
+                    user_id=user.id,
+                    role="owner",
+                    in_calendar=True,  # the user's own calendar holds the case (FU-50)
+                )
             )
             session.add(
                 Hearing(
@@ -1519,7 +1533,14 @@ def test_cli_queue_hearing_reminders_runs_as_the_app_role(rls_env: RlsEnv, tmp_p
         session.add(case)
         session.flush()
         session.add(
-            CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+            CaseMember(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                case_id=case.id,
+                user_id=user.id,
+                role="owner",
+                in_calendar=True,  # the user's own calendar holds the case (FU-50)
+            )
         )
         hearing = Hearing(
             id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, hearing_date=tomorrow, created_by_id=user.id

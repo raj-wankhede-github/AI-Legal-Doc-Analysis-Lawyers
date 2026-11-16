@@ -1,5 +1,5 @@
-"""The *Add to my calendar* files of the hearing diary: one hearing, or every upcoming hearing of a user's
-cases.
+"""The ``.ics`` files of the hearing diary: one hearing, or every upcoming hearing of the cases in a user's
+own calendar (FU-50).
 
 Each hearing becomes one event of an ``.ics`` file (:mod:`verdictum.services.ics`) in the interface language
 of the user who downloads it (``users.locale``):

@@ -32,6 +32,7 @@ from typing import Any
 
 import pyotp
 from fastapi import FastAPI
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.testclient import TestClient
 
@@ -282,6 +283,17 @@ def make_case(
         )
     db.commit()
     return case
+
+
+def put_in_calendar(db: Session, case: Case, *users: User, value: bool = True) -> None:
+    """Set (or with ``value=False`` clear) ``case_members.in_calendar`` of these members of ``case``: the
+    case is in their own calendar (FU-50), as ``PUT /cases/{id}/calendar`` does, without an audit event."""
+    ids = {user.id for user in users}
+    for member in db.scalars(
+        select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id.in_(ids))
+    ):
+        member.in_calendar = value
+    db.commit()
 
 
 def _paragraphs(text: str) -> Iterable[tuple[int, int, str]]:

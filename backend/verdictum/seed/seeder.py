@@ -377,6 +377,8 @@ class Seeder:
             )
             if case_spec.hearings:
                 self.add_hearings(db, seeded, case, case_spec.hearings, created_by=case_spec.created_by)
+            if case_spec.calendar:
+                self.add_to_calendars(db, seeded, case, case_spec.calendar)
         return seeded
 
     def add_hearings(
@@ -402,6 +404,14 @@ class Seeder:
             hearing_service.create_hearing(db, case=case, actor=creator, data=body.model_dump())
         db.commit()
         self.say(f"    hearings: {len(hearings)}")
+
+    def add_to_calendars(self, db: Session, seeded: SeededFirm, case: Case, emails: Sequence[str]) -> None:
+        """Put the case into these members' own calendars, like ``PUT /cases/{id}/calendar`` (audited,
+        committed)."""
+        for email in emails:
+            hearing_service.set_in_calendar(db, case=case, actor=seeded.users[email], value=True)
+        db.commit()
+        self.say(f"    in the calendar of: {', '.join(seeded.users[email].full_name for email in emails)}")
 
     def seed_hungarian_defaults(self, db: Session, seeded: SeededFirm, auth: AuthContext) -> None:
         """The Hungarian categories (like ``POST /api/admin/taxonomy``: validated, audited and committed per

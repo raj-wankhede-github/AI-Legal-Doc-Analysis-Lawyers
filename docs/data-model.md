@@ -5,7 +5,7 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting), `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) `0008_user_hearing_reminders.py` (revision `0008`, each user's choice of the hearing reminders) and `0009_user_calendar_feed.py` (revision `0009`, the private calendar subscription link) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting), `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) `0008_user_hearing_reminders.py` (revision `0008`, each user's choice of the hearing reminders), `0009_user_calendar_feed.py` (revision `0009`, the private calendar subscription link) and `0010_case_member_calendar.py` (revision `0010`, each user's own calendar of hearings) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 20 application tables, plus Alembic's own `alembic_version` |
 | **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03; the court details of `cases` and the table `hearings` (migration `0007`, India profile) `users.hearing_reminders` (migration `0008`) and the calendar subscription columns of `users` (migration `0009`) added on 2026-11-16 |
@@ -194,6 +194,7 @@ erDiagram
         uuid case_id FK
         uuid user_id FK
         string role "owner, editor or viewer"
+        boolean in_calendar "the case is in this member's own calendar"
     }
     documents {
         uuid id PK
@@ -513,6 +514,7 @@ members read them; editors and owners write them.
 | `user_id` | uuid | FK → `users` (CASCADE), indexed. Unique together with `case_id` |
 | `role` | varchar(20) | `viewer` < `editor` < `owner` (`api/deps.py`, `CASE_ROLE_RANK`) |
 | `added_by_id` | uuid, null | FK → `users` (SET NULL) |
+| `in_calendar` | boolean, default false | The member put the case into their own calendar (India profile, migration `0010`, [FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)): their Calendar page, file of upcoming hearings, subscription link and hearing reminders hold its hearings (`services/hearings.calendar_hearings`). Set by `PUT /api/cases/{id}/calendar` and, for its author, by adding a hearing; cleared by `DELETE /api/cases/{id}/calendar`; it goes with the membership when the member leaves. Never set in a Hungarian firm |
 | `created_at` | timestamptz | |
 
 Firm admins are **not** implicit members. They get case metadata and member management only
@@ -807,7 +809,9 @@ the UI audit of 2026-10-27, `auth.account.switched` with switching between signe
 `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`, `draft.deleted`,
 `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
 `firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02), `firm.ai_batch_drafting_changed`,
-`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `hearing.calendar_downloaded`, `hearing.feed_created`,
+`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `hearing.calendar_added`
+and `hearing.calendar_removed` (since 2026-11-16: a case put into or taken out of a user's own calendar, target the
+case, `{via: "user" | "hearing_added"}`), `hearing.calendar_downloaded`, `hearing.feed_created`,
 `hearing.feed_revoked`, `invitation.accepted`,
 `invitation.expired` (a system event without actor, written by the CLI testing aid), `invitation.revoked`,
 `job.retried`, `qa.asked`, `qa.exported`, `seed.completed` (only the demo seed: one per demo set, the set's completion
@@ -850,7 +854,9 @@ Without a tenant, these tables return zero rows and reject writes (fail closed).
 Migration `0005` added the tenant table `firm_budget_alerts` with ENABLE and FORCE RLS, the `tenant_isolation` policy
 and the same grants as the other tenant tables; migration `0007` did the same for `hearings` (its court details live in
 `cases`, which keeps its policy of `0001`). The worker's hearing-reminder pass lists the firms (`firms` has no RLS) and
-claims each India firm's hearings under that firm's tenant. Migration `0002` (§12) added no table. Its new columns live
+claims each India firm's hearings under that firm's tenant. Migration `0010` backfills `case_members.in_calendar` the
+same way: `FORCE` binds the schema owner who runs it, so it sets each firm's tenant in turn (`set_config(…, true)`)
+and clears it at the end. Migration `0002` (§12) added no table. Its new columns live
 in tables that already have the `tenant_isolation` policy (`cases`, `documents`, `chunks`, `taxonomy_items`,
 `templates`) or are exempt from RLS by design (`firms`, `users`), and the table-level grants cover new columns. Code
 that writes tenant rows outside an HTTP request sets the tenant itself before its first write: the worker per job,
@@ -1189,7 +1195,7 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 | `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
 | `draft.email` | `{"draft_id": "uuid", "user_id": "uuid", "outcome": "ready" \| "failed"}` | `services/draft_emails.send_draft_email` |
 | `email_change.notice` | `{"audit_event_id": "uuid", "to": "old" \| "new"}`: the `user.email_changed` event holds the two addresses, so none is in the queue (since 2026-11-16) | `services/email_change_notices.send_email_change_notice` |
-| `hearing.reminder` | `{"date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day, at most 50 ids per job; it sends only the hearings whose `reminder_queued_at` is still its `queued_at` | `services/hearing_reminders.send_hearing_reminder` |
+| `hearing.reminder` | `{"date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day (of the cases in their own calendar), at most 50 ids per job; it sends only the hearings whose `reminder_queued_at` is still its `queued_at` | `services/hearing_reminders.send_hearing_reminder` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
 
@@ -1334,7 +1340,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Nine migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts), `0006` (batch drafting), `0007` (court details and hearings), `0008` (the users' hearing reminder choice) and `0009` (the calendar subscription link), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Ten migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts), `0006` (batch drafting), `0007` (court details and hearings), `0008` (the users' hearing reminder choice), `0009` (the calendar subscription link) and `0010` (each user's own calendar), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
@@ -1356,6 +1362,7 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 | `0007_court_details_and_hearings.py` (`0007`, revises `0006`) | 2026-11-16 | Seven nullable court columns of `cases` (§4) and the tenant table `hearings` with its indexes, and on PostgreSQL ENABLE and FORCE RLS, the `tenant_isolation` policy and SELECT, INSERT, UPDATE and DELETE for the application role. Existing cases get `NULL`. Its downgrade revokes the grants, drops the policy and the table, then the case columns (hearings and court details are lost; their audit events stay) |
 | `0008_user_hearing_reminders.py` (`0008`, revises `0007`) | 2026-11-16 | The boolean column `users.hearing_reminders`, `NOT NULL DEFAULT true`, so every existing user is reminded as before ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). No table, policy or grant change (`users` stays RLS-exempt). Its downgrade drops the column (the choices are lost, and every member is reminded again) |
 | `0009_user_calendar_feed.py` (`0009`, revises `0008`) | 2026-11-16 | The nullable columns `users.calendar_feed_token_hash` (with the unique constraint `uq_users_calendar_feed_token_hash`), `calendar_feed_created_at` and `calendar_feed_used_at` ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)); existing users get `NULL`, so nobody has a link. No table, policy or grant change (`users` stays RLS-exempt). Its downgrade drops the constraint and the columns (every subscription link stops working) |
+| `0010_case_member_calendar.py` (`0010`, revises `0009`) | 2026-11-16 | The boolean column `case_members.in_calendar`, `NOT NULL DEFAULT false` (each user's own calendar, [FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)), backfilled true for each membership whose user added a hearing of the case, so whoever kept a diary keeps seeing it; every other member adds the case themselves. On PostgreSQL the backfill runs one firm at a time under that firm's tenant in one `DO` block (`FORCE` RLS binds the schema owner too). No table, policy or grant change. Its downgrade drops the column (every user's calendar choices are lost, and the personal views hold every member case again) |
 
 ### 12.1 What migration `0002` changes
 

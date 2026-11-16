@@ -1,10 +1,10 @@
 """E-mail reminders the day before a hearing (``services/hearing_reminders.py``; India profile).
 
 When the worker queues them (from the reminder hour in Kolkata, for the next day, open cases only, India firms
-only, never twice, again after a hearing moves), whom it mails (each active member, one e-mail per member and
-day), what the e-mail holds (time, court and court hall, links; no case title, party or purpose), and how
-e-mail off, moved or deleted hearings and mail errors are handled. The mail server is the fake ``smtplib`` of
-``tests/test_budget_alerts.py`` (never a real server).
+only, never twice, again after a hearing moves), whom it mails (each active member who has the case in their
+own calendar, FU-50, one e-mail per member and day), what the e-mail holds (time, court and court hall, links;
+no case title, party or purpose), and how e-mail off, moved or deleted hearings and mail errors are handled.
+The mail server is the fake ``smtplib`` of ``tests/test_budget_alerts.py`` (never a real server).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from datetime import UTC, date, datetime, time
 import pytest
 from sqlalchemy import select
 
-from tests.factories import make_case, make_user, run_jobs
+from tests.factories import make_case, make_user, put_in_calendar, run_jobs
 from tests.fixtures.ingestion.builders import World, make_world
 from tests.test_budget_alerts import SMTP, FakeMailServer, install_fake_smtp
 from verdictum import cli, jobs
@@ -59,6 +59,8 @@ def india(db, frozen_time) -> World:
     world.case.court_hall = "4"
     world.case.title = "Shinde v. Kulkarni Builders (confidential)"
     db.commit()
+    # Every member put the case into their own calendar (FU-50): the reminders follow the calendar.
+    put_in_calendar(db, world.case, world.owner, world.editor, world.viewer)
     return world
 
 
@@ -147,6 +149,20 @@ def test_a_member_who_switched_the_reminders_off_gets_no_job(db, app, india, mai
     _hearing(db, india.case, at=time(15, 0))
     assert _queue(app, mail_on, DUE.replace(hour=16)) == 1
     assert str(india.editor.id) in [job.payload["user_id"] for job in _jobs(db)[2:]]
+
+
+def test_only_members_who_have_the_case_in_their_calendar_are_reminded(db, app, india, mail_on, mail_server):
+    """FU-50: a member who has not added the case (or took it out) gets no job; one who takes it out after
+    the jobs were queued gets no e-mail."""
+    put_in_calendar(db, india.case, india.viewer, value=False)
+    _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1
+    assert sorted(job.payload["user_id"] for job in _jobs(db)) == sorted(
+        [str(india.owner.id), str(india.editor.id)]
+    )
+    put_in_calendar(db, india.case, india.editor, value=False)  # after queueing
+    assert run_jobs(app) == 2
+    assert mail_server.recipients() == [india.owner.email]
 
 
 def test_a_member_who_switches_them_off_after_queueing_gets_no_email(

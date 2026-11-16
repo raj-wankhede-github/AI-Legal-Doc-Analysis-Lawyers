@@ -232,7 +232,12 @@ describe('CaseDetailPage', () => {
         filing_date: '2026-10-05',
         next_hearing: { id: 'h1', hearing_date: '2026-11-20', hearing_time: '11:30' },
       }),
-    ).on('GET', `${CASE_PATH}/hearings`, { items: [], today: '2026-11-16', next_hearing_id: null });
+    ).on('GET', `${CASE_PATH}/hearings`, {
+      items: [],
+      today: '2026-11-16',
+      next_hearing_id: null,
+      in_my_calendar: false,
+    });
     const { user, router } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
     const card = await screen.findByTestId('court-details-card');
     expect(within(card).getByTestId('next-hearing-row')).toHaveTextContent('Fri, 20 Nov 2026, 11:30');
