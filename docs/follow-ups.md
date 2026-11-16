@@ -59,9 +59,9 @@ to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the
 FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
 FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61)
 and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34
-to FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part of FU-28 that needs no Mac
-was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic eCourts
-lookup (a manual aid was added).
+to FU-46 and FU-48 on 2026-11-16 (pull request #71) and FU-49 the same day (pull request #72); they are under "Done".
+The part of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS, and
+FU-47 for the automatic eCourts lookup (a manual aid was added).
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -162,9 +162,16 @@ lookup (a manual aid was added).
 - **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
 - **Where it is referenced:** this file only.
 
+## Done
+
 ### FU-49: Name the journey count of the CI workflow after journey 51
 
-- **Status:** Open.
+- **Status:** Done (2026-11-16, pull request #72) at the product owner's "yes please fix." (the answer to "may I fix the
+  journey count in .github/workflows/browser-journeys.yml in a small separate PR?"): the workflow's header and the
+  name of its journeys step say 50 journeys and 52 tests, the header names journey 51's e-mail step next to journey
+  38's (both skip without a mail catcher), and the timing history says when journey 51 joined. Checked with
+  `grep -n -E "[0-9]+ (journeys|tests)" .github/workflows/browser-journeys.yml` (the new counts and the dated
+  history only) and by the workflow's run on this pull request, which runs when the file changes.
 - **Raised:** 2026-11-16, in the work on FU-45 (journey 51).
 - **Area:** CI (`.github/workflows/browser-journeys.yml`).
 - **Priority:** Low (wording only; the workflow runs every journey whatever it says).
@@ -178,8 +185,6 @@ lookup (a manual aid was added).
 - **How to check it once done:** `grep -n "journeys" .github/workflows/browser-journeys.yml` names 50 journeys and 52
   tests, and the next run's summary agrees.
 - **Where it is referenced:** this file only.
-
-## Done
 
 ### FU-45: A browser journey and screenshots of the hearing diary and calendar
 
