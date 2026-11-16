@@ -63,8 +63,8 @@ Verdictum has two independent layers of roles. Both are enforced by the API; the
 
 | Case role | Can |
 |---|---|
-| `viewer` | Read everything in the case: documents, search, analyses, Q&A history, drafts, versions; download original files |
-| `editor` | Everything a viewer can, plus upload, run analyses, ask questions, create, edit and revise drafts, export to Word |
+| `viewer` | Read everything in the case: documents, search, analyses, Q&A history, drafts, versions; download original files; export analysis results and the Q&A history to Word |
+| `editor` | Everything a viewer can, plus upload, run analyses, ask questions, create, edit and revise drafts, export drafts to Word |
 | `owner` | Everything an editor can, plus edit or delete the case, manage members, delete documents and drafts, finalise or reopen drafts |
 
 Two rules matter in practice:
@@ -113,7 +113,7 @@ The case type and procedural stage must be **active taxonomy items** of the firm
 | **Who** | The case `owner`, or a firm `admin` (even without membership; admins may add themselves) |
 | **Where** | Tagok (Members) tab (`frontend/src/features/cases/MembersTab.tsx`). The picker lists the firm's active users from `GET /api/users/directory`. |
 | **API** | `POST /api/cases/{id}/members`, `PATCH /api/cases/{id}/members/{userId}`, `DELETE /api/cases/{id}/members/{userId}` |
-| **Rules** | Deactivated users cannot be added (`409 user_inactive`). Duplicates are refused (`409 already_member`). The last owner cannot be removed or demoted (`409 last_owner`). Any member may remove themselves. |
+| **Rules** | Deactivated users cannot be added (`409 user_inactive`). Duplicates are refused (`409 already_member`). The last owner cannot be removed or demoted (`409 last_owner`): the tab offers the only owner no lower role and a disabled *Remove*, with the hint "Make another member owner first." Any member may remove themselves. |
 
 ### 2.2.1 Keep the hearing diary (India profile)
 
@@ -124,9 +124,11 @@ legal profile keep a case diary of hearings; Hungarian firms see none of it.
 |---|---|
 | **Who** | Case members read the diary and download hearings for their own calendar; editors and owners add, change and delete hearings and record outcomes; the owner edits the court details (with the other case details) |
 | **Where** | The case's *Hearings* tab (`frontend/src/features/hearings/HearingsTab.tsx`), the court details card on the overview, the *Next hearing* column of the cases list and the dashboard's case cards, and the *Calendar* page (`/calendar`, `frontend/src/pages/CalendarPage.tsx`) in the main menu |
-| **API** | `GET`, `POST /api/cases/{id}/hearings`, `PATCH`, `DELETE /api/cases/{id}/hearings/{hearingId}`, `GET …/{hearingId}/calendar.ics`, `GET /api/hearings`, `GET /api/hearings/upcoming.ics` ([API §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile)) |
-| **Flow** | 1. Add the next hearing: day (required), time (the court's local time, optional), purpose. 2. The next hearing appears on the case, in the cases list and in the calendar; *Add to my calendar* downloads it as an `.ics` file (Google Calendar, Outlook, phone). 3. The evening before (from 18:00 in Kolkata, `VERDICTUM_HEARING_REMINDER_HOUR`), every active member of the open case gets one e-mail listing their hearings of the next day, without the case title (when e-mail is configured). 4. After the hearing, *Record outcome* stores what happened and can add the next date in the same step. Earlier hearings can be added with their outcomes to complete the diary. |
-| **Rules** | A day from 1950 to 2999; the purpose one line of ≤ 300 characters, the outcome ≤ 5,000. A hearing from today on (the firm's timezone) is upcoming. Moving a hearing to another day or time reminds it again. A closed or archived case gets no reminders. Audited as `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted` and `hearing.calendar_downloaded` (days and counts only). |
+| **API** | `GET`, `POST /api/cases/{id}/hearings`, `PATCH`, `DELETE /api/cases/{id}/hearings/{hearingId}`, `GET …/{hearingId}/calendar.ics`, `GET /api/hearings`, `GET /api/hearings/upcoming.ics`, `GET`, `POST`, `DELETE /api/hearings/feed` and the public `GET /api/calendar/{token}.ics` ([API §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile)) |
+| **Flow** | 1. Add the next hearing: day (required), time (the court's local time, optional), purpose. 2. The next hearing appears on the case, in the cases list and in the calendar; *Add to my calendar* downloads it as an `.ics` file (Google Calendar, Outlook, phone). 3. The evening before (from 18:00 in Kolkata, `VERDICTUM_HEARING_REMINDER_HOUR`), every active member of the open case gets one e-mail listing their hearings of the next day, without the case title (when e-mail is configured); a member who does not want them switches them off under *Account security* (*Hearing reminders*). 4. After the hearing, *Record outcome* stores what happened and can add the next date in the same step. Earlier hearings can be added with their outcomes to complete the diary. |
+| **Subscription link** | *Subscribe in your calendar app* at the foot of the *Calendar* page ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)): *Create subscription link* shows the user's private link once, with a copy button, a warning that anyone with the link sees the case titles of their upcoming hearings, and where to paste it (Google Calendar: *Other calendars › From URL*; Outlook: *Subscribe from web*; iPhone: *Add subscribed calendar*). The calendar then fetches it by itself (every few hours; the feed asks for six), so hearings added, moved or deleted reach it without a new download. Afterwards the card says since when the link exists and when a calendar last fetched it; *Replace link* makes a new one (the old one stops working) and *Revoke link* ends it, each after a confirmation. A password change, an administrator's *Revoke sessions* and deactivation revoke it too. |
+| **eCourts** | *Check on eCourts* next to the CNR number on the court details card (shown once a CNR number is saved) offers the official case status pages of the district and taluka courts (`services.ecourts.gov.in`) and of the High Courts (`hcservices.ecourts.gov.in`). Either one copies the CNR number to the clipboard and opens the page in a new tab, where the lawyer pastes the number, answers the site's CAPTCHA and reads the status and next date, then types what changed into Verdictum. A manual lookup aid: Verdictum sends nothing to eCourts and reads nothing from it (there is no public eCourts interface for third parties; [FU-47](follow-ups.md#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)). |
+| **Rules** | A day from 1950 to 2999; the purpose one line of ≤ 300 characters, the outcome ≤ 5,000. A hearing from today on (the firm's timezone) is upcoming. Moving a hearing to another day or time reminds it again. A closed or archived case gets no reminders. Audited as `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded` (days and counts only), `hearing.feed_created` and `hearing.feed_revoked` (never the link). |
 
 ### 2.3 Upload documents
 
@@ -138,7 +140,7 @@ legal profile keep a case diary of hearings; Hungarian firms see none of it.
 | **Document language** | One of the profile's document languages: Hungarian firms `hu` or `en`, India-profile firms `en`, `hi` or `mr`. It decides the OCR models, the page labels and the search configuration of the document. The language is never set automatically: it is chosen at upload. Ingestion detects the text's language and script and flags a disagreement as `language_mismatch`. A language the profile does not allow gives 422 `validation_error` (field code `invalid_language`). Hints under the select say when this deployment cannot OCR scans in the chosen language, and, for Hindi and Marathi, whether low-confidence scans are re-read by AI vision. |
 | **Accepted** | PDF and DOCX up to `VERDICTUM_MAX_UPLOAD_MB` (default 25 MB) and `VERDICTUM_MAX_PAGES` (default 500 pages) |
 | **Rejected immediately** | Wrong type or content mismatch (`415`), an empty file (`415`, reason `empty_file`; the browser already says "The file is empty"), too large (`413`), password-protected PDF, too many pages, macros, suspicious DOCX archive (`422`). See the [error catalogue](api.md#34-upload-validation). |
-| **Result** | Document `uploaded`. The encrypted original is stored, a `document.ingest` job is queued and `document.uploaded` is audited. A file byte-identical to one already in the case is accepted with the warning `duplicate_document`. |
+| **Result** | Document `uploaded`. The encrypted original is stored, a `document.ingest` job is queued and `document.uploaded` is audited. A file byte-identical to one already in the case is accepted with the warning `duplicate_document` (*Possible duplicate*); while the original is in the case, analyses, answers and drafts leave the copy out of the AI context and say so ("Documents left out as possible duplicates: 1"), and once the original is deleted the copy counts again. |
 
 ### 2.4 Background processing (ingestion)
 
@@ -179,9 +181,11 @@ The full state machine is in [3.1](#31-document).
 | | |
 |---|---|
 | **Who** | Any case member (`viewer`+) |
-| **Where** | Documents tab (list, search box) and the document viewer `/cases/:caseId/documents/:documentId` (`frontend/src/pages/DocumentPage.tsx`) |
-| **API** | `GET /api/cases/{id}/documents`, `GET /api/documents/{id}`, `GET /api/documents/{id}/pages/{n}`, `GET /api/cases/{id}/search?q=`, `GET /api/documents/{id}/file` |
-| **Notes** | Search is case-scoped full-text search, each passage in its own language (Hungarian, English or Devanagari FTS on PostgreSQL), with a Python fallback on SQLite. It supports `"phrases"`, `-exclusions` and `or`; Hungarian and English words also find their inflected forms by stem prefix (`kötbér` finds `kötbért`). The list shows 20 hits and says "First 20 results" when more passages match; a query of very common words only (`mint`, `the`) says that they are too common instead of only "No results". The query and its results stay when the user opens a hit and comes back (Back, the back link or another tab). Devanagari and Latin digits match each other in Hindi and Marathi passages, and a query typed with Devanagari digits (`००४५१२`) also finds `004512` in English and Hungarian passages. A query with Latin digits does not find Devanagari digits in an English or Hungarian passage. Downloading an original file is audited (`document.downloaded`). |
+| **Where** | Documents tab (list, search box), the card *Search the documents of your cases* on the Cases page (`frontend/src/features/documents/SearchAllCases.tsx`), and the document viewer `/cases/:caseId/documents/:documentId` (`frontend/src/pages/DocumentPage.tsx`) |
+| **API** | `GET /api/cases/{id}/documents`, `GET /api/documents/{id}`, `GET /api/documents/{id}/pages/{n}`, `GET /api/cases/{id}/search?q=`, `GET /api/search?q=`, `GET /api/documents/{id}/file` |
+| **Across cases** | The card on the Cases page searches the documents of every case the user is a member of at once (any case role, open, closed and archived cases), with the same matching and ranking as a case search; a firm administrator's search leaves out the cases they are not a member of, as their documents do (the card says so to administrators). It shows the best 30 hits overall, grouped by case (title, case number, status), says "First 30 results" when more passages match, and each hit opens the viewer as a case search hit does. The case list's own search box above the table still matches case details only (title, number, client, opposing party). |
+| **Viewer** | A PDF page (text layer, OCR or AI transcription) is shown as running text by default (*Flow text*, remembered on the device): a layout line break becomes a space unless a blank line, a numbered point or list item, or a heading in capitals is next to it. Switched off, the page shows its original lines; Word paragraphs are never joined. Display only: stored text, quotes, verification, the highlighted passage and search offsets are unchanged. |
+| **Notes** | Search is case-scoped full-text search, each passage in its own language (Hungarian, English or Devanagari FTS on PostgreSQL), with a Python fallback on SQLite. It supports `"phrases"`, `-exclusions` and `or`; Hungarian and English words also find their inflected forms by stem prefix (`kötbér` finds `kötbért`). The list shows 20 hits and says "First 20 results" when more passages match; a query of very common words only (`mint`, `the`) says that they are too common instead of only "No results". The query and its results stay when the user opens a hit and comes back (Back, the back link or another tab). A hit opens the viewer with the query (`?page=&chunk=&from=search&q=`): the passage is highlighted and announced as a search hit, and the words the search matched are marked in every passage of the page, also on the other pages the user turns to; the server computes them with the search's own matching (stems, Devanagari folding), so a stem match is marked although it is not the typed word. Devanagari and Latin digits match each other in Hindi and Marathi passages, and a query typed with Devanagari digits (`००४५१२`) also finds `004512` in English and Hungarian passages. A query with Latin digits does not find Devanagari digits in an English or Hungarian passage. Downloading an original file is audited (`document.downloaded`). |
 
 AI-generated statements that cite the documents carry **source chips**, and statements whose source could not be verified, or that have none, are flagged for review. Clicking a chip opens a drawer with the exact cited passage, its file name and page label, fetched with `GET /api/chunks/{id}` (`frontend/src/components/SourceDrawer.tsx`). For an answer to a question, the drawer shows and highlights the sentence the answer quotes, or says that the whole passage is cited. A chip whose document was deleted from the case is grey; its drawer shows the stored file name, page and quote without a request.
 
@@ -205,6 +209,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Preconditions** | At least one `ready` document with text (`409 no_documents_ready`); no run of the same step created in the last 2 hours still queued or running (`409 analysis_in_progress`); monthly AI budget not exhausted (`402 ai_budget_exceeded`); at most 30 AI requests per hour per user |
 | **Result** | The run becomes `succeeded` with a verified `result`. Every quoted source is checked against the cited passage on the server: exact match, or fuzzy match with number and negation guards. Each item is marked `supported`, `unverified` or `no_source`; unverified and unsourced items are flagged for review. See [AI pipeline](ai-pipeline.md). If a cited document is deleted later, its source chips turn grey and open the stored quote, and the review banner counts the statements concerned; the run's own counts do not change. |
 | **History** | Every run is kept. The step panel has a run-history selector. Running a step again creates a new run and does not overwrite the old one. |
+| **Export** | *Export to Word* in the footer of a succeeded result (any member, viewers too): `GET /api/analyses/{id}/export.docx`, audited `analysis.exported`. The A4 DOCX has the step's name, the case, who ran it and when, the model and prompt version, the AI-review notice, then every section of the result; each statement is followed by its support status and its sources ("file · location", the quote, verified or not, and *Document deleted* for a document removed since the run). It is written in the language of the result. See [api.md §2.7](api.md#27-guided-analysis). |
 | **Language** | Hungarian firms get the results in Hungarian. India-profile firms get them in the case language (English, Hindi or Marathi), whatever the documents are written in. Exception: the offline demo provider (`VERDICTUM_LLM_PROVIDER=demo`, the default) writes an India-profile firm's analyses in English whatever the case language, so a Hindi or Marathi case gets English results in the demo. Quotes always stay in the language and script of their document. The user's interface language does not change the output. |
 
 ### 2.7 Questions and answers
@@ -217,6 +222,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Preconditions** | Same as analysis: ready text, AI budget, the shared rate limit of 30 per hour |
 | **Result** | Answer blocks with citations produced by the Claude citations feature and mapped back to document chunks on the server. If a block states facts without a citation, `has_uncited_content` is set and the UI warns the reader. Each numbered chip is named after its file and page for screen readers, and a chip whose document was deleted later is grey and opens the stored quote. |
 | **Failure** | AI errors are returned directly: `ai_unavailable` (503), `ai_refused` (422), `ai_output_truncated` (502), and so on. A usage row is recorded either way. |
+| **Copy and export** | Each answer has a *Copy* button: the answer with its citation numbers and its numbered sources ("1. file · location"). Once the case has an answer, *Export to Word* next to the tab's title downloads every exchange, oldest first (any member, viewers too): `GET /api/cases/{id}/qa/export.docx`, audited `qa.exported`, with each question, who asked it and when, the answer with its citation numbers and its numbered sources. |
 | **Language** | As for analysis: Hungarian for Hungarian firms, and the case language for India-profile firms, also when the question is asked in another language. Unlike analyses, demo answers follow the case language too. |
 
 ### 2.8 Generate a draft from a template
@@ -291,6 +297,8 @@ The exported document contains:
 - missing-information markers in bold red.
 
 Drafts in English, Hindi or Marathi are exported with these texts in their own language (in English: "AI-assisted draft – must be reviewed by an advocate" and "Sources"). A draft generated from a starter template carries an extra notice that an advocate must review it.
+
+A succeeded analysis run and the questions and answers of a case have Word exports of their own, open to viewers too ([2.6](#26-guided-analysis), [2.7](#27-questions-and-answers)).
 
 ### 2.12 Close, delete and clean up
 
@@ -419,7 +427,7 @@ stateDiagram-v2
 
 ### 3.5 Background job
 
-`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email` and `draft.email` (the e-mail about a batch draft).
+`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` (the e-mail about a batch draft) and `email_change.notice` (the notice of a changed sign-in address), `hearing.reminder`.
 
 ```mermaid
 stateDiagram-v2
@@ -536,22 +544,25 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Read the hearing diary, download a hearing (`.ics`) (India profile; 404 elsewhere) | `GET /api/cases/{id}/hearings`, `…/calendar.ics` | any | viewer | no (404) |
 | Add, change or delete a hearing, record its outcome (India profile) | `POST`, `PATCH`, `DELETE /api/cases/{id}/hearings…` | any | editor | no (404) |
 | See the calendar, download upcoming hearings (India profile) | `GET /api/hearings`, `/api/hearings/upcoming.ics` | any | member (own cases) | own cases only |
+| Search the documents of all one's cases | `GET /api/search` | any | viewer (each case searched) | no (the case is left out) |
 | Download an original file | `GET /api/documents/{id}/file` | any | viewer | no (404) |
 | Upload a document | `POST /api/cases/{id}/documents` | any | editor | no (404) |
 | Change a document's language (it is processed again) | `PATCH /api/documents/{id}` | any | editor | no (404) |
 | Delete a document | `DELETE /api/documents/{id}` | any | owner | no (404) |
 | Run an analysis step | `POST /api/cases/{id}/analyses` | any | editor | no (404) |
 | Read analyses | `GET /api/cases/{id}/analyses`, `/analyses/{id}` | any | viewer | no (404) |
+| Export a succeeded analysis run to Word | `GET /api/analyses/{id}/export.docx` | any | viewer | no (404) |
 | Ask a question | `POST /api/cases/{id}/qa` | any | editor | no (404) |
 | Read the Q&A history | `GET /api/cases/{id}/qa` | any | viewer | no (404) |
+| Export the Q&A history to Word | `GET /api/cases/{id}/qa/export.docx` | any | viewer | no (404) |
 | Browse templates | `GET /api/templates…` | any (the list shows inactive templates to admins only; a single template is readable by id whatever its state) | n/a | n/a |
-| Create, replace, deactivate or permanently delete templates | `POST`, `PUT`, `DELETE /api/templates…` | admin | n/a | n/a |
+| Create, copy, replace, deactivate or permanently delete templates | `POST`, `PUT`, `DELETE /api/templates…`, `POST /api/templates/{id}/copy` | admin | n/a | n/a |
 | Create a draft | `POST /api/cases/{id}/drafts` | any | editor | no (404) |
 | Read drafts and versions | `GET /api/cases/{id}/drafts`, `/drafts/{id}…` | any | viewer | no (404) |
 | Edit, revise or rename a draft | `POST /drafts/{id}/versions`, `/revise`, `PATCH` | any | editor | no (404) |
 | Move a draft between `draft` and `in_review` | `PATCH /api/drafts/{id}` | any | editor | no (404) |
 | Finalise or reopen a final draft | `PATCH /api/drafts/{id}` | any | owner | no (404) |
-| Export a draft version to Word | `GET …/export.docx` | any | editor | no (404) |
+| Export a draft version to Word | `GET /api/drafts/{id}/versions/{n}/export.docx` | any | editor | no (404) |
 | Delete a draft | `DELETE /api/drafts/{id}` | any | owner | no (404) |
 | Firm directory, taxonomy, instance info | `GET /api/users/directory`, `/taxonomy`, `/meta` | any | n/a | n/a |
 | Own profile, password, MFA, sessions | `/api/auth/*` | any | n/a | n/a |
@@ -579,6 +590,7 @@ All of these live on Fiók biztonsága (Account security, `/account/security`, `
 | **Forgotten password** | Not available: there is no self-service reset and an admin cannot set a password (see [section 8](#8-not-yet-implemented)). | none |
 | **Review sessions** | See active sessions (time, IP, browser) and revoke any of them | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` |
 | **Profile and language** | Full name and UI language, `en`, `hu`, `hi` or `mr`, in the profile or the header's language dropdown. English is the default for new accounts; Hindi and Marathi are machine translations awaiting native review (marked *MT*). After sign-in the account's language applies, except that a language picked on the sign-in page (or the MFA page) in the same browser tab is kept and saved to the account | `PATCH /auth/me` |
+| **Hearing reminders** (India profile, since 2026-11-16) | The *Hearing reminders* card: one switch, on by default, for the e-mail the evening before a hearing of the user's cases. Saved at once. While the server sends no e-mail, the card says no reminder arrives. Not shown in Hungarian firms (no hearing diary there). | `PATCH /auth/me` (`hearing_reminders`) |
 | **Accept an invitation** | Open the link `/invite/:token`, see firm and role, set name and password. The account is created in the language the page was shown in (English, or the language picked there: Magyar, Hindi or Marathi). You are signed in; if the firm requires MFA you are taken to enrolment. | `GET /invitations/{token}`, `POST /invitations/{token}/accept` |
 
 Brute-force protection:
@@ -657,11 +669,12 @@ sequenceDiagram
 - **Existing accounts.** An address that already has an account (in any firm) cannot be invited (`409 email_in_use`).
 - **Pending list.** Pending invitations are listed and can be revoked (`DELETE /api/admin/invitations/{id}`).
 
-### 6.3 Change a role, deactivate or reactivate
+### 6.3 Change a role, the e-mail address, deactivate or reactivate
 
-`PATCH /api/admin/users/{id}` `{role?, is_active?}`
+`PATCH /api/admin/users/{id}` `{role?, is_active?, email?}`
 
 - **Deactivation** signs the user out everywhere immediately. Users are never deleted, so authorship in cases, drafts and the audit log stays intact.
+- **E-mail address** (since 2026-11-16): *Change email address* in the user's actions menu asks for the new address, which becomes the address the user signs in with; their password, two-step verification, cases and work stay. The address must not belong to another account in any firm (`409 email_in_use`, shown in the dialog). The user is signed out everywhere; an admin may change their own address and stays signed in in the current session. Audited as `user.email_changed` with both addresses; when Verdictum is set up to send e-mail, the previous and the new address each get a notice in the user's language. The profile on *Account security* says who changes the address: the firm administrator for lawyers and assistants, *Administration › Users* for administrators.
 - **Self-protection.** An admin cannot deactivate themselves (`409 cannot_modify_self`), and the firm must keep at least one active admin (`409 last_admin`).
 
 ### 6.4 Reset a user's MFA
@@ -721,6 +734,7 @@ Sablonok (`/templates`, `/templates/:templateId`).
 
 - **Viewing.** Lawyers and assistants see templates read-only.
 - **Editing.** Admins create, replace, deactivate and permanently delete templates (`POST`, `PUT`, `DELETE /api/templates`, `DELETE …?permanent=true`).
+- **Copying.** *Copy template* in the editor (since 2026-11-16; disabled while the form has unsaved changes) makes a copy of the stored template, named after it with "(copy)" in the interface language, and opens it: the same sections, filters, language and description, version 1, inactive. A variant (another court, a shorter demand) starts from it; it is offered for new drafts once the admin switches on *Active* and saves it (`POST /api/templates/{id}/copy`, audited as `template.created` with the source template's id).
 - **Structure.** A template has 1–20 sections. Each section is either:
   - `fixed`: firm boilerplate with allowlisted placeholders;
   - `ai`: instructions for Claude, with an optional `required: false` that lets the draft continue with a flagged placeholder if the section cannot be written.
@@ -736,12 +750,13 @@ Sablonok (`/templates`, `/templates/:templateId`).
 | Task | Where | API |
 |---|---|---|
 | See AI spend by day, user, case and purpose, the share of cut-off answers per AI feature, plus the last 50 calls | Usage and costs (default: current month, at most 366 days) | `GET /api/admin/usage?from=&to=` |
+| Export the AI calls of a period for billing per case (one row per call with the case, the user, the tokens and the cost in US$) | Usage and costs → Export CSV (the period shown) | `GET /api/admin/usage/export.csv?from=&to=` (max 100,000 rows; formula-injection safe; audited as `usage.exported`; 30 per hour) |
 | Search the audit log by action prefix, actor and date range | Audit log | `GET /api/admin/audit` |
 | Export the audit log for an auditor or a GDPR request | Audit log → CSV | `GET /api/admin/audit/export.csv` (max 100,000 rows; formula-injection safe; audited as `audit.exported`; 30 per hour) |
 
 ### 6.11 Monitor and retry background jobs
 
-Feladatok (`/admin/jobs`) lists the firm's jobs, newest first, with a status filter (the API also accepts a `kind` filter, which the page does not offer). The page refreshes every 5 seconds while the visible page contains queued or running jobs. Each row shows the attempts and `last_error` (a code and a short message, never document text).
+Feladatok (`/admin/jobs`) lists the firm's jobs, newest first, with a status filter (the API also accepts a `kind` filter, which the page does not offer). The page refreshes every 5 seconds while the visible page contains queued or running jobs. Each row shows the attempts and `last_error` (a code and a short message, never document text). Since 2026-11-16 a row also says what the job works on, under its type ("Document: contract.pdf", "Draft: …", "Analysis step: 1. Facts and parties", or "Document (deleted)" once it is gone), links the case by its title, and names the user who started it (the uploader, the requester of the analysis or draft, the reviser), so a failed *Document processing* job is recognised before it is retried.
 
 To retry a `failed` job, use `POST /api/admin/jobs/{id}/retry`. It re-queues the job with its attempts reset, and puts the affected object back into a pending state:
 
@@ -831,7 +846,7 @@ These gaps are deliberate omissions in this version, stated plainly. Each one af
 |---|---|---|
 | **E-mail delivery** (invitations, notifications) | The admin copies the invitation link and sends it. Users get no e-mail when a job finishes, except the lawyer who started a draft in batch mode, who gets one when it is ready or could not be finished (since 2026-11-03, [2.8](#28-generate-a-draft-from-a-template)). The only other e-mail is the AI budget alert to administrators (90% and 100% of the monthly budget). Both only when SMTP is configured | Send invitations and other notifications through the same SMTP delivery (`backend/verdictum/services/mail.py`) |
 | **Password reset ("forgot password")** | No self-service reset. Admins can reset MFA, unlock and deactivate, but cannot set a password, and re-inviting the address fails with `409 email_in_use`. There is no supported tool for operators either, so a forgotten password currently needs a manual database intervention. | E-mail based reset flow (depends on e-mail delivery), or an admin/CLI reset command |
-| **End-to-end browser tests** of the remaining workflows | Most workflows are driven in a browser by the 49 functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04, 2026-11-05 and 2026-11-12; in CI weekly and by hand, in Chromium, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Not driven: the server's own upload size limit, the retry of analysis and draft jobs, and Safari; the batch-draft e-mail is read only on a stack with a mail catcher (journey 38 with `E2E_MAIL_API`, since 2026-11-12), and the firm's AI vision switch with scans read by the demo provider's simulated AI vision only on a stack with `VERDICTUM_OCR_VISION_FALLBACK=true` (journey 50, since 2026-11-12), neither in CI. Five key screens are compared with screenshot baselines by hand (since 2026-11-12, [FU-26](follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) and in the same CI runs, with Linux baselines (since 2026-11-13, [FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) | Follow-up FU-28 ([testing.md §13](testing.md#13-gaps-and-next-steps)) |
+| **End-to-end browser tests** of the remaining workflows | Most workflows are driven in a browser by the 50 functional Playwright journeys (`frontend/e2e/functional/`, since 2026-11-04, 2026-11-05 and 2026-11-12; in CI weekly and by hand, in Chromium, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)). Not driven: the server's own upload size limit, the retry of analysis and draft jobs, and Safari; the batch-draft e-mail is read only on a stack with a mail catcher (journey 38 with `E2E_MAIL_API`, since 2026-11-12), and the firm's AI vision switch with scans read by the demo provider's simulated AI vision only on a stack with `VERDICTUM_OCR_VISION_FALLBACK=true` (journey 50, since 2026-11-12), neither in CI. Five key screens are compared with screenshot baselines by hand (since 2026-11-12, [FU-26](follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) and in the same CI runs, with Linux baselines (since 2026-11-13, [FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) | Follow-up FU-28 ([testing.md §13](testing.md#13-gaps-and-next-steps)) |
 | **Case status enforcement** | `closed` and `archived` do not block changes | Optional read-only mode for closed cases |
 | **Malware scanning of uploads** | Uploads are validated structurally (type, macros, ZIP safety), not scanned by an antivirus engine | AV scanning hook before ingestion |
 | **Real-model evaluation** | All AI workflows were exercised with the offline demo provider and fake clients. No Claude API key was used during development. | Evaluation runs with the Anthropic API or Bedrock before production use (see [AI pipeline](ai-pipeline.md)) |

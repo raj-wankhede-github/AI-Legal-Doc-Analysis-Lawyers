@@ -1,21 +1,28 @@
-"""The AI usage report and the budget status.
+"""The AI usage report, its CSV export and the budget status.
 
 Usage totals are summed as integer micro-dollars in SQL, so they are exact ``Decimal`` values on
-SQLite and PostgreSQL alike.
+SQLite and PostgreSQL alike. The CSV export (one row per AI call, amounts in US$) pages through the
+period with keyset pagination, one short transaction per batch, like the audit log export.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, ColumnElement, Date, case, cast, func, select
-from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy import BigInteger, ColumnElement, Date, and_, case, cast, func, or_, select
+from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
+from starlette.requests import Request
 
+from verdictum import timeutils
 from verdictum.ai import model_choice
+from verdictum.api.deps import AuthContext
+from verdictum.db import set_tenant
 from verdictum.models import AIUsage, Case, Firm
 from verdictum.schemas.admin import (
     CaseRef,
@@ -30,7 +37,8 @@ from verdictum.schemas.admin import (
     UsageReport,
     UsageTotals,
 )
-from verdictum.services import usage
+from verdictum.services import audit, usage
+from verdictum.services.admin.audit import EXPORT_BATCH_SIZE, EXPORT_MAX_ROWS, UTF8_BOM, csv_safe
 from verdictum.services.admin.common import day_start, invalid_period, parse_date_param, user_ref, users_by_id
 
 MAX_PERIOD_DAYS = 366
@@ -38,6 +46,28 @@ RECENT_CALLS = 50
 TOP_CASES = 100
 _MICRO = 1_000_000
 _MICRO_QUANTUM = Decimal("0.000001")
+
+USAGE_EXPORT_LIMIT = 30
+USAGE_EXPORT_WINDOW_S = 3600
+USAGE_CSV_COLUMNS = (
+    "created_at",
+    "case_id",
+    "case_reference_no",
+    "case_title",
+    "client_name",
+    "user_name",
+    "user_email",
+    "purpose",
+    "feature",
+    "model",
+    "batch",
+    "status",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "cost_usd",
+)
 
 
 # =========================================================================== usage
@@ -277,6 +307,151 @@ def usage_report(db: Session, firm: Firm, *, start: date, end: date) -> UsageRep
         by_feature=by_feature,
         recent=recent,
     )
+
+
+# =========================================================================== CSV export
+def _export_conditions(
+    firm_id: uuid.UUID, *, start: date, end: date, until: datetime | None = None
+) -> list[ColumnElement[bool]]:
+    conditions: list[ColumnElement[bool]] = [
+        AIUsage.firm_id == firm_id,
+        AIUsage.created_at >= day_start(start),
+        AIUsage.created_at < day_start(end + timedelta(days=1)),
+    ]
+    if until is not None:
+        conditions.append(AIUsage.created_at <= until)
+    return conditions
+
+
+def count_usage(
+    db: Session, firm_id: uuid.UUID, *, start: date, end: date, until: datetime | None = None
+) -> int:
+    """Number of the firm's AI usage rows in the inclusive UTC day range (up to ``until``)."""
+    conditions = _export_conditions(firm_id, start=start, end=end, until=until)
+    return int(db.scalar(select(func.count(AIUsage.id)).where(*conditions)) or 0)
+
+
+def record_usage_export(
+    db: Session, auth: AuthContext, *, start: date, end: date, rows: int, request: Request | None = None
+) -> None:
+    """Audit a usage export (``usage.exported`` with the period and the row count). Commits."""
+    audit.record(
+        db,
+        action="usage.exported",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="ai_usage",
+        request=request,
+        details={"period": {"from": start.isoformat(), "to": end.isoformat()}, "rows": rows},
+    )
+    db.commit()
+
+
+def _usage_cells(
+    row: AIUsage, case_cells: tuple[str, str, str, str], user_cells: tuple[str, str]
+) -> list[str]:
+    cost = Decimal(str(row.cost_usd or 0)).quantize(_MICRO_QUANTUM)
+    return [
+        timeutils.isoformat(row.created_at) or "",
+        *case_cells,
+        *user_cells,
+        row.purpose,
+        usage.feature_of_purpose(row.purpose) or "",
+        row.model,
+        "yes" if row.batch else "no",
+        row.status,
+        str(row.input_tokens or 0),
+        str(row.output_tokens or 0),
+        str(row.cache_read_input_tokens or 0),
+        str(row.cache_creation_input_tokens or 0),
+        format(cost, "f"),
+    ]
+
+
+def iter_usage_csv(
+    session_factory: sessionmaker[Session],
+    firm_id: uuid.UUID,
+    *,
+    start: date,
+    end: date,
+    until: datetime | None = None,
+    max_rows: int | None = None,
+    batch_size: int | None = None,
+) -> Iterator[str]:
+    """Yield the usage CSV (UTF-8 BOM first, CRLF rows, oldest call first) in keyset-paginated batches.
+
+    One row per AI call of the inclusive UTC day range, with the case (reference number, title, client) and
+    the user resolved in the firm's scope: a deleted case or a row pointing outside the firm leaves those
+    cells empty. ``cost_usd`` is in US$ with six decimals and a dot. ``until`` snapshots the rows at request
+    time.
+    Each batch uses its own short-lived session, so the database is never held while the client downloads.
+    """
+    max_rows = EXPORT_MAX_ROWS if max_rows is None else max_rows
+    batch_size = EXPORT_BATCH_SIZE if batch_size is None else batch_size
+    if max_rows < 0 or batch_size < 1:
+        raise ValueError("max_rows must be >= 0 and batch_size >= 1")
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+
+    def drain() -> str:
+        text = buffer.getvalue()
+        buffer.seek(0)
+        buffer.truncate(0)
+        return text
+
+    writer.writerow(USAGE_CSV_COLUMNS)
+    yield UTF8_BOM + drain()
+
+    conditions = _export_conditions(firm_id, start=start, end=end, until=until)
+    no_case = ("", "", "", "")
+    no_user = ("", "")
+    # Cells per case and user id, kept across batches (plain strings, not ORM objects of a closed session).
+    case_cells: dict[uuid.UUID, tuple[str, str, str, str]] = {}
+    user_cells: dict[uuid.UUID, tuple[str, str]] = {}
+    cursor: tuple[datetime, uuid.UUID] | None = None
+    emitted = 0
+    while emitted < max_rows:
+        limit = min(batch_size, max_rows - emitted)
+        with session_factory() as db:
+            set_tenant(db, firm_id)
+            stmt = select(AIUsage).where(*conditions)
+            if cursor is not None:
+                created, row_id = cursor
+                stmt = stmt.where(
+                    or_(
+                        AIUsage.created_at > created,
+                        and_(AIUsage.created_at == created, AIUsage.id > row_id),
+                    )
+                )
+            rows = list(db.scalars(stmt.order_by(AIUsage.created_at, AIUsage.id).limit(limit)))
+            missing_cases = {r.case_id for r in rows if r.case_id and r.case_id not in case_cells}
+            found_cases = _cases_by_id(db, firm_id, missing_cases)
+            for case_id in missing_cases:
+                found = found_cases.get(case_id)
+                case_cells[case_id] = (
+                    (str(found.id), found.reference_no or "", found.title, found.client_name or "")
+                    if found is not None
+                    else no_case
+                )
+            missing_users = {r.user_id for r in rows if r.user_id and r.user_id not in user_cells}
+            found_users = users_by_id(db, firm_id, missing_users)
+            for user_id in missing_users:
+                user = found_users.get(user_id)
+                user_cells[user_id] = (user.full_name, user.email) if user is not None else no_user
+        if not rows:
+            break
+        for row in rows:
+            cells = _usage_cells(
+                row,
+                case_cells.get(row.case_id, no_case) if row.case_id else no_case,
+                user_cells.get(row.user_id, no_user) if row.user_id else no_user,
+            )
+            writer.writerow([csv_safe(cell) for cell in cells])
+        emitted += len(rows)
+        cursor = (rows[-1].created_at, rows[-1].id)
+        yield drain()
+        if len(rows) < limit:
+            break
 
 
 def budget_status(db: Session, firm: Firm) -> UsageBudget:

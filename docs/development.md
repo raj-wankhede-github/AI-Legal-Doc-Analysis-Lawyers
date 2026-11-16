@@ -482,6 +482,38 @@ docker compose exec -T api python -m verdictum.cli expire-lock --email lawyer@ho
 - **Tests:** `backend/tests/test_cli_worker.py` and, on PostgreSQL as the RLS-bound application role,
   `backend/tests/test_postgres_rls.py`.
 
+### 7.4 Testing aid: queue the hearing reminders now
+
+`queue-hearing-reminders` (since 2026-11-16,
+[FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) claims and queues the
+e-mail reminders of the next day's hearings of one India-profile firm now, whatever the hour. The worker's own pass does
+the same only from `VERDICTUM_HEARING_REMINDER_HOUR` (default 18:00 in Kolkata) and about every ten minutes
+(`backend/verdictum/services/hearing_reminders.py`), so without the command a browser journey would have to wait for the
+evening. It is how journey 51 reads the reminder e-mail in a mail catcher ([§8.3](#83-functional-browser-journeys)).
+Like the other testing aids it needs a shell on the server and works in every deployment: it sends the reminders that
+the evening's pass would send, only earlier, and never a second time (a claimed hearing is not queued again). That is
+the agent's default of 2026-11-16, taken by analogy with the owner's answer "19a" (§7.2); the product owner's own answer
+is pending.
+
+```bash
+cd backend
+.venv/Scripts/python.exe -m verdictum.cli queue-hearing-reminders --firm-slug deshpande-advocates
+# the compose stack:
+docker compose exec -T api python -m verdictum.cli queue-hearing-reminders --firm-slug deshpande-advocates
+```
+
+- **Selection:** `--firm-slug` (required; trimmed and lower-cased), the firm's slug.
+- **Effect:** the hearings of tomorrow (in the firm's timezone) in its open cases that no pass has claimed yet are
+  claimed (`reminder_queued_at`), and one `hearing.reminder` job is queued per active member who has not switched the
+  reminders off ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)); the
+  worker then sends the e-mails. No audit row (the worker's pass writes none either); the log line
+  `hearing_reminder.queued` carries `via: "cli"`.
+- **Output:** exit code 0 and one line (`Queued the reminders of <n> hearing(s) on <day> in firm <slug> (the worker
+  sends them; testing aid)`, `<n>` 0 when there was nothing left to claim); exit code 2 and `error: …` on standard
+  error for an unknown firm, a firm whose legal profile keeps no hearing diary, and while e-mail
+  (`VERDICTUM_SMTP_HOST`) or the reminders (`VERDICTUM_HEARING_REMINDERS_ENABLED`) are off.
+- **Tests:** `backend/tests/test_hearing_reminders.py` (`test_the_cli_testing_aid_…`).
+
 ## 8. Trying it with the sample case
 
 `samples/` contains five fictional Hungarian case documents (a construction-contract payment dispute), a
@@ -558,7 +590,7 @@ screenshots.
 
 ### 8.3 Functional browser journeys
 
-`frontend/e2e/functional/` holds 49 Playwright journeys (51 tests, the two phone journeys at two sizes) that carry out
+`frontend/e2e/functional/` holds 50 Playwright journeys (52 tests, the two phone journeys at two sizes) that carry out
 the workflows in Chromium against a running stack: the ten core workflows of 2026-11-04 (sign-in with two-step
 verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
 switcher, the "AI budget used up" screens, an admin page refused, the language switch) and since 2026-11-05 accounts
@@ -731,7 +763,7 @@ added.
 │   │   ├── db.py                engine/session factory, UTC datetimes, tenant (RLS) hook set_tenant()
 │   │   ├── jobs.py              PostgreSQL/SQLite job queue: enqueue, claim, retry, stale-lock recovery
 │   │   ├── worker.py            worker loop + housekeeping; python -m verdictum.worker
-│   │   ├── cli.py               python -m verdictum.cli create-admin (testing aids: expire-invitation, expire-lock)
+│   │   ├── cli.py               python -m verdictum.cli create-admin (and three testing aids, §7.2 to §7.4)
 │   │   ├── seed/                python -m verdictum.seed: fictional demo data (§7.1)
 │   │   ├── ocr_selftest.py      python -m verdictum.ocr_selftest: Hindi/Marathi OCR proof (§9)
 │   │   ├── languages.py         content languages, legal profiles, OCR models, thresholds, page labels

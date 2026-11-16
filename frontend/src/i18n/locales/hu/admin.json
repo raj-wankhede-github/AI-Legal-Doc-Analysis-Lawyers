@@ -72,6 +72,18 @@
         "message": "{{name}} fiókja túl sok sikertelen bejelentkezési kísérlet miatt ideiglenesen zárolva van. A feloldás után azonnal újra bejelentkezhet.",
         "confirm": "Feloldás",
         "success": "{{name}} fiókjának zárolása feloldva."
+      },
+      "change_email": {
+        "menu": "E-mail-cím módosítása",
+        "title": "E-mail-cím módosítása",
+        "current": "Jelenlegi cím: {{email}}",
+        "label": "Új e-mail-cím",
+        "message": "{{name}} ettől kezdve az új címmel jelentkezik be, és minden eszközön kijelentkeztetjük. Jelszava, kétlépcsős azonosítása, ügyei és munkája változatlan marad. Ha a Verdictum e-mail-küldése be van állítva, mindkét cím értesítést kap.",
+        "self_message": "Ettől kezdve az új címmel jelentkezik be. Ez a munkamenet megmarad, a többi munkamenete megszűnik. Ha a Verdictum e-mail-küldése be van állítva, mindkét cím értesítést kap.",
+        "required": "Adja meg az új e-mail-címet.",
+        "same": "Ez már a felhasználó címe.",
+        "confirm": "Cím módosítása",
+        "success": "{{name}} e-mail-címe módosult: {{email}}."
       }
     }
   },
@@ -114,6 +126,11 @@
     "title": "Használat és költségek",
     "subtitle": "MI-használat, tokenek és költségek áttekintése",
     "load_error": "A használati adatokat nem sikerült betölteni.",
+    "export": "CSV exportálás",
+    "export_hint": "A kiválasztott időszak minden MI-hívásának letöltése CSV-fájlként, az üggyel, a felhasználóval, a tokenekkel és a költséggel (USD) együtt (legfeljebb 100 000 sor). Az exportálás is naplózásra kerül.",
+    "export_done": "Az MI-használat CSV-fájlja letöltve.",
+    "export_truncated": "Az export elérte a 100 000 soros korlátot, ezért nem tartalmaz minden hívást. Válasszon rövidebb időszakot.",
+    "export_failed": "A CSV-exportálás nem sikerült",
     "period": {
       "label": "Időszak",
       "this_month": "Ez a hónap",
@@ -275,7 +292,8 @@
       "invitation": "Meghívók",
       "job": "Háttérfeladatok",
       "taxonomy": "Kategóriák",
-      "audit": "Naplóexport"
+      "audit": "Naplóexport",
+      "usage": "MI-használat exportja"
     },
     "export": "CSV exportálás",
     "export_hint": "A szűrt napló letöltése CSV-fájlként (legfeljebb 100 000 sor). Az exportálás is naplózásra kerül.",
@@ -322,6 +340,7 @@
       "user_reactivated": "Felhasználó újraaktiválva",
       "user_mfa_reset": "Kétlépcsős azonosítás visszaállítva",
       "user_unlocked": "Bejelentkezési zárolás feloldva",
+      "user_email_changed": "E-mail-cím módosítva",
       "user_lock_expired": "Bejelentkezési zárolás lejárttá téve (tesztparancs)",
       "invitation_accepted": "Meghívó elfogadva",
       "invitation_revoked": "Meghívó visszavonva",
@@ -340,7 +359,9 @@
       "document_deleted": "Dokumentum törölve",
       "document_language_changed": "Dokumentum nyelve módosítva",
       "analysis_requested": "Elemzés indítva",
+      "analysis_exported": "Elemzés exportálva (DOCX)",
       "qa_asked": "Kérdés feltéve",
+      "qa_exported": "Kérdések és válaszok exportálva (DOCX)",
       "draft_created": "Tervezet létrehozva",
       "draft_revised": "Tervezet átdolgozva (MI)",
       "draft_edited": "Tervezet kézzel szerkesztve",
@@ -348,6 +369,8 @@
       "draft_status_changed": "Tervezet állapota módosítva",
       "draft_deleted": "Tervezet törölve",
       "hearing_calendar_downloaded": "Tárgyalások letöltve naptárhoz (.ics)",
+      "hearing_feed_created": "Naptár-feliratkozási hivatkozás létrehozva",
+      "hearing_feed_revoked": "Naptár-feliratkozási hivatkozás visszavonva",
       "template_created": "Sablon létrehozva",
       "template_updated": "Sablon módosítva",
       "template_deactivated": "Sablon inaktiválva",
@@ -362,9 +385,11 @@
       "taxonomy_created": "Kategória létrehozva",
       "taxonomy_updated": "Kategória módosítva",
       "audit_exported": "Napló exportálva",
+      "usage_exported": "MI-használat exportálva",
       "seed_completed": "Demóadatok betöltve"
     },
     "targets": {
+      "ai_usage": "MI-használat",
       "analysis_run": "Elemzés",
       "audit_log": "Napló",
       "case": "Ügy",
@@ -400,6 +425,7 @@
       "created": "Létrehozva",
       "finished": "Befejezve",
       "case": "Ügy",
+      "started_by": "Indította",
       "error": "Hibaüzenet",
       "actions": "Műveletek"
     },
@@ -410,11 +436,20 @@
       "draft_revise": "Tervezet átdolgozása",
       "budget_alert_email": "MI-költségkeret értesítő e-mail",
       "draft_email": "Tervezet e-mail",
+      "email_change_notice": "Értesítés az e-mail-cím módosításáról",
       "hearing_reminder": "Tárgyalási emlékeztető e-mail"
     },
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "Következő futás: {{date}}",
     "open_case": "Ügy megnyitása",
+    "subject": {
+      "document": "Dokumentum: {{name}}",
+      "draft": "Tervezet: {{name}}",
+      "analysis": "Elemzési lépés: {{name}}",
+      "document_deleted": "Dokumentum (törölve)",
+      "draft_deleted": "Tervezet (törölve)",
+      "analysis_deleted": "Elemzés (törölve)"
+    },
     "retry": "Újraindítás",
     "retry_label": "Újraindítás: {{kind}} feladat",
     "retry_title": "Feladat újraindítása",

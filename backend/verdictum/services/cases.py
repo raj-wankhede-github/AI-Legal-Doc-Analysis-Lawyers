@@ -22,8 +22,10 @@ import logging
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
+from sqlalchemy import case as sql_case
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -44,6 +46,7 @@ from verdictum.models import (
     Hearing,
     Job,
     QAExchange,
+    TaxonomyItem,
     User,
 )
 from verdictum.services import audit, taxonomy
@@ -55,6 +58,25 @@ from verdictum.timeutils import utcnow
 logger = logging.getLogger("verdictum.cases")
 
 MAX_SEARCH_LENGTH = 200
+# Sort keys of the case list (``GET /api/cases?sort=``); ``next_hearing`` only in firms with a hearing diary.
+CASE_SORTS: tuple[str, ...] = (
+    "updated",
+    "title",
+    "reference_no",
+    "client",
+    "case_type",
+    "stage",
+    "next_hearing",
+)
+_TEXT_SORTS: dict[str, Any] = {
+    "title": Case.title,
+    "reference_no": Case.reference_no,
+    "client": Case.client_name,
+}
+_TAXONOMY_SORTS: dict[str, tuple[Any, str]] = {
+    "case_type": (Case.case_type, "case_type"),
+    "stage": (Case.procedural_stage, "procedural_stage"),
+}
 
 
 # --------------------------------------------------------------------------- listing
@@ -74,6 +96,58 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def default_order(sort: str) -> str:
+    """The order a sort key starts with: newest first by last change, else ascending."""
+    return "desc" if sort == "updated" else "asc"
+
+
+def _order_by(sort: str, order: str, *, today: date | None = None) -> tuple[Any, ...]:
+    """ORDER BY of the case list for ``sort`` (one of :data:`CASE_SORTS`) and ``order`` (``asc``/``desc``).
+
+    Empty values (no case number, no client, no next hearing) come last in both orders; ties fall back to the
+    default order (last change, newest first), then the id. Text columns compare lower-cased (the database's
+    ``lower()``; SQLite folds ASCII letters only). Case type and stage sort by the administrator's order of
+    the firm's categories (``taxonomy_items.sort_order``, deactivated items too), then by key.
+    ``next_hearing`` sorts by the day of the case's first hearing from ``today`` on.
+    """
+
+    def directed(expression: Any) -> Any:
+        return expression.desc() if order == "desc" else expression.asc()
+
+    newest = (Case.updated_at.desc(), Case.created_at.desc())
+    if sort == "updated":
+        return (directed(Case.updated_at), directed(Case.created_at), Case.id)
+    if sort in _TEXT_SORTS:
+        column = _TEXT_SORTS[sort]
+        return (
+            sql_case((column.is_(None), 1), else_=0),
+            directed(func.lower(column)),
+            directed(column),
+            *newest,
+            Case.id,
+        )
+    if sort in _TAXONOMY_SORTS:
+        column, kind = _TAXONOMY_SORTS[sort]
+        rank = (
+            select(TaxonomyItem.sort_order)
+            .where(
+                TaxonomyItem.firm_id == Case.firm_id, TaxonomyItem.kind == kind, TaxonomyItem.key == column
+            )
+            .correlate(Case)
+            .scalar_subquery()
+        )
+        return (sql_case((rank.is_(None), 1), else_=0), directed(rank), directed(column), *newest, Case.id)
+    if sort == "next_hearing":
+        next_day = (
+            select(func.min(Hearing.hearing_date))
+            .where(Hearing.firm_id == Case.firm_id, Hearing.case_id == Case.id, Hearing.hearing_date >= today)
+            .correlate(Case)
+            .scalar_subquery()
+        )
+        return (sql_case((next_day.is_(None), 1), else_=0), directed(next_day), *newest, Case.id)
+    raise ValueError(f"unknown case sort {sort!r}")
+
+
 def list_cases(
     db: Session,
     *,
@@ -84,12 +158,19 @@ def list_cases(
     q: str | None,
     limit: int,
     offset: int,
+    case_type: str | None = None,
+    stage: str | None = None,
+    sort: str = "updated",
+    order: str | None = None,
 ) -> CaseListing:
-    """Cases visible to the user, newest activity first.
+    """Cases visible to the user, by default newest activity first.
 
     Firm admins (``include_all``) see every case of the firm. Everybody else sees only the cases they are a
     member of. ``q`` is a case-insensitive substring match on title, reference number, client and opposing
-    party (SQL ``ILIKE`` on PostgreSQL, Unicode casefolding in Python on SQLite).
+    party (SQL ``ILIKE`` on PostgreSQL, Unicode casefolding in Python on SQLite). ``case_type`` and ``stage``
+    filter by taxonomy key (a key no case has finds nothing). ``sort`` and ``order`` (default: the key's own
+    order, :func:`default_order`) are described at :func:`_order_by`; ``next_hearing`` is for firms with a
+    hearing diary only (the API checks).
     """
     conditions: list[Any] = [Case.firm_id == firm_id]
     if not include_all:
@@ -99,7 +180,12 @@ def list_cases(
         conditions.append(Case.id.in_(member_cases))
     if status:
         conditions.append(Case.status == status)
-    order = (Case.updated_at.desc(), Case.created_at.desc(), Case.id)
+    if case_type:
+        conditions.append(Case.case_type == case_type)
+    if stage:
+        conditions.append(Case.procedural_stage == stage)
+    today = local_today(_firm(db, firm_id).legal_profile) if sort == "next_hearing" else None
+    ordering = _order_by(sort, order or default_order(sort), today=today)
     needle = (q or "").strip()[:MAX_SEARCH_LENGTH]
     searchable = (Case.title, Case.reference_no, Case.client_name, Case.opposing_party)
 
@@ -109,7 +195,7 @@ def list_cases(
         needle = ""
     if needle:
         folded = needle.casefold()
-        rows = db.execute(select(Case.id, *searchable).where(*conditions).order_by(*order)).all()
+        rows = db.execute(select(Case.id, *searchable).where(*conditions).order_by(*ordering)).all()
         matching = [row[0] for row in rows if _matches(row[1:], folded)]
         total = len(matching)
         page_ids = matching[offset : offset + limit]
@@ -119,7 +205,9 @@ def list_cases(
         cases = [by_id[i] for i in page_ids if i in by_id]
     else:
         total = db.scalar(select(func.count()).select_from(Case).where(*conditions)) or 0
-        cases = list(db.scalars(select(Case).where(*conditions).order_by(*order).limit(limit).offset(offset)))
+        cases = list(
+            db.scalars(select(Case).where(*conditions).order_by(*ordering).limit(limit).offset(offset))
+        )
 
     ids = [c.id for c in cases]
     return CaseListing(

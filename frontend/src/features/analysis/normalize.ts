@@ -326,6 +326,7 @@ export function parseContextInfo(value: unknown): AnalysisContextInfo | null {
     total_passages: asCount(record['total_passages']),
     truncated: record['truncated'] === true,
     estimated_tokens: asCount(record['estimated_tokens']),
+    excluded_duplicates: asCount(record['excluded_duplicates']),
   };
 }
 

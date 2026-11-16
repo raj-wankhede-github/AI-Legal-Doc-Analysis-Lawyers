@@ -65,7 +65,7 @@
     "ocr_language_unavailable": "This deployment has no OCR model for the document's language. Pages with a text layer were kept; scanned pages have no text.",
     "language_mismatch": "The text is in a different script than the selected document language. Check the language and process the document again.",
     "text_layer_suspect": "The PDF's text layer looks broken (words split apart, or a legacy font that is not real Devanagari text), and OCR could not replace it. Search and quotes on these pages may be unreliable.",
-    "duplicate_document": "The same file is already among the documents of this case.",
+    "duplicate_document": "The same file is already among the documents of this case. While that document is in the case, AI work leaves this copy out.",
     "pdf_active_content": "The PDF contains JavaScript or embedded files. Verdictum never runs or extracts them and uses only the text of the pages. Open the downloaded original with care.",
     "unknown": "A warning was raised during processing ({{code}})."
   },
@@ -129,6 +129,8 @@
     "pages": "Pages",
     "pages_label": "Pages of the document",
     "page_select": "Select a page",
+    "flow_text": "Flow text",
+    "flow_text_hint": "Joins the line breaks of the PDF's layout into running text, for reading. Paragraphs and numbered points stay apart; the stored text and the sources do not change.",
     "previous": "Previous page",
     "next": "Next page",
     "position": "{{current}} / {{total}}",

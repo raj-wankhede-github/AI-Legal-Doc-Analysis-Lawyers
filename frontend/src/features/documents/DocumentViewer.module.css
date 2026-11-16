@@ -44,6 +44,19 @@
   border-left: 3px solid var(--mantine-color-gold-6);
 }
 
+/* A word the search matched (?q= of a search hit): a stronger tone than the highlighted passage around it. */
+.searchMark {
+  background-color: #f2cf5b;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  box-shadow: 0 0 0 1px var(--vd-brand-gold);
+}
+
+:global([data-mantine-color-scheme='dark']) .searchMark {
+  background-color: #7a5f17;
+}
+
 .chunkLabel {
   position: absolute;
   top: 0.45rem;

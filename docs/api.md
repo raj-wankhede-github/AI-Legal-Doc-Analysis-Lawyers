@@ -2,7 +2,7 @@
 
 This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
 
-- **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
+- **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX exports and the audit CSV export.
 - **Size:** 78 operations, counted from the OpenAPI schema of `create_app()` on 2026-11-04. The Hindi, Marathi and India
   legal-profile work added two of them, `PATCH /api/documents/{document_id}` and
   `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones
@@ -183,7 +183,7 @@ Case content is governed by case roles. Any firm role can hold any case role.
   - `PATCH /api/admin/settings`: `monthly_ai_budget_usd: null` removes the budget (unlimited); `null` on `name`, `mfa_required`, `legal_profile`, `default_content_language` or `ocr_vision_fallback` returns `422`, and so does an empty body.
   - `PATCH /api/documents/{id}` takes exactly one field, `content_language`, and it is required.
   - `PATCH /api/auth/me` and `PATCH /api/drafts/{id}`: `null` means "leave unchanged"; a body that changes nothing is rejected only by the drafts endpoint (`empty_update`).
-  - `PATCH /api/admin/users/{id}` needs `role` and/or `is_active` (`null` = unchanged); `PATCH /api/admin/taxonomy/{id}` needs at least one field and rejects `null` values (`422`).
+  - `PATCH /api/admin/users/{id}` needs at least one of `role`, `is_active` and `email` (`null` = unchanged); `PATCH /api/admin/taxonomy/{id}` needs at least one field and rejects `null` values (`422`).
 
 **Size limits**, enforced on both the declared `Content-Length` and the bytes actually streamed (chunked bodies cannot bypass them):
 
@@ -205,7 +205,7 @@ Field limits for each endpoint are listed in its details below.
   - `GET /api/admin/audit`
   - `GET /api/admin/jobs`
 - **Limit only.** `GET /api/cases/{id}/analyses` and `GET /api/cases/{id}/qa` take `?limit=` (1–200, default 100) without an offset and return a plain array, newest first.
-- **Search.** `GET /api/cases/{id}/search` takes `?limit=` (1–50, default 20) and returns `{"items": [...], "ignored_words": [...]}` without a total. The web client asks for 21 hits and shows 20, so it can say "First 20 results" when more passages match.
+- **Search.** `GET /api/cases/{id}/search` and `GET /api/search` take `?limit=` (1–50, default 20) and return `{"items": [...], "ignored_words": [...]}` without a total. The web client asks for 21 hits of a case and shows 20, so it can say "First 20 results" when more passages match; across the cases it asks for 31 and shows 30.
 - **Plain arrays.** All other list endpoints return a plain JSON array without paging.
 
 ### 1.7 Rate limits
@@ -230,7 +230,10 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | `invite-view:ip` | 30 per 15 min | client IP | `GET /invitations/{token}` | `rate_limited` |
 | `invite-accept:ip` | 10 per 15 min | client IP | `POST /invitations/{token}/accept` | `rate_limited` |
 | `invite-create:user` | 30 per hour | admin | `POST /admin/invitations` | `rate_limited` |
+| `calendar-feed:ip` | 120 per 15 min (every fetch counts, unknown tokens included) | client IP | `GET /calendar/{token}.ics` | `rate_limited` |
+| `hearing-feed:user` | 10 per hour | user | `POST /hearings/feed` | `rate_limited` |
 | `audit-export:user` | 30 per hour | admin | `GET /admin/audit/export.csv` | `rate_limited` |
+| `usage-export:user` | 30 per hour | admin | `GET /admin/usage/export.csv` | `rate_limited` |
 
 `too_many_attempts` is reserved for the sign-in path (login, MFA verification). The SPA words it as a temporary account lock, which matches the per-account lockout and, on purpose, the login limits that must not reveal whether an account exists. Invitation acceptance (no account exists yet) and the limits of the signed-in account actions (password change, MFA setup, enable and disable) lock nothing, so they answer `rate_limited`. The SPA shows `Retry-After` as a duration in the UI language, rounded up: seconds under a minute, minutes under 90 minutes, then hours ("try again in 15 minutes").
 
@@ -279,7 +282,7 @@ Service-level validation errors carry only `details.fields`, often with short ma
 | `Content-Security-Policy` | `default-src 'self'; …; frame-ancestors 'none'; object-src 'none'`. A relaxed policy applies to the dev-only Swagger UI. |
 | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | Hardened static values |
 | `Strict-Transport-Security` | Only when `VERDICTUM_COOKIE_SECURE=true` |
-| `Cache-Control: no-store`, `Pragma: no-cache` | On every `/api` response |
+| `Cache-Control: no-store`, `Pragma: no-cache` | On every `/api` response; `Cache-Control: private, no-store` on the calendar subscription feed `/api/calendar/…` |
 
 ### 1.10 Asynchronous operations
 
@@ -451,20 +454,21 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`GET /api/auth/me`**
 
-- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, hearing_reminders, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. `hearing_reminders` (since 2026-11-16, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) says whether the user gets the hearing reminder e-mails of the India profile (`true` for every account until they switch them off); it is `null` in a firm whose legal profile keeps no hearing diary (Hungary). The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
 - **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`. While `firm.ai_available` is `false`, the case screens show a notice and disable *Send question*, *Run analysis* / *Run again*, *Generate draft* and *Start revision* ([ai-costs.md](ai-costs.md#when-the-firms-ai-budget-is-used-up)); a `402 ai_budget_exceeded` from any request makes the SPA reload `me`, so the screens follow without a page reload.
 - **CSRF cookie:** when the request's `vd_csrf` cookie is missing or does not match the session (a damaged cookie, or a master-key rotation), the response sets it again, with the attributes it gets at sign-in. Reloading the app therefore repairs `403 csrf_failed`. The token is the HMAC of the server-side session id and the cookie is readable by JavaScript anyway, so this hands out nothing new.
 
 **`PATCH /api/auth/me`**
 
-- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr"}`.
-- **Audit:** `user.updated` (`self_service: true`).
+- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean}`. `hearing_reminders` switches the user's own hearing reminder e-mails off (`false`) or on again (`true`); the worker queues no reminder for a user who switched them off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
+- **Errors:** `422 validation_error`; `fields.hearing_reminders: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
+- **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale` or `hearing_reminders`).
 
 **`POST /api/auth/password`**
 
 - **Body:** `{current_password, new_password}`.
 - **Password policy** (`backend/verdictum/security/passwords.py`, NIST SP 800-63B style, no composition rules): 12–128 characters after NFKC normalisation; must not equal the e-mail address or contain its local part (local parts of 4+ characters); must not be on the bundled common-password list; must not be one repeated character; and must differ from the current password.
-- **Effects:** every other session is revoked and the current one is rotated.
+- **Effects:** every other session is revoked and the current one is rotated. A calendar subscription link of the user (India profile, [2.5.1](#251-hearing-diary-and-calendar-india-profile)) is revoked too.
 - **Errors:**
   - `400 invalid_current_password`.
   - `422 weak_password` with `details = {field, reasons}`. The possible `reasons` are `password_too_short`, `password_too_long`, `password_contains_email`, `password_too_common`, `password_repetitive` and `password_unchanged`.
@@ -593,10 +597,11 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 
 **`GET /api/cases`**
 
-- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `mine` (boolean, default `false`), `limit`, `offset`.
+- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `mine` (boolean, default `false`), `case_type` and `stage` (taxonomy keys, `^[a-z0-9][a-z0-9_]*$`, at most 64 characters), `sort` (`updated` (default), `title`, `reference_no`, `client`, `case_type`, `stage`, `next_hearing`), `order` (`asc` | `desc`), `limit`, `offset`. Other values give `422 validation_error`.
 - **Visibility:** a firm admin sees every case of the firm; everybody else sees the cases they are a member of. `mine=true` limits a firm admin to their own cases as well, so `total` counts them (the dashboard's tiles read every page of `?status=open&mine=true&limit=200`).
 - **Search:** `q` is a case-insensitive substring match on title, reference number (`ügyszám`), client and opposing party.
-- **Order:** most recently updated first.
+- **Filters:** `case_type` and `stage` filter by the case's case type and procedural stage key, a deactivated category too; a key no case has finds nothing (no error).
+- **Order:** by default most recently updated first, as before the sort existed. `sort` picks the column and `order` the direction; without `order`, `updated` is newest first and every other column ascending. Text columns (`title`, `reference_no`, `client` = the client name) compare lower-cased with the database's `lower()` (SQLite folds ASCII letters only, so a title starting with an accented letter sorts after the ASCII ones there); `case_type` and `stage` follow the order the administrator gave the firm's categories (`taxonomy_items.sort_order`, then the key); `next_hearing` sorts by the day of the case's first hearing from today on and exists only in firms with a hearing diary (India; elsewhere `422 validation_error` with `fields.sort = ["not_available"]`). Empty values (no case number, no client, no next hearing) come last in both directions; ties fall back to the most recent change, then the id.
 - **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, content_language, my_role, document_count, next_hearing, created_at, updated_at}`. `content_language` is the case language (`hu`, `en`, `hi`, `mr`). `my_role` is `null` for an admin who is not a member. `next_hearing` is `{id, hearing_date, hearing_time}` of the case's first hearing from today on (the firm's timezone; `hearing_time` `HH:MM` or `null`), or `null`: always `null` in a firm without a hearing diary (Hungarian firms), where no hearing query runs.
 
 **`POST /api/cases`**
@@ -613,7 +618,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
   | `content_language` | Optional; one of the output languages of the firm's legal profile (Hungarian firms: `hu`; India firms: `en`, `hi`, `mr`). Omitted: the firm's default language |
   | `court_name`, `judge_name`, `opposing_advocate` | Optional, ≤ 300 characters each; **India profile only** |
   | `court_case_number`, `court_hall` | Optional, ≤ 100 characters each; India profile only |
-  | `cnr_number` | Optional; India profile only. The 16-character CNR number of eCourts: spaces, hyphens and slashes are removed and letters capitalised, then it must be 16 Latin letters and digits (`MHPU010012342026`) |
+  | `cnr_number` | Optional; India profile only. The 16-character CNR number of eCourts: spaces, hyphens and slashes are removed and letters capitalised, then it must be 16 Latin letters and digits (`MHPU010012342026`). The API checks its form only and asks no eCourts service; the interface's *Check on eCourts* next to it is a manual lookup aid in the browser ([FU-47](follow-ups.md#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)) |
   | `filing_date` | Optional `YYYY-MM-DD`, 1950-01-01 to today in the firm's timezone; India profile only |
 
 - **Effects:** the creator becomes `owner`.
@@ -673,6 +678,10 @@ Only firms whose legal profile keeps a hearing diary (India, `ProfileSpec.hearin
 | GET | `/api/cases/{case_id}/hearings/{hearing_id}/calendar.ics` | Full; any case role | — | — | 200 |
 | GET | `/api/hearings` | Full; the caller's member cases | — | — | 200 |
 | GET | `/api/hearings/upcoming.ics` | Full; the caller's member cases | — | — | 200 |
+| GET | `/api/hearings/feed` | Full; the caller's own link | — | — | 200 |
+| POST | `/api/hearings/feed` | Full; the caller's own link | yes | `hearing-feed:user` | 201 |
+| DELETE | `/api/hearings/feed` | Full; the caller's own link | yes | — | 204 |
+| GET | `/api/calendar/{token}.ics` | Public (the secret token) | — | `calendar-feed:ip` | 200 |
 
 A firm admin who is not a member of the case gets `404` (purposes and outcomes are case content, as documents are); the next hearing's day and time are in the case metadata (`next_hearing`) that they can read.
 
@@ -689,7 +698,7 @@ A firm admin who is not a member of the case gets `404` (purposes and outcomes a
 
 **`PATCH /api/cases/{case_id}/hearings/{hearing_id}`**
 
-- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder.
+- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder. The reminder goes to every active member of the open case who has not switched the reminders off (`hearing_reminders` of `PATCH /api/auth/me`).
 - **Errors:** `404` for a hearing of another case or firm.
 - **Audit:** `case.hearing.updated` (`{fields, hearing_date, old_hearing_date?}`); no event when nothing changed.
 
@@ -708,6 +717,31 @@ A firm admin who is not a member of the case gets `404` (purposes and outcomes a
 - **Returns:** `text/calendar; charset=utf-8` as an attachment (`hearing-<day>.ics`, `verdictum-hearings.ics`): one hearing, or every hearing of the caller's cases from today on. Each event is in the caller's interface language: *Hearing: <case title>*, the court and court hall as the location, the purpose, case number, CNR number, judge and a link to the case's hearings in the description, a one-hour slot at the court's time (in UTC) or an all-day event without a time, a display reminder one day before, and the stable `UID` `<hearing id>@verdictum`. The file names the case: the user decides where to import it.
 - **Audit:** `hearing.calendar_downloaded` (`{scope: "hearing" | "upcoming", hearings}`).
 
+**The calendar subscription link** (since 2026-11-16,
+[FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date);
+`backend/verdictum/services/hearing_feed.py`)
+
+One private link per user, `<VERDICTUM_PUBLIC_URL>/api/calendar/<token>.ics`, that Google Calendar, Outlook or a phone
+subscribes to and fetches by itself, so hearings added, moved or deleted later reach it without a new download.
+
+- **`GET /api/hearings/feed`** returns `{active, created_at, last_used_at}`: whether the caller has a link, since when,
+  and when a calendar last fetched it. Never the link.
+- **`POST /api/hearings/feed`** makes a new link and returns `201 {url, created_at}`, the only time the link is shown.
+  The token is `secrets.token_urlsafe(32)` (43 characters, 256 bits); only its SHA-256 is stored
+  (`users.calendar_feed_token_hash`, unique). An earlier link is replaced and stops working at once. Audit:
+  `hearing.feed_created` (`{replaced}`).
+- **`DELETE /api/hearings/feed`** revokes the link (`204`; without a link nothing happens). Audit:
+  `hearing.feed_revoked` (`{reason: "user"}`). A password change (`POST /api/auth/password`), an administrator's
+  `POST /api/admin/users/{id}/revoke-sessions` and deactivation revoke it as well (`reason` `password_changed`,
+  `signed_out_everywhere`, `deactivated`).
+- **`GET /api/calendar/{token}.ics`** (public: no session cookie, no CSRF token) returns `text/calendar; charset=utf-8`
+  inline (`verdictum-hearings.ics`) with the events of `GET /api/hearings/upcoming.ics` for the link's user, in their
+  interface language, plus `REFRESH-INTERVAL` and `X-PUBLISHED-TTL` of six hours (calendars may keep their own pace),
+  and `Cache-Control: private, no-store`. An unknown, malformed, replaced or revoked token, a deactivated user and a
+  firm without a hearing diary all answer the same `404 not_found`. Fetches are not audited (a calendar fetches every
+  few hours); `last_used_at` records the last one. The access logs of the API and of Caddy write the path as
+  `/api/calendar/[redacted]`.
+
 ### 2.6 Documents and search
 
 Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/services/ingestion/` · Search: `backend/verdictum/services/search.py`
@@ -723,6 +757,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 | DELETE | `/api/documents/{document_id}` | Full; case `owner` | yes | — | 204 |
 | GET | `/api/chunks/{chunk_id}` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/cases/{case_id}/search` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/search` | Full; the caller's member cases (`viewer+`) | — | — | 200 |
 
 **`POST /api/cases/{case_id}/documents`**
 
@@ -730,7 +765,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 - **Validation:** the file is checked by magic bytes, extension, PDF structure (pypdfium2) and DOCX ZIP safety rules (`backend/verdictum/services/ingestion/validate.py`).
 - **Storage:** the file is encrypted at rest. The `document.ingest` job is enqueued in the same transaction.
 - **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by, content_language, detected_language}`. The content language selects the OCR models, the page labels (`N. oldal`, `Page N`, `पृष्ठ N`) and the search configuration; `detected_language` is the heuristic result after ingestion (or `null`). Ingestion never changes the content language; a clear disagreement adds the warning `language_mismatch`. After ingestion `page_count` is the number of stored pages: PDF pages, or for a DOCX its paragraph blocks (the web client shows those as *Blocks*, not pages).
-- **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`.
+- **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`. While the original is in the case, analyses, answers and drafts leave the copy out of the AI context and count it in `context_info.excluded_duplicates` ([AI pipeline §6](ai-pipeline.md#6-context-selection-and-token-budget)).
 - **Errors:**
 
   | Code | Status | Cause |
@@ -756,8 +791,9 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 **`GET /api/documents/{document_id}/pages/{page_no}`**
 
 - **Path:** `page_no` ≥ 1.
-- **Returns:** `{page_no, label, method, ocr_confidence, text, chunks: [{id, chunk_index, char_start, char_end}]}`.
-- **Errors:** `404 not_found` ("Page not found").
+- **Query:** `q` (optional, at most 200 characters, the search syntax): the query of a search hit the page was opened from. A blank `q` counts as none.
+- **Returns:** `{page_no, label, method, ocr_confidence, text, chunks: [{id, chunk_index, char_start, char_end}]}`. With `q` every chunk also has `matches: [[start, end]]`: the words the search matches in that passage, as offsets into the page `text`, computed with the search's own matching (`services/search.py::match_ranges`: the include terms of every alternative by the passage language's profile, so stems, accents kept, Devanagari folding and both digit forms, and on PostgreSQL also the Snowball lexemes, as the hits' `highlights`; excluded words and stopwords are not marked). Without `q` the response is exactly as before (no `matches` key). The document viewer marks them (since 2026-11-16, FU-44).
+- **Errors:** `404 not_found` ("Page not found"); `422 validation_error` for a `q` over 200 characters.
 
 **`GET /api/documents/{document_id}/file`**
 
@@ -798,15 +834,24 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
   - **SQLite** uses a Python fallback with prefix matching, with each passage's language.
 - **Errors:** `422` for an empty query.
 
+**`GET /api/search`**
+
+- **Query:** as for `GET /api/cases/{case_id}/search`: `q` (required, 1–200 characters, the same syntax) and `limit` (1–50, default 20).
+- **Scope:** the `ready` documents of every case the caller is a member of, with any case role and in any case status (open, closed, archived). A firm administrator's search leaves out the cases they are not a member of, as for every document read; there is no case id to check, so the statement itself filters the chunks and documents by the caller's firm and their own case memberships (RLS underneath on PostgreSQL). Not rate limited, like the case search.
+- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights, score, language, case: {id, title, reference_no, status}}], ignored_words: [...]}`: the best `limit` hits over all those cases, best first. Every passage is matched and ranked exactly as in its own case's search (the same statements, with the scope of the caller's cases instead of one case, and the languages of all those cases' documents), so a hit has the snippet, highlights and score of the case search. `ignored_words` lists the stopwords of a language of any of those cases' documents. The web client groups the hits by case (`frontend/src/features/documents/SearchAllCases.tsx`).
+- **Performance:** under row-level security the planner reaches the chunks through the case and firm indexes, as for a case search, so one search costs about as much as searching each of the caller's cases once.
+- **Errors:** `422` for an empty or too long query or a `limit` outside 1–50.
+
 ### 2.7 Guided analysis
 
-Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdictum/services/analysis.py`
+Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdictum/services/analysis.py` · Export: `backend/verdictum/services/docx_export_results.py`
 
 | Method | Path | Access | CSRF | Limit | OK |
 |---|---|---|---|---|---|
 | POST | `/api/cases/{case_id}/analyses` | Full; case `editor+` | yes | `ai` | 202 |
 | GET | `/api/cases/{case_id}/analyses` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/analyses/{analysis_id}` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/analyses/{analysis_id}/export.docx` | Full; case `viewer+` | — | — | 200 |
 
 **`POST /api/cases/{case_id}/analyses`**
 
@@ -830,10 +875,18 @@ Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdict
 - **Returns:** the summary plus:
   - `case_id`, `instructions`
   - `result`: the *verified* model output, whose shape depends on the step (see [Data model](data-model.md) and [AI pipeline](ai-pipeline.md))
-  - `context_info {included_passages, total_passages, truncated, estimated_tokens}`
+  - `context_info {included_passages, total_passages, truncated, estimated_tokens, excluded_duplicates}` (`excluded_duplicates`: the documents left out as possible duplicates of a document still in the case; 0 in runs from before 2026-11-16)
   - `model`, `prompt_version`
   - `usage {input_tokens, output_tokens, cost_usd}`
   - `error_message`, `started_at`
+
+**`GET /api/analyses/{analysis_id}/export.docx`**
+
+- **Returns:** an editable A4 Word document (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) of one succeeded run, as an attachment named `<case title>_<step name>.docx` (UTF-8 in `filename*`; when nothing of a title is left for the ASCII `filename`, as with a Devanagari title, the step's English name: `facts`, `legal_issues` or `evidence`).
+- **Content:** the firm name in the page header; the step's name as the title; the case and its reference number, who ran the step and when (in the firm's timezone), the model, the prompt version and the export date; the notice "AI-generated content must be reviewed by a lawyer" (also in the footer, with the page number); the lawyer's guidance of the run, the source-verification counts, a note when the analysis saw only part of the passages, and the number of statements that cite a document deleted since the run. Then every section of the step in the order of the screen. Each statement with sources is followed by its support status (*supported by source*, *quote to verify*, *no source*) and one line per source: file name, location, the quote, whether it was verified, and *Document deleted* when the document is no longer in the case. Everything from the model and the documents is written as plain text (`backend/verdictum/services/docx_export_results.py`).
+- **Languages:** the language of the result, as the pipeline chooses it: Hungarian for a Hungarian-profile firm, the case language for an India-profile firm (English when the profile does not offer it). The labels are the interface's own texts of the analysis tab in that language; Word language and fonts as for drafts.
+- **Errors:** `409 analysis_not_succeeded` for a queued, running or failed run.
+- **Audit:** `analysis.exported` with `{step, format, bytes}`.
 
 ### 2.8 Questions and answers
 
@@ -843,6 +896,7 @@ Router: `backend/verdictum/api/qa.py` · Service: `backend/verdictum/services/qa
 |---|---|---|---|---|---|
 | POST | `/api/cases/{case_id}/qa` | Full; case `editor+` | yes | `ai` | 200 |
 | GET | `/api/cases/{case_id}/qa` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/cases/{case_id}/qa/export.docx` | Full; case `viewer+` | — | — | 200 |
 
 **`POST /api/cases/{case_id}/qa`** (synchronous)
 
@@ -872,6 +926,13 @@ Router: `backend/verdictum/api/qa.py` · Service: `backend/verdictum/services/qa
 - **Query:** `limit` (1–200, default 100).
 - **Returns:** the exchanges, newest first.
 
+**`GET /api/cases/{case_id}/qa/export.docx`**
+
+- **Returns:** an editable A4 Word document of every exchange of the case, oldest first, as an attachment named `<case title>_<Q&A title>.docx` (`questions_and_answers` when nothing of a title is left for the ASCII `filename`). A case without questions gives a document that says so.
+- **Content:** the firm name in the page header; the case, its reference number and the export date; the AI-review notice; per exchange the question with who asked it and when, the answer with superscript citation numbers (numbered as on the screen; parts without a citation are underlined with dots, with the notice of the screen, when the answer has uncited content), its numbered sources "1. file · location" (*Document deleted* for a document no longer in the case) and the model (`backend/verdictum/services/docx_export_results.py`).
+- **Languages:** as for the analysis export: Hungarian for a Hungarian-profile firm, the case language for an India-profile firm.
+- **Audit:** `qa.exported` with `{exchanges, format, bytes}`, target the case.
+
 ### 2.9 Templates
 
 Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/services/templates.py` · Schemas: `backend/verdictum/schemas/templates.py`
@@ -882,6 +943,7 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 | GET | `/api/templates/{template_id}` | Full, any firm role | — | — | 200 |
 | POST | `/api/templates` | Full; firm `admin` | yes | — | 201 |
 | PUT | `/api/templates/{template_id}` | Full; firm `admin` | yes | — | 200 |
+| POST | `/api/templates/{template_id}/copy` | Full; firm `admin` | yes | — | 201 |
 | DELETE | `/api/templates/{template_id}` (`?permanent=true`: for good) | Full; firm `admin` | yes | — | 204 |
 
 **`GET /api/templates`**
@@ -923,6 +985,14 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 - **Behaviour:** replaces the whole template and increments `version`. All taxonomy keys are validated again, so a key whose item was deactivated must be changed before the template can be saved. `language` and `is_starter` left out keep their stored values; the stored language is accepted even when the profile no longer allows it. Clearing the starter flag (`is_starter: false` on a starter template, *Mark as reviewed*) also removes the starter notice ("Starter template – must be reviewed by an advocate before use…", in the template's language) from the start of the description.
 - **Existing drafts:** stored draft versions never change. `drafts.template_version` records the template version a draft was generated from. A later AI revision of a section reads that section's *current* template instructions.
 - **Audit:** `template.updated` (with `language` and `is_starter`).
+
+**`POST /api/templates/{template_id}/copy`**
+
+- **Body** (optional, since 2026-11-16, [FU-38](follow-ups.md#fu-38-copy-a-template)): `{name?}`, non-blank, at most 400 characters; no other field.
+- **Behaviour:** creates a new template of the firm with the source's description, `case_type`, `procedural_stage`, `objective`, `language`, `is_starter` and sections, at `version` 1 and **inactive** (`is_active: false`), so it is not offered for new drafts until an administrator switches it on and saves it. The copy shares nothing with the source: later changes of either leave the other as it is. `name` is cut to 200 characters; without it the copy keeps the source's name. The editor sends the source's name with a suffix in the user's interface language ("(copy)", "(másolat)", "(प्रति)", "(प्रत)"), shortening the source's name so that the whole name fits. Nothing is validated again: a taxonomy key deactivated since, or a stored language the profile no longer allows, is copied as it is, and the next `PUT` of the copy validates as usual. The source may be active or inactive.
+- **Returns:** `201` with the copy's `TemplateOut` (`draft_count` 0).
+- **Errors:** `404 not_found` for another firm's template, as for an unknown id; `403 forbidden` for lawyers and assistants; `422 validation_error` for a blank or too long `name` or an unknown field.
+- **Audit:** `template.created` with `{version: 1, sections, is_active: false, language, is_starter, source_template_id, source_version}`.
 
 **`DELETE /api/templates/{template_id}`**
 
@@ -1048,6 +1118,7 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 | GET | `/api/admin/ai-settings` | — | — | 200 |
 | PATCH | `/api/admin/ai-settings` | yes | — | 200 |
 | GET | `/api/admin/usage` | — | — | 200 |
+| GET | `/api/admin/usage/export.csv` | — | `usage-export:user` | 200 |
 | GET | `/api/admin/audit` | — | — | 200 |
 | GET | `/api/admin/audit/export.csv` | — | `audit-export:user` | 200 |
 | GET | `/api/admin/jobs` | — | — | 200 |
@@ -1061,17 +1132,17 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 - **`GET /admin/users`**
   - **Returns:** `[{id, email, full_name, role, locale, is_active, mfa_enabled, locked_until, failed_login_count, active_sessions, last_login_at, created_at}]`, covering active and inactive users.
 - **`PATCH /admin/users/{id}`**
-  - **Body:** `{role?, is_active?}`, at least one of them.
-  - **Effects:** deactivating a user revokes all of their sessions. Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains.
-  - **Errors:** `409 cannot_modify_self` (deactivating yourself), `409 last_admin` (the change would leave the firm without an active admin).
-  - **Audit:** `user.updated`, `user.deactivated`, `user.reactivated`.
+  - **Body:** `{role?, is_active?, email?}`, at least one of them. `email` (since 2026-11-16, [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)) is the new sign-in address, trimmed, lower-cased and checked like an invitation's (`422 validation_error` otherwise).
+  - **Effects:** deactivating a user revokes all of their sessions and their calendar subscription link (India profile). Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains. A new `email` replaces the address the user signs in with (the same address in another case is no change); it revokes all of the user's sessions, except the caller's current session when admins change their own address (as *Revoke sessions* does), and leaves the password, two-step verification, cases and work as they are. An open invitation to the address does not block it (as for invitations, only accounts count), but that invitation can then no longer be accepted (`409 email_taken`). When e-mail is configured (`VERDICTUM_SMTP_HOST`), two `email_change.notice` jobs are queued in the same transaction: a short notice in the user's interface language to the previous and to the new address ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)); a notice that cannot be sent never undoes the change. All fields of one request are applied together or not at all.
+  - **Errors:** `409 cannot_modify_self` (deactivating yourself), `409 last_admin` (the change would leave the firm without an active admin), `409 email_in_use` (the address belongs to another account in *any* firm; the firm is not disclosed).
+  - **Audit:** `user.updated`, `user.deactivated`, `user.reactivated`, `user.email_changed` (`{old_email, new_email, revoked_sessions, kept_current}`).
 - **`POST /admin/users/{id}/reset-mfa`**
   - **Effects:** clears the user's MFA secret, pending secret and recovery codes, and revokes their sessions.
   - **Errors:** `409 cannot_modify_self`.
   - **Audit:** `user.mfa_reset`.
 - **`POST /admin/users/{id}/revoke-sessions`**
-  - **Effects:** signs the user out everywhere. For your own account, the current session is kept.
-  - **Audit:** `auth.session.revoked`.
+  - **Effects:** signs the user out everywhere and revokes their calendar subscription link (India profile). For your own account, the current session is kept.
+  - **Audit:** `auth.session.revoked`, and `hearing.feed_revoked` when a link existed.
 - **`POST /admin/users/{id}/unlock`**
   - **Effects:** clears `locked_until` and the failed-login counter.
   - **Audit:** `user.unlocked`.
@@ -1128,6 +1199,12 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
   - **Period:** inclusive UTC days. The default is the current UTC month. With only `from`, the period runs to the end of that month; with only `to`, it starts on the first of that month. The maximum is 366 days.
   - **Returns:** `{period, totals, budget {monthly_usd, spent_this_month_usd, remaining_usd, exceeded}, by_day, by_user, by_case (top 100), by_purpose, by_feature, recent (last 50 calls)}`. `by_feature` (since 2026-11-02) lists `{feature, runs, truncated}` per AI feature (`analysis`, `draft`, `revise`, `qa`, `ocr`, in that order; only features with calls in the period): `truncated` counts the calls cut off at the feature's output cap (status `truncated`). Each call of `recent` carries `batch` (since 2026-11-03): `true` for a call through the Message Batches API (batch drafting), whose `cost_usd` is already the halved price and whose `latency_ms` is the time from submission to result.
   - **Errors:** `422 invalid_period`.
+- **`GET /admin/usage/export.csv?from=YYYY-MM-DD&to=YYYY-MM-DD`** (since 2026-11-16, [FU-37](follow-ups.md#fu-37-export-ai-usage-and-costs-per-case-as-csv))
+  - **Period:** as for `GET /admin/usage`; the usage page sends the period it shows.
+  - **Returns:** a streamed UTF-8 CSV (with BOM, CRLF line ends), one row per AI call of the period, oldest first, of at most 100,000 rows, as of the moment of the request, named `verdictum-ai-usage-YYYYMMDD-YYYYMMDD.csv` after the period. Columns: `created_at` (UTC, ISO 8601), `case_id, case_reference_no, case_title, client_name, user_name, user_email, purpose, feature` (`analysis`, `draft`, `revise`, `qa` or `ocr`), `model, batch` (`yes` for a call through the Message Batches API, else `no`), `status, input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cost_usd`. `cost_usd` is in US$ with six decimals and a dot, in every interface language (the page's rupee display is not exported). The case and the user are looked up in the caller's firm: a call without a case, or of a deleted case, leaves the case cells empty and keeps its cost. Headers: `X-Total-Count` (all calls of the period) and `X-Export-Truncated` (`true` when more than 100,000 matched).
+  - **Safety:** cells a spreadsheet would evaluate as a formula are prefixed with `'`.
+  - **Errors:** `422 invalid_period` (nothing is exported or audited), `429 rate_limited` (`usage-export:user`).
+  - **Audit:** `usage.exported` with `{period: {from, to}, rows}`.
 
 **Audit log**
 
@@ -1144,9 +1221,9 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
 **Jobs**
 
 - **`GET /admin/jobs`**
-  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email` or `draft.email`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
-  - **Returns:** `{items: [{id, kind, status, attempts, max_attempts, last_error, case_id, run_after, created_at, finished_at}], total}`. `last_error` is a code plus a short message that never contains document text.
-- **`POST /admin/jobs/{id}/retry`**
+  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` or `email_change.notice`, `hearing.reminder`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
+  - **Returns:** `{items: [{id, kind, status, attempts, max_attempts, last_error, case_id, run_after, created_at, finished_at, case_title, subject, started_by}], total}`. `last_error` is a code plus a short message that never contains document text. Since 2026-11-16 ([FU-40](follow-ups.md#fu-40-name-the-case-the-document-or-draft-and-the-user-in-the-jobs-list)) each job also names, looked up in the admin's firm only: `case_title` (`null` without a case); `subject` = `{kind, id, label, deleted}` from the job's payload, `kind` `document` (`label` the file name; `document.ingest`), `analysis` (`label` the step `facts`, `issues` or `evidence`; `analysis.run`) or `draft` (`label` the title; `draft.generate`, `draft.revise`, `draft.email`), with `deleted: true` and `label: null` when the object no longer exists in the firm, and `subject: null` for a job without one (`budget_alert.email`); `started_by` = `{id, full_name, email}` or `null`: the document's uploader (also when a language change processes it again), the analysis run's or the draft's creator, the user of a revision while the draft's pending request is the job's, the lawyer a batch-draft e-mail goes to; `null` for a budget alert, a finished revision or a user who is not in the firm. Nothing of another firm is ever named.
+- **`POST /admin/jobs/{id}/retry`** (returns the job as in the list, with its names)
   - **Effects:** re-queues a *failed* job (attempts reset, due now) and resets its domain object:
     - document → `processing`
     - analysis run → `queued`
@@ -1156,6 +1233,10 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
     - AI budget alert e-mail (`budget_alert.email`) → nothing to reset; the job e-mails only the administrators
       who have not got the e-mail yet
     - batch-draft e-mail (`draft.email`) → nothing to reset; the job sends the e-mail about the draft again
+    - address-change notice (`email_change.notice`, since 2026-11-16) → nothing to reset; the job sends its one
+      notice again
+    - hearing reminder (`hearing.reminder`, India profile) → nothing to reset; the job sends the member the reminder
+      of the hearings of its day that are still due, unless the member switched reminders off meanwhile
   - **Errors:** `409 job_not_retryable` with `details.reason`:
 
     | Reason | Meaning |
@@ -1263,6 +1344,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `ai_budget_exceeded` | 402 | The firm's monthly AI budget is used up. A firm admin can raise it under Settings. `firm.ai_available` of `GET /api/auth/me` is `false` in the same state, and the SPA reloads `me` after this code. |
 | `no_documents_ready` | 409 | Analysis and Q&A: no `ready` document with extracted text. Drafting: no `ready` document at all. |
 | `analysis_in_progress` | 409 | A run of this step, created in the last 2 hours, is still queued or running |
+| `analysis_not_succeeded` | 409 | `GET /api/analyses/{analysis_id}/export.docx` of a run that is queued, running or failed: only a succeeded run exports |
 | `ai_unavailable` | 503 | Provider temporarily unavailable (rate limit, overload, timeout). Q&A only; background jobs retry instead. |
 | `ai_refused` | 422 | The model declined the request |
 | `ai_output_truncated` | 502 | Output exceeded the maximum length and was discarded |
@@ -1339,12 +1421,12 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
-| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
-| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded` (India profile) |
+| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.email_changed` (since 2026-11-16: the old and the new address) |
+| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded`, `hearing.feed_created`, `hearing.feed_revoked` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
-| AI features | `analysis.requested`, `qa.asked` |
+| AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
 The language, legal-profile, AI-model and AI-budget actions and their `details`:
@@ -1392,10 +1474,12 @@ holds the purpose or outcome text:
 | `case.hearing.updated` | `PATCH /api/cases/{case_id}/hearings/{hearing_id}` when something changed | `{fields, hearing_date}`, plus `old_hearing_date` when the day changed |
 | `case.hearing.deleted` | `DELETE /api/cases/{case_id}/hearings/{hearing_id}` | `{hearing_date}` |
 | `hearing.calendar_downloaded` | `GET …/hearings/{hearing_id}/calendar.ics` (`target_type` `hearing`, with the case) and `GET /api/hearings/upcoming.ics` (no target, no case) | `{scope, hearings}`: `hearing` or `upcoming`, and the number of events in the file |
+| `hearing.feed_created` | `POST /api/hearings/feed`; actor and target (`user`) the caller | `{replaced}`: whether an earlier link was replaced. Never the token or its hash |
+| `hearing.feed_revoked` | `DELETE /api/hearings/feed`, `POST /api/auth/password`, `POST /api/admin/users/{id}/revoke-sessions` and a deactivation through `PATCH /api/admin/users/{id}`, each only when the user had a link; target the user, actor the caller | `{reason}`: `user`, `password_changed`, `signed_out_everywhere` or `deactivated` |
 
 `case.updated` lists the court details among its `fields` when they change.
 
-Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter`, `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
+Existing actions gained language fields: `document.uploaded` and `case.created` carry `content_language` (`case.updated` when it changed), `template.created` and `template.updated` from `POST /api/templates` and `PUT /api/templates/{template_id}` carry `language` and `is_starter` (`template.created` of a copy, `POST /api/templates/{template_id}/copy`, also `source_template_id` and `source_version`), `settings.updated` records changes of `default_content_language` and `ocr_vision_fallback`, and `taxonomy.created` / `taxonomy.updated` include the Hindi and Marathi labels when they are set or changed.
 
 ---
 
@@ -1411,17 +1495,17 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Several accounts in one browser: add, list, switch, sign out with promotion, sign out of all, the 3-account limit, the tampered `vd_accounts` cookie, the stale-tab guard (`409 account_changed`), kept alive by use | `test_switch_account.py`; `test_postgres_switch_account.py` (marked `postgres`: switch, keep-alive, sign-out and sign-out of all across two firms as the RLS-bound application role) |
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
-| Cases and members | `test_cases_api.py` |
-| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_language_field.py` |
+| Cases and members | `test_cases_api.py`, `test_cases_list_sort.py` |
+| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_page_search_marks.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_all.py`, `test_search_language_field.py` |
 | Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
-| Analysis | `test_analysis_api.py`, `test_analysis_job.py` |
-| Q&A | `test_qa_api.py`, `test_qa_citations.py` |
+| Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |
+| Q&A | `test_qa_api.py`, `test_qa_citations.py`, `test_docx_export_results.py` (Word export) |
 | Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
-| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
+| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_usage_export.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
 | Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |
-| Bootstrap CLI (`create-admin`, the testing aids `expire-invitation` and `expire-lock`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` and `expire-lock` as the application role) |
+| Bootstrap CLI (`create-admin`, the testing aids `expire-invitation`, `expire-lock` and `queue-hearing-reminders`) and worker | `test_cli_worker.py`, `test_hearing_reminders.py` (`queue-hearing-reminders`); `test_postgres_rls.py` (`expire-invitation` and `expire-lock` as the application role) |
 | Tenant isolation on PostgreSQL (RLS) | `test_postgres_rls.py` (marked `postgres`; skipped without `VERDICTUM_TEST_DATABASE_URL`) |
 | Migrations | `test_migrations.py` (SQLite and offline-SQL tests always run; the `postgres`-marked ones need PostgreSQL) |

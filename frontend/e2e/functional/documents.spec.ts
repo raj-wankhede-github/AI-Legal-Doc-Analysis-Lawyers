@@ -12,8 +12,8 @@
  *   `vision`, with the demo provider exactly its simulated text, FU-30), shown as *AI transcription*
  *   without a confidence. Anything else fails.
  * - 03: full-text search of the sample case (`SEARCH_TERM`): the hits name the document and the page
- *   and highlight the term, match what the API returns, and open the passage in the viewer; the
- *   search is still there after coming back. Negative: a nonsense term gives the empty state, and a
+ *   and highlight the term, match what the API returns, and open the passage in the viewer with the
+ *   query, where the matched words are marked (FU-44); the search is still there after coming back. Negative: a nonsense term gives the empty state, and a
  *   one-letter term is refused before any request.
  * - 04: the facts step on a new case: refused while the case has no processed document (and no run
  *   is created), then run with lawyer's guidance on four sample documents (the demo provider's
@@ -413,6 +413,14 @@ test('03 search', async ({ page }) => {
     await expect(passage).toBeVisible({ timeout: CONTENT_TIMEOUT });
     await expect(passage).toContainText(tr('documents:viewer.highlighted_search'));
     expect((await passage.innerText()).toLocaleLowerCase('hu')).toContain(SEARCH_TERM);
+    // The link carries the query, and the words the search matched are marked in the passage (FU-44), with the
+    // matching of the snippets' highlights.
+    await expect(page).toHaveURL(/[?&]q=/);
+    const searchMarks = passage.locator('mark[data-search-match]');
+    await expect(searchMarks.first()).toBeVisible();
+    for (const mark of await searchMarks.allTextContents()) {
+      expect(mark.toLocaleLowerCase('hu'), 'a search mark in the viewer').toContain(SEARCH_TERM);
+    }
 
     // Back on the documents tab, the search and its results are still there.
     await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();

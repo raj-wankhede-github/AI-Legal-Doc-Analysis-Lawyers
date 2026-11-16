@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting) and `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting), `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) `0008_user_hearing_reminders.py` (revision `0008`, each user's choice of the hearing reminders) and `0009_user_calendar_feed.py` (revision `0009`, the private calendar subscription link) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 20 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03; the court details of `cases` and the table `hearings` (migration `0007`, India profile) added on 2026-11-16 |
+| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03; the court details of `cases` and the table `hearings` (migration `0007`, India profile) `users.hearing_reminders` (migration `0008`) and the calendar subscription columns of `users` (migration `0009`) added on 2026-11-16 |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -387,6 +387,9 @@ application always filters by `firm_id`.
 | `locked_until` | timestamptz, null | End of the running sign-in lock; cleared by a successful sign-in and by an administrator's *Unlock sign-in* (which also resets `failed_login_count`); set to now by the CLI testing aid `expire-lock`, which keeps the count (since 2026-11-12) |
 | `last_login_at` | timestamptz, null | Last completed sign-in; for an MFA user only after the second factor (a correct password alone is `auth.login.mfa_pending`) |
 | `password_changed_at`, `created_at` | timestamptz | |
+| `hearing_reminders` | boolean, default true | Whether the user gets the hearing reminder e-mails of the India profile (migration `0008`, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). Existing and new accounts get `true`; the user switches it on *Account security* (`PATCH /api/auth/me`, audited as `user.updated`). The reminder pass queues no job for a user with `false`, and a job queued before sends nothing. Never read in a firm without a hearing diary (`GET /api/auth/me` returns `null` there) |
+| `calendar_feed_token_hash` | varchar(64), null, **unique** (`uq_users_calendar_feed_token_hash`) | The SHA-256 (hex) of the secret token of the user's calendar subscription link `/api/calendar/<token>.ics` (migration `0009`, [FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)); the token itself is stored nowhere. `NULL`: no link. Set by `POST /api/hearings/feed` (a new link replaces the old one); cleared by `DELETE /api/hearings/feed`, a password change, an administrator's *Revoke sessions* and deactivation. The public feed finds the user by it before the tenant is known (this table has no RLS) |
+| `calendar_feed_created_at`, `calendar_feed_used_at` | timestamptz, null | When the current link was made, and when a calendar last fetched it (both cleared with the link) |
 
 #### `taxonomy_items`: per-firm case types, procedural stages and drafting objectives
 
@@ -653,7 +656,7 @@ Only successful answers are stored. When the AI call fails, an `ai_usage` row is
 | `case_type`, `procedural_stage`, `objective` | varchar(64), null | Taxonomy keys used for filtering (validated, no FK) |
 | `language` | varchar(5) | `hu` · `en` · `hi` · `mr` (`ck_templates_language`, migration `0002`). The API accepts one of the firm profile's output languages (a stored language is kept on `PUT`); `hu` for every Hungarian template |
 | `sections` | JSON | Ordered section definitions (§7.4) |
-| `is_active` | boolean | `DELETE /api/templates/{id}` deactivates a template; `?permanent=true` deletes the row instead, only while no draft refers to it (§10) |
+| `is_active` | boolean | `DELETE /api/templates/{id}` deactivates a template; `?permanent=true` deletes the row instead, only while no draft refers to it (§10). A copy (`POST /api/templates/{id}/copy`) starts inactive, at `version` 1 |
 | `is_starter` | boolean | `false` (default). Marks a starter template shipped with a legal profile, which a lawyer must review before use (migration `0002`). Set by the profile defaults installation and by `TemplateIn.is_starter`; clearing it on `PUT` (*Mark as reviewed*) also removes the starter notice from the start of `description` (`legal_content.strip_starter_disclaimer`) |
 | `version` | integer | Increased by 1 on every full replacement (`PUT`) |
 | `created_by_id` | uuid, null | FK → `users` (SET NULL) |
@@ -711,7 +714,7 @@ session to `job.firm_id`)
 |---|---|---|
 | `id` | uuid | PK |
 | `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
-| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` · `draft.email` |
+| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` · `draft.email` · `email_change.notice` · `hearing.reminder` |
 | `payload` | JSON | Ids only, never document text. At most 4 KB (`jobs.MAX_PAYLOAD_BYTES`). See §7.8 |
 | `status` | varchar(20) | `queued` · `running` · `succeeded` · `failed` |
 | `attempts`, `max_attempts` | integer | `max_attempts` defaults to 3. Retries back off `30 s × 2^attempts`. A run that only waits (a draft job waiting for its Message Batches result, `jobs.JobDeferred`) goes back to `queued` with a later `run_after` and does not count as an attempt |
@@ -789,25 +792,32 @@ the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04, 2026-11-05 and 2026-11-12; the
-`firm.*` and `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the
-UI audit of 2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
+Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04, 2026-11-05, 2026-11-12 and 2026-11-16;
+the `firm.*` and `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with
+the UI audit of 2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
 `auth.mfa.recovery_codes_regenerated` with new recovery codes and `invitation.expired` with the CLI testing aid
-`expire-invitation` on 2026-11-05, `user.lock_expired` with the CLI testing aid `expire-lock` on 2026-11-12):
-`analysis.requested`, `audit.exported`, `auth.account.switched`,
-`auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`,
-`auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`,
-`auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`,
-`case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`, `document.deleted`,
+`expire-invitation` on 2026-11-05, `user.lock_expired` with the CLI testing aid `expire-lock` on 2026-11-12,
+`analysis.exported` and `qa.exported` with the Word export of analysis runs and questions and answers on 2026-11-16):
+`analysis.exported`, `analysis.requested`, `audit.exported`, `auth.account.switched`, `auth.login.failure`,
+`auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`, `auth.mfa.disabled`,
+`auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`, `auth.mfa.verified`,
+`auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`, `case.deleted`, `case.hearing.added`,
+`case.hearing.deleted`, `case.hearing.updated`,
+`case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`, `document.deleted`,
 `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`, `draft.deleted`,
 `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
 `firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02), `firm.ai_batch_drafting_changed`,
-`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
+`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `hearing.calendar_downloaded`, `hearing.feed_created`,
+`hearing.feed_revoked`, `invitation.accepted`,
 `invitation.expired` (a system event without actor, written by the CLI testing aid), `invitation.revoked`,
-`job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
-`settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since 2026-11-12),
-`template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`,
-`user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`, `user.updated`.
+`job.retried`, `qa.asked`, `qa.exported`, `seed.completed` (only the demo seed: one per demo set, the set's completion
+marker), `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since
+2026-11-12), `template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`,
+`user.reactivated`, `user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`,
+`user.updated`, `usage.exported` (since 2026-11-16: the AI usage CSV export, `{period: {from, to},
+rows}`), `user.email_changed`(since 2026-11-16: an administrator changed the sign-in address, `{old_email, new_email, revoked_sessions,
+kept_current}`).
+
 
 The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
 in the same transaction as the change it describes.
@@ -1019,11 +1029,15 @@ model is unsure of carry `" (ellenőrizendő)"`) and `evidence_needed[]`. An evi
 `ai/context.PassageSelection.context_info()`:
 
 ```json
-{"included_passages": 42, "total_passages": 57, "truncated": true, "estimated_tokens": 148500}
+{"included_passages": 42, "total_passages": 57, "truncated": true, "estimated_tokens": 148500,
+ "excluded_duplicates": 1}
 ```
 
 `truncated: true` means not every passage fitted `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (default 150,000
-estimated tokens). The UI must show this. Nothing is dropped silently.
+estimated tokens). The UI must show this. Nothing is dropped silently. `excluded_duplicates` (since 2026-11-16;
+missing, and read as 0, in older rows) is the number of documents left out as possible duplicates: copies with
+the warning `duplicate_document` whose original is still in the case; `total_passages` does not count their
+passages ([AI pipeline §6](ai-pipeline.md#6-context-selection-and-token-budget)).
 
 ### 7.3 `qa_exchanges.answer`
 
@@ -1040,7 +1054,8 @@ Built by `services/qa.resolve_answer` from the provider's native citations:
       ]
     }
   ],
-  "context_info": {"included_passages": 0, "total_passages": 0, "truncated": false, "estimated_tokens": 0}
+  "context_info": {"included_passages": 0, "total_passages": 0, "truncated": false, "estimated_tokens": 0,
+                   "excluded_duplicates": 0}
 }
 ```
 
@@ -1136,7 +1151,7 @@ Built by `services/drafting.build_content` (also documented in `schemas/drafts.p
   "missing_information": ["…"],
   "review": {"paragraphs_total": 0, "supported": 0, "unverified": 0, "no_source": 0,
              "fixed": 0, "needs_review": 0, "flagged": 0},
-  "context": {"included_passages": 0, "total_passages": 0, "truncated": false},
+  "context": {"included_passages": 0, "total_passages": 0, "truncated": false, "excluded_duplicates": 0},
   "generation": {"model": "…", "prompt_version": "draft_section@…", "template_version": 1}
 }
 ```
@@ -1173,6 +1188,7 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 | `draft.revise` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_revision` |
 | `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
 | `draft.email` | `{"draft_id": "uuid", "user_id": "uuid", "outcome": "ready" \| "failed"}` | `services/draft_emails.send_draft_email` |
+| `email_change.notice` | `{"audit_event_id": "uuid", "to": "old" \| "new"}`: the `user.email_changed` event holds the two addresses, so none is in the queue (since 2026-11-16) | `services/email_change_notices.send_email_change_notice` |
 | `hearing.reminder` | `{"date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day, at most 50 ids per job; it sends only the hearings whose `reminder_queued_at` is still its `queued_at` | `services/hearing_reminders.send_hearing_reminder` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
@@ -1186,7 +1202,7 @@ backend's `WARNING_*` codes). Re-processing a document in another language clear
 
 | Code | Meaning |
 |---|---|
-| `duplicate_document` | A file with the same SHA-256 already exists in this case |
+| `duplicate_document` | A file with the same SHA-256 already exists in this case. While that original is in the case, AI work leaves the copy out (`excluded_duplicates`, §7.2) |
 | `pdf_active_content` | The PDF contains JavaScript or embedded files. Accepted, but flagged |
 | `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (off through the deployment switch or the firm's switch, the AI budget is used up, or the call failed; the demo provider simulates it since 2026-11-12) |
 | `ocr_low_confidence` | Mean Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi) on at least one page |
@@ -1318,7 +1334,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Six migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts) and `0006` (batch drafting), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Nine migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts), `0006` (batch drafting), `0007` (court details and hearings), `0008` (the users' hearing reminder choice) and `0009` (the calendar subscription link), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
@@ -1337,6 +1353,9 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 | `0004_firm_ai_model_settings.py` (`0004`, revises `0003`) | 2026-10-28 | The nullable column `firms.ai_model_settings` (JSON, JSONB on PostgreSQL); existing firms get `NULL`, so every feature keeps the deployment default. No table, policy or grant change (`firms` is RLS-exempt). Its downgrade drops the column, and with it every firm's choice |
 | `0005_firm_budget_alerts.py` (`0005`, revises `0004`) | 2026-11-02 | The tenant table `firm_budget_alerts` (§4.5) with its unique key and CHECKs, and on PostgreSQL ENABLE and FORCE RLS, the `tenant_isolation` policy and SELECT, INSERT, UPDATE and DELETE for the application role. Existing firms get no rows: the first charged call above a threshold after the upgrade creates the alert. Its downgrade revokes the grants, drops the policy and the table (the alerts are lost; their audit events stay) |
 | `0006_batch_drafting.py` (`0006`, revises `0005`) | 2026-11-03 | The boolean columns `firms.ai_batch_drafting` and `ai_usage.batch`, both `NOT NULL DEFAULT false`, so existing firms keep drafting the normal way and existing usage rows are no batch calls. No table, policy or grant change (`firms` stays RLS-exempt; the `tenant_isolation` policy of `ai_usage` covers the new column). Its downgrade drops both columns (the firms' setting is lost; usage rows keep their recorded cost) |
+| `0007_court_details_and_hearings.py` (`0007`, revises `0006`) | 2026-11-16 | Seven nullable court columns of `cases` (§4) and the tenant table `hearings` with its indexes, and on PostgreSQL ENABLE and FORCE RLS, the `tenant_isolation` policy and SELECT, INSERT, UPDATE and DELETE for the application role. Existing cases get `NULL`. Its downgrade revokes the grants, drops the policy and the table, then the case columns (hearings and court details are lost; their audit events stay) |
+| `0008_user_hearing_reminders.py` (`0008`, revises `0007`) | 2026-11-16 | The boolean column `users.hearing_reminders`, `NOT NULL DEFAULT true`, so every existing user is reminded as before ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). No table, policy or grant change (`users` stays RLS-exempt). Its downgrade drops the column (the choices are lost, and every member is reminded again) |
+| `0009_user_calendar_feed.py` (`0009`, revises `0008`) | 2026-11-16 | The nullable columns `users.calendar_feed_token_hash` (with the unique constraint `uq_users_calendar_feed_token_hash`), `calendar_feed_created_at` and `calendar_feed_used_at` ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)); existing users get `NULL`, so nobody has a link. No table, policy or grant change (`users` stays RLS-exempt). Its downgrade drops the constraint and the columns (every subscription link stops working) |
 
 ### 12.1 What migration `0002` changes
 

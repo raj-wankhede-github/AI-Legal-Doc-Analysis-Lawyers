@@ -50,6 +50,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/admin/ai-settings", None),
     ("PATCH", "/api/admin/ai-settings", {"features": {"qa": {"model": "claude-haiku-5-5", "effort": "low"}}}),
     ("GET", "/api/admin/usage", None),
+    ("GET", "/api/admin/usage/export.csv", None),
     ("GET", "/api/admin/audit", None),
     ("GET", "/api/admin/audit/export.csv", None),
     ("GET", "/api/admin/jobs", None),

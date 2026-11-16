@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarHearing, CalendarResponse } from '../../api/hearings';
+import type { CalendarHearing, CalendarResponse, HearingFeedStatus } from '../../api/hearings';
 import i18n from '../../i18n';
-import { installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
+import { emptyResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeIndiaMe, makeMe, makeMeta } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
 import CalendarPage from '../CalendarPage';
@@ -33,9 +33,13 @@ const NOVEMBER: CalendarHearing[] = [
   item('h3', '2026-11-30', '10:00', 'Mulshi Valley v. Kulkarni'),
 ];
 
+const NO_FEED: HearingFeedStatus = { active: false, created_at: null, last_used_at: null };
+const FEED_URL = 'http://localhost:5173/api/calendar/k3Y_secret-token-of-forty-three-characters0.ics';
+
 function setup(items: CalendarHearing[] = NOVEMBER): FetchMock {
   return installFetchMock()
     .on('GET', '/api/meta', makeMeta())
+    .on('GET', '/api/hearings/feed', NO_FEED)
     .on('GET', '/api/hearings', (request) => {
       const from = request.url.searchParams.get('date_from') ?? '';
       const to = request.url.searchParams.get('date_to') ?? '';
@@ -144,5 +148,72 @@ describe('CalendarPage', () => {
     render('/calendar', makeMe());
     expect(await screen.findByText('DASHBOARD')).toBeInTheDocument();
     expect(api.callsTo('GET', '/api/hearings')).toHaveLength(0);
+    expect(api.callsTo('GET', '/api/hearings/feed')).toHaveLength(0);
+  });
+});
+
+describe('CalendarPage — subscription link (FU-48)', () => {
+  it('makes a link, shows it once with its warning and forgets it when done', async () => {
+    const api = setup();
+    api.on('POST', '/api/hearings/feed', () => {
+      api.on('GET', '/api/hearings/feed', { active: true, created_at: '2026-11-16T09:00:00Z', last_used_at: null });
+      return jsonResponse({ url: FEED_URL, created_at: '2026-11-16T09:00:00Z' }, { status: 201 });
+    });
+    const { user, queryClient } = render();
+    const card = await screen.findByRole('region', { name: 'Subscribe in your calendar app' });
+    await user.click(await within(card).findByRole('button', { name: 'Create subscription link' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/hearings/feed')).toHaveLength(1));
+    const shown = await within(card).findByTestId('calendar-feed-new-link');
+    expect(shown).toHaveTextContent('Your subscription link (shown only now)');
+    expect(shown).toHaveTextContent('Anyone who has this link sees the case titles');
+    expect(within(shown).getByLabelText('Subscription link')).toHaveValue(FEED_URL);
+    await user.click(within(shown).getByRole('button', { name: 'Copy link' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(FEED_URL);
+    expect(await within(card).findByTestId('calendar-feed-active')).toHaveTextContent('No calendar has fetched it yet.');
+
+    await user.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(within(card).queryByTestId('calendar-feed-new-link')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(FEED_URL)).not.toBeInTheDocument();
+    // The secret link lingers in no query or mutation cache.
+    await waitFor(() => {
+      const cached = JSON.stringify([
+        queryClient.getQueryCache().getAll().map((query) => query.state.data),
+        queryClient.getMutationCache().getAll().map((mutation) => mutation.state.data),
+      ]);
+      expect(cached).not.toContain('secret-token');
+    });
+  });
+
+  it('replaces and revokes the link, each after a confirmation', async () => {
+    const api = setup();
+    api.on('GET', '/api/hearings/feed', {
+      active: true,
+      created_at: '2026-11-10T09:00:00Z',
+      last_used_at: '2026-11-16T06:00:00Z',
+    });
+    api.on('POST', '/api/hearings/feed', () => jsonResponse({ url: FEED_URL, created_at: '2026-11-16T09:00:00Z' }, { status: 201 }));
+    api.on('DELETE', '/api/hearings/feed', () => {
+      api.on('GET', '/api/hearings/feed', NO_FEED);
+      return emptyResponse(204);
+    });
+    const { user } = render();
+    const card = await screen.findByRole('region', { name: 'Subscribe in your calendar app' });
+    expect(await within(card).findByTestId('calendar-feed-active')).toHaveTextContent('A calendar last fetched it on');
+
+    await user.click(within(card).getByRole('button', { name: 'Replace link' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Replace the subscription link?' });
+    expect(dialog).toHaveTextContent('The current link stops working at once.');
+    expect(api.callsTo('POST', '/api/hearings/feed')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Replace link' }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/hearings/feed')).toHaveLength(1));
+    expect(await within(card).findByLabelText('Subscription link')).toHaveValue(FEED_URL);
+
+    await user.click(within(card).getByRole('button', { name: 'Revoke link' }));
+    dialog = await screen.findByRole('dialog', { name: 'Revoke the subscription link?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Revoke link' }));
+    await waitFor(() => expect(api.callsTo('DELETE', '/api/hearings/feed')).toHaveLength(1));
+    expect(await screen.findByText('The subscription link was revoked.')).toBeInTheDocument();
+    expect(within(card).queryByTestId('calendar-feed-new-link')).not.toBeInTheDocument();
+    expect(await within(card).findByRole('button', { name: 'Create subscription link' })).toBeInTheDocument();
   });
 });

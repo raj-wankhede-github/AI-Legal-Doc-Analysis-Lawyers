@@ -63,6 +63,38 @@ def test_unknown_ui_languages_are_rejected(client, db, locale):
     assert db.get(User, user.id).locale == "mr"
 
 
+def test_hearing_reminders_can_be_switched_off_and_on_in_an_india_firm(client, db):
+    """FU-46: on for every account until the user switches them off; audited like the other profile fields."""
+    user = make_user(db, make_firm(db, legal_profile="in"))
+    login(client, user)
+    assert client.get("/api/auth/me").json()["hearing_reminders"] is True
+    response = client.patch("/api/auth/me", json={"hearing_reminders": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["hearing_reminders"] is False
+    assert client.get("/api/auth/me").json()["hearing_reminders"] is False
+    db.expire_all()
+    assert db.get(User, user.id).hearing_reminders is False
+    assert client.patch("/api/auth/me", json={"hearing_reminders": False}).status_code == 200  # no change
+    assert client.patch("/api/auth/me", json={"hearing_reminders": True}).json()["hearing_reminders"] is True
+    events = db.scalars(select(AuditEvent).where(AuditEvent.action == "user.updated")).all()
+    assert [e.details for e in events] == [{"fields": ["hearing_reminders"], "self_service": True}] * 2
+    for bad in ("maybe", 2, [], {"on": True}):
+        assert client.patch("/api/auth/me", json={"hearing_reminders": bad}).status_code == 422, bad
+
+
+def test_a_hungarian_firm_has_no_hearing_reminder_setting(client, db):
+    user = make_user(db, make_firm(db))
+    login(client, user)
+    assert client.get("/api/auth/me").json()["hearing_reminders"] is None
+    response = client.patch("/api/auth/me", json={"full_name": "Dr. Új Név", "hearing_reminders": False})
+    assert response.status_code == 422
+    assert response.json()["error"]["details"]["fields"] == {"hearing_reminders": ["not_available"]}
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert stored.hearing_reminders is True and stored.full_name != "Dr. Új Név"  # nothing was saved
+    assert client.patch("/api/auth/me", json={"hearing_reminders": None}).status_code == 200  # no change
+
+
 def test_password_change_rotates_session_and_revokes_others(make_client, db):
     firm = make_firm(db)
     user = make_user(db, firm)

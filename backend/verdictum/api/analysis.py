@@ -6,6 +6,8 @@
   running. Creates the run (``queued``) and its ``analysis.run`` job in one transaction → 202.
 * ``GET /api/cases/{case_id}/analyses?step=`` — viewer+; summaries, newest first.
 * ``GET /api/analyses/{analysis_id}`` — viewer+; the run with its verified result and usage.
+* ``GET /api/analyses/{analysis_id}/export.docx`` — viewer+; an editable Word document of a succeeded run
+  (409 ``analysis_not_succeeded`` for a queued, running or failed one); audited ``analysis.exported``.
 
 Other firms' cases and cases without membership answer 404 (no existence oracle).
 """
@@ -15,7 +17,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from verdictum.api.deps import AuthContext, get_auth, get_case_for_user, get_db, load_case_scoped, rate_limit
@@ -31,8 +33,9 @@ from verdictum.schemas.analysis import (
 )
 from verdictum.schemas.common import UserRef
 from verdictum.services import analysis as analysis_service
-from verdictum.services import audit
+from verdictum.services import audit, docx_export, docx_export_results
 from verdictum.services.usage import check_budget
+from verdictum.timeutils import utcnow
 
 router = APIRouter(tags=["analysis"])
 
@@ -159,3 +162,49 @@ def get_analysis(
     """One analysis run with its verified result."""
     run = load_case_scoped(db, auth, AnalysisRun, analysis_id, min_role="viewer")
     return _detail(db, auth, run)
+
+
+@router.get("/analyses/{analysis_id}/export.docx")
+def export_analysis_docx(
+    analysis_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Editable Word document of one succeeded run, in the language of its result (audited
+    ``analysis.exported``)."""
+    run = load_case_scoped(db, auth, AnalysisRun, analysis_id, min_role="viewer")
+    case, _ = get_case_for_user(db, auth, run.case_id, min_role="viewer")
+    if run.status != "succeeded":
+        raise conflict("analysis_not_succeeded", "Only a succeeded analysis run can be exported.")
+    language = analysis_service.language_context(db, case).output_language
+    creator = _users(db, auth, [run.created_by_id]).get(run.created_by_id)
+    data = docx_export_results.build_analysis_docx(
+        run=run,
+        case=case,
+        firm=auth.firm,
+        run_by=creator.full_name if creator is not None else None,
+        language=language,
+        document_ids=docx_export_results.case_document_ids(db, firm_id=auth.firm_id, case_id=case.id),
+        exported_at=utcnow(),
+    )
+    audit.record(
+        db,
+        action="analysis.exported",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="analysis_run",
+        target_id=run.id,
+        case_id=case.id,
+        request=request,
+        details={"step": run.step, "format": "docx", "bytes": len(data)},
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type=docx_export.DOCX_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": docx_export_results.analysis_disposition(case.title, run.step, language),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

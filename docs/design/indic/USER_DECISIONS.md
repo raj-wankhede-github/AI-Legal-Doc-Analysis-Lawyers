@@ -445,12 +445,50 @@ What that means:
 - **India profile only:** the court details, the hearing diary, the *Calendar* page and the reminders appear only in
   firms with the India legal profile (`in`). A Hungarian firm behaves exactly as before: its forms and pages do not
   change, the new case fields of the API stay empty (`null`) there, and the hearing endpoints answer 404.
-- **Court details of a case:** court or forum, case number and year, the 16-character CNR number of eCourts, judge
-  or bench, court hall, filing date and the opposing advocate, typed by hand (no eCourts lookup).
+- **Court details of a case:** court or forum, case number and year, the 16-character CNR number of eCourts, judge or
+  bench, court hall, filing date and the opposing advocate, typed by hand (no eCourts lookup; since FU-47 a manual
+  *Check on eCourts* aid opens the official page, see below).
 - **Hearing diary:** each case keeps its hearings (date, optional time, purpose, outcome); the next one is shown on
   the case and in the cases list, past ones keep their outcome.
 - **Calendar:** a *Calendar* page in Verdictum shows the hearings of the user's cases by month, and *Add to my
   calendar* downloads an `.ics` file (one hearing, or all upcoming ones) for Google, Outlook or a phone. No
-  subscription link.
+  subscription link (changed later the same day: each user may create a private subscription link, FU-48; see
+  "UI scan, OB-22 to OB-26 and FU-34 to FU-48" below).
 - **E-mail reminders:** the day before a hearing the worker e-mails the members of its case (when e-mail is
   configured).
+
+## UI scan, OB-22 to OB-26 and FU-34 to FU-48 (2026-11-16)
+
+The product owner asked, verbatim, for a scan of the interface:
+
+> "run analysis on the UI (load via docker and then load the UI on chrome) and scan for bugs and good add-on features
+> to add. bugs go in open-bugs.md and features in follow-ups.md"
+
+Then, on the entries that scan recorded (OB-22 to OB-26, FU-34 to FU-44), verbatim:
+
+> "resolve all bugs OB-22 to OB-26 all in separate commit but single push with single PR on a branch and merge with
+> main. in parallel also work on add-on features FU-34 to FU-44 all in separate commit but single push with single PR
+> on a branch and merge with main. Fu-41 and OB-26 are related."
+
+> "ask any questions that you have at the end for me. Make best possible decision yourself which can be changed later
+> when you ask me question (at the end)."
+
+> "also do the follow-ups FU-45 to FU-48"
+
+What that means:
+- **The scan** recorded five defects and eleven add-on features (pull request #67).
+- **The defects** were fixed in pull request #70, one commit each, pushed once and merged once CI was green.
+- **The follow-ups FU-34 to FU-48** are one pull request, one commit each, pushed once; FU-45 to FU-48 (the
+  follow-ups of the hearing diary) joined it.
+- **OB-26 and FU-41:** OB-26 first made the profile's e-mail hint true (pull request #70: nobody could change an
+  address yet); FU-41 then let administrators change addresses and gave the hint its final text.
+- **FU-48** replaces the "No subscription link" of the hearing-diary decision above: each user may create a private
+  subscription link of their upcoming hearings (the downloads stay as they were).
+- **FU-47** keeps the "no eCourts lookup" in the sense of an automatic lookup: only a manual *Check on eCourts* aid
+  was built (it copies the CNR and opens the official page). No official public eCourts interface exists and the
+  case-status pages ask for a CAPTCHA, so an automatic lookup needs the owner's decision (a paid provider, its cost,
+  sending case numbers to it); FU-47 stays open.
+- **Defaults the agent chose**, to be confirmed or changed by the owner, are in the closing notes of each follow-up in
+  [follow-ups.md](../../follow-ups.md#done): among them, a copied template starts inactive, the AI usage CSV has one
+  row per call, the search across cases shows the best 30 hits, the viewer flows PDF lines by default, and the CLI
+  testing aid `queue-hearing-reminders` is available in every deployment, like `expire-invitation`.

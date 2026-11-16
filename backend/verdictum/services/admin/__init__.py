@@ -13,7 +13,8 @@ Notable rules:
 * Usage totals are summed as integer micro-dollars in SQL, so they are exact ``Decimal`` values on SQLite and
   PostgreSQL alike.
 * The audit CSV export pages through the log with keyset pagination, one short transaction per batch, so a
-  slow download never holds a database transaction open.
+  slow download never holds a database transaction open; the AI usage CSV export (one row per AI call of a
+  period, amounts in US$) works the same way.
 * Switching the firm's legal profile is non-destructive: it installs the new profile's missing taxonomy and
   starter templates, moves a default language the new profile does not allow to the profile default, and for
   a profile whose new firms have vision OCR off (``in``) switches the firm's vision fallback off unless the
@@ -62,7 +63,7 @@ from verdictum.services.admin.invitations import (
     list_pending_invitations,
     revoke_invitation,
 )
-from verdictum.services.admin.jobs import ACTIVE_JOB_STATUSES, list_jobs, retry_job
+from verdictum.services.admin.jobs import ACTIVE_JOB_STATUSES, job_views, list_jobs, retry_job
 from verdictum.services.admin.settings import firm_settings, install_defaults, update_settings
 from verdictum.services.admin.taxonomy import (
     TAXONOMY_KEY_RE,
@@ -75,7 +76,13 @@ from verdictum.services.admin.usage import (
     MAX_PERIOD_DAYS,
     RECENT_CALLS,
     TOP_CASES,
+    USAGE_CSV_COLUMNS,
+    USAGE_EXPORT_LIMIT,
+    USAGE_EXPORT_WINDOW_S,
     budget_status,
+    count_usage,
+    iter_usage_csv,
+    record_usage_export,
     resolve_usage_period,
     usage_report,
 )
@@ -110,6 +117,9 @@ __all__ = [
     "TAXONOMY_KEY_RE",
     "TAXONOMY_LABEL_MAX",
     "TOP_CASES",
+    "USAGE_CSV_COLUMNS",
+    "USAGE_EXPORT_LIMIT",
+    "USAGE_EXPORT_WINDOW_S",
     "UTF8_BOM",
     "AuditFilters",
     "active_session_counts",
@@ -117,6 +127,7 @@ __all__ = [
     "ai_model_settings",
     "budget_status",
     "count_audit",
+    "count_usage",
     "create_invitation",
     "create_taxonomy_item",
     "csv_safe",
@@ -124,6 +135,8 @@ __all__ = [
     "get_firm_user",
     "install_defaults",
     "iter_audit_csv",
+    "iter_usage_csv",
+    "job_views",
     "list_audit",
     "list_jobs",
     "list_pending_invitations",
@@ -133,6 +146,7 @@ __all__ = [
     "parse_audit_filters",
     "parse_date_param",
     "record_audit_export",
+    "record_usage_export",
     "reset_mfa",
     "resolve_usage_period",
     "retry_job",

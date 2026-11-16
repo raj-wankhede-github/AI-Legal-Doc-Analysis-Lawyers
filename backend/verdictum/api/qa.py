@@ -6,6 +6,8 @@
   ``ai_misconfigured`` (503) or ``ai_request_failed`` (502). Audited as ``qa.asked`` with the question
   *length* only.
 * ``GET /api/cases/{case_id}/qa`` — viewer+; exchanges, newest first.
+* ``GET /api/cases/{case_id}/qa/export.docx`` — viewer+; an editable Word document of every exchange of the
+  case, oldest first, in the language of the answers; audited ``qa.exported``.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -24,9 +26,10 @@ from verdictum.errors import conflict
 from verdictum.models import QAExchange, User
 from verdictum.schemas.qa import QAAnswer, QAExchangeOut, QARequest
 from verdictum.services import analysis as analysis_service
-from verdictum.services import audit
+from verdictum.services import audit, docx_export, docx_export_results
 from verdictum.services import qa as qa_service
 from verdictum.services.usage import check_budget
+from verdictum.timeutils import utcnow
 
 logger = logging.getLogger("verdictum.api.qa")
 
@@ -102,3 +105,48 @@ def list_questions(
         db, firm_id=auth.firm_id, user_ids={exchange.created_by_id for exchange in exchanges}
     )
     return [_out(exchange, users) for exchange in exchanges]
+
+
+@router.get("/cases/{case_id}/qa/export.docx")
+def export_questions_docx(
+    case_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Editable Word document of the case's questions and answers, oldest first (audited ``qa.exported``)."""
+    case, _ = get_case_for_user(db, auth, case_id, min_role="viewer")
+    exchanges = qa_service.all_exchanges_for_case(db, firm_id=auth.firm_id, case_id=case.id)
+    users = analysis_service.users_by_id(
+        db, firm_id=auth.firm_id, user_ids={exchange.created_by_id for exchange in exchanges}
+    )
+    language = analysis_service.language_context(db, case).output_language
+    data = docx_export_results.build_qa_docx(
+        exchanges=exchanges,
+        case=case,
+        firm=auth.firm,
+        askers={user_id: user.full_name for user_id, user in users.items()},
+        language=language,
+        document_ids=docx_export_results.case_document_ids(db, firm_id=auth.firm_id, case_id=case.id),
+        exported_at=utcnow(),
+    )
+    audit.record(
+        db,
+        action="qa.exported",
+        actor=auth.user,
+        firm_id=auth.firm_id,
+        target_type="case",
+        target_id=case.id,
+        case_id=case.id,
+        request=request,
+        details={"exchanges": len(exchanges), "format": "docx", "bytes": len(data)},
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type=docx_export.DOCX_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": docx_export_results.qa_disposition(case.title, language),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

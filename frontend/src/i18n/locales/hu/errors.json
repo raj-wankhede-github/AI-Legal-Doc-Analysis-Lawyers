@@ -81,6 +81,7 @@
   "document_not_ready": "A dokumentum feldolgozása még folyamatban van.",
   "generation_in_progress": "A tervezet generálása folyamatban van. Várja meg a befejezését.",
   "analysis_in_progress": "Ehhez a lépéshez már fut egy elemzés. Várja meg a befejezését.",
+  "analysis_not_succeeded": "Csak sikeresen lefutott elemzés exportálható.",
   "template_inactive": "A sablon inaktív, ezért nem használható.",
   "template_in_use": "Ebből a sablonból már készült tervezet, ezért véglegesen nem törölhető. Inaktiválja helyette.",
   "invalid_template": "A sablon hibás vagy hiányos.",

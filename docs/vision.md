@@ -378,7 +378,11 @@ The cases list is `CasesPage.tsx`, with `CasesTable.tsx` and `CreateCaseModal.ts
 
 - A searchable, paginated table with the columns *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*,
   *Eljárási szakasz*, *Saját szerepkör*, *Dokumentumok* and *Utoljára módosítva*.
-- The status filter defaults to *Nyitott*; *Összes* shows every status. Filters live in the URL. A page
+- The column headers *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*, *Eljárási szakasz*, *Utoljára módosítva*
+  (and *Következő tárgyalás* in an India-profile firm) sort the list; a second click turns the order around, and
+  the sorted header carries `aria-sort`. Next to the status filter, a case type and a procedural stage filter
+  offer the firm's categories in the interface language (deactivated ones marked as such).
+- The status filter defaults to *Nyitott*; *Összes* shows every status. Filters and the sort live in the URL. A page
   number past the last page (an old link, or cases closed in the meantime) moves to the last page that
   exists.
 - Members see their own cases. Administrators see every case of the firm; where they are not a member,
@@ -536,7 +540,8 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
   `english` for English ones and a Devanagari-folded `simple` configuration with stem prefixes for Hindi and
   Marathi ones; Hungarian and English words also match by stem prefix, which the SQLite development database
   uses alone. It also supports `"exact phrases"`, `-exclusions` and identifiers such as
-  `EM-2026/0147`.
+  `EM-2026/0147`. The Cases page searches the documents of all of a user's cases at once, with the hits grouped
+  by case.
 - Digits are script-neutral: a query with Devanagari digits (`००४५१२`) also finds the number written in Latin
   digits (`004512`) in every language, and in Hindi and Marathi passages the two digit forms always match.
 - The list shows the first 20 hits and says so when more passages match (*Az első 20 találat. További
@@ -557,8 +562,17 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
   *Bekezdésblokkok: N*.
 - The page text on the right, with previous and next navigation and *Eredeti letöltése* (download the
   original). Devanagari text is drawn with the bundled Noto Sans Devanagari font.
+- *Folyó szöveg* (flow text, on by default, remembered on the device) joins the layout line breaks of a PDF
+  page (text layer, OCR or AI transcription) into running text for reading: a line break becomes a space unless
+  the line before or after it is blank, the next line starts a numbered point or list item (`1.`, `6.2.`, `a)`,
+  `(iv)`, `-`, `•`, `§`, also `१.` and `क)`), or either line is a heading in capitals. Switched off, the page
+  shows its original lines; Word paragraphs are never joined. It changes only the display, one character for
+  one: the stored text, the quotes and their verification, the highlighted passage and search offsets stay as
+  they are.
 - A link from a source chip scrolls to the cited passage and highlights it. A link from a search hit is
-  announced to screen readers as a search hit, not as a cited passage.
+  announced to screen readers as a search hit, not as a cited passage, and carries the query: the words the
+  search matched are marked in the page's passages (the server's matching, so *kötbért* is marked for
+  *kötbér*, and `००४५१२` for `004512`), also on the next pages the lawyer turns to.
 - Every document in the list opens the viewer. A failed one shows its error, and one still waiting or being
   processed shows a notice and refreshes itself when it is ready.
 - The document's language as a badge and, for editors and owners of a processed or failed document, *Nyelv
@@ -1205,13 +1219,13 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Tenancy and access | Firm workspaces; firm roles and case roles; app-level scoping plus PostgreSQL RLS; invite-only onboarding; MFA (TOTP) and recovery codes; sessions, lockout, audit log. | SSO (e.g. Microsoft Entra ID or SAML) and SCIM provisioning; IP allow-lists; e-mail delivery of invitations; a password-reset flow; WebAuthn/passkeys. |
 | Documents | PDF and DOCX; validation hardening; Tesseract OCR with the document's language (`hun+eng`, `eng`, `hin+eng`, `mar+eng`); optional Claude vision OCR; page and paragraph labels; search in each passage's language; changing a document's language processes it again. | Malware scanning; `.doc`, images, `.eml`/`.msg`; rendered page previews; re-processing a document in the same language from the UI; integration with a document-management system. |
 | Languages and legal profiles | Interface in English, Hungarian, Hindi and Marathi (the last two machine-translated); content in Hungarian, English, Hindi and Marathi; legal profiles for Hungary and India, each with its categories, prompts and default or starter templates. | Native-speaker review of the Hindi and Marathi texts; advocate review of the India content; OCR measurements on real Indian scans; a measured token estimate for Devanagari; further legal profiles. |
-| Case diary (India profile) | Court details of a case typed by hand (court, case number, CNR number, judge, court hall, filing date, opposing advocate); a hearing diary with the next date and past outcomes; a calendar of the user's cases; `.ics` downloads for Google Calendar, Outlook or a phone; e-mail reminders the evening before a hearing (since 2026-11-16). | Next dates and status read from eCourts by CNR number where a permitted interface exists; a live calendar subscription; cause-list import; per-user reminder settings ([follow-ups FU-46 to FU-48](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). |
+| Case diary (India profile) | Court details of a case typed by hand (court, case number, CNR number, judge, court hall, filing date, opposing advocate), with *Check on eCourts* opening the official case status page for a manual lookup; a hearing diary with the next date and past outcomes; a calendar of the user's cases; `.ics` downloads for Google Calendar, Outlook or a phone and a private subscription link that the calendar follows by itself; e-mail reminders the evening before a hearing (since 2026-11-16), which each user can switch off. | Next dates and status read from eCourts by CNR number where a permitted interface exists; cause-list import; a reminder on the morning of the day and a firm-level reminder hour ([follow-ups FU-46 to FU-48](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). |
 | Analysis | Three guided steps; structured outputs; server-side quote verification; lawyer guidance; run history; truncation is disclosed. | Retrieval for very large files (embeddings or hybrid), when full-context selection is no longer enough; legal-source linking (statutes, case law), so that the legal basis is grounded too; cross-case insights. |
 | Q&A | Native Claude citations resolved to passages; uncited-content flag; answer history. | Streaming answers; saving answers into analyses or drafts; firm-wide search. |
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 49 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 50 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1259,8 +1273,9 @@ Verdictum deliberately does **not**:
 
 - 78 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`, since
   2026-11-04 `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and `POST /api/auth/logout-all`).
-- About 2,900 backend tests (2,884 collected): on SQLite 2,799 passed and 84 skipped on 2026-11-16, after the
-  hearing diary of the India profile (77 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 2,876 passed and
+- About 3,050 backend tests (3,047 collected): on SQLite 2,956 passed and 91 skipped on 2026-11-16, after the
+  follow-ups FU-34 to FU-48 (84 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 3,039 passed and 8
+  skipped); on SQLite 2,799 passed and 84 skipped the same day, after the hearing diary of the India profile (77 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 2,876 passed and
   8 skipped in CI that day); on SQLite 2,735 passed and 82 skipped on 2026-11-13, after the
   follow-ups FU-25 to FU-32 (75 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 2,809 passed and 8
   skipped that day); on 2026-11-06 2,713 passed and 79 skipped, after the browser journeys of FU-23 (72
@@ -1274,7 +1289,7 @@ Verdictum deliberately does **not**:
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
   skipped, then the 66 PostgreSQL-only tests passed.
-- 1,219 frontend tests in 72 files (all passing on 2026-11-16), and 94 sample-document tests.
+- 1,283 frontend tests in 72 files (all passing on 2026-11-16), and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,

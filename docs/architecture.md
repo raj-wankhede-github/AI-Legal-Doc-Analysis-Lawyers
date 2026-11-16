@@ -156,7 +156,7 @@ flowchart TB
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
 | SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; English, Hungarian, Hindi and Marathi (the last two machine-translated) | `frontend/src/` | Static files |
 | `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (78 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
-| `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `draft.email` (the e-mail about a batch draft), `budget_alert.email` (the AI budget alert e-mail, over SMTP when configured); recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
+| `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `draft.email` (the e-mail about a batch draft), `budget_alert.email` (the AI budget alert e-mail, over SMTP when configured), `email_change.notice` (the notice of a changed sign-in address), `hearing.reminder`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
 | `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, full-text search per content language (Hungarian, English, Devanagari), RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
 | `storage` volume | Local filesystem | Encrypted original files, `<firm_id>/<key[:2]>/<key>.vde` | `backend/verdictum/services/storage.py` | Swap the `StorageBackend` protocol implementation (for example object storage) |
@@ -505,6 +505,15 @@ example "Sources" or "स्रोत"), the Word language `en-IN` (plus `hi-IN`
 as the complex-script font (named, not embedded) and, when the draft comes from a starter template, a notice that
 an advocate must review it. Tests: `test_docx_export.py`.
 
+A succeeded analysis run (`GET /api/analyses/{analysis_id}/export.docx`, audited `analysis.exported`) and the
+questions and answers of a case (`GET /api/cases/{case_id}/qa/export.docx`, audited `qa.exported`) are exported the
+same way by `services/docx_export_results.py`, which uses the page setup, header and footer of `docx_export.py`. Any
+case member may export them (viewer and up). Each statement is followed by its support status and one line per
+source (file, location, quote, verified or not, and whether the document was deleted since); the answers carry
+their citation numbers as on the screen. The texts are the interface's texts of the analysis and Q&A tabs in the
+language of the result (Hungarian for a Hungarian firm, else the case language). Tests:
+`test_docx_export_results.py`.
+
 ### 6.8 Background job lifecycle
 
 ```mermaid
@@ -673,7 +682,7 @@ machine translations awaiting native review (an *MT* badge in the dropdown); the
 first use (`ensureLanguageLoaded`), and every font stack of the app (`frontend/src/theme.ts`, the document viewer's
 serif stack; `fontStacks.test.ts`) uses the self-hosted Noto Sans Devanagari font for Devanagari text
 (`@fontsource/noto-sans-devanagari`, OFL-1.1, loaded through a `unicode-range` only for Devanagari text, so CSP
-`font-src 'self'` holds). All four locales have the same 1,627 keys in eleven namespaces (`parity.test.ts`). The
+`font-src 'self'` holds). All four locales have the same 1,792 keys in eleven namespaces (`parity.test.ts`). The
 Hindi and Marathi texts were machine-translated on 2026-10-20; as of 2026-10-27 the review by native speakers and
 an Indian advocate had not started. Review status, glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for the UI to
 show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
@@ -838,7 +847,7 @@ this one: a few firms per instance, case files of tens to a few hundred pages, a
 | A third legal profile or another document language | A registry entry in `backend/verdictum/languages.py`, an OCR model in the image, a search profile with its partial index, the migration CHECKs and the locale bundles; taxonomy labels move to a JSON column in a new ADR ([ADR 0015](adr/0015-legal-profiles-and-per-document-content-language.md)) | Hungarian and India behaviour |
 | Case files regularly exceed the context budget (`context_info.truncated` is common) | Hybrid retrieval with `pgvector` in the same database, per-document summarisation, or a larger context window | Grounding and verification contract |
 | Long Q&A answers or impatient users | Move Q&A to a job with polling, or stream the answer to the screen. Provider calls above 21,333 `max_tokens` are already streamed and collected (`VERDICTUM_AI_MAX_OUTPUT_TOKENS_QA`), but the answer still reaches the browser in one piece | Citation mapping |
-| Firm-wide or cross-case search at scale | Decide on making `ts_match_vq` usable under RLS (DBA review), or a dedicated search service fed from PostgreSQL | Per-case search API |
+| Firm-wide or cross-case search at scale | Decide on making `ts_match_vq` usable under RLS (DBA review), or a dedicated search service fed from PostgreSQL | Search API (per case, and across one's cases since 2026-11-16) |
 | Enterprise customers ask for single sign-on | OIDC or SAML login that creates the same server-side session | Sessions, CSRF, authorization |
 | Audit table grows large | Monthly partitioning and archival export | Append-only guarantee |
 
@@ -883,7 +892,7 @@ rollout.
 | 9 | Long outputs (updated 2026-11-02): a provider call whose `max_tokens` is above 21,333 is streamed (`messages.stream(...)`, then `get_final_message()`), and each AI feature has its own output cap (analysis 32,000, the others 16,000) | Low | Done ([FU-4](follow-ups.md#fu-4-raise-or-split-the-16000-token-output-cap)); a cut-off answer is still charged, and the usage report shows the share per feature | Raise a feature's cap if its share of cut-off answers grows |
 | 10 | Price table is in code (`backend/verdictum/ai/pricing.py`); Bedrock prices may differ from first-party prices | Low | Unknown models are priced at the most expensive known rate | Price overrides through configuration |
 | 11 | No refusal fallback on Bedrock (server-side fallback is Claude API only) | Low | Refusals are recorded and shown as `ai_refused` | Wire the SDK's client-side fallback for Bedrock |
-| 12 | Full-text GIN indexes are not used under RLS (non-leakproof operator); since migration `0003` there are four (`ix_chunks_fts`, the partial `ix_chunks_fts_en` and `ix_chunks_fts_deva`, and `ix_chunks_fts_simple` for the prefix match of Hungarian and English search, which computes a second vector per row), and Devanagari rows also pay for `translate()` | Low | Per-case search uses the `case_id` index; verified in tests | DBA decision if cross-case search is added; a stored `tsvector` column per language if per-case search gets slow (new ADR) |
+| 12 | Full-text GIN indexes are not used under RLS (non-leakproof operator); since migration `0003` there are four (`ix_chunks_fts`, the partial `ix_chunks_fts_en` and `ix_chunks_fts_deva`, and `ix_chunks_fts_simple` for the prefix match of Hungarian and English search, which computes a second vector per row), and Devanagari rows also pay for `translate()` | Low | Per-case search uses the `case_id` index; verified in tests. The search across one's cases (`GET /api/search`, 2026-11-16) reaches the chunks through the same indexes, so one search costs about as much as searching each of the user's cases | DBA decision if the search across cases gets slow; a stored `tsvector` column per language if per-case search gets slow (new ADR) |
 | 13 | Account lockout can be triggered by someone who knows a user's e-mail | Low | Admin unlock endpoint; lockout capped at 4 h | Consider CAPTCHA or risk-based throttling |
 | 14 | Audit log grows without bound | Low | Append-only by design; CSV export | Partitioning and archival policy |
 | 15 | Single host, local blob storage, no HA | Accepted | Backups with checksums and optional `age` encryption | See [10.4](#104-when-to-evolve) |

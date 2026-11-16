@@ -303,6 +303,72 @@ describe('AdminUsagePage', () => {
     expect(alert).toHaveTextContent('Érvénytelen időszak.');
   });
 
+  it('offers a CSV export of the selected period and downloads it (FU-37)', async () => {
+    const api = setup();
+    api.on(
+      'GET',
+      '/api/admin/usage/export.csv',
+      () =>
+        new Response('﻿created_at,case_id\r\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="verdictum-ai-usage-20260901-20260930.csv"',
+            'X-Total-Count': '1',
+            'X-Export-Truncated': 'false',
+          },
+        }),
+    );
+    const { user } = render();
+    await screen.findByTestId('kpi-cost-value');
+    const link = screen.getByRole('link', { name: 'CSV exportálás' });
+    expect(link).toHaveAttribute('href', '/api/admin/usage/export.csv?from=2026-10-01&to=2026-10-17');
+
+    await user.selectOptions(screen.getByLabelText('Időszak'), 'last_month');
+    await waitFor(() =>
+      expect(link).toHaveAttribute('href', '/api/admin/usage/export.csv?from=2026-09-01&to=2026-09-30'),
+    );
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await user.click(link);
+    await waitFor(() => expect(api.callsTo('GET', '/api/admin/usage/export.csv')).toHaveLength(1));
+    expect(api.callsTo('GET', '/api/admin/usage/export.csv')[0]?.url.search).toBe('?from=2026-09-01&to=2026-09-30');
+    expect(await screen.findByText('Az MI-használat CSV-fájlja letöltve.')).toBeInTheDocument();
+    expect(clickSpy).toHaveBeenCalled();
+  });
+
+  it('warns about a truncated usage export and reports export errors', async () => {
+    const api = setup();
+    api.once(
+      'GET',
+      '/api/admin/usage/export.csv',
+      () =>
+        new Response('x\r\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/csv', 'X-Export-Truncated': 'true', 'X-Total-Count': '150000' },
+        }),
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { user } = render();
+    await screen.findByTestId('kpi-cost-value');
+    await user.click(screen.getByRole('link', { name: 'CSV exportálás' }));
+    expect(await screen.findByText(/nem tartalmaz minden hívást/)).toBeInTheDocument();
+
+    api.on('GET', '/api/admin/usage/export.csv', () => errorResponse(429, 'rate_limited'));
+    await user.click(screen.getByRole('link', { name: 'CSV exportálás' }));
+    expect(await screen.findByText('A CSV-exportálás nem sikerült')).toBeInTheDocument();
+  });
+
+  it('[en] names the usage export and says that its amounts are in USD', async () => {
+    setup();
+    renderWithProviders(<AdminUsagePage />, { me: makeAdmin({ locale: 'en' }) });
+    await screen.findByTestId('kpi-cost-value');
+    expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute(
+      'href',
+      '/api/admin/usage/export.csv?from=2026-10-01&to=2026-10-17',
+    );
+    expect(i18n.t('admin:usage.export_hint', { lng: 'en' })).toContain('USD');
+  });
+
   it('marks batch calls in the recent calls', async () => {
     const report = makeUsageReport();
     const [first, second] = report.recent;

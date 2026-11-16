@@ -1,17 +1,29 @@
-import { Button, Card, Group, Pagination, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Card, Group, Pagination, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useDebouncedCallback, useDisclosure } from '@mantine/hooks';
 import { IconBriefcase, IconPlus, IconSearch } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
-import { isCaseStatus, useCases, type CaseStatus } from '../api/cases';
+import { useFirm } from '../api/auth';
+import {
+  defaultSortOrder,
+  isCaseSort,
+  isCaseStatus,
+  useCases,
+  type CaseSort,
+  type CaseStatus,
+  type SortOrder,
+} from '../api/cases';
+import { hasHearingDiary } from '../api/hearings';
 import { hasFirmRole, useAuth } from '../auth/context';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LoadingState } from '../components/LoadingState';
 import { PageHeader } from '../components/PageHeader';
+import { useTaxonomyFilterOptions, type SelectOption } from '../features/cases/caseQueries';
 import { CasesTable } from '../features/cases/CasesTable';
 import { CreateCaseModal } from '../features/cases/CreateCaseModal';
+import { SearchAllCases } from '../features/documents/SearchAllCases';
 
 const PAGE_SIZE = 25;
 const MAX_QUERY_LENGTH = 200;
@@ -27,7 +39,30 @@ function parsePage(raw: string | null): number {
   return Math.max(1, Number(raw));
 }
 
-/** `/cases` — searchable, filterable case list with the "Új ügy" dialog. */
+/** `?sort=`: a known sort key (`next_hearing` only where the column is shown), else the default `updated`. */
+function parseSort(raw: string | null, withHearings: boolean): CaseSort {
+  if (!isCaseSort(raw) || (raw === 'next_hearing' && !withHearings)) return 'updated';
+  return raw;
+}
+
+function parseOrder(raw: string | null, sort: CaseSort): SortOrder {
+  return raw === 'asc' || raw === 'desc' ? raw : defaultSortOrder(sort);
+}
+
+/** The filter's options, plus the key in the address when it is not one of them (it still filters the list). */
+function withValue(options: SelectOption[], value: string | null): SelectOption[] {
+  return value === null || options.some((option) => option.value === value) ? options : [...options, { value, label: value }];
+}
+
+/** `?case_type=` and `?stage=`: a taxonomy key (the server's pattern), else no filter. */
+function parseKey(raw: string | null): string | null {
+  return raw && /^[a-z0-9][a-z0-9_]{0,63}$/.test(raw) ? raw : null;
+}
+
+/**
+ * `/cases` — the search across the documents of the user's cases, and the searchable, filterable case list with
+ * the "Új ügy" dialog.
+ */
 export default function CasesPage() {
   const { t } = useTranslation('cases');
   const { me } = useAuth();
@@ -35,9 +70,16 @@ export default function CasesPage() {
   const [createOpened, createModal] = useDisclosure(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const withHearings = hasHearingDiary(useFirm());
   const status = parseStatus(searchParams.get('status'));
   const q = (searchParams.get('q') ?? '').slice(0, MAX_QUERY_LENGTH);
   const page = parsePage(searchParams.get('page'));
+  const caseType = parseKey(searchParams.get('case_type'));
+  const stage = parseKey(searchParams.get('stage'));
+  const sort = parseSort(searchParams.get('sort'), withHearings);
+  const order = parseOrder(searchParams.get('order'), sort);
+  const inactiveLabel = useCallback((label: string) => t('form.inactive_option', { key: label }), [t]);
+  const filterOptions = useTaxonomyFilterOptions(inactiveLabel);
   const [searchInput, setSearchInput] = useState(q);
 
   const updateParams = (changes: Record<string, string | null>): void => {
@@ -61,6 +103,11 @@ export default function CasesPage() {
   const casesQuery = useCases({
     status: status === 'all' ? undefined : status,
     q: q || undefined,
+    case_type: caseType ?? undefined,
+    stage: stage ?? undefined,
+    // The defaults (last change, newest first) are not sent, as before the sort existed.
+    sort: sort === 'updated' ? undefined : sort,
+    order: order === defaultSortOrder(sort) ? undefined : order,
     limit: PAGE_SIZE,
     offset: (page - 1) * PAGE_SIZE,
   });
@@ -68,7 +115,7 @@ export default function CasesPage() {
   const items = casesQuery.data?.items ?? [];
   const total = casesQuery.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const filtered = q !== '' || status !== 'open';
+  const filtered = q !== '' || status !== 'open' || caseType !== null || stage !== null;
 
   // An empty page although cases match (a page past the last one: an old link, an edited URL, or cases closed
   // and then Back): move to the last page that exists. Never the "No cases yet" state, which would leave the
@@ -92,7 +139,17 @@ export default function CasesPage() {
   const clearFilters = (): void => {
     setSearchInput('');
     applySearch.cancel();
-    updateParams({ q: null, status: null, page: null });
+    updateParams({ q: null, status: null, case_type: null, stage: null, page: null });
+  };
+
+  // A header sorts by its column; the current column's header turns the order around.
+  const sortBy = (key: CaseSort): void => {
+    const nextOrder = key === sort ? (order === 'asc' ? 'desc' : 'asc') : defaultSortOrder(key);
+    updateParams({
+      sort: key === 'updated' ? null : key,
+      order: nextOrder === defaultSortOrder(key) ? null : nextOrder,
+      page: null,
+    });
   };
 
   return (
@@ -108,6 +165,8 @@ export default function CasesPage() {
           ) : undefined
         }
       />
+
+      <SearchAllCases />
 
       <Card>
         <Stack gap="md">
@@ -137,6 +196,26 @@ export default function CasesPage() {
                 { value: 'all', label: t('list.status_all') },
               ]}
             />
+            <Select
+              w={220}
+              aria-label={t('list.case_type_filter')}
+              placeholder={t('list.case_type_all')}
+              data={withValue(filterOptions.caseTypes, caseType)}
+              value={caseType}
+              onChange={(value) => updateParams({ case_type: value, page: null })}
+              clearable
+              searchable
+            />
+            <Select
+              w={220}
+              aria-label={t('list.stage_filter')}
+              placeholder={t('list.stage_all')}
+              data={withValue(filterOptions.stages, stage)}
+              value={stage}
+              onChange={(value) => updateParams({ stage: value, page: null })}
+              clearable
+              searchable
+            />
           </Group>
 
           {(casesQuery.isPending || emptyPage) && <LoadingState />}
@@ -162,7 +241,7 @@ export default function CasesPage() {
           )}
           {items.length > 0 && (
             <>
-              <CasesTable cases={items} />
+              <CasesTable cases={items} sort={{ key: sort, order }} onSort={sortBy} />
               <Group justify="space-between" wrap="wrap">
                 <Text size="sm" c="dimmed">
                   {t('list.total', { count: total })}

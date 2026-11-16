@@ -17,7 +17,8 @@ Security properties:
 * every text and attribute value in the bundle is XML-escaped and stripped of control/bidi characters, so a
   document containing ``</passage><passage ref="S99">`` cannot forge bundle structure;
 * nothing is silently dropped: when passages do not fit the token budget ``truncated`` is recorded and must be
-  surfaced to the user (``context_info``).
+  surfaced to the user (``context_info``), and so is the number of possible duplicates left out
+  (``excluded_duplicates``: byte-identical copies whose original is in the case, :func:`duplicate_copies`).
 
 Languages: words are :data:`verdictum.text.scripts.WORD_RE` tokens, so Hindi and Marathi words stay whole.
 Hungarian and English focus terms keep their 6-letter prefix stems; Devanagari words are stemmed with
@@ -43,6 +44,7 @@ from verdictum.ai.output_text import NOT_PROVIDED, MetadataLabels
 from verdictum.ai.provider import CitationDocument, DemoContext, Passage, RawCitation
 from verdictum.db import TENANT_KEY
 from verdictum.models import Case, Chunk, Document, DocumentPage
+from verdictum.services.ingestion import WARNING_DUPLICATE
 from verdictum.text import scripts
 from verdictum.text.lexicon import DEVA_STOPWORDS, deva_stem
 from verdictum.text.scripts import WORD_RE, fold_search, grapheme_clusters
@@ -208,12 +210,18 @@ class SelectedPassage:
 
 @dataclass
 class PassageSelection:
-    """The passages chosen for one AI call, in document order, with refs assigned."""
+    """The passages chosen for one AI call, in document order, with refs assigned.
+
+    ``total`` counts the passages of the documents taken into account; ``excluded_duplicates`` is the number
+    of documents left out as possible duplicates (:func:`duplicate_copies`), whose passages ``total`` does
+    not count.
+    """
 
     passages: list[SelectedPassage]
     total: int
     truncated: bool
     estimated_tokens: int
+    excluded_duplicates: int = 0
 
     def ref_map(self) -> RefMap:
         return RefMap(
@@ -234,12 +242,13 @@ class PassageSelection:
         return {p.chunk_id: p.text for p in self.passages}
 
     def context_info(self) -> dict[str, Any]:
-        """The ``AnalysisRun.context_info`` JSON."""
+        """The ``AnalysisRun.context_info`` JSON (also the Q&A answer's)."""
         return {
             "included_passages": len(self.passages),
             "total_passages": self.total,
             "truncated": self.truncated,
             "estimated_tokens": self.estimated_tokens,
+            "excluded_duplicates": self.excluded_duplicates,
         }
 
     def document_refs(self) -> dict[str, uuid.UUID]:
@@ -330,7 +339,37 @@ def _resolve_firm_id(db: Session, firm_id: uuid.UUID | str | None) -> uuid.UUID 
     return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
 
-def _load_candidates(db: Session, case_id: uuid.UUID, firm_id: uuid.UUID | None) -> list[_Candidate]:
+def duplicate_copies(db: Session, case_id: uuid.UUID, firm_id: uuid.UUID | None) -> set[uuid.UUID]:
+    """The ready documents of the case that are left out of AI work as possible duplicates.
+
+    A document is left out when it has the upload warning ``duplicate_document`` (the same SHA-256 as a
+    document already in the case) and its original is still there: an older ready document of the case with
+    the same SHA-256, by ``created_at`` and then id. The oldest ready document of a hash always counts, so a
+    copy is taken in again once its original is deleted (or while the original is not ready).
+    """
+    stmt = (
+        select(Document.id, Document.sha256, Document.warnings)
+        .where(Document.case_id == case_id, Document.status == "ready")
+        .order_by(Document.created_at, Document.id)
+    )
+    if firm_id is not None:
+        stmt = stmt.where(Document.firm_id == firm_id)
+    originals: set[str] = set()
+    copies: set[uuid.UUID] = set()
+    for row in db.execute(stmt):
+        if row.sha256 not in originals:
+            originals.add(row.sha256)
+        elif WARNING_DUPLICATE in (row.warnings or ()):
+            copies.add(row.id)
+    return copies
+
+
+def _load_candidates(
+    db: Session, case_id: uuid.UUID, firm_id: uuid.UUID | None
+) -> tuple[list[_Candidate], int]:
+    """The citable passages of the case's ready documents in document order, and the number of documents with
+    citable passages left out as possible duplicates (:func:`duplicate_copies`)."""
+    copies = duplicate_copies(db, case_id, firm_id)
     stmt = (
         select(
             Chunk.id,
@@ -352,10 +391,14 @@ def _load_candidates(db: Session, case_id: uuid.UUID, firm_id: uuid.UUID | None)
         stmt = stmt.where(Chunk.firm_id == firm_id, Document.firm_id == firm_id)
     candidates: list[_Candidate] = []
     seen_documents: set[uuid.UUID] = set()
+    left_out: set[uuid.UUID] = set()
     for row in db.execute(stmt):
         text = row.text or ""
         if not clean_text(text).strip():
             continue  # nothing citable (empty / control characters only)
+        if row.document_id in copies:
+            left_out.add(row.document_id)
+            continue
         first = row.document_id not in seen_documents
         seen_documents.add(row.document_id)
         candidates.append(
@@ -374,7 +417,7 @@ def _load_candidates(db: Session, case_id: uuid.UUID, firm_id: uuid.UUID | None)
                 first_of_document=first,
             )
         )
-    return candidates
+    return candidates, len(left_out)
 
 
 def _document_cost(candidate: _Candidate) -> int:
@@ -396,10 +439,13 @@ def select_passages(
     (ties and no focus terms -> document order) and added while they fit; the result is restored to document
     order and ``truncated`` is set. ``firm_id`` (default: the session's tenant, ``db.info["firm_id"]``) adds a
     tenant filter as defence in depth — callers must still authorise access to the case themselves.
+
+    Possible duplicates whose original is still in the case are left out first (:func:`duplicate_copies`), so
+    a copy is neither paid for again nor cited instead of its original; ``excluded_duplicates`` counts them.
     """
     if budget_tokens <= 0:
         raise ValueError("budget_tokens must be positive")
-    candidates = _load_candidates(db, case_id, _resolve_firm_id(db, firm_id))
+    candidates, excluded = _load_candidates(db, case_id, _resolve_firm_id(db, firm_id))
     total = len(candidates)
 
     full_cost = BUNDLE_OVERHEAD_TOKENS
@@ -411,7 +457,7 @@ def select_passages(
         full_cost += candidate.cost
 
     if full_cost <= budget_tokens:
-        return _finalize(candidates, total=total, truncated=False, estimated=full_cost)
+        return _finalize(candidates, total=total, truncated=False, estimated=full_cost, excluded=excluded)
 
     chosen: list[_Candidate] = []
     included_documents: set[uuid.UUID] = set()
@@ -442,10 +488,12 @@ def select_passages(
         try_add(candidate)
 
     chosen.sort(key=lambda c: c.order)
-    return _finalize(chosen, total=total, truncated=True, estimated=used)
+    return _finalize(chosen, total=total, truncated=True, estimated=used, excluded=excluded)
 
 
-def _finalize(chosen: list[_Candidate], *, total: int, truncated: bool, estimated: int) -> PassageSelection:
+def _finalize(
+    chosen: list[_Candidate], *, total: int, truncated: bool, estimated: int, excluded: int
+) -> PassageSelection:
     document_refs: dict[uuid.UUID, str] = {}
     passages: list[SelectedPassage] = []
     for index, candidate in enumerate(chosen, start=1):
@@ -466,7 +514,13 @@ def _finalize(chosen: list[_Candidate], *, total: int, truncated: bool, estimate
                 token_estimate=candidate.cost,
             )
         )
-    return PassageSelection(passages=passages, total=total, truncated=truncated, estimated_tokens=estimated)
+    return PassageSelection(
+        passages=passages,
+        total=total,
+        truncated=truncated,
+        estimated_tokens=estimated,
+        excluded_duplicates=excluded,
+    )
 
 
 def selection_record(selection: PassageSelection) -> dict[str, Any]:
@@ -478,6 +532,7 @@ def selection_record(selection: PassageSelection) -> dict[str, Any]:
         "total": selection.total,
         "truncated": selection.truncated,
         "estimated_tokens": selection.estimated_tokens,
+        "excluded_duplicates": selection.excluded_duplicates,
     }
 
 
@@ -557,6 +612,7 @@ def restore_selection(
         total=as_int(record.get("total")),
         truncated=record.get("truncated") is True,
         estimated_tokens=as_int(record.get("estimated_tokens")),
+        excluded_duplicates=as_int(record.get("excluded_duplicates")),  # 0 for a record from before FU-36
     )
 
 

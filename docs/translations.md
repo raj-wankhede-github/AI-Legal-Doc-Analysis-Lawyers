@@ -50,20 +50,20 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 158 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
+| `common` | 159 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 98 | API error codes, password rules | MT, review pending | MT, review pending |
-| `cases` | 227 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
-| `documents` | 133 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
-| `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
-| `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
+| `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
+| `cases` | 263 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
+| `documents` | 135 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
+| `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
+| `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
-| `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 484 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
-| `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,707** | | | |
+| `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
+| `admin` | 515 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `account` | 96 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
+| **Total** | **1,792** | | | |
 
-The 1,707 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,792 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -108,11 +108,28 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible
-description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint
-of administrators). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
-changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
-were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description
+of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators),
+plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34:
+`analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`,
+`admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6
+`cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus
+`common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the
+AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link,
+`admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of
+the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus
+the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs
+list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the
+change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys,
+`admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave
+`account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint`
+(2026-11-16, FU-42: the hint at the role of a case's only owner), plus `documents:viewer.flow_text` and
+`documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6
+`account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the
+same day (FU-47, listed below), plus the 21 keys of the calendar subscription link of the same day (FU-48, listed
+below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
+2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
+machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
 "wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for
@@ -284,13 +301,106 @@ keeps the Latin letters (CNR संख्या, CNR क्रमांक, *CNR
 प्रकरणाची दैनंदिनी (verify). Counts are phrased without plural forms (`hearings: {{count}}`, `+{{count}} more`), as
 elsewhere. Sentences end with the danda in Hindi and the full stop in Marathi.
 
+The Hindi and Marathi texts of the 8 keys of the AI usage CSV export of 2026-11-16
+([FU-37](follow-ups.md#fu-37-export-ai-usage-and-costs-per-case-as-csv)) are machine-written, **native review
+pending**; the Hungarian ones were written with the English ones and use *MI*, never *AI*. They follow the audit
+log's export texts (`admin:audit.export*`): *Export CSV* is "CSV निर्यात करें" (Hindi), "CSV निर्यात करा" (Marathi)
+and "CSV exportálás" (Hungarian); an AI *call* is कॉल in both, as in `admin:usage.recent.*`, and *hívás* in
+Hungarian; the hint names the currency USD, as the budget field does, because the file holds US$ amounts in every
+interface language. For example `admin:usage.export_done` Hindi "AI उपयोग की CSV फ़ाइल डाउनलोड हो गई।", Marathi "AI
+वापराची CSV फाइल डाउनलोड झाली.", Hungarian "Az MI-használat CSV-fájlja letöltve."; the audit label
+`admin:audit.actions.usage_exported` ("AI usage exported", without a sentence end) Hindi "AI उपयोग निर्यात किया
+गया", Marathi "AI वापर निर्यात केला", Hungarian "MI-használat exportálva".
+
+The Hindi and Marathi texts of the 3 keys of the copy of a template of 2026-11-16
+([FU-38](follow-ups.md#fu-38-copy-a-template)) are machine-written, **native review pending**; the Hungarian ones
+were written with the English ones. *Copy* (the noun) is प्रति in Hindi and प्रत in Marathi; *template* stays
+टेम्पलेट and नमुना, *draft* मसौदा and मसुदा, and the switch is named by its label “सक्रिय” (*Active*), as in
+`templates:editor.inactive_notice`. `templates:editor.copy` is Hindi "टेम्पलेट की प्रति बनाएँ", Marathi "नमुन्याची
+प्रत तयार करा", Hungarian "Sablon másolása"; `editor.copy_suffix`, added to the copy's name by the editor, is
+"(प्रति)", "(प्रत)" and "(másolat)"; `editor.copied` ("The copy was made and opened. …") Hindi "प्रति बना दी गई
+और खोल दी गई। …", Marathi "प्रत तयार झाली आणि उघडली. …", Hungarian "A másolat elkészült és megnyílt. …".
+
+The Hindi and Marathi texts of the 7 keys of the jobs list of 2026-11-16
+([FU-40](follow-ups.md#fu-40-name-the-case-the-document-or-draft-and-the-user-in-the-jobs-list)) are machine-written,
+**native review pending**; the Hungarian ones were written with the English ones. They are labels without a
+sentence end. `admin:jobs.columns.started_by` ("Started by") is Hindi "किसने शुरू किया", Marathi "कोणी सुरू केले",
+Hungarian "Indította"; the subjects name the object with `{{name}}`, for example `admin:jobs.subject.document`
+("Document: {{name}}") Hindi "दस्तावेज़: {{name}}", Marathi "दस्तऐवज: {{name}}", Hungarian "Dokumentum: {{name}}", and
+`admin:jobs.subject.analysis` ("Analysis step: {{name}}", the name being the step's label of
+`analysis:steps.*.label`) Hindi "विश्लेषण चरण: {{name}}", Marathi "विश्लेषण टप्पा: {{name}}", Hungarian "Elemzési
+lépés: {{name}}"; *deleted* is हटाया गया in Hindi and हटवला / हटवले in Marathi, as in `common:source.deleted_badge`, and
+*törölve* in Hungarian ("Dokumentum (törölve)").
+
+The Hindi and Marathi texts of the 13 keys of the change of a user's e-mail address of 2026-11-16
+([FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)) are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. *Email address* is ईमेल पता in Hindi and
+ईमेल पत्ता in Marathi, as in `account:profile.email`, and *e-mail-cím* in Hungarian; *two-step verification*,
+*session* and *device* follow the existing keys (द्वि-चरणीय सत्यापन, सत्र, डिवाइस; द्वि-स्तरीय पडताळणी, सत्र, डिव्हाइस;
+*kétlépcsős azonosítás*, *munkamenet*, *eszköz*), and *Administration › Users* is written with the navigation
+labels (प्रशासन › उपयोगकर्ता, प्रशासन › वापरकर्ते, Adminisztráció › Felhasználók). For example
+`admin:users.action.change_email.menu` Hindi "ईमेल पता बदलें", Marathi "ईमेल पत्ता बदला", Hungarian "E-mail-cím
+módosítása"; the audit label `admin:audit.actions.user_email_changed` ("Email address changed", without a sentence
+end) Hindi "ईमेल पता बदला गया", Marathi "ईमेल पत्ता बदलला", Hungarian "E-mail-cím módosítva"; and the new
+`account:profile.email_hint_admin` ("You can change email addresses, your own included, under Administration ›
+Users.") Hindi "आप प्रशासन › उपयोगकर्ता में ईमेल पते बदल सकते हैं, अपना भी।", Marathi "आपण प्रशासन › वापरकर्ते
+येथे ईमेल पत्ते बदलू शकता, आपलाही.", Hungarian "Az e-mail-címeket – a sajátját is – az Adminisztráció ›
+Felhasználók oldalon módosíthatja.". The same day the existing `account:profile.email_hint`, which lawyers and
+assistants see, changed its value from "Contact your firm administrator to change your email address." to "Your
+firm administrator can change your email address." (Hungarian "Az e-mail-címét az iroda adminisztrátora
+módosíthatja.", Hindi "आपकी फ़र्म के प्रशासक आपका ईमेल पता बदल सकते हैं।", Marathi "आपल्या फर्मचे प्रशासक आपला ईमेल
+पत्ता बदलू शकतात."; machine-written, **native review pending**).
+
+**Texts outside the interface bundles: the notice of a changed sign-in address.** The e-mail to the previous and to
+the new address when an administrator changes a user's sign-in address (2026-11-16, FU-41) is written in the user's
+interface language from `backend/verdictum/services/email_change_notices.py` (`TEXTS`, one `NoticeTexts` per
+language): the title (Hindi "आपका साइन-इन ईमेल पता बदल दिया गया", Marathi "तुमचा साइन इन ईमेल पत्ता बदलला", Hungarian
+"Megváltozott a bejelentkezési e-mail-címe"), one sentence pair for the previous and one for the new address, the
+note to contact the firm's administrator about an unexpected change, the labels *Firm* and *Sign in* and the
+closing line; the greetings are those of the other e-mails, and the Marathi text addresses the reader with तुम्ही as
+the other Marathi e-mails do. The Hindi and Marathi texts are machine-written, **native review pending**;
+`backend/tests/test_admin_user_email.py` checks that the Hindi sentences end with the danda and that the Marathi
+ones have none.
+
+The 6 keys of the hearing reminder switch of 2026-11-16
+([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) are
+`account:hearing_reminders.title`, `label`, `description`, `email_off`, `saved_on` and `saved_off`: the card on
+*Account security*, shown in India-profile firms only. Their Hindi and Marathi texts are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. *Reminder* is अनुस्मारक in Hindi and स्मरण in
+Marathi, as in the job name `admin:jobs.kinds.hearing_reminder`, and *emlékeztető* in Hungarian; the Marathi texts use
+the formal आपल्या and आपल्याला.
+
+The 6 keys of *Check on eCourts* of 2026-11-16
+([FU-47](follow-ups.md#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)) are
+`cases:court.ecourts_check`, `ecourts_hint`, `ecourts_district`, `ecourts_high_court`, `ecourts_copied` and
+`ecourts_copy_failed`: the menu next to the CNR number. Their Hindi and Marathi texts are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. *eCourts* and *CNR* keep their Latin letters
+(the name of the service and of its number); *case status* is मामला स्थिति and प्रकरण स्थिती, *district and taluka
+courts* ज़िला और तालुका न्यायालय and जिल्हा व तालुका न्यायालये, *High Courts* उच्च न्यायालय and उच्च न्यायालये (verify),
+and in Hungarian *kerületi és taluka bíróságok* and *Felsőbíróságok (High Courts)*.
+
+The 21 keys of the calendar subscription link of 2026-11-16
+([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)) are the 19
+`cases:calendar.feed.*` keys of the card on the *Calendar* page (`title`, `intro`, `create`, `shown_title`, `warning`,
+`link_label`, `copy`, `how_to`, `done`, `active_since`, `last_used`, `never_used`, `replace`, `replace_title`,
+`replace_message`, `revoke`, `revoke_title`, `revoke_message`, `revoked`) and the audit labels
+`admin:audit.actions.hearing_feed_created` and `hearing_feed_revoked`. Their Hindi and Marathi texts are
+machine-written, **native review pending**; the Hungarian ones were written with the English ones. *Subscription link*
+is सदस्यता लिंक in Hindi, सदस्यता दुवा in Marathi (*link* is दुवा there, as in the invitation keys) and
+*feliratkozási hivatkozás* in Hungarian. `how_to` names the menus of Google Calendar, Outlook and the iPhone as their
+English versions call them (the Hindi and Marathi texts say so; verify against the apps' Hindi and Marathi menus), and
+the Hungarian one as their Hungarian versions do (verify).
+
 **Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
 sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
 `backend/verdictum/services/hearing_reminders.py` (`TEXTS`, one `ReminderTexts` per language): the subject (Hindi
 "कल की सुनवाइयाँ, {date}", Marathi "उद्याच्या सुनावण्या, {date}", Hungarian "Holnapi tárgyalások, {date}"), the opening
 sentence, *time not set*, *court hall*, the labels *Open the case's hearings*, *Firm* and *Your calendar*, a
-confidentiality note (the e-mail names no case and no party) and the closing line; the greetings are those of the
-other e-mails. The `.ics` files of *Add to my calendar* carry their own labels from
+confidentiality note (the e-mail names no case and no party), the closing line and, since FU-46, where to switch the
+reminders off (Hindi "आप Verdictum में खाता सुरक्षा पृष्ठ पर ये अनुस्मारक ई-मेल बंद कर सकते हैं।", Marathi "तुम्ही
+Verdictum मधील खात्याची सुरक्षा या पृष्ठावर हे स्मरण ई-मेल बंद करू शकता.", Hungarian "Az emlékeztetőket a Verdictum
+Fiók biztonsága oldalán kapcsolhatja ki.", followed by the page's link); the greetings are those of the other
+e-mails. The `.ics` files of *Add to my calendar* carry their own labels from
 `backend/verdictum/services/hearing_calendar.py` (`TEXTS`: the calendar name, *Hearing: <title>*, *Court hall*,
 *Purpose*, *Case number*, *CNR number*, *Judge*, *Open in Verdictum*). The Hindi and Marathi texts of both are
 machine-written, **native review pending**; `backend/tests/test_hearing_reminders.py` checks that the Hindi e-mail
@@ -315,7 +425,30 @@ az Ön címének módosítását." and "… A telepítés üzemeltetője tudja m
 फर्मचे प्रशासक या इंस्टॉलेशनच्या संचालकाकडून आपला पत्ता बदलून घेऊ शकतात." and "… या इंस्टॉलेशनचा संचालक ते बदलू
 शकतो.". *Operator of this installation* follows `admin:batch_drafting.unavailable_disabled_by_deployment` (इस
 इंस्टॉलेशन के संचालक, या इंस्टॉलेशनच्या संचालक, *a telepítés üzemeltetője*). The Hindi and Marathi texts are
-machine-written, **native review pending**; the Hungarian ones were written with the English ones.
+machine-written, **native review pending**; the Hungarian ones were written with the English ones. Later the same day [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)
+let administrators change addresses and gave both keys their final values (below).
+
+The Hindi and Marathi texts of the 8 keys of the Word export of analysis runs and of the questions and answers of
+2026-11-16 (FU-34) are machine-written, **native review pending**; the Hungarian ones were written with the English
+ones. *Export to Word* is the drafts' own `drafts:export_docx` in each language (Hindi "Word में निर्यात करें", Marathi
+"Word मध्ये निर्यात करा", Hungarian "Exportálás Word-be"). They are `analysis:actions.export_docx`,
+`analysis:actions.export_hint` ("Download this result with its sources as an editable Word document (.docx).", Hindi "इस
+परिणाम को इसके स्रोतों सहित संपादन योग्य Word दस्तावेज़ (.docx) के रूप में डाउनलोड करें।", Marathi "हा निकाल त्याच्या
+स्रोतांसह संपादनयोग्य Word दस्तऐवज (.docx) म्हणून डाउनलोड करा."), `qa:export_docx`, `qa:export_hint`, `qa:copy_answer`
+("Copy the answer with its sources", Hindi "उत्तर को उसके स्रोतों सहित कॉपी करें", Marathi "उत्तर त्याच्या स्रोतांसह
+कॉपी करा", Hungarian "A válasz másolása a forrásaival"), the audit labels `admin:audit.actions.analysis_exported` and
+`qa_exported` ("Analysis exported (DOCX)", Hindi "विश्लेषण निर्यात किया गया (DOCX)", Marathi "विश्लेषण निर्यात केले
+(DOCX)"; "Questions and answers exported (DOCX)", Hindi "प्रश्न और उत्तर निर्यात किए गए (DOCX)", Marathi "प्रश्नोत्तरे
+निर्यात केली (DOCX)", built like `draft_exported`) and `errors:analysis_not_succeeded` ("Only a successfully completed
+analysis can be exported.", Hindi "केवल सफलतापूर्वक पूरा हुआ विश्लेषण ही निर्यात किया जा सकता है।", Marathi "केवळ
+यशस्वीपणे पूर्ण झालेले विश्लेषणच निर्यात करता येते."). Hindi sentences end with the danda and Marathi ones with the full
+stop.
+
+The Hindi and Marathi texts of `cases:members.last_owner_hint` (2026-11-16, FU-42: the hint under the role of a case's
+only owner and on their disabled *Remove*, English "Make another member owner first.") are machine-written, **native
+review pending**: Hindi "पहले किसी अन्य सदस्य को स्वामी बनाएँ।", Marathi "आधी दुसऱ्या सदस्याला मालक करा.", with the
+*owner* of `common:case_roles.owner` (स्वामी, मालक); the Hungarian one, "Előbb tegyen tulajdonossá egy másik tagot.",
+was written with the English one.
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
@@ -366,6 +499,65 @@ letters so that their stored form is exactly the file's. They are shown as page 
 demo stack with `VERDICTUM_OCR_VISION_FALLBACK=true`, never in the interface bundles; `backend/tests/test_ai_demo.py`
 checks their marker, their sentence ends and that ingestion stores them unchanged, and
 `backend/tests/test_ingestion_pipeline.py` that each is detected as its own language (no `language_mismatch`).
+
+**Texts outside the interface bundles: the Word export of analysis runs and of questions and answers.** The headings and
+labels of these exports (2026-11-16, FU-34) are written in the language of the result, from
+`backend/verdictum/services/docx_export_results.py` (`RESULT_LABELS`, one `ResultLabels` per language). They are the
+interface's own texts of the analysis and Q&A tabs and of `common:support.*` and `common:source.deleted_badge` in that
+language, so the file reads like the screen; `backend/tests/test_docx_export_results.py` checks that they stay equal to
+the bundles, and the Hindi and Marathi sentence ends. The only text of the export alone is the heading of an exchange,
+*Question {n}*: Hindi and Marathi "प्रश्न {n}", Hungarian "{n}. kérdés", machine-written in Hindi and Marathi, **native
+review pending**. Keep `RESULT_LABELS` in step when one of those interface texts changes.
+
+The Hindi and Marathi texts of the 6 keys of the search across one's cases of 2026-11-16
+([FU-35](follow-ups.md#fu-35-search-the-documents-of-all-ones-cases-at-once)) are machine-written, **native review
+pending**; the Hungarian ones were written with the English ones. The card's search field, button, messages and
+hit links reuse the `documents:search.*` texts of the case search. *Case* is मामला in Hindi and प्रकरण in Marathi,
+*document* दस्तावेज़ and दस्तऐवज, as in the glossary. They are `cases:document_search.title` ("Search the documents of
+your cases"): Hindi "अपने मामलों के दस्तावेज़ों में खोजें", Marathi "आपल्या प्रकरणांच्या दस्तऐवजांमध्ये शोधा", Hungarian
+"Keresés az ügyei dokumentumaiban"; the sentences `description` and `admin_hint` (the administrators' note that
+cases they are not a member of are not searched), which end with the danda in Hindi and the full stop in Marathi;
+`results` ("Results: {{count}} · Cases: {{cases}}"): Hindi "परिणाम: {{count}} · मामले: {{cases}}", Marathi "परिणाम:
+{{count}} · प्रकरणे: {{cases}}"; and the list names `results_label` ("Search results by case": Hindi "मामलेवार खोज
+परिणाम", Marathi "प्रकरणनिहाय शोध परिणाम") and `case_hits` ("Results in {{title}}": Hindi "{{title}} में परिणाम", Marathi
+"{{title}} मधील परिणाम"), labels without a sentence end.
+
+The Hindi and Marathi texts of possible duplicates left out of AI work (2026-11-16,
+[FU-36](follow-ups.md#fu-36-leave-possible-duplicates-out-of-the-ai-context)) are machine-written, **native review
+pending**; the Hungarian ones were written with the English ones and use *MI*. The new key
+`common:ai_context.duplicates_left_out` ("Documents left out as possible duplicates: {{count}} (copies of a document
+that is still in the case).", under an analysis's context line, an answer and in the draft editor): Hindi "संभावित
+डुप्लिकेट के रूप में छोड़े गए दस्तावेज़: {{count}} (मामले में अभी मौजूद किसी दस्तावेज़ की प्रतियाँ)।", Marathi "संभाव्य
+दुहेरी प्रती म्हणून वगळलेले दस्तऐवज: {{count}} (प्रकरणात अजूनही असलेल्या दस्तऐवजाच्या प्रती).", Hungarian "Lehetséges
+másolatként kihagyott dokumentumok: {{count}} (az ügyben még meglévő dokumentum másolatai)." *Possible duplicate*
+stays संभावित डुप्लिकेट and संभाव्य दुहेरी प्रत, as in `documents:warnings.duplicate_document`. The existing
+`documents:warning_hints.duplicate_document` got a second sentence in all four languages: English "While that
+document is in the case, AI work leaves this copy out.", Hindi "जब तक वह दस्तावेज़ मामले में है, AI कार्य इस प्रति को
+छोड़ देता है।", Marathi "तो दस्तऐवज प्रकरणात असेपर्यंत AI कार्य ही प्रत वगळते.", Hungarian "Amíg az a dokumentum az
+ügyben van, az MI-funkciók ezt a másolatot kihagyják."
+
+The Hindi and Marathi texts of the case list's filters of 2026-11-16
+([FU-39](follow-ups.md#fu-39-sort-the-cases-list-and-filter-it-by-case-type-and-stage)) are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. They are labels without a sentence end and
+use the field names of `cases:fields.case_type` and `cases:fields.procedural_stage`: `cases:list.case_type_filter`
+("Filter by case type"): Hindi "मामले के प्रकार के अनुसार फ़िल्टर करें", Marathi "प्रकरणाच्या प्रकारानुसार फिल्टर करा",
+Hungarian "Ügytípus szerinti szűrés"; `case_type_all` ("All case types"): Hindi "सभी मामला प्रकार", Marathi "सर्व प्रकरण
+प्रकार", Hungarian "Minden ügytípus"; `stage_filter` ("Filter by procedural stage"): Hindi "प्रक्रियात्मक चरण के अनुसार
+फ़िल्टर करें", Marathi "प्रक्रियात्मक टप्प्यानुसार फिल्टर करा", Hungarian "Eljárási szakasz szerinti szűrés"; `stage_all`
+("All procedural stages"): Hindi "सभी प्रक्रियात्मक चरण", Marathi "सर्व प्रक्रियात्मक टप्पे", Hungarian "Minden eljárási
+szakasz". The sortable column headers reuse the `cases:fields.*` and `cases:hearings.next` texts.
+
+The Hindi and Marathi texts of the viewer's *Flow text* of 2026-11-16
+([FU-43](follow-ups.md#fu-43-readable-line-breaks-of-pdf-text-in-the-document-viewer)) are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. `documents:viewer.flow_text` ("Flow text",
+the switch's label): Hindi "निरंतर पाठ", Marathi "सलग मजकूर", Hungarian "Folyó szöveg"; `documents:viewer.flow_text_hint`
+(its tooltip, two sentences: "Joins the line breaks of the PDF's layout into running text, for reading. Paragraphs and
+numbered points stay apart; the stored text and the sources do not change."): Hindi "पढ़ने के लिए PDF के लेआउट की
+पंक्ति-विरामों को जोड़कर निरंतर पाठ बनाता है। अनुच्छेद और क्रमांकित बिंदु अलग रहते हैं; संग्रहीत पाठ और स्रोत नहीं बदलते।",
+Marathi "वाचण्यासाठी PDF च्या मांडणीतील ओळ-खंड जोडून सलग मजकूर दाखवते. परिच्छेद आणि क्रमांकित मुद्दे वेगळे राहतात; जतन
+केलेला मजकूर आणि स्रोत बदलत नाहीत.", Hungarian "Olvasáshoz folyó szöveggé fűzi a PDF tördelésének sortöréseit. A bekezdések
+és a számozott pontok külön maradnak; a tárolt szöveg és a források nem változnak." Hindi sentences end with the danda
+and Marathi ones with the full stop.
 
 ## 2. Where the texts live and how they load
 

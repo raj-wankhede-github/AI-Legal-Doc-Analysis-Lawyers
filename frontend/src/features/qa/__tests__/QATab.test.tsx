@@ -449,3 +449,86 @@ describe('QATab – citations of a deleted document', () => {
     expect(chip).not.toHaveAttribute('data-deleted');
   });
 });
+
+describe('QATab – copy and Word export', () => {
+  it('copies an answer with its citation numbers and its numbered sources', async () => {
+    installFetchMock().on('GET', QA_PATH, [feeExchange, handoverExchange]);
+    const { user } = renderTab('viewer');
+    await screen.findByTestId('qa-history');
+    const handover = exchangeByQuestion(handoverExchange.question);
+    await user.click(within(handover).getByRole('button', { name: 'A válasz másolása a forrásaival' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      [
+        'A műszaki átadás-átvétel 2026. július 14-én történt[1]; a jegyzőkönyv szerint a felek egyéb észrevételt nem tettek.[2]',
+        '',
+        'Források',
+        '1. 02_atadas_atveteli_jegyzokonyv.docx · ¶ 1–6',
+        '2. 02_atadas_atveteli_jegyzokonyv.docx · ¶ 7–12',
+      ].join('\n'),
+    );
+    // The same source cited twice keeps its number; the uncited sentence has none.
+    const fee = exchangeByQuestion(feeExchange.question);
+    await user.click(within(fee).getByRole('button', { name: 'A válasz másolása a forrásaival' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      [
+        'A vállalkozói díj nettó 48 500 000 Ft[1], amely átalánydíjnak minősül.[1] A végszámla fizetési határideje 2026. augusztus 14. volt.',
+        '',
+        'Források',
+        '1. 01_vallalkozasi_szerzodes.pdf · 2. oldal',
+      ].join('\n'),
+    );
+  });
+
+  it('offers no copy button for an answer without text', async () => {
+    const empty: QAExchange = {
+      ...handoverExchange,
+      answer: { blocks: [{ text: '  ', citations: [] }], context_info: null },
+    };
+    installFetchMock().on('GET', QA_PATH, [empty]);
+    renderTab();
+    expect(await screen.findByText('A válasz nem tartalmaz szöveget.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'A válasz másolása a forrásaival' })).not.toBeInTheDocument();
+  });
+
+  it('downloads the Word export of the questions and answers, also for a viewer', async () => {
+    const api = installFetchMock().on('GET', QA_PATH, [handoverExchange]);
+    api.on(
+      'GET',
+      `${QA_PATH}/export.docx`,
+      () =>
+        new Response('PK', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition': 'attachment; filename="Teszt_ugy_Kerdesek_es_valaszok.docx"',
+          },
+        }),
+    );
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    const { user } = renderTab('viewer');
+    await user.click(await screen.findByRole('button', { name: 'Exportálás Word-be' }));
+    await waitFor(() => expect(downloads).toEqual(['Teszt_ugy_Kerdesek_es_valaszok.docx']));
+    expect(api.callsTo('GET', `${QA_PATH}/export.docx`)).toHaveLength(1);
+  });
+
+  it('shows the translated error when the export fails', async () => {
+    installFetchMock()
+      .on('GET', QA_PATH, [handoverExchange])
+      .on('GET', `${QA_PATH}/export.docx`, () => errorResponse(404, 'not_found'));
+    const { user } = renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Exportálás Word-be' }));
+    expect(
+      await screen.findByText('A keresett elem nem található, vagy nincs jogosultsága a megtekintéséhez.'),
+    ).toBeInTheDocument();
+  });
+
+  it('offers no export before the case has a question', async () => {
+    installFetchMock().on('GET', QA_PATH, []);
+    renderTab();
+    expect(await screen.findByText('Még nem tettek fel kérdést ebben az ügyben')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportálás Word-be' })).not.toBeInTheDocument();
+  });
+});

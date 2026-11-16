@@ -42,25 +42,26 @@ Fields of an entry:
 
 ## Open
 
-FU-1 to FU-10 came up on 2026-10-28 in the work on the AI model and effort per feature, the separate revision and
-OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31): in the code review, the browser
-test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
-FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
-(graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
-the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
-the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite, FU-25 to FU-32 on
-2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
-left), FU-33 on 2026-11-12 in the work on FU-26, and FU-34 to FU-44 on 2026-11-16 in a scan of the interface by
-hand (the Docker stack of `main` with the demo provider and the demo seed, in Chrome on Windows; the defects of that
-scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)), and FU-45 to FU-48 the same day in the work on the
-hearing diary and calendar of the India profile (the owner's decision of 2026-11-16 in
-[USER_DECISIONS.md](design/indic/USER_DECISIONS.md)). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull
-request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
-2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
-#57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), and FU-33 on 2026-11-13 (pull request #66); they are under "Done". The part
-of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
+FU-1 to FU-10 came up on 2026-10-28 in the work on the AI model and effort per feature, the separate revision and OCR
+efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31): in the code review, the browser test in
+Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs. FU-12 to FU-16
+came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository (graphify): module
+size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up on 2026-11-02 in the
+work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in the work on FU-8, FU-21 on
+2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in the work on FU-21, FU-23 and FU-24
+the same day in the work on the functional Playwright suite, FU-25 to FU-32 on 2026-11-05 in the work on FU-23 (FU-25 at
+the product owner's answer "3a", the others the gaps the new journeys left), FU-33 on 2026-11-12 in the work on FU-26,
+FU-34 to FU-44 on 2026-11-16 in a scan of the interface by hand (the Docker stack of `main` with the demo provider and
+the demo seed, in Chrome on Windows; the defects of that scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)),
+and FU-45 to FU-48 the same day in the work on the hearing diary and calendar of the India profile (the owner's decision
+of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45. FU-4
+to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to
+FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
+FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61)
+and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34
+to FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part of FU-28 that needs no Mac
+was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic eCourts
+lookup (a manual aid was added).
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -136,9 +137,429 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
 
-### FU-34: Export an analysis and the questions and answers to Word
+### FU-47: Fill in the court details and the next date from eCourts by CNR number
+
+- **Status:** Open; a manual lookup aid was added on 2026-11-16 (pull request #71), at the product owner's
+  request "also do the follow-ups FU-45 to FU-48". *Check on eCourts* next to a case's CNR number (court details, India
+  profile; `features/hearings/EcourtsLookup.tsx`) copies the CNR and opens the official case-status page in a new tab,
+  for district and taluka courts (`services.ecourts.gov.in`) or High Courts (`hcservices.ecourts.gov.in`); Verdictum
+  sends nothing to eCourts and reads nothing back. The automatic fetch stays open: on 2026-11-16 no official public
+  eCourts interface for third parties was found, the case-status pages put a CAPTCHA on every lookup (which Verdictum
+  must not get around), and the paid third-party CNR services would need the owner's decision on the provider, the
+  cost and sending case numbers to them.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** court details and the hearing diary (India profile).
+- **Priority:** Low.
+- **Today:** the lawyer types the court details and every hearing date by hand (the owner chose manual entry). The
+  CNR number is stored and checked for its form only.
+- **Why it matters:** eCourts publishes the case status and the next date for a CNR number; reading it would save
+  typing and catch a date the lawyer missed.
+- **Proposal:** first check whether a permitted, stable interface exists (the eCourts services have no public API
+  for third parties; scraping their pages is fragile and may breach their terms) and ask the product owner. If one
+  exists: a *Fetch from eCourts* button that proposes the details and the next date for the lawyer to confirm,
+  never an automatic overwrite.
+- **Size:** Medium to Large, depending on the interface.
+- **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
+- **Where it is referenced:** this file only.
+
+### FU-49: Name the journey count of the CI workflow after journey 51
 
 - **Status:** Open.
+- **Raised:** 2026-11-16, in the work on FU-45 (journey 51).
+- **Area:** CI (`.github/workflows/browser-journeys.yml`).
+- **Priority:** Low (wording only; the workflow runs every journey whatever it says).
+- **Today:** since FU-45 the functional suite has 50 journeys and 52 tests, and every document says so, but the
+  workflow's descriptions still say "49 journeys (51 tests)" and "Run the 49 journeys". A feature pull request must not
+  change `.github/` (CLAUDE.md), so FU-45 left it.
+- **Why it matters:** the Actions page and the workflow's input help show a count that is one short.
+- **Proposal:** change the two texts in `browser-journeys.yml` in a pull request of its own (or with the next change
+  to the workflow), and check that nothing else there counts journeys.
+- **Size:** Small.
+- **How to check it once done:** `grep -n "journeys" .github/workflows/browser-journeys.yml` names 50 journeys and 52
+  tests, and the next run's summary agrees.
+- **Where it is referenced:** this file only.
+
+## Done
+
+### FU-45: A browser journey and screenshots of the hearing diary and calendar
+
+- **Status:** Done (2026-11-16, pull request #71). Journey 51 in `frontend/e2e/functional/india.spec.ts` (firm C's
+  administrator on the seeded case DA/2026/0121, the clerk made a viewer for a while): the *Check on eCourts* links,
+  a past hearing added with the date and time pickers and its outcome recorded with the next date, that date as the
+  next hearing on the diary, the overview, the cases list and the *Calendar* page, both `.ics` downloads (file names,
+  `BEGIN:VCALENDAR`, the UID), no edit actions for the clerk in Hindi and `403` from the API, and, with `E2E_CLI` and
+  `E2E_MAIL_API`, the reminder e-mails read in Mailpit after the new CLI testing aid `queue-hearing-reminders` queued
+  tomorrow's reminders at once. The Indian screenshot sets gained `14-hearings.png` (English, Marathi) and
+  `15-calendar.png` (English, Hindi), captioned in [screenshots.md](screenshots.md). Checked on 2026-11-16 on a
+  freshly seeded Docker stack of this branch (PostgreSQL 17, Tesseract, the demo provider, simulated AI vision, a
+  Mailpit catcher, `E2E_CLI` and `E2E_MAIL_API` set): all 52 functional tests passed in 15.1 minutes, the five key
+  screens matched their baselines, and the four screenshots were captured with `run-screenshots.js --only`.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** the functional Playwright suite (`frontend/e2e/functional/`) and the Indian screenshot sets
+  (`docs/images/screenshots-in/{en,hi,mr}/`).
+- **Priority:** Medium.
+- **Today:** the hearing diary, the court details, the *Next hearing* column and the *Calendar* page are covered by
+  backend tests (`test_hearings_api.py`, `test_hearing_reminders.py`, `test_ics.py`, the seed contract) and Vitest
+  (`HearingsTab.test.tsx`, `CalendarPage.test.tsx`, `CaseDetailPage.test.tsx`, `CasesPage.test.tsx`), not by a
+  browser journey, and no screenshot shows them. The Indian demo firm's seed has the court details of two cases and
+  five hearings around the seed day, so a stack shows them at once.
+- **Why it matters:** a journey catches what jsdom cannot (the date and time pickers in real browsers, the month
+  grid's layout, the `.ics` download), and the sales screenshots of the India profile do not show the feature yet.
+- **Proposal:** a journey in `frontend/e2e/functional/india.spec.ts` (firm C): add a hearing, record its outcome with
+  the next date, see it on the overview, in the cases list and in the calendar, download the `.ics`, and as a viewer
+  find no edit actions; with `E2E_MAIL_API`, run the reminder pass and read the e-mail in Mailpit. Then re-capture
+  the Indian sets with `npm run screenshots:in` (and `:hi`, `:mr`) with the *Hearings* tab and the *Calendar* page
+  added to `screenshots-in.spec.ts`, and update the captions in `docs/screenshots.md`.
+- **Size:** Medium.
+- **How to check it once done:** the journey passes in *Browser journeys* (`gh workflow run browser-journeys.yml`),
+  and the new screenshots are in the three Indian sets.
+- **Where it is referenced:** [testing.md §13](testing.md#13-not-yet-tested-or-measured).
+
+### FU-48: A private calendar subscription link that stays up to date
+
+- **Status:** Done (2026-11-16, pull request #71), at the product owner's request "also do the follow-ups FU-45 to
+  FU-48", which replaces the earlier "No subscription link" of the hearing-diary decision. Migration `0009` adds to
+  `users` the hash of a secret feed token (unique), its creation time and its last use. `POST /api/hearings/feed`
+  creates or replaces the link and shows it once, `GET` says whether one exists, `DELETE` revokes it; the public
+  `GET /api/calendar/{token}.ics` needs no session, finds the user by the token's SHA-256 (constant-time compare),
+  sets the tenant and serves that user's upcoming hearings of their member cases, with `Cache-Control: private,
+  no-store`, rate-limited per IP, and the same 404 for an unknown or revoked token, an inactive user or a firm without
+  the India profile. The token is kept out of the API and Caddy logs. A password change, an administrator's *Sign out
+  sessions* and deactivation revoke the link too; creation and revocation are audited `hearing.feed_created` and
+  `hearing.feed_revoked`. The *Calendar* page has a card to create, copy, replace and revoke the link, with a warning
+  that anyone with the link sees the hearings' case titles ([security.md](security.md), known gap 29). An independent
+  security review of the feed is still advised before production use. Checked with the new tests of the feed (token
+  hash only, revocation, another firm, rate limit, the RLS test as the application role), `test_migrations.py` for
+  `0009`, and `CalendarPage.test.tsx`; no real calendar app has subscribed yet.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** the calendar (`GET /api/hearings/upcoming.ics`).
+- **Priority:** Low.
+- **Today:** *Add to my calendar* downloads an `.ics` file of one hearing or of every upcoming hearing (the owner chose
+  this over a live feed on 2026-11-16). A hearing added or moved later reaches Google Calendar or Outlook only when
+  the user downloads and imports again (the stable `UID` lets some calendars update the event).
+- **Why it matters:** a subscribed calendar follows every change by itself.
+- **Proposal:** a per-user secret feed URL (`/api/calendar/<token>.ics`, the token stored only hashed, shown once,
+  revocable and audited), served without a session cookie and rate-limited; a security review first, since the URL
+  then carries the case titles to whoever holds it.
+- **Size:** Medium.
+- **How to check it once done:** backend tests of the token (hash only, revocation, another firm's token, rate limit)
+  and a manual subscription in Google Calendar.
+- **Where it is referenced:** this file only.
+
+### FU-46: Let each user choose whether and when they get hearing reminders
+
+- **Status:** Done (2026-11-16, pull request #71) for the switch itself; the "morning of the day" variant and a
+  firm-level hour were not built (no one asked for them yet). Migration `0008` adds `users.hearing_reminders` (not
+  null, default on). `GET /api/auth/me` returns it (`null` in a Hungarian firm) and `PATCH /api/auth/me` sets it (422
+  `not_available` in a Hungarian firm); the reminder pass skips users who switched it off, and the job checks again
+  before it sends. The e-mail ends with a line on how to switch it off, and *Account security* has a *Hearing
+  reminders* card for users of India-profile firms, with a note when the installation sends no e-mail. Checked with
+  new cases of `test_account.py`, `test_hearing_reminders.py`, `test_migrations.py` (offline SQL, SQLite round trip,
+  PostgreSQL downgrade of `0008`) and `AccountSecurityPage.test.tsx`.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** hearing reminders (`backend/verdictum/services/hearing_reminders.py`), account settings.
+- **Priority:** Low.
+- **Today:** every active member of an open case gets the reminder e-mail the evening before a hearing; the hour is
+  one deployment setting (`VERDICTUM_HEARING_REMINDER_HOUR`, default 18 in the firm's timezone) and the reminders are
+  switched on or off for the whole deployment (`VERDICTUM_HEARING_REMINDERS_ENABLED`). A member who does not want
+  them (an assistant, a viewer added for reading) cannot turn them off.
+- **Why it matters:** unwanted e-mails get filtered as spam, and then the wanted ones are missed too.
+- **Proposal:** a user preference on *Account security* (or a profile page): reminders on or off, perhaps the
+  morning of the day instead of the evening before; stored on `users` (a migration), read by `_queue_for_firm`.
+  Optionally a firm-level hour in *Admin > Settings*.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests that a user who switched them off gets no job, Vitest of the setting.
+- **Where it is referenced:** this file only.
+
+### FU-44: Mark the search words inside the opened passage
+
+- **Status:** Done (2026-11-16, pull request #71). Search hits (of a case and across one's cases) open the viewer
+  with `&q=`; `GET /api/documents/{id}/pages/{n}?q=` then adds to each chunk the page offsets of its matches
+  (`match_ranges` in `services/search.py`, the search's own matching: stems, Snowball lexemes on PostgreSQL,
+  Devanagari folding, accents), and the viewer marks them with `<mark>` on every page while `q` stays in the address;
+  the opened passage stays highlighted and its screen-reader cue is unchanged. Without `q` the response is exactly as
+  before; a blank `q` counts as none and one over 200 characters gives 422. Journey 03 checks the marks. Checked
+  with the new `backend/tests/test_page_search_marks.py`, `test_documents_api.py` and the viewer's Vitest cases.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** search and the document viewer (`?chunk=…&from=search`; `GET /api/documents/{id}/pages/{n}`).
+- **Priority:** Low.
+- **Today:** a search hit shows its snippet with the matched words marked (`highlights` of `SearchHitOut`). Opening
+  it highlights the whole passage on the page, which can be 20 lines, but not the words that matched, so the lawyer
+  searches the passage again by eye.
+- **Why it matters:** it saves a second search on every opened hit, most of all in long passages and in Devanagari
+  text, where a stem match is not the typed word.
+- **Proposal:** carry the query to the viewer (`&q=`) and mark its matches within the highlighted passage, with the
+  ranges computed by the server with the same matching as the search (stems, Devanagari folding), not by a client
+  string search.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests of the ranges (Hungarian accents, Devanagari), Vitest cases of the
+  marks, journey 03 (search) extended.
+- **Where it is referenced:** this file only.
+
+### FU-43: Readable line breaks of PDF text in the document viewer
+
+- **Status:** Done (2026-11-16, pull request #71). The document viewer shows the text of PDF pages (read from the text
+  layer, by OCR or by AI vision) as running text by default: a line break becomes a space unless the next line starts a
+  numbered point or a list item, a line is blank, or the line is an all-capitals heading (`flowLineBreaks` in
+  `features/documents/documentUtils.ts`). The replacement is one character for one, so the highlighted passage and the
+  search marks keep their offsets, and the stored text, the quotes and their verification are untouched. A switch
+  above the page turns the original lines back on, remembered on the device (`useFlowText.ts`, localStorage inside
+  try/catch); Word pages are unchanged. Checked with new cases of `documentUtils.test.ts` (numbered points, headings,
+  Hungarian and Devanagari lines) and `DocumentPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the document viewer (`frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`;
+  `DocumentViewer.module.css`: `.page` 46rem wide, `.block` with `white-space: pre-wrap`).
+- **Priority:** Low.
+- **Today:** the viewer keeps every line break of a PDF's text layer, and lines longer than the reading column wrap,
+  so most lines of a contract page read as a full line followed by a few words: on page 3 of
+  `01_vallalkozasi_szerzodes.pdf`, "6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes"
+  / "naptári nap után," / "legfeljebb azonban a nettó Vállalkozói Díj 10%-a."
+- **Why it matters:** the viewer is where lawyers check every cited passage; ragged text is slow to read.
+- **Proposal:** a display-only "Flow text" choice (remembered on the device) that joins a line break unless the next
+  line starts a numbered point, a heading or follows a blank line, or a wider column for PDF pages. The stored chunk
+  text, quote verification, the highlighted passage and search offsets stay untouched.
+- **Size:** Small.
+- **How to check it once done:** Vitest cases of the joining rule (Hungarian and Devanagari lines, numbered points),
+  the source-drawer and viewer journeys green, the viewer's visual baseline updated if it changes.
+- **Where it is referenced:** this file only.
+
+### FU-42: Keep the last owner of a case from being demoted or removed in the interface
+
+- **Status:** Done (2026-11-16, pull request #71). In a case's *Members* tab (`MembersTab.tsx`) the only owner's role
+  select offers *Editor* and *Viewer* disabled, with the hint "Make another member owner first." under it (its
+  accessible description) and as the tooltip of the disabled *Remove*; the server's `409 last_owner` check is
+  unchanged and still shown translated when the page is out of date. Journey 31 checks the disabled options, the hint
+  and the disabled *Remove*, then sends the PATCH and DELETE through the API and expects `409 last_owner`. Checked
+  with the new cases of `MembersTab.test.tsx` (one owner guarded, two owners free, a stale page shows the server's
+  409); the two old cases that demoted or removed the only owner through the interface were replaced, since the
+  interface now prevents it.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Members* tab of a case (`frontend/src/features/cases/`; the server's check in
+  `backend/verdictum/services/cases.py`).
+- **Priority:** Low.
+- **Today:** the role select and *Remove* of a case's only owner are enabled. Choosing *Editor* for the sole owner
+  calls the server, which refuses (`409 last_owner`, shown as "A case must have at least one owner."), and the tab
+  shows the generic red box "An error occurred" with a reference ID, as for an unexpected failure.
+- **Why it matters:** a rule the interface knows in advance reads as a system error.
+- **Proposal:** disable the role select's lower roles and *Remove* for the last owner, with a short hint ("Make
+  another member owner first"); keep the server check as it is.
+- **Size:** Small.
+- **How to check it once done:** a Vitest case of the members tab with one and with two owners; journey 31 (case
+  team) still green.
+- **Where it is referenced:** this file only.
+
+### FU-41: Let an administrator change a user's e-mail address
+
+- **Status:** Done (2026-11-16, pull request #71). `PATCH /api/admin/users/{id}` accepts `email` (alone or with the
+  role and the active flag, applied together or not at all): normalised with the invitations' `Email` type and unique
+  across all firms (`409 email_in_use`). A change ends the user's sessions (an administrator who changes their own
+  address keeps the current one), is audited `user.email_changed` with the old and the new address, and, when SMTP is
+  configured, queues one `email_change.notice` job per address (`services/email_change_notices.py`), each in the
+  user's language; a failed e-mail fails only its job. *Change email address* is in a user's actions menu on the
+  *Users* page, and the profile's hint is true now: lawyers and assistants read that their firm administrator can
+  change their address, administrators that they can change addresses, their own included, under *Administration*
+  › *Users* (this replaces the interim text of
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can)). Checked
+  with the new `test_admin_user_email.py`, `test_admin_users.py`, `test_jobs.py`, `test_audit.py`, and the Vitest
+  cases of the users and account security pages.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open"), with
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
+- **Area:** *Users* (`frontend/src/features/admin/UsersPanel.tsx`, `UserActionModal.tsx`); `PATCH
+  /api/admin/users/{id}` (`AdminUserUpdate`: `role` and `is_active` only).
+- **Priority:** Low (Medium once a firm uses the product in earnest: addresses change).
+- **Today:** no one can change an account's e-mail address in the application or with the CLI; since the fix of
+  OB-26 the profile says so (an administrator can ask the operator of the installation).
+- **Why it matters:** the e-mail is the sign-in name; a changed firm domain or name otherwise needs a database
+  change by the operator or a second account without the first one's cases.
+- **Proposal:** an action *Change e-mail address* for administrators: the new address normalised and unique across
+  firms (`409 email_in_use`), the user's sessions signed out, an audit event with the old and new address
+  (`user.email_changed`), and an e-mail to both addresses when e-mail is configured. Then OB-26's hint is true.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests (admin only, another firm's user gives 404, a taken address, the
+  sessions ended, the audit event), a Vitest case and a journey step that signs in with the new address.
+- **Where it is referenced:**
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
+
+### FU-40: Name the case, the document or draft and the user in the Jobs list
+
+- **Status:** Done (2026-11-16, pull request #71). `AdminJob` (`GET /api/admin/jobs` and the retry response) carries
+  the case title, the subject (`kind`, `id`, `label`, `deleted`: the document's file name, the draft's title or the
+  analysis step) and the user who started the job, resolved in the administrator's firm only with a fixed number of
+  queries per page (`job_views` in `services/admin/jobs.py`). The *Jobs* table links the case by its title, shows the
+  subject under the job type and has a *Started by* column. Journey 27 checks the title link, the subject and the
+  starter. Checked with new cases of `test_admin_jobs.py` (another firm's names never appear, a deleted subject) and
+  `AdminJobsPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Jobs* (`frontend/src/features/admin/JobsTable.tsx`; `AdminJob` in `backend/verdictum/schemas/admin.py`).
+- **Priority:** Low.
+- **Today:** each row shows the job type, status, attempts, times, an *Open case* link and the error code. A job
+  carries only `case_id`: which document failed to process, which draft or analysis a job belongs to and who started
+  it are not shown, so a failed *Document processing* job has to be matched by its time.
+- **Why it matters:** an administrator who retries a failed job wants to know what it is before retrying it.
+- **Proposal:** add the case title, the subject (document file name, draft title or analysis step) and the starting
+  user to `AdminJob`, resolved in the firm's scope (a deleted subject shows as such); show them in the table instead
+  of the bare *Open case* link.
+- **Size:** Small.
+- **How to check it once done:** backend tests (another firm's names never appear, a deleted document), a Vitest
+  case, journey 27 (job monitor and retry) still green.
+- **Where it is referenced:** this file only.
+
+### FU-39: Sort the cases list and filter it by case type and stage
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/cases` takes `sort` (`updated`, `title`, `reference_no`,
+  `client`, `case_type`, `stage`, and `next_hearing` in firms with the hearing diary), `order` (`asc`, `desc`; without
+  it the last change is newest first and every other column ascending), `case_type` and `stage` (category keys);
+  invalid values give 422, empty values sort last, ties fall back to the last change. Case type and stage sort by the
+  firm's own category order. The *Cases* page has sortable headers (`aria-sort`) and *Case type* and *Procedural
+  stage* filters next to the status filter, kept in the address like `status` and `q`; *Clear filters* resets the
+  filters and keeps the sort. Checked with the new `backend/tests/test_cases_list_sort.py`, `test_cases_api.py` and
+  new cases of `CasesPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Cases* (`frontend/src/pages/CasesPage.tsx`; `list_cases` in `backend/verdictum/services/cases.py`).
+- **Priority:** Low (matters once a lawyer has many cases).
+- **Today:** the list is ordered by last change (`updated_at` descending) and filters by status and a text search;
+  the column headers (title, number, client, type, stage, role, documents, last updated) cannot be clicked, and
+  there is no filter by case type, procedural stage or "my role". Pages hold 25 cases.
+- **Why it matters:** with dozens of matters, finding "all my employment cases at first instance" needs filters.
+- **Proposal:** sortable headers (`aria-sort`), and filters for case type and stage from the firm's taxonomy, kept
+  in the address like `status` and `q`; `sort`, `case_type` and `stage` parameters of `GET /api/cases`.
+- **Size:** Small.
+- **How to check it once done:** backend tests of the parameters (and of a deactivated taxonomy item), Vitest cases
+  for the headers and filters, the visual baseline of the list if it is one of the key screens.
+- **Where it is referenced:** this file only.
+
+### FU-38: Copy a template
+
+- **Status:** Done (2026-11-16, pull request #71). `POST /api/templates/{id}/copy` (administrators, like other
+  template writes) with an optional `{name}` creates version 1 of a copy with the same description, filters, language,
+  starter flag and sections, INACTIVE so that it is not offered in the draft picker until the administrator activates
+  it; audited `template.created` with the source template and version. *Copy template* on the template page (disabled
+  while the form has unsaved changes) names the copy with the interface language's suffix, opens it and says so.
+  Checked with new cases of `test_templates_api.py` (permissions, another firm's template 404, independence of the
+  copy) and of the template page and API tests in Vitest.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** templates (`backend/verdictum/api/templates.py`, `frontend/src/pages/TemplateEditorPage.tsx`).
+- **Priority:** Low.
+- **Today:** a template can be created, edited (each save is a new version), deactivated and, while no draft uses
+  it, deleted. A variant (another court, a shorter payment demand) means a new template from scratch: up to 20
+  sections with instructions of up to 4,000 characters each.
+- **Why it matters:** firms keep families of similar templates; copying one is the usual way to start a variant.
+- **Proposal:** *Copy template* on the template page (`POST /api/templates/{id}/copy` or a prefilled *New template*
+  form): the same sections, filters and language, the name with "(copy)", version 1, inactive until saved;
+  audited like a new template.
+- **Size:** Small.
+- **How to check it once done:** backend tests (admin only, another firm's template gives 404, the copy is
+  independent of the original), a Vitest case and a journey step.
+- **Where it is referenced:** this file only.
+
+### FU-37: Export AI usage and costs per case as CSV
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/admin/usage/export.csv` (administrators only) takes the
+  period parameters of `GET /api/admin/usage` and writes one row per AI call, oldest first: time (UTC), case id,
+  number and title, client, user name and e-mail, purpose and feature, model, batch yes or no, status, the token
+  counts and `cost_usd` (US$, six decimals). It reuses the audit export's machinery (UTF-8 with BOM, CRLF, the formula
+  guard, keyset batches, the 100,000-row cap with `X-Total-Count` and `X-Export-Truncated`), has its own rate limit
+  (30 an hour per user) and is audited `usage.exported` with the period and the row count (new target type
+  `ai_usage`, filter prefix `usage.`). *Export CSV* sits in the usage page's period row (a shared `CsvExportLink`
+  now builds both export links). No per-case summary rows. Checked with the new `test_admin_usage_export.py`,
+  `test_admin_access.py` and the Vitest cases of the usage and audit pages.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Usage and costs* (`GET /api/admin/usage`, `frontend/src/pages/AdminUsagePage.tsx`).
+- **Priority:** Medium (firms that pass AI costs on to clients need it).
+- **Today:** the page shows the totals, the day chart, the costs by purpose, user and case (the 100 most expensive
+  cases) and the last 50 calls; the only CSV export of the admin console is the audit log's
+  (`GET /api/admin/audit/export.csv`). An administrator who bills AI costs per matter copies the numbers by hand.
+- **Why it matters:** law firms bill per matter; AI costs per case and month are a billing line.
+- **Proposal:** `GET /api/admin/usage/export.csv?from=&to=` (the period picker's range), one row per AI call with the
+  day, case number and title, client, user, feature, model, batch or not, tokens and `cost_usd`, amounts in US$ as
+  everywhere in exports; optionally a summary per case. UTF-8 with BOM like the audit export, the same rate limit,
+  and an audit event for the export. An *Export CSV* link on the page, as on the audit log.
+- **Size:** Small.
+- **How to check it once done:** backend tests (admin only, another firm's rows absent, a deleted case, US$
+  amounts), a Vitest case for the link.
+- **Where it is referenced:** this file only.
+
+### FU-36: Leave possible duplicates out of the AI context
+
+- **Status:** Done (2026-11-16, pull request #71). `select_passages` (`backend/verdictum/ai/context.py`) skips a
+  ready document with the warning `duplicate_document` while its original (the oldest ready document of the case with
+  the same SHA-256) is still in the case, and takes the copy in again once the original is deleted. The number left
+  out is recorded as `excluded_duplicates` in the passage selection (`context_info` of analysis runs, the draft's
+  context, the answer's), and the analysis review banner, the draft editor and the answer say how many duplicates were
+  left out. Analysis, questions, drafts and batch drafts all select through it. The Hungarian demo outputs did not
+  change (the sample case has no duplicate). Checked with four new tests in `test_ai_context.py` (left out while the
+  original is there, counted again after its deletion, only a marked copy of a ready document of the same case, a
+  recorded selection keeps its count), a new test in `test_analysis_api.py`, `test_drafts_lifecycle.py`, and new cases
+  of `AnalysisTab.test.tsx`, `normalize.test.ts` and `QAExchangeView.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** AI passage selection (`backend/verdictum/ai/context.py`, `_load_candidates` and `select_passages`);
+  the documents table.
+- **Priority:** Medium (cost; nothing is wrong today).
+- **Today:** an upload whose SHA-256 matches a document of the same case is kept and marked *Possible duplicate*
+  (`duplicate_document`, `services/ingestion/pipeline.py`), but `_load_candidates` takes every chunk of every ready
+  document, so the duplicate's passages go to the model with every analysis, question and draft. On the scan's test
+  case (one PDF of 2 pages uploaded twice and a scan) the facts analysis reported "The analysis took all 12 document
+  passages of the case into account": the copy's passages were among them.
+- **Why it matters:** with Claude each duplicate is paid for again on every call and takes room from the passage
+  budget (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`) in large cases, and the model may cite the copy instead of the
+  original.
+- **Proposal:** skip documents with the warning `duplicate_document` whose original is still in the case (the
+  original is the oldest document with that hash), say so in the run's context line ("1 duplicate left out"), and
+  take the copy in again when the original is deleted. A per-document "Leave out of AI work" switch for case owners
+  and editors is a possible second step.
+- **Size:** Small (Medium with the switch).
+- **How to check it once done:** tests of `select_passages` (duplicate skipped, taken in after the original's
+  deletion), the Hungarian demo golden outputs unchanged (the sample case has no duplicate).
+- **Where it is referenced:** this file only.
+
+### FU-35: Search the documents of all one's cases at once
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/search?q=` searches the documents of every case the
+  caller is a member of (administrators too: only their member cases, as document access works), in any case status,
+  with the firm filter and the memberships in the query and Row-Level Security underneath (`services/search.py`). It
+  runs the per-case search statements, so each chunk matches and ranks as in its own case, and returns the best hits
+  overall with their case's id, title, number and status, plus the words left out as too common. The per-case
+  statements and their goldens did not change. The *Cases* page has a card *Search the documents of your cases*
+  (`features/documents/SearchAllCases.tsx`) that groups the hits by case, each opening the viewer as a case search
+  hit does; the case-list search box is unchanged. Checked with the 11 tests of the new
+  `backend/tests/test_search_all.py`, the new PostgreSQL test
+  `test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only` of `test_postgres_rls.py`,
+  `test_search_service.py` (goldens unchanged) and two new cases of `pages/__tests__/CasesPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** search (`backend/verdictum/services/search.py`, `GET /api/cases/{id}/search`); a new page or a search box
+  in the header.
+- **Priority:** Medium.
+- **Today:** the full-text search works inside one case only (*Documents* › *Search the documents*). The search box
+  of *Cases* matches the case title, number, client and opposing party (`list_cases` in
+  `backend/verdictum/services/cases.py`), not document text. A lawyer looking for a clause, a name or an invoice
+  number across matters opens each case and searches again.
+- **Why it matters:** "where did we see this counterparty or clause before?" is a daily question in a firm.
+- **Proposal:** `GET /api/search?q=` over the documents of the cases the user is a member of (an administrator's
+  non-member cases stay out, as their documents do today), both tenant layers (firm filter and case membership in
+  the query, RLS underneath); hits grouped by case with the snippet, the document, the location and a link that
+  opens the viewer as a case hit does. Each chunk keeps the search configuration of its language. The per-case
+  statements and results stay as recorded (`GOLDEN_HU_SQL`, `search_without_devanagari_digits.json`).
+- **Size:** Medium.
+- **How to check it once done:** backend tests (membership, another firm, a viewer, mixed Hungarian, English and
+  Devanagari cases, the per-case golden statements unchanged), a frontend test of the result list, and a journey.
+- **Where it is referenced:** this file only.
+
+### FU-34: Export an analysis and the questions and answers to Word
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/analyses/{id}/export.docx` exports one succeeded
+  analysis run (facts, legal issues or evidence) and `GET /api/cases/{id}/qa/export.docx` all questions and answers
+  of a case, oldest first, built by the new `backend/verdictum/services/docx_export_results.py` on the plain-run
+  helpers of `docx_export.py`: the title block, the "must be reviewed by a lawyer" notice, the model and prompt
+  version, every section with each statement's sources ("file · location") and support status, sources of a deleted
+  document marked, and the answers' numbered sources. Headings follow the language the content was written in
+  (Hungarian profile Hungarian, India profile the case's language, English otherwise). Any case member may export
+  (viewer and up); a non-member administrator and another firm get 404, a run that did not succeed is refused, and the
+  exports are audited `analysis.exported` and `qa.exported`. The interface has *Export to Word* in an analysis run's
+  footer (at the bottom of a result) and on the *Questions and answers* tab, and *Copy* per answer (the text with its
+  numbered sources). Checked with the 35 tests of the new `backend/tests/test_docx_export_results.py` (content per
+  step, untrusted text, languages including Hindi and Marathi, file names, the permission matrix, audit, a demo run
+  end to end) and the new cases of `RunFooter.test.tsx`, `QATab.test.tsx`, `citations.test.ts` and
+  `AdminAuditPage.test.tsx`.
 - **Raised:** 2026-11-16, in a scan of the interface by hand on the Docker stack (see "Open").
 - **Area:** the *Analysis* and *Questions and answers* tabs; Word export.
 - **Priority:** Medium (lawyers notice it in the first week).
@@ -161,282 +582,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
   source document was deleted, Hungarian and Devanagari text), Vitest cases for the buttons, and a journey that
   downloads the file.
 - **Where it is referenced:** this file only.
-
-### FU-35: Search the documents of all one's cases at once
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** search (`backend/verdictum/services/search.py`, `GET /api/cases/{id}/search`); a new page or a search box
-  in the header.
-- **Priority:** Medium.
-- **Today:** the full-text search works inside one case only (*Documents* › *Search the documents*). The search box
-  of *Cases* matches the case title, number, client and opposing party (`list_cases` in
-  `backend/verdictum/services/cases.py`), not document text. A lawyer looking for a clause, a name or an invoice
-  number across matters opens each case and searches again.
-- **Why it matters:** "where did we see this counterparty or clause before?" is a daily question in a firm.
-- **Proposal:** `GET /api/search?q=` over the documents of the cases the user is a member of (an administrator's
-  non-member cases stay out, as their documents do today), both tenant layers (firm filter and case membership in
-  the query, RLS underneath); hits grouped by case with the snippet, the document, the location and a link that
-  opens the viewer as a case hit does. Each chunk keeps the search configuration of its language. The per-case
-  statements and results stay as recorded (`GOLDEN_HU_SQL`, `search_without_devanagari_digits.json`).
-- **Size:** Medium.
-- **How to check it once done:** backend tests (membership, another firm, a viewer, mixed Hungarian, English and
-  Devanagari cases, the per-case golden statements unchanged), a frontend test of the result list, and a journey.
-- **Where it is referenced:** this file only.
-
-### FU-36: Leave possible duplicates out of the AI context
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** AI passage selection (`backend/verdictum/ai/context.py`, `_load_candidates` and `select_passages`);
-  the documents table.
-- **Priority:** Medium (cost; nothing is wrong today).
-- **Today:** an upload whose SHA-256 matches a document of the same case is kept and marked *Possible duplicate*
-  (`duplicate_document`, `services/ingestion/pipeline.py`), but `_load_candidates` takes every chunk of every ready
-  document, so the duplicate's passages go to the model with every analysis, question and draft. On the scan's test
-  case (one PDF of 2 pages uploaded twice and a scan) the facts analysis reported "The analysis took all 12 document
-  passages of the case into account": the copy's passages were among them.
-- **Why it matters:** with Claude each duplicate is paid for again on every call and takes room from the passage
-  budget (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`) in large cases, and the model may cite the copy instead of the
-  original.
-- **Proposal:** skip documents with the warning `duplicate_document` whose original is still in the case (the
-  original is the oldest document with that hash), say so in the run's context line ("1 duplicate left out"), and
-  take the copy in again when the original is deleted. A per-document "Leave out of AI work" switch for case owners
-  and editors is a possible second step.
-- **Size:** Small (Medium with the switch).
-- **How to check it once done:** tests of `select_passages` (duplicate skipped, taken in after the original's
-  deletion), the Hungarian demo golden outputs unchanged (the sample case has no duplicate).
-- **Where it is referenced:** this file only.
-
-### FU-37: Export AI usage and costs per case as CSV
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Usage and costs* (`GET /api/admin/usage`, `frontend/src/pages/AdminUsagePage.tsx`).
-- **Priority:** Medium (firms that pass AI costs on to clients need it).
-- **Today:** the page shows the totals, the day chart, the costs by purpose, user and case (the 100 most expensive
-  cases) and the last 50 calls; the only CSV export of the admin console is the audit log's
-  (`GET /api/admin/audit/export.csv`). An administrator who bills AI costs per matter copies the numbers by hand.
-- **Why it matters:** law firms bill per matter; AI costs per case and month are a billing line.
-- **Proposal:** `GET /api/admin/usage/export.csv?from=&to=` (the period picker's range), one row per AI call with the
-  day, case number and title, client, user, feature, model, batch or not, tokens and `cost_usd`, amounts in US$ as
-  everywhere in exports; optionally a summary per case. UTF-8 with BOM like the audit export, the same rate limit,
-  and an audit event for the export. An *Export CSV* link on the page, as on the audit log.
-- **Size:** Small.
-- **How to check it once done:** backend tests (admin only, another firm's rows absent, a deleted case, US$
-  amounts), a Vitest case for the link.
-- **Where it is referenced:** this file only.
-
-### FU-38: Copy a template
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** templates (`backend/verdictum/api/templates.py`, `frontend/src/pages/TemplateEditorPage.tsx`).
-- **Priority:** Low.
-- **Today:** a template can be created, edited (each save is a new version), deactivated and, while no draft uses
-  it, deleted. A variant (another court, a shorter payment demand) means a new template from scratch: up to 20
-  sections with instructions of up to 4,000 characters each.
-- **Why it matters:** firms keep families of similar templates; copying one is the usual way to start a variant.
-- **Proposal:** *Copy template* on the template page (`POST /api/templates/{id}/copy` or a prefilled *New template*
-  form): the same sections, filters and language, the name with "(copy)", version 1, inactive until saved;
-  audited like a new template.
-- **Size:** Small.
-- **How to check it once done:** backend tests (admin only, another firm's template gives 404, the copy is
-  independent of the original), a Vitest case and a journey step.
-- **Where it is referenced:** this file only.
-
-### FU-39: Sort the cases list and filter it by case type and stage
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Cases* (`frontend/src/pages/CasesPage.tsx`; `list_cases` in `backend/verdictum/services/cases.py`).
-- **Priority:** Low (matters once a lawyer has many cases).
-- **Today:** the list is ordered by last change (`updated_at` descending) and filters by status and a text search;
-  the column headers (title, number, client, type, stage, role, documents, last updated) cannot be clicked, and
-  there is no filter by case type, procedural stage or "my role". Pages hold 25 cases.
-- **Why it matters:** with dozens of matters, finding "all my employment cases at first instance" needs filters.
-- **Proposal:** sortable headers (`aria-sort`), and filters for case type and stage from the firm's taxonomy, kept
-  in the address like `status` and `q`; `sort`, `case_type` and `stage` parameters of `GET /api/cases`.
-- **Size:** Small.
-- **How to check it once done:** backend tests of the parameters (and of a deactivated taxonomy item), Vitest cases
-  for the headers and filters, the visual baseline of the list if it is one of the key screens.
-- **Where it is referenced:** this file only.
-
-### FU-40: Name the case, the document or draft and the user in the Jobs list
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Jobs* (`frontend/src/features/admin/JobsTable.tsx`; `AdminJob` in `backend/verdictum/schemas/admin.py`).
-- **Priority:** Low.
-- **Today:** each row shows the job type, status, attempts, times, an *Open case* link and the error code. A job
-  carries only `case_id`: which document failed to process, which draft or analysis a job belongs to and who started
-  it are not shown, so a failed *Document processing* job has to be matched by its time.
-- **Why it matters:** an administrator who retries a failed job wants to know what it is before retrying it.
-- **Proposal:** add the case title, the subject (document file name, draft title or analysis step) and the starting
-  user to `AdminJob`, resolved in the firm's scope (a deleted subject shows as such); show them in the table instead
-  of the bare *Open case* link.
-- **Size:** Small.
-- **How to check it once done:** backend tests (another firm's names never appear, a deleted document), a Vitest
-  case, journey 27 (job monitor and retry) still green.
-- **Where it is referenced:** this file only.
-
-### FU-41: Let an administrator change a user's e-mail address
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open"), with
-  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
-- **Area:** *Users* (`frontend/src/features/admin/UsersPanel.tsx`, `UserActionModal.tsx`); `PATCH
-  /api/admin/users/{id}` (`AdminUserUpdate`: `role` and `is_active` only).
-- **Priority:** Low (Medium once a firm uses the product in earnest: addresses change).
-- **Today:** no one can change an account's e-mail address in the application or with the CLI; since the fix of
-  OB-26 the profile says so (an administrator can ask the operator of the installation).
-- **Why it matters:** the e-mail is the sign-in name; a changed firm domain or name otherwise needs a database
-  change by the operator or a second account without the first one's cases.
-- **Proposal:** an action *Change e-mail address* for administrators: the new address normalised and unique across
-  firms (`409 email_in_use`), the user's sessions signed out, an audit event with the old and new address
-  (`user.email_changed`), and an e-mail to both addresses when e-mail is configured. Then OB-26's hint is true.
-- **Size:** Small to Medium.
-- **How to check it once done:** backend tests (admin only, another firm's user gives 404, a taken address, the
-  sessions ended, the audit event), a Vitest case and a journey step that signs in with the new address.
-- **Where it is referenced:**
-  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
-
-### FU-42: Keep the last owner of a case from being demoted or removed in the interface
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Members* tab of a case (`frontend/src/features/cases/`; the server's check in
-  `backend/verdictum/services/cases.py`).
-- **Priority:** Low.
-- **Today:** the role select and *Remove* of a case's only owner are enabled. Choosing *Editor* for the sole owner
-  calls the server, which refuses (`409 last_owner`, shown as "A case must have at least one owner."), and the tab
-  shows the generic red box "An error occurred" with a reference ID, as for an unexpected failure.
-- **Why it matters:** a rule the interface knows in advance reads as a system error.
-- **Proposal:** disable the role select's lower roles and *Remove* for the last owner, with a short hint ("Make
-  another member owner first"); keep the server check as it is.
-- **Size:** Small.
-- **How to check it once done:** a Vitest case of the members tab with one and with two owners; journey 31 (case
-  team) still green.
-- **Where it is referenced:** this file only.
-
-### FU-43: Readable line breaks of PDF text in the document viewer
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** the document viewer (`frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`;
-  `DocumentViewer.module.css`: `.page` 46rem wide, `.block` with `white-space: pre-wrap`).
-- **Priority:** Low.
-- **Today:** the viewer keeps every line break of a PDF's text layer, and lines longer than the reading column wrap,
-  so most lines of a contract page read as a full line followed by a few words: on page 3 of
-  `01_vallalkozasi_szerzodes.pdf`, "6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes"
-  / "naptári nap után," / "legfeljebb azonban a nettó Vállalkozói Díj 10%-a."
-- **Why it matters:** the viewer is where lawyers check every cited passage; ragged text is slow to read.
-- **Proposal:** a display-only "Flow text" choice (remembered on the device) that joins a line break unless the next
-  line starts a numbered point, a heading or follows a blank line, or a wider column for PDF pages. The stored chunk
-  text, quote verification, the highlighted passage and search offsets stay untouched.
-- **Size:** Small.
-- **How to check it once done:** Vitest cases of the joining rule (Hungarian and Devanagari lines, numbered points),
-  the source-drawer and viewer journeys green, the viewer's visual baseline updated if it changes.
-- **Where it is referenced:** this file only.
-
-### FU-44: Mark the search words inside the opened passage
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** search and the document viewer (`?chunk=…&from=search`; `GET /api/documents/{id}/pages/{n}`).
-- **Priority:** Low.
-- **Today:** a search hit shows its snippet with the matched words marked (`highlights` of `SearchHitOut`). Opening
-  it highlights the whole passage on the page, which can be 20 lines, but not the words that matched, so the lawyer
-  searches the passage again by eye.
-- **Why it matters:** it saves a second search on every opened hit, most of all in long passages and in Devanagari
-  text, where a stem match is not the typed word.
-- **Proposal:** carry the query to the viewer (`&q=`) and mark its matches within the highlighted passage, with the
-  ranges computed by the server with the same matching as the search (stems, Devanagari folding), not by a client
-  string search.
-- **Size:** Small to Medium.
-- **How to check it once done:** backend tests of the ranges (Hungarian accents, Devanagari), Vitest cases of the
-  marks, journey 03 (search) extended.
-- **Where it is referenced:** this file only.
-
-### FU-45: A browser journey and screenshots of the hearing diary and calendar
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
-- **Area:** the functional Playwright suite (`frontend/e2e/functional/`) and the Indian screenshot sets
-  (`docs/images/screenshots-in/{en,hi,mr}/`).
-- **Priority:** Medium.
-- **Today:** the hearing diary, the court details, the *Next hearing* column and the *Calendar* page are covered by
-  backend tests (`test_hearings_api.py`, `test_hearing_reminders.py`, `test_ics.py`, the seed contract) and Vitest
-  (`HearingsTab.test.tsx`, `CalendarPage.test.tsx`, `CaseDetailPage.test.tsx`, `CasesPage.test.tsx`), not by a
-  browser journey, and no screenshot shows them. The Indian demo firm's seed has the court details of two cases and
-  five hearings around the seed day, so a stack shows them at once.
-- **Why it matters:** a journey catches what jsdom cannot (the date and time pickers in real browsers, the month
-  grid's layout, the `.ics` download), and the sales screenshots of the India profile do not show the feature yet.
-- **Proposal:** a journey in `frontend/e2e/functional/india.spec.ts` (firm C): add a hearing, record its outcome with
-  the next date, see it on the overview, in the cases list and in the calendar, download the `.ics`, and as a viewer
-  find no edit actions; with `E2E_MAIL_API`, run the reminder pass and read the e-mail in Mailpit. Then re-capture
-  the Indian sets with `npm run screenshots:in` (and `:hi`, `:mr`) with the *Hearings* tab and the *Calendar* page
-  added to `screenshots-in.spec.ts`, and update the captions in `docs/screenshots.md`.
-- **Size:** Medium.
-- **How to check it once done:** the journey passes in *Browser journeys* (`gh workflow run browser-journeys.yml`),
-  and the new screenshots are in the three Indian sets.
-- **Where it is referenced:** [testing.md §13](testing.md#13-not-yet-tested-or-measured).
-
-### FU-46: Let each user choose whether and when they get hearing reminders
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
-- **Area:** hearing reminders (`backend/verdictum/services/hearing_reminders.py`), account settings.
-- **Priority:** Low.
-- **Today:** every active member of an open case gets the reminder e-mail the evening before a hearing; the hour is
-  one deployment setting (`VERDICTUM_HEARING_REMINDER_HOUR`, default 18 in the firm's timezone) and the reminders are
-  switched on or off for the whole deployment (`VERDICTUM_HEARING_REMINDERS_ENABLED`). A member who does not want
-  them (an assistant, a viewer added for reading) cannot turn them off.
-- **Why it matters:** unwanted e-mails get filtered as spam, and then the wanted ones are missed too.
-- **Proposal:** a user preference on *Account security* (or a profile page): reminders on or off, perhaps the
-  morning of the day instead of the evening before; stored on `users` (a migration), read by `_queue_for_firm`.
-  Optionally a firm-level hour in *Admin > Settings*.
-- **Size:** Small to Medium.
-- **How to check it once done:** backend tests that a user who switched them off gets no job, Vitest of the setting.
-- **Where it is referenced:** this file only.
-
-### FU-47: Fill in the court details and the next date from eCourts by CNR number
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
-- **Area:** court details and the hearing diary (India profile).
-- **Priority:** Low.
-- **Today:** the lawyer types the court details and every hearing date by hand (the owner chose manual entry). The
-  CNR number is stored and checked for its form only.
-- **Why it matters:** eCourts publishes the case status and the next date for a CNR number; reading it would save
-  typing and catch a date the lawyer missed.
-- **Proposal:** first check whether a permitted, stable interface exists (the eCourts services have no public API
-  for third parties; scraping their pages is fragile and may breach their terms) and ask the product owner. If one
-  exists: a *Fetch from eCourts* button that proposes the details and the next date for the lawyer to confirm,
-  never an automatic overwrite.
-- **Size:** Medium to Large, depending on the interface.
-- **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
-- **Where it is referenced:** this file only.
-
-### FU-48: A private calendar subscription link that stays up to date
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
-- **Area:** the calendar (`GET /api/hearings/upcoming.ics`).
-- **Priority:** Low.
-- **Today:** *Add to my calendar* downloads an `.ics` file of one hearing or of every upcoming hearing (the owner chose
-  this over a live feed on 2026-11-16). A hearing added or moved later reaches Google Calendar or Outlook only when
-  the user downloads and imports again (the stable `UID` lets some calendars update the event).
-- **Why it matters:** a subscribed calendar follows every change by itself.
-- **Proposal:** a per-user secret feed URL (`/api/calendar/<token>.ics`, the token stored only hashed, shown once,
-  revocable and audited), served without a session cookie and rate-limited; a security review first, since the URL
-  then carries the case titles to whoever holds it.
-- **Size:** Medium.
-- **How to check it once done:** backend tests of the token (hash only, revocation, another firm's token, rate limit)
-  and a manual subscription in Google Calendar.
-- **Where it is referenced:** this file only.
-
-## Done
 
 ### FU-33: Linux baselines of the key screens and a CI run
 

@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { documentKeys, type DocumentDetail } from '../../api/documents';
 import { makeCaseDetail } from '../../features/cases/__tests__/caseFixtures';
 import {
@@ -9,6 +9,7 @@ import {
   makePage,
   PAGE_ONE_TEXT,
 } from '../../features/documents/__tests__/documentFixtures';
+import { FLOW_TEXT_STORAGE_KEY } from '../../features/documents/useFlowText';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { IN_SAMPLE_TEXT, makeChunk, makeIndiaFirm, makeMe, makeMeta } from '../../test/fixtures';
 import { LocationDisplay, renderWithProviders } from '../../test/utils';
@@ -123,6 +124,53 @@ describe('DocumentPage', () => {
     expect(highlighted).toHaveAttribute('data-chunk-id', 'ch-2b');
     expect(highlighted).toHaveTextContent('Keresési találat:');
     expect(highlighted).not.toHaveTextContent('Hivatkozott szakasz');
+  });
+
+  it("marks the words a search hit's query matched (server ranges), and keeps the query on other pages", async () => {
+    const text = makePage(2).text;
+    const at = (word: string): [number, number] => [text.indexOf(word), text.indexOf(word) + word.length];
+    const api = setup();
+    api.on('GET', `${DOC_PATH}/pages/2`, (request) => {
+      const base = makePage(2);
+      if (!request.url.searchParams.get('q')) return jsonResponse(base);
+      const [first, second] = base.chunks;
+      return jsonResponse({
+        ...base,
+        chunks: [
+          { ...first!, matches: [at('díj')] },
+          { ...second!, matches: [at('Késedelmes'), at('kamat')] },
+        ],
+      });
+    });
+    const { user } = render('?page=2&chunk=ch-2b&from=search&q=k%C3%A9sedelmes%20or%20d%C3%ADj%20or%20kamat');
+    await waitFor(() => expect(pageText().querySelectorAll('mark[data-search-match]')).toHaveLength(3));
+    expect(api.callsTo('GET', `${DOC_PATH}/pages/2`)[0]?.url.searchParams.get('q')).toBe('késedelmes or díj or kamat');
+    const marks = [...pageText().querySelectorAll('mark[data-search-match]')].map((mark) => mark.textContent);
+    expect(marks).toEqual(['díj', 'Késedelmes', 'kamat']);
+    // The opened passage stays highlighted and announced as a search hit; its text is complete.
+    const highlighted = pageText().querySelector('[data-highlighted="true"]');
+    expect(highlighted).toHaveAttribute('data-chunk-id', 'ch-2b');
+    expect(highlighted).toHaveTextContent('Keresési találat:');
+    expect(highlighted).toHaveTextContent('4.3. Késedelmes fizetés esetén kamat jár.');
+    expect(highlighted?.querySelectorAll('mark[data-search-match]')).toHaveLength(2);
+
+    // Another page keeps the query, so its matches are marked too.
+    await user.click(screen.getByRole('button', { name: 'Előző oldal' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('page=1'));
+    expect(screen.getByTestId('location')).toHaveTextContent('q=k%C3%A9sedelmes+or+d%C3%ADj+or+kamat');
+    await waitFor(() =>
+      expect(api.callsTo('GET', `${DOC_PATH}/pages/1`).at(-1)?.url.searchParams.get('q')).toBe(
+        'késedelmes or díj or kamat',
+      ),
+    );
+  });
+
+  it('asks for no matches and marks nothing without a query', async () => {
+    const api = setup();
+    render('?page=2&chunk=ch-2b&from=search');
+    await waitFor(() => expect(pageText()).toHaveTextContent('Késedelmes fizetés'));
+    expect(api.callsTo('GET', `${DOC_PATH}/pages/2`)[0]?.url.search).toBe('');
+    expect(pageText().querySelectorAll('mark')).toHaveLength(0);
   });
 
   it('finds the page of a ?chunk= link without a page via the chunk endpoint', async () => {
@@ -555,6 +603,68 @@ describe('DocumentPage', () => {
       expect(await screen.findByText(tooltip)).toBeInTheDocument();
     },
   );
+
+  it('flows the line breaks of a PDF page by default, and shows the original lines when switched off', async () => {
+    const text = 'Első sor, amely\nfolytatódik.\n\n2. pont\nfolytatása.';
+    const split = text.indexOf('\n\n');
+    const page = makePage(1, {
+      text,
+      chunks: [
+        { id: 'ch-1a', chunk_index: 0, char_start: 0, char_end: split },
+        { id: 'ch-1b', chunk_index: 1, char_start: split + 2, char_end: text.length },
+      ],
+    });
+    setup().on('GET', `${DOC_PATH}/pages/1`, page);
+    const { user, unmount } = render('?page=1&chunk=ch-1b');
+    const flow = await screen.findByRole('switch', { name: 'Folyó szöveg' });
+    expect(flow).toBeChecked();
+    await waitFor(() => expect(pageText()).toHaveAttribute('data-flow-text', 'true'));
+    const firstBlock = (): string | null | undefined => pageText().querySelector('[data-chunk-id="ch-1a"]')?.textContent;
+    expect(firstBlock()).toContain('Első sor, amely folytatódik.');
+    // The opened passage is still the one highlighted: the offsets are those of the stored text.
+    const highlighted = pageText().querySelector('[data-highlighted="true"]');
+    expect(highlighted).toHaveAttribute('data-chunk-id', 'ch-1b');
+    expect(highlighted?.textContent).toContain('2. pont folytatása.');
+
+    await user.click(flow);
+    expect(flow).not.toBeChecked();
+    expect(pageText()).not.toHaveAttribute('data-flow-text');
+    expect(firstBlock()).toContain('Első sor, amely\nfolytatódik.');
+    expect(window.localStorage.getItem(FLOW_TEXT_STORAGE_KEY)).toBe('0');
+    unmount();
+
+    // Remembered on this device.
+    setup().on('GET', `${DOC_PATH}/pages/1`, page);
+    render('?page=1');
+    expect(await screen.findByRole('switch', { name: 'Folyó szöveg' })).not.toBeChecked();
+  });
+
+  it('works without browser storage, and offers no flow text for Word paragraphs', async () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    try {
+      setup();
+      const { user, unmount } = render();
+      const flow = await screen.findByRole('switch', { name: 'Folyó szöveg' });
+      expect(flow).toBeChecked();
+      await user.click(flow);
+      expect(flow).not.toBeChecked();
+      unmount();
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+
+    setupIndia(marathiAsEnglish({ warnings: [] }));
+    renderIndia();
+    await waitFor(() => expect(pageText()).toHaveTextContent(IN_SAMPLE_TEXT.mr));
+    expect(screen.queryByRole('switch', { name: 'Flow text' })).not.toBeInTheDocument();
+    expect(pageText()).not.toHaveAttribute('data-flow-text');
+  });
 
   it('counts a Word file in paragraph blocks in the header, not pages', async () => {
     setupIndia(

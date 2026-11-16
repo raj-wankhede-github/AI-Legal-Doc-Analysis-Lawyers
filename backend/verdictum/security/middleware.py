@@ -11,11 +11,12 @@ For every HTTP request:
    ``multipart/form-data`` (uploads) gets ``max_upload_bytes`` + 1 MiB (``413 file_too_large``). Enforced both
    on ``Content-Length`` and on the actual streamed bytes (chunked bodies cannot bypass it).
 4. **Security headers** — CSP, nosniff, frame-ancestors/X-Frame-Options, Referrer-Policy, Permissions-Policy,
-   COOP/CORP, HSTS (when cookies are Secure) and ``Cache-Control: no-store`` on ``/api``.
+   COOP/CORP, HSTS (when cookies are Secure) and ``Cache-Control: no-store`` on ``/api`` (``private,
+   no-store`` on the calendar subscription feed ``/api/calendar/…``).
 5. **Last-resort 500** — unexpected exceptions produce the generic error envelope (no internals) *with*
    headers and request id, then are re-raised so the server still logs them.
 6. **Access log** — one JSON line per request (method, redacted path, status, duration, user id).
-   Invitation tokens in paths are redacted; query strings are never logged.
+   Invitation tokens and calendar subscription tokens in paths are redacted; query strings are never logged.
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ logger = logging.getLogger("verdictum.access")
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _INVITATION_PATH_RE = re.compile(r"^(/api/invitations/)[^/]+")
+# The private calendar subscription feed (FU-48): ``/api/calendar/<token>.ics``.
+CALENDAR_FEED_PREFIX = "/api/calendar/"
+_CALENDAR_FEED_PATH_RE = re.compile(r"^(/api/calendar/)[^/]+")
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -84,7 +88,8 @@ class PayloadTooLarge(HTTPException):
 
 
 def redact_path(path: str) -> str:
-    return _INVITATION_PATH_RE.sub(r"\1[redacted]", path)
+    path = _INVITATION_PATH_RE.sub(r"\1[redacted]", path)
+    return _CALENDAR_FEED_PATH_RE.sub(r"\1[redacted]", path)
 
 
 class SecurityMiddleware:
@@ -122,7 +127,9 @@ class SecurityMiddleware:
         if self.settings.cookie_secure:
             headers.append(("Strict-Transport-Security", "max-age=63072000; includeSubDomains"))
         if path == "/api" or path.startswith("/api/"):
-            headers.append(("Cache-Control", "no-store"))
+            # The calendar feed carries a user's hearings without a session: no shared cache may keep it.
+            private = path.startswith(CALENDAR_FEED_PREFIX)
+            headers.append(("Cache-Control", "private, no-store" if private else "no-store"))
             headers.append(("Pragma", "no-cache"))
         return headers
 

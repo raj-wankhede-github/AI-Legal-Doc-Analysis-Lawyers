@@ -336,7 +336,7 @@ export function makeRun(overrides: Partial<AnalysisRun> & Pick<AnalysisRun, 'id'
     instructions: null,
     result: succeeded ? RESULTS[overrides.step] : null,
     context_info: succeeded
-      ? { included_passages: 38, total_passages: 38, truncated: false, estimated_tokens: 21450 }
+      ? { included_passages: 38, total_passages: 38, truncated: false, estimated_tokens: 21450, excluded_duplicates: 0 }
       : null,
     model: succeeded ? 'claude-opus-5-5' : null,
     prompt_version: PROMPTS[overrides.step],

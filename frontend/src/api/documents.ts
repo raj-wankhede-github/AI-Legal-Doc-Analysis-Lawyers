@@ -77,6 +77,11 @@ export interface PageChunk {
   chunk_index: number;
   char_start: number;
   char_end: number;
+  /**
+   * Only when the page was asked for with a search query (`?q=`): the `[start, end)` spans of the words the
+   * search matches in this passage, as offsets into the page `text`, computed by the server's search matching.
+   */
+  matches?: [number, number][];
 }
 
 /** `GET /api/documents/{id}/pages/{page_no}`. */
@@ -113,6 +118,25 @@ export interface SearchResponse {
   ignored_words?: string[];
 }
 
+/** The case of a hit of `GET /api/search`. */
+export interface SearchHitCase {
+  id: Id;
+  title: string;
+  reference_no: string | null;
+  status: 'open' | 'closed' | 'archived';
+}
+
+/** A hit of `GET /api/search`: a case search hit with its case. */
+export interface SearchAllHit extends SearchHit {
+  case: SearchHitCase;
+}
+
+/** `GET /api/search`: the best hits across the documents of the user's cases, best first (no total). */
+export interface SearchAllResponse {
+  items: SearchAllHit[];
+  ignored_words?: string[];
+}
+
 /** Server-side limits mirrored for client-side validation (the server stays authoritative). */
 export const SEARCH_MIN_LENGTH = 2;
 export const SEARCH_MAX_LENGTH = 200;
@@ -122,6 +146,9 @@ export const SEARCH_MAX_LENGTH = 200;
  */
 export const SEARCH_LIMIT = 20;
 export const SEARCH_FETCH_LIMIT = SEARCH_LIMIT + 1;
+/** Hits shown by the search across the user's cases; one more is requested, as for a case search. */
+export const SEARCH_ALL_LIMIT = 30;
+export const SEARCH_ALL_FETCH_LIMIT = SEARCH_ALL_LIMIT + 1;
 export const DOCUMENT_POLL_INTERVAL_MS = 2_000;
 
 // ---------------------------------------------------------------------------------------------
@@ -136,9 +163,12 @@ export const documentKeys = {
    * stores new pages (a language change, a retried job), so text cached for an earlier run is never shown for a
    * newer one, in this tab or after another tab or user had the document processed again.
    */
-  page: (documentId: string, pageNo: number, processedAt: string | null) =>
-    ['documents', documentId, 'pages', pageNo, processedAt] as const,
+  page: (documentId: string, pageNo: number, processedAt: string | null, q = '') =>
+    ['documents', documentId, 'pages', pageNo, processedAt, q] as const,
   search: (caseId: string, q: string) => ['cases', caseId, 'search', q] as const,
+  /** The search across the user's cases (`GET /api/search`); `searchAllPrefix` matches every query of it. */
+  searchAll: (q: string) => ['search-all', q] as const,
+  searchAllPrefix: ['search-all'] as const,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -284,8 +314,12 @@ export const documentsApi = {
     api.get<CaseDocument[]>(apiPath`/api/cases/${caseId}/documents`, { signal }),
   get: (documentId: string, signal?: AbortSignal) =>
     api.get<DocumentDetail>(apiPath`/api/documents/${documentId}`, { signal }),
-  page: (documentId: string, pageNo: number, signal?: AbortSignal) =>
-    api.get<DocumentPageText>(apiPath`/api/documents/${documentId}/pages/${pageNo}`, { signal }),
+  /** A page's text and passages; with `q` (a search hit's query) each passage also carries its search `matches`. */
+  page: (documentId: string, pageNo: number, signal?: AbortSignal, q?: string) =>
+    api.get<DocumentPageText>(apiPath`/api/documents/${documentId}/pages/${pageNo}`, {
+      query: q ? { q } : undefined,
+      signal,
+    }),
   remove: (documentId: string) => api.delete(apiPath`/api/documents/${documentId}`),
   /**
    * `PATCH /api/documents/{id}`: process the document again in another content language (OCR,
@@ -299,6 +333,9 @@ export const documentsApi = {
       query: { q, limit: SEARCH_FETCH_LIMIT },
       signal,
     }),
+  /** `GET /api/search`: the documents of every case the user is a member of. */
+  searchAll: (q: string, signal?: AbortSignal) =>
+    api.get<SearchAllResponse>('/api/search', { query: { q, limit: SEARCH_ALL_FETCH_LIMIT }, signal }),
   upload: uploadDocument,
 };
 
@@ -350,11 +387,13 @@ export function useDocumentPage(
   document: Pick<CaseDocument, 'id' | 'processed_at'> | undefined,
   pageNo: number | null,
   enabled = true,
+  /** A search query whose matches the passages should carry (`?q=` of a search hit); empty: none. */
+  q = '',
 ) {
   const documentId = document?.id ?? '';
   return useQuery({
-    queryKey: documentKeys.page(documentId, pageNo ?? 0, document?.processed_at ?? null),
-    queryFn: ({ signal }) => documentsApi.page(documentId, pageNo ?? 0, signal),
+    queryKey: documentKeys.page(documentId, pageNo ?? 0, document?.processed_at ?? null, q),
+    queryFn: ({ signal }) => documentsApi.page(documentId, pageNo ?? 0, signal, q || undefined),
     enabled: enabled && !!documentId && pageNo !== null && pageNo > 0,
     staleTime: 5 * 60_000,
   });
@@ -367,6 +406,17 @@ export function useCaseSearch(caseId: string, query: string) {
     queryKey: documentKeys.search(caseId, q),
     queryFn: ({ signal }) => documentsApi.search(caseId, q, signal),
     enabled: !!caseId && q.length >= SEARCH_MIN_LENGTH && q.length <= SEARCH_MAX_LENGTH,
+    staleTime: 30_000,
+  });
+}
+
+/** Full-text search across the documents of the user's cases; disabled until the query is long enough. */
+export function useSearchAll(query: string) {
+  const q = query.trim();
+  return useQuery({
+    queryKey: documentKeys.searchAll(q),
+    queryFn: ({ signal }) => documentsApi.searchAll(q, signal),
+    enabled: q.length >= SEARCH_MIN_LENGTH && q.length <= SEARCH_MAX_LENGTH,
     staleTime: 30_000,
   });
 }
@@ -388,6 +438,7 @@ export function useUpdateDocumentLanguage(caseId: string, documentId: string) {
       queryClient.invalidateQueries({ queryKey: documentKeys.detail(documentId), exact: true }),
       queryClient.invalidateQueries({ queryKey: documentKeys.list(caseId) }),
       queryClient.invalidateQueries({ queryKey: ['cases', caseId, 'search'] }),
+      queryClient.invalidateQueries({ queryKey: documentKeys.searchAllPrefix }),
     ]);
   };
   return useMutation({
@@ -411,6 +462,7 @@ export function useDeleteDocument(caseId: string) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: documentKeys.list(caseId) }),
         queryClient.invalidateQueries({ queryKey: ['cases', caseId, 'search'] }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.searchAllPrefix }),
         queryClient.invalidateQueries({ queryKey: caseKeys.detail(caseId), exact: true }),
         queryClient.invalidateQueries({ queryKey: caseKeys.lists() }),
       ]);

@@ -1190,7 +1190,7 @@ export async function createUser(browser: Browser, admin: Page, options: NewUser
 // ---------------------------------------------------------------------------------------------
 
 /** Tabs of the case page (`/cases/:id/:tab`); the overview is `/cases/:id`. */
-export type CaseTab = 'documents' | 'analysis' | 'qa' | 'drafts' | 'members';
+export type CaseTab = 'documents' | 'analysis' | 'qa' | 'drafts' | 'members' | 'hearings';
 
 /**
  * The case tab `tab`, named in `language` (default: the run's language; its accessible name may end with a

@@ -9,6 +9,7 @@ e-mail off, moved or deleted hearings and mail errors are handled. The mail serv
 
 from __future__ import annotations
 
+import io
 import logging
 import smtplib
 from collections.abc import Callable
@@ -20,9 +21,9 @@ from sqlalchemy import select
 from tests.factories import make_case, make_user, run_jobs
 from tests.fixtures.ingestion.builders import World, make_world
 from tests.test_budget_alerts import SMTP, FakeMailServer, install_fake_smtp
-from verdictum import jobs
+from verdictum import cli, jobs
 from verdictum.config import Settings, override_settings
-from verdictum.models import Case, Hearing, Job
+from verdictum.models import AuditEvent, Case, Hearing, Job
 from verdictum.services import hearing_reminders
 from verdictum.services.hearing_reminders import (
     HEARING_REMINDER_JOB,
@@ -126,6 +127,43 @@ def test_tomorrows_hearings_of_open_cases_are_queued_once_per_member(db, app, in
     assert [job.payload["hearing_ids"] for job in _jobs(db)[2:]] == [[str(late.id)]] * 2
 
 
+def test_a_member_who_switched_the_reminders_off_gets_no_job(db, app, india, mail_on, mail_server):
+    """FU-46: the hearing is claimed as usual; the member who switched the e-mails off gets no job."""
+    india.editor.hearing_reminders = False
+    db.commit()
+    hearing = _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1
+    assert sorted(job.payload["user_id"] for job in _jobs(db)) == sorted(
+        [str(india.owner.id), str(india.viewer.id)]
+    )
+    db.expire_all()
+    assert db.get(Hearing, hearing.id).reminder_queued_at is not None
+    run_jobs(app)
+    assert sorted(mail_server.recipients()) == sorted([india.owner.email, india.viewer.email])
+    # switched on again: from the next claim on (a moved or new hearing), not for the one claimed already
+    india.editor.hearing_reminders = True
+    db.commit()
+    assert _queue(app, mail_on, DUE.replace(hour=15)) == 0
+    _hearing(db, india.case, at=time(15, 0))
+    assert _queue(app, mail_on, DUE.replace(hour=16)) == 1
+    assert str(india.editor.id) in [job.payload["user_id"] for job in _jobs(db)[2:]]
+
+
+def test_a_member_who_switches_them_off_after_queueing_gets_no_email(
+    db, app, india, mail_on, mail_server, caplog
+):
+    _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1
+    india.owner.hearing_reminders = False
+    db.commit()
+    with caplog.at_level(logging.INFO):
+        assert run_jobs(app) == 3
+    assert sorted(mail_server.recipients()) == sorted([india.editor.email, india.viewer.email])
+    [skipped] = [r for r in caplog.records if r.getMessage() == "hearing_reminder.switched_off"]
+    assert skipped.user_id == str(india.owner.id)
+    assert india.owner.email not in caplog.text
+
+
 def test_hungarian_firms_get_no_reminders(db, app, mail_on, frozen_time):
     world = make_world(db)
     _hearing(db, world.case, date(2026, 11, 17))
@@ -226,6 +264,8 @@ def test_each_member_gets_one_email_without_the_case_title(db, app, india, mail_
     assert lines[first + 2] == "- 10:30, Civil Judge Senior Division, Pune, court hall 4"
     assert f"{mail_on.public_url}/cases/{india.case.id}/hearings" in body
     assert f"{mail_on.public_url}/calendar" in body
+    # how to stop them (FU-46): the sentence and the page, as the last lines
+    assert lines[-2:] == [TEXTS["en"].opt_out, f"{mail_on.public_url}/account/security"]
     for private in ("Shinde", "Kulkarni", "Suresh", "Cross-examination", india.case.title):
         assert private not in body and private not in str(message["Subject"])
     sent = [r for r in caplog.records if r.getMessage() == "hearing_reminder.sent"]
@@ -262,7 +302,9 @@ def test_the_email_is_written_in_the_members_language(
 def test_every_language_has_the_same_fields_and_its_own_full_stop() -> None:
     assert set(TEXTS) == {"en", "hu", "hi", "mr"}
     assert TEXTS["hi"].privacy_note.endswith("।") and TEXTS["hi"].footer.endswith("।")
+    assert TEXTS["hi"].opt_out.endswith("।")
     assert TEXTS["mr"].privacy_note.endswith(".") and "।" not in "".join(vars(TEXTS["mr"]).values())
+    assert TEXTS["mr"].opt_out.endswith(".")
 
 
 def test_a_member_who_left_the_case_or_a_closed_case_gets_nothing(db, app, india, mail_on, mail_server):
@@ -351,3 +393,59 @@ def test_the_handler_is_registered_with_the_worker() -> None:
     jobs.load_handlers()
     assert jobs.get_registration(HEARING_REMINDER_JOB) is not None
     assert hearing_reminders.send_hearing_reminder is not None
+
+
+# --------------------------------------------------------------------------- the CLI testing aid (FU-45)
+def _run_cli(settings: Settings, *args: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    code = cli.main(list(args), settings=settings, stdout=out, stderr=err)
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_the_cli_testing_aid_queues_tomorrows_reminders_before_the_reminder_hour(
+    db, app, india, mail_on, mail_server, frozen_time
+):
+    """``queue-hearing-reminders`` claims and queues what the worker's pass would at 18:00, at any hour."""
+    morning = datetime(2026, 11, 16, 5, 0, tzinfo=UTC)  # 10:30 in Kolkata: the worker's pass still waits
+    frozen_time.set(morning)
+    _hearing(db, india.case, at=time(10, 30))
+    _hearing(db, india.case, date(2026, 11, 18))  # the day after tomorrow: not yet
+    assert _queue(app, mail_on, morning) == 0
+    slug = f" {india.firm.slug.upper()} "  # trimmed and lower-cased
+    code, out, err = _run_cli(mail_on, "queue-hearing-reminders", "--firm-slug", slug)
+    assert (code, err) == (0, "")
+    assert out == (
+        f"Queued the reminders of 1 hearing(s) on 2026-11-17 in firm {india.firm.slug} "
+        "(the worker sends them; testing aid)\n"
+    )
+    queued = _jobs(db)
+    assert len(queued) == 3 and {job.payload["date"] for job in queued} == {"2026-11-17"}
+    assert run_jobs(app) == 3 and len(mail_server.sent) == 3
+    # claimed once: a second run, and the worker's own pass at 18:00, queue nothing more
+    assert _run_cli(mail_on, "queue-hearing-reminders", "--firm-slug", india.firm.slug)[1].startswith(
+        "Queued the reminders of 0 hearing(s) on 2026-11-17"
+    )
+    assert _queue(app, mail_on) == 0 and len(_jobs(db)) == 3
+    db.expire_all()
+    assert db.scalars(select(AuditEvent).where(AuditEvent.action.like("hearing%"))).all() == []
+
+
+def test_the_cli_testing_aid_refuses_what_would_send_nothing(db, app, india, mail_on, make_settings):
+    _hearing(db, india.case)
+    hungarian = make_world(db)
+    no_diary = f"error: the legal profile of firm {hungarian.firm.slug} keeps no hearing diary"
+    mail_off = "error: e-mail is off (VERDICTUM_SMTP_HOST is empty): no reminder would be sent"
+    reminders_off = "error: hearing reminders are switched off (VERDICTUM_HEARING_REMINDERS_ENABLED=false)"
+    for settings, slug, message in (
+        (mail_on, "no-such-firm", "error: no firm with the slug 'no-such-firm'"),
+        (mail_on, hungarian.firm.slug, no_diary),
+        (make_settings(), india.firm.slug, mail_off),
+        (make_settings(**SMTP, hearing_reminders_enabled=False), india.firm.slug, reminders_off),
+    ):
+        assert _run_cli(settings, "queue-hearing-reminders", "--firm-slug", slug) == (2, "", message + "\n")
+    assert _jobs(db) == []
+    db.expire_all()
+    assert db.scalars(select(Hearing.reminder_queued_at)).all() == [None]
+    with pytest.raises(SystemExit) as excinfo:  # the slug is required (argparse, exit status 2 as well)
+        cli.main(["queue-hearing-reminders"], settings=mail_on)
+    assert excinfo.value.code == 2

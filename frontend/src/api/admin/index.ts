@@ -12,8 +12,9 @@
  * Security notes:
  * - `invite_url` (contains the one-time invitation token) is returned only by the create call.
  *   It is never written to the query cache; the invitations list never contains tokens.
- * - The audit CSV export is a plain GET (cookies + SameSite=Strict); it is downloaded through
- *   {@link downloadAuditCsv} so errors (rate limit, expired session) are reported in the UI.
+ * - The CSV exports (audit log, AI usage) are plain GETs (cookies + SameSite=Strict); they are downloaded
+ *   through {@link downloadAuditCsv} and {@link downloadUsageCsv} so errors (rate limit, expired session)
+ *   are reported in the UI.
  */
 import { aiSettingsApi } from './aiSettings';
 import { auditApi } from './audit';
@@ -25,6 +26,7 @@ import { usersApi } from './users';
 
 export * from './aiSettings';
 export * from './audit';
+export * from './csvExport';
 export * from './jobs';
 export * from './keys';
 export * from './settings';

@@ -704,10 +704,14 @@ test('27 job monitor: a failed processing job retried', async ({ page }) => {
       await expect(row).toContainText(tr('admin:jobs.attempts', { attempts: failed.attempts, max: failed.max_attempts }));
       await expect(row).toContainText(tr('errors:docx_unreadable'));
       await expect(row).toContainText(failed.last_error ?? 'docx_unreadable');
-      await expect(row.getByRole('link', { name: tr('admin:jobs.open_case'), exact: true })).toHaveAttribute(
+      // The case's title is the link to the case, the subject names the file, and the admin who uploaded it
+      // started the job (FU-40).
+      await expect(row.getByRole('link', { name: `End-to-end ${reference}`, exact: true })).toHaveAttribute(
         'href',
         `/cases/${created.id}`,
       );
+      await expect(row.getByTestId('job-subject')).toHaveText(tr('admin:jobs.subject.document', { name: file.name }));
+      await expect(row.getByTestId('job-started-by')).toBeVisible();
       // Under Succeeded: the readable file's job, with no retry; not the failed one.
       await tabs.getByRole('tab', { name: tr('admin:jobs.tabs.succeeded'), exact: true }).click();
       await expect(page).toHaveURL(/[?&]status=succeeded(&|$)/);

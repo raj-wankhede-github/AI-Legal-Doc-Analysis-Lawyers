@@ -113,6 +113,21 @@ class CalendarResponse(BaseModel):
     date_to: date
 
 
+class HearingFeedStatus(BaseModel):
+    """``GET /api/hearings/feed``: whether the caller has a calendar subscription link (never the link)."""
+
+    active: bool
+    created_at: datetime | None
+    last_used_at: datetime | None
+
+
+class HearingFeedCreated(BaseModel):
+    """``POST /api/hearings/feed``: the new subscription link, shown this once."""
+
+    url: str
+    created_at: datetime
+
+
 # ``PATCH`` fields that may not be set to ``null`` (the column is NOT NULL).
 NON_NULLABLE_HEARING_FIELDS = frozenset({"hearing_date"})
 
@@ -124,6 +139,8 @@ __all__ = [
     "CalendarHearing",
     "CalendarResponse",
     "HearingCreate",
+    "HearingFeedCreated",
+    "HearingFeedStatus",
     "HearingList",
     "HearingOut",
     "HearingUpdate",

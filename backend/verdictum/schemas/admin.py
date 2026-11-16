@@ -87,13 +87,17 @@ class AdminUser(BaseModel):
 
 
 class AdminUserUpdate(StrictRequest):
+    """Body of ``PATCH /admin/users/{id}``: at least one of ``role``, ``is_active`` and ``email`` (the new
+    sign-in address, normalized like an invitation's)."""
+
     role: FirmRole | None = None
     is_active: bool | None = None
+    email: Email | None = None
 
     @model_validator(mode="after")
     def _at_least_one(self) -> AdminUserUpdate:
-        if self.role is None and self.is_active is None:
-            raise ValueError("provide role and/or is_active")
+        if self.role is None and self.is_active is None and self.email is None:
+            raise ValueError("provide role, is_active and/or email")
         return self
 
 
@@ -381,6 +385,20 @@ class AuditEntry(BaseModel):
 
 
 # =========================================================================== jobs
+JobSubjectKind = Literal["document", "draft", "analysis"]
+
+
+class AdminJobSubject(BaseModel):
+    """What a job works on, looked up in the admin's firm: a document (``label`` its file name), a draft (its
+    title) or an analysis run (its step: ``facts``, ``issues`` or ``evidence``). ``deleted`` is true, with
+    ``label`` null, when the object no longer exists in the firm."""
+
+    kind: JobSubjectKind
+    id: uuid.UUID | None
+    label: str | None
+    deleted: bool
+
+
 class AdminJob(APIModel):
     id: uuid.UUID
     kind: str
@@ -392,6 +410,11 @@ class AdminJob(APIModel):
     run_after: datetime
     created_at: datetime
     finished_at: datetime | None
+    # Resolved in the admin's firm (FU-40): the case's title, the job's subject and the user who started the
+    # work (null when unknown, e.g. a budget alert, or no longer in the firm).
+    case_title: str | None = None
+    subject: AdminJobSubject | None = None
+    started_by: UserRef | None = None
 
 
 # =========================================================================== taxonomy
@@ -451,6 +474,7 @@ class TaxonomyUpdate(StrictRequest):
 __all__ = [
     "AdminInvitation",
     "AdminJob",
+    "AdminJobSubject",
     "AdminTaxonomyItem",
     "AdminUser",
     "AdminUserUpdate",

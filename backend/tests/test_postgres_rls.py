@@ -77,7 +77,7 @@ from verdictum.models import (
     Template,
     User,
 )
-from verdictum.services.search import search_statement
+from verdictum.services.search import search_all_statement, search_statement
 from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, sql_unicode_literal
 from verdictum.worker import run_maintenance
 
@@ -612,6 +612,26 @@ def test_fts_search_under_rls_uses_an_index(rls_env: RlsEnv, profile: str) -> No
         )  # documents WHY the GIN index is bypassed under RLS
     finally:
         leak.close()
+
+
+@pytest.mark.parametrize("profile", sorted(SEARCH_PROFILES))
+def test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only(
+    rls_env: RlsEnv, profile: str
+) -> None:
+    """``GET /api/search`` (FU-35): the statement over the user's member cases finds the chunks of the
+    tenant's case of each profile; another firm's user and firm ids find nothing under this tenant (the
+    application's firm filter and RLS both)."""
+    languages, query, _ = SEARCH_PROFILES[profile]
+    a, b = rls_env.firm_a, rls_env.firm_b
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _set_tenant_sql(conn, a.firm_id)
+        statement = search_all_statement(query, languages, firm_id=a.firm_id, user_id=a.user_id)
+        assert statement is not None
+        rows = list(conn.execute(statement))
+        assert {row.id for row in rows} == _expected_chunks(profile, a)
+        assert {row.case_id for row in rows} == {a.case_id}
+        other = search_all_statement(query, languages, firm_id=b.firm_id, user_id=b.user_id)
+        assert list(conn.execute(other)) == []
 
 
 @pytest.mark.parametrize("profile", sorted(SEARCH_PROFILES))
@@ -1386,3 +1406,151 @@ def test_hearing_reminders_are_queued_per_firm_as_the_app_role(rls_env: RlsEnv, 
             assert session.scalars(select(Hearing.reminder_queued_at)).all() == [None]
     finally:
         engine.dispose()
+
+
+# --------------------------------------------------------------------------- calendar subscription (FU-48)
+def test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_role(
+    rls_env: RlsEnv, tmp_path: Path
+) -> None:
+    """``GET /api/calendar/<token>.ics`` as the application role: no session, so no auth dependency sets the
+    tenant. ``users`` has no RLS, so the token's hash finds the user; the endpoint then scopes the session to
+    the user's firm, so their hearings are found (unscoped, RLS would hide them and the feed would be empty)
+    and no other firm's hearing can appear."""
+    from verdictum.services import hearing_feed
+
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    override_settings(settings)
+    app = create_app(settings)
+    factory: sessionmaker[Session] = app.state.session_factory
+    day = timeutils.utcnow().date() + timedelta(days=30)
+    try:
+        with factory() as session:
+            firm = Firm(
+                id=uuid.uuid4(),
+                name="Kale RLS Associates",
+                slug=f"kale-rls-{uuid.uuid4().hex[:6]}",
+                legal_profile="in",
+                default_content_language="en",
+            )
+            session.add(firm)
+            session.commit()
+            set_tenant(session, firm.id)
+            user = make_user(session, firm, role="lawyer", full_name="Adv. Neha Kale")
+            case = Case(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                title="Kale v. Shirke Feed Case",
+                case_type="civil",
+                procedural_stage="evidence",
+                content_language="en",
+                created_by_id=user.id,
+            )
+            session.add(case)
+            session.flush()
+            session.add(
+                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+            )
+            session.add(
+                Hearing(
+                    id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, hearing_date=day, created_by_id=user.id
+                )
+            )
+            token, _created = hearing_feed.create_feed(session, user=user)
+            session.commit()
+        client = ApiClient(app)  # no sign-in, no cookies
+        response = client.get(f"/api/calendar/{token}.ics")
+        assert response.status_code == 200, response.text
+        assert response.text.count("BEGIN:VEVENT") == 1
+        assert "Kale v. Shirke Feed Case" in response.text
+        assert client.get(f"/api/calendar/{token[:-1]}x.ics").status_code == 404
+        client.close()
+        with factory() as session:
+            stored = session.get(User, user.id)
+            assert stored is not None and stored.calendar_feed_used_at is not None
+            set_tenant(session, firm.id)
+            assert session.scalars(select(AuditEvent.action).where(AuditEvent.firm_id == firm.id)).all() == [
+                "hearing.feed_created"
+            ]
+    finally:
+        app.state.engine.dispose()
+        override_settings(None)
+
+
+# --------------------------------------------------------------------------- queue-hearing-reminders (FU-45)
+def test_cli_queue_hearing_reminders_runs_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """The testing aid ``queue-hearing-reminders`` connected as the application role: it finds the firm
+    (``firms`` has no RLS), then claims and queues tomorrow's hearings under that firm's tenant, whatever the
+    hour; the Hungarian firms (A and B) are refused and their hearings left alone."""
+    from zoneinfo import ZoneInfo
+
+    from verdictum.services.hearing_reminders import HEARING_REMINDER_JOB
+
+    settings = build_test_settings(
+        tmp_path,
+        database_url=rls_env.app_url.render_as_string(hide_password=False),
+        smtp_host="mail.example.invalid",
+        smtp_from="verdictum@example.invalid",
+    )
+    tomorrow = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)
+    factory = make_session_factory(rls_env.app_engine)
+    with factory() as session:
+        firm = Firm(
+            id=uuid.uuid4(),
+            name="Gokhale RLS Associates",
+            slug=f"gokhale-rls-{uuid.uuid4().hex[:6]}",
+            legal_profile="in",
+            default_content_language="en",
+        )
+        session.add(firm)
+        session.commit()
+        set_tenant(session, firm.id)
+        user = make_user(session, firm, role="lawyer", full_name="Adv. Asha Gokhale")
+        case = Case(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            title="Gokhale v. Bhide",
+            case_type="civil",
+            procedural_stage="evidence",
+            content_language="en",
+            created_by_id=user.id,
+        )
+        session.add(case)
+        session.flush()
+        session.add(
+            CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+        )
+        hearing = Hearing(
+            id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, hearing_date=tomorrow, created_by_id=user.id
+        )
+        session.add(hearing)
+        session.commit()
+        slug, firm_id, hearing_id = firm.slug, firm.id, hearing.id
+
+    def run(firm_slug: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(
+            ["queue-hearing-reminders", "--firm-slug", firm_slug], settings=settings, stdout=out, stderr=err
+        )
+        return code, out.getvalue(), err.getvalue()
+
+    code, out, err = run(slug)
+    assert code == 0, err
+    assert out.startswith(f"Queued the reminders of 1 hearing(s) on {tomorrow.isoformat()} in firm {slug}")
+    with factory() as session:
+        set_tenant(session, firm_id)
+        stored = session.get(Hearing, hearing_id)
+        assert stored is not None and stored.reminder_queued_at is not None
+        # ``jobs`` has no RLS: other tests' reminder jobs of other firms share the database
+        queued = session.scalars(
+            select(Job).where(Job.kind == HEARING_REMINDER_JOB, Job.firm_id == firm_id)
+        ).all()
+        assert [job.payload["hearing_ids"] for job in queued] == [[str(hearing_id)]]
+        set_tenant(session, rls_env.firm_a.firm_id)
+        assert session.scalars(select(Hearing.reminder_queued_at)).all() == [None]
+    with factory() as session:
+        hungarian = session.get(Firm, rls_env.firm_a.firm_id)
+        assert hungarian is not None
+        hungarian_slug = hungarian.slug
+    assert run(hungarian_slug)[0] == 2

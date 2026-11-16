@@ -217,6 +217,7 @@ paths are under `backend/tests/` and use `file::test_name`.
 | Rotation and revocation (a plain login still revokes the browser's previous active session; "Add another account" is in [its own section](#several-accounts-in-one-browser)) | `security/sessions.py`, `api/auth.py` | `test_sessions_csrf.py::test_create_resolve_touch_and_rotate`, `test_account.py::test_password_change_rotates_session_and_revokes_others`, `test_auth_login.py::test_new_login_revokes_previous_browser_session`, `::test_logout_revokes_session_and_clears_cookies`, `test_sessions_csrf.py::test_list_and_revoke_sessions` |
 | Deactivated users lose access immediately | `api/deps.py::_resolve_auth`, `services/admin/users.py` | `test_sessions_csrf.py::test_deactivated_user_session_stops_working`, `test_admin_users.py::test_deactivation_revokes_sessions_and_blocks_login` |
 | Admin can sign a user out everywhere (`POST /api/admin/users/{user_id}/revoke-sessions`) | `services/admin/users.py::revoke_sessions` | `test_admin_users.py::test_revoke_sessions_signs_user_out_everywhere` |
+| Admin changes a user's sign-in address (`PATCH /api/admin/users/{user_id}` with `email`, since 2026-11-16): normalised like an invitation, refused while another account of any firm has it (`409 email_in_use`, no firm named), every session of the user ended (an admin's own current one kept), audited with both addresses, a notice to both addresses through the job queue (ids only in the payload) | `services/admin/users.py::update_user`, `services/email_change_notices.py` | `test_admin_user_email.py::test_an_admin_changes_a_users_address_and_ends_their_sessions`, `::test_an_address_of_another_account_in_any_firm_is_refused`, `::test_only_an_admin_of_the_same_firm_changes_an_address`, `::test_both_addresses_get_a_notice_in_the_users_language` |
 | Expired and revoked sessions purged after 30 days; old rate-limit buckets purged | `worker.py::run_maintenance` | `test_cli_worker.py::test_run_maintenance_purges_expired_state` |
 | Bootstrap CLI never takes a password on the command line (`getpass`, or `--password-stdin`) and applies the password policy | `cli.py` | `test_cli_worker.py::test_create_admin_bootstraps_firm_and_admin`, `::test_create_admin_refuses_duplicates_and_weak_passwords`, `::test_create_admin_interactive_password_mismatch` |
 
@@ -297,10 +298,11 @@ account for the whole browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-p
 | Client IP only from trusted proxy headers | `security/request_info.py` | `test_deps.py::test_client_ip_ignores_forwarded_for_unless_trusted`, `::test_user_agent_is_sanitised` |
 | Log and audit redaction | `logging.py`, `services/audit.py` | `test_core.py::test_json_formatter_includes_request_id_and_redacts_secrets`, `::test_sensitive_key_detection`, `test_audit.py::test_sensitive_details_are_redacted_and_truncated` |
 | Third-party error messages never stored or shown | `jobs.py` | `test_jobs.py::test_non_retryable_failure_hides_third_party_messages`, `test_analysis_job.py::test_unexpected_errors_fail_the_run_without_leaking_details` |
-| CSV formula injection neutralised in the audit export | `services/admin/audit.py` | `test_admin_audit.py::test_csv_export_neutralizes_formulas`, `::test_csv_export_is_audited_and_excludes_its_own_event` |
+| CSV formula injection neutralised in the audit and AI usage exports | `services/admin/audit.py`, `services/admin/usage.py` | `test_admin_audit.py::test_csv_export_neutralizes_formulas`, `::test_csv_export_is_audited_and_excludes_its_own_event`, `test_admin_usage_export.py::test_export_neutralizes_formulas`, `::test_export_never_shows_another_firms_rows_users_or_cases` |
 | Template placeholders: allow-list, single pass, no evaluation | `services/templates.py` | `test_templates_render.py::test_unknown_placeholders_are_never_evaluated`, `::test_replacement_values_are_not_rescanned`, `::test_pathological_input_is_linear_and_safe` |
-| DOCX export writes untrusted text as plain runs; no e-mails in metadata | `services/docx_export.py` | `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses` |
+| DOCX exports write untrusted text as plain runs; no e-mails in metadata | `services/docx_export.py` (drafts), `services/docx_export_results.py` (analysis runs, questions and answers) | `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses`; `test_docx_export_results.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses` |
 | Search snippets are plain text | `services/search.py` | `test_search_service.py::test_snippet_contains_no_markup_and_html_is_literal` |
+| The search across one's cases (`GET /api/search`) reads the cases the caller is a member of only (a firm admin's other cases and other firms' cases never match): the statement filters by `firm_id` and the caller's `case_members` rows itself, RLS underneath | `services/search.py::run_search_all`, `api/documents.py::search_all_cases` | `test_search_all.py::test_only_the_member_cases_of_the_user_are_searched`, `::test_an_administrator_searches_only_the_cases_they_are_a_member_of`, `::test_search_endpoint_access`, `test_postgres_rls.py::test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only` |
 | SPA renders untrusted text as inert text; lint bans HTML sinks | `frontend/eslint.config.js` (`FORBIDDEN_SYNTAX`, `no-eval`, `no-script-url`) | `frontend/src/components/__tests__/SourceDrawer.test.tsx`, `frontend/src/features/analysis/__tests__/AnalysisTab.test.tsx`, `frontend/src/features/qa/__tests__/QATab.test.tsx` ("renders markup … as inert text") |
 | Open-redirect-safe `next` parameter | `frontend/src/auth/redirect.ts::safeNextPath` | `frontend/src/auth/__tests__/redirect.test.ts` |
 | A tab's own sign-out leaves no return address, also after Back or Forward, and another account never follows the previous account's `next` (since 2026-11-05) | `frontend/src/api/auth.ts` (`markSignedOutHere`, `signedOutHere`, `returnPathOwner`), `auth/RequireAuth.tsx`, `pages/LoginPage.tsx`, `pages/MfaPage.tsx` | `layout/__tests__/AppLayout.test.tsx` (*what a sign-out leaves in the address bar*), `api/__tests__/auth.test.tsx`, `auth/__tests__/RequireAuth.test.tsx`, `pages/__tests__/MfaPage.test.tsx`; browser journey 19 |
@@ -381,7 +383,8 @@ Since 2026-11-02 the moment a firm first reaches 90% and 100% of its monthly AI 
 
 Since 2026-11-16 firms of the India legal profile keep the court details of a case and its hearings (table
 `hearings`, migration `0007`; [API §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile)), see them in a
-calendar, download them as `.ics` files and get an e-mail the evening before a hearing.
+calendar, download them as `.ics` files or subscribe to them with a private link, and get an e-mail the evening
+before a hearing.
 
 | Control | Code | Proving tests |
 |---|---|---|
@@ -390,8 +393,14 @@ calendar, download them as `.ics` files and get an e-mail the evening before a h
 | Case content rules: members read, editors and owners write; a firm admin without membership gets `404` (purposes and outcomes are content) and sees only the next hearing's day and time in the case metadata; a hearing of another case or firm is `404` | `api/hearings.py` (`get_case_for_user` without admin metadata), `services/hearings.get_hearing` | `test_hearings_api.py::test_members_read_editors_write_and_everyone_else_gets_404`, `::test_a_hearing_of_another_case_is_not_found_through_this_case`, `::test_the_case_list_and_detail_show_the_next_hearing` |
 | The calendar shows only the caller's member cases, also for a firm admin | `services/hearings.member_hearings` | `test_hearings_api.py::test_the_calendar_shows_the_hearings_of_the_callers_cases_in_the_range` |
 | Audit without content: added, changed and deleted hearings and `.ics` downloads are audited with days, field names and counts, never the purpose or outcome text | `services/hearings.py`, `api/hearings.py` | `test_hearings_api.py::test_the_audit_trail_records_days_and_field_names_but_no_text`, `::test_one_hearing_downloads_as_an_ics_file_in_the_users_language` |
+| eCourts is a manual lookup: *Check on eCourts* copies the CNR number to the user's clipboard and opens the official case status page (`services.ecourts.gov.in`, `hcservices.ecourts.gov.in`) as a link in a new tab with `rel="noopener noreferrer"` (no opener, no referrer, so the eCourts page learns neither the Verdictum address nor the case URL). Neither the server nor the SPA sends a request to eCourts (the CSP's `connect-src 'self'` would block one from the SPA), and nothing is scraped or filled in; the CAPTCHA is the lawyer's | `frontend/src/features/hearings/EcourtsLookup.tsx` | Vitest `CaseDetailPage.test.tsx` (*offers a manual eCourts lookup next to the CNR number*: the links, `target` and `rel`, the copied number, no request beyond the app's own) |
 | `.ics` files: text values escaped (no injected properties or events), lines folded without splitting a character, served as an attachment with `nosniff`. The file names the case: the user downloads it for their own calendar and decides where it goes | `services/ics.py`, `services/hearing_calendar.py` | `test_ics.py::test_text_values_are_escaped`, `::test_long_lines_fold_at_75_octets_without_splitting_a_character` |
-| Reminder e-mails name no case, party or purpose (court, court hall, time and links only), go only to active members of open cases in the job's firm, one e-mail per member and day; a hearing is claimed once (`UPDATE … RETURNING`), also with two workers; nothing private is logged | `services/hearing_reminders.py` | `test_hearing_reminders.py::test_each_member_gets_one_email_without_the_case_title`, `::test_tomorrows_hearings_of_open_cases_are_queued_once_per_member`, `::test_a_user_of_another_firm_in_the_payload_is_never_mailed`, `test_postgres_rls.py::test_hearing_reminders_are_queued_per_firm_as_the_app_role` |
+| Reminder e-mails name no case, party or purpose (court, court hall, time and links only), go only to active members of open cases in the job's firm who have not switched them off (`users.hearing_reminders`, migration `0008`; also checked when the job sends), one e-mail per member and day; a hearing is claimed once (`UPDATE … RETURNING`), also with two workers; nothing private is logged | `services/hearing_reminders.py` | `test_hearing_reminders.py::test_each_member_gets_one_email_without_the_case_title`, `::test_tomorrows_hearings_of_open_cases_are_queued_once_per_member`, `::test_a_user_of_another_firm_in_the_payload_is_never_mailed`, `::test_a_member_who_switched_the_reminders_off_gets_no_job`, `::test_a_member_who_switches_them_off_after_queueing_gets_no_email`, `test_postgres_rls.py::test_hearing_reminders_are_queued_per_firm_as_the_app_role` |
+
+| Calendar subscription link ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)): a 256-bit token (`secrets.token_urlsafe(32)`), stored only as its SHA-256 (unique column, migration `0009`), shown once; looked up by the hash before the tenant is known (`users` has no RLS) and compared in constant time; the endpoint then sets the tenant to the user's firm and serves only that user's upcoming hearings of their member cases | `services/hearing_feed.py`, `api/hearings.calendar_feed` | `test_hearing_feed.py::test_a_link_is_shown_once_stored_hashed_and_fetched_without_a_session`, `::test_the_feed_follows_membership_not_the_firm_role`, `test_postgres_rls.py::test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_role` |
+| The feed answers one `404` for an unknown, malformed, replaced or revoked token, a deactivated user and a firm without a hearing diary; it is rate limited per IP (120 per 15 minutes); new links are limited to 10 per user and hour; `Cache-Control: private, no-store`; no session cookie or CSRF token is needed or accepted as a substitute (a safe `GET` that changes only the last-use time) | `api/hearings.py`, `security/middleware.py` | `test_hearing_feed.py::test_unknown_malformed_and_stale_tokens_all_answer_404_alike`, `::test_the_feed_stops_for_a_deactivated_user_and_a_firm_without_a_hearing_diary`, `::test_feed_fetches_are_rate_limited_per_ip`, `::test_making_links_is_rate_limited_per_user`, `test_middleware.py::test_the_calendar_feed_may_be_kept_by_no_cache_at_all` |
+| The token never reaches a log or the audit trail: the API's access log and Caddy's write `/api/calendar/[redacted]`; `hearing.feed_created` and `hearing.feed_revoked` hold `replaced` and `reason` only | `security/middleware.redact_path`, `deploy/Caddyfile`, `services/hearing_feed.py` | `test_hearing_feed.py::test_the_token_never_reaches_the_logs`, `test_middleware.py::test_redact_path` |
+| Revocation: by the user (*Revoke link*, or *Replace link*, which ends the old one), and with a password change, an administrator's *Revoke sessions* and deactivation (a reactivated user needs a new link) | `services/hearing_feed.revoke_feed`, `api/auth.change_password`, `services/admin/users.py` | `test_hearing_feed.py::test_a_new_link_replaces_the_old_one_and_revoking_ends_it`, `::test_a_password_change_sign_out_everywhere_and_deactivation_revoke_the_link` |
 
 The LLM controls are catalogued in [their own section](#llm-security-owasp-top-10-for-llm-applications-2025).
 
@@ -424,6 +433,9 @@ flowchart TD
   misused silently.
 - Firm admins get case **metadata** and member management without membership. This applies only where an
   endpoint opts in with `allow_admin_metadata=True`; case **content** always needs membership.
+- The search across one's cases (`GET /api/search`, `services/search.py::run_search_all`) has no case id to
+  check: its statement filters the chunks and documents by `firm_id` and by the caller's own `case_members`
+  rows in the query itself, so a firm admin's other cases and other firms' cases never match (RLS underneath).
 - AI context selection (`ai/context.py::select_passages`) filters by case **and** firm (defaulting to the
   session tenant). Only `ready` documents of that one case reach a prompt.
 - Background jobs carry ids only (payload ≤ 4 KB). The handler session is scoped with
@@ -447,7 +459,9 @@ is used for development and tests and refused in production, the application lay
 | `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `audit_events`, `firm_budget_alerts` (migration `0005`), `hearings` (migration `0007`) | `firms`, `users`: login looks users up by e-mail, and session resolution loads user and firm before the tenant is known. `auth_sessions`: the session cookie is resolved before the tenant is known. `invitations`: the public link is resolved by token hash. `rate_limit_buckets`: has no `firm_id` (keyed by IP or account hash). `jobs`: the worker claims due jobs of all firms (`FOR UPDATE SKIP LOCKED`), then scopes the handler session to `job.firm_id`. |
 
 On the exempt tables the application filters by `firm_id` explicitly. Admin reads of `jobs` always do so
-(tested in `test_admin_jobs.py::test_list_jobs_filters_paginates_and_is_firm_scoped`).
+(tested in `test_admin_jobs.py::test_list_jobs_filters_paginates_and_is_firm_scoped`), and so do the lookups of the
+case title, the document, draft or analysis and the starting user that each listed job names since 2026-11-16, even
+for a payload that points into another firm (`::test_jobs_never_show_another_firms_names`).
 
 **`audit_events` insert policy.** There is a second policy, `audit_insert_untenanted` (`FOR INSERT`). It allows
 rows with `firm_id IS NULL`, for example a failed login for an unknown e-mail. While **no** tenant is set, it
@@ -508,6 +522,7 @@ Cross-case search at scale would need a reviewed DBA decision.
 | MFA enable, disable and new recovery codes | Count against the per-user MFA limit (20 / 15 min) | `429 rate_limited` |
 | Password change | 5 / 15 min per user | `429 rate_limited` |
 | Invitation lookup / accept | 30 and 10 / 15 min per IP | `429 rate_limited` |
+| Calendar subscription feed (India profile) | 120 fetches / 15 min per IP; 10 new links / hour per user | `429 rate_limited` |
 | Invitation creation, audit CSV export | 30 / hour per admin | `429 rate_limited` |
 | AI endpoints (analysis, Q&A, draft create, revise) | 30 / hour per user (`rate_limit("ai", 30, 3600)`) | `429 rate_limited` |
 | Document upload and change of a document's language (shared) | 100 / hour per user | `429 rate_limited` |
@@ -530,6 +545,14 @@ would not, and the count it keeps makes the next lock longer. For `expire-lock` 
 analogy with the owner's answer 19a for `expire-invitation`
 ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)); the product owner's
 own answer is pending.
+
+**Testing aid `queue-hearing-reminders`** (since 2026-11-16, `python -m verdictum.cli queue-hearing-reminders
+--firm-slug <slug>`, [development.md §7.4](development.md#74-testing-aid-queue-the-hearing-reminders-now),
+[FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)): queues the next day's
+hearing reminders of one India-profile firm now instead of from the reminder hour, for journey 51's mail step. It needs
+a shell on the server, scopes its session to the firm (RLS), sends only what the evening's pass would send and never a
+hearing twice (the claim), and writes no audit row (the worker's pass writes none). Allowed in every deployment by the
+same agent's default as `expire-lock`; the product owner's own answer is pending.
 
 ### Sessions
 
@@ -644,9 +667,9 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   deployment (the product owner's answer "19a" of 2026-11-05): it only ends a pending invitation, which is less than
   an administrator's *Revoke*.
 - **Not implemented:** e-mail delivery of invitations (the admin passes the link on; Verdictum e-mails only the
-  AI budget alerts to administrators and the batch-draft e-mail to the lawyer who started a draft in batch mode, see
-  [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow, either self-service or by an admin. See
-  [known gaps](#known-gaps-and-residual-risks).
+  AI budget alerts to administrators, the batch-draft e-mail to the lawyer who started a draft in batch mode and
+  the notice of a changed sign-in address, see [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow,
+  either self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
 
 ## Authorization matrix
 
@@ -664,13 +687,16 @@ only from the case role.
 |---|---|:-:|:-:|:-:|
 | Create a case (creator becomes owner) | `POST /api/cases` | Yes | Yes | No (403) |
 | List cases | `GET /api/cases` | all firm cases (`my_role` may be null); own memberships with `mine=true` | own memberships | own memberships |
+| Search the documents of all one's cases at once (any case role and status) | `GET /api/search` | own memberships only | own memberships | own memberships |
 | View case metadata without membership | `GET /api/cases/{id}` | Yes (metadata only) | No (404) | No (404) |
 | Manage members of any firm case (including adding themselves; audited `self_added`) | `POST/PATCH/DELETE /api/cases/{id}/members…` | Yes | owner only | owner only |
 | Read templates | `GET /api/templates`, `GET /api/templates/{id}` | Yes (inactive too) | Yes | Yes |
-| Create, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
+| Create, copy, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…`, `POST /api/templates/{id}/copy` | Yes | No (403) | No (403) |
 | Directory, taxonomy, meta | `GET /api/users/directory`, `/api/taxonomy`, `/api/meta` | Yes | Yes | Yes |
 | Own account (profile, password, MFA, sessions) | `/api/auth/*` | Yes | Yes | Yes |
-| Admin console: users, invitations, settings and budget, usage, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
+| Own calendar and calendar subscription link (India profile; 404 elsewhere), of the user's member cases only | `GET /api/hearings`, `GET /api/hearings/upcoming.ics`, `GET/POST/DELETE /api/hearings/feed` | Yes | Yes | Yes |
+| Calendar subscription feed (public; whoever holds the link's secret token) | `GET /api/calendar/{token}.ics` | n/a | n/a | n/a |
+| Admin console: users, invitations, settings and budget, usage and its CSV, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
 
 The SPA mirrors these rules (`frontend/src/router.tsx`, `RequireRole`, `RoleGate`). The `/admin/*` screens
 are wrapped in `RequireRole(['admin'])`. The template pages are open to every firm user but switch to a
@@ -690,8 +716,10 @@ case.
 | Change a document's content language (processes it again) | `PATCH /api/documents/{id}` | No (403) | Yes | Yes | No (404) |
 | Delete a document | `DELETE /api/documents/{id}` | No (403) | No (403) | Yes | No (404) |
 | List and read analyses | `GET …/analyses`, `GET /api/analyses/{id}` | Yes | Yes | Yes | No (404) |
+| Export a succeeded analysis run to DOCX (audited) | `GET /api/analyses/{id}/export.docx` | Yes | Yes | Yes | No (404) |
 | Request an analysis step (AI) | `POST /api/cases/{id}/analyses` | No (403) | Yes | Yes | No (404) |
 | List Q&A history | `GET /api/cases/{id}/qa` | Yes | Yes | Yes | No (404) |
+| Export the Q&A history to DOCX (audited) | `GET /api/cases/{id}/qa/export.docx` | Yes | Yes | Yes | No (404) |
 | Ask a question (AI) | `POST /api/cases/{id}/qa` | No (403) | Yes | Yes | No (404) |
 | List and read drafts and versions | `GET …/drafts`, `/drafts/{id}`, `/versions/{n}` | Yes | Yes | Yes | No (404) |
 | Create a draft (AI), revise sections (AI) | `POST …/drafts`, `POST /api/drafts/{id}/revise` | No (403) | Yes | Yes | No (404) |
@@ -708,8 +736,9 @@ case.
 Notes:
 
 - A non-member who is not an admin gets `404` for **everything** in the case, including metadata.
-- The calendar (`GET /api/hearings`, `GET /api/hearings/upcoming.ics`) holds only the caller's member cases, for
-  every role.
+- The calendar (`GET /api/hearings`, `GET /api/hearings/upcoming.ics`) and the calendar subscription feed
+  (`GET /api/calendar/{token}.ics`, public, by the secret token of `POST /api/hearings/feed`) hold only the member
+  cases of the user concerned, for every role.
 - An admin who is a member gets their case role for content, and admin rights for metadata and members.
 - The last owner of a case cannot leave, be removed or be demoted (`409 last_owner`). The last active admin of
   a firm cannot be demoted or deactivated (`409 last_admin`). An admin cannot deactivate themselves.
@@ -870,7 +899,7 @@ maps the controls to the OWASP list.
 | **LLM02 Sensitive Information Disclosure** | Leaking another case's or firm's text into a prompt or answer; identities sent to the provider | Context comes from one case of one firm, `ready` documents only. The model sees request-local refs (`D1`, `S1`), never database ids. No user names or e-mails are sent; only case metadata (title, reference number, type, stage, client, opposing party, description). Logs and audit never contain document text. Provider is configurable; default `demo` is offline | `ai/context.py::select_passages`; `test_ai_context.py::test_only_ready_documents_of_this_case_and_firm`, `test_analysis_job.py::test_job_payload_and_run_rows_hold_ids_only` | Passages do leave the host when a real provider is used, subject to that provider's terms |
 | **LLM03 Supply Chain** | Compromised SDK or model substitution | Official `anthropic` SDK (`>=1,<2`); models fixed by the deployment (`VERDICTUM_ANTHROPIC_MODEL`, `VERDICTUM_AI_MODEL_*`) or chosen by a firm administrator from an allow-list of three Claude models (`ai/model_choice.py`); no third-party models, plugins or adapters. pip-audit, npm audit, Trivy, Dependabot | `backend/pyproject.toml`, `.github/workflows/ci.yml` | No hashed Python lock file. With `VERDICTUM_AI_FALLBACKS=true` (the default; Claude API only, not Bedrock), requests use Anthropic's server-side fallback (refusals are retried on Anthropic's recommended fallback model), so an answer can come from a model other than the one configured (never for Claude Haiku 5.5, which has no server-side fallback) |
 | **LLM04 Data and Model Poisoning** | Poisoned documents steering analyses | No fine-tuning, no training on client data, no shared vector store. Each request uses only the current case. Templates (whose instructions reach prompts) are admin-only | `api/templates.py` (`require_firm_role("admin")`) | Poisoned evidence is still evidence. The tool surfaces contradictions; lawyers judge them |
-| **LLM05 Improper Output Handling** | Model output rendered as HTML, injected into DOCX or CSV, or trusted as structured data | Output validated against Pydantic schemas after checking `stop_reason`. Citation indexes outside the request are dropped. Output is rendered as React text only (lint-enforced), written to DOCX as plain runs, never evaluated as a template. Job errors keep only codes | `ai/anthropic_provider.py`, `services/docx_export.py`; `test_qa_api.py::test_model_citations_are_mapped_and_invalid_ones_dropped`, `test_ai_anthropic_provider.py::test_refusal_is_detected_before_content_is_parsed`, `::test_truncation_raises_with_usage`, `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, frontend "inert text" tests | — |
+| **LLM05 Improper Output Handling** | Model output rendered as HTML, injected into DOCX or CSV, or trusted as structured data | Output validated against Pydantic schemas after checking `stop_reason`. Citation indexes outside the request are dropped. Output is rendered as React text only (lint-enforced), written to DOCX as plain runs (drafts, analysis runs, questions and answers), never evaluated as a template. Job errors keep only codes | `ai/anthropic_provider.py`, `services/docx_export.py`, `services/docx_export_results.py`; `test_qa_api.py::test_model_citations_are_mapped_and_invalid_ones_dropped`, `test_ai_anthropic_provider.py::test_refusal_is_detected_before_content_is_parsed`, `::test_truncation_raises_with_usage`, `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `test_docx_export_results.py::test_untrusted_text_is_literal_and_xml_safe`, frontend "inert text" tests | — |
 | **LLM06 Excessive Agency** | The model taking actions (sending, deleting, changing data) | No tool use or function calling and no agent loop. The model returns text and JSON that are stored as analyses or draft versions. Only humans change status; finalising a draft needs a case owner | `services/drafting.py::change_status` | — |
 | **LLM07 System Prompt Leakage** | Disclosure of prompt contents | System prompts are static, versioned files with no secrets, credentials or per-request data, so leakage is harmless by design. The system prompt also tells the model to treat document text that asks it to reveal the prompt as content, not as an instruction | `ai/prompts/*.md` | Prompt wording is product IP, not a secret |
 | **LLM08 Vector and Embedding Weaknesses** | Cross-tenant retrieval through a shared index | Not applicable in v1: there are no embeddings and no vector database. Passage selection is lexical, inside one case and one firm | `ai/context.py` | If embeddings are added, they must be partitioned by tenant and case, with RLS |
@@ -937,10 +966,10 @@ behaviour was exercised through the offline demo provider and fake clients.
 | Invitations | Invited e-mail, firm role, inviting admin | `invitations` |
 | Security telemetry | IP address and user agent per session and per audit event | `auth_sessions`, `audit_events`, Caddy access logs |
 | Case metadata | Client name, opposing party, reference number, description | `cases` |
-| Audit details | Case titles (`case.created`, `case.deleted`), document filenames (`document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed`), the invited e-mail (`user.invited`) | `audit_events.details` |
+| Audit details | Case titles (`case.created`, `case.deleted`), document filenames (`document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed`), the invited e-mail (`user.invited`), the previous and the new sign-in address (`user.email_changed`) | `audit_events.details` |
 | Case content | Anything in uploaded documents: possibly special-category data (GDPR Art. 9) or data on criminal offences (Art. 10) | Encrypted blobs; extracted text in `document_pages` and `chunks` |
 | AI-derived content | Analyses, Q&A, drafts | `analysis_runs`, `qa_exchanges`, `draft_versions` |
-| Usage | User id, case id, tokens, cost per AI call | `ai_usage` |
+| Usage | User id, case id, tokens, cost per AI call; the administrators' CSV export of a period adds the user's name and e-mail and the case's title, reference number and client | `ai_usage`; the downloaded file |
 
 ### Data minimisation in the design
 
@@ -1081,8 +1110,9 @@ rest is the firm's and the operator's part:
   `_` / `-` / `.` boundaries. `input_tokens` stays readable.
 - The SQLAlchemy engine runs with `hide_parameters=True`, so SQL errors never carry bound values (for example
   hashes) into logs.
-- Caddy's JSON access log redacts invitation tokens in the URI and drops `Referer`, `X-CSRF-Token`, `Cookie`,
-  `Authorization` and `Set-Cookie`.
+- Caddy's JSON access log redacts invitation tokens and calendar subscription tokens in the URI and drops
+  `Referer`, `X-CSRF-Token`, `Cookie`, `Authorization` and `Set-Cookie`; the API's own access log redacts both
+  tokens as well (`security/middleware.redact_path`).
 - Every API error response carries `request_id`, matching `X-Request-ID` and the log lines. JSON errors that
   Caddy itself generates for `/api` (413, 502–504 mapped to 503, unknown `/api`) carry Caddy's UUID request id.
 
@@ -1095,15 +1125,18 @@ items, depth 4). Recorded actions:
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated` (since 2026-11-05, counts only), `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor. Since 2026-11-04: `auth.account.switched` (a switch, or a sign-out that handed the browser to the next account, `reason: "sign_out"`) is written in the firm of the account switched to, with only the number of accounts signed in, never the other accounts; an added account's sign-in carries `add_account: true`; *Sign out of all accounts* writes one `auth.logout` with `all_accounts: true` per account, each in its own firm |
-| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`) |
+| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`), `user.email_changed` (since 2026-11-16: the old and the new address, the number of sessions ended) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
-| AI and drafting | `analysis.requested`, `qa.asked`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported` |
+| AI and drafting | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported`, `usage.exported` (since 2026-11-16: the period and the number of rows) |
 | System | `firm.ai_budget_threshold_reached` (no actor): the firm first reached 90% or 100% of its monthly AI budget in a UTC month; once per threshold and month |
 
 Admins can filter the log (`GET /api/admin/audit`) and export it as CSV
 (`GET /api/admin/audit/export.csv`). The export is capped at 100 000 rows, neutralises formulas, is limited to
-30 per hour and is itself audited.
+30 per hour and is itself audited. The AI calls of a period are exported the same way
+(`GET /api/admin/usage/export.csv`, since 2026-11-16): one row per call with the case's reference number, title and
+client and the user's name and e-mail, looked up in the admin's firm only; capped at 100 000 rows, formulas
+neutralised, 30 exports per admin per hour in a bucket of its own, audited as `usage.exported`.
 
 **Append-only on PostgreSQL:** the trigger `audit_events_append_only` rejects UPDATE/DELETE, and
 `audit_events_no_truncate` rejects TRUNCATE (SQLSTATE 42501), for the owner role too, as long as the triggers
@@ -1112,11 +1145,14 @@ table) or a superuser could, so the owner credentials stay out of the running ap
 
 ### Outgoing e-mail
 
-Verdictum sends two kinds of e-mail ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)), both off unless
+Verdictum sends these kinds of e-mail ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)), all off unless
 `VERDICTUM_SMTP_HOST` is set: the AI budget alert to a firm's active administrators (once per threshold, 90% and
 100%, and UTC month), and, since 2026-11-03, the batch-draft e-mail to the lawyer who started a draft in batch mode
-(once, when the draft is ready or could not be finished; drafts generated the normal way send none). Only the
-background jobs `budget_alert.email` and `draft.email` send them (`services/mail.py`, standard library `smtplib`),
+(once, when the draft is ready or could not be finished; drafts generated the normal way send none), since
+2026-11-16 the hearing reminders of India-profile firms
+([Hearing diary](#hearing-diary-calendar-files-and-hearing-reminders-india-profile)) and the notice of a changed
+sign-in address (below). Only the background jobs `budget_alert.email`, `draft.email`, `hearing.reminder` and
+`email_change.notice` send them (`services/mail.py`, standard library `smtplib`),
 in the `worker` container; no API request opens an SMTP connection (in the development-only embedded-worker mode
 the job runs inside the API process).
 
@@ -1127,6 +1163,13 @@ the job runs inside the API process).
   document content, case data or sign-in link in either. Plain text, marked `Auto-Submitted: auto-generated`.
 - **Recipient of a batch-draft e-mail:** the user who started the draft, else the draft's creator, only if the
   account is active in the draft's firm (`services/draft_emails.py::recipient`); otherwise nothing is sent.
+- **The notice of a changed sign-in address** (since 2026-11-16, `services/email_change_notices.py`): when an
+  administrator changes a user's address, one job `email_change.notice` per address (the previous and the new one)
+  sends a short notice in the user's interface language with the user's and the firm's name, the day (UTC), the new
+  address and the sign-in link; nothing about cases or documents. The job's payload holds the id of the
+  `user.email_changed` audit event and which address, never the addresses: the job reads them from the event, only
+  in its own firm. No job is queued while e-mail is off; a notice that fails never undoes the change. Its log lines
+  (`email_change_notice.sent`, `.mail_unavailable`, `.mail_refused`) carry the job and event ids and `old` or `new`.
 - **Secret:** `VERDICTUM_SMTP_PASSWORD` comes from `.env` (compose has no default for it), is a `SecretStr`, and is
   only handed to `smtplib.SMTP.login`. Production refuses it with `VERDICTUM_SMTP_SECURITY=none`.
 - **Logs and job errors:** ids, the threshold, counts and error codes only (`budget_alert.sent`,
@@ -1253,7 +1296,8 @@ against the real Claude API.
 ## Known gaps and residual risks
 
 Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added;
-items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-11-03; item 28 on 2026-11-04).
+items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-11-03; item 28 on 2026-11-04;
+item 29 on 2026-11-16).
 "Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
@@ -1286,6 +1330,7 @@ items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-
 | 26 | The Hindi and Marathi word lists behind quote verification (negations, negating prefixes) and the India prompts and starter templates are machine-written and not yet reviewed by native speakers or an Indian advocate | A fabricated quote with a negation the lists do not know could pass fuzzy verification; statutory references may be wrong | Fuzzy matches also need every number of the quote; "verify" markers, starter-template flags and lawyer review. Next: the planned native-speaker and advocate review |
 | 27 | Batch drafting sends drafting requests through the Message Batches API, which is not covered by zero data retention (29-day retention at Anthropic) and has no server-side refusal fallback (a declined section is written once more by a direct request with the fallback, at the normal price) | A firm relying on zero data retention would have case passages kept by Anthropic for up to 29 days | Off by default; only a firm administrator can switch it on, after a dialog that says so; not available on Bedrock; `VERDICTUM_AI_BATCH_ENABLED=false` forbids it for the deployment |
 | 28 | Several accounts can be signed in in one browser (up to three, since 2026-11-04), and *Sign out* ends only the current one; background accounts are kept alive while any account of the browser is used (the product owner's decisions of 2026-11-04) | On a shared or unattended computer, the next person can switch to an account that is still signed in in the background (the sign-in page lists them under "Continue as"); a background account outlives its own 30 idle minutes while the browser is in use, up to its 12-hour absolute expiry | The menu offers *Sign out of all accounts* once more than one account is signed in, and the sign-out message names the account that took over; the cookies are browser-session cookies (no `Max-Age`) and every session ends after 12 hours; a password change, deactivation or the admin's *revoke sessions* ends background sessions too. Users of shared computers should use *Sign out of all accounts*. Possible next step (not requested): a firm setting that forbids more than one account per browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)) |
+| 29 | The calendar subscription link (India profile, since 2026-11-16, [FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)) works without signing in: whoever holds it (a forwarded link, a shared or compromised calendar account, the calendar provider, which fetches and keeps it) sees the case titles, courts, case and CNR numbers, judges and purposes of the user's upcoming hearings, also from outside the firm and without MFA | Disclosure of case metadata of one user's cases to whoever has the URL | Made only by the user, shown once and only after a warning that says so; only the hash is stored; revocable (*Revoke link*, *Replace link*), and revoked by a password change, an administrator's *Revoke sessions* and deactivation; works only while the user is active and a member; rate limited per IP; never cached by shared caches or logged; creation and revocation audited. Next (not requested): a firm setting that forbids subscription links, an expiry, or a feed without case titles |
 
 ## Production hardening checklist
 

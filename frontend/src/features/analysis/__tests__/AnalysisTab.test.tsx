@@ -273,13 +273,40 @@ describe('AnalysisTab – results', () => {
     const truncated = makeRun({
       id: factsRun.id,
       step: 'facts',
-      context_info: { included_passages: 140, total_passages: 400, truncated: true, estimated_tokens: 149_800 },
+      context_info: {
+        included_passages: 140,
+        total_passages: 400,
+        truncated: true,
+        estimated_tokens: 149_800,
+        excluded_duplicates: 0,
+      },
     });
     mockRuns(installFetchMock(), [truncated]);
     renderTab();
     const warning = await screen.findByTestId('truncation-warning');
     expect(warning).toHaveTextContent('Az elemzés 140/400 szakaszt vett figyelembe.');
     expect(warning).toHaveTextContent('Részleges elemzés');
+    expect(screen.queryByTestId('duplicates-left-out')).not.toBeInTheDocument();
+  });
+
+  it('says how many possible duplicates the run left out, next to its context line', async () => {
+    const withCopy = makeRun({
+      id: factsRun.id,
+      step: 'facts',
+      context_info: {
+        included_passages: 12,
+        total_passages: 12,
+        truncated: false,
+        estimated_tokens: 4_000,
+        excluded_duplicates: 1,
+      },
+    });
+    mockRuns(installFetchMock(), [withCopy]);
+    renderTab();
+    expect(await screen.findByTestId('duplicates-left-out')).toHaveTextContent(
+      'Lehetséges másolatként kihagyott dokumentumok: 1 (az ügyben még meglévő dokumentum másolatai).',
+    );
+    expect(screen.getByText('Az elemzés az ügy összes (12) iratszakaszát figyelembe vette.')).toBeInTheDocument();
   });
 
   it('shows the lawyer guidance used for the displayed run', async () => {

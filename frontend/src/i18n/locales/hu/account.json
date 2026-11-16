@@ -13,13 +13,21 @@
     "full_name_too_long": "A név legfeljebb 200 karakter lehet.",
     "language": "A felület nyelve",
     "email": "E-mail-cím",
-    "email_hint": "Az e-mail-címek egyelőre nem módosíthatók a Verdictumban. Az iroda adminisztrátora kérheti a telepítés üzemeltetőjétől az Ön címének módosítását.",
-    "email_hint_admin": "Az e-mail-címek egyelőre nem módosíthatók a Verdictumban. A telepítés üzemeltetője tudja módosítani őket.",
+    "email_hint": "Az e-mail-címét az iroda adminisztrátora módosíthatja.",
+    "email_hint_admin": "Az e-mail-címeket – a sajátját is – az Adminisztráció › Felhasználók oldalon módosíthatja.",
     "role": "Szerepkör",
     "firm": "Iroda",
     "legal_profile": "Jogi profil",
     "save": "Profil mentése",
     "saved": "A profil elmentve."
+  },
+  "hearing_reminders": {
+    "title": "Tárgyalási emlékeztetők",
+    "label": "E-mailt kérek a tárgyalás előtti estén",
+    "description": "Ha valamelyik ügyében tárgyalás lesz, a Verdictum az előző estén e-mailben elküldi az időpontját, a bíróságot és a tárgyalótermet (az ügy megnevezése és a felek nélkül). Kapcsolja ki, ha nem kéri ezeket az e-maileket.",
+    "email_off": "Ez a szerver jelenleg nem küld e-mailt, ezért emlékeztető sem érkezik. A beállítása akkor lép életbe, amikor az e-mail-küldést beállítják.",
+    "saved_on": "A tárgyalási emlékeztetők bekapcsolva.",
+    "saved_off": "A tárgyalási emlékeztetők kikapcsolva."
   },
   "password": {
     "title": "Jelszó módosítása",

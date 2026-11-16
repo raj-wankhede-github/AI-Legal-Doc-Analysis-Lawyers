@@ -75,6 +75,20 @@ export interface CalendarResponse {
   date_to: IsoDate;
 }
 
+/** `GET /api/hearings/feed`: whether the caller has a calendar subscription link (never the link itself). */
+export interface HearingFeedStatus {
+  active: boolean;
+  created_at: IsoDateTime | null;
+  /** When a calendar last fetched the link; `null` before the first fetch. */
+  last_used_at: IsoDateTime | null;
+}
+
+/** `POST /api/hearings/feed`: the new link, shown this once (only its hash is stored). */
+export interface HearingFeedCreated {
+  url: string;
+  created_at: IsoDateTime;
+}
+
 /** Length limits mirroring the API schema (the API validates again and stays authoritative). */
 export const HEARING_LIMITS = { purpose: 300, outcome: 5_000 } as const;
 
@@ -94,6 +108,7 @@ export const hearingKeys = {
   all: ['hearings'] as const,
   forCase: (caseId: string) => [...caseKeys.detail(caseId), 'hearings'] as const,
   calendar: (from: IsoDate, to: IsoDate) => ['hearings', 'calendar', from, to] as const,
+  feed: ['hearings', 'feed'] as const,
 };
 
 export const hearingsApi = {
@@ -106,6 +121,9 @@ export const hearingsApi = {
   remove: (caseId: string, hearingId: string) => api.delete(apiPath`/api/cases/${caseId}/hearings/${hearingId}`),
   calendar: (from: IsoDate, to: IsoDate, signal?: AbortSignal) =>
     api.get<CalendarResponse>('/api/hearings', { query: { date_from: from, date_to: to }, signal }),
+  feedStatus: (signal?: AbortSignal) => api.get<HearingFeedStatus>('/api/hearings/feed', { signal }),
+  createFeed: () => api.post<HearingFeedCreated>('/api/hearings/feed'),
+  revokeFeed: () => api.delete('/api/hearings/feed'),
 };
 
 /** Downloads one hearing as an `.ics` file for the user's own calendar. */
@@ -171,5 +189,35 @@ export function useDeleteHearing(caseId: string) {
   return useMutation({
     mutationFn: (hearingId: string) => hearingsApi.remove(caseId, hearingId),
     onSuccess: () => refreshAfterChange(queryClient, caseId),
+  });
+}
+
+/** The caller's calendar subscription link (FU-48): whether there is one and since when. */
+export function useHearingFeed(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: hearingKeys.feed,
+    queryFn: ({ signal }) => hearingsApi.feedStatus(signal),
+    enabled: options.enabled ?? true,
+  });
+}
+
+/**
+ * Makes a new subscription link, replacing the old one. The answer holds the secret link: `gcTime: 0`
+ * keeps it out of the mutation cache once the component that shows it lets go (`reset()`).
+ */
+export function useCreateHearingFeed() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => hearingsApi.createFeed(),
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: hearingKeys.feed }),
+  });
+}
+
+export function useRevokeHearingFeed() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => hearingsApi.revokeFeed(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: hearingKeys.feed }),
   });
 }

@@ -186,5 +186,8 @@
     "next_decade": "अगला दशक",
     "clear": "तारीख हटाएँ"
   },
-  "footer": "© {{year}} Verdictum"
+  "footer": "© {{year}} Verdictum",
+  "ai_context": {
+    "duplicates_left_out": "संभावित डुप्लिकेट के रूप में छोड़े गए दस्तावेज़: {{count}} (मामले में अभी मौजूद किसी दस्तावेज़ की प्रतियाँ)।"
+  }
 }

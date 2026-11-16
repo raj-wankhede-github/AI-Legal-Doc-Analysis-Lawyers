@@ -24,6 +24,8 @@ MAX_SECTIONS = 20
 MAX_INSTRUCTIONS = 4000
 MAX_FIXED_TEXT = 8000
 MAX_NAME = 200
+# A copy's requested name may be longer (original plus suffix); the server cuts it to MAX_NAME.
+MAX_COPY_NAME_INPUT = 2 * MAX_NAME
 MAX_DESCRIPTION = 2000
 MAX_SECTION_TITLE = 200
 MAX_TAXONOMY_KEY = 64
@@ -86,6 +88,16 @@ class TemplateIn(StrictRequest):
     sections: list[TemplateSectionIn] = Field(min_length=1, max_length=MAX_SECTIONS)
 
 
+class TemplateCopyIn(StrictRequest):
+    """Optional body of ``POST /api/templates/{id}/copy``: the copy's name (the interface sends the original
+    name with a suffix in the user's language, such as "(copy)"). It is cut to the name limit; without it
+    the copy keeps the original's name."""
+
+    name: Annotated[SingleLine, Field(max_length=MAX_COPY_NAME_INPUT), AfterValidator(_non_blank)] | None = (
+        None
+    )
+
+
 class TemplateSectionOut(BaseModel):
     key: str
     title: str
@@ -120,6 +132,7 @@ __all__ = [
     "SECTION_KEY_PATTERN",
     "SECTION_KEY_RE",
     "SectionKey",
+    "TemplateCopyIn",
     "TemplateIn",
     "TemplateOut",
     "TemplateSectionIn",

@@ -72,6 +72,18 @@
         "message": "The account of {{name}} is temporarily locked after too many failed sign-in attempts. After unlocking they can sign in again immediately.",
         "confirm": "Unlock",
         "success": "The account of {{name}} was unlocked."
+      },
+      "change_email": {
+        "menu": "Change email address",
+        "title": "Change email address",
+        "current": "Current address: {{email}}",
+        "label": "New email address",
+        "message": "From now on {{name}} signs in with the new address and is signed out on every device. Their password, two-step verification, cases and work stay as they are. When Verdictum is set up to send email, both addresses receive a notice.",
+        "self_message": "From now on you sign in with the new address. This session stays signed in; your other sessions end. When Verdictum is set up to send email, both addresses receive a notice.",
+        "required": "Enter the new email address.",
+        "same": "This is already the user's address.",
+        "confirm": "Change address",
+        "success": "The email address of {{name}} was changed to {{email}}."
       }
     }
   },
@@ -114,6 +126,11 @@
     "title": "Usage and costs",
     "subtitle": "Overview of AI usage, tokens and costs",
     "load_error": "The usage data could not be loaded.",
+    "export": "Export CSV",
+    "export_hint": "Download every AI call of the selected period as a CSV file, with its case, user, tokens and cost in USD (at most 100,000 rows). Exports are audited too.",
+    "export_done": "The AI usage CSV was downloaded.",
+    "export_truncated": "The export reached the 100,000 row limit and does not contain every call. Choose a shorter period.",
+    "export_failed": "The CSV export failed",
     "period": {
       "label": "Period",
       "this_month": "This month",
@@ -275,7 +292,8 @@
       "invitation": "Invitations",
       "job": "Background jobs",
       "taxonomy": "Categories",
-      "audit": "Log export"
+      "audit": "Log export",
+      "usage": "AI usage export"
     },
     "export": "Export CSV",
     "export_hint": "Download the filtered log as a CSV file (at most 100,000 rows). Exports are audited too.",
@@ -322,6 +340,7 @@
       "user_reactivated": "User reactivated",
       "user_mfa_reset": "Two-step verification reset",
       "user_unlocked": "Sign-in lock removed",
+      "user_email_changed": "Email address changed",
       "user_lock_expired": "Sign-in lock ended (testing command)",
       "invitation_accepted": "Invitation accepted",
       "invitation_revoked": "Invitation revoked",
@@ -340,7 +359,9 @@
       "document_deleted": "Document deleted",
       "document_language_changed": "Document language changed",
       "analysis_requested": "Analysis started",
+      "analysis_exported": "Analysis exported (DOCX)",
       "qa_asked": "Question asked",
+      "qa_exported": "Questions and answers exported (DOCX)",
       "draft_created": "Draft created",
       "draft_revised": "Draft revised (AI)",
       "draft_edited": "Draft edited manually",
@@ -348,6 +369,8 @@
       "draft_status_changed": "Draft status changed",
       "draft_deleted": "Draft deleted",
       "hearing_calendar_downloaded": "Hearings downloaded for a calendar (.ics)",
+      "hearing_feed_created": "Calendar subscription link created",
+      "hearing_feed_revoked": "Calendar subscription link revoked",
       "template_created": "Template created",
       "template_updated": "Template updated",
       "template_deactivated": "Template deactivated",
@@ -362,9 +385,11 @@
       "taxonomy_created": "Category created",
       "taxonomy_updated": "Category updated",
       "audit_exported": "Audit log exported",
+      "usage_exported": "AI usage exported",
       "seed_completed": "Demo data loaded"
     },
     "targets": {
+      "ai_usage": "AI usage",
       "analysis_run": "Analysis run",
       "audit_log": "Audit log",
       "case": "Case",
@@ -400,6 +425,7 @@
       "created": "Created",
       "finished": "Finished",
       "case": "Case",
+      "started_by": "Started by",
       "error": "Error",
       "actions": "Actions"
     },
@@ -410,11 +436,20 @@
       "draft_revise": "Draft revision",
       "budget_alert_email": "AI budget alert e-mail",
       "draft_email": "Draft e-mail",
+      "email_change_notice": "Email address change notice",
       "hearing_reminder": "Hearing reminder e-mail"
     },
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "Next run: {{date}}",
     "open_case": "Open case",
+    "subject": {
+      "document": "Document: {{name}}",
+      "draft": "Draft: {{name}}",
+      "analysis": "Analysis step: {{name}}",
+      "document_deleted": "Document (deleted)",
+      "draft_deleted": "Draft (deleted)",
+      "analysis_deleted": "Analysis (deleted)"
+    },
     "retry": "Retry",
     "retry_label": "Retry {{kind}} job",
     "retry_title": "Retry job",

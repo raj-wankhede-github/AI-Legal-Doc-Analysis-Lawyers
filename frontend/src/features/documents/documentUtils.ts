@@ -172,22 +172,35 @@ export function rerunLanguage(
 /** Why a passage is highlighted in the viewer: a search hit (`?from=search`) or, by default, a cited source. */
 export type HighlightKind = 'cited' | 'search';
 
+/** Longest search query a viewer link carries (`?q=`), as the search accepts. */
+export const VIEWER_QUERY_MAX_LENGTH = 200;
+
 /**
  * In-app link to the document viewer, optionally at a page and with a highlighted chunk. `from: 'search'`
- * marks the chunk as a search hit (screen readers then hear "Search hit", not "Cited passage").
+ * marks the chunk as a search hit (screen readers then hear "Search hit", not "Cited passage"); with it, `q` (the
+ * search query) lets the viewer mark the words the search matched.
  */
 export function documentViewerPath(
   caseId: string,
   documentId: string,
-  target: { page?: number | null; chunk?: string | null; from?: HighlightKind } = {},
+  target: { page?: number | null; chunk?: string | null; from?: HighlightKind; q?: string | null } = {},
 ): string {
   const base = `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}`;
   const params = new URLSearchParams();
   if (target.page && Number.isInteger(target.page) && target.page > 0) params.set('page', String(target.page));
   if (target.chunk) params.set('chunk', target.chunk);
-  if (target.chunk && target.from === 'search') params.set('from', 'search');
+  if (target.chunk && target.from === 'search') {
+    params.set('from', 'search');
+    const q = target.q?.trim().slice(0, VIEWER_QUERY_MAX_LENGTH);
+    if (q) params.set('q', q);
+  }
   const query = params.toString();
   return query ? `${base}?${query}` : base;
+}
+
+/** `?q=` of a viewer link: the trimmed search query (at most 200 characters), or `''` for none. */
+export function parseSearchQueryParam(raw: string | null): string {
+  return (raw ?? '').trim().slice(0, VIEWER_QUERY_MAX_LENGTH);
 }
 
 /** `?from=` of a viewer link: `search` for a search hit, anything else a cited passage. */
@@ -228,8 +241,8 @@ export function resolvePage(
 // ---------------------------------------------------------------------------------------------
 
 export type PageSegment =
-  | { kind: 'chunk'; chunk: PageChunk; text: string }
-  | { kind: 'gap'; text: string };
+  | { kind: 'chunk'; chunk: PageChunk; text: string; start: number }
+  | { kind: 'gap'; text: string; start: number };
 
 /**
  * Splits page text along chunk boundaries. Chunks are sorted, clamped to the text and
@@ -246,7 +259,7 @@ export function buildPageSegments(text: string, chunks: readonly PageChunk[]): P
   const pushGap = (end: number): void => {
     if (end > cursor) {
       const gap = text.slice(cursor, end);
-      if (gap.trim()) segments.push({ kind: 'gap', text: gap });
+      if (gap.trim()) segments.push({ kind: 'gap', text: gap, start: cursor });
     }
   };
   for (const chunk of sorted) {
@@ -254,11 +267,60 @@ export function buildPageSegments(text: string, chunks: readonly PageChunk[]): P
     const end = Math.max(start, Math.min(text.length, chunk.char_end));
     if (end <= start) continue;
     pushGap(start);
-    segments.push({ kind: 'chunk', chunk, text: text.slice(start, end) });
+    segments.push({ kind: 'chunk', chunk, text: text.slice(start, end), start });
     cursor = end;
   }
   pushGap(text.length);
   return segments;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Flow text (display only)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The start of a numbered point or list item: `1.`, `6.2.`, `12)`, `(3)`, `१.`, `a)`, `(b)`, `क)`, `(iv)`, `IV.`, or a
+ * bullet or dash (`-`, `•`, `–`, `—`, `*`, `·`, `▪`, `●`, `◦`, `§`), followed by a space or the end of the line. A
+ * year (`2026. február`) is no point: at most three digits.
+ */
+const LIST_ITEM_START =
+  /^[ \t]*(?:\p{Nd}{1,3}(?:\.\p{Nd}{1,3})*[.)]|\(\p{Nd}{1,3}\)|\(?\p{L}\p{M}*\)|\(?[ivxlcdm]{1,6}\)|[IVXLCDM]{1,6}\.|[-•–—*·▪●◦§])(?=\s|$)/u;
+const CASED_LETTER = /\p{Lu}|\p{Ll}/gu;
+const LOWERCASE_LETTER = /\p{Ll}/u;
+
+/** A heading line: at least two cased letters and none in lower case (`VÁLLALKOZÁSI SZERZŐDÉS`); Devanagari has no case. */
+function isHeading(line: string): boolean {
+  return (line.match(CASED_LETTER)?.length ?? 0) >= 2 && !LOWERCASE_LETTER.test(line);
+}
+
+/**
+ * The page text of a PDF with its layout line breaks joined, for reading: each line break becomes a space, unless
+ * the line before or after it is blank (a paragraph break), the line after it starts a numbered point or list item
+ * ({@link LIST_ITEM_START}), or either line is a heading ({@link isHeading}). Only `\n` is replaced, one character
+ * by one, so the result has the length of `text` and every offset into it (passages, search marks) stays valid.
+ * Display only: the stored text, quotes and their verification never see it.
+ */
+export function flowLineBreaks(text: string): string {
+  if (!text.includes('\n')) return text;
+  const lines = text.split('\n');
+  let result = lines[0] ?? '';
+  for (let index = 1; index < lines.length; index += 1) {
+    const before = lines[index - 1] ?? '';
+    const line = lines[index] ?? '';
+    const join =
+      before.trim() !== '' &&
+      line.trim() !== '' &&
+      !LIST_ITEM_START.test(line) &&
+      !isHeading(before) &&
+      !isHeading(line);
+    result += (join ? ' ' : '\n') + line;
+  }
+  return result;
+}
+
+/** Pages whose line breaks are the PDF's layout (text layer, OCR, AI transcription): Word paragraphs are not. */
+export function canFlowText(method: string): boolean {
+  return method !== 'docx';
 }
 
 /** OCR confidence (0–100 scale from the ingestion pipeline) as a whole percentage. */
@@ -292,6 +354,20 @@ export function isLowConfidence(confidence: number | null | undefined, language:
 // ---------------------------------------------------------------------------------------------
 // Search highlights
 // ---------------------------------------------------------------------------------------------
+
+/** A query typed in quotes (`"exact phrase"`), shown without them inside the message's own quotes. */
+export function displayQuery(query: string): string {
+  const quoted = /^["„“”](.+)["”“]$/u.exec(query);
+  return quoted?.[1] ?? query;
+}
+
+/**
+ * The search matches of a passage (page offsets, see `PageChunk.matches`) as ranges into the passage's segment text,
+ * which starts at the page offset `segmentStart` (and may be shorter than the passage when passages overlap).
+ */
+export function segmentMatchRanges(matches: unknown, segmentStart: number): TextRange[] {
+  return toHighlightRanges(matches).map((range) => ({ start: range.start - segmentStart, end: range.end - segmentStart }));
+}
 
 /** Validates `[[start, end], …]` from the API and converts it into ranges for highlighting. */
 export function toHighlightRanges(highlights: unknown): TextRange[] {

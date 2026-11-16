@@ -634,6 +634,13 @@ model; no document text).
    `Chunk.firm_id` and `Document.firm_id` is applied as defence in depth; `firm_id` defaults to the
    session's tenant. Chunks are ordered by `Document.created_at`, `Document.id`, `Chunk.page_no` and
    `Chunk.chunk_index`. Chunks whose cleaned text is empty are skipped, because they have nothing to cite.
+   **Possible duplicates** are left out (since 2026-11-16,
+   [FU-36](follow-ups.md#fu-36-leave-possible-duplicates-out-of-the-ai-context); `duplicate_copies`): a ready
+   document with the upload warning `duplicate_document` whose original is still in the case, the original being
+   the oldest ready document of the case with the same SHA-256 (by `created_at`, then id). A copy is therefore
+   neither paid for again nor cited instead of its original, and it is taken in again once its original is
+   deleted (or while the original is not ready). The documents left out are counted as `excluded_duplicates`;
+   their passages are not part of `total`.
 2. **Cost estimate.** Each passage costs `estimate_tokens(escape_xml(text)) + 12`, where
    `estimate_tokens = ceil(non-Devanagari characters / 3) + Devanagari code points` (`text.scripts.estimate_tokens`;
    for Hungarian and English text this is `ceil(len / 3)`). Hungarian is token-dense, so the estimate is
@@ -697,10 +704,14 @@ are escaped (see [§7](#7-prompt-injection-defences)).
 
 Nothing is dropped silently:
 
-- `selection.context_info()` returns `{included_passages, total_passages, truncated, estimated_tokens}`. It is
-  stored on `AnalysisRun.context_info` and in the Q&A answer, and a similar `context` object is kept in draft
-  version content.
-- The UI shows a "partial analysis" notice (analysis, Q&A, drafts) with included and total passage counts.
+- `selection.context_info()` returns `{included_passages, total_passages, truncated, estimated_tokens,
+  excluded_duplicates}`. It is stored on `AnalysisRun.context_info` and in the Q&A answer, and a similar
+  `context` object (`included_passages`, `total_passages`, `truncated`, `excluded_duplicates`) is kept in draft
+  version content. Runs, answers and drafts from before 2026-11-16 have no `excluded_duplicates`, read as 0; a
+  batch request's selection record keeps it too (`selection_record`, `restore_selection`).
+- The UI shows a "partial analysis" notice (analysis, Q&A, drafts) with included and total passage counts, and,
+  when possible duplicates were left out, a line "Documents left out as possible duplicates: n" (under the
+  analysis's context line, under the answer, and in the draft editor).
 - `context_note(selection)` fills the prompts' `$context_note` placeholder, so the model knows when it sees
   only part of the case. The facts prompt asks the model to say so in `open_questions`. The `draft_section`
   prompt tells it not to conclude that something is absent and to use a `[[HIÁNYZÓ: …]]` placeholder instead.
@@ -1523,7 +1534,7 @@ are described in [Testing](testing.md).
 | Test file | Tests | Covers |
 |---|---|---|
 | `backend/tests/test_ai_anthropic_provider.py` | 75 | Request shapes (structured, citations, vision); effort (also of vision OCR); fallback beta and `extra_body` path; Bedrock model prefix; stop reasons; usage and iterations; SDK error mapping; no key or provider bodies in logs; the unchanged Hungarian schema and the India descriptions; the vision prompt per document language |
-| `backend/tests/test_ai_context.py` | 34 | Selection order, tenant and ready filters, budget truncation, deterministic refs, bundle escaping against forged structure, citation index; the Devanagari token estimate and focus terms; English metadata labels for the India profile |
+| `backend/tests/test_ai_context.py` | 34 | Selection order, tenant and ready filters, budget truncation, deterministic refs, bundle escaping against forged structure, citation index; the Devanagari token estimate and focus terms; English metadata labels for the India profile; possible duplicates left out while their original is in the case (FU-36) |
 | `backend/tests/test_ai_verification.py` | 81 | Normalisation (also Devanagari folding and direction marks), exact and fuzzy matching, number guard (also grouping commas), negation guard (also Hindi and Marathi), negating-prefix guard, appended fabrication, short and overlong quotes, `annotate`, `prompt_view` |
 | `backend/tests/test_ai_prompts.py` | 59 | Every prompt loads with id and version; the Hungarian files are pinned by SHA-256; every Hungarian prompt has an India counterpart; core rules present in both system prompts; strict placeholders; escaping; malformed front matter |
 | `backend/tests/test_ai_schema_overrides_in.py` | 10 | The India description overrides: every key exists, no Hungarian wording survives, free text asks for the output language |

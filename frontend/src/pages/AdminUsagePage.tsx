@@ -6,6 +6,7 @@ import { ErrorAlert } from '../components/ErrorAlert';
 import { PageHeader } from '../components/PageHeader';
 import { formatIsoDay, presetPeriod } from '../features/admin/adminUtils';
 import { CostByDayChart, PurposeBreakdown } from '../features/admin/UsageCharts';
+import { UsageExportLink } from '../features/admin/UsageExportLink';
 import { UsagePeriodPicker, type PeriodSelection } from '../features/admin/UsagePeriodPicker';
 import { BudgetCard, UsageKpis } from '../features/admin/UsageSummary';
 import {
@@ -39,14 +40,17 @@ export default function AdminUsagePage() {
         actions={<UsagePeriodPicker value={selection} onChange={setSelection} />}
       />
       <Stack gap="lg">
-        <Group gap="xs">
-          <Text size="sm" c="dimmed" data-testid="usage-period">
-            {t('usage.period.range', {
-              from: formatIsoDay(shownPeriod.from, language),
-              to: formatIsoDay(shownPeriod.to, language),
-            })}
-          </Text>
-          {usage.isFetching && report && <Loader size="xs" aria-hidden="true" />}
+        <Group justify="space-between" gap="xs">
+          <Group gap="xs">
+            <Text size="sm" c="dimmed" data-testid="usage-period">
+              {t('usage.period.range', {
+                from: formatIsoDay(shownPeriod.from, language),
+                to: formatIsoDay(shownPeriod.to, language),
+              })}
+            </Text>
+            {usage.isFetching && report && <Loader size="xs" aria-hidden="true" />}
+          </Group>
+          <UsageExportLink period={selection.period} />
         </Group>
         {money.currency === 'INR' && money.rate !== null && (
           <Text size="xs" c="dimmed" data-testid="usage-rate-hint">

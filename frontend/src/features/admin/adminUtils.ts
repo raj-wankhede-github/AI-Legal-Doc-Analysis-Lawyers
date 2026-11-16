@@ -460,6 +460,7 @@ export const AUDIT_ACTION_PREFIXES = [
   'job.',
   'taxonomy.',
   'audit.',
+  'usage.',
 ] as const;
 
 const AUDIT_ACTION_PATTERN = /^[a-z0-9_.]{1,100}$/;
@@ -469,6 +470,7 @@ const AUDIT_ACTION_PATTERN = /^[a-z0-9_.]{1,100}$/;
  * each has a label in `admin:audit.targets.*`. Unknown types are shown as their code.
  */
 export const AUDIT_TARGET_TYPES = [
+  'ai_usage',
   'analysis_run',
   'audit_log',
   'case',

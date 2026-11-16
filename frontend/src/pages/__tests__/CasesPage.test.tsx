@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { CaseSummary } from '../../api/cases';
+import type { SearchAllHit } from '../../api/documents';
 import type { Me } from '../../api/types';
 import { ADMIN, makeCaseDetail, makeCaseSummary } from '../../features/cases/__tests__/caseFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
-import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import { enterText, LocationDisplay, renderWithProviders } from '../../test/utils';
 import CasesPage from '../CasesPage';
 
 const NEW_CASE_ID = 'c0ffee00-0000-4000-8000-0000000000ff';
@@ -67,6 +68,78 @@ describe('CasesPage', () => {
     await within(table).findAllByTestId('case-row');
     expect(within(table).queryByTestId('case-next-hearing')).not.toBeInTheDocument();
     expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
+  });
+
+  it('sorts by a clicked column header, kept in the address, and turns the order around on a second click', async () => {
+    const api = setup();
+    const { user, router } = render(makeMe(), '/cases?page=2');
+    const table = await screen.findByRole('table');
+    // The default sort (last change, newest first) is not sent and marks its header.
+    expect(lastListQuery(api).has('sort')).toBe(false);
+    expect(lastListQuery(api).has('order')).toBe(false);
+    const updated = within(table).getByRole('columnheader', { name: 'Utoljára módosítva' });
+    expect(updated).toHaveAttribute('aria-sort', 'descending');
+    // Role and document count are not sortable.
+    expect(within(within(table).getByRole('columnheader', { name: 'Saját szerepkör' })).queryByRole('button')).toBeNull();
+
+    await user.click(within(table).getByRole('button', { name: 'Ügy megnevezése' }));
+    await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('title'));
+    expect(lastListQuery(api).has('order')).toBe(false); // ascending is the title's own order
+    expect(router.state.location.search).toBe('?sort=title'); // back to the first page
+    expect(within(table).getByRole('columnheader', { name: 'Ügy megnevezése' })).toHaveAttribute('aria-sort', 'ascending');
+    expect(updated).not.toHaveAttribute('aria-sort');
+
+    await user.click(within(table).getByRole('button', { name: 'Ügy megnevezése' }));
+    await waitFor(() => expect(lastListQuery(api).get('order')).toBe('desc'));
+    expect(router.state.location.search).toBe('?sort=title&order=desc');
+    expect(within(table).getByRole('columnheader', { name: 'Ügy megnevezése' })).toHaveAttribute('aria-sort', 'descending');
+
+    await user.click(within(table).getByRole('button', { name: 'Utoljára módosítva' }));
+    await waitFor(() => expect(lastListQuery(api).has('sort')).toBe(false));
+    expect(router.state.location.search).toBe('');
+    await user.click(within(table).getByRole('button', { name: 'Utoljára módosítva' }));
+    await waitFor(() => expect(lastListQuery(api).get('order')).toBe('asc'));
+    expect(router.state.location.search).toBe('?order=asc');
+  });
+
+  it('filters by case type and procedural stage from the address, labelled in the UI language', async () => {
+    const api = setup();
+    const { user, router } = render(makeMe(), '/cases?stage=elsofoku&page=3&sort=client&order=desc');
+    await screen.findAllByTestId('case-row');
+    expect(lastListQuery(api).get('stage')).toBe('elsofoku');
+    expect(lastListQuery(api).get('sort')).toBe('client');
+    expect(lastListQuery(api).get('order')).toBe('desc');
+    expect(screen.getByRole('combobox', { name: 'Eljárási szakasz szerinti szűrés' })).toHaveValue('Elsőfokú eljárás');
+
+    await chooseOption(user, 'Ügytípus szerinti szűrés', 'Munkajog');
+    await waitFor(() => expect(lastListQuery(api).get('case_type')).toBe('munkajog'));
+    expect(lastListQuery(api).get('stage')).toBe('elsofoku');
+    const params = new URLSearchParams(router.state.location.search);
+    expect([params.get('case_type'), params.get('stage'), params.get('page')]).toEqual(['munkajog', 'elsofoku', null]);
+  });
+
+  it('clears the case type and stage filters with the other filters, and keeps the sort', async () => {
+    setup([]);
+    const { user, router } = render(makeMe(), '/cases?case_type=munkajog&stage=elsofoku&sort=title');
+    expect(await screen.findByText('Nincs a szűrésnek megfelelő ügy.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Szűrők törlése' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?sort=title'));
+  });
+
+  it('sorts by the next hearing in an India-profile firm only', async () => {
+    const api = setup([makeCaseSummary({ content_language: 'en' })]);
+    const { user, unmount } = render(makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const table = await screen.findByRole('table');
+    await user.click(within(table).getByRole('button', { name: 'Next hearing' }));
+    await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('next_hearing'));
+    expect(within(table).getByRole('columnheader', { name: 'Next hearing' })).toHaveAttribute('aria-sort', 'ascending');
+    unmount();
+
+    // A Hungarian firm has no such column: an address with it lists by the default order.
+    const hungarian = setup();
+    render(makeMe(), '/cases?sort=next_hearing');
+    await screen.findAllByTestId('case-row');
+    expect(lastListQuery(hungarian).has('sort')).toBe(false);
   });
 
   it('lists cases with localised taxonomy labels, my role and a link to each case', async () => {
@@ -284,6 +357,90 @@ describe('CasesPage', () => {
     await user.click(screen.getByRole('button', { name: 'New case' }));
     await user.click(screen.getByRole('combobox', { name: 'Case type' }));
     expect(await screen.findByRole('option', { name: 'Civil law' })).toBeInTheDocument();
+  });
+
+  it('searches the documents of all the cases at once, grouped by case, each hit opening the viewer', async () => {
+    const hit = (overrides: Partial<SearchAllHit>): SearchAllHit => ({
+      chunk_id: 'ch-1',
+      document_id: 'd-1',
+      filename: '01_vallalkozasi_szerzodes.pdf',
+      page_no: 3,
+      label: '3. oldal',
+      snippet: 'A késedelmi kötbér napi 242 500 Ft.',
+      highlights: [[12, 18]],
+      score: 0.9,
+      language: 'hu',
+      case: { id: 'case-a', title: 'Építő-Mester Kft. kontra Lakóház Zrt.', reference_no: 'KT/2026/0412', status: 'open' },
+      ...overrides,
+    });
+    const archived = { id: 'case-b', title: 'Régi bérleti vita', reference_no: null, status: 'archived' as const };
+    const api = setup();
+    api.on('GET', '/api/search', () =>
+      jsonResponse({
+        items: [
+          hit({}),
+          hit({ chunk_id: 'ch-2', document_id: 'd-2', filename: 'berlet.pdf', page_no: 1, label: '1. oldal', case: archived }),
+          hit({ chunk_id: 'ch-3', page_no: 5, label: '5. oldal' }),
+        ],
+        ignored_words: [],
+      }),
+    );
+    const { user } = render(makeAdmin());
+    await screen.findAllByTestId('case-row');
+    const form = screen.getByRole('search', { name: 'Keresés az ügyei dokumentumaiban' });
+    // An administrator is told that only their own cases are searched.
+    expect(screen.getByText(/Azokban az ügyekben, amelyeknek nem tagja, nem keres/)).toBeInTheDocument();
+    const input = within(form).getByRole('textbox', { name: 'Keresett kifejezés' });
+
+    await enterText(user, input, 'k');
+    await user.click(within(form).getByRole('button', { name: 'Keresés' }));
+    expect(within(form).getByText('Legalább 2 karaktert adjon meg.')).toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/search')).toHaveLength(0);
+
+    await enterText(user, input, 'ötbér');
+    await user.click(within(form).getByRole('button', { name: 'Keresés' }));
+    const groups = await screen.findAllByTestId('search-all-case');
+    expect(api.callsTo('GET', '/api/search')[0]?.url.search).toBe('?q=k%C3%B6tb%C3%A9r&limit=31');
+    // The case list is not filtered by the document search.
+    expect(lastListQuery(api).has('q')).toBe(false);
+    expect(screen.getByTestId('search-all-summary')).toHaveTextContent('Találatok: 3 · Ügyek: 2');
+
+    expect(groups).toHaveLength(2);
+    const first = within(groups[0]!);
+    expect(first.getByRole('link', { name: 'Építő-Mester Kft. kontra Lakóház Zrt.' })).toHaveAttribute('href', '/cases/case-a');
+    expect(first.getByText('KT/2026/0412')).toBeInTheDocument();
+    const firstHits = first.getAllByTestId('search-result');
+    expect(firstHits).toHaveLength(2);
+    expect(
+      within(firstHits[1]!).getByRole('link', { name: 'Megnyitás a dokumentumban: 01_vallalkozasi_szerzodes.pdf, 5. oldal' }),
+    ).toHaveAttribute('href', '/cases/case-a/documents/d-1?page=5&chunk=ch-3&from=search&q=k%C3%B6tb%C3%A9r');
+    const marks = within(firstHits[0]!).getByTestId('search-snippet').querySelectorAll('mark');
+    expect([...marks].map((mark) => mark.textContent)).toEqual(['kötbér']);
+
+    const second = within(groups[1]!);
+    expect(second.getByText('Archivált')).toBeInTheDocument();
+    expect(second.getByRole('link', { name: 'Megnyitás a dokumentumban: berlet.pdf, 1. oldal' })).toHaveAttribute(
+      'href',
+      '/cases/case-b/documents/d-2?page=1&chunk=ch-2&from=search&q=k%C3%B6tb%C3%A9r',
+    );
+    expect(second.getByRole('list', { name: 'Találatok ebben az ügyben: Régi bérleti vita' })).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: 'Keresés törlése' })[0]!);
+    expect(screen.queryByTestId('search-all-case')).not.toBeInTheDocument();
+    expect(input).toHaveValue('');
+  });
+
+  it('says when nothing matches across the cases and why a common word is not searched', async () => {
+    const api = setup();
+    api.on('GET', '/api/search', () => jsonResponse({ items: [], ignored_words: ['mint'] }));
+    const { user } = render();
+    await screen.findAllByTestId('case-row');
+    const form = screen.getByRole('search', { name: 'Keresés az ügyei dokumentumaiban' });
+    expect(screen.queryByText(/nem tagja/)).not.toBeInTheDocument(); // not an administrator
+    await enterText(user, within(form).getByRole('textbox', { name: 'Keresett kifejezés' }), 'mint');
+    await user.click(within(form).getByRole('button', { name: 'Keresés' }));
+    expect(await screen.findByTestId('search-all-summary')).toHaveTextContent('Nincs találat erre: „mint”.');
+    expect(screen.getByTestId('search-all-common-words')).toHaveTextContent('mint');
   });
 
   it('maps server validation errors back onto the form', async () => {

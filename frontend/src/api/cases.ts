@@ -101,11 +101,43 @@ export interface CaseDetail extends CaseSummary, CourtDetails {
   counts: CaseCounts;
 }
 
+/**
+ * Sort keys of `GET /api/cases` (`?sort=`). `next_hearing` (soonest first, cases without one last) exists only in
+ * firms with a hearing diary (India); the server refuses it elsewhere.
+ */
+export type CaseSort = 'updated' | 'title' | 'reference_no' | 'client' | 'case_type' | 'stage' | 'next_hearing';
+export const CASE_SORTS: readonly CaseSort[] = [
+  'updated',
+  'title',
+  'reference_no',
+  'client',
+  'case_type',
+  'stage',
+  'next_hearing',
+];
+export type SortOrder = 'asc' | 'desc';
+
+export function isCaseSort(value: unknown): value is CaseSort {
+  return typeof value === 'string' && (CASE_SORTS as readonly string[]).includes(value);
+}
+
+/** The order a sort key starts with (and the server's default for it): newest first by last change, else ascending. */
+export function defaultSortOrder(sort: CaseSort): SortOrder {
+  return sort === 'updated' ? 'desc' : 'asc';
+}
+
 export interface CaseListParams {
   status?: CaseStatus;
   q?: string;
   /** Only the caller's own cases, for a firm admin too (who otherwise sees every case of the firm). */
   mine?: boolean;
+  /** Case type and procedural stage filters (taxonomy keys). */
+  case_type?: string;
+  stage?: string;
+  /** Default: `updated`, newest first. */
+  sort?: CaseSort;
+  /** Default: the sort key's own order ({@link defaultSortOrder}). */
+  order?: SortOrder;
   limit?: number;
   offset?: number;
 }
@@ -183,6 +215,10 @@ export const casesApi = {
         status: params.status,
         q: params.q?.trim() || undefined,
         mine: params.mine ? true : undefined,
+        case_type: params.case_type || undefined,
+        stage: params.stage || undefined,
+        sort: params.sort,
+        order: params.order,
         limit: params.limit,
         offset: params.offset,
       },
@@ -296,7 +332,11 @@ export function useDeleteCase(caseId: string) {
     onSuccess: async () => {
       await queryClient.cancelQueries({ queryKey: caseKeys.detail(caseId) });
       queryClient.removeQueries({ queryKey: caseKeys.detail(caseId) });
-      await queryClient.invalidateQueries({ queryKey: caseKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: caseKeys.lists() }),
+        // The search across the user's cases (`documentKeys.searchAllPrefix`) may hold hits of the deleted case.
+        queryClient.invalidateQueries({ queryKey: ['search-all'] }),
+      ]);
     },
   });
 }

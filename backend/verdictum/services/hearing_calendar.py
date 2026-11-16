@@ -142,12 +142,19 @@ def hearing_event(
 
 
 def hearings_ics(
-    pairs: Iterable[tuple[Hearing, Case]], *, firm: Firm, user: User, settings: Settings, stamp: datetime
+    pairs: Iterable[tuple[Hearing, Case]],
+    *,
+    firm: Firm,
+    user: User,
+    settings: Settings,
+    stamp: datetime,
+    refresh_interval: timedelta | None = None,
 ) -> str:
-    """The ``.ics`` text with one event per ``(hearing, case)`` in ``pairs``."""
+    """The ``.ics`` text with one event per ``(hearing, case)`` in ``pairs`` (``refresh_interval``: the
+    subscription feed's refresh hint, :func:`verdictum.services.ics.build_calendar`)."""
     texts = texts_for(user)
     events = [hearing_event(h, c, firm=firm, texts=texts, settings=settings) for h, c in pairs]
-    return build_calendar(events, name=texts.calendar_name, stamp=stamp)
+    return build_calendar(events, name=texts.calendar_name, stamp=stamp, refresh_interval=refresh_interval)
 
 
 __all__ = ["TEXTS", "CalendarTexts", "hearing_event", "hearings_ics", "hearings_url", "texts_for"]

@@ -380,6 +380,15 @@ def exchanges_for_case(
     ).all()
 
 
+def all_exchanges_for_case(db: Session, *, firm_id: uuid.UUID, case_id: uuid.UUID) -> Sequence[QAExchange]:
+    """Every Q&A exchange of a case, oldest first (the Word export)."""
+    return db.scalars(
+        select(QAExchange)
+        .where(QAExchange.firm_id == firm_id, QAExchange.case_id == case_id)
+        .order_by(QAExchange.created_at, QAExchange.id)
+    ).all()
+
+
 def citation_count(answer: dict[str, Any]) -> int:
     blocks = answer.get("blocks")
     if not isinstance(blocks, list):
@@ -390,6 +399,7 @@ def citation_count(answer: dict[str, Any]) -> int:
 __all__ = [
     "PURPOSE",
     "ResolvedAnswer",
+    "all_exchanges_for_case",
     "app_error_for",
     "ask_question",
     "citation_context",

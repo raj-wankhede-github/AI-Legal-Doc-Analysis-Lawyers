@@ -185,7 +185,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_PREVIOUS_MASTER_KEYS` | unset | empty | Retired keys, used for decryption only | `id:base64key[,id:base64key…]`. A malformed value blocks start-up in production |
 | `VERDICTUM_STORAGE_DIR` | `./data/storage` | `/data/storage` (fixed; `storage` volume) | Root of the encrypted file store | Not configurable through compose |
 | `VERDICTUM_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` | **required** | Browser origins allowed to send unsafe requests (Origin/Referer check) | Comma separated `scheme://host[:port]`, no path. Must match the address bar exactly. **Production: non-empty, all `https://`** |
-| `VERDICTUM_PUBLIC_URL` | `http://localhost:5173` | **required** | Base URL of invitation links | **Production: `https://`** |
+| `VERDICTUM_PUBLIC_URL` | `http://localhost:5173` | **required** | Base URL of invitation links, of the links in e-mails and of the calendar subscription links (`/api/calendar/<token>.ics`) | **Production: `https://`** |
 | `VERDICTUM_COOKIE_SECURE` | `false` | `true` | `Secure` flag on the session and CSRF cookies; when true the API also sends HSTS | **Production: `true`** |
 | `VERDICTUM_SESSION_IDLE_MINUTES` | `30` | `30` | Session idle timeout | 1–1440 |
 | `VERDICTUM_SESSION_ABSOLUTE_HOURS` | `12` | `12` | Absolute session lifetime | 1–168 |
@@ -294,7 +294,7 @@ The script reads these from `.env` as data (it never executes the file).
 | `VERDICTUM_TEST_DATABASE_URL` | `backend/tests/conftest.py` | Run the backend tests on PostgreSQL ([Testing](testing.md#5-postgresql-tests)) |
 | `VITE_API_PROXY_TARGET` | `frontend/vite.config.ts` | Backend origin of the Vite dev/preview proxy (default `http://localhost:8000`) |
 | `E2E_BASE_URL` | `frontend/playwright.config.ts` | Target of Playwright runs, the functional journeys and the screenshot specs (default `http://localhost:5173`) |
-| `E2E_CLI` | `frontend/e2e/functional/support-cli.ts` | The command that runs `python -m verdictum.cli` against the stack under test, for the steps of the functional journeys that need a testing aid (journey 11: `expire-invitation`; journey 15: `expire-lock`); for the compose stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`. Unset: those steps are skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli)) |
+| `E2E_CLI` | `frontend/e2e/functional/support-cli.ts` | The command that runs `python -m verdictum.cli` against the stack under test, for the steps of the functional journeys that need a testing aid (journey 11: `expire-invitation`; journey 15: `expire-lock`; journey 51: `queue-hearing-reminders`); for the compose stack `docker compose -p <project> --env-file <file> exec -T api python -m verdictum.cli`. Unset: those steps are skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-test-only-cli-step-e2e_cli)) |
 | `E2E_MAIL_API` | `frontend/e2e/functional/support-mail.ts` | The address of the mail catcher's web page and API (Mailpit) that receives the stack's e-mail, e.g. `http://127.0.0.1:8025`, so that journey 38 reads its batch-draft e-mails. Unset: that step is skipped with an annotation ([frontend/e2e/README.md](../frontend/e2e/README.md#the-mail-catcher-e2e_mail_api)) |
 | `VERDICTUM_MAIL_CATCHER_PORT` | `docker-compose.yml` (`mailpit`, profile `mail`) | Host port of the test stack's mail catcher, published on `127.0.0.1` only (default `8025`; [§5.10](#510-outgoing-e-mail-smtp)) |
 | `E2E_FIRM` | `frontend/e2e/support/firm.ts`, `frontend/playwright.config.ts` | Demo firm of a Playwright run: `hu` (default, the Hungarian firm) or `in` (the Indian firm: spec `screenshots-in.spec.ts`, time zone Asia/Kolkata, folder `docs/images/screenshots-in/<lang>/`). The screenshot npm scripts set it themselves; the functional journeys (`npm run e2e`) need `hu` |
@@ -370,7 +370,7 @@ clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.m
 
 ### 5.10 Outgoing e-mail (SMTP)
 
-Verdictum sends three kinds of e-mail:
+Verdictum sends four kinds of e-mail:
 
 - **The AI budget alert.** When a firm first reaches 90% and 100% of its monthly AI budget in a UTC month, each
   active administrator of the firm gets one e-mail per threshold, in their own interface language, with the spend
@@ -388,7 +388,12 @@ Verdictum sends three kinds of e-mail:
   open case gets one e-mail listing their hearings of the next day: the time, the court and court hall and a link
   to the case's hearings (`VERDICTUM_PUBLIC_URL/cases/<id>/hearings`) and to the calendar. It names no case, party
   or purpose. The worker queues the reminders about every ten minutes (job `hearing.reminder`, one per member and
-  day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off.
+  day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off for the whole deployment, and each user can switch
+  their own off on *Account security* (since 2026-11-16, FU-46). Each e-mail ends with that page's link.
+- **The notice of a changed sign-in address** (since 2026-11-16). When an administrator changes a user's e-mail
+  address (*Users* › *Change email address*), the previous and the new address each get a short notice in the
+  user's interface language, with the new address and the sign-in link (`VERDICTUM_PUBLIC_URL/login`); one job
+  `email_change.notice` per address. With e-mail off nothing is queued and the change still applies.
 
 Invitation links are still copied by hand, and there is no password reset by e-mail.
 
@@ -410,11 +415,12 @@ VERDICTUM_SMTP_FROM=Verdictum <noreply@your.domain.tld>
 - The `worker` container sends the e-mail (it is on the `egress` network); the `api` container never does. The
   host's firewall must let the worker reach the mail server's port.
 - The sender domain needs SPF and DKIM records for the mail server you use, or the e-mails may land in spam.
-- One connection per alert or draft; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
+- One connection per alert, draft or notice; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
 - A server that cannot be reached, times out or answers `4xx` is tried again with the job queue's back-off (five
   attempts over about 15 minutes). A refused sign-in, a TLS failure or a refused address fails the job; it shows
-  under Admin → Jobs as *AI budget alert e-mail* (*Retry* e-mails only the administrators who did not get it) or
-  *Draft e-mail* (*Retry* sends it again). A failed e-mail never changes the draft.
+  under Admin → Jobs as *AI budget alert e-mail* (*Retry* e-mails only the administrators who did not get it),
+  *Draft e-mail* (*Retry* sends it again) or *Email address change notice* (*Retry* sends that one notice again).
+  A failed e-mail never changes the draft or the changed address.
 - Logs name the alert, the threshold and the number of recipients, or the draft, the user and the outcome, never
   an address, a subject, a body, an amount or the password ([Security](security.md#outgoing-e-mail)).
 

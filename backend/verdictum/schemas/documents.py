@@ -63,6 +63,9 @@ class PageChunkRef(BaseModel):
     chunk_index: int
     char_start: int
     char_end: int
+    # Only with ``?q=`` (the endpoint leaves an unset field out): the spans ``[start, end)`` of the words the
+    # search matches in this passage, as offsets into the page text.
+    matches: list[tuple[int, int]] | None = None
 
 
 class PageDetail(BaseModel):
@@ -104,6 +107,27 @@ class SearchResponse(BaseModel):
     ignored_words: list[str] = []
 
 
+class SearchHitCase(BaseModel):
+    """The case of a hit of ``GET /api/search``."""
+
+    id: uuid.UUID
+    title: str
+    reference_no: str | None
+    status: Literal["open", "closed", "archived"]
+
+
+class SearchAllHitOut(SearchHitOut):
+    case: SearchHitCase
+
+
+class SearchAllResponse(BaseModel):
+    """``GET /api/search``: the best hits across the caller's cases, best first (no total)."""
+
+    items: list[SearchAllHitOut]
+    # As in SearchResponse, for the languages of the documents of all the caller's cases.
+    ignored_words: list[str] = []
+
+
 __all__ = [
     "ChunkDetail",
     "DocumentDetail",
@@ -114,6 +138,9 @@ __all__ = [
     "PageDetail",
     "PageMethod",
     "PageSummary",
+    "SearchAllHitOut",
+    "SearchAllResponse",
+    "SearchHitCase",
     "SearchHitOut",
     "SearchResponse",
 ]

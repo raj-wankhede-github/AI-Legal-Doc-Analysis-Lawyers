@@ -70,9 +70,20 @@ def update_user(
     auth: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AdminUser:
-    """Change role / active flag. 409 ``last_admin``, 409 ``cannot_modify_self`` (self-deactivation)."""
-    user = service.update_user(db, auth, user_id, role=body.role, is_active=body.is_active, request=request)
-    return service.user_view(db, user, get_settings(request))
+    """Change role, active flag and/or sign-in address. 409 ``last_admin``, 409 ``cannot_modify_self``
+    (self-deactivation), 409 ``email_in_use`` (the address has an account in any firm)."""
+    settings = get_settings(request)
+    user = service.update_user(
+        db,
+        auth,
+        user_id,
+        role=body.role,
+        is_active=body.is_active,
+        email=body.email,
+        settings=settings,
+        request=request,
+    )
+    return service.user_view(db, user, settings)
 
 
 @router.post("/admin/users/{user_id}/reset-mfa", response_model=AdminUser)
@@ -237,6 +248,56 @@ def usage_report(
     return service.usage_report(db, auth.firm, start=start, end=end)
 
 
+@router.get(
+    "/admin/usage/export.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}, "description": "UTF-8 (BOM) CSV, oldest call first"}},
+)
+def export_usage(
+    request: Request,
+    from_: str | None = Query(None, alias="from", max_length=32, description=_DATE_HELP),
+    to: str | None = Query(None, max_length=32, description=_DATE_HELP),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream the period's AI calls as CSV, one row per call with its case, user, tokens and ``cost_usd`` in
+    US$ (the period as in ``GET /admin/usage``; max 100 000 rows, ``X-Export-Truncated`` says if capped).
+
+    Cells that a spreadsheet would evaluate as a formula are prefixed with ``'``. Audited as
+    ``usage.exported``.
+    """
+    start, end = service.resolve_usage_period(from_, to, today=utcnow().date())
+    enforce_rate_limit(
+        request,
+        f"usage-export:user:{auth.user_id}",
+        service.USAGE_EXPORT_LIMIT,
+        service.USAGE_EXPORT_WINDOW_S,
+    )
+    # Snapshot: the export contains the calls recorded up to this request.
+    as_of = utcnow()
+    max_rows = service.EXPORT_MAX_ROWS
+    total = service.count_usage(db, auth.firm_id, start=start, end=end, until=as_of)
+    service.record_usage_export(db, auth, start=start, end=end, rows=min(total, max_rows), request=request)
+    filename = f"verdictum-ai-usage-{start.strftime('%Y%m%d')}-{end.strftime('%Y%m%d')}.csv"
+    return StreamingResponse(
+        service.iter_usage_csv(
+            get_session_factory(request),
+            auth.firm_id,
+            start=start,
+            end=end,
+            until=as_of,
+            max_rows=max_rows,
+            batch_size=service.EXPORT_BATCH_SIZE,
+        ),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Total-Count": str(total),
+            "X-Export-Truncated": "true" if total > max_rows else "false",
+        },
+    )
+
+
 # =========================================================================== audit log
 def _audit_filters(
     action: str | None = Query(None, max_length=100, description="Action prefix, e.g. 'auth.' or 'user.'"),
@@ -315,8 +376,9 @@ def list_jobs(
     auth: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Paginated[AdminJob]:
+    """The firm's jobs, newest first, each with its case title, subject and starting user (firm-scoped)."""
     jobs, total = service.list_jobs(db, auth.firm_id, status=status, kind=kind, page=page)
-    return Paginated[AdminJob](items=[AdminJob.model_validate(j) for j in jobs], total=total)
+    return Paginated[AdminJob](items=service.job_views(db, auth.firm_id, jobs), total=total)
 
 
 @router.post("/admin/jobs/{job_id}/retry", response_model=AdminJob, status_code=202)
@@ -327,7 +389,8 @@ def retry_job(
     db: Session = Depends(get_db),
 ) -> AdminJob:
     """Re-queue a failed job (409 ``job_not_retryable`` with ``details.reason`` otherwise)."""
-    return AdminJob.model_validate(service.retry_job(db, auth, job_id, request=request))
+    job = service.retry_job(db, auth, job_id, request=request)
+    return service.job_views(db, auth.firm_id, [job])[0]
 
 
 # =========================================================================== taxonomy

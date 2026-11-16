@@ -8,7 +8,8 @@ Security properties (spec §4):
   4 h (``429 too_many_attempts`` + ``Retry-After``). Unknown e-mails get an equivalent per-address limit so
   lockout behaviour is not an account-existence oracle. Failed attempts are also limited per IP (20 / 15 min).
 * Sessions are rotated after MFA verification, MFA enrolment and password change; a password change or MFA
-  enrolment revokes all other sessions.
+  enrolment revokes all other sessions. A password change also revokes the user's calendar subscription link
+  (``services/hearing_feed.py``, FU-48).
 * TOTP codes are single use (``mfa_last_step``); recovery codes are single use. MFA attempts are limited per
   session (10 / 15 min) and per user (20 / 15 min) so new logins cannot reset the budget.
 * Wrong MFA codes / wrong current passwords return **400** (not 401) so the frontend does not treat them as an
@@ -66,6 +67,7 @@ from verdictum.errors import (
     forbidden,
     not_found,
     too_many_requests,
+    validation_failed,
 )
 from verdictum.languages import profile_spec
 from verdictum.models import AuthSession, Firm, User
@@ -125,7 +127,7 @@ from verdictum.security.sessions import (
     set_csrf_cookie,
     set_session_cookies,
 )
-from verdictum.services import audit, usage
+from verdictum.services import audit, hearing_feed, usage
 from verdictum.timeutils import utcnow
 
 router = APIRouter(tags=["auth"])
@@ -177,6 +179,9 @@ def build_me(db: Session, user: User, firm: Firm, session: AuthSession) -> Me:
         mfa_enabled=user.mfa_enabled,
         mfa_verified=bool(session.mfa_verified),
         mfa_enrollment_required=bool(firm.mfa_required and not user.mfa_enabled),
+        hearing_reminders=(
+            bool(user.hearing_reminders) if profile_spec(firm.legal_profile).hearing_diary else None
+        ),
         firm=firm_brief(db, firm),
     )
 
@@ -668,6 +673,8 @@ def update_me(
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> Me:
+    if body.hearing_reminders is not None and not profile_spec(auth.firm.legal_profile).hearing_diary:
+        raise validation_failed({"hearing_reminders": ["not_available"]})  # no hearings to remind (Hungary)
     changed: list[str] = []
     if body.full_name is not None and body.full_name != auth.user.full_name:
         auth.user.full_name = body.full_name
@@ -675,6 +682,9 @@ def update_me(
     if body.locale is not None and body.locale != auth.user.locale:
         auth.user.locale = body.locale
         changed.append("locale")
+    if body.hearing_reminders is not None and body.hearing_reminders != auth.user.hearing_reminders:
+        auth.user.hearing_reminders = body.hearing_reminders
+        changed.append("hearing_reminders")
     if changed:
         audit.record(
             db,
@@ -744,6 +754,8 @@ def change_password(
         request=request,
         details={"other_sessions_revoked": revoked},
     )
+    # Whoever held the old password may have made a subscription link: it stops working too.
+    hearing_feed.revoke_feed(db, user=user, actor=user, reason="password_changed", request=request)
     db.commit()
     response = Response(status_code=204)
     set_session_cookies(response, issued, settings)

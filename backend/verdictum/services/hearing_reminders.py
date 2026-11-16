@@ -7,18 +7,23 @@ Two steps, both in the worker:
    timezone, Asia/Kolkata) has reached ``VERDICTUM_HEARING_REMINDER_HOUR`` (default 18), the hearings of the
    next day in open cases that have no reminder yet are claimed (``reminder_queued_at``, one ``UPDATE …
    RETURNING``, so two workers never claim the same hearing) and one ``hearing.reminder`` job is queued per
-   active case member with the ids of their hearings (at most :data:`MAX_HEARINGS_PER_JOB` per job). A hearing
-   added later that evening is picked up by the next pass; a hearing moved to another day or time is reminded
-   again (``services/hearings.update_hearing`` clears the claim).
+   active case member who has not switched the reminders off (``users.hearing_reminders``, FU-46) with the ids
+   of their hearings (at most :data:`MAX_HEARINGS_PER_JOB` per job). A hearing added later that evening is
+   picked up by the next pass; a hearing moved to another day or time is reminded again
+   (``services/hearings.update_hearing`` clears the claim).
 2. **Send** (:func:`send_hearing_reminder`, the job): one plain-text e-mail to that member in their interface
    language (``users.locale``: en, hu, hi, mr) listing each hearing's time, court and court hall and a link to
    the case's hearings. Hearings that were moved, deleted or whose case was closed meanwhile, and cases the
-   user has left, are left out; nothing left means nothing is sent. A job sends only the hearings whose claim
-   it made (``queued_at`` of its payload equals ``reminder_queued_at``), so a hearing moved and claimed again
-   by a later pass is never sent by both jobs.
+   user has left, are left out; nothing left means nothing is sent, and neither is anything to a member who
+   switched the reminders off after the job was queued. A job sends only the hearings whose claim it made
+   (``queued_at`` of its payload equals ``reminder_queued_at``), so a hearing moved and claimed again by a
+   later pass is never sent by both jobs.
 
 * **Off:** ``VERDICTUM_HEARING_REMINDERS_ENABLED=false``, or e-mail off (``VERDICTUM_SMTP_HOST`` empty):
   nothing is claimed or queued, so turning e-mail on later still reminds the hearings of the next day.
+* **Off for one user** (*Account security*, ``PATCH /api/auth/me`` with ``hearing_reminders``): the hearings
+  are claimed as usual, the user gets no job. Switching them on again takes effect from the next claim: a
+  hearing claimed earlier that evening is not reminded to them.
 * **No case title, party or purpose** in the e-mail: a mail provider is a sub-processor, and those can name
   clients (as for the draft and budget e-mails). Court and court hall name no party. The recipient signs in to
   see the case.
@@ -75,6 +80,7 @@ class ReminderTexts:
     calendar_label: str
     privacy_note: str
     footer: str
+    opt_out: str
 
 
 TEXTS: dict[str, ReminderTexts] = {
@@ -95,6 +101,7 @@ TEXTS: dict[str, ReminderTexts] = {
             "You receive this e-mail because you are a member of these cases in Verdictum. It is sent the "
             "evening before a hearing."
         ),
+        opt_out="You can switch these reminders off on Account security in Verdictum.",
     ),
     "hu": ReminderTexts(
         subject="Holnapi tárgyalások, {date}",
@@ -113,6 +120,7 @@ TEXTS: dict[str, ReminderTexts] = {
             "Ezt az e-mailt azért kapja, mert tagja ezeknek az ügyeknek a Verdictumban. A tárgyalás előtti "
             "estén küldjük."
         ),
+        opt_out="Az emlékeztetőket a Verdictum Fiók biztonsága oldalán kapcsolhatja ki.",
     ),
     "hi": ReminderTexts(
         subject="कल की सुनवाइयाँ, {date}",
@@ -131,6 +139,7 @@ TEXTS: dict[str, ReminderTexts] = {
             "आपको यह ई-मेल इसलिए मिला है क्योंकि आप Verdictum में इन मामलों के सदस्य हैं। यह सुनवाई से पहले की शाम "
             "को भेजा जाता है।"
         ),
+        opt_out="आप Verdictum में खाता सुरक्षा पृष्ठ पर ये अनुस्मारक ई-मेल बंद कर सकते हैं।",
     ),
     "mr": ReminderTexts(
         subject="उद्याच्या सुनावण्या, {date}",
@@ -149,6 +158,7 @@ TEXTS: dict[str, ReminderTexts] = {
             "तुम्ही Verdictum मध्ये या प्रकरणांचे सदस्य असल्यामुळे तुम्हाला हा ई-मेल मिळाला आहे. तो सुनावणीच्या आदल्या "
             "संध्याकाळी पाठवला जातो."
         ),
+        opt_out="तुम्ही Verdictum मधील खात्याची सुरक्षा या पृष्ठावर हे स्मरण ई-मेल बंद करू शकता.",
     ),
 }
 DEFAULT_LANGUAGE = "en"
@@ -193,6 +203,7 @@ def _queue_for_firm(db: Session, firm_id: uuid.UUID, day: date, now: datetime) -
             CaseMember.case_id.in_(case_ids),
             User.firm_id == firm_id,
             User.is_active.is_(True),
+            User.hearing_reminders.is_(True),
         )
     ).all()
     by_user: dict[uuid.UUID, list[uuid.UUID]] = {}
@@ -245,6 +256,21 @@ def queue_due_reminders(
     return total
 
 
+def queue_firm_reminders_now(db: Session, firm: Firm, *, now: datetime | None = None) -> tuple[date, int]:
+    """Claim and queue the reminders of ``firm``'s next day (local) now, whatever the reminder hour: the
+    testing aid ``python -m verdictum.cli queue-hearing-reminders`` (FU-45). ``db`` must be scoped to the
+    firm (``set_tenant``); the caller commits. Returns the day and the hearings claimed."""
+    current = now or utcnow()
+    day = current.astimezone(ZoneInfo(profile_spec(firm.legal_profile).timezone)).date() + timedelta(days=1)
+    claimed = _queue_for_firm(db, firm.id, day, current)
+    if claimed:
+        logger.info(
+            "hearing_reminder.queued",
+            extra={"firm_id": str(firm.id), "day": day.isoformat(), "hearings": claimed, "via": "cli"},
+        )
+    return day, claimed
+
+
 # --------------------------------------------------------------------------- send
 def _texts(user: User) -> ReminderTexts:
     return TEXTS.get(user.locale, TEXTS[DEFAULT_LANGUAGE])
@@ -278,6 +304,8 @@ def compose_email(
         texts.privacy_note,
         "",
         texts.footer,
+        texts.opt_out,
+        f"{settings.public_url.rstrip('/')}/account/security",
         "",
     ]
     return f"Verdictum: {texts.subject.format(date=when)} – {firm.name}", "\n".join(lines)
@@ -362,6 +390,9 @@ def send_hearing_reminder(db: Session, job: Job) -> None:
     if user is None or not user.is_active or firm is None:
         logger.info("hearing_reminder.no_recipient", extra=log_extra)
         return
+    if not user.hearing_reminders:  # switched off after the job was queued
+        logger.info("hearing_reminder.switched_off", extra=log_extra)
+        return
     rows = reminder_rows(db, job, day, user, ids, queued_at)
     if not rows:
         logger.info("hearing_reminder.nothing_left", extra=log_extra)
@@ -387,6 +418,7 @@ __all__ = [
     "TEXTS",
     "compose_email",
     "queue_due_reminders",
+    "queue_firm_reminders_now",
     "reminder_day",
     "reminder_rows",
     "send_hearing_reminder",

@@ -3,6 +3,8 @@
 All content endpoints require case membership (firm admins without membership get 404 like everybody else):
 
 * viewer: list/read documents, pages, chunks, search, download the original file (audited);
+* ``GET /search`` searches the documents of every case the caller is a member of (any case role), never
+  another case, for a firm admin neither;
 * editor: upload (rate limited to 100/hour per user), change a document's language (same bucket: every
   change runs OCR again);
 * owner: delete a document.
@@ -49,6 +51,9 @@ from verdictum.schemas.documents import (
     PageChunkRef,
     PageDetail,
     PageSummary,
+    SearchAllHitOut,
+    SearchAllResponse,
+    SearchHitCase,
     SearchHitOut,
     SearchResponse,
 )
@@ -226,13 +231,20 @@ def get_document(
     return DocumentDetail(**base.model_dump(), pages=pages)
 
 
-@router.get("/documents/{document_id}/pages/{page_no}", response_model=PageDetail)
+@router.get(
+    "/documents/{document_id}/pages/{page_no}", response_model=PageDetail, response_model_exclude_unset=True
+)
 def get_page(
     document_id: uuid.UUID,
     page_no: int = Path(ge=1, le=1_000_000),
+    q: str | None = Query(None, max_length=search_service.MAX_QUERY_LENGTH),
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> PageDetail:
+    """The page text and its passages. With ``q`` (a search hit's query) every passage also carries
+    ``matches``: the spans of the words the search matches in it, as offsets into the page text, computed with
+    the search's own matching; without ``q`` (or a blank one) the response is unchanged. Every field but
+    ``matches`` is always set, so ``response_model_exclude_unset`` leaves out only that one."""
     document = load_case_scoped(db, auth, Document, document_id, "viewer")
     page = db.scalar(
         select(DocumentPage).where(
@@ -244,17 +256,24 @@ def get_page(
     if page is None:
         raise not_found("Page not found")
     chunks = db.execute(
-        select(Chunk.id, Chunk.chunk_index, Chunk.char_start, Chunk.char_end)
+        select(Chunk.id, Chunk.chunk_index, Chunk.char_start, Chunk.char_end, Chunk.language)
         .where(Chunk.page_id == page.id, Chunk.firm_id == auth.firm_id)
         .order_by(Chunk.chunk_index)
     ).all()
+    refs = [PageChunkRef(id=c[0], chunk_index=c[1], char_start=c[2], char_end=c[3]) for c in chunks]
+    if q is not None and q.strip():
+        # The spans are computed on the passage as the viewer shows it (its slice of the page text), then
+        # shifted to page offsets.
+        slices = [(page.text[c.char_start : c.char_end], c.language) for c in chunks]
+        for ref, spans in zip(refs, search_service.match_ranges(db, slices, q), strict=True):
+            ref.matches = [(start + ref.char_start, end + ref.char_start) for start, end in spans]
     return PageDetail(
         page_no=page.page_no,
         label=page.label,
         method=page.method,
         ocr_confidence=_round_confidence(page.ocr_confidence),
         text=page.text,
-        chunks=[PageChunkRef(id=c[0], chunk_index=c[1], char_start=c[2], char_end=c[3]) for c in chunks],
+        chunks=refs,
     )
 
 
@@ -378,20 +397,44 @@ def search_case(
 ) -> SearchResponse:
     case, _ = get_case_for_user(db, auth, case_id, "viewer")
     result = search_service.run_search(db, auth.firm_id, case.id, q, limit)
-    return SearchResponse(
-        ignored_words=result.ignored_words,
-        items=[
-            SearchHitOut(
-                chunk_id=hit.chunk_id,
-                document_id=hit.document_id,
-                filename=hit.filename,
-                page_no=hit.page_no,
-                label=hit.label,
-                snippet=hit.snippet,
-                highlights=hit.highlights,
-                score=hit.score,
-                language=hit.language,
+    return SearchResponse(ignored_words=result.ignored_words, items=[_hit_out(hit) for hit in result.hits])
+
+
+@router.get("/search", response_model=SearchAllResponse)
+def search_all_cases(
+    q: str = Query(..., max_length=search_service.MAX_QUERY_LENGTH),
+    limit: int = Query(search_service.DEFAULT_LIMIT, ge=1, le=search_service.MAX_LIMIT),
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> SearchAllResponse:
+    """The best hits for ``q`` among the documents of every case the caller is a member of (any case role and
+    status). A firm administrator's other cases stay out, as their documents do."""
+    result = search_service.run_search_all(db, auth.firm_id, auth.user_id, q, limit)
+    items: list[SearchAllHitOut] = []
+    for hit in result.hits:
+        case = result.cases[hit.case_id] if hit.case_id is not None else None
+        if case is None:
+            continue
+        items.append(
+            SearchAllHitOut(
+                **_hit_out(hit).model_dump(),
+                case=SearchHitCase(
+                    id=case.id, title=case.title, reference_no=case.reference_no, status=case.status
+                ),
             )
-            for hit in result.hits
-        ],
+        )
+    return SearchAllResponse(ignored_words=result.ignored_words, items=items)
+
+
+def _hit_out(hit: search_service.SearchHit) -> SearchHitOut:
+    return SearchHitOut(
+        chunk_id=hit.chunk_id,
+        document_id=hit.document_id,
+        filename=hit.filename,
+        page_no=hit.page_no,
+        label=hit.label,
+        snippet=hit.snippet,
+        highlights=hit.highlights,
+        score=hit.score,
+        language=hit.language,
     )

@@ -106,6 +106,11 @@ export interface Me {
   mfa_enabled: boolean;
   mfa_verified: boolean;
   mfa_enrollment_required: boolean;
+  /**
+   * Whether the user gets the hearing reminder e-mails (India profile; on until they switch them off
+   * on *Account security*). `null` in a firm without a hearing diary (Hungary).
+   */
+  hearing_reminders: boolean | null;
   firm: MeFirm;
 }
 
@@ -194,6 +199,8 @@ export interface UserResponse {
 export interface UpdateMeRequest {
   full_name?: string;
   locale?: Locale;
+  /** India profile only (the server answers 422 `not_available` elsewhere). */
+  hearing_reminders?: boolean;
 }
 
 export interface ChangePasswordRequest {

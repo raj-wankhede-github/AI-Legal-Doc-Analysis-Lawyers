@@ -29,25 +29,70 @@ function render(caseData: CaseDetail = makeCaseDetail(), me: Me = makeMe()) {
 }
 
 describe('MembersTab', () => {
-  it('lists members and translates the last_owner conflict when demoting the only owner', async () => {
+  it('offers the only owner no lower role and no removal, with a hint (FU-42)', async () => {
     const api = setup();
-    api.on('PATCH', `${MEMBERS_PATH}/${LAWYER.id}`, () => errorResponse(409, 'last_owner'));
-    const { user } = render();
+    render();
     const rows = screen.getAllByTestId('member-row');
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByText('Ön')).toBeInTheDocument();
 
+    const ownRole = screen.getByRole('combobox', { name: 'Dr. Szabó Péter szerepköre' });
+    expect(ownRole).toHaveValue('owner');
+    expect(within(ownRole).getByRole('option', { name: 'Tulajdonos' })).toBeEnabled();
+    expect(within(ownRole).getByRole('option', { name: 'Szerkesztő' })).toBeDisabled();
+    expect(within(ownRole).getByRole('option', { name: 'Megtekintő' })).toBeDisabled();
+    expect(ownRole).toHaveAccessibleDescription('Előbb tegyen tulajdonossá egy másik tagot.');
+    expect(screen.getByRole('button', { name: 'Eltávolítás az ügyből: Dr. Szabó Péter' })).toBeDisabled();
+
+    // The editor's row is unchanged: every role and the removal are offered.
+    const otherRole = screen.getByRole('combobox', { name: 'Nagy Eszter szerepköre' });
+    expect(within(otherRole).getAllByRole('option').every((option) => !(option as HTMLOptionElement).disabled)).toBe(
+      true,
+    );
+    expect(otherRole).not.toHaveAccessibleDescription();
+    expect(screen.getByRole('button', { name: 'Eltávolítás az ügyből: Nagy Eszter' })).toBeEnabled();
+    expect(within(rows[1]!).queryByText('Előbb tegyen tulajdonossá egy másik tagot.')).not.toBeInTheDocument();
+    expect(api.callsTo('PATCH', `${MEMBERS_PATH}/${LAWYER.id}`)).toHaveLength(0);
+  });
+
+  it('lets either of two owners be demoted or removed', async () => {
+    setup();
+    render(
+      makeCaseDetail({
+        members: [
+          { user: LAWYER, role: 'owner' },
+          { user: ASSISTANT, role: 'owner' },
+        ],
+      }),
+    );
+    for (const name of ['Dr. Szabó Péter', 'Nagy Eszter']) {
+      const role = screen.getByRole('combobox', { name: `${name} szerepköre` });
+      expect(within(role).getByRole('option', { name: 'Szerkesztő' })).toBeEnabled();
+      expect(within(role).getByRole('option', { name: 'Megtekintő' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: `Eltávolítás az ügyből: ${name}` })).toBeEnabled();
+    }
+    expect(screen.queryByText('Előbb tegyen tulajdonossá egy másik tagot.')).not.toBeInTheDocument();
+  });
+
+  it('still translates the last_owner conflict of the server when the page is out of date', async () => {
+    // The page still shows two owners, but the other owner was demoted meanwhile: the server refuses.
+    const api = setup();
+    api.on('PATCH', `${MEMBERS_PATH}/${LAWYER.id}`, () => errorResponse(409, 'last_owner'));
+    api.on('DELETE', `${MEMBERS_PATH}/${LAWYER.id}`, () => errorResponse(409, 'last_owner'));
+    const { user } = render(
+      makeCaseDetail({
+        members: [
+          { user: LAWYER, role: 'owner' },
+          { user: ASSISTANT, role: 'owner' },
+        ],
+      }),
+    );
     await user.selectOptions(screen.getByRole('combobox', { name: 'Dr. Szabó Péter szerepköre' }), 'editor');
     expect(await screen.findByText('Az ügynek legalább egy tulajdonossal kell rendelkeznie.')).toBeInTheDocument();
     expect(api.callsTo('PATCH', `${MEMBERS_PATH}/${LAWYER.id}`)[0]?.body).toEqual({ role: 'editor' });
     // The select keeps showing the server state.
     expect(screen.getByRole('combobox', { name: 'Dr. Szabó Péter szerepköre' })).toHaveValue('owner');
-  });
 
-  it('shows the last_owner error inside the confirmation when removing the only owner', async () => {
-    const api = setup();
-    api.on('DELETE', `${MEMBERS_PATH}/${LAWYER.id}`, () => errorResponse(409, 'last_owner'));
-    const { user } = render();
     await user.click(screen.getByRole('button', { name: 'Eltávolítás az ügyből: Dr. Szabó Péter' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Eltávolítás' }));

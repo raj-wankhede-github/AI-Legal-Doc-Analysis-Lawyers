@@ -1,8 +1,13 @@
-"""User administration: list, change role or active state, reset MFA, revoke sessions, unlock.
+"""User administration: list, change role, active state or sign-in address, reset MFA, revoke sessions,
+unlock.
 
 A firm always keeps at least one active administrator (409 ``last_admin``); concurrent admin changes
 are serialized with a row lock on the firm (:func:`verdictum.services.firm_lock.lock_firm`).
-Administrators cannot deactivate themselves or reset their own MFA (409 ``cannot_modify_self``).
+Administrators cannot deactivate themselves or reset their own MFA (409 ``cannot_modify_self``). A new
+sign-in address must be free in every firm (409 ``email_in_use``, without saying which firm); the change ends
+the user's sessions (an administrator changing their own address keeps the current one), is audited as
+``user.email_changed`` with both addresses, and is announced by e-mail to both when e-mail is configured
+(:mod:`verdictum.services.email_change_notices`).
 """
 
 from __future__ import annotations
@@ -11,16 +16,17 @@ import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from verdictum.api.deps import AuthContext
 from verdictum.config import Settings
-from verdictum.errors import conflict, not_found
+from verdictum.errors import AppError, conflict, not_found
 from verdictum.models import AuthSession, User
 from verdictum.schemas.admin import AdminUser
 from verdictum.security.sessions import revoke_user_sessions
-from verdictum.services import audit
+from verdictum.services import audit, email_change_notices, hearing_feed
 from verdictum.services.firm_lock import lock_firm
 from verdictum.timeutils import utcnow
 
@@ -99,6 +105,10 @@ def _other_active_admins(db: Session, firm_id: uuid.UUID, user_id: uuid.UUID) ->
     )
 
 
+def _email_in_use() -> AppError:
+    return conflict("email_in_use", "This e-mail address cannot be used")
+
+
 def update_user(
     db: Session,
     auth: AuthContext,
@@ -106,13 +116,24 @@ def update_user(
     *,
     role: str | None,
     is_active: bool | None,
+    email: str | None = None,
+    settings: Settings | None = None,
     request: Request | None = None,
 ) -> User:
-    """Change a user's firm role and/or active flag (deactivation revokes every session). Commits."""
+    """Change a user's firm role, active flag and/or sign-in address. Commits.
+
+    Deactivation revokes every session. A new ``email`` (already normalized, ``schemas.auth.Email``) must not
+    belong to another account of any firm (409 ``email_in_use``; an open invitation to it does not block it,
+    as for invitations); it revokes the user's sessions, except the caller's current one when administrators
+    change their own address, and queues the notices to both addresses when ``settings`` has e-mail on.
+    """
     lock_firm(db, auth.firm_id)
     user = get_firm_user(db, auth.firm_id, user_id, fresh=True)
     if is_active is False and user.id == auth.user_id:
         raise conflict("cannot_modify_self", "You cannot deactivate your own account")
+    new_email = email if email is not None and email != user.email else None
+    if new_email is not None and db.scalar(select(User.id).where(User.email == new_email)) is not None:
+        raise _email_in_use()
     new_role = role if role is not None else user.role
     new_active = is_active if is_active is not None else user.is_active
     loses_admin = user.role == "admin" and user.is_active and (new_role != "admin" or not new_active)
@@ -156,6 +177,35 @@ def update_user(
                 request=request,
                 details={"revoked_sessions": revoked},
             )
+            hearing_feed.revoke_feed(db, user=user, actor=auth.user, reason="deactivated", request=request)
+    if new_email is not None:
+        previous_email = user.email
+        user.email = new_email
+        try:
+            db.flush()
+        except IntegrityError:
+            # Taken by an account created in the meantime (``users.email`` is unique).
+            db.rollback()
+            raise _email_in_use() from None
+        keep = auth.session.id if user.id == auth.user_id else None
+        revoked = revoke_user_sessions(db, user.id, except_session_id=keep)
+        event = audit.record(
+            db,
+            action=email_change_notices.EMAIL_CHANGED_ACTION,
+            actor=auth.user,
+            firm_id=auth.firm_id,
+            target_type="user",
+            target_id=user.id,
+            request=request,
+            details={
+                "old_email": previous_email,
+                "new_email": new_email,
+                "revoked_sessions": revoked,
+                "kept_current": keep is not None,
+            },
+        )
+        if settings is not None:
+            email_change_notices.queue_notices(db, firm_id=auth.firm_id, event_id=event.id, settings=settings)
     db.commit()
     return user
 
@@ -191,10 +241,12 @@ def reset_mfa(db: Session, auth: AuthContext, user_id: uuid.UUID, *, request: Re
 def revoke_sessions(
     db: Session, auth: AuthContext, user_id: uuid.UUID, *, request: Request | None = None
 ) -> User:
-    """Revoke every session of a user. For the caller's own account the current session is kept."""
+    """Revoke every session of a user (*Sign out everywhere*) and their calendar subscription link
+    (FU-48). For the caller's own account the current session is kept."""
     user = get_firm_user(db, auth.firm_id, user_id)
     keep = auth.session.id if user.id == auth.user_id else None
     revoked = revoke_user_sessions(db, user.id, except_session_id=keep)
+    hearing_feed.revoke_feed(db, user=user, actor=auth.user, reason="signed_out_everywhere", request=request)
     audit.record(
         db,
         action="auth.session.revoked",

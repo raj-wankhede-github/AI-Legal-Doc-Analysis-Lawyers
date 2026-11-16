@@ -159,4 +159,75 @@ describe('AdminJobsPage', () => {
     render();
     expect(await screen.findByText('Nincs a szűrőnek megfelelő feladat.')).toBeInTheDocument();
   });
+
+  it('names the case, the subject and the user who started each job (FU-40)', async () => {
+    const lawyer = { id: '11111111-1111-4111-8111-111111111111', full_name: 'Dr. Szabó Péter', email: 'szabo@example.hu' };
+    const document = makeJob({
+      case_title: 'Kovács kontra Szabó – munkadíj',
+      subject: { kind: 'document', id: '22222222-2222-4222-8222-222222222222', label: 'Számla 2026-03.pdf', deleted: false },
+      started_by: lawyer,
+    });
+    const analysis = makeJob({
+      id: '99999999-9999-4999-8999-999999999903',
+      kind: 'analysis.run',
+      status: 'succeeded',
+      last_error: null,
+      case_title: 'Kovács kontra Szabó – munkadíj',
+      subject: { kind: 'analysis', id: '33333333-3333-4333-8333-333333333333', label: 'facts', deleted: false },
+      started_by: lawyer,
+    });
+    const deletedDraft = makeJob({
+      id: '99999999-9999-4999-8999-999999999904',
+      kind: 'draft.generate',
+      status: 'succeeded',
+      last_error: null,
+      case_title: 'Kovács kontra Szabó – munkadíj',
+      subject: { kind: 'draft', id: '44444444-4444-4444-8444-444444444444', label: null, deleted: true },
+      started_by: null,
+    });
+    const alert = makeJob({
+      id: '99999999-9999-4999-8999-999999999905',
+      kind: 'budget_alert.email',
+      status: 'succeeded',
+      last_error: null,
+      case_id: null,
+      case_title: null,
+      subject: null,
+      started_by: null,
+    });
+    setup([document, analysis, deletedDraft, alert]);
+    render();
+    const [documentRow, analysisRow, draftRow, alertRow] = await screen.findAllByTestId('job-row');
+
+    expect(within(documentRow!).getByTestId('job-subject')).toHaveTextContent('Dokumentum: Számla 2026-03.pdf');
+    // The case's title is the link to the case (instead of a bare "Open case").
+    expect(within(documentRow!).getByRole('link', { name: 'Kovács kontra Szabó – munkadíj' })).toHaveAttribute(
+      'href',
+      `/cases/${CASE_ID}`,
+    );
+    expect(within(documentRow!).queryByRole('link', { name: 'Ügy megnyitása' })).not.toBeInTheDocument();
+    expect(within(documentRow!).getByTestId('job-started-by')).toHaveTextContent('Dr. Szabó Péter');
+    // The retry keeps its name, which journey 27 uses.
+    expect(within(documentRow!).getByRole('button', { name: 'Újraindítás: Dokumentumfeldolgozás feladat' })).toBeEnabled();
+
+    expect(within(analysisRow!).getByTestId('job-subject')).toHaveTextContent('Elemzési lépés: 1. Tények és felek');
+    expect(within(draftRow!).getByTestId('job-subject')).toHaveTextContent('Tervezet (törölve)');
+    expect(within(draftRow!).queryByTestId('job-started-by')).not.toBeInTheDocument();
+    expect(within(alertRow!).queryByTestId('job-subject')).not.toBeInTheDocument();
+    expect(within(alertRow!).queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Indította' })).toBeInTheDocument();
+  });
+
+  it('[en] names the subject in English and keeps "Open case" when the title is not known', async () => {
+    setup([
+      makeJob({
+        subject: { kind: 'draft', id: '44444444-4444-4444-8444-444444444444', label: 'Payment demand', deleted: false },
+      }),
+    ]);
+    renderWithProviders(<AdminJobsPage />, { me: makeAdmin({ locale: 'en' }) });
+    const row = await screen.findByTestId('job-row');
+    expect(within(row).getByTestId('job-subject')).toHaveTextContent('Draft: Payment demand');
+    expect(within(row).getByRole('link', { name: 'Open case' })).toHaveAttribute('href', `/cases/${CASE_ID}`);
+    expect(screen.getByRole('columnheader', { name: 'Started by' })).toBeInTheDocument();
+  });
 });

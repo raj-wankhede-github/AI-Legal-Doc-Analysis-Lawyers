@@ -9,7 +9,7 @@ import {
   makeAuditEntry,
   makeUsers,
 } from '../../features/admin/__tests__/adminFixtures';
-import { AUDIT_TARGET_TYPES } from '../../features/admin/adminUtils';
+import { AUDIT_ACTION_PREFIXES, AUDIT_TARGET_TYPES } from '../../features/admin/adminUtils';
 import i18n, { ensureLanguageLoaded } from '../../i18n';
 import { pickDay } from '../../test/dates';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
@@ -311,6 +311,20 @@ describe('AdminAuditPage', () => {
     }
   });
 
+  it('every export action the server writes has a label in every interface language', async () => {
+    // `draft.exported` of `api/drafts.py`, `analysis.exported` of `api/analysis.py` and `qa.exported` of
+    // `api/qa.py` (the Word exports of FU-34).
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const action of ['draft.exported', 'analysis.exported', 'qa.exported']) {
+        const key = action.replace(/\./g, '_');
+        expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${action}`).toBe(true);
+      }
+    }
+    expect(i18n.t('admin:audit.actions.analysis_exported', { lng: 'en' })).toBe('Analysis exported (DOCX)');
+    expect(i18n.t('admin:audit.actions.qa_exported', { lng: 'en' })).toBe('Questions and answers exported (DOCX)');
+  });
+
   it('every template action the server writes has a label in every interface language', async () => {
     // `template.*` of `backend/verdictum/api/templates.py`; `template.deleted` is the permanent delete (FU-25).
     for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
@@ -321,6 +335,27 @@ describe('AdminAuditPage', () => {
       }
     }
     expect(i18n.t('admin:audit.actions.template_deleted', { lng: 'en' })).toBe('Template deleted permanently');
+  });
+
+  it('labels the e-mail change and its notice job in every interface language (FU-41)', async () => {
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      expect(i18n.exists('admin:audit.actions.user_email_changed', { lng: locale }), locale).toBe(true);
+      expect(i18n.exists('admin:jobs.kinds.email_change_notice', { lng: locale }), locale).toBe(true);
+    }
+    expect(i18n.t('admin:audit.actions.user_email_changed', { lng: 'en' })).toBe('Email address changed');
+  });
+
+  it('labels the AI usage export, its target and its action prefix in every interface language (FU-37)', async () => {
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      expect(i18n.exists('admin:audit.actions.usage_exported', { lng: locale }), locale).toBe(true);
+      expect(i18n.exists('admin:audit.targets.ai_usage', { lng: locale }), locale).toBe(true);
+      expect(i18n.exists('admin:audit.prefixes.usage', { lng: locale }), locale).toBe(true);
+    }
+    expect(AUDIT_TARGET_TYPES).toContain('ai_usage');
+    expect(AUDIT_ACTION_PREFIXES).toContain('usage.');
+    expect(i18n.t('admin:audit.actions.usage_exported', { lng: 'en' })).toBe('AI usage exported');
   });
 
   it('names an account switch, also one made by signing out of the account before', async () => {

@@ -114,6 +114,14 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(default=None)
     last_login_at: Mapped[datetime | None] = mapped_column(default=None)
     password_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The hearing reminder e-mails of the India profile (services/hearing_reminders.py, migration 0008): on
+    # for every account until the user switches them off on *Account security* (FU-46).
+    hearing_reminders: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa.true())
+    # The private calendar subscription link of the India profile (services/hearing_feed.py, migration
+    # 0009, FU-48): only the SHA-256 of its secret token is stored; NULL when the user has no link.
+    calendar_feed_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, default=None)
+    calendar_feed_created_at: Mapped[datetime | None] = mapped_column(default=None)
+    calendar_feed_used_at: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     firm: Mapped[Firm] = relationship(lazy="select")

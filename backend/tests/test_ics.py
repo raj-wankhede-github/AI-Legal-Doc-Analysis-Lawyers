@@ -71,6 +71,17 @@ def test_a_calendar_with_a_timed_and_an_all_day_event():
     assert "LOCATION:Pune\\, Court hall 4" in lines
     assert "DESCRIPTION:Purpose: Evidence\\nLink" in lines
     assert "TRIGGER:-P1D" in lines and lines.count("BEGIN:VALARM") == 1
+    # a downloaded file asks for no refresh; only the subscription feed does (FU-48)
+    assert not any(line.startswith(("REFRESH-INTERVAL", "X-PUBLISHED-TTL")) for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("interval", "period"), [(timedelta(hours=6), "PT6H"), (timedelta(days=1), "P1D"), (timedelta(0), "PT0S")]
+)
+def test_a_subscription_feed_carries_its_refresh_interval(interval, period):
+    lines = build_calendar([], name="n", stamp=STAMP, refresh_interval=interval).split(CRLF)
+    assert f"REFRESH-INTERVAL;VALUE=DURATION:{period}" in lines and f"X-PUBLISHED-TTL:{period}" in lines
+    assert lines.index(f"X-PUBLISHED-TTL:{period}") < lines.index("END:VCALENDAR")
 
 
 @pytest.mark.parametrize(

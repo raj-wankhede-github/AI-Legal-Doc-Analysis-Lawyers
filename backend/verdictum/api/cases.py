@@ -38,17 +38,20 @@ from verdictum.errors import forbidden, validation_failed
 from verdictum.models import COURT_FIELDS, Case, CaseMember, Firm, Hearing, User
 from verdictum.schemas.cases import (
     NON_NULLABLE_UPDATE_FIELDS,
+    TAXONOMY_KEY_PATTERN,
     CaseCounts,
     CaseCreate,
     CaseDetail,
     CaseList,
     CaseMemberOut,
+    CaseSort,
     CaseStatus,
     CaseSummary,
     CaseUpdate,
     MemberCreate,
     MemberUpdate,
     NextHearing,
+    SortOrder,
 )
 from verdictum.schemas.common import UserRef
 from verdictum.services import cases as case_service
@@ -142,12 +145,20 @@ def list_cases(
     status: CaseStatus | None = Query(None),
     q: str | None = Query(None, max_length=200),
     mine: bool = Query(False),
+    case_type: str | None = Query(None, min_length=1, max_length=64, pattern=TAXONOMY_KEY_PATTERN),
+    stage: str | None = Query(None, min_length=1, max_length=64, pattern=TAXONOMY_KEY_PATTERN),
+    sort: CaseSort = Query("updated"),
+    order: SortOrder | None = Query(None),
     page: Pagination = Depends(pagination),
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> CaseList:
-    # ``mine``: only the caller's own cases, for a firm admin too (the dashboard counts them). Everybody else
-    # sees only their own cases anyway.
+    """``mine``: only the caller's own cases, for a firm admin too (the dashboard counts them); everybody else
+    sees only their own cases anyway. ``case_type`` and ``stage`` filter by taxonomy key; ``sort`` (default
+    ``updated``) and ``order`` (default: newest first for ``updated``, else ascending) order the list;
+    ``sort=next_hearing`` exists only in firms with a hearing diary (else 422 ``not_available``)."""
+    if sort == "next_hearing" and not hearing_service.has_hearing_diary(auth.firm):
+        raise validation_failed({"sort": ["not_available"]})
     listing = case_service.list_cases(
         db,
         firm_id=auth.firm_id,
@@ -157,6 +168,10 @@ def list_cases(
         q=q,
         limit=page.limit,
         offset=page.offset,
+        case_type=case_type,
+        stage=stage,
+        sort=sort,
+        order=order,
     )
     upcoming = _next_hearings(db, auth.firm_id, [case.id for case in listing.cases])
     return CaseList(

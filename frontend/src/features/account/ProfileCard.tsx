@@ -96,7 +96,7 @@ export function ProfileCard({ me }: ProfileCardProps) {
               </Stack>
             )}
           </SimpleGrid>
-          {/* Nobody can change an e-mail address in the application yet (OB-26). */}
+          {/* Administrators change e-mail addresses on the Users page (FU-41); the hint says so (OB-26). */}
           <Text size="xs" c="dimmed" data-testid="profile-email-hint">
             {t(me.role === 'admin' ? 'profile.email_hint_admin' : 'profile.email_hint')}
           </Text>

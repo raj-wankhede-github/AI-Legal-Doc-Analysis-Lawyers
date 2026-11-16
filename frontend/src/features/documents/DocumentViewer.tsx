@@ -1,11 +1,20 @@
 import { ActionIcon, Alert, Badge, Group, NavLink, Stack, Text, Tooltip, VisuallyHidden } from '@mantine/core';
 import { IconAlertTriangle, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DocumentPageInfo, DocumentPageText, PageMethod } from '../../api/documents';
 import { EmptyState } from '../../components/EmptyState';
+import { buildHighlightSegments } from '../../components/highlight';
 import { usePageLabel } from '../../i18n/pageLabel';
-import { buildPageSegments, confidencePercent, isLowConfidence, type HighlightKind } from './documentUtils';
+import {
+  buildPageSegments,
+  canFlowText,
+  confidencePercent,
+  flowLineBreaks,
+  isLowConfidence,
+  segmentMatchRanges,
+  type HighlightKind,
+} from './documentUtils';
 import classes from './DocumentViewer.module.css';
 
 const KNOWN_METHODS: ReadonlySet<string> = new Set<PageMethod>(['text', 'ocr', 'vision', 'docx']);
@@ -159,11 +168,38 @@ export interface PageTextViewProps {
   ocrFailed: boolean;
   /** The document's content language (`lang` of the page text, so Devanagari gets its line height). */
   language?: string | null;
+  /**
+   * "Flow text": join the layout line breaks of a PDF page for reading ({@link flowLineBreaks}; a Word page keeps
+   * its paragraphs). Display only; the offsets of passages stay those of the stored text.
+   */
+  flowText?: boolean;
+}
+
+/**
+ * The text of a passage, with the words a search matched (`chunk.matches`, page offsets) in `<mark>`: plain string
+ * slices as text nodes, never parsed as HTML.
+ */
+function MarkedText({ text, matches, start }: { text: string; matches: unknown; start: number }) {
+  const parts = useMemo(() => buildHighlightSegments(text, segmentMatchRanges(matches, start)), [text, matches, start]);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.highlight ? (
+          <mark key={index} className={classes.searchMark} data-search-match="true">
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
 }
 
 /**
  * Page text in a serif reading layout with chunk boundaries marked. Untrusted document text is
- * rendered as plain text nodes only.
+ * rendered as plain text nodes only. Passages that carry search `matches` (the page was loaded with a search
+ * hit's query) show the matched words marked.
  */
 export function PageTextView({
   page,
@@ -172,10 +208,15 @@ export function PageTextView({
   ocrUnavailable,
   ocrFailed,
   language,
+  flowText = false,
 }: PageTextViewProps) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
-  const segments = useMemo(() => buildPageSegments(page.text, page.chunks), [page.text, page.chunks]);
+  const flowed = flowText && canFlowText(page.method);
+  const segments = useMemo(
+    () => buildPageSegments(flowed ? flowLineBreaks(page.text) : page.text, page.chunks),
+    [flowed, page.text, page.chunks],
+  );
   const highlightRef = useRef<HTMLDivElement | null>(null);
   const highlightFound =
     highlightChunkId !== null &&
@@ -208,6 +249,7 @@ export function PageTextView({
         aria-label={t('viewer.text_label', { label: pageLabel(page.label) })}
         lang={language ?? undefined}
         data-testid="page-text"
+        data-flow-text={flowed ? 'true' : undefined}
       >
         {segments.map((segment, index) => {
           if (segment.kind === 'gap') {
@@ -236,7 +278,11 @@ export function PageTextView({
               <span className={classes.chunkLabel} aria-hidden="true">
                 {t('viewer.chunk_label', { index: segment.chunk.chunk_index + 1 })}
               </span>
-              {segment.text}
+              {segment.chunk.matches?.length ? (
+                <MarkedText text={segment.text} matches={segment.chunk.matches} start={segment.start} />
+              ) : (
+                segment.text
+              )}
             </div>
           );
         })}

@@ -5,9 +5,10 @@
  * 2 decimals); the UI still formats them defensively because they are rendered as text.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { api } from '../client';
+import { api, buildQuery } from '../client';
 import type { Id, IsoDate, IsoDateTime, UserRef } from '../types';
 import type { AiFeature } from './aiSettings';
+import { downloadCsvExport, type CsvExportResult } from './csvExport';
 import { adminKeys } from './keys';
 
 export type AiUsageStatus = 'ok' | 'error' | 'refusal' | 'truncated';
@@ -107,6 +108,24 @@ export interface UsageReport {
   /** Only features with calls in the period, in the order of `AI_FEATURES`. */
   by_feature: UsageByFeature[];
   recent: UsageCall[];
+}
+
+export const USAGE_EXPORT_PATH = '/api/admin/usage/export.csv';
+
+/** Relative URL of the usage CSV of a period: one row per AI call, amounts in US$ (used as the link `href`). */
+export function usageExportUrl(period: UsagePeriodParams): string {
+  return USAGE_EXPORT_PATH + buildQuery({ from: period.from, to: period.to });
+}
+
+/**
+ * Downloads the usage CSV of a period and hands it to `save` (default: browser download). Throws
+ * `ApiError` on failure so the caller can show a translated message.
+ */
+export function downloadUsageCsv(
+  period: UsagePeriodParams,
+  save: (blob: Blob, filename: string) => void,
+): Promise<CsvExportResult> {
+  return downloadCsvExport(USAGE_EXPORT_PATH, { from: period.from, to: period.to }, 'verdictum-ai-usage.csv', save);
 }
 
 export const usageApi = {

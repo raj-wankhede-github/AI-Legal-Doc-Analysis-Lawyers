@@ -4,6 +4,7 @@ import {
   IconLock,
   IconLockOpen,
   IconLogout,
+  IconMail,
   IconShieldCheck,
   IconShieldOff,
   IconUserCheck,
@@ -108,6 +109,9 @@ function UserRow({ user, isSelf, onAction }: UserRowProps) {
                 {t('users.action.unlock.menu')}
               </Menu.Item>
             )}
+            <Menu.Item leftSection={<IconMail size={16} />} onClick={() => onAction({ type: 'change_email', user })}>
+              {t('users.action.change_email.menu')}
+            </Menu.Item>
             <Menu.Item
               leftSection={<IconLogout size={16} />}
               onClick={() => onAction({ type: 'revoke_sessions', user })}
@@ -146,7 +150,7 @@ function UserRow({ user, isSelf, onAction }: UserRowProps) {
   );
 }
 
-/** Firm users table with role change, (de)activation, MFA reset, session revocation and unlock. */
+/** Firm users table with role change, e-mail change, (de)activation, MFA reset, session revocation and unlock. */
 export function UsersPanel() {
   const { t } = useTranslation('admin');
   const { me } = useAuth();

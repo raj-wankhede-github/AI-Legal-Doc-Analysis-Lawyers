@@ -3,12 +3,13 @@
  *
  * - `POST /api/cases/{id}/qa` `{question: str ≤ 2000}` → 200 {@link QAExchange} (synchronous AI call)
  * - `GET  /api/cases/{id}/qa` → {@link QAExchange}[] (newest first)
+ * - `GET  /api/cases/{id}/qa/export.docx` (viewer+) → DOCX attachment of every exchange, oldest first (audited)
  *
  * Responses are validated by `features/qa/normalize.ts` before they reach React.
  */
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeExchangeList, normalizeExchangeOrThrow } from '../features/qa/normalize';
-import { api, apiPath } from './client';
+import { api, apiPath, downloadAndSave } from './client';
 import type { AnalysisContextInfo } from './analysis';
 import type { Citation, Id, IsoDateTime, UserRef } from './types';
 
@@ -64,6 +65,12 @@ export const qaApi = {
         { timeoutMs: QA_REQUEST_TIMEOUT_MS },
       ),
     ),
+
+  /** API path of the Word export of the case's questions and answers. */
+  exportPath: (caseId: Id): string => apiPath`/api/cases/${caseId}/qa/export.docx`,
+  /** Downloads the Word export (server file name, or `fallbackName`). */
+  exportDocx: (caseId: Id, fallbackName: string): Promise<void> =>
+    downloadAndSave(qaApi.exportPath(caseId), fallbackName),
 };
 
 /** Q&A history of a case, newest first (as returned by the API). */

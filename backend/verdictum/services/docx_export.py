@@ -22,6 +22,10 @@ language ``en-IN`` (plus the complex-script language ``hi-IN``/``mr-IN`` for Dev
 complex-script font Nirmala UI (on every Windows 8+ system, covers Devanagari), long dates in the draft
 language and page labels re-rendered in it. A draft generated from a starter template carries an extra
 notice that an advocate must review it.
+
+The Word exports of an analysis run and of a case's questions and answers
+(:mod:`verdictum.services.docx_export_results`) use the page setup, header, footer and text helpers of this
+module.
 """
 
 from __future__ import annotations
@@ -264,22 +268,32 @@ def xml_safe(text: Any) -> str:
 
 
 # --------------------------------------------------------------------------- filenames
+def filename_stems(title: str, fallback: str) -> tuple[str, str]:
+    """``(ascii_stem, utf8_stem)`` of ``title`` for a file name: path and control characters removed, at
+    most :data:`MAX_FILENAME_CHARS` characters; a stem with nothing usable (for the ASCII one: a title in
+    Devanagari) is ``fallback``."""
+    base = _WS_RE.sub(" ", _FILENAME_UNSAFE_RE.sub(" ", title)).strip(" .")[:MAX_FILENAME_CHARS] or fallback
+    folded = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode("ascii")
+    ascii_base = _ASCII_UNSAFE_RE.sub("_", folded).strip("._-")[:MAX_FILENAME_CHARS] or fallback
+    return ascii_base, base
+
+
 def export_filenames(title: str, version_no: int, *, language: str = "hu") -> tuple[str, str]:
     """``(ascii_fallback, utf8_name)`` for ``<title>_v<n>.docx``. A title with nothing usable (for the ASCII
     name: a title in Devanagari) falls back to ``tervezet`` (Hungarian) or ``draft`` (other languages)."""
-    fallback = export_labels(language).filename_fallback
-    base = _WS_RE.sub(" ", _FILENAME_UNSAFE_RE.sub(" ", title)).strip(" .")[:MAX_FILENAME_CHARS] or fallback
-    utf8_name = f"{base}_v{version_no}.docx"
-    folded = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode("ascii")
-    ascii_base = _ASCII_UNSAFE_RE.sub("_", folded).strip("._-")[:MAX_FILENAME_CHARS] or fallback
-    return f"{ascii_base}_v{version_no}.docx", utf8_name
+    ascii_base, base = filename_stems(title, export_labels(language).filename_fallback)
+    return f"{ascii_base}_v{version_no}.docx", f"{base}_v{version_no}.docx"
+
+
+def attachment_disposition(ascii_name: str, utf8_name: str) -> str:
+    """``attachment`` with the ASCII-safe ``filename`` and an RFC 5987 ``filename*`` (UTF-8)."""
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(utf8_name, safe='')}"
 
 
 def content_disposition(title: str, version_no: int, *, language: str = "hu") -> str:
     """``attachment`` with an ASCII-safe ``filename`` and an RFC 5987 ``filename*`` (UTF-8). ``language``
     is the draft's language (:func:`export_language`)."""
-    ascii_name, utf8_name = export_filenames(title, version_no, language=language)
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(utf8_name, safe='')}"
+    return attachment_disposition(*export_filenames(title, version_no, language=language))
 
 
 # --------------------------------------------------------------------------- sources
@@ -649,12 +663,14 @@ __all__ = [
     "NOTICE",
     "ExportLabels",
     "SourceRegistry",
+    "attachment_disposition",
     "build_docx",
     "content_disposition",
     "display_label",
     "export_filenames",
     "export_labels",
     "export_language",
+    "filename_stems",
     "review_reasons",
     "xml_safe",
 ]

@@ -152,6 +152,7 @@ def test_selects_all_passages_in_document_order_with_deterministic_refs(db: Sess
         "total_passages": 5,
         "truncated": False,
         "estimated_tokens": selection.estimated_tokens,
+        "excluded_duplicates": 0,
     }
     assert selection.estimated_tokens > BUNDLE_OVERHEAD_TOKENS
 
@@ -588,6 +589,104 @@ def test_a_restored_selection_never_reads_another_case_or_firm(db: Session, worl
     assert restore_selection(db, case.id, record, firm_id=other_firm.id).passages == []
     malformed = {"passages": [["not-a-uuid", "D1"], 7]}
     assert restore_selection(db, case.id, malformed, firm_id=firm.id).passages == []
+
+
+# --------------------------------------------------------------------------- possible duplicates (FU-36)
+CONTRACT_PAGE = "Szerződés 1. pont.\n\nSzerződés 2. pont."
+
+
+def mark_copy(db: Session, original, copy) -> None:  # type: ignore[no-untyped-def]
+    """``copy`` as an upload of the same bytes stores it: the original's SHA-256 and the upload warning."""
+    copy.sha256 = original.sha256
+    copy.warnings = ["duplicate_document"]
+    db.commit()
+
+
+def test_a_possible_duplicate_is_left_out_while_its_original_is_in_the_case(db: Session, world) -> None:  # type: ignore[no-untyped-def]
+    firm, owner, case = world
+    original = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=1, filename="szerzodes.pdf")
+    other = add_doc(db, case, owner, ["Számla szövege."], minutes=2, filename="szamla.pdf")
+    copy = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=3, filename="szerzodes (1).pdf")
+    mark_copy(db, original, copy)
+    assert context_module.duplicate_copies(db, case.id, firm.id) == {copy.id}
+
+    selection = select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id)
+    assert [p.document_id for p in selection.passages] == [original.id, original.id, other.id]
+    assert (selection.total, selection.truncated, selection.excluded_duplicates) == (3, False, 1)
+    assert selection.context_info()["excluded_duplicates"] == 1
+    assert selection.document_refs() == {"D1": original.id, "D2": other.id}
+    assert "szerzodes (1).pdf" not in render_bundle(selection)
+
+    # Truncated by the budget: the copy is still left out (and is not what took the room).
+    truncated = select_passages(db, case.id, budget_tokens=100, firm_id=firm.id)
+    assert truncated.truncated and truncated.excluded_duplicates == 1
+    assert copy.id not in {p.document_id for p in truncated.passages}
+
+    # Every later copy is left out too.
+    third = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=4, filename="szerzodes (2).pdf")
+    mark_copy(db, original, third)
+    again = select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id)
+    assert (again.total, again.excluded_duplicates) == (3, 2)
+
+
+def test_a_copy_counts_again_once_its_original_is_deleted(db: Session, world) -> None:  # type: ignore[no-untyped-def]
+    from verdictum.services.ingestion.pipeline import delete_document
+
+    firm, owner, case = world
+    original = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=1, filename="szerzodes.pdf")
+    copy = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=2, filename="szerzodes (1).pdf")
+    later = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=3, filename="szerzodes (2).pdf")
+    mark_copy(db, original, copy)
+    mark_copy(db, original, later)
+    assert select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id).excluded_duplicates == 2
+
+    delete_document(db, document=original, actor=owner)
+    db.commit()
+    # The oldest copy is now the original; the later one is still a copy of it.
+    assert context_module.duplicate_copies(db, case.id, firm.id) == {later.id}
+    selection = select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id)
+    assert {p.document_id for p in selection.passages} == {copy.id}
+    assert (selection.total, selection.excluded_duplicates) == (2, 1)
+
+
+def test_only_a_marked_copy_of_a_ready_document_of_the_same_case_is_left_out(db: Session, world) -> None:  # type: ignore[no-untyped-def]
+    firm, owner, case = world
+    # The original is still being processed: the copy is the oldest ready document of its hash and counts.
+    pending = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=1, filename="a.pdf", status="processing")
+    copy = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=2, filename="a (1).pdf")
+    mark_copy(db, pending, copy)
+    # The same bytes without the warning (not flagged at upload) count, and so does the warning on others.
+    same = add_doc(db, case, owner, ["Azonos tartalom."], minutes=3, filename="b.pdf")
+    unflagged = add_doc(db, case, owner, ["Azonos tartalom."], minutes=4, filename="b (1).pdf")
+    unflagged.sha256 = same.sha256
+    flagged_other = add_doc(db, case, owner, ["Más tartalom."], minutes=5, filename="c.pdf")
+    flagged_other.warnings = ["duplicate_document"]
+    db.commit()
+    # A copy whose original is in another case of the firm counts in its own case.
+    other_case = make_case(db, firm, owner)
+    elsewhere = add_doc(db, other_case, owner, [CONTRACT_PAGE], minutes=6, filename="a (2).pdf")
+    mark_copy(db, copy, elsewhere)
+
+    assert context_module.duplicate_copies(db, case.id, firm.id) == set()
+    selection = select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id)
+    assert {p.document_id for p in selection.passages} == {copy.id, same.id, unflagged.id, flagged_other.id}
+    assert selection.excluded_duplicates == 0
+    assert select_passages(db, other_case.id, budget_tokens=BIG, firm_id=firm.id).excluded_duplicates == 0
+    # The firm filter holds: another firm's id sees no document of the case at all.
+    assert context_module.duplicate_copies(db, case.id, make_firm(db).id) == set()
+
+
+def test_a_recorded_selection_keeps_its_number_of_left_out_duplicates(db: Session, world) -> None:  # type: ignore[no-untyped-def]
+    firm, owner, case = world
+    original = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=1)
+    copy = add_doc(db, case, owner, [CONTRACT_PAGE], minutes=2)
+    mark_copy(db, original, copy)
+    record = selection_record(select_passages(db, case.id, budget_tokens=BIG, firm_id=firm.id))
+    assert record["excluded_duplicates"] == 1
+    assert restore_selection(db, case.id, record, firm_id=firm.id).excluded_duplicates == 1
+    older = {key: value for key, value in record.items() if key != "excluded_duplicates"}  # before FU-36
+    restored = restore_selection(db, case.id, older, firm_id=firm.id)
+    assert restored.excluded_duplicates == 0 and restored.context_info()["excluded_duplicates"] == 0
 
 
 def json_safe(value: object) -> bool:

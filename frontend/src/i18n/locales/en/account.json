@@ -13,13 +13,21 @@
     "full_name_too_long": "The name may be at most 200 characters.",
     "language": "Interface language",
     "email": "Email",
-    "email_hint": "Email addresses cannot be changed in Verdictum yet. Your firm administrator can ask the operator of this installation to change yours.",
-    "email_hint_admin": "Email addresses cannot be changed in Verdictum yet. The operator of this installation can change them.",
+    "email_hint": "Your firm administrator can change your email address.",
+    "email_hint_admin": "You can change email addresses, your own included, under Administration › Users.",
     "role": "Role",
     "firm": "Firm",
     "legal_profile": "Legal profile",
     "save": "Save profile",
     "saved": "Your profile was saved."
+  },
+  "hearing_reminders": {
+    "title": "Hearing reminders",
+    "label": "E-mail me the evening before a hearing",
+    "description": "The evening before a hearing of one of your cases, Verdictum e-mails you its time, court and court hall (without the case title or the parties). Switch it off if you do not want these e-mails.",
+    "email_off": "This server sends no e-mail at the moment, so no reminder reaches you. Your choice applies once e-mail is set up.",
+    "saved_on": "Hearing reminders are switched on.",
+    "saved_off": "Hearing reminders are switched off."
   },
   "password": {
     "title": "Change password",

@@ -23,6 +23,9 @@
   "sources": "Sources",
   "source_line": "{{number}}. {{filename}} · {{page}}",
   "model": "Model: {{model}}",
+  "export_docx": "Export to Word",
+  "export_hint": "Download every question and answer of the case with their sources as an editable Word document (.docx).",
+  "copy_answer": "Copy the answer with its sources",
   "truncated": "The answer is based on {{included}} of the case's {{total}} document passages; the other passages were not shown to the model.",
   "empty": {
     "title": "No questions have been asked in this case yet",

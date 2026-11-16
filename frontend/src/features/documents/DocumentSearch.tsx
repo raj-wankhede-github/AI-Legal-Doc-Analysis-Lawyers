@@ -11,7 +11,7 @@ import { FileName } from '../../components/FileName';
 import { buildHighlightSegments } from '../../components/highlight';
 import { LoadingState } from '../../components/LoadingState';
 import { usePageLabel } from '../../i18n/pageLabel';
-import { documentViewerPath, toHighlightRanges } from './documentUtils';
+import { displayQuery, documentViewerPath, toHighlightRanges } from './documentUtils';
 
 /**
  * Search snippet with highlighted hits. The snippet is untrusted document text: it is split
@@ -54,11 +54,20 @@ export function SnippetText({
   );
 }
 
-function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
+/**
+ * One search hit: the document (a link that opens the passage in the viewer as a search hit, with the query so the
+ * viewer marks the matched words), its page and snippet.
+ */
+export function SearchResult({ caseId, hit, query }: { caseId: string; hit: SearchHit; query: string }) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   const page = pageLabel(hit.label);
-  const to = documentViewerPath(caseId, hit.document_id, { page: hit.page_no, chunk: hit.chunk_id, from: 'search' });
+  const to = documentViewerPath(caseId, hit.document_id, {
+    page: hit.page_no,
+    chunk: hit.chunk_id,
+    from: 'search',
+    q: query,
+  });
   return (
     <Paper component="li" withBorder p="sm" radius="md" style={{ listStyle: 'none' }} data-testid="search-result">
       <Stack gap={6}>
@@ -103,12 +112,6 @@ function rememberSearch(queryClient: QueryClient, caseId: string, query: string)
   // Unobserved cache entries are garbage-collected after gcTime; this one lasts for the session.
   queryClient.setQueryDefaults(key, { gcTime: Infinity });
   queryClient.setQueryData(key, query);
-}
-
-/** A query typed in quotes (`"exact phrase"`), shown without them inside the message's own quotes. */
-function displayQuery(query: string): string {
-  const quoted = /^["„“”](.+)["”“]$/u.exec(query);
-  return quoted?.[1] ?? query;
 }
 
 /** Full-text search across the case documents, linking each hit to the viewer. */
@@ -205,7 +208,7 @@ export function DocumentSearch({ caseId }: { caseId: string }) {
           {items.length > 0 && (
             <Stack component="ul" gap="xs" m={0} p={0} aria-label={t('search.results_label')}>
               {items.map((hit) => (
-                <SearchResult key={hit.chunk_id} caseId={caseId} hit={hit} />
+                <SearchResult key={hit.chunk_id} caseId={caseId} hit={hit} query={submitted} />
               ))}
             </Stack>
           )}

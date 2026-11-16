@@ -1,13 +1,14 @@
-import { Alert, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
-import { IconEye } from '@tabler/icons-react';
+import { Alert, Button, Group, Loader, Paper, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { IconEye, IconFileTypeDocx } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCaseDocuments } from '../../api/documents';
-import { useAskQuestion, usePendingQuestions, useQAHistory } from '../../api/qa';
+import { qaApi, useAskQuestion, usePendingQuestions, useQAHistory } from '../../api/qa';
 import type { CaseRole } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
 import { ErrorAlert, LoadingState } from '../../components';
 import { AiPausedNotice } from '../../components/AiPaused';
+import { useNotifyError } from '../../components/notify';
 import { AiDisclaimer } from '../analysis/AiDisclaimer';
 import { QAEmptyState } from './QAEmptyState';
 import { QAExchangeView } from './QAExchangeView';
@@ -22,7 +23,8 @@ export interface QATabProps {
 /**
  * Case "qa" tab: chat-like history (oldest at the top, newest at the bottom) of questions answered
  * from the case documents with numbered, openable citations. Editors and owners can ask; viewers
- * read only (the API enforces the same rule).
+ * read only (the API enforces the same rule). Every member can export the history to Word once it has an
+ * answer.
  */
 export function QATab({ caseId, myRole }: QATabProps) {
   const { t } = useTranslation('qa');
@@ -76,10 +78,40 @@ export function QATab({ caseId, myRole }: QATabProps) {
     inputRef.current?.focus();
   };
 
+  const notifyError = useNotifyError();
+  const [exporting, setExporting] = useState(false);
+  const exportDocx = async (): Promise<void> => {
+    setExporting(true);
+    try {
+      await qaApi.exportDocx(caseId, 'questions-and-answers.docx');
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <Stack gap="lg" data-testid="qa-tab" data-case-id={caseId} data-role={myRole ?? ''}>
       <Stack gap={4}>
-        <Title order={3}>{t('title')}</Title>
+        <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+          <Title order={3}>{t('title')}</Title>
+          {exchanges.length > 0 && (
+            <Tooltip label={t('export_hint')}>
+              <Button
+                size="xs"
+                variant="light"
+                color="navy"
+                leftSection={<IconFileTypeDocx size={16} />}
+                onClick={() => void exportDocx()}
+                loading={exporting}
+                data-testid="export-qa"
+              >
+                {t('export_docx')}
+              </Button>
+            </Tooltip>
+          )}
+        </Group>
         <Text size="sm" c="dimmed">
           {t('subtitle')}
         </Text>
