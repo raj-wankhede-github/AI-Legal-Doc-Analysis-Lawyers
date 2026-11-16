@@ -3,9 +3,16 @@ import { Box, Card, ColorSwatch, Group, SegmentedControl, Stack, Table, Text, Ti
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UsageByPurpose, UsageDay } from '../../api/admin';
-import { USD_DIGITS } from '../../i18n/format';
 import { useMoney } from '../../i18n/useMoney';
-import { codeKey, formatCost, formatCount, formatIsoDay, toAmount } from './adminUtils';
+import {
+  codeKey,
+  formatCost,
+  formatCount,
+  formatDisplayAmount,
+  formatIsoDay,
+  toAmount,
+  toDisplayAmount,
+} from './adminUtils';
 
 const PURPOSE_COLORS = ['navy.6', 'gold.6', 'teal.6', 'grape.5', 'orange.5', 'blue.5', 'red.5', 'cyan.6', 'lime.7', 'gray.5'];
 
@@ -27,7 +34,8 @@ export function CostByDayChart({ days }: { days: UsageDay[] }) {
   const hasUsage = days.some((day) => day.runs > 0 || (toAmount(day.cost_usd) ?? 0) > 0);
   const data = days.map((day) => ({
     day: formatIsoDay(day.date, language, 'short'),
-    value: metric === 'cost' ? (toAmount(day.cost_usd) ?? 0) : day.runs,
+    // Costs in the currency shown, so that the axis steps are round in it (OB-24).
+    value: metric === 'cost' ? toDisplayAmount(toAmount(day.cost_usd) ?? 0, money) : day.runs,
   }));
 
   return (
@@ -62,12 +70,15 @@ export function CostByDayChart({ days }: { days: UsageDay[] }) {
                 },
               ]}
               valueFormatter={(value) =>
-                metric === 'cost' ? formatCost(value, money, USD_DIGITS.total) : formatCount(value, language)
+                metric === 'cost' ? formatDisplayAmount(value, money) : formatCount(value, language)
               }
               tickLine="y"
               gridAxis="y"
               maxBarWidth={28}
-              yAxisProps={{ width: money.currency === 'INR' ? 96 : 72 }}
+              yAxisProps={{
+                width: money.currency === 'INR' ? 96 : 72,
+                ...(metric === 'cost' ? { tickFormatter: (value: number) => formatDisplayAmount(value, money, true) } : {}),
+              }}
             />
           </Box>
         ) : (

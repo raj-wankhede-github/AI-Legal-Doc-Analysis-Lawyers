@@ -46,35 +46,12 @@ Fields of an entry:
 OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
 PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
 the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
-five are of low severity: no user gets a wrong legal result. OB-22 and OB-23 were fixed the same day (under "Closed"). The
+five are of low severity: no user gets a wrong legal result. OB-22 to OB-24 were fixed the same day (under "Closed"). The
 add-on features found in the same scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20,
 found on 2026-11-05 in the work on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), were fixed on
 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
 `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
-
-### OB-24: The daily cost chart's rupee axis shows uneven amounts
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Usage and costs* (`frontend/src/features/admin/UsageCharts.tsx`, `CostByDayChart`;
-  `frontend/src/i18n/useMoney.ts`).
-- **Severity:** Low.
-- **Description:** the chart gets the daily costs in US$ and converts only the labels (`valueFormatter` →
-  `formatCost(value, money)`), so the axis steps are chosen in US$ and shown in rupees. For the Hungarian demo firm in
-  the English interface (period *This month*, 16 November 2026) the axis read ₹0.00, ₹67.16, ₹134.33, ₹201.50 and
-  ₹268.66, steps of US$0.70 at 95.95 rupees; in the Hungarian interface the same chart reads 0,00, 0,70, 1,40, 2,10
-  and 2,80 USD.
-- **Impact:** in the English, Hindi and Marathi interface the axis is hard to read; the bars and the tooltips are
-  right.
-- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example` (English) and open *Usage and
-  costs*; the axis of *Daily breakdown*.
-- **Workaround:** read the amounts from the tooltips.
-- **Where it is referenced:** this file only.
-- **Proposed fix:** when `money.currency` is `INR`, hand the chart the amounts in rupees (US$ × `usd_inr_rate`) and
-  format them without a second conversion, whole rupees on the axis; a Vitest case on the data or ticks the chart
-  gets. Rounding the converted labels is no fix (the steps stay uneven). Amounts stay stored and sent in US$.
-- **Revisit:** with the next change to the usage page.
 
 ### OB-25: The notice after a switch of accounts is in the previous account's interface language
 
@@ -136,7 +113,36 @@ OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 
 on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
 found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by
-hand (see "Open"); OB-22 and OB-23 were fixed the same day (pull request #70).
+hand (see "Open"); OB-22 to OB-24 were fixed the same day (pull request #70).
+
+### OB-24: The daily cost chart's rupee axis shows uneven amounts
+
+- **Status:** Fixed (2026-11-16, pull request #70). `CostByDayChart` now gets the daily costs in the currency it
+  shows (`toDisplayAmount` in `features/admin/adminUtils.ts`: rupees at `usd_inr_rate`, US$ in the Hungarian
+  interface and while the rate loads), so the chart chooses its axis steps in rupees; the axis shows whole-rupee steps
+  without paise (`formatDisplayAmount` with `axis`, through `yAxisProps.tickFormatter`) and the tooltip two decimals.
+  The Hungarian chart is unchanged (US$, steps of 0,70 USD in the scan's data). Amounts stay stored and sent in US$.
+  Checked with the new case *gives charts their amounts in the currency shown, with whole-rupee axis steps (OB-24)* of
+  `features/admin/__tests__/adminUtils.test.ts` and `pages/__tests__/AdminUsagePage.test.tsx`.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Usage and costs* (`frontend/src/features/admin/UsageCharts.tsx`, `CostByDayChart`;
+  `frontend/src/i18n/useMoney.ts`).
+- **Severity:** Low.
+- **Description:** the chart gets the daily costs in US$ and converts only the labels (`valueFormatter` →
+  `formatCost(value, money)`), so the axis steps are chosen in US$ and shown in rupees. For the Hungarian demo firm in
+  the English interface (period *This month*, 16 November 2026) the axis read ₹0.00, ₹67.16, ₹134.33, ₹201.50 and
+  ₹268.66, steps of US$0.70 at 95.95 rupees; in the Hungarian interface the same chart reads 0,00, 0,70, 1,40, 2,10
+  and 2,80 USD.
+- **Impact:** in the English, Hindi and Marathi interface the axis is hard to read; the bars and the tooltips are
+  right.
+- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example` (English) and open *Usage and
+  costs*; the axis of *Daily breakdown*.
+- **Workaround:** read the amounts from the tooltips.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** when `money.currency` is `INR`, hand the chart the amounts in rupees (US$ × `usd_inr_rate`) and
+  format them without a second conversion, whole rupees on the axis; a Vitest case on the data or ticks the chart
+  gets. Rounding the converted labels is no fix (the steps stay uneven). Amounts stay stored and sent in US$.
+- **Revisit:** with the next change to the usage page.
 
 ### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
 

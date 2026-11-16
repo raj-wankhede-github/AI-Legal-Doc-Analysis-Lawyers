@@ -15,7 +15,7 @@ import type {
 } from '../../api/admin';
 import { AI_FEATURES, JOB_STATUSES } from '../../api/admin';
 import type { FirmRole, TaxonomyKind } from '../../api/types';
-import { formatMoney, intlLocale, USD_DIGITS, type MoneyDisplay } from '../../i18n/format';
+import { formatMoney, formatRupees, INR_DIGITS, intlLocale, USD_DIGITS, type MoneyDisplay } from '../../i18n/format';
 
 // ---------------------------------------------------------------------------------------------
 // Generic validation
@@ -200,6 +200,26 @@ export function formatCost(
   const amount = toAmount(value);
   if (amount === null) return '–';
   return formatMoney(amount, display, fractionDigits, true);
+}
+
+/**
+ * A US$ amount as a plain number in the display currency: rupees at the rate when the interface shows rupees,
+ * US$ otherwise (and while the rate loads). A chart fed these values chooses its axis steps in the currency it
+ * shows (OB-24: steps chosen in US$ read ₹67.16, ₹134.33, …).
+ */
+export function toDisplayAmount(usd: number, display: MoneyDisplay): number {
+  return display.currency === 'INR' && display.rate !== null ? usd * display.rate : usd;
+}
+
+/**
+ * Formats an amount that is already in the display currency (see {@link toDisplayAmount}): rupees with two
+ * decimals, or without them for a whole-rupee axis step (`axis`); US$ as {@link formatCost} formats totals.
+ */
+export function formatDisplayAmount(value: number, display: MoneyDisplay, axis = false): string {
+  if (display.currency === 'INR' && display.rate !== null) {
+    return formatRupees(value, axis && Number.isInteger(value) ? 0 : INR_DIGITS);
+  }
+  return formatCost(value, display, USD_DIGITS.total);
 }
 
 /** Compact integer formatting for token counts (`1 234 567`). */
