@@ -65,7 +65,7 @@
     "ocr_language_unavailable": "Ebben a telepítésben nincs OCR-modell a dokumentum nyelvéhez. A szövegréteggel rendelkező oldalak megmaradtak; a szkennelt oldalaknak nincs szövege.",
     "language_mismatch": "A szöveg írásrendszere eltér a kiválasztott dokumentumnyelvétől. Ellenőrizze a nyelvet, és dolgozza fel újra a dokumentumot.",
     "text_layer_suspect": "A PDF szövegrétege hibásnak tűnik (szétesett szavak, vagy régi betűkészlet, amely nem valódi dévanágari szöveget tárol), és a szövegfelismerés nem tudta helyettesíteni. Ezeken az oldalakon a keresés és az idézetek megbízhatatlanok lehetnek.",
-    "duplicate_document": "Ugyanez a fájl már szerepel az ügy dokumentumai között.",
+    "duplicate_document": "Ugyanez a fájl már szerepel az ügy dokumentumai között. Amíg az a dokumentum az ügyben van, az MI-funkciók ezt a másolatot kihagyják.",
     "pdf_active_content": "A PDF JavaScriptet vagy beágyazott fájlokat tartalmaz. A Verdictum ezeket soha nem futtatja és nem bontja ki, csak az oldalak szövegét használja. A letöltött eredeti fájlt óvatosan nyissa meg.",
     "unknown": "A feldolgozás során figyelmeztetés keletkezett ({{code}})."
   },

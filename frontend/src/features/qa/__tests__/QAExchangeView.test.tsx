@@ -19,7 +19,7 @@ const exchange: QAExchange = {
       { text: 'Szerződés: „A vállalkozói díj nettó 48 500 000 Ft.”\n\n', citations: [priceCitation] },
       { text: 'A válasz demó módban, kulcsszavas egyezéssel készült.', citations: [] },
     ],
-    context_info: { included_passages: 12, total_passages: 12, truncated: false, estimated_tokens: 4000 },
+    context_info: { included_passages: 12, total_passages: 12, truncated: false, estimated_tokens: 4000, excluded_duplicates: 0 },
   },
   has_uncited_content: false,
   created_at: '2026-10-17T10:00:00Z',
@@ -50,6 +50,23 @@ describe('QAExchangeView – citation chips', () => {
     expect(splitTrailingWhitespace('Idézet.\n\n')).toEqual({ body: 'Idézet.', trailing: '\n\n' });
     expect(splitTrailingWhitespace('A  b\n c')).toEqual({ body: 'A  b\n c', trailing: '' });
     expect(splitTrailingWhitespace(' \n')).toEqual({ body: '', trailing: ' \n' });
+  });
+});
+
+describe('QAExchangeView – the context of the answer', () => {
+  it('says how many possible duplicates the answer left out, and nothing when there were none', () => {
+    const { unmount } = renderWithProviders(<QAExchangeView exchange={exchange} caseId={CASE_ID} />, { me: makeMe() });
+    expect(screen.queryByTestId('qa-duplicates-left-out')).not.toBeInTheDocument();
+    unmount();
+    const withCopies: QAExchange = {
+      ...exchange,
+      answer: { ...exchange.answer, context_info: { ...exchange.answer.context_info!, excluded_duplicates: 2 } },
+    };
+    renderWithProviders(<QAExchangeView exchange={withCopies} caseId={CASE_ID} />, { me: makeMe() });
+    expect(screen.getByTestId('qa-duplicates-left-out')).toHaveTextContent(
+      'Lehetséges másolatként kihagyott dokumentumok: 2',
+    );
+    expect(screen.queryByTestId('qa-truncated')).not.toBeInTheDocument();
   });
 });
 

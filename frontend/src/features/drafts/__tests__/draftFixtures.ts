@@ -131,7 +131,7 @@ export function makeContent(sections?: DraftSection[]): DraftContent {
     sections: list,
     missing_information: ['a kijavítás határideje', 'a közös bejárási jegyzőkönyv'],
     review: computeDraftReview(list),
-    context: { included_passages: 108, total_passages: 108, truncated: false },
+    context: { included_passages: 108, total_passages: 108, truncated: false, excluded_duplicates: 0 },
     generation: {
       model: 'demo-offline',
       prompt_version: 'draft_section@2026-10-17.2',

@@ -433,6 +433,11 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
                   {t('notices.truncated', { included: context.included_passages, total: context.total_passages })}
                 </Alert>
               )}
+              {context && context.excluded_duplicates > 0 && (
+                <Text size="xs" c="dimmed" data-testid="duplicates-left-out">
+                  {t('common:ai_context.duplicates_left_out', { count: context.excluded_duplicates })}
+                </Text>
+              )}
               {editing && (
                 <Alert role="note" color="navy" variant="light" icon={<IconInfoCircle size={18} />} data-testid="edit-mode-notice">
                   {t('edit.mode_notice')}

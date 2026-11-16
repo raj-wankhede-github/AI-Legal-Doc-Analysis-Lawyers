@@ -19,7 +19,8 @@ function percent(part: number, total: number): number {
 /**
  * Summary of the server-side source verification ("12 állításból 9 forrással alátámasztva, …")
  * plus a warning when the analysis could only consider part of the case documents. The counts are those of the
- * run; a note says how many statements cite a document deleted since then.
+ * run; a note says how many statements cite a document deleted since then, and another how many possible duplicates
+ * the run left out (copies of a document still in the case, `excluded_duplicates`).
  */
 export function ReviewBanner({ review, contextInfo, deletedSources = 0 }: ReviewBannerProps) {
   const { t } = useTranslation('analysis');
@@ -69,6 +70,11 @@ export function ReviewBanner({ review, contextInfo, deletedSources = 0 }: Review
           {contextInfo && !contextInfo.truncated && contextInfo.total_passages > 0 && (
             <Text size="xs" c="dimmed">
               {t('review.complete', { total: contextInfo.total_passages })}
+            </Text>
+          )}
+          {contextInfo && contextInfo.excluded_duplicates > 0 && (
+            <Text size="xs" c="dimmed" data-testid="duplicates-left-out">
+              {t('common:ai_context.duplicates_left_out', { count: contextInfo.excluded_duplicates })}
             </Text>
           )}
         </Stack>

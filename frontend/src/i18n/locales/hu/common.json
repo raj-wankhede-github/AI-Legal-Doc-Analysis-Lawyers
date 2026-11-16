@@ -186,5 +186,8 @@
     "next_decade": "Következő évtized",
     "clear": "Dátum törlése"
   },
-  "footer": "© {{year}} Verdictum"
+  "footer": "© {{year}} Verdictum",
+  "ai_context": {
+    "duplicates_left_out": "Lehetséges másolatként kihagyott dokumentumok: {{count}} (az ügyben még meglévő dokumentum másolatai)."
+  }
 }

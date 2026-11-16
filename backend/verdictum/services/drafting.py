@@ -1706,6 +1706,7 @@ def run_generation(db: Session, job: Job) -> None:
             "included_passages": len(base.passages),
             "total_passages": base.total,
             "truncated": bool(base.truncated or partial.get("truncated")),
+            "excluded_duplicates": base.excluded_duplicates,
         },
         generation=generation,
     )
@@ -1839,6 +1840,7 @@ def run_revision(db: Session, job: Job) -> None:
         "included_passages": len(selection.passages),
         "total_passages": selection.total,
         "truncated": bool(selection.truncated or (base_context or {}).get("truncated")),
+        "excluded_duplicates": selection.excluded_duplicates,
     }
     generation = dict(base_content.get("generation") or {})
     generation.update(model=run.model or run.provider.model, revise_prompt_version=prompt.ref)

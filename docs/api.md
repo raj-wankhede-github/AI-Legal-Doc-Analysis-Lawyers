@@ -731,7 +731,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 - **Validation:** the file is checked by magic bytes, extension, PDF structure (pypdfium2) and DOCX ZIP safety rules (`backend/verdictum/services/ingestion/validate.py`).
 - **Storage:** the file is encrypted at rest. The `document.ingest` job is enqueued in the same transaction.
 - **Returns:** `DocumentOut` = `{id, case_id, filename, mime_type, size_bytes, status: "uploaded", error_code, warnings, page_count, ocr_used, created_at, processed_at, uploaded_by, content_language, detected_language}`. The content language selects the OCR models, the page labels (`N. oldal`, `Page N`, `पृष्ठ N`) and the search configuration; `detected_language` is the heuristic result after ingestion (or `null`). Ingestion never changes the content language; a clear disagreement adds the warning `language_mismatch`. After ingestion `page_count` is the number of stored pages: PDF pages, or for a DOCX its paragraph blocks (the web client shows those as *Blocks*, not pages).
-- **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`.
+- **Duplicates:** a file byte-identical to one already in the same case (same SHA-256) is accepted with the warning `duplicate_document`. While the original is in the case, analyses, answers and drafts leave the copy out of the AI context and count it in `context_info.excluded_duplicates` ([AI pipeline §6](ai-pipeline.md#6-context-selection-and-token-budget)).
 - **Errors:**
 
   | Code | Status | Cause |
@@ -840,7 +840,7 @@ Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdict
 - **Returns:** the summary plus:
   - `case_id`, `instructions`
   - `result`: the *verified* model output, whose shape depends on the step (see [Data model](data-model.md) and [AI pipeline](ai-pipeline.md))
-  - `context_info {included_passages, total_passages, truncated, estimated_tokens}`
+  - `context_info {included_passages, total_passages, truncated, estimated_tokens, excluded_duplicates}` (`excluded_duplicates`: the documents left out as possible duplicates of a document still in the case; 0 in runs from before 2026-11-16)
   - `model`, `prompt_version`
   - `usage {input_tokens, output_tokens, cost_usd}`
   - `error_message`, `started_at`

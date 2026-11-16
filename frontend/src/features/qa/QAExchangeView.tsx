@@ -128,6 +128,13 @@ export function QAExchangeView({ exchange, caseId, documentIds }: QAExchangeView
               })}
             </Text>
           )}
+          {(exchange.answer.context_info?.excluded_duplicates ?? 0) > 0 && (
+            <Text size="xs" c="dimmed" data-testid="qa-duplicates-left-out">
+              {t('common:ai_context.duplicates_left_out', {
+                count: exchange.answer.context_info?.excluded_duplicates,
+              })}
+            </Text>
+          )}
 
           {exchange.has_uncited_content && (
             <Alert

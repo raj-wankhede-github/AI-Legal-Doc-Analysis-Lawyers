@@ -119,7 +119,12 @@ def test_full_lifecycle(world, owner_client, make_client, app, db, monkeypatch):
     assert content["review"]["supported"] >= 15
     assert "az eljáró bíróság megnevezése" in content["missing_information"]
     assert "az eljárási illeték összege" in content["missing_information"]
-    assert content["context"] == {"included_passages": 108, "total_passages": 108, "truncated": False}
+    assert content["context"] == {
+        "included_passages": 108,
+        "total_passages": 108,
+        "truncated": False,
+        "excluded_duplicates": 0,
+    }
     assert content["generation"]["prompt_version"].startswith("draft_section@")
     assert content["generation"]["template_version"] == 1
     assert "43 116 500 Ft" in section_text(content, "kereseti_kerelem")

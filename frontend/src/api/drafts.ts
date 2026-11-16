@@ -121,6 +121,8 @@ export interface DraftContextInfo {
   included_passages: number;
   total_passages: number;
   truncated: boolean;
+  /** Documents left out as possible duplicates of a document still in the case (0 for drafts before FU-36). */
+  excluded_duplicates: number;
 }
 
 export interface DraftGenerationInfo {

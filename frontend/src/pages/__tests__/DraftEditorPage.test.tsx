@@ -114,6 +114,18 @@ describe('DraftEditorPage – reading and review flags', () => {
     expect(screen.getByTestId('review-paragraphs_total')).toHaveTextContent('5');
     const missing = within(screen.getByTestId('missing-information')).getAllByRole('listitem');
     expect(missing.map((item) => item.textContent)).toEqual(['a kijavítás határideje', 'a közös bejárási jegyzőkönyv']);
+    expect(screen.queryByTestId('duplicates-left-out')).not.toBeInTheDocument();
+  });
+
+  it('says how many possible duplicates the generation left out', async () => {
+    const content = { ...makeContent(), context: { ...makeContent().context!, excluded_duplicates: 1 } };
+    setup(makeDetail([makeVersion(1, { content })]));
+    renderPage();
+    await waitForEditor();
+    expect(screen.getByTestId('duplicates-left-out')).toHaveTextContent(
+      'Lehetséges másolatként kihagyott dokumentumok: 1 (az ügyben még meglévő dokumentum másolatai).',
+    );
+    expect(screen.queryByTestId('truncated-notice')).not.toBeInTheDocument();
   });
 
   it('highlights [[HIÁNYZÓ: …]] markers as text only — markup in AI output is never interpreted', async () => {

@@ -56,6 +56,8 @@ class ContextInfo(BaseModel):
     total_passages: int
     truncated: bool
     estimated_tokens: int
+    # Documents left out as possible duplicates of a document still in the case (0 in runs before FU-36).
+    excluded_duplicates: int = 0
 
 
 class UsageSummary(BaseModel):

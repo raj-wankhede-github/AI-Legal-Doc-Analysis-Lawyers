@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 and FU-35 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-36 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,30 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-36: Leave possible duplicates out of the AI context
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** AI passage selection (`backend/verdictum/ai/context.py`, `_load_candidates` and `select_passages`);
-  the documents table.
-- **Priority:** Medium (cost; nothing is wrong today).
-- **Today:** an upload whose SHA-256 matches a document of the same case is kept and marked *Possible duplicate*
-  (`duplicate_document`, `services/ingestion/pipeline.py`), but `_load_candidates` takes every chunk of every ready
-  document, so the duplicate's passages go to the model with every analysis, question and draft. On the scan's test
-  case (one PDF of 2 pages uploaded twice and a scan) the facts analysis reported "The analysis took all 12 document
-  passages of the case into account": the copy's passages were among them.
-- **Why it matters:** with Claude each duplicate is paid for again on every call and takes room from the passage
-  budget (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`) in large cases, and the model may cite the copy instead of the
-  original.
-- **Proposal:** skip documents with the warning `duplicate_document` whose original is still in the case (the
-  original is the oldest document with that hash), say so in the run's context line ("1 duplicate left out"), and
-  take the copy in again when the original is deleted. A per-document "Leave out of AI work" switch for case owners
-  and editors is a possible second step.
-- **Size:** Small (Medium with the switch).
-- **How to check it once done:** tests of `select_passages` (duplicate skipped, taken in after the original's
-  deletion), the Hungarian demo golden outputs unchanged (the sample case has no duplicate).
-- **Where it is referenced:** this file only.
 
 ### FU-37: Export AI usage and costs per case as CSV
 
@@ -389,6 +365,39 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-36: Leave possible duplicates out of the AI context
+
+- **Status:** Done (2026-11-16, pull request #71). `select_passages` (`backend/verdictum/ai/context.py`) skips a
+  ready document with the warning `duplicate_document` while its original (the oldest ready document of the case with
+  the same SHA-256) is still in the case, and takes the copy in again once the original is deleted. The number left
+  out is recorded as `excluded_duplicates` in the passage selection (`context_info` of analysis runs, the draft's
+  context, the answer's), and the analysis review banner, the draft editor and the answer say how many duplicates were
+  left out. Analysis, questions, drafts and batch drafts all select through it. The Hungarian demo outputs did not
+  change (the sample case has no duplicate). Checked with four new tests in `test_ai_context.py` (left out while the
+  original is there, counted again after its deletion, only a marked copy of a ready document of the same case, a
+  recorded selection keeps its count), a new test in `test_analysis_api.py`, `test_drafts_lifecycle.py`, and new cases
+  of `AnalysisTab.test.tsx`, `normalize.test.ts` and `QAExchangeView.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** AI passage selection (`backend/verdictum/ai/context.py`, `_load_candidates` and `select_passages`);
+  the documents table.
+- **Priority:** Medium (cost; nothing is wrong today).
+- **Today:** an upload whose SHA-256 matches a document of the same case is kept and marked *Possible duplicate*
+  (`duplicate_document`, `services/ingestion/pipeline.py`), but `_load_candidates` takes every chunk of every ready
+  document, so the duplicate's passages go to the model with every analysis, question and draft. On the scan's test
+  case (one PDF of 2 pages uploaded twice and a scan) the facts analysis reported "The analysis took all 12 document
+  passages of the case into account": the copy's passages were among them.
+- **Why it matters:** with Claude each duplicate is paid for again on every call and takes room from the passage
+  budget (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`) in large cases, and the model may cite the copy instead of the
+  original.
+- **Proposal:** skip documents with the warning `duplicate_document` whose original is still in the case (the
+  original is the oldest document with that hash), say so in the run's context line ("1 duplicate left out"), and
+  take the copy in again when the original is deleted. A per-document "Leave out of AI work" switch for case owners
+  and editors is a possible second step.
+- **Size:** Small (Medium with the switch).
+- **How to check it once done:** tests of `select_passages` (duplicate skipped, taken in after the original's
+  deletion), the Hungarian demo golden outputs unchanged (the sample case has no duplicate).
+- **Where it is referenced:** this file only.
 
 ### FU-35: Search the documents of all one's cases at once
 

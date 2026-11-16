@@ -128,7 +128,14 @@ describe('run normalisation', () => {
       context_info: { included_passages: 10, total_passages: 12.7, truncated: 'yes' },
       usage: { input_tokens: -1, output_tokens: 20, cost_usd: '0.5; DROP' },
     });
-    expect(run.context_info).toEqual({ included_passages: 10, total_passages: 12, truncated: false, estimated_tokens: 0 });
+    // A run from before FU-36 has no excluded_duplicates: none were left out.
+    expect(run.context_info).toEqual({
+      included_passages: 10,
+      total_passages: 12,
+      truncated: false,
+      estimated_tokens: 0,
+      excluded_duplicates: 0,
+    });
     expect(run.usage).toEqual({ input_tokens: 0, output_tokens: 20, cost_usd: null });
     expect(run.created_by?.full_name).toBe('Dr. Szabó Péter');
     expect(() => normalizeRun({ step: 'facts' })).toThrow();

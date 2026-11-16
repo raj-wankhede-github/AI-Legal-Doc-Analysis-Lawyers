@@ -186,5 +186,8 @@
     "next_decade": "पुढील दशक",
     "clear": "तारीख काढा"
   },
-  "footer": "© {{year}} Verdictum"
+  "footer": "© {{year}} Verdictum",
+  "ai_context": {
+    "duplicates_left_out": "संभाव्य दुहेरी प्रती म्हणून वगळलेले दस्तऐवज: {{count}} (प्रकरणात अजूनही असलेल्या दस्तऐवजाच्या प्रती)."
+  }
 }

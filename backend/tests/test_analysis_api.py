@@ -99,10 +99,30 @@ def test_editor_requests_a_run_that_is_queued_audited_and_processed(
         "total_passages": 2,
         "truncated": False,
         "estimated_tokens": detail["context_info"]["estimated_tokens"],
+        "excluded_duplicates": 0,
     }
     assert detail["usage"] == {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
     assert detail["result"]["review"]["unverified"] == 0
     assert detail["started_at"] is not None and detail["completed_at"] is not None
+
+
+def test_a_possible_duplicate_is_left_out_of_the_analysis_and_counted(
+    app: FastAPI, db: Session, world: World, as_user: Callable[[User], ApiClient]
+) -> None:
+    original = db.scalar(select(Document).where(Document.case_id == world.case.id))
+    assert original is not None
+    copy = make_document(db, world.case, world.owner, pages=[CONTRACT], filename="szerzodes (1).pdf")
+    copy.sha256, copy.warnings = original.sha256, ["duplicate_document"]
+    db.commit()
+    copy_id = str(copy.id)
+    client = as_user(world.editor)
+    run_id = post_analysis(client, world.case.id).json()["id"]
+    assert run_jobs(app) == 1
+    detail = client.get(f"/api/analyses/{run_id}").json()
+    assert detail["status"] == "succeeded"
+    info = detail["context_info"]
+    assert (info["included_passages"], info["total_passages"], info["excluded_duplicates"]) == (2, 2, 1)
+    assert copy_id not in str(detail["result"])  # no source of the result points to the copy
 
 
 def test_permission_matrix(world: World, as_user: Callable[[User], ApiClient], db: Session) -> None:

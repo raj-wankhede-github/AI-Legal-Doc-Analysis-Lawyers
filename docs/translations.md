@@ -50,7 +50,7 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 158 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
+| `common` | 159 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 233 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
@@ -61,9 +61,9 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 486 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,721** | | | |
+| **Total** | **1,722** | | | |
 
-The 1,721 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,722 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -110,7 +110,7 @@ and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
 keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible
 description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint
-of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -404,6 +404,20 @@ cases they are not a member of are not searched), which end with the danda in Hi
 {{count}} · प्रकरणे: {{cases}}"; and the list names `results_label` ("Search results by case": Hindi "मामलेवार खोज
 परिणाम", Marathi "प्रकरणनिहाय शोध परिणाम") and `case_hits` ("Results in {{title}}": Hindi "{{title}} में परिणाम", Marathi
 "{{title}} मधील परिणाम"), labels without a sentence end.
+
+The Hindi and Marathi texts of possible duplicates left out of AI work (2026-11-16,
+[FU-36](follow-ups.md#fu-36-leave-possible-duplicates-out-of-the-ai-context)) are machine-written, **native review
+pending**; the Hungarian ones were written with the English ones and use *MI*. The new key
+`common:ai_context.duplicates_left_out` ("Documents left out as possible duplicates: {{count}} (copies of a document
+that is still in the case).", under an analysis's context line, an answer and in the draft editor): Hindi "संभावित
+डुप्लिकेट के रूप में छोड़े गए दस्तावेज़: {{count}} (मामले में अभी मौजूद किसी दस्तावेज़ की प्रतियाँ)।", Marathi "संभाव्य
+दुहेरी प्रती म्हणून वगळलेले दस्तऐवज: {{count}} (प्रकरणात अजूनही असलेल्या दस्तऐवजाच्या प्रती).", Hungarian "Lehetséges
+másolatként kihagyott dokumentumok: {{count}} (az ügyben még meglévő dokumentum másolatai)." *Possible duplicate*
+stays संभावित डुप्लिकेट and संभाव्य दुहेरी प्रत, as in `documents:warnings.duplicate_document`. The existing
+`documents:warning_hints.duplicate_document` got a second sentence in all four languages: English "While that
+document is in the case, AI work leaves this copy out.", Hindi "जब तक वह दस्तावेज़ मामले में है, AI कार्य इस प्रति को
+छोड़ देता है।", Marathi "तो दस्तऐवज प्रकरणात असेपर्यंत AI कार्य ही प्रत वगळते.", Hungarian "Amíg az a dokumentum az
+ügyben van, az MI-funkciók ezt a másolatot kihagyják."
 
 ## 2. Where the texts live and how they load
 

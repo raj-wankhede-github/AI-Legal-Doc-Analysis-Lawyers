@@ -1021,11 +1021,15 @@ model is unsure of carry `" (ellenőrizendő)"`) and `evidence_needed[]`. An evi
 `ai/context.PassageSelection.context_info()`:
 
 ```json
-{"included_passages": 42, "total_passages": 57, "truncated": true, "estimated_tokens": 148500}
+{"included_passages": 42, "total_passages": 57, "truncated": true, "estimated_tokens": 148500,
+ "excluded_duplicates": 1}
 ```
 
 `truncated: true` means not every passage fitted `VERDICTUM_AI_CONTEXT_TOKEN_BUDGET` (default 150,000
-estimated tokens). The UI must show this. Nothing is dropped silently.
+estimated tokens). The UI must show this. Nothing is dropped silently. `excluded_duplicates` (since 2026-11-16;
+missing, and read as 0, in older rows) is the number of documents left out as possible duplicates: copies with
+the warning `duplicate_document` whose original is still in the case; `total_passages` does not count their
+passages ([AI pipeline §6](ai-pipeline.md#6-context-selection-and-token-budget)).
 
 ### 7.3 `qa_exchanges.answer`
 
@@ -1042,7 +1046,8 @@ Built by `services/qa.resolve_answer` from the provider's native citations:
       ]
     }
   ],
-  "context_info": {"included_passages": 0, "total_passages": 0, "truncated": false, "estimated_tokens": 0}
+  "context_info": {"included_passages": 0, "total_passages": 0, "truncated": false, "estimated_tokens": 0,
+                   "excluded_duplicates": 0}
 }
 ```
 
@@ -1138,7 +1143,7 @@ Built by `services/drafting.build_content` (also documented in `schemas/drafts.p
   "missing_information": ["…"],
   "review": {"paragraphs_total": 0, "supported": 0, "unverified": 0, "no_source": 0,
              "fixed": 0, "needs_review": 0, "flagged": 0},
-  "context": {"included_passages": 0, "total_passages": 0, "truncated": false},
+  "context": {"included_passages": 0, "total_passages": 0, "truncated": false, "excluded_duplicates": 0},
   "generation": {"model": "…", "prompt_version": "draft_section@…", "template_version": 1}
 }
 ```
@@ -1188,7 +1193,7 @@ backend's `WARNING_*` codes). Re-processing a document in another language clear
 
 | Code | Meaning |
 |---|---|
-| `duplicate_document` | A file with the same SHA-256 already exists in this case |
+| `duplicate_document` | A file with the same SHA-256 already exists in this case. While that original is in the case, AI work leaves the copy out (`excluded_duplicates`, §7.2) |
 | `pdf_active_content` | The PDF contains JavaScript or embedded files. Accepted, but flagged |
 | `ocr_unavailable` | A page needed OCR, but Tesseract was missing (or its language data, or `VERDICTUM_OCR_ENGINE=none`) and the vision fallback could not be used (off through the deployment switch or the firm's switch, the AI budget is used up, or the call failed; the demo provider simulates it since 2026-11-12) |
 | `ocr_low_confidence` | Mean Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi) on at least one page |

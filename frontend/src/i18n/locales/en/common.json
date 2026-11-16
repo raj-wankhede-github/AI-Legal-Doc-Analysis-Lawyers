@@ -186,5 +186,8 @@
     "next_decade": "Next decade",
     "clear": "Clear date"
   },
-  "footer": "© {{year}} Verdictum"
+  "footer": "© {{year}} Verdictum",
+  "ai_context": {
+    "duplicates_left_out": "Documents left out as possible duplicates: {{count}} (copies of a document that is still in the case)."
+  }
 }

@@ -174,6 +174,7 @@ function parseContext(value: unknown): DraftContextInfo | null {
     included_passages: asCount(record['included_passages']),
     total_passages: asCount(record['total_passages']),
     truncated: record['truncated'] === true,
+    excluded_duplicates: asCount(record['excluded_duplicates']),
   };
 }
 

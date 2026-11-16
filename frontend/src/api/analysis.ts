@@ -48,6 +48,8 @@ export interface AnalysisContextInfo {
   total_passages: number;
   truncated: boolean;
   estimated_tokens: number;
+  /** Documents left out as possible duplicates of a document still in the case (0 for runs before FU-36). */
+  excluded_duplicates: number;
 }
 
 export interface AnalysisUsage {

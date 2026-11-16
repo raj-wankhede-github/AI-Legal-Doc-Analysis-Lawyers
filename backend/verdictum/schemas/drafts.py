@@ -9,7 +9,7 @@
      "missing_information": [str],
      "review": {"paragraphs_total", "supported", "unverified", "no_source", "fixed", "needs_review",
                 "flagged"},
-     "context": {"included_passages", "total_passages", "truncated"} | null,
+     "context": {"included_passages", "total_passages", "truncated", "excluded_duplicates"} | null,
      "generation": {"model", "prompt_version", "template_version"} | null}
 
 ``review.supported/unverified/no_source`` count paragraphs of AI sections, ``review.fixed`` the paragraphs of
