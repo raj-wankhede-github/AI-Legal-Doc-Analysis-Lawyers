@@ -256,6 +256,21 @@ def queue_due_reminders(
     return total
 
 
+def queue_firm_reminders_now(db: Session, firm: Firm, *, now: datetime | None = None) -> tuple[date, int]:
+    """Claim and queue the reminders of ``firm``'s next day (local) now, whatever the reminder hour: the
+    testing aid ``python -m verdictum.cli queue-hearing-reminders`` (FU-45). ``db`` must be scoped to the
+    firm (``set_tenant``); the caller commits. Returns the day and the hearings claimed."""
+    current = now or utcnow()
+    day = current.astimezone(ZoneInfo(profile_spec(firm.legal_profile).timezone)).date() + timedelta(days=1)
+    claimed = _queue_for_firm(db, firm.id, day, current)
+    if claimed:
+        logger.info(
+            "hearing_reminder.queued",
+            extra={"firm_id": str(firm.id), "day": day.isoformat(), "hearings": claimed, "via": "cli"},
+        )
+    return day, claimed
+
+
 # --------------------------------------------------------------------------- send
 def _texts(user: User) -> ReminderTexts:
     return TEXTS.get(user.locale, TEXTS[DEFAULT_LANGUAGE])
@@ -403,6 +418,7 @@ __all__ = [
     "TEXTS",
     "compose_email",
     "queue_due_reminders",
+    "queue_firm_reminders_now",
     "reminder_day",
     "reminder_rows",
     "send_hearing_reminder",

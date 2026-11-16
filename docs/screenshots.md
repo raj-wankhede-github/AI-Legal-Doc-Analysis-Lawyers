@@ -115,6 +115,7 @@ and components, is in [vision.md §8](vision.md#8-screen-by-screen-walkthrough).
   2. [Analysis and questions](#in-2-analysis-and-questions)
   3. [Templates and drafting](#in-3-templates-and-drafting)
   4. [Settings and languages](#in-4-settings-and-languages)
+  5. [Hearing diary and calendar](#in-5-hearing-diary-and-calendar)
 - [Hungarian interface (Magyar)](#hungarian-interface-magyar)
   1. [Sign-in, dashboard and cases](#hu-1-sign-in-dashboard-and-cases)
   2. [Documents, OCR and search](#hu-2-documents-ocr-and-search)
@@ -451,8 +452,8 @@ documents in three languages: an English legal notice (PDF), a Hindi delivery re
 bilingual Marathi and English return memo (PDF without a text layer), the drawer's Marathi reply (DOCX) and an
 English statement of account (DOCX) ([`samples/in/`](../samples/in/README.md)).
 
-The full set has 13 screenshots with the English interface in `docs/images/screenshots-in/en/`. Six of them
-were also taken with another interface language, three in `hi/` (Hindi) and three in `mr/` (Marathi), with the
+The full set has 15 screenshots with the English interface in `docs/images/screenshots-in/en/`. Eight of them
+are also taken with another interface language, four in `hi/` (Hindi) and four in `mr/` (Marathi), with the
 same file names:
 
 - `01-cases-list.png`: English, Hindi
@@ -468,15 +469,20 @@ same file names:
 - `11-draft-marathi.png`: English, Marathi
 - `12-firm-settings-profile.png`: English
 - `13-language-menu.png`: English, Hindi
+- `14-hearings.png`: English, Marathi
+- `15-calendar.png`: English, Hindi
 
-**How they were made.** The set was captured on 2026-10-28 with `frontend/e2e/screenshots-in.spec.ts`
-(`E2E_FIRM=in`; Playwright 1.64.1 with its Chromium on Windows, 1440 px wide, browser time zone Asia/Kolkata)
-from the local Docker Compose stack of the same kind as above, loaded with the demo seed: PostgreSQL 17, the API
-and worker with Tesseract and its Hindi and Marathi models, the offline demo provider, and AI vision OCR
-switched off. Some images are taller than 900 px to show a whole page or section; the language menu (13) is a
-close-up of the header captured at twice the resolution. The signed-in user is **Adv. Meera Deshpande**
-(`admin@deshpande-advocates.example`), the firm's administrator and an owner of the sample case. The three facts
-above apply here too: offline demo mode, fictional data and an illustrative history.
+**How they were made.** Screenshots 01 to 13 were captured on 2026-10-28; 14 and 15, the hearing diary of the India
+profile, were added to the spec on 2026-11-16
+([FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) and are captured with
+the next run of the set from a freshly seeded stack (the seed dates its hearings around the seed day). The set is made
+with `frontend/e2e/screenshots-in.spec.ts` (`E2E_FIRM=in`; Playwright 1.64.1 with its Chromium on Windows, 1440 px wide,
+browser time zone Asia/Kolkata) from the local Docker Compose stack of the same kind as above, loaded with the demo
+seed: PostgreSQL 17, the API and worker with Tesseract and its Hindi and Marathi models, the offline demo provider, and
+AI vision OCR switched off. Some images are taller than 900 px to show a whole page or section; the language menu (13)
+is a close-up of the header captured at twice the resolution. The signed-in user is **Adv. Meera Deshpande**
+(`admin@deshpande-advocates.example`), the firm's administrator and an owner of the sample case. The three facts above
+apply here too: offline demo mode, fictional data and an illustrative history.
 
 **Only the interface is translated.** The case content keeps its own language in every set:
 
@@ -700,6 +706,48 @@ decides the document languages, not the interface languages.
 reads *डेमो मोड*.
 
 ![The language dropdown with the Hindi interface and Hindi selected](images/screenshots-in/hi/13-language-menu.png)
+
+### IN 5. Hearing diary and calendar
+
+Firms of the India profile keep the court details and the hearings of their cases (2026-11-16, the owner's decision
+in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#hearing-diary-and-calendar-2026-11-16);
+[workflows §2.2.1](workflows.md#221-keep-the-hearing-diary-india-profile)). The seed gives two cases court details
+and five hearings dated around the seed day, so the screens below show past and coming hearings on any day the stack
+is seeded.
+
+#### 14 Hearing diary of a case
+
+The *Hearings* tab of the regular bail application *State v. Amit Pawar – regular bail* (*DA/2026/0129*, Court of
+Sessions, Pune, court hall 12), of which the signed-in admin is the owner. The next hearing stands on top, *Arguments
+on bail* at 11:30 on the working day after the seed day, with *Add to my calendar*, which downloads it as an `.ics`
+file. Below it come the upcoming hearings, among them *Order on the bail application* without a time, and the past
+one, *Say of the prosecution* at 14:30, with its outcome (*Adjourned: the prosecution sought time to file its say on
+the bail application.*). Editors and owners see *Add hearing* and, per hearing, edit and delete (*Record outcome* on
+a past hearing without an outcome); a viewer sees the same diary without them. The court details, with the CNR
+number and *Check on eCourts*, are on the case's overview.
+
+![The hearing diary of the bail application: the next hearing with Add to my calendar, the upcoming hearings and a past hearing with its outcome](images/screenshots-in/en/14-hearings.png)
+
+**Marathi interface** (`mr/14-hearings.png`): the same diary with the Marathi interface (*सुनावण्या*, hearings;
+*पुढील सुनावणी*, next hearing). The purposes and the outcome stay English: they are case content.
+
+![The hearing diary with the Marathi interface](images/screenshots-in/mr/14-hearings.png)
+
+#### 15 Calendar
+
+The *Calendar* page of the month: a month grid, its weeks starting on Monday in English, with the hearings of the
+admin's cases on their days and today marked, and below it the month's agenda by day with each hearing's time (or
+*Time not set*), case, purpose, case number and court. A day's link opens the case's hearings. *Add upcoming hearings
+to my calendar* downloads every coming hearing as one `.ics` file, and *Subscribe in your calendar app* at the foot
+of the page makes the private link that a calendar app follows by itself
+([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)).
+
+![The Calendar page with the month grid, the hearings on their days and the agenda of the month](images/screenshots-in/en/15-calendar.png)
+
+**Hindi interface** (`hi/15-calendar.png`): the weeks start on Sunday, as Indian calendars do in Hindi and Marathi,
+and the labels are Hindi (*कैलेंडर*, *सुनवाइयाँ*); the case titles and purposes stay English.
+
+![The Calendar page with the Hindi interface, weeks starting on Sunday](images/screenshots-in/hi/15-calendar.png)
 
 ---
 

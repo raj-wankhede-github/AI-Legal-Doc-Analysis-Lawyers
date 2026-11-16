@@ -1,4 +1,4 @@
-"""Administrative command line: ``python -m verdictum.cli create-admin ...`` (and two testing aids).
+"""Administrative command line: ``python -m verdictum.cli create-admin ...`` (and three testing aids).
 
 ``create-admin`` bootstraps a firm and its first administrator. The password is never accepted as a
 command-line argument (it would end up in shell history and the process list): it is read with ``getpass``
@@ -23,6 +23,13 @@ twice as long (``api/auth.py``, ``_lock_duration``) and the second lock and the 
 browser without waiting for a lock to run out. An administrator's *Unlock sign-in* resets the count instead.
 It audits ``user.lock_expired`` (``via: "cli"``) in the user's firm and exits 2 for an unknown address and for
 an account that is not locked (never locked, unlocked, or its lock has run out).
+
+``queue-hearing-reminders`` is the third testing aid (FU-45): it claims and queues the e-mail reminders of
+the next day's hearings of the firm ``--firm-slug`` now, whatever ``VERDICTUM_HEARING_REMINDER_HOUR``, as the
+worker's pass does from that hour on (``services/hearing_reminders.py``); the worker then sends them. A
+hearing already claimed is not queued twice. It writes no audit row (the worker's pass writes none) and exits
+2 for an unknown firm, a firm whose legal profile keeps no hearing diary, and while e-mail or the reminders
+are off.
 """
 
 from __future__ import annotations
@@ -33,6 +40,7 @@ import re
 import sys
 import uuid
 from collections.abc import Sequence
+from datetime import date
 from typing import TextIO
 
 from sqlalchemy import select
@@ -47,6 +55,7 @@ from verdictum.models import DEFAULT_LOCALE, Firm, Invitation, User
 from verdictum.schemas.common import clean_text, normalize_email
 from verdictum.security.passwords import hash_password, password_policy_violations
 from verdictum.services import audit
+from verdictum.services.hearing_reminders import queue_firm_reminders_now
 from verdictum.services.legal_profiles import install_profile_defaults
 from verdictum.timeutils import isoformat, utcnow
 
@@ -254,6 +263,28 @@ def expire_lock(session_factory: sessionmaker[Session], *, email: str) -> tuple[
         return firm, user
 
 
+def queue_hearing_reminders(
+    session_factory: sessionmaker[Session], settings: Settings, *, firm_slug: str
+) -> tuple[Firm, date, int]:
+    """Queue the reminders of the next day's hearings of the firm ``firm_slug`` now (a testing aid); returns
+    the firm, the day and the hearings claimed (module docstring)."""
+    if not settings.hearing_reminders_enabled:
+        raise CLIError("hearing reminders are switched off (VERDICTUM_HEARING_REMINDERS_ENABLED=false)")
+    if not settings.mail_enabled:
+        raise CLIError("e-mail is off (VERDICTUM_SMTP_HOST is empty): no reminder would be sent")
+    with session_factory() as db:
+        firm = db.scalar(select(Firm).where(Firm.slug == firm_slug.strip().lower()))
+        if firm is None:
+            raise CLIError(f"no firm with the slug {firm_slug!r}")
+        if not profile_spec(firm.legal_profile).hearing_diary:
+            raise CLIError(f"the legal profile of firm {firm.slug} keeps no hearing diary")
+        # Row-level security: the hearings, cases, members and jobs are read and written in the firm's scope.
+        set_tenant(db, firm.id)
+        day, claimed = queue_firm_reminders_now(db, firm)
+        db.commit()
+        return firm, day, claimed
+
+
 def _read_password(from_stdin: bool, stdin: TextIO) -> str:
     if from_stdin:
         line = stdin.readline()
@@ -317,6 +348,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     lock.add_argument("--email", required=True, help="the account's e-mail address")
+    reminders = sub.add_parser(
+        "queue-hearing-reminders",
+        help="testing aid: queue the next day's hearing reminders of a firm now",
+        description=(
+            "Testing aid for the browser journeys: claim and queue the e-mail reminders of the next day's "
+            "hearings of an India-profile firm now, whatever VERDICTUM_HEARING_REMINDER_HOUR; the worker "
+            "sends them. Hearings already claimed are not queued again. Exits 2 for an unknown firm, a firm "
+            "without a hearing diary, and while e-mail or the reminders are off."
+        ),
+    )
+    reminders.add_argument("--firm-slug", required=True, help="the firm's slug, e.g. deshpande-advocates")
     return parser
 
 
@@ -376,6 +418,14 @@ def main(
                 f"Ended the sign-in lock of {user.email} in firm {firm.slug} (locked_until "
                 f"{isoformat(user.locked_until)}; failed_login_count {user.failed_login_count} kept; "
                 "testing aid)",
+                file=out,
+            )
+            return 0
+        if args.command == "queue-hearing-reminders":
+            firm, day, claimed = queue_hearing_reminders(factory, s, firm_slug=args.firm_slug)
+            print(
+                f"Queued the reminders of {claimed} hearing(s) on {day.isoformat()} in firm {firm.slug} "
+                "(the worker sends them; testing aid)",
                 file=out,
             )
             return 0

@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-44, FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -136,30 +136,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
 
-### FU-45: A browser journey and screenshots of the hearing diary and calendar
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
-- **Area:** the functional Playwright suite (`frontend/e2e/functional/`) and the Indian screenshot sets
-  (`docs/images/screenshots-in/{en,hi,mr}/`).
-- **Priority:** Medium.
-- **Today:** the hearing diary, the court details, the *Next hearing* column and the *Calendar* page are covered by
-  backend tests (`test_hearings_api.py`, `test_hearing_reminders.py`, `test_ics.py`, the seed contract) and Vitest
-  (`HearingsTab.test.tsx`, `CalendarPage.test.tsx`, `CaseDetailPage.test.tsx`, `CasesPage.test.tsx`), not by a
-  browser journey, and no screenshot shows them. The Indian demo firm's seed has the court details of two cases and
-  five hearings around the seed day, so a stack shows them at once.
-- **Why it matters:** a journey catches what jsdom cannot (the date and time pickers in real browsers, the month
-  grid's layout, the `.ics` download), and the sales screenshots of the India profile do not show the feature yet.
-- **Proposal:** a journey in `frontend/e2e/functional/india.spec.ts` (firm C): add a hearing, record its outcome with
-  the next date, see it on the overview, in the cases list and in the calendar, download the `.ics`, and as a viewer
-  find no edit actions; with `E2E_MAIL_API`, run the reminder pass and read the e-mail in Mailpit. Then re-capture
-  the Indian sets with `npm run screenshots:in` (and `:hi`, `:mr`) with the *Hearings* tab and the *Calendar* page
-  added to `screenshots-in.spec.ts`, and update the captions in `docs/screenshots.md`.
-- **Size:** Medium.
-- **How to check it once done:** the journey passes in *Browser journeys* (`gh workflow run browser-journeys.yml`),
-  and the new screenshots are in the three Indian sets.
-- **Where it is referenced:** [testing.md §13](testing.md#13-not-yet-tested-or-measured).
-
 ### FU-47: Fill in the court details and the next date from eCourts by CNR number
 
 - **Status:** Open; a manual lookup aid was added on 2026-11-16 (pull request #71), at the product owner's
@@ -186,6 +162,40 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-45: A browser journey and screenshots of the hearing diary and calendar
+
+- **Status:** Done (2026-11-16, pull request #71). Journey 51 in `frontend/e2e/functional/india.spec.ts` (firm C's
+  administrator on the seeded case DA/2026/0121, the clerk made a viewer for a while): the *Check on eCourts* links,
+  a past hearing added with the date and time pickers and its outcome recorded with the next date, that date as the
+  next hearing on the diary, the overview, the cases list and the *Calendar* page, both `.ics` downloads (file names,
+  `BEGIN:VCALENDAR`, the UID), no edit actions for the clerk in Hindi and `403` from the API, and, with `E2E_CLI` and
+  `E2E_MAIL_API`, the reminder e-mails read in Mailpit after the new CLI testing aid `queue-hearing-reminders` queued
+  tomorrow's reminders at once. The Indian screenshot sets gained `14-hearings.png` (English, Marathi) and
+  `15-calendar.png` (English, Hindi), captioned in [screenshots.md](screenshots.md). Checked on 2026-11-16 on a
+  freshly seeded Docker stack of this branch (PostgreSQL 17, Tesseract, the demo provider, simulated AI vision, a
+  Mailpit catcher, `E2E_CLI` and `E2E_MAIL_API` set): all 52 functional tests passed in 15.1 minutes, the five key
+  screens matched their baselines, and the four screenshots were captured with `run-screenshots.js --only`.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** the functional Playwright suite (`frontend/e2e/functional/`) and the Indian screenshot sets
+  (`docs/images/screenshots-in/{en,hi,mr}/`).
+- **Priority:** Medium.
+- **Today:** the hearing diary, the court details, the *Next hearing* column and the *Calendar* page are covered by
+  backend tests (`test_hearings_api.py`, `test_hearing_reminders.py`, `test_ics.py`, the seed contract) and Vitest
+  (`HearingsTab.test.tsx`, `CalendarPage.test.tsx`, `CaseDetailPage.test.tsx`, `CasesPage.test.tsx`), not by a
+  browser journey, and no screenshot shows them. The Indian demo firm's seed has the court details of two cases and
+  five hearings around the seed day, so a stack shows them at once.
+- **Why it matters:** a journey catches what jsdom cannot (the date and time pickers in real browsers, the month
+  grid's layout, the `.ics` download), and the sales screenshots of the India profile do not show the feature yet.
+- **Proposal:** a journey in `frontend/e2e/functional/india.spec.ts` (firm C): add a hearing, record its outcome with
+  the next date, see it on the overview, in the cases list and in the calendar, download the `.ics`, and as a viewer
+  find no edit actions; with `E2E_MAIL_API`, run the reminder pass and read the e-mail in Mailpit. Then re-capture
+  the Indian sets with `npm run screenshots:in` (and `:hi`, `:mr`) with the *Hearings* tab and the *Calendar* page
+  added to `screenshots-in.spec.ts`, and update the captions in `docs/screenshots.md`.
+- **Size:** Medium.
+- **How to check it once done:** the journey passes in *Browser journeys* (`gh workflow run browser-journeys.yml`),
+  and the new screenshots are in the three Indian sets.
+- **Where it is referenced:** [testing.md §13](testing.md#13-not-yet-tested-or-measured).
 
 ### FU-48: A private calendar subscription link that stays up to date
 

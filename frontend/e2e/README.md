@@ -3,8 +3,8 @@
 End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running stack;
 nothing is mocked. `../playwright.config.ts` has five projects:
 
-- **`functional`** (the default, desktop Chromium): 49 user journeys in 20 spec files of `functional/`,
-  51 tests in all, because the two phone journeys run at two sizes ([Functional
+- **`functional`** (the default, desktop Chromium): 50 user journeys in 20 spec files of `functional/`,
+  52 tests in all, because the two phone journeys run at two sizes ([Functional
   journeys](#functional-journeys)). They carry out the workflows of accounts and sign-in,
   administration, cases, documents, analysis, Q&A, drafting, the Indian demo firm and the Hindi and
   Marathi interface, and check phone widths and accessibility; they change data and write no
@@ -242,7 +242,9 @@ the place of each answer: [Defaults you can change](#defaults-you-can-change)); 
 2026-11-12 with [FU-32](../../docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case), the next free number of
 the India group, and journey 50 the same day with
 [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack), in firm C because the AI
-vision hints show only for Hindi and Marathi uploads. Each journey is one test whose title starts with its
+vision hints show only for Hindi and Marathi uploads; journey 51 came on 2026-11-16 with
+[FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar), the
+hearing diary of the India profile. Each journey is one test whose title starts with its
 number, signs in on its own and
 can run alone with `--grep`; it proves its positive path and at least one negative or boundary check, and
 checks the server's side through the API where the page alone could mislead. What each one checks, in
@@ -310,7 +312,7 @@ invites itself and deactivates at the end.
 | 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
 | 38 | Batch drafting: a fresh lawyer's draft waits for its simulated batch until version 1 is ready; with `E2E_MAIL_API` the batch-draft e-mails of an English and a Hungarian lawyer read in the mail catcher (recipient, language, link, no document text); the switch restored | Firm A's admin, a fresh firm A lawyer (with `E2E_MAIL_API` also a fresh one in the Hungarian interface) |
 
-**India, languages and platforms (40 to 50)**
+**India, languages and platforms (40 to 51)**
 
 | # | Journey | Signs in as |
 |---|---|---|
@@ -324,6 +326,7 @@ invites itself and deactivates at the end.
 | 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
 | 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
 | 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
+| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar; the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403); with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, read in the catcher | Firm C's admin, firm C's clerk (Hindi interface) |
 | 50 | *AI vision for low-confidence scans*: read-only while the deployment has it off (the rest skipped with the annotation `vision`); otherwise switched on in the page (audited), the Hindi and Marathi upload hints follow, a Hindi and a Marathi proof scan read by AI vision (the demo provider's simulated text, *AI transcription*, one $0 call each), switched off again (audited) and a third scan not read by it | Firm C's admin |
 
 ### The stack
@@ -400,7 +403,9 @@ the two-step policy, the AI model, batch drafting) and users' interface language
     seeded accounts; each user's **seeded** interface language is restored (the clerk Hindi, the
     advocate Marathi), not English. Journey 50 switches firm C's *AI vision for low-confidence scans* on
     for a while (only where the deployment has AI vision on) and back off, as the seed has it; journey 40
-    reads that switch instead of assuming it.
+    reads that switch instead of assuming it. Journey 51 adds hearings (purposes starting `E2E 51`) to the
+    seeded case DA/2026/0121 and makes the clerk a viewer of it for a while; both are undone through
+    `deferCleanup`, and a run killed outright is repaired at the next start (the annotation `cleanup`).
 - **Restores:** each journey changes as little as it can and puts back what it changes, with a soft
   check, so that a failed clean-up does not hide the error that stopped the journey. What it made (a
   case, a draft) it deletes at the end, in `finally` or through `deferCleanup`; firm-wide and
@@ -468,7 +473,7 @@ A journey refused with `429` fails with a message that names the limit and when 
 
 ### The test-only CLI step (`E2E_CLI`)
 
-Two journeys use a test-only command of `python -m verdictum.cli`:
+Three journeys use a test-only command of `python -m verdictum.cli`:
 
 - Journey 11 checks an **expired** invitation link with `expire-invitation` ([docs/development.md
   §7.2](../../docs/development.md#72-testing-aid-expire-an-invitation); the owner's answers "4b" and
@@ -481,6 +486,11 @@ Two journeys use a test-only command of `python -m verdictum.cli`:
   journey goes on to `LAST_FAILED_COUNT` (10, the first count past the cap: still 4 hours, not 8) and lets
   the user see the translated wait at the counts of `WAIT_SHOWN_AT` (6 and 10: "Please try again in 30
   minutes." and "… in 4 hours."). The other locks are checked in their audit entries (`lock_seconds`).
+- Journey 51 has the **hearing reminders of tomorrow** sent at once with `queue-hearing-reminders` ([docs/development.md
+  §7.4](../../docs/development.md#74-testing-aid-queue-the-hearing-reminders-now); since 2026-11-16,
+  [FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)); it
+  appends `queue-hearing-reminders --firm-slug deshpande-advocates`, and reads the e-mails only with `E2E_MAIL_API` as
+  well (below).
 
 `E2E_CLI` holds the command that runs the CLI against the stack under test; the journeys append the
 subcommand and its arguments:
@@ -499,7 +509,7 @@ On Windows the program must be an executable that `PATH` finds (`bash`, `docker`
 `.cmd` file. A call has `CLI_TIMEOUT` (120 seconds). When `E2E_CLI` is unset or blank, each step is
 skipped with the annotation `E2E_CLI` naming it, and the journey still passes. `expire-invitation`
 prints the invitation's id and address, never its link; `expire-lock` the account's address, its firm and
-its count of failed sign-ins.
+its count of failed sign-ins; `queue-hearing-reminders` the number of hearings, their day and the firm.
 
 ### The mail catcher (`E2E_MAIL_API`)
 
@@ -535,6 +545,15 @@ other runs' messages never confuse it, and it deletes the messages it read, no o
 is skipped with the annotation `E2E_MAIL_API`, and the journey still passes; the editor's line that says whether an
 e-mail will be sent follows the stack in both cases. The budget alert e-mails cannot be reached this way: they need
 a charged usage row, and the demo provider costs nothing.
+
+Journey 51 (since 2026-11-16) reads the hearing reminder e-mails, with `E2E_CLI` too: it adds a hearing of tomorrow
+(Kolkata) at a time unique to the run to the seeded case DA/2026/0121, queues the reminders at once with
+`queue-hearing-reminders`, and then reads the messages to the firm's admin, clerk and advocate that hold that time
+and day: the admin's English e-mail (the subject and the opening sentence of `TEXTS` in
+`backend/verdictum/services/hearing_reminders.py`, the time, court and court hall, the links to the case's hearings
+and to *Account security*, and none of the case's title, the client or the purposes), the clerk's Hindi one (a
+viewer of the case during the journey) and the advocate's, and deletes those, no others. Without one of the two
+variables the step is skipped with its annotation.
 
 ### The scan journeys' branches
 
@@ -583,7 +602,8 @@ journey 41 asks in Marathi, runs the facts step and drafts from the Marathi star
 requests of the advocate per run). The demo provider writes analysis prose in English whatever the case
 language, so 41 checks the facts' sources and amounts, not the prose language. The scanned Marathi memo
 takes one of the branches above. Journey 50 (firm C's admin) changes the firm's AI vision switch and puts it back
-off.
+off. Journey 51 (firm C's admin, and the clerk in Hindi) works on the seeded consumer case DA/2026/0121, which has
+court details and two hearings at 11:00, and needs the India seed's hearings as the seed writes them.
 
 ### Accessibility (axe)
 
@@ -805,7 +825,7 @@ and every default the journeys took is one place to change, except where a row s
 | Journey 19 presses Back at once after signing out, without waiting for the Documents tab or the sign-in page | the step after the sign-out in journey 19 of `functional/accounts.spec.ts` | waiting there again would no longer check the fix of [OB-21](../../docs/open-bugs.md#ob-21-back-pressed-right-after-sign-out-left-a-blank-page-at-the-previous-pages-address) | 20a |
 | Journey 50 (since 2026-11-12, [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) runs in firm C (the AI vision hints show only for Hindi and Marathi uploads), with the proof scans `hi_clean.pdf` and `mr_degraded.pdf` while the switch is on and `mr_clean.pdf` after it is off, and puts firm C's switch back to the seed's value | `FIRM_C_SEED_VISION`, `VISION_ON_SCANS` and `VISION_OFF_SCAN` in `functional/india.spec.ts` (files under `samples/ocr-smoke/`) | other scans of `samples/` with no text layer (a Hungarian one needs a Hungarian firm, and the hints are not shown there); a seed with firm C's switch on needs `FIRM_C_SEED_VISION = true` | default |
 | The demo provider's simulated AI vision text per language (since 2026-11-12, FU-30) | `texts` of `backend/verdictum/ai/demo/vision_texts.json`, read by the backend and by `demoVisionText()` in `functional/support.ts` | another text: the journeys follow it (the backend tests check its form, its marker and its detected language) | default |
-| The weekly CI run of all 49 journeys and the five key screens (19 minutes on 2026-11-13: the screens 21 seconds, the journeys' 51 tests 14.3 minutes; the 47 journeys of 2026-11-06 took 16 minutes) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 76 to 95 of the 2,000 free minutes a month when weekly) | 23a |
+| The weekly CI run of all the journeys (49 on 2026-11-13, 50 since 2026-11-16) and the five key screens (19 minutes on 2026-11-13: the screens 21 seconds, the journeys' 51 tests 14.3 minutes; the 47 journeys of 2026-11-06 took 16 minutes) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 76 to 95 of the 2,000 free minutes a month when weekly) | 23a |
 | The screenshot baselines run by hand (since 2026-11-12, [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) and in CI with the journeys, before them (since 2026-11-13, [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) | `default: false` of the `visual` project in `playwright.config.ts`; the npm scripts `e2e:visual` and `e2e:visual:update` in `package.json`; the step "Compare the five key screens with their Linux baselines" and the input `run` in `.github/workflows/browser-journeys.yml` | `default: true` runs them with every plain `playwright test`, which then needs baselines of that platform; without the CI step they run by hand only again; after the journeys instead of before, a budget or setting a journey left changed would show on the screens | default |
 | The CI runner image of *Browser journeys*, which the Linux baselines belong to | `runs-on: ubuntu-26.04` in `.github/workflows/browser-journeys.yml` (pinned, not `ubuntu-latest`, since 2026-11-13) | another image: write the Linux baselines anew on it (`update-linux-baselines`) in the same change | default |
 | Their tolerance | `VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002` (about 26 pixels of a shot) and `VISUAL_THRESHOLD = 0.1` in `playwright.config.ts` | higher: small changes pass unnoticed (at 0.001 one more word in a title, 419 pixels, passed, and a missing 18 px icon, 74 pixels, would; at Playwright's default threshold of 0.2 the brand navy's buttons one shade lighter passed); lower: closer to the noise (no pixel at a threshold of 0.1, 4 at 0) | default |
@@ -974,14 +994,14 @@ nothing.
 
 ## Screenshot spec of the Indian demo firm
 
-- `screenshots-in.spec.ts` registers only the shots of the run language's set (English: 01–13;
-  Hindi: 01, 09, 13; Marathi: 04, 06, 11), so `--list` shows exactly the set. The Hindi and
+- `screenshots-in.spec.ts` registers only the shots of the run language's set (English: 01–15;
+  Hindi: 01, 09, 13, 15; Marathi: 04, 06, 11, 14), so `--list` shows exactly the set. The Hindi and
   Marathi runs switch the UI with the header dropdown (saved on the demo admin's account).
 - The case data keeps its own language in every set: the Marathi reply (`04`, its last block page
   `¶ 25–30` with the signature and the full fictional-data notice, which page 1 lacks), the scanned
   Marathi return memo read by Tesseract `mar+eng` (`05`, needs the `mar` pack; vision is off for
   new Indian firms), the search for `धनादेश` (`06`), the Marathi complaint (`11`).
-- Sizes: the 900 px viewport for `01` and `11`; `fullPage` for `02`–`05` and `10`; `clipTo` for
+- Sizes: the 900 px viewport for `01` and `11`; `fullPage` for `02`–`05`, `10`, `14` and `15`; `clipTo` for
   `06` (to the end of the results) and `12` (the firm settings card); `height` 1600 px for `07`
   and `08`; `09` sized like the English `12` (the last two answers and the question box); `13` a
   `region` at 2× like the English `23`.
@@ -989,11 +1009,17 @@ nothing.
   needed for it. That includes the document viewer's serif page text (`04`, `05`), whose font stack
   lists Noto Sans Devanagari before the generic `serif` since 2026-10-27 (`fontStacks.test.ts`
   checks every stack); the committed shots were captured after that change.
-- The committed set was captured on 2026-10-28 (Playwright 1.64.1, its Chromium on Windows) from
-  the Docker stack with the demo seed; see [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
+- The committed set was captured on 2026-10-28 (Playwright 1.64.1, its Chromium on Windows) from the Docker stack with
+  the demo seed; `14` (the *Hearings* tab of the bail application DA/2026/0129) and `15` (the *Calendar* page of the
+  month) were added to the spec on 2026-11-16
+  ([FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) and are
+  to be captured with the next run of the set; see
+  [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
   (`03`), four Q&A exchanges (`09`), starter templates with their language (`10`), the legal
-  profile `in` with the default language `en` (`12`).
+  profile `in` with the default language `en` (`12`), the bail application's three hearings with one
+  outcome (`14`) and at least one hearing in the month's agenda (`15`). The seed dates its hearings
+  around the seed day, so capture `14` and `15` from a freshly seeded stack.
 - The output folders `docs/images/screenshots-in/<lang>/` are outside the Hungarian set's write
   lock; an Indian run never writes into `docs/images/screenshots/` or `screenshots-en/`.
 

@@ -546,6 +546,14 @@ analogy with the owner's answer 19a for `expire-invitation`
 ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)); the product owner's
 own answer is pending.
 
+**Testing aid `queue-hearing-reminders`** (since 2026-11-16, `python -m verdictum.cli queue-hearing-reminders
+--firm-slug <slug>`, [development.md §7.4](development.md#74-testing-aid-queue-the-hearing-reminders-now),
+[FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)): queues the next day's
+hearing reminders of one India-profile firm now instead of from the reminder hour, for journey 51's mail step. It needs
+a shell on the server, scopes its session to the firm (RLS), sends only what the evening's pass would send and never a
+hearing twice (the claim), and writes no audit row (the worker's pass writes none). Allowed in every deployment by the
+same agent's default as `expire-lock`; the product owner's own answer is pending.
+
 ### Sessions
 
 - The token is `secrets.token_urlsafe(32)` (256 bits). The database stores only its SHA-256

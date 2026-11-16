@@ -4,9 +4,12 @@
  * real UI with the demo seed data and writes 1440 px wide PNGs (13: a 2× close-up of the header)
  * into `docs/images/screenshots-in/<lang>/`:
  *
- * - `en`: the full set 01-cases-list … 13-language-menu;
- * - `hi`: 01-cases-list, 09-qa, 13-language-menu;
- * - `mr`: 04-document-viewer-marathi, 06-search-devanagari, 11-draft-marathi.
+ * - `en`: the full set 01-cases-list … 15-calendar;
+ * - `hi`: 01-cases-list, 09-qa, 13-language-menu, 15-calendar;
+ * - `mr`: 04-document-viewer-marathi, 06-search-devanagari, 11-draft-marathi, 14-hearings.
+ *
+ * 14 and 15 (2026-11-16, FU-45) show the hearing diary of the seeded bail application DA/2026/0129 (court
+ * details and three hearings around the seed day; the admin owns it) and the Calendar page of the month.
  *
  * Tests outside the run language's set are not registered, so `--list` shows exactly the set.
  * Run against the local Docker stack (demo LLM provider, Tesseract with `hin` and `mar`) after
@@ -60,13 +63,16 @@ test.skip(RUN_FIRM !== 'in', 'Screenshots of the Indian demo firm (E2E_FIRM=in)'
 
 const SAMPLE: SampleCaseRef = { reference: DEMO_IN.caseReference, title: DEMO_IN.caseTitle };
 
-/** The screenshots each language's set contains (design 6.2); `all` = 01 to 13. */
+/** The screenshots each language's set contains (design 6.2); `all` = 01 to 15. */
 const SET: Readonly<Record<Language, readonly string[] | 'all'>> = {
   en: 'all',
-  hi: ['01', '09', '13'],
-  mr: ['04', '06', '11'],
+  hi: ['01', '09', '13', '15'],
+  mr: ['04', '06', '11', '14'],
   hu: [],
 };
+
+/** The bail application of the seed (`FIRM_C` of `backend/verdictum/seed/data.py`): court details and hearings. */
+const DIARY_CASE: SampleCaseRef = { reference: 'DA/2026/0129', title: /^State v\. Amit Pawar/ };
 
 type Body = Parameters<typeof test>[2];
 
@@ -307,5 +313,24 @@ test.describe('signed in as the admin of the Indian demo firm', () => {
     } finally {
       await closeSignedInPage(page);
     }
+  });
+
+  shot('14', 'hearing diary of a case', async ({ app }) => {
+    const caseId = await sampleCaseId(app, DIARY_CASE);
+    await open(app, casePath(caseId, 'hearings'));
+    await expect(app.getByTestId('next-hearing')).toBeVisible({ timeout: CONTENT_TIMEOUT });
+    // The seed's three hearings: one past with its outcome, two coming (the next one with a time).
+    await expect.soft(app.getByTestId('hearing-row')).toHaveCount(3);
+    await expect.soft(app.getByTestId('hearing-outcome-text')).toHaveCount(1);
+    await snap(app, '14-hearings.png', { fullPage: true });
+  });
+
+  shot('15', 'calendar of the month', async ({ app }) => {
+    await open(app, '/calendar');
+    await expect(app.getByRole('heading', { level: 2, name: tr('cases:calendar.title'), exact: true })).toBeVisible();
+    await expect(app.getByTestId('calendar-month-label')).toBeVisible();
+    // The seeded hearings lie around the seed day: most of them in this month.
+    await expect.soft(app.getByTestId('agenda-item').first()).toBeVisible({ timeout: CONTENT_TIMEOUT });
+    await snap(app, '15-calendar.png', { fullPage: true });
   });
 });

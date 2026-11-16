@@ -1504,6 +1504,6 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |
 | Fixed-text placeholders and the default template library | `test_templates_render.py` |
-| Bootstrap CLI (`create-admin`, the testing aids `expire-invitation` and `expire-lock`) and worker | `test_cli_worker.py`; `test_postgres_rls.py` (`expire-invitation` and `expire-lock` as the application role) |
+| Bootstrap CLI (`create-admin`, the testing aids `expire-invitation`, `expire-lock` and `queue-hearing-reminders`) and worker | `test_cli_worker.py`, `test_hearing_reminders.py` (`queue-hearing-reminders`); `test_postgres_rls.py` (`expire-invitation` and `expire-lock` as the application role) |
 | Tenant isolation on PostgreSQL (RLS) | `test_postgres_rls.py` (marked `postgres`; skipped without `VERDICTUM_TEST_DATABASE_URL`) |
 | Migrations | `test_migrations.py` (SQLite and offline-SQL tests always run; the `postgres`-marked ones need PostgreSQL) |

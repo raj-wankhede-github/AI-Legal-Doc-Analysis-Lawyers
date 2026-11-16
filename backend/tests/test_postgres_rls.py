@@ -1476,3 +1476,81 @@ def test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_r
     finally:
         app.state.engine.dispose()
         override_settings(None)
+
+
+# --------------------------------------------------------------------------- queue-hearing-reminders (FU-45)
+def test_cli_queue_hearing_reminders_runs_as_the_app_role(rls_env: RlsEnv, tmp_path: Path) -> None:
+    """The testing aid ``queue-hearing-reminders`` connected as the application role: it finds the firm
+    (``firms`` has no RLS), then claims and queues tomorrow's hearings under that firm's tenant, whatever the
+    hour; the Hungarian firms (A and B) are refused and their hearings left alone."""
+    from zoneinfo import ZoneInfo
+
+    from verdictum.services.hearing_reminders import HEARING_REMINDER_JOB
+
+    settings = build_test_settings(
+        tmp_path,
+        database_url=rls_env.app_url.render_as_string(hide_password=False),
+        smtp_host="mail.example.invalid",
+        smtp_from="verdictum@example.invalid",
+    )
+    tomorrow = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)
+    factory = make_session_factory(rls_env.app_engine)
+    with factory() as session:
+        firm = Firm(
+            id=uuid.uuid4(),
+            name="Gokhale RLS Associates",
+            slug=f"gokhale-rls-{uuid.uuid4().hex[:6]}",
+            legal_profile="in",
+            default_content_language="en",
+        )
+        session.add(firm)
+        session.commit()
+        set_tenant(session, firm.id)
+        user = make_user(session, firm, role="lawyer", full_name="Adv. Asha Gokhale")
+        case = Case(
+            id=uuid.uuid4(),
+            firm_id=firm.id,
+            title="Gokhale v. Bhide",
+            case_type="civil",
+            procedural_stage="evidence",
+            content_language="en",
+            created_by_id=user.id,
+        )
+        session.add(case)
+        session.flush()
+        session.add(
+            CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+        )
+        hearing = Hearing(
+            id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, hearing_date=tomorrow, created_by_id=user.id
+        )
+        session.add(hearing)
+        session.commit()
+        slug, firm_id, hearing_id = firm.slug, firm.id, hearing.id
+
+    def run(firm_slug: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(
+            ["queue-hearing-reminders", "--firm-slug", firm_slug], settings=settings, stdout=out, stderr=err
+        )
+        return code, out.getvalue(), err.getvalue()
+
+    code, out, err = run(slug)
+    assert code == 0, err
+    assert out.startswith(f"Queued the reminders of 1 hearing(s) on {tomorrow.isoformat()} in firm {slug}")
+    with factory() as session:
+        set_tenant(session, firm_id)
+        stored = session.get(Hearing, hearing_id)
+        assert stored is not None and stored.reminder_queued_at is not None
+        # ``jobs`` has no RLS: other tests' reminder jobs of other firms share the database
+        queued = session.scalars(
+            select(Job).where(Job.kind == HEARING_REMINDER_JOB, Job.firm_id == firm_id)
+        ).all()
+        assert [job.payload["hearing_ids"] for job in queued] == [[str(hearing_id)]]
+        set_tenant(session, rls_env.firm_a.firm_id)
+        assert session.scalars(select(Hearing.reminder_queued_at)).all() == [None]
+    with factory() as session:
+        hungarian = session.get(Firm, rls_env.firm_a.firm_id)
+        assert hungarian is not None
+        hungarian_slug = hungarian.slug
+    assert run(hungarian_slug)[0] == 2

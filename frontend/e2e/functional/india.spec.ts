@@ -1,8 +1,8 @@
 /**
- * Journeys 40 to 42, 49 and 50: the Indian demo firm (Deshpande & Associates, India legal profile; firm C
+ * Journeys 40 to 42 and 49 to 51: the Indian demo firm (Deshpande & Associates, India legal profile; firm C
  * of the data policy), its documents in English, Hindi and Marathi, Devanagari search, AI answers and
- * drafts in the case language, the India taxonomy and starter templates, rupee amounts, and AI vision for
- * scans.
+ * drafts in the case language, the India taxonomy and starter templates, rupee amounts, AI vision for
+ * scans, and the hearing diary.
  *
  * - 40 (the firm's admin, English interface): a case made in *New case* offers exactly the firm's India
  *   case types and stages and the case languages English, Hindi and Marathi (no Hungarian; a Hungarian
@@ -55,13 +55,30 @@
  *   scan at or above the threshold (83) instead, the journey records that AI vision was not called. Switched
  *   off again in the page (audited): the hints say re-reading is off, and a third scan is not read by AI
  *   vision (Tesseract or "Text recognition unavailable"), with no new AI vision call.
+ * - 51 (the firm's admin, English interface, and the clerk in Hindi; added 2026-11-16, FU-45): on the seeded
+ *   consumer case DA/2026/0121 (court details, two hearings; the admin an editor), the court details card
+ *   shows the CNR number with *Check on eCourts*, whose two links open the official pages in a new tab
+ *   (`rel="noopener noreferrer"`; not followed). A past hearing is added in the dialog with the date and time
+ *   pickers, its outcome is recorded with the next date (today in Kolkata, 09:05), and that date is the next
+ *   hearing on the diary, the overview, the cases list and the calendar (its month grid and agenda). The `.ics`
+ *   files of every upcoming hearing and of the next one are downloaded (file names, `BEGIN:VCALENDAR`, the
+ *   hearing's `UID`). The clerk, added as a viewer, reads the diary in Hindi without an add, outcome, edit or
+ *   delete action (the API refuses them with 403) and finds the hearing in their calendar. With `E2E_CLI` and
+ *   `E2E_MAIL_API`, a hearing of tomorrow is reminded at once by the testing aid `queue-hearing-reminders`, and
+ *   the reminder e-mails to the admin (English, no case title, party or purpose; the link to the hearings and
+ *   to *Account security*), the clerk (Hindi) and the advocate are read in the catcher and deleted; without
+ *   them that step is skipped with an annotation.
  *
  * Data: 40, 41, 49 and 50 each create a case (unique title) with documents, 41 two questions, an analysis
  * run and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
  * effort, a soft failure), the cases of 49 and 50 also after a timeout (`deferCleanup`, run by the file's
  * `afterEach`). 42 changes nothing. 50 switches firm C's AI vision on for a while and puts it back off, as
  * the seed has it (also after a timeout), and leaves its AI vision usage rows (at $0 with the demo
- * provider). No account's language changes (the advocate keeps Marathi, the clerk Hindi). AI requests of
+ * provider). 51 adds two or three hearings (purposes starting `E2E 51`) to the seeded case DA/2026/0121 and
+ * makes the clerk a viewer of it, and deletes and undoes both (also after a timeout, and at its next start
+ * after a run killed outright); with the mail step it deletes the reminder e-mails it read, and its hearing of
+ * tomorrow is claimed by the reminder pass before it is deleted. No account's language changes (the advocate
+ * keeps Marathi, the clerk Hindi). AI requests of
  * the 30 per hour and user: 41 makes 4 of the advocate's (two questions, the facts step, one draft), 49 one
  * of the advocate's and two of the clerk's (a question, one draft); uploads: 9 of the admin's (6 in 40,
  * one refused, and 3 in 50) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs out
@@ -79,24 +96,30 @@ import {
   asciiDigits,
   type CaseDocument,
   caseTab,
+  type CaseRole,
   cleanUpCase,
   closePage,
   createCaseViaApi,
+  deferCleanup,
   deferFirmSettingsRestore,
   dismissNotifications,
   displayPageLabel,
   documentRow,
+  downloadBytes,
   expect,
   expectVisionPage,
   failOnRateLimit,
+  findCase,
   firmSettings,
   flipSwitch,
+  formField,
   JOB_TIMEOUT,
   me,
   newSignedInPage,
   notificationWith,
   pageHeading,
   restoreFirmSettings,
+  RUN_STAMP,
   runCleanup,
   runDeferredCleanups,
   samplePath,
@@ -110,10 +133,20 @@ import {
   uploadDocument,
   uploadDocuments,
   waitForDocuments,
+  waitForDownload,
 } from './support';
-import { auditIds, newAuditEntries, openAdminPage } from './support-g2';
-import { cleanUpNow, deferCaseDeletion } from './support-g3';
+import { cliAvailable, runCli } from './support-cli';
+import { auditIds, newAuditEntries, openAdminPage, pickDay, shiftDay } from './support-g2';
+import { cleanUpNow, deferCaseDeletion, dialogNamed } from './support-g3';
 import { DANDA, hasDevanagari, IN_ADMIN, IN_ADVOCATE, IN_CLERK } from './support-g4';
+import {
+  type CaughtMessage,
+  checkMailCatcher,
+  deleteMessages,
+  MAIL_TIMEOUT,
+  mailCatcherAvailable,
+  waitForMessagesTo,
+} from './support-mail';
 
 test.afterEach(({ browser }) => runDeferredCleanups(browser));
 
@@ -1481,6 +1514,403 @@ test('50 AI vision for scans: the firm switch, the upload hints and scans read b
   } finally {
     await cleanUpNow(page, CASE);
     await runCleanup(page, RESTORE).catch(() => undefined);
+    await trySignOut(page);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 51 The hearing diary: court details, a hearing and its outcome, the calendar and the .ics files
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The consumer case of the seed with court details and two hearings (`FIRM_C` of
+ * `backend/verdictum/seed/data.py`): opened by the advocate (owner), the admin an editor, the clerk no member.
+ * Its seeded hearings have times (11:00), so a hearing of today at {@link NEXT_TIME} is always its next one.
+ */
+const DIARY_CASE = {
+  reference: 'DA/2026/0121',
+  title: 'Joshi v. Namuna Motors (fictional) – defective vehicle',
+  client: 'Prakash Joshi',
+  court: 'District Consumer Disputes Redressal Commission, Pune (fictional)',
+  courtHall: '2',
+  cnr: 'MHPU130004122026',
+} as const;
+/** Every hearing purpose the journey writes starts with this: its clean-up, and the next run, find them by it. */
+const DIARY_PURPOSE_PREFIX = 'E2E 51';
+/** The time of the past hearing the journey adds, and of the next date it records (the court's local time). */
+const PAST_TIME = '10:15';
+const NEXT_TIME = '09:05';
+/** The firm's slug (`FIRM_C.slug`), for the CLI testing aid `queue-hearing-reminders`. */
+const FIRM_C_SLUG = 'deshpande-advocates';
+
+/** A hearing of `GET /api/cases/{id}/hearings` (the fields the journey reads). */
+interface HearingRow {
+  id: string;
+  hearing_date: string;
+  hearing_time: string | null;
+  purpose: string | null;
+  outcome: string | null;
+}
+
+interface HearingListBody {
+  items: HearingRow[];
+  /** Today in the firm's timezone (Asia/Kolkata). */
+  today: string;
+  next_hearing_id: string | null;
+}
+
+interface CaseWithNextHearing {
+  id: string;
+  my_role: string | null;
+  cnr_number: string | null;
+  next_hearing: { id: string; hearing_date: string; hearing_time: string | null } | null;
+  members: { user: { id: string; email: string }; role: CaseRole }[];
+}
+
+/** A day as the hearing diary writes it in English (`formatHearingDay`: `Fri, 20 Nov 2026`). */
+async function hearingDayText(page: Page, day: string): Promise<string> {
+  return page.evaluate(
+    (iso) =>
+      new Intl.DateTimeFormat('en-GB', {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date(`${iso}T00:00:00Z`)),
+    day,
+  );
+}
+
+/** The accessible names of a translated template with one `{{day}}` (any day), as a regular expression. */
+function anyDay(key: string, language: Language): RegExp {
+  const [before, after] = tr(key, { day: '\u0000' }, language).split('\u0000');
+  return new RegExp(`^${escapeRegExp(before ?? '')}.+${escapeRegExp(after ?? '')}$`);
+}
+
+/** An `.ics` file's text with its folded lines joined (RFC 5545 folds at 75 octets). */
+function unfoldIcs(text: string): string {
+  return text.replace(/\r\n[ \t]/g, '');
+}
+
+/** Deletes the journey's hearings of the diary case (any run's) and returns how many there were. */
+async function deleteJourneyHearings(page: Page, caseId: string): Promise<number> {
+  const list = await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`);
+  const own = list.items.filter((item) => (item.purpose ?? '').startsWith(DIARY_PURPOSE_PREFIX));
+  for (const item of own) {
+    const removed = await api(page, `/api/cases/${caseId}/hearings/${item.id}`, { method: 'DELETE' });
+    if (removed.status !== 204 && removed.status !== 404) {
+      throw new Error(`DELETE hearing ${item.id} answered HTTP ${removed.status} (${removed.code ?? 'no code'})`);
+    }
+  }
+  return own.length;
+}
+
+/** Removes the clerk from the diary case when the clerk is a member (the seed has no such membership). */
+async function removeClerk(page: Page, caseId: string, clerkId: string): Promise<boolean> {
+  const detail = await apiJson<CaseWithNextHearing>(page, `/api/cases/${caseId}`);
+  if (!detail.members.some((member) => member.user.id === clerkId)) return false;
+  const removed = await api(page, `/api/cases/${caseId}/members/${clerkId}`, { method: 'DELETE' });
+  if (removed.status !== 204) throw new Error(`Removing the clerk answered HTTP ${removed.status} (${removed.code ?? 'no code'})`);
+  return true;
+}
+
+test('51 hearing diary: court details, a hearing and its outcome, the calendar and the .ics files', async ({
+  page,
+  browser,
+}) => {
+  const CLEANUP = '51 hearings and the clerk';
+  await signInAs(page, IN_ADMIN);
+  let clerk: Page | null = null;
+  try {
+    const found = await findCase(page, DIARY_CASE.reference);
+    expect(found.title).toBe(DIARY_CASE.title);
+    expect(found.my_role, "the admin's role on the diary case (the seed makes the admin an editor)").toBe('editor');
+    const caseId = found.id;
+    const clerkId = (await apiJson<{ id: string; email: string }[]>(page, '/api/users/directory')).find(
+      (user) => user.email === IN_CLERK,
+    )?.id;
+    if (!clerkId) throw new Error(`${IN_CLERK} is not in the firm directory`);
+
+    // An earlier run killed outright may have left its hearings or the clerk's membership behind.
+    const leftHearings = await deleteJourneyHearings(page, caseId);
+    const leftClerk = await removeClerk(page, caseId, clerkId);
+    if (leftHearings > 0 || leftClerk) {
+      test.info().annotations.push({
+        type: 'cleanup',
+        description: `${leftHearings} hearing(s) of an earlier run${leftClerk ? ' and the clerk as a member' : ''} removed first`,
+      });
+    }
+    deferCleanup(CLEANUP, IN_ADMIN, `delete the journey's hearings of ${DIARY_CASE.reference} and remove the clerk`, async (p) => {
+      await deleteJourneyHearings(p, caseId);
+      await removeClerk(p, caseId, clerkId);
+    });
+
+    const seeded = await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`);
+    const today = seeded.today;
+    const yesterday = shiftDay(today, -1);
+    const pastPurpose = `${DIARY_PURPOSE_PREFIX} evidence of the complainant ${RUN_STAMP}`;
+    const nextPurpose = `${DIARY_PURPOSE_PREFIX} cross-examination ${RUN_STAMP}`;
+    const outcome = `Complainant examined; cross-examination on the next date (${RUN_STAMP}).`;
+    expect(seeded.items.length, 'the seeded hearings of the diary case').toBeGreaterThanOrEqual(2);
+
+    await test.step('the court details with the manual eCourts lookup', async () => {
+      await page.goto(`/cases/${caseId}`);
+      const card = page.getByTestId('court-details-card');
+      await expect(card).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(card).toContainText(DIARY_CASE.court);
+      const cnr = card.getByTestId('court-cnr_number');
+      await expect(cnr).toContainText(DIARY_CASE.cnr);
+      // A manual aid: the links open the official pages in a new tab; nothing is fetched (not clicked here).
+      await cnr.getByRole('button', { name: tr('cases:court.ecourts_check'), exact: true }).click();
+      const menu = page.getByRole('menu');
+      await expect(menu).toContainText(tr('cases:court.ecourts_hint'));
+      for (const [label, href] of [
+        [tr('cases:court.ecourts_district'), 'https://services.ecourts.gov.in/'],
+        [tr('cases:court.ecourts_high_court'), 'https://hcservices.ecourts.gov.in/'],
+      ] as const) {
+        const link = menu.getByRole('menuitem', { name: label, exact: true });
+        await expect(link).toHaveAttribute('href', href);
+        await expect(link).toHaveAttribute('target', '_blank');
+        await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      }
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    });
+
+    let pastId = '';
+    await test.step('a past hearing added in the dialog, with the date and time pickers', async () => {
+      await page.goto(`/cases/${caseId}/hearings`);
+      await expect(caseTab(page, 'hearings')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+      await page.getByRole('button', { name: tr('cases:hearings.add'), exact: true }).click();
+      const dialog = dialogNamed(page, tr('cases:hearings.add'));
+      await expect(dialog).toBeVisible();
+      const dateLabel = tr('cases:hearings.fields.date');
+      await pickDay(page, formField(dialog, dateLabel), dateLabel, yesterday);
+      await dialog.getByTestId('hearing-time').fill(PAST_TIME);
+      await dialog.getByTestId('hearing-purpose').fill(pastPurpose);
+      // A past day may carry its outcome: the field appears, and stays empty here.
+      await expect(dialog.getByTestId('hearing-outcome')).toBeVisible();
+      const [created] = await Promise.all([
+        page.waitForResponse((response) => answers(response, 'POST', `/api/cases/${caseId}/hearings`)),
+        dialog.getByRole('button', { name: tr('common:actions.save'), exact: true }).click(),
+      ]);
+      expect(created.status(), 'POST /hearings').toBe(201);
+      const body = (await created.json()) as HearingRow;
+      expect(body).toMatchObject({ hearing_date: yesterday, hearing_time: PAST_TIME, purpose: pastPurpose });
+      pastId = body.id;
+      await expect(dialog).toBeHidden();
+      await expect(notificationWith(page, tr('cases:hearings.added'))).toBeVisible();
+      const past = page.getByRole('region', { name: tr('cases:hearings.past'), exact: true });
+      const row = past.getByTestId('hearing-row').filter({ hasText: pastPurpose });
+      await expect(row).toContainText(PAST_TIME);
+      await expect(row).toContainText(tr('cases:hearings.no_outcome'));
+    });
+
+    let nextId = '';
+    await test.step('its outcome recorded with the next date', async () => {
+      const row = page.getByTestId('hearing-row').filter({ hasText: pastPurpose });
+      await row.getByRole('button', { name: tr('cases:hearings.record_outcome'), exact: true }).click();
+      const dialog = dialogNamed(page, tr('cases:hearings.record_outcome'));
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId('outcome-hearing')).toContainText(pastPurpose);
+      await dialog.getByTestId('hearing-outcome').fill(outcome);
+      const dateLabel = tr('cases:hearings.fields.date');
+      await pickDay(page, formField(dialog, dateLabel), dateLabel, today);
+      await dialog.getByTestId('next-time').fill(NEXT_TIME);
+      await dialog.getByTestId('next-purpose').fill(nextPurpose);
+      const [updated, added] = await Promise.all([
+        page.waitForResponse((response) => answers(response, 'PATCH', `/api/cases/${caseId}/hearings/${pastId}`)),
+        page.waitForResponse((response) => answers(response, 'POST', `/api/cases/${caseId}/hearings`)),
+        dialog.getByRole('button', { name: tr('common:actions.save'), exact: true }).click(),
+      ]);
+      expect(updated.status(), 'PATCH the outcome').toBe(200);
+      expect(added.status(), 'POST the next date').toBe(201);
+      nextId = ((await added.json()) as HearingRow).id;
+      await expect(dialog).toBeHidden();
+
+      // The diary: the past hearing with its outcome, and the next date first among the upcoming ones.
+      const past = page.getByRole('region', { name: tr('cases:hearings.past'), exact: true });
+      await expect(past.getByTestId('hearing-row').filter({ hasText: pastPurpose })).toContainText(outcome);
+      const next = page.getByTestId('next-hearing');
+      await expect(next).toContainText(nextPurpose);
+      await expect(next).toContainText(NEXT_TIME);
+      const list = await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`);
+      expect(list.next_hearing_id, 'the next hearing of the case').toBe(nextId);
+      expect(list.items.find((item) => item.purpose === pastPurpose)?.outcome).toBe(outcome);
+    });
+
+    await test.step('the next hearing on the overview, in the cases list and in the calendar', async () => {
+      const detail = await apiJson<CaseWithNextHearing>(page, `/api/cases/${caseId}`);
+      expect(detail.next_hearing).toEqual({ id: nextId, hearing_date: today, hearing_time: NEXT_TIME });
+      const day = await hearingDayText(page, today);
+
+      await page.goto(`/cases/${caseId}`);
+      await expect(page.getByTestId('next-hearing-row')).toContainText(`${day}, ${NEXT_TIME}`, {
+        timeout: CONTENT_TIMEOUT,
+      });
+
+      await page.goto('/cases');
+      const caseRow = page.getByTestId('case-row').filter({ hasText: DIARY_CASE.reference });
+      await expect(caseRow.getByTestId('case-next-hearing')).toContainText(day, { timeout: CONTENT_TIMEOUT });
+      await expect(caseRow.getByTestId('case-next-hearing')).toContainText(NEXT_TIME);
+
+      // The month of the firm's today (the browser's time zone, Europe/Budapest, may be on another day).
+      await page.goto(`/calendar?month=${today.slice(0, 7)}`);
+      await expect(pageHeading(page, tr('cases:calendar.title'))).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const cell = page.getByTestId(`calendar-day-${today}`);
+      await expect(cell.getByRole('link', { name: `${NEXT_TIME} ${DIARY_CASE.title}` })).toHaveAttribute(
+        'href',
+        `/cases/${caseId}/hearings`,
+      );
+      const item = page.getByTestId('agenda-item').filter({ hasText: nextPurpose });
+      await expect(item).toContainText(NEXT_TIME);
+      await expect(item).toContainText(DIARY_CASE.title);
+      await expect(item).toContainText(`${DIARY_CASE.court} · ${tr('cases:court.hall_value', { hall: DIARY_CASE.courtHall })}`);
+    });
+
+    await test.step('the .ics files of one hearing and of every upcoming one', async () => {
+      const upcoming = await waitForDownload(page, () =>
+        page.getByRole('button', { name: tr('cases:calendar.download_upcoming'), exact: true }).click(),
+      );
+      expect(upcoming.suggestedFilename()).toBe('verdictum-hearings.ics');
+      const all = unfoldIcs((await downloadBytes(upcoming)).toString('utf8'));
+      expect(all.startsWith('BEGIN:VCALENDAR\r\n'), 'an iCalendar file').toBe(true);
+      expect(all).toContain(`UID:${nextId}@verdictum`);
+      expect(all).toContain(`SUMMARY:Hearing: ${DIARY_CASE.title}`);
+
+      await page.goto(`/cases/${caseId}/hearings`);
+      const next = page.getByTestId('next-hearing');
+      await expect(next).toContainText(nextPurpose, { timeout: CONTENT_TIMEOUT });
+      const one = await waitForDownload(page, () =>
+        next.getByRole('button', { name: tr('cases:hearings.add_to_calendar'), exact: true }).click(),
+      );
+      expect(one.suggestedFilename()).toBe(`hearing-${today}.ics`);
+      const text = unfoldIcs((await downloadBytes(one)).toString('utf8'));
+      expect(text.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
+      expect(text.split('BEGIN:VEVENT').length - 1, 'one event').toBe(1);
+      expect(text).toContain(`UID:${nextId}@verdictum`);
+      expect(text).toContain(`CNR number: ${DIARY_CASE.cnr}`);
+    });
+
+    await test.step('a viewer reads the diary and finds no edit action', async () => {
+      const added = await api(page, `/api/cases/${caseId}/members`, {
+        method: 'POST',
+        json: { user_id: clerkId, role: 'viewer' },
+      });
+      expect(added.status, 'the clerk added as a viewer').toBe(201);
+      clerk = await newSignedInPage(browser, IN_CLERK, { language: null });
+      const hindi = clerk;
+      await expect(hindi.locator('html')).toHaveAttribute('lang', 'hi', { timeout: CONTENT_TIMEOUT });
+      await hindi.goto(`/cases/${caseId}/hearings`);
+      await expect(caseTab(hindi, 'hearings', 'hi')).toHaveAttribute('aria-selected', 'true', {
+        timeout: CONTENT_TIMEOUT,
+      });
+      const rows = hindi.getByTestId('hearing-row');
+      await expect(rows.filter({ hasText: pastPurpose })).toContainText(outcome);
+      await expect(hindi.getByTestId('next-hearing')).toContainText(nextPurpose);
+      await expect(hindi.getByRole('button', { name: tr('cases:hearings.add', {}, 'hi'), exact: true })).toHaveCount(0);
+      await expect(hindi.getByRole('button', { name: tr('cases:hearings.record_outcome', {}, 'hi'), exact: true })).toHaveCount(0);
+      await expect(hindi.getByRole('button', { name: anyDay('cases:hearings.edit_of', 'hi') })).toHaveCount(0);
+      await expect(hindi.getByRole('button', { name: anyDay('cases:hearings.delete_of', 'hi') })).toHaveCount(0);
+      // Reading and the calendar download stay.
+      await expect(hindi.getByRole('button', { name: anyDay('cases:hearings.add_to_calendar_of', 'hi') }).first()).toBeVisible();
+      // And the API refuses what the page does not offer.
+      const refused = await api(hindi, `/api/cases/${caseId}/hearings`, {
+        method: 'POST',
+        json: { hearing_date: today, purpose: `${DIARY_PURPOSE_PREFIX} refused ${RUN_STAMP}` },
+      });
+      expect([refused.status, refused.code]).toEqual([403, 'forbidden']);
+      const patched = await api(hindi, `/api/cases/${caseId}/hearings/${nextId}`, {
+        method: 'PATCH',
+        json: { outcome: 'not allowed' },
+      });
+      expect(patched.status).toBe(403);
+      // The clerk's calendar holds the case's hearing now, as for every member.
+      const calendar = await apiJson<{ items: { id: string }[] }>(
+        hindi,
+        `/api/hearings?date_from=${today}&date_to=${today}`,
+      );
+      expect(calendar.items.map((entry) => entry.id)).toContain(nextId);
+    });
+
+    await test.step('the reminder e-mail the evening before, in a mail catcher', async () => {
+      // Needs the stack's CLI (the testing aid queue-hearing-reminders runs the reminder pass now) and the
+      // catcher; otherwise skipped with the annotations E2E_CLI or E2E_MAIL_API.
+      if (!cliAvailable('the hearing reminder e-mail') || !mailCatcherAvailable('the hearing reminder e-mail')) return;
+      await checkMailCatcher();
+      test.setTimeout(test.info().timeout + 3 * MAIL_TIMEOUT); // up to three e-mails to wait for
+      const meta = await apiJson<MetaRow & { email_enabled?: boolean }>(page, '/api/meta');
+      expect(meta.email_enabled, 'the stack sends e-mail').toBe(true);
+      const tomorrow = shiftDay(today, 1);
+      const minute = String(Number.parseInt(RUN_STAMP.slice(-4), 36) % 60).padStart(2, '0');
+      const reminderTime = `16:${minute}`;
+      const reminderPurpose = `${DIARY_PURPOSE_PREFIX} reminder ${RUN_STAMP}`;
+      const tomorrowHearing = await api(page, `/api/cases/${caseId}/hearings`, {
+        method: 'POST',
+        json: { hearing_date: tomorrow, hearing_time: reminderTime, purpose: reminderPurpose },
+      });
+      expect(tomorrowHearing.status).toBe(201);
+      const queued = await runCli(['queue-hearing-reminders', '--firm-slug', FIRM_C_SLUG]);
+      expect(queued.exitCode, queued.stderr).toBe(0);
+      // 0 when the worker's own pass (from 18:00 in Kolkata) claimed the hearing first: the e-mails come either way.
+      expect(queued.stdout).toMatch(new RegExp(`^Queued the reminders of \\d+ hearing\\(s\\) on ${tomorrow} `));
+
+      // The texts of `TEXTS` in backend/verdictum/services/hearing_reminders.py (English: the admin's language).
+      // A message of this pass names the run's time and the court (in every language) and tomorrow in its subject.
+      const ours = (message: CaughtMessage): boolean =>
+        message.text.includes(`- ${reminderTime}, ${DIARY_CASE.court}`) && message.subject.includes(tomorrow);
+      const line = `- ${reminderTime}, ${DIARY_CASE.court}, court hall ${DIARY_CASE.courtHall}`;
+      let messages: CaughtMessage[] = [];
+      await expect
+        .poll(async () => (messages = (await waitForMessagesTo(IN_ADMIN)).filter(ours)).length, {
+          message: `waiting for the reminder e-mail of ${tomorrow} to ${IN_ADMIN}`,
+          timeout: MAIL_TIMEOUT,
+        })
+        .toBeGreaterThan(0);
+      const [message] = messages;
+      if (!message) throw new Error('no reminder e-mail');
+      expect(message.to).toEqual([IN_ADMIN]);
+      expect(message.text).toContain(line);
+      expect(message.subject).toBe(`Verdictum: Hearings tomorrow, ${tomorrow} – ${DEMO_IN.firmName}`);
+      expect(message.text).toContain(`These hearings of your cases in Verdictum are tomorrow, ${tomorrow}:`);
+      expect(message.text).toContain(`/cases/${caseId}/hearings`);
+      expect(message.text).toContain('/account/security'); // where to switch the reminders off (FU-46)
+      for (const secret of [DIARY_CASE.title, DIARY_CASE.client, 'Namuna', reminderPurpose, nextPurpose]) {
+        expect(message.text, 'the e-mail names no case, party or purpose').not.toContain(secret);
+        expect(message.subject).not.toContain(secret);
+      }
+      // The clerk, a viewer now, is a member too and gets the e-mail in their Hindi interface.
+      let clerkMessages: CaughtMessage[] = [];
+      await expect
+        .poll(async () => (clerkMessages = (await waitForMessagesTo(IN_CLERK)).filter(ours)).length, {
+          message: `waiting for the reminder e-mail of ${tomorrow} to ${IN_CLERK}`,
+          timeout: MAIL_TIMEOUT,
+        })
+        .toBeGreaterThan(0);
+      expect(clerkMessages[0]?.subject.startsWith('Verdictum: कल की सुनवाइयाँ')).toBe(true);
+      expect(clerkMessages[0]?.text).toContain(DANDA);
+      // Only the messages of this pass are deleted (the advocate, the case owner, got one too).
+      let ownerMessages: CaughtMessage[] = [];
+      await expect
+        .poll(async () => (ownerMessages = (await waitForMessagesTo(IN_ADVOCATE)).filter(ours)).length, {
+          timeout: MAIL_TIMEOUT,
+        })
+        .toBeGreaterThan(0);
+      await deleteMessages([...messages, ...clerkMessages, ...ownerMessages].map((entry) => entry.id));
+    });
+
+    await test.step('clean-up: the journey hearings deleted, the clerk no member again', async () => {
+      await runCleanup(page, CLEANUP);
+      const after = await apiJson<HearingListBody>(page, `/api/cases/${caseId}/hearings`);
+      expect(after.items.filter((item) => (item.purpose ?? '').startsWith(DIARY_PURPOSE_PREFIX))).toEqual([]);
+      expect(after.items.length, 'the seeded hearings stay').toBe(seeded.items.length);
+      const detail = await apiJson<CaseWithNextHearing>(page, `/api/cases/${caseId}`);
+      expect(detail.members.some((member) => member.user.id === clerkId)).toBe(false);
+    });
+  } finally {
+    if (clerk) await closePage(clerk);
+    await cleanUpNow(page, CLEANUP);
     await trySignOut(page);
   }
 });

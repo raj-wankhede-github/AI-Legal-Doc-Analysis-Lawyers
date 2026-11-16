@@ -273,7 +273,7 @@ independent penetration test. Before production use, work through the
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
-| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 49 user journeys, 51 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 50 user journeys, 52 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
 | Browser, screenshot baselines, `frontend/e2e/visual/` | Playwright in Chromium against the journeys' stack: five key screens (the sign-in page, light and dark, the dashboard, the source drawer, the draft editor) compared with committed baselines through `toHaveScreenshot()`, dates and the greeting masked (since 2026-11-12, [FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | **5 passed** twice in a row on the local development stack, and twice after a fresh reseed (2026-11-12); a deliberate theme or CSS change failed them with a diff image. By hand with the Windows baselines, and since 2026-11-13 in CI before the journeys with Linux baselines written on the runner ([FU-33](docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)): 5 passed there in two runs, and the brand navy one shade lighter failed four of them with diff images ([docs/testing.md §6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
@@ -317,7 +317,7 @@ Details and run commands: [docs/testing.md](docs/testing.md) and [frontend/e2e/R
 
 ### Functional browser journeys (Playwright)
 
-Playwright drives 49 user journeys (51 tests, the phone journeys at two sizes) through the real interface in Chromium,
+Playwright drives 50 user journeys (52 tests, the phone journeys at two sizes) through the real interface in Chromium,
 against a running stack with the demo seed and the offline demo provider (no Claude API call). Each journey also
 checks the API's side, and at least one negative or boundary case of each feature. Journeys 01 to 10 (2026-11-04)
 follow the product owner's list of that day; journeys 11 to 48 (2026-11-05) cover the rest of the application in four
@@ -705,7 +705,7 @@ signing out (the product owner's decisions of that day,
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
-│   ├── e2e/                      Playwright: functional/ (49 user journeys), screenshot specs (Hungarian and
+│   ├── e2e/                      Playwright: functional/ (50 user journeys), screenshot specs (Hungarian and
 │   │                             Indian demo firm), visual/ (screenshot baselines of key screens), helpers
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
@@ -748,12 +748,12 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   the user menu ([ADR 0017](docs/adr/0017-multiple-signed-in-accounts-per-browser.md)), tried by hand in a browser
   with both demo firms and two tabs, and shown in [screenshots 24 to
   26](docs/screenshots.md#11-switching-between-accounts).
-- **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search.
-  For the India profile (2026-11-16, the owner's decision in
-  [USER_DECISIONS.md](docs/design/indic/USER_DECISIONS.md)): the court details of a case, the hearing diary with
-  outcomes and the next date, the *Calendar* page, `.ics` downloads, a private calendar subscription link and e-mail reminders the
-  evening before a hearing, which each user can switch off (not yet driven in a browser journey or shown in screenshots,
-  [FU-45](docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)).
+- **Cases and documents.** Cases and case teams; document upload and ingestion (PDF, DOCX, Tesseract OCR); search. For
+  the India profile (2026-11-16, the owner's decision in [USER_DECISIONS.md](docs/design/indic/USER_DECISIONS.md)): the
+  court details of a case, the hearing diary with outcomes and the next date, the *Calendar* page, `.ics` downloads, a
+  private calendar subscription link and e-mail reminders the evening before a hearing, which each user can switch off;
+  driven by browser journey 51 and shown in the Indian screenshots 14 and 15
+  ([FU-45](docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)).
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.
 - **Administration.** Users, invitations, firm settings (including the Claude model and effort per AI feature,

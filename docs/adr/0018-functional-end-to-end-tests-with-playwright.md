@@ -152,12 +152,14 @@ stands, with these changes:
   accessibility; since 2026-11-12 also 49, AI output on a Hindi case, the next free number of that group
   ([FU-32](../follow-ups.md#fu-32-ai-output-on-a-hindi-case)), and 50, the firm's AI vision switch with scans read by
   the demo provider's simulated AI vision, in firm C
-  ([FU-30](../follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack); 49 journeys, 51 tests). A journey
-  that needs something a stack may lack (`E2E_CLI`; `E2E_MAIL_API` and `VERDICTUM_OCR_VISION_FALLBACK=true`, which
-  the CI stack lacks) reads it from the app or its environment and skips only those steps, with an annotation. Each
-  group has a helper module of its own (`functional/support-g1.ts` to `support-g4.ts`); the shared helpers in
-  `functional/support.ts` grew (two-step sign-in, accounts, cases and documents through the API, the firm and AI
-  settings with their restores).
+  ([FU-30](../follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack); 49 journeys, 51 tests), and since
+  2026-11-16 51, the hearing diary of the India profile
+  ([FU-45](../follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar); 50 journeys, 52
+  tests). A journey that needs something a stack may lack (`E2E_CLI`; `E2E_MAIL_API` and
+  `VERDICTUM_OCR_VISION_FALLBACK=true`, which the CI stack lacks) reads it from the app or its environment and skips
+  only those steps, with an annotation. Each group has a helper module of its own (`functional/support-g1.ts` to
+  `support-g4.ts`); the shared helpers in `functional/support.ts` grew (two-step sign-in, accounts, cases and documents
+  through the API, the firm and AI settings with their restores).
   Four files keep no trace and no screenshot, because their journeys type or show a fresh user's secrets
   (`mfa.spec.ts`, `accounts.spec.ts`, `users.spec.ts`, `admin-mfa.spec.ts`).
 - **English against the Hungarian demo firm, now with three firms:** the run language and firm stay `en` and `hu`, but
@@ -174,7 +176,8 @@ stands, with these changes:
   passes. It is spawned without a shell, the same on Windows and Linux. Since 2026-11-12
   ([FU-29](../follow-ups.md#fu-29-the-second-lockout-and-the-4-hour-cap-in-a-browser)) journey 15 uses a second
   command the same way, `expire-lock`, which ends a sign-in lock now and keeps the count of failed sign-ins, to check
-  the doubled lock up to its 4-hour cap.
+  the doubled lock up to its 4-hour cap, and since 2026-11-16 journey 51 a third, `queue-hearing-reminders`, which
+  queues the next day's hearing reminders now instead of at the reminder hour.
 - **A mail catcher step** (since 2026-11-12,
   [FU-27](../follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher)): journey 38 reads its batch-draft
   e-mails through the API of a Mailpit catcher that receives the stack's e-mail (the compose service `mailpit`,
@@ -224,14 +227,14 @@ shorten a run.
 - `frontend/playwright.config.ts`, `frontend/package.json` (`e2e`, `e2e:functional`, `e2e:browsers`, `e2e:visual`,
   `e2e:visual:update`, `screenshots*`; the devDependency `@axe-core/playwright`), `frontend/e2e/run-screenshots.js`,
   `.github/workflows/browser-journeys.yml`, `frontend/e2e/visual/key-screens.spec.ts` and its baselines
-- `frontend/e2e/functional/mfa.spec.ts` (01), `auth.spec.ts` (07), `documents.spec.ts` (02 to 04), `ai.spec.ts`
-  (05, 06, 08), `access.spec.ts` (09, 10), `accounts.spec.ts` (11 to 15, 19), `users.spec.ts` (16, 17),
-  `switcher.spec.ts` (18), `admin.spec.ts` (20, 22, 23, 29), `admin-mfa.spec.ts` (21), `admin-reports.spec.ts` (24
-  to 27), `isolation.spec.ts` (28), `cases.spec.ts` (30 to 32), `case-documents.spec.ts` (33, 34),
-  `analysis.spec.ts` (35), `drafting.spec.ts` (36 to 38), `india.spec.ts` (40 to 42), `languages.spec.ts` (43, 44),
-  `phone.spec.ts` (45, 46), `a11y.spec.ts` (47, 48), `support.ts`, `support-g1.ts` to `support-g4.ts`,
-  `support-cli.ts`, `support-mail.ts`; `frontend/e2e/support/`; `backend/verdictum/cli.py` (`expire-invitation`,
-  `expire-lock`); the `mailpit` service of `docker-compose.yml` (profile `mail`)
+- `frontend/e2e/functional/mfa.spec.ts` (01), `auth.spec.ts` (07), `documents.spec.ts` (02 to 04), `ai.spec.ts` (05, 06,
+  08), `access.spec.ts` (09, 10), `accounts.spec.ts` (11 to 15, 19), `users.spec.ts` (16, 17), `switcher.spec.ts` (18),
+  `admin.spec.ts` (20, 22, 23, 29), `admin-mfa.spec.ts` (21), `admin-reports.spec.ts` (24 to 27), `isolation.spec.ts`
+  (28), `cases.spec.ts` (30 to 32), `case-documents.spec.ts` (33, 34), `analysis.spec.ts` (35), `drafting.spec.ts` (36
+  to 38), `india.spec.ts` (40 to 42, 49 to 51), `languages.spec.ts` (43, 44), `phone.spec.ts` (45, 46), `a11y.spec.ts`
+  (47, 48), `support.ts`, `support-g1.ts` to `support-g4.ts`, `support-cli.ts`, `support-mail.ts`;
+  `frontend/e2e/support/`; `backend/verdictum/cli.py` (`expire-invitation`, `expire-lock`, `queue-hearing-reminders`);
+  the `mailpit` service of `docker-compose.yml` (profile `mail`)
 - [frontend/e2e/README.md](../../frontend/e2e/README.md#functional-journeys),
   [testing.md §6.1](../testing.md#61-functional-browser-journeys-playwright),
   [ADR 0012](0012-offline-demo-provider.md), [ADR 0017](0017-multiple-signed-in-accounts-per-browser.md),
