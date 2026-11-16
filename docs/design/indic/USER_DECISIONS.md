@@ -445,9 +445,9 @@ What that means:
 - **India profile only:** the court details, the hearing diary, the *Calendar* page and the reminders appear only in
   firms with the India legal profile (`in`). A Hungarian firm behaves exactly as before: its forms and pages do not
   change, the new case fields of the API stay empty (`null`) there, and the hearing endpoints answer 404.
-- **Court details of a case:** court or forum, case number and year, the 16-character CNR number of eCourts, judge
-  or bench, court hall, filing date and the opposing advocate, typed by hand (no eCourts lookup; since FU-47 a manual *Check on eCourts* aid opens the official page, see
-  below).
+- **Court details of a case:** court or forum, case number and year, the 16-character CNR number of eCourts, judge or
+  bench, court hall, filing date and the opposing advocate, typed by hand (no eCourts lookup; since FU-47 a manual
+  *Check on eCourts* aid opens the official page, see below).
 - **Hearing diary:** each case keeps its hearings (date, optional time, purpose, outcome); the next one is shown on
   the case and in the cases list, past ones keep their outcome.
 - **Calendar:** a *Calendar* page in Verdictum shows the hearings of the user's cases by month, and *Add to my

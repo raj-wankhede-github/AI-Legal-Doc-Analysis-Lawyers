@@ -427,7 +427,7 @@ stateDiagram-v2
 
 ### 3.5 Background job
 
-`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` (the e-mail about a batch draft) and `email_change.notice` (the notice of a changed sign-in address).
+`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` (the e-mail about a batch draft) and `email_change.notice` (the notice of a changed sign-in address), `hearing.reminder`.
 
 ```mermaid
 stateDiagram-v2

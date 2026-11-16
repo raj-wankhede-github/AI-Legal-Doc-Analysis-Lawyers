@@ -1221,7 +1221,7 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
 **Jobs**
 
 - **`GET /admin/jobs`**
-  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` or `email_change.notice`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
+  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` or `email_change.notice`, `hearing.reminder`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
   - **Returns:** `{items: [{id, kind, status, attempts, max_attempts, last_error, case_id, run_after, created_at, finished_at, case_title, subject, started_by}], total}`. `last_error` is a code plus a short message that never contains document text. Since 2026-11-16 ([FU-40](follow-ups.md#fu-40-name-the-case-the-document-or-draft-and-the-user-in-the-jobs-list)) each job also names, looked up in the admin's firm only: `case_title` (`null` without a case); `subject` = `{kind, id, label, deleted}` from the job's payload, `kind` `document` (`label` the file name; `document.ingest`), `analysis` (`label` the step `facts`, `issues` or `evidence`; `analysis.run`) or `draft` (`label` the title; `draft.generate`, `draft.revise`, `draft.email`), with `deleted: true` and `label: null` when the object no longer exists in the firm, and `subject: null` for a job without one (`budget_alert.email`); `started_by` = `{id, full_name, email}` or `null`: the document's uploader (also when a language change processes it again), the analysis run's or the draft's creator, the user of a revision while the draft's pending request is the job's, the lawyer a batch-draft e-mail goes to; `null` for a budget alert, a finished revision or a user who is not in the firm. Nothing of another firm is ever named.
 - **`POST /admin/jobs/{id}/retry`** (returns the job as in the list, with its names)
   - **Effects:** re-queues a *failed* job (attempts reset, due now) and resets its domain object:
@@ -1235,6 +1235,8 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
     - batch-draft e-mail (`draft.email`) → nothing to reset; the job sends the e-mail about the draft again
     - address-change notice (`email_change.notice`, since 2026-11-16) → nothing to reset; the job sends its one
       notice again
+    - hearing reminder (`hearing.reminder`, India profile) → nothing to reset; the job sends the member the reminder
+      of the hearings of its day that are still due, unless the member switched reminders off meanwhile
   - **Errors:** `409 job_not_retryable` with `details.reason`:
 
     | Reason | Meaning |

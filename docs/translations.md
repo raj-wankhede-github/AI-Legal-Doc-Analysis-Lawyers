@@ -108,9 +108,28 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys, `admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave `account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint` (2026-11-16, FU-42: the hint at the role of a case's only owner), plus `documents:viewer.flow_text` and `documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6 `account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the same day (FU-47, listed below), plus the 21 keys of the calendar subscription link of the same day (FU-48, listed below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
-changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
-were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description
+of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators),
+plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34:
+`analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`,
+`admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6
+`cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus
+`common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the
+AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link,
+`admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of
+the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus
+the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs
+list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the
+change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys,
+`admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave
+`account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint`
+(2026-11-16, FU-42: the hint at the role of a case's only owner), plus `documents:viewer.flow_text` and
+`documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6
+`account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the
+same day (FU-47, listed below), plus the 21 keys of the calendar subscription link of the same day (FU-48, listed
+below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on
+2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label) were
+machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
 "wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for

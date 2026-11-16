@@ -43,10 +43,36 @@ Fields of an entry:
 
 ## Open
 
-None at the moment: every entry below is closed. OB-22 to OB-26, found on 2026-11-16 in a scan of the interface by
-hand (the Docker stack of `main` in Chrome), were fixed the same day (under "Closed"); the add-on features found in
-that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md). Since the fix of OB-19 the accessibility journeys 47
-and 48 accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+OB-27 was found on 2026-11-16 in the work on FU-34 to FU-48 and left for the product owner's decision. OB-22 to
+OB-26, found the same day in a scan of the interface by hand (the Docker stack of `main` in Chrome), were fixed that
+day (under "Closed"); the add-on features found in that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md).
+Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in
+`frontend/e2e/functional/a11y.spec.ts` is empty.
+
+### OB-27: The Marathi e-mails address the reader with तुम्ही, not the formal आपण of the interface
+
+- **Status:** Open; found while FU-41 added a fourth Marathi e-mail, left for the product owner's decision (the texts
+  are machine-written and wait for the native review of
+  [FU-9](follow-ups.md#fu-9-native-speaker-review-of-the-new-hindi-and-marathi-texts)).
+- **Found:** 2026-11-16, in the work on FU-34 to FU-48 (the review of FU-41's e-mail texts).
+- **Area:** the Marathi texts of the outgoing e-mails: `backend/verdictum/services/budget_alerts.py` (1 form),
+  `draft_emails.py` (7), `email_change_notices.py` (6) and `hearing_reminders.py` (3).
+- **Severity:** Low.
+- **Description:** the interface's Marathi texts use the formal *आपण* and its forms (`docs/translations.md` §3, "Marathi
+  uses the formal *आपण* and polite forms"; checked for the bundles by `frontend/src/i18n/__tests__/terminology.test.ts`,
+  "[mr] uses the formal address (आपण), never तू or तुम्ही"). The e-mails written by the backend use तुम्ही, तुमचा,
+  तुमच्या and तुम्हाला instead, e.g. the batch-draft e-mail's subject "तुमचा मसुदा तयार आहे". No test covers the e-mails'
+  form of address, and translations.md says of the e-mail-change notice that it "addresses the reader with तुम्ही as the
+  other Marathi e-mails do".
+- **Impact:** a Marathi user reads a formal interface and informal e-mails from the same product; nothing is wrong in
+  content.
+- **How to reproduce:** `grep -n "तुम्ही\|तुमच\|तुम्हाला" backend/verdictum/services/*.py`.
+- **Workaround:** none needed.
+- **Where it is referenced:** [translations.md](translations.md) (the e-mail-change notice's paragraph).
+- **Proposed fix:** rewrite the Marathi e-mail texts with आपण, आपला, आपल्या and आपल्याला (verb forms stay the same), and
+  extend the terminology check to the e-mail texts (a backend test over the four `TEXTS` tables). Best done with the
+  native review of FU-9, which would also confirm the register a Marathi law firm expects in e-mails.
+- **Revisit:** with FU-9, or when the owner decides to change the texts before that review.
 
 ## Closed
 

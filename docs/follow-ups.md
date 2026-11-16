@@ -42,25 +42,26 @@ Fields of an entry:
 
 ## Open
 
-FU-1 to FU-10 came up on 2026-10-28 in the work on the AI model and effort per feature, the separate revision and
-OCR efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31): in the code review, the browser
-test in Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs.
-FU-12 to FU-16 came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository
-(graphify): module size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up
-on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in
-the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
-the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite, FU-25 to FU-32 on
-2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
-left), FU-33 on 2026-11-12 in the work on FU-26, and FU-34 to FU-44 on 2026-11-16 in a scan of the interface by
-hand (the Docker stack of `main` with the demo provider and the demo seed, in Chrome on Windows; the defects of that
-scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)), and FU-45 to FU-48 the same day in the work on the
-hearing diary and calendar of the India profile (the owner's decision of 2026-11-16 in
-[USER_DECISIONS.md](design/indic/USER_DECISIONS.md)). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull
-request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
-2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
-#57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part
-of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
+FU-1 to FU-10 came up on 2026-10-28 in the work on the AI model and effort per feature, the separate revision and OCR
+efforts, the 1-hour Q&A cache and the price fixes (pull requests #27 to #31): in the code review, the browser test in
+Docker, the completeness check, and the cost analysis before it. FU-11 came from full frontend test runs. FU-12 to FU-16
+came up on 2026-10-30 in a review of the code structure with a knowledge graph of the repository (graphify): module
+size, import cycles and weakly connected groups of code. They change no behaviour. FU-17 came up on 2026-11-02 in the
+work on FU-6, FU-18 in the check of FU-11, FU-19 in the work on FU-17, FU-20 on 2026-11-03 in the work on FU-8, FU-21 on
+2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in the work on FU-21, FU-23 and FU-24
+the same day in the work on the functional Playwright suite, FU-25 to FU-32 on 2026-11-05 in the work on FU-23 (FU-25 at
+the product owner's answer "3a", the others the gaps the new journeys left), FU-33 on 2026-11-12 in the work on FU-26,
+FU-34 to FU-44 on 2026-11-16 in a scan of the interface by hand (the Docker stack of `main` with the demo provider and
+the demo seed, in Chrome on Windows; the defects of that scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)),
+and FU-45 to FU-48 the same day in the work on the hearing diary and calendar of the India profile (the owner's decision
+of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45. FU-4
+to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to
+FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
+FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61)
+and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34
+to FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part of FU-28 that needs no Mac
+was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic eCourts
+lookup (a manual aid was added).
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -159,6 +160,23 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
   never an automatic overwrite.
 - **Size:** Medium to Large, depending on the interface.
 - **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
+- **Where it is referenced:** this file only.
+
+### FU-49: Name the journey count of the CI workflow after journey 51
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the work on FU-45 (journey 51).
+- **Area:** CI (`.github/workflows/browser-journeys.yml`).
+- **Priority:** Low (wording only; the workflow runs every journey whatever it says).
+- **Today:** since FU-45 the functional suite has 50 journeys and 52 tests, and every document says so, but the
+  workflow's descriptions still say "49 journeys (51 tests)" and "Run the 49 journeys". A feature pull request must not
+  change `.github/` (CLAUDE.md), so FU-45 left it.
+- **Why it matters:** the Actions page and the workflow's input help show a count that is one short.
+- **Proposal:** change the two texts in `browser-journeys.yml` in a pull request of its own (or with the next change
+  to the workflow), and check that nothing else there counts journeys.
+- **Size:** Small.
+- **How to check it once done:** `grep -n "journeys" .github/workflows/browser-journeys.yml` names 50 journeys and 52
+  tests, and the next run's summary agrees.
 - **Where it is referenced:** this file only.
 
 ## Done
