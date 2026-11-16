@@ -129,6 +129,8 @@
     "pages": "Oldalak",
     "pages_label": "A dokumentum oldalai",
     "page_select": "Oldal kiválasztása",
+    "flow_text": "Folyó szöveg",
+    "flow_text_hint": "Olvasáshoz folyó szöveggé fűzi a PDF tördelésének sortöréseit. A bekezdések és a számozott pontok külön maradnak; a tárolt szöveg és a források nem változnak.",
     "previous": "Előző oldal",
     "next": "Következő oldal",
     "position": "{{current}} / {{total}}",

@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-42 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-43 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,26 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-43: Readable line breaks of PDF text in the document viewer
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** the document viewer (`frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`;
-  `DocumentViewer.module.css`: `.page` 46rem wide, `.block` with `white-space: pre-wrap`).
-- **Priority:** Low.
-- **Today:** the viewer keeps every line break of a PDF's text layer, and lines longer than the reading column wrap,
-  so most lines of a contract page read as a full line followed by a few words: on page 3 of
-  `01_vallalkozasi_szerzodes.pdf`, "6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes"
-  / "naptári nap után," / "legfeljebb azonban a nettó Vállalkozói Díj 10%-a."
-- **Why it matters:** the viewer is where lawyers check every cited passage; ragged text is slow to read.
-- **Proposal:** a display-only "Flow text" choice (remembered on the device) that joins a line break unless the next
-  line starts a numbered point, a heading or follows a blank line, or a wider column for PDF pages. The stored chunk
-  text, quote verification, the highlighted passage and search offsets stay untouched.
-- **Size:** Small.
-- **How to check it once done:** Vitest cases of the joining rule (Hungarian and Devanagari lines, numbered points),
-  the source-drawer and viewer journeys green, the viewer's visual baseline updated if it changes.
-- **Where it is referenced:** this file only.
 
 ### FU-44: Mark the search words inside the opened passage
 
@@ -254,6 +234,33 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-43: Readable line breaks of PDF text in the document viewer
+
+- **Status:** Done (2026-11-16, pull request #71). The document viewer shows the text of PDF pages (read from the text
+  layer, by OCR or by AI vision) as running text by default: a line break becomes a space unless the next line starts a
+  numbered point or a list item, a line is blank, or the line is an all-capitals heading (`flowLineBreaks` in
+  `features/documents/documentUtils.ts`). The replacement is one character for one, so the highlighted passage and the
+  search marks keep their offsets, and the stored text, the quotes and their verification are untouched. A switch
+  above the page turns the original lines back on, remembered on the device (`useFlowText.ts`, localStorage inside
+  try/catch); Word pages are unchanged. Checked with new cases of `documentUtils.test.ts` (numbered points, headings,
+  Hungarian and Devanagari lines) and `DocumentPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the document viewer (`frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`;
+  `DocumentViewer.module.css`: `.page` 46rem wide, `.block` with `white-space: pre-wrap`).
+- **Priority:** Low.
+- **Today:** the viewer keeps every line break of a PDF's text layer, and lines longer than the reading column wrap,
+  so most lines of a contract page read as a full line followed by a few words: on page 3 of
+  `01_vallalkozasi_szerzodes.pdf`, "6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes"
+  / "naptári nap után," / "legfeljebb azonban a nettó Vállalkozói Díj 10%-a."
+- **Why it matters:** the viewer is where lawyers check every cited passage; ragged text is slow to read.
+- **Proposal:** a display-only "Flow text" choice (remembered on the device) that joins a line break unless the next
+  line starts a numbered point, a heading or follows a blank line, or a wider column for PDF pages. The stored chunk
+  text, quote verification, the highlighted passage and search offsets stay untouched.
+- **Size:** Small.
+- **How to check it once done:** Vitest cases of the joining rule (Hungarian and Devanagari lines, numbered points),
+  the source-drawer and viewer journeys green, the viewer's visual baseline updated if it changes.
+- **Where it is referenced:** this file only.
 
 ### FU-42: Keep the last owner of a case from being demoted or removed in the interface
 

@@ -5,7 +5,14 @@ import { useTranslation } from 'react-i18next';
 import type { DocumentPageInfo, DocumentPageText, PageMethod } from '../../api/documents';
 import { EmptyState } from '../../components/EmptyState';
 import { usePageLabel } from '../../i18n/pageLabel';
-import { buildPageSegments, confidencePercent, isLowConfidence, type HighlightKind } from './documentUtils';
+import {
+  buildPageSegments,
+  canFlowText,
+  confidencePercent,
+  flowLineBreaks,
+  isLowConfidence,
+  type HighlightKind,
+} from './documentUtils';
 import classes from './DocumentViewer.module.css';
 
 const KNOWN_METHODS: ReadonlySet<string> = new Set<PageMethod>(['text', 'ocr', 'vision', 'docx']);
@@ -159,6 +166,11 @@ export interface PageTextViewProps {
   ocrFailed: boolean;
   /** The document's content language (`lang` of the page text, so Devanagari gets its line height). */
   language?: string | null;
+  /**
+   * "Flow text": join the layout line breaks of a PDF page for reading ({@link flowLineBreaks}; a Word page keeps
+   * its paragraphs). Display only; the offsets of passages stay those of the stored text.
+   */
+  flowText?: boolean;
 }
 
 /**
@@ -172,10 +184,15 @@ export function PageTextView({
   ocrUnavailable,
   ocrFailed,
   language,
+  flowText = false,
 }: PageTextViewProps) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
-  const segments = useMemo(() => buildPageSegments(page.text, page.chunks), [page.text, page.chunks]);
+  const flowed = flowText && canFlowText(page.method);
+  const segments = useMemo(
+    () => buildPageSegments(flowed ? flowLineBreaks(page.text) : page.text, page.chunks),
+    [flowed, page.text, page.chunks],
+  );
   const highlightRef = useRef<HTMLDivElement | null>(null);
   const highlightFound =
     highlightChunkId !== null &&
@@ -208,6 +225,7 @@ export function PageTextView({
         aria-label={t('viewer.text_label', { label: pageLabel(page.label) })}
         lang={language ?? undefined}
         data-testid="page-text"
+        data-flow-text={flowed ? 'true' : undefined}
       >
         {segments.map((segment, index) => {
           if (segment.kind === 'gap') {

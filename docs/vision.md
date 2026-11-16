@@ -562,6 +562,13 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
   *Bekezdésblokkok: N*.
 - The page text on the right, with previous and next navigation and *Eredeti letöltése* (download the
   original). Devanagari text is drawn with the bundled Noto Sans Devanagari font.
+- *Folyó szöveg* (flow text, on by default, remembered on the device) joins the layout line breaks of a PDF
+  page (text layer, OCR or AI transcription) into running text for reading: a line break becomes a space unless
+  the line before or after it is blank, the next line starts a numbered point or list item (`1.`, `6.2.`, `a)`,
+  `(iv)`, `-`, `•`, `§`, also `१.` and `क)`), or either line is a heading in capitals. Switched off, the page
+  shows its original lines; Word paragraphs are never joined. It changes only the display, one character for
+  one: the stored text, the quotes and their verification, the highlighted passage and search offsets stay as
+  they are.
 - A link from a source chip scrolls to the cited passage and highlights it. A link from a search hit is
   announced to screen readers as a search hit, not as a cited passage.
 - Every document in the list opens the viewer. A failed one shows its error, and one still waiting or being

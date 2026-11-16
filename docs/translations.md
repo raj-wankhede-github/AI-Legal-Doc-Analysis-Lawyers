@@ -54,16 +54,16 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 238 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
-| `documents` | 133 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
+| `documents` | 135 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 513 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,757** | | | |
+| **Total** | **1,759** | | | |
 
-The 1,757 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,759 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -108,7 +108,7 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys, `admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave `account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint` (2026-11-16, FU-42: the hint at the role of a case's only owner). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys, `admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave `account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint` (2026-11-16, FU-42: the hint at the role of a case's only owner), plus `documents:viewer.flow_text` and `documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -495,6 +495,18 @@ Hungarian "Ügytípus szerinti szűrés"; `case_type_all` ("All case types"): Hi
 फ़िल्टर करें", Marathi "प्रक्रियात्मक टप्प्यानुसार फिल्टर करा", Hungarian "Eljárási szakasz szerinti szűrés"; `stage_all`
 ("All procedural stages"): Hindi "सभी प्रक्रियात्मक चरण", Marathi "सर्व प्रक्रियात्मक टप्पे", Hungarian "Minden eljárási
 szakasz". The sortable column headers reuse the `cases:fields.*` and `cases:hearings.next` texts.
+
+The Hindi and Marathi texts of the viewer's *Flow text* of 2026-11-16
+([FU-43](follow-ups.md#fu-43-readable-line-breaks-of-pdf-text-in-the-document-viewer)) are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. `documents:viewer.flow_text` ("Flow text",
+the switch's label): Hindi "निरंतर पाठ", Marathi "सलग मजकूर", Hungarian "Folyó szöveg"; `documents:viewer.flow_text_hint`
+(its tooltip, two sentences: "Joins the line breaks of the PDF's layout into running text, for reading. Paragraphs and
+numbered points stay apart; the stored text and the sources do not change."): Hindi "पढ़ने के लिए PDF के लेआउट की
+पंक्ति-विरामों को जोड़कर निरंतर पाठ बनाता है। अनुच्छेद और क्रमांकित बिंदु अलग रहते हैं; संग्रहीत पाठ और स्रोत नहीं बदलते।",
+Marathi "वाचण्यासाठी PDF च्या मांडणीतील ओळ-खंड जोडून सलग मजकूर दाखवते. परिच्छेद आणि क्रमांकित मुद्दे वेगळे राहतात; जतन
+केलेला मजकूर आणि स्रोत बदलत नाहीत.", Hungarian "Olvasáshoz folyó szöveggé fűzi a PDF tördelésének sortöréseit. A bekezdések
+és a számozott pontok külön maradnak; a tárolt szöveg és a források nem változnak." Hindi sentences end with the danda
+and Marathi ones with the full stop.
 
 ## 2. Where the texts live and how they load
 

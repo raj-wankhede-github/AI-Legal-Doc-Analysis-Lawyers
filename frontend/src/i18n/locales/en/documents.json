@@ -129,6 +129,8 @@
     "pages": "Pages",
     "pages_label": "Pages of the document",
     "page_select": "Select a page",
+    "flow_text": "Flow text",
+    "flow_text_hint": "Joins the line breaks of the PDF's layout into running text, for reading. Paragraphs and numbered points stay apart; the stored text and the sources do not change.",
     "previous": "Previous page",
     "next": "Next page",
     "position": "{{current}} / {{total}}",

@@ -1,4 +1,4 @@
-import { Alert, Button, Grid, Group, NativeSelect, Paper, ScrollArea, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Grid, Group, NativeSelect, Paper, ScrollArea, Stack, Switch, Text, Title, Tooltip } from '@mantine/core';
 import { IconAlertCircle, IconArrowLeft, IconDownload, IconLoader2 } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import { casePath } from '../features/cases/caseUtils';
 import { ChangeLanguageButton, RerunAsButton } from '../features/documents/ChangeLanguage';
 import { DocumentStatusBadge, DocumentWarnings, LanguageBadge, OcrBadge } from '../features/documents/DocumentBadges';
 import {
+  canFlowText,
   documentViewerPath,
   isSafeCode,
   isSettled,
@@ -31,6 +32,7 @@ import {
   resolvePage,
 } from '../features/documents/documentUtils';
 import { PageList, PageMeta, PageNavigator, PageTextView } from '../features/documents/DocumentViewer';
+import { useFlowText } from '../features/documents/useFlowText';
 import classes from '../features/documents/DocumentViewer.module.css';
 import { useFormatters } from '../i18n/format';
 import { usePageLabel } from '../i18n/pageLabel';
@@ -77,6 +79,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
   const selected = waitingForChunk ? null : resolvePage(pageNumbers, requestedPage, chunkPage);
   const pageQuery = useDocumentPage(document, selected);
   const selectedInfo = pages.find((page) => page.page_no === selected);
+  const [flowText, setFlowText] = useFlowText();
 
   const selectPage = (pageNo: number): void => {
     setSearchParams({ page: String(pageNo) }, { replace: true });
@@ -114,20 +117,35 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
                   />
                 )}
               </Stack>
-              <Group gap="sm" wrap="nowrap">
-                <NativeSelect
-                  hiddenFrom="md"
-                  aria-label={t('viewer.page_select')}
-                  value={selected === null ? '' : String(selected)}
-                  onChange={(event) => {
-                    const value = parsePageParam(event.currentTarget.value);
-                    if (value !== null) selectPage(value);
-                  }}
-                  data={pages.map((page) => ({ value: String(page.page_no), label: pageLabel(page.label) }))}
-                />
-                {selected !== null && (
-                  <PageNavigator pageNumbers={pageNumbers} selected={selected} onSelect={selectPage} />
+              <Group gap="md" wrap="wrap" justify="flex-end">
+                {selectedInfo && canFlowText(selectedInfo.method) && (
+                  <Tooltip label={t('viewer.flow_text_hint')} multiline w={300}>
+                    <div>
+                      <Switch
+                        label={t('viewer.flow_text')}
+                        checked={flowText}
+                        onChange={(event) => setFlowText(event.currentTarget.checked)}
+                        size="sm"
+                        data-testid="flow-text"
+                      />
+                    </div>
+                  </Tooltip>
                 )}
+                <Group gap="sm" wrap="nowrap">
+                  <NativeSelect
+                    hiddenFrom="md"
+                    aria-label={t('viewer.page_select')}
+                    value={selected === null ? '' : String(selected)}
+                    onChange={(event) => {
+                      const value = parsePageParam(event.currentTarget.value);
+                      if (value !== null) selectPage(value);
+                    }}
+                    data={pages.map((page) => ({ value: String(page.page_no), label: pageLabel(page.label) }))}
+                  />
+                  {selected !== null && (
+                    <PageNavigator pageNumbers={pageNumbers} selected={selected} onSelect={selectPage} />
+                  )}
+                </Group>
               </Group>
             </Group>
 
@@ -143,6 +161,7 @@ function DocumentReader({ document }: { document: DocumentDetail }) {
                 }
                 ocrFailed={document.warnings.includes('ocr_failed')}
                 language={document.content_language}
+                flowText={flowText && !!selectedInfo && canFlowText(selectedInfo.method)}
               />
             )}
           </Stack>

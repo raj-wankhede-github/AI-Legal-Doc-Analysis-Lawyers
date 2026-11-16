@@ -261,6 +261,55 @@ export function buildPageSegments(text: string, chunks: readonly PageChunk[]): P
   return segments;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Flow text (display only)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The start of a numbered point or list item: `1.`, `6.2.`, `12)`, `(3)`, `१.`, `a)`, `(b)`, `क)`, `(iv)`, `IV.`, or a
+ * bullet or dash (`-`, `•`, `–`, `—`, `*`, `·`, `▪`, `●`, `◦`, `§`), followed by a space or the end of the line. A
+ * year (`2026. február`) is no point: at most three digits.
+ */
+const LIST_ITEM_START =
+  /^[ \t]*(?:\p{Nd}{1,3}(?:\.\p{Nd}{1,3})*[.)]|\(\p{Nd}{1,3}\)|\(?\p{L}\p{M}*\)|\(?[ivxlcdm]{1,6}\)|[IVXLCDM]{1,6}\.|[-•–—*·▪●◦§])(?=\s|$)/u;
+const CASED_LETTER = /\p{Lu}|\p{Ll}/gu;
+const LOWERCASE_LETTER = /\p{Ll}/u;
+
+/** A heading line: at least two cased letters and none in lower case (`VÁLLALKOZÁSI SZERZŐDÉS`); Devanagari has no case. */
+function isHeading(line: string): boolean {
+  return (line.match(CASED_LETTER)?.length ?? 0) >= 2 && !LOWERCASE_LETTER.test(line);
+}
+
+/**
+ * The page text of a PDF with its layout line breaks joined, for reading: each line break becomes a space, unless
+ * the line before or after it is blank (a paragraph break), the line after it starts a numbered point or list item
+ * ({@link LIST_ITEM_START}), or either line is a heading ({@link isHeading}). Only `\n` is replaced, one character
+ * by one, so the result has the length of `text` and every offset into it (passages, search marks) stays valid.
+ * Display only: the stored text, quotes and their verification never see it.
+ */
+export function flowLineBreaks(text: string): string {
+  if (!text.includes('\n')) return text;
+  const lines = text.split('\n');
+  let result = lines[0] ?? '';
+  for (let index = 1; index < lines.length; index += 1) {
+    const before = lines[index - 1] ?? '';
+    const line = lines[index] ?? '';
+    const join =
+      before.trim() !== '' &&
+      line.trim() !== '' &&
+      !LIST_ITEM_START.test(line) &&
+      !isHeading(before) &&
+      !isHeading(line);
+    result += (join ? ' ' : '\n') + line;
+  }
+  return result;
+}
+
+/** Pages whose line breaks are the PDF's layout (text layer, OCR, AI transcription): Word paragraphs are not. */
+export function canFlowText(method: string): boolean {
+  return method !== 'docx';
+}
+
 /** OCR confidence (0–100 scale from the ingestion pipeline) as a whole percentage. */
 export function confidencePercent(value: number | null | undefined): number | null {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;

@@ -5,10 +5,12 @@ import i18n, { ensureLanguageLoaded } from '../../../i18n';
 import { makeFirm, makeIndiaFirm, makeMeta } from '../../../test/fixtures';
 import {
   buildPageSegments,
+  canFlowText,
   checkUploadFile,
   confidencePercent,
   defaultUploadLanguage,
   documentViewerPath,
+  flowLineBreaks,
   isLowConfidence,
   isSafeCode,
   isSettled,
@@ -282,5 +284,80 @@ describe('misc', () => {
       { start: 7, end: 9 },
     ]);
     expect(toHighlightRanges('nope')).toEqual([]);
+  });
+});
+
+describe('flowLineBreaks (the viewer\'s "Flow text")', () => {
+  it('joins the layout line breaks of a sentence, one character for one', () => {
+    const text =
+      '6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes\nnaptári nap után,\n' +
+      'legfeljebb azonban a nettó Vállalkozói Díj 10%-a.';
+    const flowed = flowLineBreaks(text);
+    expect(flowed).toBe(
+      '6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes naptári nap után, ' +
+        'legfeljebb azonban a nettó Vállalkozói Díj 10%-a.',
+    );
+    expect(flowed).toHaveLength(text.length);
+    // Every other character is where it was, so passage and search offsets still fit.
+    for (let index = 0; index < text.length; index += 1) {
+      if (text[index] !== '\n') expect(flowed[index]).toBe(text[index]);
+    }
+  });
+
+  it('keeps paragraph breaks, numbered points, list items and headings on their own lines', () => {
+    const text = [
+      'VÁLLALKOZÁSI SZERZŐDÉS',
+      'amely létrejött a felek között',
+      '',
+      'A felek az alábbiakban',
+      'állapodnak meg:',
+      '1. A Vállalkozó elvégzi',
+      'a munkát.',
+      '6.2. Kötbér',
+      'a) első eset',
+      '(b) második eset',
+      '(iv) negyedik',
+      'IV. FEJEZET',
+      '- felsorolás',
+      '• pont',
+      '– gondolatjel',
+      '§ 5 hivatkozás',
+      '2026. február 10-én írták alá,',
+      'a felek.',
+    ].join('\n');
+    expect(flowLineBreaks(text).split('\n')).toEqual([
+      'VÁLLALKOZÁSI SZERZŐDÉS', // a heading stays apart from the next line
+      'amely létrejött a felek között',
+      '',
+      'A felek az alábbiakban állapodnak meg:',
+      '1. A Vállalkozó elvégzi a munkát.',
+      '6.2. Kötbér',
+      'a) első eset',
+      '(b) második eset',
+      '(iv) negyedik',
+      'IV. FEJEZET',
+      '- felsorolás',
+      '• pont',
+      '– gondolatjel',
+      '§ 5 hivatkozás 2026. február 10-én írták alá, a felek.', // a year is not a numbered point
+    ]);
+  });
+
+  it('joins Devanagari lines and keeps Devanagari numbered points apart', () => {
+    const text = 'धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी\nजुलै २०२६ मध्ये दिला होता.\n१. पहिला मुद्दा\nक) उपमुद्दा';
+    expect(flowLineBreaks(text)).toBe(
+      'धनादेश क्रमांक ००४५१२ हा माझ्या अशिलांनी जुलै २०२६ मध्ये दिला होता.\n१. पहिला मुद्दा\nक) उपमुद्दा',
+    );
+  });
+
+  it('leaves text without single line breaks as it is', () => {
+    expect(flowLineBreaks('Egy sor.')).toBe('Egy sor.');
+    expect(flowLineBreaks('Első bekezdés.\n\nMásodik bekezdés.')).toBe('Első bekezdés.\n\nMásodik bekezdés.');
+    expect(flowLineBreaks('Sor\n   \nmásik')).toBe('Sor\n   \nmásik'); // a line of spaces is blank
+  });
+
+  it('applies to PDF pages only, not to Word paragraphs', () => {
+    expect(['text', 'ocr', 'vision'].map(canFlowText)).toEqual([true, true, true]);
+    expect(canFlowText('docx')).toBe(false);
   });
 });
