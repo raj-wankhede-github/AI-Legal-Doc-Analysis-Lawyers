@@ -51,12 +51,14 @@ on 2026-11-02 in the work on FU-6, FU-18 in the check of FU-11, FU-19 in the wor
 the work on FU-8, FU-21 on 2026-11-04 in the work on switching between signed-in accounts, FU-22 the same day in
 the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Playwright suite, FU-25 to FU-32 on
 2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
-left), FU-33 on 2026-11-12 in the work on FU-26. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43),
-FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for
-drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on
-2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on
-2026-11-12 (pull request #65), and FU-33 on 2026-11-13 (pull request #66); they are under "Done". The part of
-FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
+left), FU-33 on 2026-11-12 in the work on FU-26, and FU-34 to FU-44 on 2026-11-16 in a scan of the interface by
+hand (the Docker stack of `main` with the demo provider and the demo seed, in Chrome on Windows; the defects of that
+scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull
+request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
+2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
+#57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
+FU-32 on 2026-11-12 (pull request #65), and FU-33 on 2026-11-13 (pull request #66); they are under "Done". The part
+of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -129,6 +131,228 @@ FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays o
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
+
+### FU-34: Export an analysis and the questions and answers to Word
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in a scan of the interface by hand on the Docker stack (see "Open").
+- **Area:** the *Analysis* and *Questions and answers* tabs; Word export.
+- **Priority:** Medium (lawyers notice it in the first week).
+- **Today:** only a draft version can be exported (`GET /api/drafts/{id}/versions/{n}/export.docx`,
+  `backend/verdictum/services/docx_export.py`, audited `draft.exported`). The results of the guided analysis (case
+  summary, parties, chronology, amounts, assertions, document overview, open questions, legal issues, evidence and
+  gaps) and the answers of *Questions and answers* exist only on screen: no export and no copy button
+  (`frontend/src/features/analysis/`, `frontend/src/features/qa/QAExchangeView.tsx`). Copying from the page loses the
+  sources and the support marks.
+- **Why it matters:** the analysis is the main working result before a draft. Lawyers keep it in the case file,
+  discuss it with a partner and build a client memo on it, which today means retyping it.
+- **Proposal:** `GET /api/analyses/{id}/export.docx`: one run with its sections, each statement with its sources
+  ("file · location") and support status, plus the model, prompt version, date and the "AI-generated content must be
+  reviewed by a lawyer" notice; an *Export to Word* button next to the run's footer (`RunFooter.tsx`). For Q&A, a
+  *Copy* button per answer that copies the text with its numbered sources (`CopyTextButton`), and optionally an
+  export of the case's exchanges. Reuse `docx_export.py` (plain runs, nothing evaluated as a template; security.md
+  LLM05), audit `analysis.exported`, allowed to every case member who can read the analysis.
+- **Size:** Medium.
+- **How to check it once done:** backend tests (the permission matrix, another firm's run gives 404, a run whose
+  source document was deleted, Hungarian and Devanagari text), Vitest cases for the buttons, and a journey that
+  downloads the file.
+- **Where it is referenced:** this file only.
+
+### FU-35: Search the documents of all one's cases at once
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** search (`backend/verdictum/services/search.py`, `GET /api/cases/{id}/search`); a new page or a search box
+  in the header.
+- **Priority:** Medium.
+- **Today:** the full-text search works inside one case only (*Documents* › *Search the documents*). The search box
+  of *Cases* matches the case title, number, client and opposing party (`list_cases` in
+  `backend/verdictum/services/cases.py`), not document text. A lawyer looking for a clause, a name or an invoice
+  number across matters opens each case and searches again.
+- **Why it matters:** "where did we see this counterparty or clause before?" is a daily question in a firm.
+- **Proposal:** `GET /api/search?q=` over the documents of the cases the user is a member of (an administrator's
+  non-member cases stay out, as their documents do today), both tenant layers (firm filter and case membership in
+  the query, RLS underneath); hits grouped by case with the snippet, the document, the location and a link that
+  opens the viewer as a case hit does. Each chunk keeps the search configuration of its language. The per-case
+  statements and results stay as recorded (`GOLDEN_HU_SQL`, `search_without_devanagari_digits.json`).
+- **Size:** Medium.
+- **How to check it once done:** backend tests (membership, another firm, a viewer, mixed Hungarian, English and
+  Devanagari cases, the per-case golden statements unchanged), a frontend test of the result list, and a journey.
+- **Where it is referenced:** this file only.
+
+### FU-36: Leave possible duplicates out of the AI context
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** AI passage selection (`backend/verdictum/ai/context.py`, `_load_candidates` and `select_passages`);
+  the documents table.
+- **Priority:** Medium (cost; nothing is wrong today).
+- **Today:** an upload whose SHA-256 matches a document of the same case is kept and marked *Possible duplicate*
+  (`duplicate_document`, `services/ingestion/pipeline.py`), but `_load_candidates` takes every chunk of every ready
+  document, so the duplicate's passages go to the model with every analysis, question and draft. On the scan's test
+  case (one PDF of 2 pages uploaded twice and a scan) the facts analysis reported "The analysis took all 12 document
+  passages of the case into account": the copy's passages were among them.
+- **Why it matters:** with Claude each duplicate is paid for again on every call and takes room from the passage
+  budget (`VERDICTUM_AI_CONTEXT_TOKEN_BUDGET`) in large cases, and the model may cite the copy instead of the
+  original.
+- **Proposal:** skip documents with the warning `duplicate_document` whose original is still in the case (the
+  original is the oldest document with that hash), say so in the run's context line ("1 duplicate left out"), and
+  take the copy in again when the original is deleted. A per-document "Leave out of AI work" switch for case owners
+  and editors is a possible second step.
+- **Size:** Small (Medium with the switch).
+- **How to check it once done:** tests of `select_passages` (duplicate skipped, taken in after the original's
+  deletion), the Hungarian demo golden outputs unchanged (the sample case has no duplicate).
+- **Where it is referenced:** this file only.
+
+### FU-37: Export AI usage and costs per case as CSV
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Usage and costs* (`GET /api/admin/usage`, `frontend/src/pages/AdminUsagePage.tsx`).
+- **Priority:** Medium (firms that pass AI costs on to clients need it).
+- **Today:** the page shows the totals, the day chart, the costs by purpose, user and case (the 100 most expensive
+  cases) and the last 50 calls; the only CSV export of the admin console is the audit log's
+  (`GET /api/admin/audit/export.csv`). An administrator who bills AI costs per matter copies the numbers by hand.
+- **Why it matters:** law firms bill per matter; AI costs per case and month are a billing line.
+- **Proposal:** `GET /api/admin/usage/export.csv?from=&to=` (the period picker's range), one row per AI call with the
+  day, case number and title, client, user, feature, model, batch or not, tokens and `cost_usd`, amounts in US$ as
+  everywhere in exports; optionally a summary per case. UTF-8 with BOM like the audit export, the same rate limit,
+  and an audit event for the export. An *Export CSV* link on the page, as on the audit log.
+- **Size:** Small.
+- **How to check it once done:** backend tests (admin only, another firm's rows absent, a deleted case, US$
+  amounts), a Vitest case for the link.
+- **Where it is referenced:** this file only.
+
+### FU-38: Copy a template
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** templates (`backend/verdictum/api/templates.py`, `frontend/src/pages/TemplateEditorPage.tsx`).
+- **Priority:** Low.
+- **Today:** a template can be created, edited (each save is a new version), deactivated and, while no draft uses
+  it, deleted. A variant (another court, a shorter payment demand) means a new template from scratch: up to 20
+  sections with instructions of up to 4,000 characters each.
+- **Why it matters:** firms keep families of similar templates; copying one is the usual way to start a variant.
+- **Proposal:** *Copy template* on the template page (`POST /api/templates/{id}/copy` or a prefilled *New template*
+  form): the same sections, filters and language, the name with "(copy)", version 1, inactive until saved;
+  audited like a new template.
+- **Size:** Small.
+- **How to check it once done:** backend tests (admin only, another firm's template gives 404, the copy is
+  independent of the original), a Vitest case and a journey step.
+- **Where it is referenced:** this file only.
+
+### FU-39: Sort the cases list and filter it by case type and stage
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Cases* (`frontend/src/pages/CasesPage.tsx`; `list_cases` in `backend/verdictum/services/cases.py`).
+- **Priority:** Low (matters once a lawyer has many cases).
+- **Today:** the list is ordered by last change (`updated_at` descending) and filters by status and a text search;
+  the column headers (title, number, client, type, stage, role, documents, last updated) cannot be clicked, and
+  there is no filter by case type, procedural stage or "my role". Pages hold 25 cases.
+- **Why it matters:** with dozens of matters, finding "all my employment cases at first instance" needs filters.
+- **Proposal:** sortable headers (`aria-sort`), and filters for case type and stage from the firm's taxonomy, kept
+  in the address like `status` and `q`; `sort`, `case_type` and `stage` parameters of `GET /api/cases`.
+- **Size:** Small.
+- **How to check it once done:** backend tests of the parameters (and of a deactivated taxonomy item), Vitest cases
+  for the headers and filters, the visual baseline of the list if it is one of the key screens.
+- **Where it is referenced:** this file only.
+
+### FU-40: Name the case, the document or draft and the user in the Jobs list
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Jobs* (`frontend/src/features/admin/JobsTable.tsx`; `AdminJob` in `backend/verdictum/schemas/admin.py`).
+- **Priority:** Low.
+- **Today:** each row shows the job type, status, attempts, times, an *Open case* link and the error code. A job
+  carries only `case_id`: which document failed to process, which draft or analysis a job belongs to and who started
+  it are not shown, so a failed *Document processing* job has to be matched by its time.
+- **Why it matters:** an administrator who retries a failed job wants to know what it is before retrying it.
+- **Proposal:** add the case title, the subject (document file name, draft title or analysis step) and the starting
+  user to `AdminJob`, resolved in the firm's scope (a deleted subject shows as such); show them in the table instead
+  of the bare *Open case* link.
+- **Size:** Small.
+- **How to check it once done:** backend tests (another firm's names never appear, a deleted document), a Vitest
+  case, journey 27 (job monitor and retry) still green.
+- **Where it is referenced:** this file only.
+
+### FU-41: Let an administrator change a user's e-mail address
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open"), with
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
+- **Area:** *Users* (`frontend/src/features/admin/UsersPanel.tsx`, `UserActionModal.tsx`); `PATCH
+  /api/admin/users/{id}` (`AdminUserUpdate`: `role` and `is_active` only).
+- **Priority:** Low (Medium once a firm uses the product in earnest: addresses change).
+- **Today:** no one can change an account's e-mail address in the application or with the CLI; the profile still
+  tells users to ask the administrator (OB-26).
+- **Why it matters:** the e-mail is the sign-in name; a changed firm domain or name otherwise needs a database
+  change by the operator or a second account without the first one's cases.
+- **Proposal:** an action *Change e-mail address* for administrators: the new address normalised and unique across
+  firms (`409 email_in_use`), the user's sessions signed out, an audit event with the old and new address
+  (`user.email_changed`), and an e-mail to both addresses when e-mail is configured. Then OB-26's hint is true.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests (admin only, another firm's user gives 404, a taken address, the
+  sessions ended, the audit event), a Vitest case and a journey step that signs in with the new address.
+- **Where it is referenced:**
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
+
+### FU-42: Keep the last owner of a case from being demoted or removed in the interface
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Members* tab of a case (`frontend/src/features/cases/`; the server's check in
+  `backend/verdictum/services/cases.py`).
+- **Priority:** Low.
+- **Today:** the role select and *Remove* of a case's only owner are enabled. Choosing *Editor* for the sole owner
+  calls the server, which refuses (`409 last_owner`, shown as "A case must have at least one owner."), and the tab
+  shows the generic red box "An error occurred" with a reference ID, as for an unexpected failure.
+- **Why it matters:** a rule the interface knows in advance reads as a system error.
+- **Proposal:** disable the role select's lower roles and *Remove* for the last owner, with a short hint ("Make
+  another member owner first"); keep the server check as it is.
+- **Size:** Small.
+- **How to check it once done:** a Vitest case of the members tab with one and with two owners; journey 31 (case
+  team) still green.
+- **Where it is referenced:** this file only.
+
+### FU-43: Readable line breaks of PDF text in the document viewer
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the document viewer (`frontend/src/features/documents/DocumentViewer.tsx`, `PageTextView`;
+  `DocumentViewer.module.css`: `.page` 46rem wide, `.block` with `white-space: pre-wrap`).
+- **Priority:** Low.
+- **Today:** the viewer keeps every line break of a PDF's text layer, and lines longer than the reading column wrap,
+  so most lines of a contract page read as a full line followed by a few words: on page 3 of
+  `01_vallalkozasi_szerzodes.pdf`, "6.2. A késedelmi kötbér mértéke a nettó Vállalkozói Díj 0,5%-a minden késedelmes"
+  / "naptári nap után," / "legfeljebb azonban a nettó Vállalkozói Díj 10%-a."
+- **Why it matters:** the viewer is where lawyers check every cited passage; ragged text is slow to read.
+- **Proposal:** a display-only "Flow text" choice (remembered on the device) that joins a line break unless the next
+  line starts a numbered point, a heading or follows a blank line, or a wider column for PDF pages. The stored chunk
+  text, quote verification, the highlighted passage and search offsets stay untouched.
+- **Size:** Small.
+- **How to check it once done:** Vitest cases of the joining rule (Hungarian and Devanagari lines, numbered points),
+  the source-drawer and viewer journeys green, the viewer's visual baseline updated if it changes.
+- **Where it is referenced:** this file only.
+
+### FU-44: Mark the search words inside the opened passage
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** search and the document viewer (`?chunk=…&from=search`; `GET /api/documents/{id}/pages/{n}`).
+- **Priority:** Low.
+- **Today:** a search hit shows its snippet with the matched words marked (`highlights` of `SearchHitOut`). Opening
+  it highlights the whole passage on the page, which can be 20 lines, but not the words that matched, so the lawyer
+  searches the passage again by eye.
+- **Why it matters:** it saves a second search on every opened hit, most of all in long passages and in Devanagari
+  text, where a stem match is not the typed word.
+- **Proposal:** carry the query to the viewer (`&q=`) and mark its matches within the highlighted passage, with the
+  ranges computed by the server with the same matching as the search (stems, Devanagari folding), not by a client
+  string search.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests of the ranges (Hungarian accents, Devanagari), Vitest cases of the
+  marks, journey 03 (search) extended.
+- **Where it is referenced:** this file only.
 
 ## Done
 
