@@ -53,7 +53,7 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `common` | 159 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
-| `cases` | 238 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
+| `cases` | 244 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
 | `documents` | 135 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
@@ -61,9 +61,9 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 513 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 96 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,765** | | | |
+| **Total** | **1,771** | | | |
 
-The 1,765 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,771 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -108,7 +108,7 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys, `admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave `account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint` (2026-11-16, FU-42: the hint at the role of a case's only owner), plus `documents:viewer.flow_text` and `documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6 `account:hearing_reminders.*` keys of the same day (FU-46, listed below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys, `admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave `account:profile.email_hint` and `email_hint_admin` of OB-26 their final values), plus `cases:members.last_owner_hint` (2026-11-16, FU-42: the hint at the role of a case's only owner), plus `documents:viewer.flow_text` and `documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6 `account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the same day (FU-47, listed below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -350,6 +350,15 @@ The 6 keys of the hearing reminder switch of 2026-11-16
 review pending**; the Hungarian ones were written with the English ones. *Reminder* is अनुस्मारक in Hindi and स्मरण in
 Marathi, as in the job name `admin:jobs.kinds.hearing_reminder`, and *emlékeztető* in Hungarian; the Marathi texts use
 the formal आपल्या and आपल्याला.
+
+The 6 keys of *Check on eCourts* of 2026-11-16
+([FU-47](follow-ups.md#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)) are
+`cases:court.ecourts_check`, `ecourts_hint`, `ecourts_district`, `ecourts_high_court`, `ecourts_copied` and
+`ecourts_copy_failed`: the menu next to the CNR number. Their Hindi and Marathi texts are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. *eCourts* and *CNR* keep their Latin letters
+(the name of the service and of its number); *case status* is मामला स्थिति and प्रकरण स्थिती, *district and taluka
+courts* ज़िला और तालुका न्यायालय and जिल्हा व तालुका न्यायालये, *High Courts* उच्च न्यायालय and उच्च न्यायालये (verify),
+and in Hungarian *kerületi és taluka bíróságok* and *Felsőbíróságok (High Courts)*.
 
 **Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
 sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from

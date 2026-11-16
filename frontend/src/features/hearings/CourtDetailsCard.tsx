@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { CaseDetail } from '../../api/cases';
 import { casePath } from '../cases/caseUtils';
+import { EcourtsLookup } from './EcourtsLookup';
 import { formatHearingDay, formatHearingTime } from './hearingUtils';
 
 const TEXT_FIELDS = ['court_name', 'court_case_number', 'cnr_number', 'judge_name', 'court_hall'] as const;
@@ -11,7 +12,8 @@ const TEXT_FIELDS = ['court_name', 'court_case_number', 'cnr_number', 'judge_nam
 /**
  * The court details and the next hearing of a case on its overview (India profile). The next
  * hearing (day and time) is case metadata, so a firm administrator who is no member sees it too;
- * the diary itself is on the *Hearings* tab.
+ * the diary itself is on the *Hearings* tab. Next to a CNR number, *Check on eCourts* copies it and
+ * opens the official case status page ({@link EcourtsLookup}, a manual lookup aid).
  */
 export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
   const { t, i18n } = useTranslation('cases');
@@ -54,9 +56,18 @@ export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
             </DataList.ItemValue>
           </DataList.Item>
           {TEXT_FIELDS.map((field) => (
-            <DataList.Item key={field}>
+            <DataList.Item key={field} data-testid={`court-${field}`}>
               <DataList.ItemLabel>{t(`fields.${field}`)}</DataList.ItemLabel>
-              <DataList.ItemValue>{caseData[field] || notSet}</DataList.ItemValue>
+              <DataList.ItemValue>
+                {field === 'cnr_number' && caseData.cnr_number ? (
+                  <Group gap="xs" wrap="wrap" align="center">
+                    <Text span>{caseData.cnr_number}</Text>
+                    <EcourtsLookup cnr={caseData.cnr_number} />
+                  </Group>
+                ) : (
+                  caseData[field] || notSet
+                )}
+              </DataList.ItemValue>
             </DataList.Item>
           ))}
           <DataList.Item>

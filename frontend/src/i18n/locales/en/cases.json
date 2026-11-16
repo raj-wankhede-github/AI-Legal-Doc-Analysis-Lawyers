@@ -91,7 +91,13 @@
     "judge_name_placeholder": "e.g. Additional Sessions Judge, Court No. 12",
     "court_hall_placeholder": "e.g. 4",
     "opposing_advocate_placeholder": "e.g. Adv. R. Joshi",
-    "hall_value": "Court hall {{hall}}"
+    "hall_value": "Court hall {{hall}}",
+    "ecourts_check": "Check on eCourts",
+    "ecourts_hint": "Copies the CNR number and opens the eCourts case status page in a new tab: paste the number there. Verdictum sends nothing to eCourts.",
+    "ecourts_district": "District and taluka courts",
+    "ecourts_high_court": "High Courts",
+    "ecourts_copied": "CNR number {{cnr}} copied. Paste it on the eCourts page.",
+    "ecourts_copy_failed": "The CNR number {{cnr}} could not be copied. Type it on the eCourts page."
   },
   "validation": {
     "required": "This field is required.",

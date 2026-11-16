@@ -91,7 +91,13 @@
     "judge_name_placeholder": "pl. Additional Sessions Judge, Court No. 12",
     "court_hall_placeholder": "pl. 4",
     "opposing_advocate_placeholder": "pl. Adv. R. Joshi",
-    "hall_value": "Tárgyalóterem: {{hall}}"
+    "hall_value": "Tárgyalóterem: {{hall}}",
+    "ecourts_check": "Ellenőrzés az eCourtsban",
+    "ecourts_hint": "Kimásolja a CNR-számot, és új lapon megnyitja az eCourts ügyállapot-oldalát: ott illessze be a számot. A Verdictum semmit sem küld az eCourtsnak.",
+    "ecourts_district": "Kerületi és taluka bíróságok",
+    "ecourts_high_court": "Felsőbíróságok (High Courts)",
+    "ecourts_copied": "A(z) {{cnr}} CNR-szám kimásolva. Illessze be az eCourts oldalán.",
+    "ecourts_copy_failed": "A(z) {{cnr}} CNR-számot nem sikerült kimásolni. Írja be az eCourts oldalán."
   },
   "validation": {
     "required": "Kötelező mező.",

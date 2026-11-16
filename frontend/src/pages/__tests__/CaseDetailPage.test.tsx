@@ -245,6 +245,42 @@ describe('CaseDetailPage', () => {
     expect(await screen.findByText('No hearings yet')).toBeInTheDocument();
   });
 
+  it('offers a manual eCourts lookup next to the CNR number: it copies the number and opens the official page', async () => {
+    const api = setup(makeCaseDetail({ content_language: 'en', cnr_number: 'MHPU010011872026' }));
+    const { user } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const row = await screen.findByTestId('court-cnr_number');
+    expect(row).toHaveTextContent('MHPU010011872026');
+    await user.click(within(row).getByRole('button', { name: 'Check on eCourts' }));
+    const menu = await screen.findByRole('menu');
+    expect(menu).toHaveTextContent('Verdictum sends nothing to eCourts.');
+    const district = within(menu).getByRole('menuitem', { name: 'District and taluka courts' });
+    const highCourts = within(menu).getByRole('menuitem', { name: 'High Courts' });
+    for (const [link, href] of [
+      [district, 'https://services.ecourts.gov.in/'],
+      [highCourts, 'https://hcservices.ecourts.gov.in/'],
+    ] as const) {
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    // jsdom cannot open a tab: stop the link's navigation, keep its click handler.
+    document.addEventListener('click', (event) => event.preventDefault(), { capture: true, once: true });
+    await user.click(district);
+    expect(await screen.findByText('CNR number MHPU010011872026 copied. Paste it on the eCourts page.')).toBeInTheDocument();
+    await expect(navigator.clipboard.readText()).resolves.toBe('MHPU010011872026');
+    // Nothing is sent to eCourts, and Verdictum's own API is not asked either.
+    expect(api.calls.filter((call) => call.url.hostname !== window.location.hostname)).toEqual([]);
+    expect(api.calls.some((call) => /ecourts/i.test(call.url.href))).toBe(false);
+  });
+
+  it('offers no eCourts lookup while the case has no CNR number', async () => {
+    setup(makeCaseDetail({ content_language: 'en', court_name: 'Court of Sessions, Pune' }));
+    render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const row = await screen.findByTestId('court-cnr_number');
+    expect(row).toHaveTextContent('Not set');
+    expect(screen.queryByTestId('ecourts-lookup')).not.toBeInTheDocument();
+  });
+
   it('edits the court details in an India-profile firm, with the CNR number checked and normalised', async () => {
     const api = setup(makeCaseDetail({ content_language: 'en' }));
     api.on('PATCH', CASE_PATH, () => jsonResponse(makeCaseDetail({ content_language: 'en' })));

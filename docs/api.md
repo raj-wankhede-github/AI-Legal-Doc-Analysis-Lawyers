@@ -616,7 +616,7 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
   | `content_language` | Optional; one of the output languages of the firm's legal profile (Hungarian firms: `hu`; India firms: `en`, `hi`, `mr`). Omitted: the firm's default language |
   | `court_name`, `judge_name`, `opposing_advocate` | Optional, ≤ 300 characters each; **India profile only** |
   | `court_case_number`, `court_hall` | Optional, ≤ 100 characters each; India profile only |
-  | `cnr_number` | Optional; India profile only. The 16-character CNR number of eCourts: spaces, hyphens and slashes are removed and letters capitalised, then it must be 16 Latin letters and digits (`MHPU010012342026`) |
+  | `cnr_number` | Optional; India profile only. The 16-character CNR number of eCourts: spaces, hyphens and slashes are removed and letters capitalised, then it must be 16 Latin letters and digits (`MHPU010012342026`). The API checks its form only and asks no eCourts service; the interface's *Check on eCourts* next to it is a manual lookup aid in the browser ([FU-47](follow-ups.md#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)) |
   | `filing_date` | Optional `YYYY-MM-DD`, 1950-01-01 to today in the firm's timezone; India profile only |
 
 - **Effects:** the creator becomes `owner`.

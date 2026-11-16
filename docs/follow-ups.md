@@ -162,7 +162,14 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 
 ### FU-47: Fill in the court details and the next date from eCourts by CNR number
 
-- **Status:** Open.
+- **Status:** Open; a manual lookup aid was added on 2026-11-16 (pull request #71), at the product owner's
+  request "also do the follow-ups FU-45 to FU-48". *Check on eCourts* next to a case's CNR number (court details, India
+  profile; `features/hearings/EcourtsLookup.tsx`) copies the CNR and opens the official case-status page in a new tab,
+  for district and taluka courts (`services.ecourts.gov.in`) or High Courts (`hcservices.ecourts.gov.in`); Verdictum
+  sends nothing to eCourts and reads nothing back. The automatic fetch stays open: on 2026-11-16 no official public
+  eCourts interface for third parties was found, the case-status pages put a CAPTCHA on every lookup (which Verdictum
+  must not get around), and the paid third-party CNR services would need the owner's decision on the provider, the
+  cost and sending case numbers to them.
 - **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
 - **Area:** court details and the hearing diary (India profile).
 - **Priority:** Low.

@@ -91,7 +91,13 @@
     "judge_name_placeholder": "उदा. अतिरिक्त सत्र न्यायाधीश, न्यायालय क्र. 12",
     "court_hall_placeholder": "उदा. 4",
     "opposing_advocate_placeholder": "उदा. वकील आर. जोशी",
-    "hall_value": "न्यायालय कक्ष {{hall}}"
+    "hall_value": "न्यायालय कक्ष {{hall}}",
+    "ecourts_check": "eCourts वर तपासा",
+    "ecourts_hint": "CNR क्रमांक कॉपी करते आणि eCourts चे प्रकरण स्थिती पृष्ठ नवीन टॅबमध्ये उघडते, तेथे क्रमांक पेस्ट करा. Verdictum eCourts ला काहीही पाठवत नाही.",
+    "ecourts_district": "जिल्हा व तालुका न्यायालये",
+    "ecourts_high_court": "उच्च न्यायालये",
+    "ecourts_copied": "CNR क्रमांक {{cnr}} कॉपी केला. तो eCourts पृष्ठावर पेस्ट करा.",
+    "ecourts_copy_failed": "CNR क्रमांक {{cnr}} कॉपी करता आला नाही. तो eCourts पृष्ठावर टाइप करा."
   },
   "validation": {
     "required": "हे क्षेत्र आवश्यक आहे.",
