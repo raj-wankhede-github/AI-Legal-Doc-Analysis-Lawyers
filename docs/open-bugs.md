@@ -46,40 +46,12 @@ Fields of an entry:
 OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
 PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
 the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
-five are of low severity: no user gets a wrong legal result. OB-22 to OB-24 were fixed the same day (under "Closed"). The
+five are of low severity: no user gets a wrong legal result. OB-22 to OB-25 were fixed the same day (under "Closed"). The
 add-on features found in the same scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20,
 found on 2026-11-05 in the work on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), were fixed on
 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
 `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
-
-### OB-25: The notice after a switch of accounts is in the previous account's interface language
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open"), in the gap "Switching accounts not driven
-  with an account of another interface language" of [testing.md §13](testing.md#13-gaps-and-next-steps).
-- **Area:** the account switcher (`frontend/src/layout/AppLayout.tsx`, `useIdentityChangeWatcher`;
-  `frontend/src/auth/AuthProvider.tsx`, which sets the account's language with `setLanguage` in an effect).
-- **Severity:** Low.
-- **Description:** after *Switch account* the dashboard opens in the new account's language, but the notice (shown
-  for 8 seconds) keeps the text it got in the language that was active when the account changed. Switching from
-  `advocate@deshpande-advocates.example` (Marathi) to `admin@kovacs-tarsai.example` (English) showed "आपण आता Dr.
-  Kovács Anna (Kovács & Társai Ügyvédi Iroda) म्हणून साइन इन आहात." on the English dashboard; switching back showed
-  "You are now signed in as Adv. Rohan Patil (Deshpande & Associates, Advocates)." on the Marathi one. The hand-over
-  notice of *Sign out* (`auth:logged_out_switched`, `useSignOut`) is made the same way and was not checked.
-- **Impact:** the message that confirms the switch is in a language the new user may not read. Accounts of one
-  language, such as those of the Hungarian firms, are not affected.
-- **How to reproduce:** on a seeded stack, sign in as `advocate@deshpande-advocates.example`, add
-  `admin@kovacs-tarsai.example` with *Add another account*, switch between the two in the user menu, and read the
-  notice at the top right.
-- **Workaround:** none needed: the notice closes by itself and only names the account.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps) (the row on switching accounts).
-- **Proposed fix:** give the notice a small component as its `message` that translates with the current language
-  (so it follows the switch), or show it once the new account's language is active; the same for the hand-over
-  notice. A Vitest case in `layout/__tests__/` with two accounts of different locales, and the step the gap in
-  testing.md §13 already names: the Indian advocate as the second account in a journey, asserting the notice's
-  language.
-- **Revisit:** with that journey.
 
 ### OB-26: The profile says the administrator changes e-mail addresses, but no one can
 
@@ -113,7 +85,42 @@ OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 
 on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
 found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by
-hand (see "Open"); OB-22 to OB-24 were fixed the same day (pull request #70).
+hand (see "Open"); OB-22 to OB-25 were fixed the same day (pull request #70).
+
+### OB-25: The notice after a switch of accounts is in the previous account's interface language
+
+- **Status:** Fixed (2026-11-16, pull request #70). The notices of a switch (`useIdentityChangeWatcher`) and of a
+  sign-out that hands over to the next account (`useSignOut`) in `frontend/src/layout/AppLayout.tsx` now get small
+  components as their message (`SignedInAsNotice`, `SignedOutSwitchedNotice`) that translate when they render, so the
+  text follows the interface language once it has changed to the new account's. Checked with two new cases in
+  `layout/__tests__/AppLayout.test.tsx` (a switch from a Hungarian to an English account, and a sign-out of a
+  Hungarian account that hands over to an English one, each expecting the English notice and no Hungarian one), which
+  fail without the fix, and the rest of that file. The journey with the Indian advocate as the second account that
+  [testing.md §13](testing.md#13-gaps-and-next-steps) names is still to be written.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open"), in the gap "Switching accounts not driven
+  with an account of another interface language" of [testing.md §13](testing.md#13-gaps-and-next-steps).
+- **Area:** the account switcher (`frontend/src/layout/AppLayout.tsx`, `useIdentityChangeWatcher`;
+  `frontend/src/auth/AuthProvider.tsx`, which sets the account's language with `setLanguage` in an effect).
+- **Severity:** Low.
+- **Description:** after *Switch account* the dashboard opens in the new account's language, but the notice (shown
+  for 8 seconds) keeps the text it got in the language that was active when the account changed. Switching from
+  `advocate@deshpande-advocates.example` (Marathi) to `admin@kovacs-tarsai.example` (English) showed "आपण आता Dr.
+  Kovács Anna (Kovács & Társai Ügyvédi Iroda) म्हणून साइन इन आहात." on the English dashboard; switching back showed
+  "You are now signed in as Adv. Rohan Patil (Deshpande & Associates, Advocates)." on the Marathi one. The hand-over
+  notice of *Sign out* (`auth:logged_out_switched`, `useSignOut`) is made the same way and was not checked.
+- **Impact:** the message that confirms the switch is in a language the new user may not read. Accounts of one
+  language, such as those of the Hungarian firms, are not affected.
+- **How to reproduce:** on a seeded stack, sign in as `advocate@deshpande-advocates.example`, add
+  `admin@kovacs-tarsai.example` with *Add another account*, switch between the two in the user menu, and read the
+  notice at the top right.
+- **Workaround:** none needed: the notice closes by itself and only names the account.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps) (the row on switching accounts).
+- **Proposed fix:** give the notice a small component as its `message` that translates with the current language
+  (so it follows the switch), or show it once the new account's language is active; the same for the hand-over
+  notice. A Vitest case in `layout/__tests__/` with two accounts of different locales, and the step the gap in
+  testing.md §13 already names: the Indian advocate as the second account in a journey, asserting the notice's
+  language.
+- **Revisit:** with that journey.
 
 ### OB-24: The daily cost chart's rupee axis shows uneven amounts
 

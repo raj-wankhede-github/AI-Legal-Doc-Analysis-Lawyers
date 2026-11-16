@@ -137,6 +137,22 @@ function identityNoticeId(userId: string): string {
 }
 
 /**
+ * The text of a notice shown as the browser changes to another account. It is translated when it renders, so it
+ * follows the interface language when that changes to the new account's, instead of keeping the language of the
+ * account before (OB-25).
+ */
+function SignedInAsNotice({ name, firm }: { name: string; firm: string }) {
+  const { t } = useTranslation();
+  return <>{t('nav.signed_in_as', { name, firm })}</>;
+}
+
+/** The notice of a sign-out that handed over to the next account; translated when it renders, as above. */
+function SignedOutSwitchedNotice({ previous, next }: { previous: string; next: string }) {
+  const { t } = useTranslation();
+  return <>{t('auth:logged_out_switched', { previous, next })}</>;
+}
+
+/**
  * Follows the browser's active account. When it changes from one user to another while the layout is shown (an
  * account switch here or in another tab, a sign-out that handed over to the next account, a stale tab told by
  * `409 account_changed`), the page shown belongs to the previous account: move to the dashboard and say who is
@@ -147,7 +163,6 @@ function identityNoticeId(userId: string): string {
  * twice.
  */
 function useIdentityChangeWatcher(me: Me | null | undefined): AnnounceIdentity {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userId = me?.id ?? null;
@@ -166,10 +181,10 @@ function useIdentityChangeWatcher(me: Me | null | undefined): AnnounceIdentity {
       id: identityNoticeId(me.id),
       color: 'teal',
       icon: <IconUserCheck size={18} />,
-      message: t('nav.signed_in_as', { name: me.full_name, firm: me.firm.name }),
+      message: <SignedInAsNotice name={me.full_name} firm={me.firm.name} />,
       autoClose: 8_000,
     });
-  }, [userId, me, navigate, queryClient, t]);
+  }, [userId, me, navigate, queryClient]);
   return useCallback((id: string) => {
     announced.current = id;
     notifications.hide(identityNoticeId(id));
@@ -202,9 +217,11 @@ function useSignOut(announce: AnnounceIdentity) {
         }
         announce(next.id);
         notifySuccess(
-          signedOut
-            ? t('auth:logged_out_switched', { previous: signedOut.full_name, next: next.full_name })
-            : t('nav.signed_in_as', { name: next.full_name, firm: next.firm.name }),
+          signedOut ? (
+            <SignedOutSwitchedNotice previous={signedOut.full_name} next={next.full_name} />
+          ) : (
+            <SignedInAsNotice name={next.full_name} firm={next.firm.name} />
+          ),
         );
         void navigate('/', { replace: true });
       },
