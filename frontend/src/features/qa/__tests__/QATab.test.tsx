@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { QAExchange } from '../../../api/qa';
 import type { CaseRole } from '../../../api/types';
 import { errorResponse, installFetchMock, jsonResponse } from '../../../test/fetchMock';
@@ -266,6 +266,45 @@ describe('QATab – asking questions', () => {
     expect(exchanges).toHaveLength(2);
     expect(within(exchanges[1]!).getByTestId('qa-question')).toHaveTextContent(feeExchange.question);
     expect(screen.getByLabelText('Kérdés')).toBeEnabled();
+  });
+
+  it('scrolls to the end when a question is sent and again when its answer arrives (OB-23)', async () => {
+    const scroll = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const api = installFetchMock();
+      let history: QAExchange[] = [handoverExchange];
+      const answered: QAExchange = { ...feeExchange, id: 'e0000004-0000-4000-8000-000000000004' };
+      let respond: (() => void) | undefined;
+      api.on('GET', QA_PATH, () => jsonResponse(history));
+      api.on(
+        'POST',
+        QA_PATH,
+        () =>
+          new Promise<Response>((resolve) => {
+            respond = () => {
+              history = [answered, ...history];
+              resolve(jsonResponse(answered));
+            };
+          }),
+      );
+      const { user } = renderTab();
+      await screen.findByTestId('qa-exchange');
+      expect(scroll).not.toHaveBeenCalled();
+
+      await fill(user, screen.getByLabelText('Kérdés'), feeExchange.question);
+      await user.click(screen.getByRole('button', { name: 'Kérdés küldése' }));
+      await screen.findByTestId('qa-pending');
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+
+      respond?.();
+      await screen.findByTestId('uncited-notice');
+      await waitFor(() => expect(scroll.mock.calls.length).toBeGreaterThanOrEqual(2));
+      expect(scroll).toHaveBeenLastCalledWith({ block: 'end', behavior: 'smooth' });
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
   });
 
   it('keeps showing a question that is still being answered after the tab is re-mounted', async () => {

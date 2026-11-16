@@ -46,40 +46,12 @@ Fields of an entry:
 OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
 PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
 the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
-five are of low severity: no user gets a wrong legal result. OB-22 was fixed the same day (under "Closed"). The
+five are of low severity: no user gets a wrong legal result. OB-22 and OB-23 were fixed the same day (under "Closed"). The
 add-on features found in the same scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20,
 found on 2026-11-05 in the work on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), were fixed on
 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
 `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
-
-### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** the *Questions and answers* tab (`frontend/src/features/qa/QATab.tsx`, the effect on `entryCount`;
-  `frontend/src/api/qa.ts`, `useAskQuestion` and `usePendingQuestions`).
-- **Severity:** Low.
-- **Description:** the tab scrolls to its end when the number of entries grows (`entryCount` = answered exchanges +
-  questions still being answered; the code comment says "when a question is sent or answered"). Sending a question
-  adds a pending entry, so the page scrolls to it. When the answer comes, `onSuccess` puts the exchange into the
-  cached list while the request still counts as pending, and the pending entry goes in the same render, so the count
-  does not change and the page does not scroll. Measured on the sample case in a window of 1920 × 953 CSS pixels:
-  after the question "Ki a műszaki ellenőr?", `scrollIntoView` ran once (on sending), and with the answer shown the
-  page stood at `scrollY` 1767 of 2320, so 553 pixels with the answer and the question box were below the window.
-- **Impact:** with the demo provider the answer comes at once and the page seems not to react; with Claude (seconds
-  to a minute) the lawyer sees the pending entry and then has to scroll to read the answer and to reach the box for
-  the next question. Nothing is lost.
-- **How to reproduce:** on a seeded stack, open the sample case's *Questions and answers* tab, scroll to the box, ask
-  a question and wait for the answer: the window still ends with the question; `window.scrollY` stays below
-  `document.documentElement.scrollHeight - innerHeight`.
-- **Workaround:** scroll down, or press End.
-- **Where it is referenced:** this file only.
-- **Proposed fix:** scroll when the newest answer changes (its id, or a pending question that turned into an
-  answer), not only when the count grows; a Vitest case in `features/qa/__tests__/` with `scrollIntoView` mocked (no
-  test covers the scrolling today).
-- **Revisit:** with the next change to the tab, at the latest with streamed answers (roadmap, "Streaming Q&A answers
-  to the screen").
 
 ### OB-24: The daily cost chart's rupee axis shows uneven amounts
 
@@ -164,7 +136,40 @@ OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 
 on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
 found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by
-hand (see "Open"); OB-22 was fixed the same day (pull request #70).
+hand (see "Open"); OB-22 and OB-23 were fixed the same day (pull request #70).
+
+### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
+
+- **Status:** Fixed (2026-11-16, pull request #70). `QATab.tsx` now also scrolls when the newest answered exchange
+  changes (its id), not only when the number of entries grows, so the page follows the answer that replaces a pending
+  question; the first load still does not scroll. Checked with the new case *scrolls to the end when a question is
+  sent and again when its answer arrives (OB-23)* of `features/qa/__tests__/QATab.test.tsx` (with `scrollIntoView`
+  replaced by a spy), which passes with the fix and fails without it (one call instead of two), and the rest of that
+  file.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the *Questions and answers* tab (`frontend/src/features/qa/QATab.tsx`, the effect on `entryCount`;
+  `frontend/src/api/qa.ts`, `useAskQuestion` and `usePendingQuestions`).
+- **Severity:** Low.
+- **Description:** the tab scrolls to its end when the number of entries grows (`entryCount` = answered exchanges +
+  questions still being answered; the code comment says "when a question is sent or answered"). Sending a question
+  adds a pending entry, so the page scrolls to it. When the answer comes, `onSuccess` puts the exchange into the
+  cached list while the request still counts as pending, and the pending entry goes in the same render, so the count
+  does not change and the page does not scroll. Measured on the sample case in a window of 1920 × 953 CSS pixels:
+  after the question "Ki a műszaki ellenőr?", `scrollIntoView` ran once (on sending), and with the answer shown the
+  page stood at `scrollY` 1767 of 2320, so 553 pixels with the answer and the question box were below the window.
+- **Impact:** with the demo provider the answer comes at once and the page seems not to react; with Claude (seconds
+  to a minute) the lawyer sees the pending entry and then has to scroll to read the answer and to reach the box for
+  the next question. Nothing is lost.
+- **How to reproduce:** on a seeded stack, open the sample case's *Questions and answers* tab, scroll to the box, ask
+  a question and wait for the answer: the window still ends with the question; `window.scrollY` stays below
+  `document.documentElement.scrollHeight - innerHeight`.
+- **Workaround:** scroll down, or press End.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** scroll when the newest answer changes (its id, or a pending question that turned into an
+  answer), not only when the count grows; a Vitest case in `features/qa/__tests__/` with `scrollIntoView` mocked (no
+  test covers the scrolling today).
+- **Revisit:** with the next change to the tab, at the latest with streamed answers (roadmap, "Streaming Q&A answers
+  to the screen").
 
 ### OB-22: Unnumbered source chips are named with the shortened file name, and chips of one passage look alike
 
