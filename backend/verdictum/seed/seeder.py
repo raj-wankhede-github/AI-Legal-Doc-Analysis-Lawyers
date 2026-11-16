@@ -40,6 +40,7 @@ from verdictum.models import (
     Draft,
     DraftVersion,
     Firm,
+    Hearing,
     Job,
     QAExchange,
     Template,
@@ -50,6 +51,7 @@ from verdictum.schemas.analysis import AnalysisRequest
 from verdictum.schemas.cases import CaseCreate, MemberCreate
 from verdictum.schemas.common import clean_text, normalize_email
 from verdictum.schemas.drafts import DraftCreate, DraftRevise, DraftVersionCreate
+from verdictum.schemas.hearings import HearingCreate
 from verdictum.schemas.qa import QARequest
 from verdictum.security import mfa
 from verdictum.security.passwords import hash_password
@@ -109,6 +111,7 @@ from verdictum.seed.data import (
     SAMPLE_DOCUMENTS_UPLOADED,
     TAXONOMY,
     FirmSpec,
+    HearingSpec,
     Moment,
     UserSpec,
 )
@@ -117,6 +120,7 @@ from verdictum.services import admin as admin_service
 from verdictum.services import analysis as analysis_service
 from verdictum.services import audit, drafting, legal_profiles
 from verdictum.services import cases as case_service
+from verdictum.services import hearings as hearing_service
 from verdictum.services import qa as qa_service
 from verdictum.services import templates as template_service
 from verdictum.services.ingestion.pipeline import accept_upload
@@ -183,6 +187,18 @@ class Timeline:
             if day.weekday() < 5:
                 days -= 1
         return datetime.combine(day, clock_time(hour, minute), tzinfo=UTC)
+
+    def day(self, offset: int) -> date:
+        """The working day (Monday to Friday) ``offset`` working days after :attr:`today` (before it when
+        negative; ``0`` is today, a weekend today included)."""
+        day = self.today
+        step = timedelta(days=1 if offset > 0 else -1)
+        remaining = abs(offset)
+        while remaining > 0:
+            day += step
+            if day.weekday() < 5:
+                remaining -= 1
+        return day
 
     def mark(self, moment: Moment) -> None:
         self.anchors.append((utcnow(), self.at(moment)))
@@ -351,7 +367,7 @@ class Seeder:
 
         for case_spec in spec.cases:
             self.timeline.mark(case_spec.opened)
-            self.create_case(
+            case = self.create_case(
                 db,
                 seeded,
                 case_spec.request(),
@@ -359,7 +375,33 @@ class Seeder:
                 members=case_spec.members,
                 status=case_spec.status,
             )
+            if case_spec.hearings:
+                self.add_hearings(db, seeded, case, case_spec.hearings, created_by=case_spec.created_by)
         return seeded
+
+    def add_hearings(
+        self,
+        db: Session,
+        seeded: SeededFirm,
+        case: Case,
+        hearings: Sequence[HearingSpec],
+        *,
+        created_by: str,
+    ) -> None:
+        """The case's hearing diary, like ``POST /cases/{id}/hearings`` (validated, audited, committed)."""
+        creator = seeded.users[created_by]
+        for spec in hearings:
+            body = HearingCreate.model_validate(
+                {
+                    "hearing_date": self.timeline.day(spec.days),
+                    "hearing_time": spec.time,
+                    "purpose": spec.purpose,
+                    "outcome": spec.outcome,
+                }
+            )
+            hearing_service.create_hearing(db, case=case, actor=creator, data=body.model_dump())
+        db.commit()
+        self.say(f"    hearings: {len(hearings)}")
 
     def seed_hungarian_defaults(self, db: Session, seeded: SeededFirm, auth: AuthContext) -> None:
         """The Hungarian categories (like ``POST /api/admin/taxonomy``: validated, audited and committed per
@@ -913,6 +955,7 @@ class Seeder:
                 ("created_at", "started_at", "completed_at"),
             ),
             (select(QAExchange).where(QAExchange.firm_id == firm_id), ("created_at",)),
+            (select(Hearing).where(Hearing.firm_id == firm_id), ("created_at", "updated_at")),
             (select(Draft).where(Draft.firm_id == firm_id), ("created_at", "updated_at")),
             (select(DraftVersion).where(DraftVersion.firm_id == firm_id), ("created_at",)),
             (

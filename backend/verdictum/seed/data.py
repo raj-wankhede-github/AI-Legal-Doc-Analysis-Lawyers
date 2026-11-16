@@ -35,6 +35,20 @@ Moment = tuple[int, int, int]
 
 
 @dataclass(frozen=True)
+class HearingSpec:
+    """A hearing of a demo case, dated relative to the seed day so that the diary always has past and coming
+    hearings (India profile)."""
+
+    days: int
+    """Working days (Monday to Friday) from the seed day: negative for a past hearing, 0 for today."""
+    time: str | None
+    """The court's local time ``HH:MM`` (Asia/Kolkata), or ``None`` when not known."""
+    purpose: str
+    outcome: str | None = None
+    """What happened (past hearings only)."""
+
+
+@dataclass(frozen=True)
 class UserSpec:
     email: str
     full_name: str
@@ -67,6 +81,11 @@ class CaseSpec:
     status: str = "open"
     content_language: str | None = None
     """Case language; ``None`` = the firm default (Hungarian firms: ``hu``)."""
+    court: Mapping[str, str] | None = None
+    """Court details (India profile): ``court_name`` to ``opposing_advocate``; ``filing_date`` is a fixed
+    fictional ISO day."""
+    hearings: tuple[HearingSpec, ...] = ()
+    """The hearing diary (India profile), oldest first."""
 
     def request(self) -> CaseCreate:
         """The ``POST /api/cases`` body (validated like a request)."""
@@ -81,6 +100,8 @@ class CaseSpec:
         }
         if self.content_language is not None:
             fields["content_language"] = self.content_language
+        if self.court is not None:
+            fields.update(self.court)
         return CaseCreate.model_validate(fields)
 
 
@@ -298,6 +319,23 @@ FIRM_C: Final = FirmSpec(
             opened=(24, 5, 15),
             touched=(6, 8, 40),
             members=((ADMIN_C, "editor"),),
+            court={
+                "court_name": "District Consumer Disputes Redressal Commission, Pune (fictional)",
+                "court_case_number": "CC/412/2026",
+                "cnr_number": "MHPU130004122026",
+                "court_hall": "2",
+                "filing_date": "2026-09-21",
+                "opposing_advocate": "Adv. Nikhil Bapat",
+            },
+            hearings=(
+                HearingSpec(
+                    days=-8,
+                    time="11:00",
+                    purpose="Admission",
+                    outcome="Complaint admitted; notice issued to the opposite party for the next date.",
+                ),
+                HearingSpec(days=3, time="11:00", purpose="Written version of the opposite party"),
+            ),
         ),
         CaseSpec(
             title="State v. Amit Pawar – regular bail",
@@ -314,6 +352,25 @@ FIRM_C: Final = FirmSpec(
             opened=(19, 9, 50),
             touched=(3, 10, 5),
             members=((CLERK_C, "editor"),),
+            court={
+                "court_name": "Court of Sessions, Pune (fictional)",
+                "court_case_number": "Bail Application 1187/2026",
+                "cnr_number": "MHPU010011872026",
+                "judge_name": "Additional Sessions Judge, Court No. 12 (fictional)",
+                "court_hall": "12",
+                "filing_date": "2026-10-05",
+                "opposing_advocate": "Additional Public Prosecutor (fictional)",
+            },
+            hearings=(
+                HearingSpec(
+                    days=-3,
+                    time="14:30",
+                    purpose="Say of the prosecution",
+                    outcome="Adjourned: the prosecution sought time to file its say on the bail application.",
+                ),
+                HearingSpec(days=1, time="11:30", purpose="Arguments on bail"),
+                HearingSpec(days=9, time=None, purpose="Order on the bail application"),
+            ),
         ),
         CaseSpec(
             title="Mulshi Valley v. Kulkarni – summary suit (alternative remedy)",
