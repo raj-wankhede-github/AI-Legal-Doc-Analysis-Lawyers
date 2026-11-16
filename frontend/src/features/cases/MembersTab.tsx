@@ -11,6 +11,7 @@ import {
   Table,
   Text,
   Title,
+  Tooltip,
 } from '@mantine/core';
 import { IconInfoCircle, IconLogout, IconTrash, IconUserPlus, IconUserShield } from '@tabler/icons-react';
 import { useMemo, useState, type FormEvent } from 'react';
@@ -175,7 +176,11 @@ export interface MembersTabProps {
   caseData: CaseDetail;
 }
 
-/** Case members: list, change role, remove (owners and firm admins), add member. */
+/**
+ * Case members: list, change role, remove (owners and firm admins), add member. The only owner of a case can be
+ * neither demoted nor removed (the server answers `409 last_owner`), so their row offers only *Owner* and a
+ * disabled *Remove*, with the hint to make another member owner first.
+ */
 export function MembersTab({ caseData }: MembersTabProps) {
   const { t } = useTranslation('cases');
   const roleOptions = useRoleOptions();
@@ -186,6 +191,8 @@ export function MembersTab({ caseData }: MembersTabProps) {
   const [actionError, setActionError] = useState<unknown>(null);
   const isMember = caseData.my_role !== null;
   const canManage = caseData.my_role === 'owner' || isAdmin;
+  const ownerCount = caseData.members.filter((member) => member.role === 'owner').length;
+  const lastOwnerRoleOptions = roleOptions.map((option) => ({ ...option, disabled: option.value !== 'owner' }));
 
   const changeRole = (member: CaseMember, role: CaseRole): void => {
     if (role === member.role) return;
@@ -245,6 +252,7 @@ export function MembersTab({ caseData }: MembersTabProps) {
                 <Table.Tbody>
                   {caseData.members.map((member) => {
                     const isMe = member.user.id === me?.id;
+                    const lastOwner = member.role === 'owner' && ownerCount === 1;
                     return (
                       <Table.Tr key={member.user.id} data-testid="member-row" data-user-id={member.user.id}>
                         <Table.Td>
@@ -276,9 +284,11 @@ export function MembersTab({ caseData }: MembersTabProps) {
                                 const value = event.currentTarget.value;
                                 if (isCaseRole(value)) changeRole(member, value);
                               }}
-                              data={roleOptions}
+                              data={lastOwner ? lastOwnerRoleOptions : roleOptions}
                               disabled={updateMember.isPending}
                               w={170}
+                              description={lastOwner ? t('members.last_owner_hint') : undefined}
+                              inputWrapperOrder={['label', 'input', 'description', 'error']}
                             />
                           ) : (
                             <Badge variant="light" color="navy">
@@ -288,19 +298,25 @@ export function MembersTab({ caseData }: MembersTabProps) {
                         </Table.Td>
                         {canManage ? (
                           <Table.Td ta="right">
-                            <ConfirmButton
-                              danger
-                              variant="subtle"
-                              size="compact-sm"
-                              leftSection={<IconTrash size={14} aria-hidden="true" />}
-                              aria-label={t('members.remove_label', { name: member.user.full_name })}
-                              confirmTitle={t('members.remove')}
-                              confirmMessage={t('members.remove_confirm', { name: member.user.full_name })}
-                              confirmLabel={t('members.remove')}
-                              onConfirm={() => remove(member)}
-                            >
-                              {t('members.remove')}
-                            </ConfirmButton>
+                            {/* A disabled button gets no pointer events: the wrapper carries the hint. */}
+                            <Tooltip label={t('members.last_owner_hint')} disabled={!lastOwner}>
+                              <span style={{ display: 'inline-block' }}>
+                                <ConfirmButton
+                                  danger
+                                  variant="subtle"
+                                  size="compact-sm"
+                                  leftSection={<IconTrash size={14} aria-hidden="true" />}
+                                  aria-label={t('members.remove_label', { name: member.user.full_name })}
+                                  confirmTitle={t('members.remove')}
+                                  confirmMessage={t('members.remove_confirm', { name: member.user.full_name })}
+                                  confirmLabel={t('members.remove')}
+                                  onConfirm={() => remove(member)}
+                                  disabled={lastOwner}
+                                >
+                                  {t('members.remove')}
+                                </ConfirmButton>
+                              </span>
+                            </Tooltip>
                           </Table.Td>
                         ) : (
                           <Table.Td ta="right">

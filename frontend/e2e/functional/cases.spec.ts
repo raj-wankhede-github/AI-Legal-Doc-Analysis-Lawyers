@@ -562,15 +562,22 @@ test('31 case team: a viewer, then an editor, then removed', async ({ page, brow
     });
 
     await test.step('the last owner cannot give up the owner role', async () => {
-      const [refused] = await Promise.all([
-        apiResponse(page, 'PATCH', `${membersPath}/${lawyer.id}`),
-        roleOf(lawyer.full_name).selectOption('editor'),
-      ]);
-      expect(refused.status(), 'demoting the only owner').toBe(409);
-      await expect(page.locator('[role="alert"][data-error-code="last_owner"]')).toContainText(
-        tr('errors:last_owner'),
-      );
-      await expect(roleOf(lawyer.full_name), 'the role shown after the refusal').toHaveValue('owner');
+      // The page offers the only owner no lower role and no removal, with a hint (FU-42) ...
+      const own = memberRow(page, lawyer.id);
+      await expect(roleOf(lawyer.full_name)).toHaveValue('owner');
+      for (const role of ['editor', 'viewer']) {
+        await expect(roleOf(lawyer.full_name).locator(`option[value="${role}"]`), `the ${role} option`).toBeDisabled();
+      }
+      await expect(own.getByText(tr('cases:members.last_owner_hint'), { exact: true })).toBeVisible();
+      const removeOwn = tr('cases:members.remove_label', { name: lawyer.full_name });
+      await expect(own.getByRole('button', { name: removeOwn, exact: true })).toBeDisabled();
+      // ... and the server still refuses a request that bypasses the page.
+      const demoted = await api(page, `${membersPath}/${lawyer.id}`, { method: 'PATCH', json: { role: 'editor' } });
+      expect(demoted.status, 'demoting the only owner').toBe(409);
+      expect(demoted.code).toBe('last_owner');
+      const removed = await api(page, `${membersPath}/${lawyer.id}`, { method: 'DELETE' });
+      expect(removed.status, 'removing the only owner').toBe(409);
+      expect(removed.code).toBe('last_owner');
       const stored = await apiJson<CaseDetail>(page, `/api/cases/${caseId}`);
       expect(stored.members.find((member) => member.user.id === lawyer.id)?.role).toBe('owner');
     });

@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-41 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-42 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,24 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-42: Keep the last owner of a case from being demoted or removed in the interface
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Members* tab of a case (`frontend/src/features/cases/`; the server's check in
-  `backend/verdictum/services/cases.py`).
-- **Priority:** Low.
-- **Today:** the role select and *Remove* of a case's only owner are enabled. Choosing *Editor* for the sole owner
-  calls the server, which refuses (`409 last_owner`, shown as "A case must have at least one owner."), and the tab
-  shows the generic red box "An error occurred" with a reference ID, as for an unexpected failure.
-- **Why it matters:** a rule the interface knows in advance reads as a system error.
-- **Proposal:** disable the role select's lower roles and *Remove* for the last owner, with a short hint ("Make
-  another member owner first"); keep the server check as it is.
-- **Size:** Small.
-- **How to check it once done:** a Vitest case of the members tab with one and with two owners; journey 31 (case
-  team) still green.
-- **Where it is referenced:** this file only.
 
 ### FU-43: Readable line breaks of PDF text in the document viewer
 
@@ -272,6 +254,31 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-42: Keep the last owner of a case from being demoted or removed in the interface
+
+- **Status:** Done (2026-11-16, pull request #71). In a case's *Members* tab (`MembersTab.tsx`) the only owner's role
+  select offers *Editor* and *Viewer* disabled, with the hint "Make another member owner first." under it (its
+  accessible description) and as the tooltip of the disabled *Remove*; the server's `409 last_owner` check is
+  unchanged and still shown translated when the page is out of date. Journey 31 checks the disabled options, the hint
+  and the disabled *Remove*, then sends the PATCH and DELETE through the API and expects `409 last_owner`. Checked
+  with the new cases of `MembersTab.test.tsx` (one owner guarded, two owners free, a stale page shows the server's
+  409); the two old cases that demoted or removed the only owner through the interface were replaced, since the
+  interface now prevents it.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Members* tab of a case (`frontend/src/features/cases/`; the server's check in
+  `backend/verdictum/services/cases.py`).
+- **Priority:** Low.
+- **Today:** the role select and *Remove* of a case's only owner are enabled. Choosing *Editor* for the sole owner
+  calls the server, which refuses (`409 last_owner`, shown as "A case must have at least one owner."), and the tab
+  shows the generic red box "An error occurred" with a reference ID, as for an unexpected failure.
+- **Why it matters:** a rule the interface knows in advance reads as a system error.
+- **Proposal:** disable the role select's lower roles and *Remove* for the last owner, with a short hint ("Make
+  another member owner first"); keep the server check as it is.
+- **Size:** Small.
+- **How to check it once done:** a Vitest case of the members tab with one and with two owners; journey 31 (case
+  team) still green.
+- **Where it is referenced:** this file only.
 
 ### FU-41: Let an administrator change a user's e-mail address
 

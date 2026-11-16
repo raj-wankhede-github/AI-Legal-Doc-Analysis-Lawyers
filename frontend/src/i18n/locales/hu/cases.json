@@ -186,6 +186,7 @@
     "remove": "Eltávolítás",
     "remove_label": "Eltávolítás az ügyből: {{name}}",
     "remove_confirm": "Biztosan eltávolítja {{name}} felhasználót az ügyből? Ezután nem fér hozzá az ügy tartalmához.",
+    "last_owner_hint": "Előbb tegyen tulajdonossá egy másik tagot.",
     "removed": "{{name}} eltávolítva az ügyből.",
     "add_title": "Tag hozzáadása",
     "user": "Felhasználó",

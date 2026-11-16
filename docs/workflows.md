@@ -113,7 +113,7 @@ The case type and procedural stage must be **active taxonomy items** of the firm
 | **Who** | The case `owner`, or a firm `admin` (even without membership; admins may add themselves) |
 | **Where** | Tagok (Members) tab (`frontend/src/features/cases/MembersTab.tsx`). The picker lists the firm's active users from `GET /api/users/directory`. |
 | **API** | `POST /api/cases/{id}/members`, `PATCH /api/cases/{id}/members/{userId}`, `DELETE /api/cases/{id}/members/{userId}` |
-| **Rules** | Deactivated users cannot be added (`409 user_inactive`). Duplicates are refused (`409 already_member`). The last owner cannot be removed or demoted (`409 last_owner`). Any member may remove themselves. |
+| **Rules** | Deactivated users cannot be added (`409 user_inactive`). Duplicates are refused (`409 already_member`). The last owner cannot be removed or demoted (`409 last_owner`): the tab offers the only owner no lower role and a disabled *Remove*, with the hint "Make another member owner first." Any member may remove themselves. |
 
 ### 2.2.1 Keep the hearing diary (India profile)
 

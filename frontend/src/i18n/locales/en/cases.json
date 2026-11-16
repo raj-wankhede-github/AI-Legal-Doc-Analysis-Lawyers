@@ -186,6 +186,7 @@
     "remove": "Remove",
     "remove_label": "Remove {{name}} from the case",
     "remove_confirm": "Are you sure you want to remove {{name}} from the case? They will lose access to its content.",
+    "last_owner_hint": "Make another member owner first.",
     "removed": "{{name}} has been removed from the case.",
     "add_title": "Add a member",
     "user": "User",
