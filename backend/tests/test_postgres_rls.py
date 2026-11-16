@@ -77,7 +77,7 @@ from verdictum.models import (
     Template,
     User,
 )
-from verdictum.services.search import search_statement
+from verdictum.services.search import search_all_statement, search_statement
 from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, sql_unicode_literal
 from verdictum.worker import run_maintenance
 
@@ -612,6 +612,26 @@ def test_fts_search_under_rls_uses_an_index(rls_env: RlsEnv, profile: str) -> No
         )  # documents WHY the GIN index is bypassed under RLS
     finally:
         leak.close()
+
+
+@pytest.mark.parametrize("profile", sorted(SEARCH_PROFILES))
+def test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only(
+    rls_env: RlsEnv, profile: str
+) -> None:
+    """``GET /api/search`` (FU-35): the statement over the user's member cases finds the chunks of the
+    tenant's case of each profile; another firm's user and firm ids find nothing under this tenant (the
+    application's firm filter and RLS both)."""
+    languages, query, _ = SEARCH_PROFILES[profile]
+    a, b = rls_env.firm_a, rls_env.firm_b
+    with rls_env.app_engine.connect() as conn, conn.begin():
+        _set_tenant_sql(conn, a.firm_id)
+        statement = search_all_statement(query, languages, firm_id=a.firm_id, user_id=a.user_id)
+        assert statement is not None
+        rows = list(conn.execute(statement))
+        assert {row.id for row in rows} == _expected_chunks(profile, a)
+        assert {row.case_id for row in rows} == {a.case_id}
+        other = search_all_statement(query, languages, firm_id=b.firm_id, user_id=b.user_id)
+        assert list(conn.execute(other)) == []
 
 
 @pytest.mark.parametrize("profile", sorted(SEARCH_PROFILES))

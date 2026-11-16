@@ -12,6 +12,7 @@ import { LoadingState } from '../components/LoadingState';
 import { PageHeader } from '../components/PageHeader';
 import { CasesTable } from '../features/cases/CasesTable';
 import { CreateCaseModal } from '../features/cases/CreateCaseModal';
+import { SearchAllCases } from '../features/documents/SearchAllCases';
 
 const PAGE_SIZE = 25;
 const MAX_QUERY_LENGTH = 200;
@@ -27,7 +28,10 @@ function parsePage(raw: string | null): number {
   return Math.max(1, Number(raw));
 }
 
-/** `/cases` — searchable, filterable case list with the "Új ügy" dialog. */
+/**
+ * `/cases` — the search across the documents of the user's cases, and the searchable, filterable case list with
+ * the "Új ügy" dialog.
+ */
 export default function CasesPage() {
   const { t } = useTranslation('cases');
   const { me } = useAuth();
@@ -108,6 +112,8 @@ export default function CasesPage() {
           ) : undefined
         }
       />
+
+      <SearchAllCases />
 
       <Card>
         <Stack gap="md">

@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 and FU-35 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,28 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-35: Search the documents of all one's cases at once
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** search (`backend/verdictum/services/search.py`, `GET /api/cases/{id}/search`); a new page or a search box
-  in the header.
-- **Priority:** Medium.
-- **Today:** the full-text search works inside one case only (*Documents* › *Search the documents*). The search box
-  of *Cases* matches the case title, number, client and opposing party (`list_cases` in
-  `backend/verdictum/services/cases.py`), not document text. A lawyer looking for a clause, a name or an invoice
-  number across matters opens each case and searches again.
-- **Why it matters:** "where did we see this counterparty or clause before?" is a daily question in a firm.
-- **Proposal:** `GET /api/search?q=` over the documents of the cases the user is a member of (an administrator's
-  non-member cases stay out, as their documents do today), both tenant layers (firm filter and case membership in
-  the query, RLS underneath); hits grouped by case with the snippet, the document, the location and a link that
-  opens the viewer as a case hit does. Each chunk keeps the search configuration of its language. The per-case
-  statements and results stay as recorded (`GOLDEN_HU_SQL`, `search_without_devanagari_digits.json`).
-- **Size:** Medium.
-- **How to check it once done:** backend tests (membership, another firm, a viewer, mixed Hungarian, English and
-  Devanagari cases, the per-case golden statements unchanged), a frontend test of the result list, and a journey.
-- **Where it is referenced:** this file only.
 
 ### FU-36: Leave possible duplicates out of the AI context
 
@@ -411,6 +389,38 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-35: Search the documents of all one's cases at once
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/search?q=` searches the documents of every case the
+  caller is a member of (administrators too: only their member cases, as document access works), in any case status,
+  with the firm filter and the memberships in the query and Row-Level Security underneath (`services/search.py`). It
+  runs the per-case search statements, so each chunk matches and ranks as in its own case, and returns the best hits
+  overall with their case's id, title, number and status, plus the words left out as too common. The per-case
+  statements and their goldens did not change. The *Cases* page has a card *Search the documents of your cases*
+  (`features/documents/SearchAllCases.tsx`) that groups the hits by case, each opening the viewer as a case search
+  hit does; the case-list search box is unchanged. Checked with the 11 tests of the new
+  `backend/tests/test_search_all.py`, the new PostgreSQL test
+  `test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only` of `test_postgres_rls.py`,
+  `test_search_service.py` (goldens unchanged) and two new cases of `pages/__tests__/CasesPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** search (`backend/verdictum/services/search.py`, `GET /api/cases/{id}/search`); a new page or a search box
+  in the header.
+- **Priority:** Medium.
+- **Today:** the full-text search works inside one case only (*Documents* › *Search the documents*). The search box
+  of *Cases* matches the case title, number, client and opposing party (`list_cases` in
+  `backend/verdictum/services/cases.py`), not document text. A lawyer looking for a clause, a name or an invoice
+  number across matters opens each case and searches again.
+- **Why it matters:** "where did we see this counterparty or clause before?" is a daily question in a firm.
+- **Proposal:** `GET /api/search?q=` over the documents of the cases the user is a member of (an administrator's
+  non-member cases stay out, as their documents do today), both tenant layers (firm filter and case membership in
+  the query, RLS underneath); hits grouped by case with the snippet, the document, the location and a link that
+  opens the viewer as a case hit does. Each chunk keeps the search configuration of its language. The per-case
+  statements and results stay as recorded (`GOLDEN_HU_SQL`, `search_without_devanagari_digits.json`).
+- **Size:** Medium.
+- **How to check it once done:** backend tests (membership, another firm, a viewer, mixed Hungarian, English and
+  Devanagari cases, the per-case golden statements unchanged), a frontend test of the result list, and a journey.
+- **Where it is referenced:** this file only.
 
 ### FU-34: Export an analysis and the questions and answers to Word
 

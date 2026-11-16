@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { CaseSummary } from '../../api/cases';
+import type { SearchAllHit } from '../../api/documents';
 import type { Me } from '../../api/types';
 import { ADMIN, makeCaseDetail, makeCaseSummary } from '../../features/cases/__tests__/caseFixtures';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
 import { makeAdmin, makeIndiaFirm, makeMe, makeMeta, makeTaxonomy } from '../../test/fixtures';
-import { LocationDisplay, renderWithProviders } from '../../test/utils';
+import { enterText, LocationDisplay, renderWithProviders } from '../../test/utils';
 import CasesPage from '../CasesPage';
 
 const NEW_CASE_ID = 'c0ffee00-0000-4000-8000-0000000000ff';
@@ -284,6 +285,90 @@ describe('CasesPage', () => {
     await user.click(screen.getByRole('button', { name: 'New case' }));
     await user.click(screen.getByRole('combobox', { name: 'Case type' }));
     expect(await screen.findByRole('option', { name: 'Civil law' })).toBeInTheDocument();
+  });
+
+  it('searches the documents of all the cases at once, grouped by case, each hit opening the viewer', async () => {
+    const hit = (overrides: Partial<SearchAllHit>): SearchAllHit => ({
+      chunk_id: 'ch-1',
+      document_id: 'd-1',
+      filename: '01_vallalkozasi_szerzodes.pdf',
+      page_no: 3,
+      label: '3. oldal',
+      snippet: 'A késedelmi kötbér napi 242 500 Ft.',
+      highlights: [[12, 18]],
+      score: 0.9,
+      language: 'hu',
+      case: { id: 'case-a', title: 'Építő-Mester Kft. kontra Lakóház Zrt.', reference_no: 'KT/2026/0412', status: 'open' },
+      ...overrides,
+    });
+    const archived = { id: 'case-b', title: 'Régi bérleti vita', reference_no: null, status: 'archived' as const };
+    const api = setup();
+    api.on('GET', '/api/search', () =>
+      jsonResponse({
+        items: [
+          hit({}),
+          hit({ chunk_id: 'ch-2', document_id: 'd-2', filename: 'berlet.pdf', page_no: 1, label: '1. oldal', case: archived }),
+          hit({ chunk_id: 'ch-3', page_no: 5, label: '5. oldal' }),
+        ],
+        ignored_words: [],
+      }),
+    );
+    const { user } = render(makeAdmin());
+    await screen.findAllByTestId('case-row');
+    const form = screen.getByRole('search', { name: 'Keresés az ügyei dokumentumaiban' });
+    // An administrator is told that only their own cases are searched.
+    expect(screen.getByText(/Azokban az ügyekben, amelyeknek nem tagja, nem keres/)).toBeInTheDocument();
+    const input = within(form).getByRole('textbox', { name: 'Keresett kifejezés' });
+
+    await enterText(user, input, 'k');
+    await user.click(within(form).getByRole('button', { name: 'Keresés' }));
+    expect(within(form).getByText('Legalább 2 karaktert adjon meg.')).toBeInTheDocument();
+    expect(api.callsTo('GET', '/api/search')).toHaveLength(0);
+
+    await enterText(user, input, 'ötbér');
+    await user.click(within(form).getByRole('button', { name: 'Keresés' }));
+    const groups = await screen.findAllByTestId('search-all-case');
+    expect(api.callsTo('GET', '/api/search')[0]?.url.search).toBe('?q=k%C3%B6tb%C3%A9r&limit=31');
+    // The case list is not filtered by the document search.
+    expect(lastListQuery(api).has('q')).toBe(false);
+    expect(screen.getByTestId('search-all-summary')).toHaveTextContent('Találatok: 3 · Ügyek: 2');
+
+    expect(groups).toHaveLength(2);
+    const first = within(groups[0]!);
+    expect(first.getByRole('link', { name: 'Építő-Mester Kft. kontra Lakóház Zrt.' })).toHaveAttribute('href', '/cases/case-a');
+    expect(first.getByText('KT/2026/0412')).toBeInTheDocument();
+    const firstHits = first.getAllByTestId('search-result');
+    expect(firstHits).toHaveLength(2);
+    expect(
+      within(firstHits[1]!).getByRole('link', { name: 'Megnyitás a dokumentumban: 01_vallalkozasi_szerzodes.pdf, 5. oldal' }),
+    ).toHaveAttribute('href', '/cases/case-a/documents/d-1?page=5&chunk=ch-3&from=search');
+    const marks = within(firstHits[0]!).getByTestId('search-snippet').querySelectorAll('mark');
+    expect([...marks].map((mark) => mark.textContent)).toEqual(['kötbér']);
+
+    const second = within(groups[1]!);
+    expect(second.getByText('Archivált')).toBeInTheDocument();
+    expect(second.getByRole('link', { name: 'Megnyitás a dokumentumban: berlet.pdf, 1. oldal' })).toHaveAttribute(
+      'href',
+      '/cases/case-b/documents/d-2?page=1&chunk=ch-2&from=search',
+    );
+    expect(second.getByRole('list', { name: 'Találatok ebben az ügyben: Régi bérleti vita' })).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: 'Keresés törlése' })[0]!);
+    expect(screen.queryByTestId('search-all-case')).not.toBeInTheDocument();
+    expect(input).toHaveValue('');
+  });
+
+  it('says when nothing matches across the cases and why a common word is not searched', async () => {
+    const api = setup();
+    api.on('GET', '/api/search', () => jsonResponse({ items: [], ignored_words: ['mint'] }));
+    const { user } = render();
+    await screen.findAllByTestId('case-row');
+    const form = screen.getByRole('search', { name: 'Keresés az ügyei dokumentumaiban' });
+    expect(screen.queryByText(/nem tagja/)).not.toBeInTheDocument(); // not an administrator
+    await enterText(user, within(form).getByRole('textbox', { name: 'Keresett kifejezés' }), 'mint');
+    await user.click(within(form).getByRole('button', { name: 'Keresés' }));
+    expect(await screen.findByTestId('search-all-summary')).toHaveTextContent('Nincs találat erre: „mint”.');
+    expect(screen.getByTestId('search-all-common-words')).toHaveTextContent('mint');
   });
 
   it('maps server validation errors back onto the form', async () => {

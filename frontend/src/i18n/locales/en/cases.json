@@ -48,6 +48,14 @@
     "total": "Total: {{count}} cases",
     "pagination": "Pages"
   },
+  "document_search": {
+    "title": "Search the documents of your cases",
+    "description": "Finds a word, a name or a number in the documents of every case you are a member of.",
+    "admin_hint": "Cases you are not a member of are not searched, as their documents are not open to you.",
+    "results": "Results: {{count}} · Cases: {{cases}}",
+    "results_label": "Search results by case",
+    "case_hits": "Results in {{title}}"
+  },
   "create": {
     "title": "Create a new case",
     "intro": "Enter the basic case details. You can upload documents after the case has been created.",

@@ -48,6 +48,14 @@
     "total": "Összesen: {{count}} ügy",
     "pagination": "Oldalak"
   },
+  "document_search": {
+    "title": "Keresés az ügyei dokumentumaiban",
+    "description": "Szót, nevet vagy számot keres minden olyan ügy dokumentumaiban, amelynek Ön tagja.",
+    "admin_hint": "Azokban az ügyekben, amelyeknek nem tagja, nem keres, mert azok dokumentumai Ön előtt nem nyílnak meg.",
+    "results": "Találatok: {{count}} · Ügyek: {{cases}}",
+    "results_label": "Találatok ügyenként",
+    "case_hits": "Találatok ebben az ügyben: {{title}}"
+  },
   "create": {
     "title": "Új ügy létrehozása",
     "intro": "Adja meg az ügy alapadatait. A dokumentumokat a létrehozás után töltheti fel.",

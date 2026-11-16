@@ -61,6 +61,12 @@ Latin-digit query ``004512`` still finds only ``004512`` there.
 Results carry a plain-text snippet (~240 characters around the first hit, line breaks shown as spaces, ``…``
 where text was cut) and highlight offsets ``[start, end)`` relative to the snippet. No markup is ever added:
 the frontend renders the snippet as text.
+
+**Across cases** (:func:`run_search_all`, ``GET /api/search``): the same statements over the chunks of every
+case the user is a member of (firm filter and the user's case memberships in the query, RLS underneath), with
+the languages of those cases' ready documents, so each chunk keeps the search configuration of its language
+and its rank. Only the scope of the base query differs (:func:`_member_base_query`); the per-case statements
+stay as they are.
 """
 
 from __future__ import annotations
@@ -90,7 +96,7 @@ from sqlalchemy.orm import Session
 
 from verdictum.errors import validation_failed
 from verdictum.languages import CONTENT_LANGUAGES, SEARCH_PROFILE_OF, is_content_language
-from verdictum.models import Chunk, Document, DocumentPage
+from verdictum.models import Case, CaseMember, Chunk, Document, DocumentPage
 from verdictum.text.lexicon import DEVA_STOPWORDS, deva_stem
 from verdictum.text.scripts import (
     SEARCH_FOLD_FROM,
@@ -147,6 +153,7 @@ class SearchHit:
     highlights: list[tuple[int, int]]
     score: float
     language: str  # content language of the chunk (frontend: the snippet's lang attribute)
+    case_id: uuid.UUID | None = None  # set by the search across cases (run_search_all) only
 
 
 @dataclass(frozen=True)
@@ -650,6 +657,29 @@ def _base_query(firm_id: uuid.UUID | None, case_id: uuid.UUID | None) -> Any:
     )
 
 
+def _member_cases(firm_id: uuid.UUID, user_id: uuid.UUID) -> Any:
+    """The ids of the cases of ``firm_id`` that ``user_id`` is a member of (any case role): a ``Select``."""
+    return select(CaseMember.case_id).where(CaseMember.firm_id == firm_id, CaseMember.user_id == user_id)
+
+
+def _member_base_query(firm_id: uuid.UUID, user_id: uuid.UUID) -> Any:
+    """Chunks of the ready documents of every case ``user_id`` is a member of, with filename, page label and
+    the case id (a ``Select``): :func:`_base_query` with the user's memberships instead of one case. A firm
+    administrator gets their own cases only, as for every document read."""
+    return (
+        select(*_BASE_COLUMNS, Chunk.case_id)
+        .join(Document, Document.id == Chunk.document_id)
+        .join(DocumentPage, DocumentPage.id == Chunk.page_id)
+        .where(
+            Chunk.firm_id == firm_id,
+            Chunk.case_id.in_(_member_cases(firm_id, user_id)),
+            Document.firm_id == firm_id,
+            Document.case_id.in_(_member_cases(firm_id, user_id)),
+            Document.status == "ready",
+        )
+    )
+
+
 def _language_predicate(profile: SearchProfile) -> ColumnElement[bool]:
     """``chunks.language = 'en'`` / ``chunks.language IN ('hi', 'mr')``: literal SQL, equal to the partial
     index predicates. The codes come from :data:`~verdictum.languages.CONTENT_LANGUAGES`, never from input."""
@@ -747,13 +777,12 @@ def _with_prefix_arm(
     return match, rank
 
 
-def _hungarian_statement(
-    query: str, *, firm_id: uuid.UUID | None, case_id: uuid.UUID | None, limit: int
-) -> Any:
+def _hungarian_statement(query: str, base: Any, limit: int) -> Any:
     """The statement of a case whose ready documents are all Hungarian: the statement used before content
     languages existed (``websearch_to_tsquery`` on the ``hungarian`` vector, without a language predicate),
     OR the prefix arm, minus the exclusions by either rule (:func:`_with_prefix_arm`). With Devanagari digits
-    the Snowball match and rank take both digit forms (:func:`_either_digit_form`)."""
+    the Snowball match and rank take both digit forms (:func:`_either_digit_form`). ``base`` is the scope
+    (:func:`_base_query` or :func:`_member_base_query`)."""
     config: ColumnElement[Any] = literal_column(
         "'hungarian'::regconfig"
     )  # constant SQL, identical to the index expression
@@ -768,8 +797,7 @@ def _hungarian_statement(
     match, rank_expr = _with_prefix_arm(snowball, vector, config, _PrefixParams.of(parse_query(query)))
     rank = rank_expr.label("rank")
     return (
-        _base_query(firm_id, case_id)
-        .add_columns(rank)
+        base.add_columns(rank)
         .where(match)
         .order_by(rank.desc(), Document.created_at, Document.id, Chunk.chunk_index)
         .limit(limit)
@@ -802,9 +830,28 @@ def search_statement(
     ``q_latin``); its prefix arm has both forms anyway (:func:`parse_query`). The deva branch folds the
     digits on both sides.
     """
+    return _statement(query, languages, _base_query(firm_id, case_id), limit)
+
+
+def search_all_statement(
+    query: str,
+    languages: Iterable[str],
+    *,
+    firm_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int = DEFAULT_LIMIT,
+) -> Any | None:
+    """:func:`search_statement` over the chunks of every case ``user_id`` is a member of
+    (:func:`_member_base_query`, with a ``case_id`` column); ``languages`` are the content languages of those
+    cases' ready documents. ``None`` when nothing is left to search."""
+    return _statement(query, languages, _member_base_query(firm_id, user_id), limit)
+
+
+def _statement(query: str, languages: Iterable[str], base: Any, limit: int) -> Any | None:
+    """The search statement of :func:`search_statement` over the chunks of ``base``."""
     present = set(languages)
     if present == {"hu"}:
-        return _hungarian_statement(query, firm_id=firm_id, case_id=case_id, limit=limit)
+        return _hungarian_statement(query, base, limit)
     profiles = {profile_of(language) for language in present}
     forms = digit_forms(query)
     query_param: BindParameter[str] = bindparam("q", query)
@@ -848,8 +895,7 @@ def search_statement(
     )
     rank = rank_expr.label("rank")
     return (
-        _base_query(firm_id, case_id)
-        .add_columns(rank)
+        base.add_columns(rank)
         .where(or_(*(and_(predicate, match) for predicate, match, _ in branches)))
         .order_by(rank.desc(), Document.created_at, Document.id, Chunk.chunk_index)
         .limit(limit)
@@ -857,7 +903,9 @@ def search_statement(
 
 
 # --------------------------------------------------------------------------- backends
-def _hit(row: Row[Any], score: float, spans: list[tuple[int, int]]) -> SearchHit:
+def _hit(
+    row: Row[Any], score: float, spans: list[tuple[int, int]], case_id: uuid.UUID | None = None
+) -> SearchHit:
     snippet, highlights = build_snippet(row.text, spans)
     return SearchHit(
         chunk_id=row.id,
@@ -869,6 +917,7 @@ def _hit(row: Row[Any], score: float, spans: list[tuple[int, int]]) -> SearchHit
         highlights=highlights,
         score=score,
         language=row.language,
+        case_id=case_id,
     )
 
 
@@ -877,6 +926,20 @@ def _ready_languages(db: Session, firm_id: uuid.UUID, case_id: uuid.UUID) -> set
     stmt = (
         select(Document.content_language)
         .where(Document.firm_id == firm_id, Document.case_id == case_id, Document.status == "ready")
+        .distinct()
+    )
+    return set(db.scalars(stmt))
+
+
+def _member_ready_languages(db: Session, firm_id: uuid.UUID, user_id: uuid.UUID) -> set[str]:
+    """Content languages of the ready documents of every case ``user_id`` is a member of."""
+    stmt = (
+        select(Document.content_language)
+        .where(
+            Document.firm_id == firm_id,
+            Document.case_id.in_(_member_cases(firm_id, user_id)),
+            Document.status == "ready",
+        )
         .distinct()
     )
     return set(db.scalars(stmt))
@@ -906,15 +969,11 @@ def snowball_lexemes(db: Session, words: Iterable[str]) -> dict[SearchProfile, d
     return result
 
 
-def _search_postgres(
-    db: Session,
-    firm_id: uuid.UUID,
-    case_id: uuid.UUID,
-    queries: _ProfileQueries,
-    limit: int,
-    languages: set[str],
-) -> list[SearchHit]:
-    stmt = search_statement(queries.query, languages, firm_id=firm_id, case_id=case_id, limit=limit)
+_Match = tuple[Row[Any], float, list[tuple[int, int]]]  # (row, score, spans in the chunk text)
+
+
+def _postgres_matches(db: Session, stmt: Any | None, queries: _ProfileQueries) -> list[_Match]:
+    """The rows of a search statement with their rank and highlight spans."""
     if stmt is None:
         return []
     rows = list(db.execute(stmt))
@@ -930,7 +989,7 @@ def _search_postgres(
             )
     lexemes = snowball_lexemes(db, words) if words else {}
     return [
-        _hit(
+        (
             row,
             round(float(row.rank), 4),
             highlight_spans(
@@ -941,10 +1000,10 @@ def _search_postgres(
     ]
 
 
-def _search_python(
-    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, queries: _ProfileQueries, limit: int
-) -> list[SearchHit]:
-    stmt = _base_query(firm_id, case_id).order_by(Document.created_at, Document.id, Chunk.chunk_index)
+def _python_matches(db: Session, base: Any, queries: _ProfileQueries, limit: int) -> list[_Match]:
+    """The best ``limit`` chunks of ``base`` scored in Python (SQLite), in the order of the PostgreSQL
+    statement (score, then document order)."""
+    stmt = base.order_by(Document.created_at, Document.id, Chunk.chunk_index)
     heap: list[tuple[float, int, int, Row[Any], ChunkMatch]] = []
     for order, row in enumerate(db.execute(stmt.execution_options(yield_per=500))):
         parsed = queries.for_language(row.language)
@@ -959,7 +1018,7 @@ def _search_python(
         elif entry[:2] > heap[0][:2]:
             heapq.heapreplace(heap, entry)
     ranked = sorted(heap, key=lambda item: (-item[0], item[2]))
-    return [_hit(row, match.score, match.spans) for _, _, _, row, match in ranked]
+    return [(row, match.score, match.spans) for _, _, _, row, match in ranked]
 
 
 @dataclass(frozen=True)
@@ -970,27 +1029,45 @@ class SearchResult:
     ignored_words: list[str]
 
 
-def run_search(
-    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, q: str | None, limit: int = DEFAULT_LIMIT
-) -> SearchResult:
-    """Ranked hits for ``q`` among the ready documents of ``case_id`` (scoped to ``firm_id``), and the words
-    of the query that were skipped as stopwords."""
+def _prepare(q: str | None, limit: int) -> tuple[_ProfileQueries | None, int]:
+    """The query, parsed per profile on use (``None`` for one of invisible characters only), and the clamped
+    limit; 422 for an empty or too long query (:func:`validate_query`)."""
     query = normalize_query(validate_query(q)).strip()
-    limit = max(1, min(int(limit), MAX_LIMIT))
-    if not query:  # nothing but invisible characters
-        return SearchResult([], [])
-    queries = _ProfileQueries(query)
-    languages = _ready_languages(db, firm_id, case_id)
+    return (_ProfileQueries(query) if query else None), max(1, min(int(limit), MAX_LIMIT))
+
+
+def _ignored_words(queries: _ProfileQueries, languages: set[str]) -> list[str]:
+    """The stopwords of the query in the search profiles of ``languages``, in profile order."""
     profiles = {profile_of(language) for language in languages}
     ignored: list[str] = []
     for profile in _PROFILES:
         if profile in profiles:
             ignored = _union(ignored, queries.get(profile).ignored)
+    return ignored
+
+
+def _nothing_to_search_in_python(queries: _ProfileQueries) -> bool:
+    return queries.get("hungarian").is_empty and queries.get("deva").is_empty
+
+
+def run_search(
+    db: Session, firm_id: uuid.UUID, case_id: uuid.UUID, q: str | None, limit: int = DEFAULT_LIMIT
+) -> SearchResult:
+    """Ranked hits for ``q`` among the ready documents of ``case_id`` (scoped to ``firm_id``), and the words
+    of the query that were skipped as stopwords."""
+    queries, limit = _prepare(q, limit)
+    if queries is None:  # nothing but invisible characters
+        return SearchResult([], [])
+    languages = _ready_languages(db, firm_id, case_id)
+    ignored = _ignored_words(queries, languages)
     if db.get_bind().dialect.name == "postgresql":
-        return SearchResult(_search_postgres(db, firm_id, case_id, queries, limit, languages), ignored)
-    if queries.get("hungarian").is_empty and queries.get("deva").is_empty:
+        stmt = search_statement(queries.query, languages, firm_id=firm_id, case_id=case_id, limit=limit)
+        matches = _postgres_matches(db, stmt, queries)
+    elif _nothing_to_search_in_python(queries):
         return SearchResult([], ignored)
-    return SearchResult(_search_python(db, firm_id, case_id, queries, limit), ignored)
+    else:
+        matches = _python_matches(db, _base_query(firm_id, case_id), queries, limit)
+    return SearchResult([_hit(row, score, spans) for row, score, spans in matches], ignored)
 
 
 def search(
@@ -1000,16 +1077,73 @@ def search(
     return run_search(db, firm_id, case_id, q, limit).hits
 
 
+@dataclass(frozen=True)
+class CaseRef:
+    """The case of a hit of the search across cases."""
+
+    id: uuid.UUID
+    title: str
+    reference_no: str | None
+    status: str
+
+
+@dataclass(frozen=True)
+class SearchAllResult:
+    hits: list[SearchHit]  # each with its case_id, best first across all cases
+    cases: dict[uuid.UUID, CaseRef]  # the cases of the hits
+    # As in SearchResult, for the languages of the ready documents of all the user's cases.
+    ignored_words: list[str]
+
+
+def run_search_all(
+    db: Session, firm_id: uuid.UUID, user_id: uuid.UUID, q: str | None, limit: int = DEFAULT_LIMIT
+) -> SearchAllResult:
+    """Ranked hits for ``q`` among the ready documents of every case of ``firm_id`` that ``user_id`` is a
+    member of (any case role, any case status; a firm administrator's other cases stay out, as their
+    documents do), the best ``limit`` overall, with their cases and the skipped stopwords. Each chunk is
+    matched and ranked as in its own case's search."""
+    queries, limit = _prepare(q, limit)
+    if queries is None:
+        return SearchAllResult([], {}, [])
+    languages = _member_ready_languages(db, firm_id, user_id)
+    ignored = _ignored_words(queries, languages)
+    if db.get_bind().dialect.name == "postgresql":
+        stmt = search_all_statement(queries.query, languages, firm_id=firm_id, user_id=user_id, limit=limit)
+        matches = _postgres_matches(db, stmt, queries)
+    elif _nothing_to_search_in_python(queries):
+        return SearchAllResult([], {}, ignored)
+    else:
+        matches = _python_matches(db, _member_base_query(firm_id, user_id), queries, limit)
+    cases = _case_refs(db, firm_id, {row.case_id for row, _, _ in matches})
+    hits = [_hit(row, score, spans, row.case_id) for row, score, spans in matches if row.case_id in cases]
+    return SearchAllResult(hits, cases, ignored)
+
+
+def _case_refs(db: Session, firm_id: uuid.UUID, case_ids: set[uuid.UUID]) -> dict[uuid.UUID, CaseRef]:
+    """Title, reference number and status of ``case_ids`` (cases of ``firm_id`` only)."""
+    if not case_ids:
+        return {}
+    rows = db.execute(
+        select(Case.id, Case.title, Case.reference_no, Case.status).where(
+            Case.firm_id == firm_id, Case.id.in_(case_ids)
+        )
+    )
+    return {row.id: CaseRef(row.id, row.title, row.reference_no, row.status) for row in rows}
+
+
 __all__ = [
     "DEFAULT_LIMIT",
     "MAX_LIMIT",
     "MAX_QUERY_LENGTH",
     "SNIPPET_CHARS",
+    "CaseRef",
     "DigitForms",
     "ParsedQuery",
     "QueryTerm",
+    "SearchAllResult",
     "SearchHit",
     "SearchProfile",
+    "SearchResult",
     "build_snippet",
     "deva_tsquery",
     "digit_forms",
@@ -1017,7 +1151,10 @@ __all__ = [
     "match_text",
     "parse_query",
     "profile_of",
+    "run_search",
+    "run_search_all",
     "search",
+    "search_all_statement",
     "search_statement",
     "stem",
     "tokenize",

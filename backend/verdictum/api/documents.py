@@ -3,6 +3,8 @@
 All content endpoints require case membership (firm admins without membership get 404 like everybody else):
 
 * viewer: list/read documents, pages, chunks, search, download the original file (audited);
+* ``GET /search`` searches the documents of every case the caller is a member of (any case role), never
+  another case, for a firm admin neither;
 * editor: upload (rate limited to 100/hour per user), change a document's language (same bucket: every
   change runs OCR again);
 * owner: delete a document.
@@ -49,6 +51,9 @@ from verdictum.schemas.documents import (
     PageChunkRef,
     PageDetail,
     PageSummary,
+    SearchAllHitOut,
+    SearchAllResponse,
+    SearchHitCase,
     SearchHitOut,
     SearchResponse,
 )
@@ -378,20 +383,44 @@ def search_case(
 ) -> SearchResponse:
     case, _ = get_case_for_user(db, auth, case_id, "viewer")
     result = search_service.run_search(db, auth.firm_id, case.id, q, limit)
-    return SearchResponse(
-        ignored_words=result.ignored_words,
-        items=[
-            SearchHitOut(
-                chunk_id=hit.chunk_id,
-                document_id=hit.document_id,
-                filename=hit.filename,
-                page_no=hit.page_no,
-                label=hit.label,
-                snippet=hit.snippet,
-                highlights=hit.highlights,
-                score=hit.score,
-                language=hit.language,
+    return SearchResponse(ignored_words=result.ignored_words, items=[_hit_out(hit) for hit in result.hits])
+
+
+@router.get("/search", response_model=SearchAllResponse)
+def search_all_cases(
+    q: str = Query(..., max_length=search_service.MAX_QUERY_LENGTH),
+    limit: int = Query(search_service.DEFAULT_LIMIT, ge=1, le=search_service.MAX_LIMIT),
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> SearchAllResponse:
+    """The best hits for ``q`` among the documents of every case the caller is a member of (any case role and
+    status). A firm administrator's other cases stay out, as their documents do."""
+    result = search_service.run_search_all(db, auth.firm_id, auth.user_id, q, limit)
+    items: list[SearchAllHitOut] = []
+    for hit in result.hits:
+        case = result.cases[hit.case_id] if hit.case_id is not None else None
+        if case is None:
+            continue
+        items.append(
+            SearchAllHitOut(
+                **_hit_out(hit).model_dump(),
+                case=SearchHitCase(
+                    id=case.id, title=case.title, reference_no=case.reference_no, status=case.status
+                ),
             )
-            for hit in result.hits
-        ],
+        )
+    return SearchAllResponse(ignored_words=result.ignored_words, items=items)
+
+
+def _hit_out(hit: search_service.SearchHit) -> SearchHitOut:
+    return SearchHitOut(
+        chunk_id=hit.chunk_id,
+        document_id=hit.document_id,
+        filename=hit.filename,
+        page_no=hit.page_no,
+        label=hit.label,
+        snippet=hit.snippet,
+        highlights=hit.highlights,
+        score=hit.score,
+        language=hit.language,
     )

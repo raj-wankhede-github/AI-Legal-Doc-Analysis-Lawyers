@@ -293,6 +293,12 @@ export function isLowConfidence(confidence: number | null | undefined, language:
 // Search highlights
 // ---------------------------------------------------------------------------------------------
 
+/** A query typed in quotes (`"exact phrase"`), shown without them inside the message's own quotes. */
+export function displayQuery(query: string): string {
+  const quoted = /^["„“”](.+)["”“]$/u.exec(query);
+  return quoted?.[1] ?? query;
+}
+
 /** Validates `[[start, end], …]` from the API and converts it into ranges for highlighting. */
 export function toHighlightRanges(highlights: unknown): TextRange[] {
   if (!Array.isArray(highlights)) return [];

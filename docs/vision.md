@@ -536,7 +536,8 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
   `english` for English ones and a Devanagari-folded `simple` configuration with stem prefixes for Hindi and
   Marathi ones; Hungarian and English words also match by stem prefix, which the SQLite development database
   uses alone. It also supports `"exact phrases"`, `-exclusions` and identifiers such as
-  `EM-2026/0147`.
+  `EM-2026/0147`. The Cases page searches the documents of all of a user's cases at once, with the hits grouped
+  by case.
 - Digits are script-neutral: a query with Devanagari digits (`००४५१२`) also finds the number written in Latin
   digits (`004512`) in every language, and in Hindi and Marathi passages the two digit forms always match.
 - The list shows the first 20 hits and says so when more passages match (*Az első 20 találat. További

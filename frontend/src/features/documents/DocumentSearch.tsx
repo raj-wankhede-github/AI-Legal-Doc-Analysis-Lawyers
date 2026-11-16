@@ -11,7 +11,7 @@ import { FileName } from '../../components/FileName';
 import { buildHighlightSegments } from '../../components/highlight';
 import { LoadingState } from '../../components/LoadingState';
 import { usePageLabel } from '../../i18n/pageLabel';
-import { documentViewerPath, toHighlightRanges } from './documentUtils';
+import { displayQuery, documentViewerPath, toHighlightRanges } from './documentUtils';
 
 /**
  * Search snippet with highlighted hits. The snippet is untrusted document text: it is split
@@ -54,7 +54,8 @@ export function SnippetText({
   );
 }
 
-function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
+/** One search hit: the document (a link that opens the passage in the viewer as a search hit), its page and snippet. */
+export function SearchResult({ caseId, hit }: { caseId: string; hit: SearchHit }) {
   const { t } = useTranslation('documents');
   const pageLabel = usePageLabel();
   const page = pageLabel(hit.label);
@@ -103,12 +104,6 @@ function rememberSearch(queryClient: QueryClient, caseId: string, query: string)
   // Unobserved cache entries are garbage-collected after gcTime; this one lasts for the session.
   queryClient.setQueryDefaults(key, { gcTime: Infinity });
   queryClient.setQueryData(key, query);
-}
-
-/** A query typed in quotes (`"exact phrase"`), shown without them inside the message's own quotes. */
-function displayQuery(query: string): string {
-  const quoted = /^["„“”](.+)["”“]$/u.exec(query);
-  return quoted?.[1] ?? query;
 }
 
 /** Full-text search across the case documents, linking each hit to the viewer. */

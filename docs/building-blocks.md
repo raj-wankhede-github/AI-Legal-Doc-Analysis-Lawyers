@@ -311,8 +311,8 @@ an error).
 **Public interfaces:** `POST /api/cases/{case_id}/documents` (multipart with the optional field `language`,
 `editor` role; rate limit 100 per hour), `PATCH /api/documents/{document_id}` (change the content language and
 process the document again; `editor` role, same rate-limit bucket), `GET /api/documents/{document_id}`, `…/file`,
-`…/pages/{page_no}`, `GET /api/chunks/{chunk_id}`, `GET /api/cases/{case_id}/search`,
-`DELETE /api/documents/{document_id}` (`owner` role).
+`…/pages/{page_no}`, `GET /api/chunks/{chunk_id}`, `GET /api/cases/{case_id}/search`, `GET /api/search` (the
+documents of all the caller's member cases), `DELETE /api/documents/{document_id}` (`owner` role).
 
 **Search** (`services/search.py`): each passage is searched with the search profile of its content language
 (`languages.SEARCH_PROFILE_OF`: `hu` → `hungarian`, `en` → `english`, `hi` and `mr` → `deva`). The regconfig names,
@@ -341,8 +341,9 @@ PostgreSQL does not use the GIN indexes and filters through `ix_chunks_case_id` 
 
 **Owner tests:** `test_ingestion_validate.py`, `test_ingestion_extract.py`, `test_ingestion_normalize.py`,
 `test_ingestion_chunking.py`, `test_ingestion_pipeline.py`, `test_documents_api.py`, `test_storage.py`,
-`test_search_service.py`, `test_search_language_field.py`, `test_postgres_document_language.py` (marked
-`postgres`), `test_ocr_selftest.py`, `test_worker_ocr_packs.py`; frontend `features/documents/__tests__/`.
+`test_search_service.py`, `test_search_all.py`, `test_search_language_field.py`,
+`test_postgres_document_language.py` (marked `postgres`), `test_ocr_selftest.py`, `test_worker_ocr_packs.py`;
+frontend `features/documents/__tests__/`.
 
 > **Not yet implemented:** malware or antivirus scanning of uploads, and a user-facing "re-process document"
 > action in the same language (changing the content language re-processes the document; an administrator can

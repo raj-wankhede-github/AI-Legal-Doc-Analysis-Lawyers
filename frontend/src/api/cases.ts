@@ -296,7 +296,11 @@ export function useDeleteCase(caseId: string) {
     onSuccess: async () => {
       await queryClient.cancelQueries({ queryKey: caseKeys.detail(caseId) });
       queryClient.removeQueries({ queryKey: caseKeys.detail(caseId) });
-      await queryClient.invalidateQueries({ queryKey: caseKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: caseKeys.lists() }),
+        // The search across the user's cases (`documentKeys.searchAllPrefix`) may hold hits of the deleted case.
+        queryClient.invalidateQueries({ queryKey: ['search-all'] }),
+      ]);
     },
   });
 }

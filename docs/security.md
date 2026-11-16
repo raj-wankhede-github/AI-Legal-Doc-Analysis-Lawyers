@@ -301,6 +301,7 @@ account for the whole browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-p
 | Template placeholders: allow-list, single pass, no evaluation | `services/templates.py` | `test_templates_render.py::test_unknown_placeholders_are_never_evaluated`, `::test_replacement_values_are_not_rescanned`, `::test_pathological_input_is_linear_and_safe` |
 | DOCX exports write untrusted text as plain runs; no e-mails in metadata | `services/docx_export.py` (drafts), `services/docx_export_results.py` (analysis runs, questions and answers) | `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses`; `test_docx_export_results.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses` |
 | Search snippets are plain text | `services/search.py` | `test_search_service.py::test_snippet_contains_no_markup_and_html_is_literal` |
+| The search across one's cases (`GET /api/search`) reads the cases the caller is a member of only (a firm admin's other cases and other firms' cases never match): the statement filters by `firm_id` and the caller's `case_members` rows itself, RLS underneath | `services/search.py::run_search_all`, `api/documents.py::search_all_cases` | `test_search_all.py::test_only_the_member_cases_of_the_user_are_searched`, `::test_an_administrator_searches_only_the_cases_they_are_a_member_of`, `::test_search_endpoint_access`, `test_postgres_rls.py::test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only` |
 | SPA renders untrusted text as inert text; lint bans HTML sinks | `frontend/eslint.config.js` (`FORBIDDEN_SYNTAX`, `no-eval`, `no-script-url`) | `frontend/src/components/__tests__/SourceDrawer.test.tsx`, `frontend/src/features/analysis/__tests__/AnalysisTab.test.tsx`, `frontend/src/features/qa/__tests__/QATab.test.tsx` ("renders markup … as inert text") |
 | Open-redirect-safe `next` parameter | `frontend/src/auth/redirect.ts::safeNextPath` | `frontend/src/auth/__tests__/redirect.test.ts` |
 | A tab's own sign-out leaves no return address, also after Back or Forward, and another account never follows the previous account's `next` (since 2026-11-05) | `frontend/src/api/auth.ts` (`markSignedOutHere`, `signedOutHere`, `returnPathOwner`), `auth/RequireAuth.tsx`, `pages/LoginPage.tsx`, `pages/MfaPage.tsx` | `layout/__tests__/AppLayout.test.tsx` (*what a sign-out leaves in the address bar*), `api/__tests__/auth.test.tsx`, `auth/__tests__/RequireAuth.test.tsx`, `pages/__tests__/MfaPage.test.tsx`; browser journey 19 |
@@ -424,6 +425,9 @@ flowchart TD
   misused silently.
 - Firm admins get case **metadata** and member management without membership. This applies only where an
   endpoint opts in with `allow_admin_metadata=True`; case **content** always needs membership.
+- The search across one's cases (`GET /api/search`, `services/search.py::run_search_all`) has no case id to
+  check: its statement filters the chunks and documents by `firm_id` and by the caller's own `case_members`
+  rows in the query itself, so a firm admin's other cases and other firms' cases never match (RLS underneath).
 - AI context selection (`ai/context.py::select_passages`) filters by case **and** firm (defaulting to the
   session tenant). Only `ready` documents of that one case reach a prompt.
 - Background jobs carry ids only (payload ≤ 4 KB). The handler session is scoped with
@@ -664,6 +668,7 @@ only from the case role.
 |---|---|:-:|:-:|:-:|
 | Create a case (creator becomes owner) | `POST /api/cases` | Yes | Yes | No (403) |
 | List cases | `GET /api/cases` | all firm cases (`my_role` may be null); own memberships with `mine=true` | own memberships | own memberships |
+| Search the documents of all one's cases at once (any case role and status) | `GET /api/search` | own memberships only | own memberships | own memberships |
 | View case metadata without membership | `GET /api/cases/{id}` | Yes (metadata only) | No (404) | No (404) |
 | Manage members of any firm case (including adding themselves; audited `self_added`) | `POST/PATCH/DELETE /api/cases/{id}/members…` | Yes | owner only | owner only |
 | Read templates | `GET /api/templates`, `GET /api/templates/{id}` | Yes (inactive too) | Yes | Yes |

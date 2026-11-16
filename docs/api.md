@@ -205,7 +205,7 @@ Field limits for each endpoint are listed in its details below.
   - `GET /api/admin/audit`
   - `GET /api/admin/jobs`
 - **Limit only.** `GET /api/cases/{id}/analyses` and `GET /api/cases/{id}/qa` take `?limit=` (1–200, default 100) without an offset and return a plain array, newest first.
-- **Search.** `GET /api/cases/{id}/search` takes `?limit=` (1–50, default 20) and returns `{"items": [...], "ignored_words": [...]}` without a total. The web client asks for 21 hits and shows 20, so it can say "First 20 results" when more passages match.
+- **Search.** `GET /api/cases/{id}/search` and `GET /api/search` take `?limit=` (1–50, default 20) and return `{"items": [...], "ignored_words": [...]}` without a total. The web client asks for 21 hits of a case and shows 20, so it can say "First 20 results" when more passages match; across the cases it asks for 31 and shows 30.
 - **Plain arrays.** All other list endpoints return a plain JSON array without paging.
 
 ### 1.7 Rate limits
@@ -723,6 +723,7 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 | DELETE | `/api/documents/{document_id}` | Full; case `owner` | yes | — | 204 |
 | GET | `/api/chunks/{chunk_id}` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/cases/{case_id}/search` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/search` | Full; the caller's member cases (`viewer+`) | — | — | 200 |
 
 **`POST /api/cases/{case_id}/documents`**
 
@@ -797,6 +798,14 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
   - **Indexes:** the migrations create one GIN index per configuration (`hungarian` for all chunks, partial ones for English and for Hindi/Marathi chunks) and one on the `simple` vector of all chunks for the prefix match (migration `0003`), but under row-level security the planner filters through the case index `ix_chunks_case_id` instead ([Data model §6](data-model.md#6-postgresql-only-objects-created-by-the-migration)).
   - **SQLite** uses a Python fallback with prefix matching, with each passage's language.
 - **Errors:** `422` for an empty query.
+
+**`GET /api/search`**
+
+- **Query:** as for `GET /api/cases/{case_id}/search`: `q` (required, 1–200 characters, the same syntax) and `limit` (1–50, default 20).
+- **Scope:** the `ready` documents of every case the caller is a member of, with any case role and in any case status (open, closed, archived). A firm administrator's search leaves out the cases they are not a member of, as for every document read; there is no case id to check, so the statement itself filters the chunks and documents by the caller's firm and their own case memberships (RLS underneath on PostgreSQL). Not rate limited, like the case search.
+- **Returns:** `{items: [{chunk_id, document_id, filename, page_no, label, snippet, highlights, score, language, case: {id, title, reference_no, status}}], ignored_words: [...]}`: the best `limit` hits over all those cases, best first. Every passage is matched and ranked exactly as in its own case's search (the same statements, with the scope of the caller's cases instead of one case, and the languages of all those cases' documents), so a hit has the snippet, highlights and score of the case search. `ignored_words` lists the stopwords of a language of any of those cases' documents. The web client groups the hits by case (`frontend/src/features/documents/SearchAllCases.tsx`).
+- **Performance:** under row-level security the planner reaches the chunks through the case and firm indexes, as for a case search, so one search costs about as much as searching each of the caller's cases once.
+- **Errors:** `422` for an empty or too long query or a `limit` outside 1–50.
 
 ### 2.7 Guided analysis
 
@@ -1430,7 +1439,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
 | Cases and members | `test_cases_api.py` |
-| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_language_field.py` |
+| Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_all.py`, `test_search_language_field.py` |
 | Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |
 | Q&A | `test_qa_api.py`, `test_qa_citations.py`, `test_docx_export_results.py` (Word export) |
