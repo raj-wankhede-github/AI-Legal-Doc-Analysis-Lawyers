@@ -39,6 +39,27 @@ export function useTaxonomyOptions() {
   return { ...options, isPending: taxonomyQuery.isPending, error: taxonomyQuery.error, refetch: taxonomyQuery.refetch };
 }
 
+/**
+ * Case type / procedural stage options of the case list's filters: the active items, then the deactivated ones
+ * (cases keep a deactivated key), labelled with `inactiveLabel` ("Labour law (inactive)").
+ */
+export function useTaxonomyFilterOptions(inactiveLabel: (label: string) => string) {
+  const taxonomyQuery = useTaxonomy();
+  const { i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const data = taxonomyQuery.data;
+  return useMemo(() => {
+    const withInactive = (active: readonly Tax[] | undefined, inactive: readonly Tax[] | undefined): SelectOption[] => [
+      ...toOptions(active, language),
+      ...toOptions(inactive, language).map((option) => ({ ...option, label: inactiveLabel(option.label) })),
+    ];
+    return {
+      caseTypes: withInactive(data?.case_types, data?.inactive?.case_types),
+      stages: withInactive(data?.procedural_stages, data?.inactive?.procedural_stages),
+    };
+  }, [data, language, inactiveLabel]);
+}
+
 /** Analysis runs of a case (step + status only) for the workflow stepper. Members only. */
 export function useCaseAnalysesProgress(caseId: string, enabled: boolean) {
   return useQuery({

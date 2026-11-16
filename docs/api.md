@@ -594,10 +594,11 @@ Router: `backend/verdictum/api/cases.py` · Service: `backend/verdictum/services
 
 **`GET /api/cases`**
 
-- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `mine` (boolean, default `false`), `limit`, `offset`.
+- **Query:** `status` (`open` | `closed` | `archived`), `q` (≤ 200 characters), `mine` (boolean, default `false`), `case_type` and `stage` (taxonomy keys, `^[a-z0-9][a-z0-9_]*$`, at most 64 characters), `sort` (`updated` (default), `title`, `reference_no`, `client`, `case_type`, `stage`, `next_hearing`), `order` (`asc` | `desc`), `limit`, `offset`. Other values give `422 validation_error`.
 - **Visibility:** a firm admin sees every case of the firm; everybody else sees the cases they are a member of. `mine=true` limits a firm admin to their own cases as well, so `total` counts them (the dashboard's tiles read every page of `?status=open&mine=true&limit=200`).
 - **Search:** `q` is a case-insensitive substring match on title, reference number (`ügyszám`), client and opposing party.
-- **Order:** most recently updated first.
+- **Filters:** `case_type` and `stage` filter by the case's case type and procedural stage key, a deactivated category too; a key no case has finds nothing (no error).
+- **Order:** by default most recently updated first, as before the sort existed. `sort` picks the column and `order` the direction; without `order`, `updated` is newest first and every other column ascending. Text columns (`title`, `reference_no`, `client` = the client name) compare lower-cased with the database's `lower()` (SQLite folds ASCII letters only, so a title starting with an accented letter sorts after the ASCII ones there); `case_type` and `stage` follow the order the administrator gave the firm's categories (`taxonomy_items.sort_order`, then the key); `next_hearing` sorts by the day of the case's first hearing from today on and exists only in firms with a hearing diary (India; elsewhere `422 validation_error` with `fields.sort = ["not_available"]`). Empty values (no case number, no client, no next hearing) come last in both directions; ties fall back to the most recent change, then the id.
 - **Returns:** `{items: [CaseSummary], total}`. `CaseSummary` is `{id, title, reference_no, case_type, procedural_stage, status, client_name, content_language, my_role, document_count, next_hearing, created_at, updated_at}`. `content_language` is the case language (`hu`, `en`, `hi`, `mr`). `my_role` is `null` for an admin who is not a member. `next_hearing` is `{id, hearing_date, hearing_time}` of the case's first hearing from today on (the firm's timezone; `hearing_time` `HH:MM` or `null`), or `null`: always `null` in a firm without a hearing diary (Hungarian firms), where no hearing query runs.
 
 **`POST /api/cases`**
@@ -1455,7 +1456,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Several accounts in one browser: add, list, switch, sign out with promotion, sign out of all, the 3-account limit, the tampered `vd_accounts` cookie, the stale-tab guard (`409 account_changed`), kept alive by use | `test_switch_account.py`; `test_postgres_switch_account.py` (marked `postgres`: switch, keep-alive, sign-out and sign-out of all across two firms as the RLS-bound application role) |
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
-| Cases and members | `test_cases_api.py` |
+| Cases and members | `test_cases_api.py`, `test_cases_list_sort.py` |
 | Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_all.py`, `test_search_language_field.py` |
 | Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |

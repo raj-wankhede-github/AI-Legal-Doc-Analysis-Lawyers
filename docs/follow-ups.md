@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-38 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-39 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,23 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-39: Sort the cases list and filter it by case type and stage
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Cases* (`frontend/src/pages/CasesPage.tsx`; `list_cases` in `backend/verdictum/services/cases.py`).
-- **Priority:** Low (matters once a lawyer has many cases).
-- **Today:** the list is ordered by last change (`updated_at` descending) and filters by status and a text search;
-  the column headers (title, number, client, type, stage, role, documents, last updated) cannot be clicked, and
-  there is no filter by case type, procedural stage or "my role". Pages hold 25 cases.
-- **Why it matters:** with dozens of matters, finding "all my employment cases at first instance" needs filters.
-- **Proposal:** sortable headers (`aria-sort`), and filters for case type and stage from the firm's taxonomy, kept
-  in the address like `status` and `q`; `sort`, `case_type` and `stage` parameters of `GET /api/cases`.
-- **Size:** Small.
-- **How to check it once done:** backend tests of the parameters (and of a deactivated taxonomy item), Vitest cases
-  for the headers and filters, the visual baseline of the list if it is one of the key screens.
-- **Where it is referenced:** this file only.
 
 ### FU-40: Name the case, the document or draft and the user in the Jobs list
 
@@ -328,6 +311,30 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-39: Sort the cases list and filter it by case type and stage
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/cases` takes `sort` (`updated`, `title`, `reference_no`,
+  `client`, `case_type`, `stage`, and `next_hearing` in firms with the hearing diary), `order` (`asc`, `desc`; without
+  it the last change is newest first and every other column ascending), `case_type` and `stage` (category keys);
+  invalid values give 422, empty values sort last, ties fall back to the last change. Case type and stage sort by the
+  firm's own category order. The *Cases* page has sortable headers (`aria-sort`) and *Case type* and *Procedural
+  stage* filters next to the status filter, kept in the address like `status` and `q`; *Clear filters* resets the
+  filters and keeps the sort. Checked with the new `backend/tests/test_cases_list_sort.py`, `test_cases_api.py` and
+  new cases of `CasesPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Cases* (`frontend/src/pages/CasesPage.tsx`; `list_cases` in `backend/verdictum/services/cases.py`).
+- **Priority:** Low (matters once a lawyer has many cases).
+- **Today:** the list is ordered by last change (`updated_at` descending) and filters by status and a text search;
+  the column headers (title, number, client, type, stage, role, documents, last updated) cannot be clicked, and
+  there is no filter by case type, procedural stage or "my role". Pages hold 25 cases.
+- **Why it matters:** with dozens of matters, finding "all my employment cases at first instance" needs filters.
+- **Proposal:** sortable headers (`aria-sort`), and filters for case type and stage from the firm's taxonomy, kept
+  in the address like `status` and `q`; `sort`, `case_type` and `stage` parameters of `GET /api/cases`.
+- **Size:** Small.
+- **How to check it once done:** backend tests of the parameters (and of a deactivated taxonomy item), Vitest cases
+  for the headers and filters, the visual baseline of the list if it is one of the key screens.
+- **Where it is referenced:** this file only.
 
 ### FU-38: Copy a template
 

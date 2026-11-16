@@ -49,7 +49,11 @@ Title = Annotated[
 OptionalLine = Annotated[str, StringConstraints(max_length=300), AfterValidator(clean_text)]
 ReferenceNo = Annotated[str, StringConstraints(max_length=100), AfterValidator(clean_text)]
 Description = Annotated[str, StringConstraints(max_length=20_000), AfterValidator(_clean_multiline)]
-TaxonomyKey = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_]*$")]
+TAXONOMY_KEY_PATTERN = r"^[a-z0-9][a-z0-9_]*$"
+TaxonomyKey = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=TAXONOMY_KEY_PATTERN)]
+# Sort keys and orders of GET /api/cases (services/cases.CASE_SORTS).
+CaseSort = Literal["updated", "title", "reference_no", "client", "case_type", "stage", "next_hearing"]
+SortOrder = Literal["asc", "desc"]
 
 # Days the API accepts for court and hearing dates: old Indian cases run for decades.
 MIN_DAY = date(1950, 1, 1)
@@ -197,12 +201,14 @@ __all__ = [
     "MAX_DAY",
     "MIN_DAY",
     "NON_NULLABLE_UPDATE_FIELDS",
+    "TAXONOMY_KEY_PATTERN",
     "CaseCounts",
     "CaseCreate",
     "CaseDetail",
     "CaseList",
     "CaseMemberOut",
     "CaseRole",
+    "CaseSort",
     "CaseStatus",
     "CaseSummary",
     "CaseUpdate",
@@ -212,4 +218,5 @@ __all__ = [
     "MemberUpdate",
     "NextHearing",
     "OptionalLine",
+    "SortOrder",
 ]

@@ -378,7 +378,11 @@ The cases list is `CasesPage.tsx`, with `CasesTable.tsx` and `CreateCaseModal.ts
 
 - A searchable, paginated table with the columns *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*,
   *Eljárási szakasz*, *Saját szerepkör*, *Dokumentumok* and *Utoljára módosítva*.
-- The status filter defaults to *Nyitott*; *Összes* shows every status. Filters live in the URL. A page
+- The column headers *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*, *Eljárási szakasz*, *Utoljára módosítva*
+  (and *Következő tárgyalás* in an India-profile firm) sort the list; a second click turns the order around, and
+  the sorted header carries `aria-sort`. Next to the status filter, a case type and a procedural stage filter
+  offer the firm's categories in the interface language (deactivated ones marked as such).
+- The status filter defaults to *Nyitott*; *Összes* shows every status. Filters and the sort live in the URL. A page
   number past the last page (an old link, or cases closed in the meantime) moves to the last page that
   exists.
 - Members see their own cases. Administrators see every case of the firm; where they are not a member,

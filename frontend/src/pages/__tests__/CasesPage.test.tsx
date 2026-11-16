@@ -70,6 +70,78 @@ describe('CasesPage', () => {
     expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
   });
 
+  it('sorts by a clicked column header, kept in the address, and turns the order around on a second click', async () => {
+    const api = setup();
+    const { user, router } = render(makeMe(), '/cases?page=2');
+    const table = await screen.findByRole('table');
+    // The default sort (last change, newest first) is not sent and marks its header.
+    expect(lastListQuery(api).has('sort')).toBe(false);
+    expect(lastListQuery(api).has('order')).toBe(false);
+    const updated = within(table).getByRole('columnheader', { name: 'Utoljára módosítva' });
+    expect(updated).toHaveAttribute('aria-sort', 'descending');
+    // Role and document count are not sortable.
+    expect(within(within(table).getByRole('columnheader', { name: 'Saját szerepkör' })).queryByRole('button')).toBeNull();
+
+    await user.click(within(table).getByRole('button', { name: 'Ügy megnevezése' }));
+    await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('title'));
+    expect(lastListQuery(api).has('order')).toBe(false); // ascending is the title's own order
+    expect(router.state.location.search).toBe('?sort=title'); // back to the first page
+    expect(within(table).getByRole('columnheader', { name: 'Ügy megnevezése' })).toHaveAttribute('aria-sort', 'ascending');
+    expect(updated).not.toHaveAttribute('aria-sort');
+
+    await user.click(within(table).getByRole('button', { name: 'Ügy megnevezése' }));
+    await waitFor(() => expect(lastListQuery(api).get('order')).toBe('desc'));
+    expect(router.state.location.search).toBe('?sort=title&order=desc');
+    expect(within(table).getByRole('columnheader', { name: 'Ügy megnevezése' })).toHaveAttribute('aria-sort', 'descending');
+
+    await user.click(within(table).getByRole('button', { name: 'Utoljára módosítva' }));
+    await waitFor(() => expect(lastListQuery(api).has('sort')).toBe(false));
+    expect(router.state.location.search).toBe('');
+    await user.click(within(table).getByRole('button', { name: 'Utoljára módosítva' }));
+    await waitFor(() => expect(lastListQuery(api).get('order')).toBe('asc'));
+    expect(router.state.location.search).toBe('?order=asc');
+  });
+
+  it('filters by case type and procedural stage from the address, labelled in the UI language', async () => {
+    const api = setup();
+    const { user, router } = render(makeMe(), '/cases?stage=elsofoku&page=3&sort=client&order=desc');
+    await screen.findAllByTestId('case-row');
+    expect(lastListQuery(api).get('stage')).toBe('elsofoku');
+    expect(lastListQuery(api).get('sort')).toBe('client');
+    expect(lastListQuery(api).get('order')).toBe('desc');
+    expect(screen.getByRole('combobox', { name: 'Eljárási szakasz szerinti szűrés' })).toHaveValue('Elsőfokú eljárás');
+
+    await chooseOption(user, 'Ügytípus szerinti szűrés', 'Munkajog');
+    await waitFor(() => expect(lastListQuery(api).get('case_type')).toBe('munkajog'));
+    expect(lastListQuery(api).get('stage')).toBe('elsofoku');
+    const params = new URLSearchParams(router.state.location.search);
+    expect([params.get('case_type'), params.get('stage'), params.get('page')]).toEqual(['munkajog', 'elsofoku', null]);
+  });
+
+  it('clears the case type and stage filters with the other filters, and keeps the sort', async () => {
+    setup([]);
+    const { user, router } = render(makeMe(), '/cases?case_type=munkajog&stage=elsofoku&sort=title');
+    expect(await screen.findByText('Nincs a szűrésnek megfelelő ügy.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Szűrők törlése' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?sort=title'));
+  });
+
+  it('sorts by the next hearing in an India-profile firm only', async () => {
+    const api = setup([makeCaseSummary({ content_language: 'en' })]);
+    const { user, unmount } = render(makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const table = await screen.findByRole('table');
+    await user.click(within(table).getByRole('button', { name: 'Next hearing' }));
+    await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('next_hearing'));
+    expect(within(table).getByRole('columnheader', { name: 'Next hearing' })).toHaveAttribute('aria-sort', 'ascending');
+    unmount();
+
+    // A Hungarian firm has no such column: an address with it lists by the default order.
+    const hungarian = setup();
+    render(makeMe(), '/cases?sort=next_hearing');
+    await screen.findAllByTestId('case-row');
+    expect(lastListQuery(hungarian).has('sort')).toBe(false);
+  });
+
   it('lists cases with localised taxonomy labels, my role and a link to each case', async () => {
     const api = setup([
       makeCaseSummary(),
