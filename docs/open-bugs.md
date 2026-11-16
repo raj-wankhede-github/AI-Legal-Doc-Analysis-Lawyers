@@ -43,11 +43,30 @@ Fields of an entry:
 
 ## Open
 
-No defect is open. OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, was fixed the next day at the product
-owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker stack of `main` in
+OB-28 was found on 2026-11-17 in the capture of the English screenshots. OB-27, found on 2026-11-16 in the work on
+FU-34 to FU-48, was fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker stack of `main` in
 Chrome), were fixed that day (all under "Closed"); the add-on features found in that scan are FU-34 to FU-44 in
 [follow-ups.md](follow-ups.md). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
 `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+
+### OB-28: At 1440 px the case list of an Indian firm runs past its card
+
+- **Status:** Open.
+- **Found:** 2026-11-17, in the capture of the English screenshots (Indian screenshot 01).
+- **Area:** `frontend/src/features/cases/CasesTable.tsx` (the case list of the *Cases* page).
+- **Severity:** Low.
+- **Description:** in a firm with a hearing diary the table has ten columns since the *Next hearing* column of the
+  hearing diary (pull request #68) and the sort buttons of FU-39. At a 1440 px wide window the table is wider than its
+  card: the last column, *Last updated*, is cut at the card's right edge ("12 Nov 2…") and needs a sideways scroll of
+  the table (`Table.ScrollContainer`, `minWidth` 960). Hungarian firms have nine columns and fit.
+- **Impact:** the date of the last change is hidden until the user scrolls the table sideways; nothing is lost.
+- **How to reproduce:** sign in as the Indian demo firm's administrator, open *Cases* in a 1440 × 900 window, or look at
+  `docs/images/screenshots-in/en/01-cases-list.png`.
+- **Workaround:** scroll the table sideways, or widen the window.
+- **Where it is referenced:** [screenshots.md](screenshots.md) (the caption of Indian screenshot 01).
+- **Proposed fix:** let the case-number, case-type and stage columns take less width (shorter headers or a smaller
+  minimum width), or show *Next hearing* and *Last updated* in one column; check the layout at 1280 and 1440 px.
+- **Revisit:** with the next change to the case list.
 
 ## Closed
 
