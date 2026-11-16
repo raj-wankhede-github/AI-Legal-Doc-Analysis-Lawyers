@@ -52,18 +52,18 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 |---|---:|---|---|---|
 | `common` | 158 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 98 | API error codes, password rules | MT, review pending | MT, review pending |
+| `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 227 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
 | `documents` | 133 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
-| `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
-| `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
+| `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
+| `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 484 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 486 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,707** | | | |
+| **Total** | **1,715** | | | |
 
-The 1,707 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,715 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -110,7 +110,7 @@ and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
 keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible
 description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint
-of administrators). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -317,6 +317,22 @@ az Ön címének módosítását." and "… A telepítés üzemeltetője tudja m
 इंस्टॉलेशन के संचालक, या इंस्टॉलेशनच्या संचालक, *a telepítés üzemeltetője*). The Hindi and Marathi texts are
 machine-written, **native review pending**; the Hungarian ones were written with the English ones.
 
+The Hindi and Marathi texts of the 8 keys of the Word export of analysis runs and of the questions and answers of
+2026-11-16 (FU-34) are machine-written, **native review pending**; the Hungarian ones were written with the English
+ones. *Export to Word* is the drafts' own `drafts:export_docx` in each language (Hindi "Word में निर्यात करें", Marathi
+"Word मध्ये निर्यात करा", Hungarian "Exportálás Word-be"). They are `analysis:actions.export_docx`,
+`analysis:actions.export_hint` ("Download this result with its sources as an editable Word document (.docx).", Hindi "इस
+परिणाम को इसके स्रोतों सहित संपादन योग्य Word दस्तावेज़ (.docx) के रूप में डाउनलोड करें।", Marathi "हा निकाल त्याच्या
+स्रोतांसह संपादनयोग्य Word दस्तऐवज (.docx) म्हणून डाउनलोड करा."), `qa:export_docx`, `qa:export_hint`, `qa:copy_answer`
+("Copy the answer with its sources", Hindi "उत्तर को उसके स्रोतों सहित कॉपी करें", Marathi "उत्तर त्याच्या स्रोतांसह
+कॉपी करा", Hungarian "A válasz másolása a forrásaival"), the audit labels `admin:audit.actions.analysis_exported` and
+`qa_exported` ("Analysis exported (DOCX)", Hindi "विश्लेषण निर्यात किया गया (DOCX)", Marathi "विश्लेषण निर्यात केले
+(DOCX)"; "Questions and answers exported (DOCX)", Hindi "प्रश्न और उत्तर निर्यात किए गए (DOCX)", Marathi "प्रश्नोत्तरे
+निर्यात केली (DOCX)", built like `draft_exported`) and `errors:analysis_not_succeeded` ("Only a successfully completed
+analysis can be exported.", Hindi "केवल सफलतापूर्वक पूरा हुआ विश्लेषण ही निर्यात किया जा सकता है।", Marathi "केवळ
+यशस्वीपणे पूर्ण झालेले विश्लेषणच निर्यात करता येते."). Hindi sentences end with the danda and Marathi ones with the full
+stop.
+
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
 `backend/verdictum/services/draft_emails.py` (`TEXTS`, one `DraftEmailTexts` per language): the titles (Hindi
@@ -366,6 +382,15 @@ letters so that their stored form is exactly the file's. They are shown as page 
 demo stack with `VERDICTUM_OCR_VISION_FALLBACK=true`, never in the interface bundles; `backend/tests/test_ai_demo.py`
 checks their marker, their sentence ends and that ingestion stores them unchanged, and
 `backend/tests/test_ingestion_pipeline.py` that each is detected as its own language (no `language_mismatch`).
+
+**Texts outside the interface bundles: the Word export of analysis runs and of questions and answers.** The headings and
+labels of these exports (2026-11-16, FU-34) are written in the language of the result, from
+`backend/verdictum/services/docx_export_results.py` (`RESULT_LABELS`, one `ResultLabels` per language). They are the
+interface's own texts of the analysis and Q&A tabs and of `common:support.*` and `common:source.deleted_badge` in that
+language, so the file reads like the screen; `backend/tests/test_docx_export_results.py` checks that they stay equal to
+the bundles, and the Hindi and Marathi sentence ends. The only text of the export alone is the heading of an exchange,
+*Question {n}*: Hindi and Marathi "प्रश्न {n}", Hungarian "{n}. kérdés", machine-written in Hindi and Marathi, **native
+review pending**. Keep `RESULT_LABELS` in step when one of those interface texts changes.
 
 ## 2. Where the texts live and how they load
 

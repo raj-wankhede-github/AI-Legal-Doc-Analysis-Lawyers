@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerQuote, isUncitedBlock, numberCitations } from '../citations';
+import { answerPlainText, answerQuote, isUncitedBlock, numberCitations } from '../citations';
 import { normalizeExchange, normalizeExchangeList } from '../normalize';
 import { feeExchange, handoverCitation, handoverExchange, priceCitation, remarksCitation } from './fixtures';
 
@@ -27,6 +27,20 @@ describe('numberCitations', () => {
     const { blocks } = numberCitations(feeExchange.answer.blocks);
     expect(blocks.map(isUncitedBlock)).toEqual([false, false, true]);
     expect(isUncitedBlock({ text: '   ', citations: [] })).toBe(false);
+  });
+});
+
+describe('answerPlainText', () => {
+  it('puts the citation numbers where the chips stand, before the trailing whitespace', () => {
+    const numbered = numberCitations([
+      { text: 'A díj 48 500 000 Ft.\n\n', citations: [priceCitation] },
+      { text: 'Az átadás július 14-én volt', citations: [handoverCitation, remarksCitation] },
+      { text: ', észrevétel nélkül. ', citations: [remarksCitation] },
+      { text: 'Forrás nélküli mondat.  ', citations: [] },
+    ]);
+    expect(answerPlainText(numbered)).toBe(
+      'A díj 48 500 000 Ft.[1]\n\nAz átadás július 14-én volt[2][3], észrevétel nélkül.[3] Forrás nélküli mondat.',
+    );
   });
 });
 

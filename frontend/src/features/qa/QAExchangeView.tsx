@@ -3,10 +3,16 @@ import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
 import { Fragment, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { QAExchange } from '../../api/qa';
-import { SourceChip } from '../../components';
+import { CopyTextButton, SourceChip } from '../../components';
 import { useFormatters } from '../../i18n/format';
 import { usePageLabel } from '../../i18n/pageLabel';
-import { answerQuote, isUncitedBlock, numberCitations, splitTrailingWhitespace } from './citations';
+import {
+  answerPlainText,
+  answerQuote,
+  isUncitedBlock,
+  numberCitations,
+  splitTrailingWhitespace,
+} from './citations';
 import { QuestionBubble } from './QuestionBubble';
 
 export interface QAExchangeViewProps {
@@ -34,7 +40,8 @@ const CHIP_WRAPPER_STYLE = { display: 'inline-block', margin: '0 3px', verticalA
  * citation chips (shared {@link SourceChip}: hover shows the quote, click opens the passage in the
  * SourceDrawer). Parts without citations are flagged when the server reports uncited content.
  * A citation is block-level (its `cited_text` is the whole passage); the drawer highlights the words
- * of the passage that the answer block quotes ({@link answerQuote}).
+ * of the passage that the answer block quotes ({@link answerQuote}). *Copy* puts the answer with its citation
+ * numbers and its numbered sources ("1. file · location") on the clipboard.
  */
 export function QAExchangeView({ exchange, caseId, documentIds }: QAExchangeViewProps) {
   const { t } = useTranslation('qa');
@@ -42,6 +49,18 @@ export function QAExchangeView({ exchange, caseId, documentIds }: QAExchangeView
   const format = useFormatters();
   const numbered = useMemo(() => numberCitations(exchange.answer.blocks), [exchange.answer.blocks]);
   const hasText = numbered.blocks.some((block) => block.text.trim() !== '');
+  const sourceLines = numbered.sources.map(({ number, citation }) => ({
+    number,
+    text: t('source_line', {
+      number,
+      filename: citation.filename || '—',
+      page: pageLabel(citation.label) || '—',
+    }),
+  }));
+  const copyText = [
+    answerPlainText(numbered),
+    ...(sourceLines.length > 0 ? ['', t('sources'), ...sourceLines.map((line) => line.text)] : []),
+  ].join('\n');
 
   return (
     <Stack gap="xs" data-testid="qa-exchange" data-exchange-id={exchange.id}>
@@ -54,13 +73,16 @@ export function QAExchangeView({ exchange, caseId, documentIds }: QAExchangeView
       />
       <Paper withBorder p="md" radius="md" maw="94%" data-testid="qa-answer">
         <Stack gap="sm">
-          <Group gap={6}>
-            <ThemeIcon size="sm" variant="light" color="gold" radius="xl" aria-hidden="true">
-              <IconSparkles size={14} />
-            </ThemeIcon>
-            <Text size="sm" fw={600}>
-              {t('answer_label')}
-            </Text>
+          <Group justify="space-between" gap={6} wrap="nowrap">
+            <Group gap={6}>
+              <ThemeIcon size="sm" variant="light" color="gold" radius="xl" aria-hidden="true">
+                <IconSparkles size={14} />
+              </ThemeIcon>
+              <Text size="sm" fw={600}>
+                {t('answer_label')}
+              </Text>
+            </Group>
+            {hasText && <CopyTextButton value={copyText} label={t('copy_answer')} />}
           </Group>
 
           {hasText ? (
@@ -124,13 +146,9 @@ export function QAExchangeView({ exchange, caseId, documentIds }: QAExchangeView
               <Text size="xs" fw={600} c="dimmed" tt="uppercase">
                 {t('sources')}
               </Text>
-              {numbered.sources.map(({ number, citation }) => (
+              {sourceLines.map(({ number, text }) => (
                 <Text key={number} size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                  {t('source_line', {
-                    number,
-                    filename: citation.filename || '—',
-                    page: pageLabel(citation.label) || '—',
-                  })}
+                  {text}
                 </Text>
               ))}
             </Stack>

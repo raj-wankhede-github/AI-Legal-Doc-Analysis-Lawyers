@@ -63,8 +63,8 @@ Verdictum has two independent layers of roles. Both are enforced by the API; the
 
 | Case role | Can |
 |---|---|
-| `viewer` | Read everything in the case: documents, search, analyses, Q&A history, drafts, versions; download original files |
-| `editor` | Everything a viewer can, plus upload, run analyses, ask questions, create, edit and revise drafts, export to Word |
+| `viewer` | Read everything in the case: documents, search, analyses, Q&A history, drafts, versions; download original files; export analysis results and the Q&A history to Word |
+| `editor` | Everything a viewer can, plus upload, run analyses, ask questions, create, edit and revise drafts, export drafts to Word |
 | `owner` | Everything an editor can, plus edit or delete the case, manage members, delete documents and drafts, finalise or reopen drafts |
 
 Two rules matter in practice:
@@ -205,6 +205,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Preconditions** | At least one `ready` document with text (`409 no_documents_ready`); no run of the same step created in the last 2 hours still queued or running (`409 analysis_in_progress`); monthly AI budget not exhausted (`402 ai_budget_exceeded`); at most 30 AI requests per hour per user |
 | **Result** | The run becomes `succeeded` with a verified `result`. Every quoted source is checked against the cited passage on the server: exact match, or fuzzy match with number and negation guards. Each item is marked `supported`, `unverified` or `no_source`; unverified and unsourced items are flagged for review. See [AI pipeline](ai-pipeline.md). If a cited document is deleted later, its source chips turn grey and open the stored quote, and the review banner counts the statements concerned; the run's own counts do not change. |
 | **History** | Every run is kept. The step panel has a run-history selector. Running a step again creates a new run and does not overwrite the old one. |
+| **Export** | *Export to Word* in the footer of a succeeded result (any member, viewers too): `GET /api/analyses/{id}/export.docx`, audited `analysis.exported`. The A4 DOCX has the step's name, the case, who ran it and when, the model and prompt version, the AI-review notice, then every section of the result; each statement is followed by its support status and its sources ("file · location", the quote, verified or not, and *Document deleted* for a document removed since the run). It is written in the language of the result. See [api.md §2.7](api.md#27-guided-analysis). |
 | **Language** | Hungarian firms get the results in Hungarian. India-profile firms get them in the case language (English, Hindi or Marathi), whatever the documents are written in. Exception: the offline demo provider (`VERDICTUM_LLM_PROVIDER=demo`, the default) writes an India-profile firm's analyses in English whatever the case language, so a Hindi or Marathi case gets English results in the demo. Quotes always stay in the language and script of their document. The user's interface language does not change the output. |
 
 ### 2.7 Questions and answers
@@ -217,6 +218,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **Preconditions** | Same as analysis: ready text, AI budget, the shared rate limit of 30 per hour |
 | **Result** | Answer blocks with citations produced by the Claude citations feature and mapped back to document chunks on the server. If a block states facts without a citation, `has_uncited_content` is set and the UI warns the reader. Each numbered chip is named after its file and page for screen readers, and a chip whose document was deleted later is grey and opens the stored quote. |
 | **Failure** | AI errors are returned directly: `ai_unavailable` (503), `ai_refused` (422), `ai_output_truncated` (502), and so on. A usage row is recorded either way. |
+| **Copy and export** | Each answer has a *Copy* button: the answer with its citation numbers and its numbered sources ("1. file · location"). Once the case has an answer, *Export to Word* next to the tab's title downloads every exchange, oldest first (any member, viewers too): `GET /api/cases/{id}/qa/export.docx`, audited `qa.exported`, with each question, who asked it and when, the answer with its citation numbers and its numbered sources. |
 | **Language** | As for analysis: Hungarian for Hungarian firms, and the case language for India-profile firms, also when the question is asked in another language. Unlike analyses, demo answers follow the case language too. |
 
 ### 2.8 Generate a draft from a template
@@ -291,6 +293,8 @@ The exported document contains:
 - missing-information markers in bold red.
 
 Drafts in English, Hindi or Marathi are exported with these texts in their own language (in English: "AI-assisted draft – must be reviewed by an advocate" and "Sources"). A draft generated from a starter template carries an extra notice that an advocate must review it.
+
+A succeeded analysis run and the questions and answers of a case have Word exports of their own, open to viewers too ([2.6](#26-guided-analysis), [2.7](#27-questions-and-answers)).
 
 ### 2.12 Close, delete and clean up
 
@@ -542,8 +546,10 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Delete a document | `DELETE /api/documents/{id}` | any | owner | no (404) |
 | Run an analysis step | `POST /api/cases/{id}/analyses` | any | editor | no (404) |
 | Read analyses | `GET /api/cases/{id}/analyses`, `/analyses/{id}` | any | viewer | no (404) |
+| Export a succeeded analysis run to Word | `GET /api/analyses/{id}/export.docx` | any | viewer | no (404) |
 | Ask a question | `POST /api/cases/{id}/qa` | any | editor | no (404) |
 | Read the Q&A history | `GET /api/cases/{id}/qa` | any | viewer | no (404) |
+| Export the Q&A history to Word | `GET /api/cases/{id}/qa/export.docx` | any | viewer | no (404) |
 | Browse templates | `GET /api/templates…` | any (the list shows inactive templates to admins only; a single template is readable by id whatever its state) | n/a | n/a |
 | Create, replace, deactivate or permanently delete templates | `POST`, `PUT`, `DELETE /api/templates…` | admin | n/a | n/a |
 | Create a draft | `POST /api/cases/{id}/drafts` | any | editor | no (404) |
@@ -551,7 +557,7 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Edit, revise or rename a draft | `POST /drafts/{id}/versions`, `/revise`, `PATCH` | any | editor | no (404) |
 | Move a draft between `draft` and `in_review` | `PATCH /api/drafts/{id}` | any | editor | no (404) |
 | Finalise or reopen a final draft | `PATCH /api/drafts/{id}` | any | owner | no (404) |
-| Export a draft version to Word | `GET …/export.docx` | any | editor | no (404) |
+| Export a draft version to Word | `GET /api/drafts/{id}/versions/{n}/export.docx` | any | editor | no (404) |
 | Delete a draft | `DELETE /api/drafts/{id}` | any | owner | no (404) |
 | Firm directory, taxonomy, instance info | `GET /api/users/directory`, `/taxonomy`, `/meta` | any | n/a | n/a |
 | Own profile, password, MFA, sessions | `/api/auth/*` | any | n/a | n/a |

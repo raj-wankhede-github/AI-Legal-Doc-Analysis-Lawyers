@@ -41,7 +41,9 @@
     "next_step": "Tovább: {{step}}",
     "go_to_documents": "Ugrás a dokumentumokhoz",
     "expand_all": "Összes kinyitása",
-    "collapse_all": "Összes becsukása"
+    "collapse_all": "Összes becsukása",
+    "export_docx": "Exportálás Word-be",
+    "export_hint": "Az eredmény letöltése a forrásaival együtt szerkeszthető Word-dokumentumként (.docx)."
   },
   "read_only": "Megtekintő jogosultsággal az elemzések eredményét megtekintheti, de új elemzést nem indíthat.",
   "in_progress_blocked": "Ehhez a lépéshez már fut egy elemzés. Az újabb futtatást a befejezése után indíthatja.",

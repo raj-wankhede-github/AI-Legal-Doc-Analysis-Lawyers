@@ -2,7 +2,7 @@
 
 This is the reference for the Verdictum backend API: every endpoint, who may call it, what it expects and returns, and which errors it can raise. It was written from the code in `backend/verdictum/api/`, `backend/verdictum/api/deps.py`, `backend/verdictum/errors.py` and the services the routers call.
 
-- **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX export and the audit CSV export.
+- **Base path:** `/api`. All bodies are JSON (`application/json`) except the document upload (`multipart/form-data`), the DOCX exports and the audit CSV export.
 - **Size:** 78 operations, counted from the OpenAPI schema of `create_app()` on 2026-11-04. The Hindi, Marathi and India
   legal-profile work added two of them, `PATCH /api/documents/{document_id}` and
   `POST /api/admin/settings/install-defaults` (71 before), and new fields on existing ones
@@ -800,13 +800,14 @@ Router: `backend/verdictum/api/documents.py` · Pipeline: `backend/verdictum/ser
 
 ### 2.7 Guided analysis
 
-Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdictum/services/analysis.py`
+Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdictum/services/analysis.py` · Export: `backend/verdictum/services/docx_export_results.py`
 
 | Method | Path | Access | CSRF | Limit | OK |
 |---|---|---|---|---|---|
 | POST | `/api/cases/{case_id}/analyses` | Full; case `editor+` | yes | `ai` | 202 |
 | GET | `/api/cases/{case_id}/analyses` | Full; case `viewer+` | — | — | 200 |
 | GET | `/api/analyses/{analysis_id}` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/analyses/{analysis_id}/export.docx` | Full; case `viewer+` | — | — | 200 |
 
 **`POST /api/cases/{case_id}/analyses`**
 
@@ -835,6 +836,14 @@ Router: `backend/verdictum/api/analysis.py` · Service and job: `backend/verdict
   - `usage {input_tokens, output_tokens, cost_usd}`
   - `error_message`, `started_at`
 
+**`GET /api/analyses/{analysis_id}/export.docx`**
+
+- **Returns:** an editable A4 Word document (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) of one succeeded run, as an attachment named `<case title>_<step name>.docx` (UTF-8 in `filename*`; when nothing of a title is left for the ASCII `filename`, as with a Devanagari title, the step's English name: `facts`, `legal_issues` or `evidence`).
+- **Content:** the firm name in the page header; the step's name as the title; the case and its reference number, who ran the step and when (in the firm's timezone), the model, the prompt version and the export date; the notice "AI-generated content must be reviewed by a lawyer" (also in the footer, with the page number); the lawyer's guidance of the run, the source-verification counts, a note when the analysis saw only part of the passages, and the number of statements that cite a document deleted since the run. Then every section of the step in the order of the screen. Each statement with sources is followed by its support status (*supported by source*, *quote to verify*, *no source*) and one line per source: file name, location, the quote, whether it was verified, and *Document deleted* when the document is no longer in the case. Everything from the model and the documents is written as plain text (`backend/verdictum/services/docx_export_results.py`).
+- **Languages:** the language of the result, as the pipeline chooses it: Hungarian for a Hungarian-profile firm, the case language for an India-profile firm (English when the profile does not offer it). The labels are the interface's own texts of the analysis tab in that language; Word language and fonts as for drafts.
+- **Errors:** `409 analysis_not_succeeded` for a queued, running or failed run.
+- **Audit:** `analysis.exported` with `{step, format, bytes}`.
+
 ### 2.8 Questions and answers
 
 Router: `backend/verdictum/api/qa.py` · Service: `backend/verdictum/services/qa.py`
@@ -843,6 +852,7 @@ Router: `backend/verdictum/api/qa.py` · Service: `backend/verdictum/services/qa
 |---|---|---|---|---|---|
 | POST | `/api/cases/{case_id}/qa` | Full; case `editor+` | yes | `ai` | 200 |
 | GET | `/api/cases/{case_id}/qa` | Full; case `viewer+` | — | — | 200 |
+| GET | `/api/cases/{case_id}/qa/export.docx` | Full; case `viewer+` | — | — | 200 |
 
 **`POST /api/cases/{case_id}/qa`** (synchronous)
 
@@ -871,6 +881,13 @@ Router: `backend/verdictum/api/qa.py` · Service: `backend/verdictum/services/qa
 
 - **Query:** `limit` (1–200, default 100).
 - **Returns:** the exchanges, newest first.
+
+**`GET /api/cases/{case_id}/qa/export.docx`**
+
+- **Returns:** an editable A4 Word document of every exchange of the case, oldest first, as an attachment named `<case title>_<Q&A title>.docx` (`questions_and_answers` when nothing of a title is left for the ASCII `filename`). A case without questions gives a document that says so.
+- **Content:** the firm name in the page header; the case, its reference number and the export date; the AI-review notice; per exchange the question with who asked it and when, the answer with superscript citation numbers (numbered as on the screen; parts without a citation are underlined with dots, with the notice of the screen, when the answer has uncited content), its numbered sources "1. file · location" (*Document deleted* for a document no longer in the case) and the model (`backend/verdictum/services/docx_export_results.py`).
+- **Languages:** as for the analysis export: Hungarian for a Hungarian-profile firm, the case language for an India-profile firm.
+- **Audit:** `qa.exported` with `{exchanges, format, bytes}`, target the case.
 
 ### 2.9 Templates
 
@@ -1263,6 +1280,7 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `ai_budget_exceeded` | 402 | The firm's monthly AI budget is used up. A firm admin can raise it under Settings. `firm.ai_available` of `GET /api/auth/me` is `false` in the same state, and the SPA reloads `me` after this code. |
 | `no_documents_ready` | 409 | Analysis and Q&A: no `ready` document with extracted text. Drafting: no `ready` document at all. |
 | `analysis_in_progress` | 409 | A run of this step, created in the last 2 hours, is still queued or running |
+| `analysis_not_succeeded` | 409 | `GET /api/analyses/{analysis_id}/export.docx` of a run that is queued, running or failed: only a succeeded run exports |
 | `ai_unavailable` | 503 | Provider temporarily unavailable (rate limit, overload, timeout). Q&A only; background jobs retry instead. |
 | `ai_refused` | 422 | The model declined the request |
 | `ai_output_truncated` | 502 | Output exceeded the maximum length and was discarded |
@@ -1342,7 +1360,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
-| AI features | `analysis.requested`, `qa.asked` |
+| AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
@@ -1414,8 +1432,8 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Cases and members | `test_cases_api.py` |
 | Documents, upload validation, ingestion, search | `test_documents_api.py`, `test_ingestion_validate.py`, `test_ingestion_pipeline.py`, `test_search_service.py`, `test_search_language_field.py` |
 | Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
-| Analysis | `test_analysis_api.py`, `test_analysis_job.py` |
-| Q&A | `test_qa_api.py`, `test_qa_citations.py` |
+| Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |
+| Q&A | `test_qa_api.py`, `test_qa_citations.py`, `test_docx_export_results.py` (Word export) |
 | Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
 | Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
 | Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |

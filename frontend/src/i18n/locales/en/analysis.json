@@ -41,7 +41,9 @@
     "next_step": "Next: {{step}}",
     "go_to_documents": "Go to documents",
     "expand_all": "Expand all",
-    "collapse_all": "Collapse all"
+    "collapse_all": "Collapse all",
+    "export_docx": "Export to Word",
+    "export_hint": "Download this result with its sources as an editable Word document (.docx)."
   },
   "read_only": "With viewer access you can read the analysis results but cannot start a new analysis.",
   "in_progress_blocked": "An analysis is already running for this step. You can start another run once it has finished.",

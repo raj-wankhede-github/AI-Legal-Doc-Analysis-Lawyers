@@ -4,6 +4,7 @@
  * - `POST /api/cases/{id}/analyses` `{step, instructions?}` → 202 {@link AnalysisRun} (queued job)
  * - `GET  /api/cases/{id}/analyses?step=` → {@link AnalysisRunSummary}[] (newest first)
  * - `GET  /api/analyses/{id}` → {@link AnalysisRun} (with the verified `result`)
+ * - `GET  /api/analyses/{id}/export.docx` (viewer+, succeeded runs) → DOCX attachment (audited)
  *
  * Every response is validated by the normalisers in `features/analysis/normalize.ts` before it
  * reaches React: AI output is untrusted, so enum values are checked against allow-lists (they are
@@ -12,7 +13,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeRun, normalizeRunList, toRunSummary } from '../features/analysis/normalize';
-import { api, apiPath, hasErrorCode } from './client';
+import { api, apiPath, downloadAndSave, hasErrorCode } from './client';
 import type { Id, IsoDateTime, ReviewSummary, Support, UserRef, VerifiedSource } from './types';
 
 // ---------------------------------------------------------------------------------------------
@@ -220,6 +221,12 @@ export const analysisApi = {
     const body: StartAnalysisRequest = instructions ? { step: request.step, instructions } : { step: request.step };
     return normalizeRun(await api.post<unknown>(apiPath`/api/cases/${caseId}/analyses`, body));
   },
+
+  /** API path of the Word export of a succeeded run. */
+  exportPath: (analysisId: Id): string => apiPath`/api/analyses/${analysisId}/export.docx`,
+  /** Downloads the Word export of a succeeded run (server file name, or `fallbackName`). */
+  exportDocx: (analysisId: Id, fallbackName: string): Promise<void> =>
+    downloadAndSave(analysisApi.exportPath(analysisId), fallbackName),
 };
 
 function pollWhileActive(runs: readonly { status: AnalysisStatus }[] | undefined): number | false {

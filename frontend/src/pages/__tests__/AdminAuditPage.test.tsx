@@ -311,6 +311,20 @@ describe('AdminAuditPage', () => {
     }
   });
 
+  it('every export action the server writes has a label in every interface language', async () => {
+    // `draft.exported` of `api/drafts.py`, `analysis.exported` of `api/analysis.py` and `qa.exported` of
+    // `api/qa.py` (the Word exports of FU-34).
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const action of ['draft.exported', 'analysis.exported', 'qa.exported']) {
+        const key = action.replace(/\./g, '_');
+        expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${action}`).toBe(true);
+      }
+    }
+    expect(i18n.t('admin:audit.actions.analysis_exported', { lng: 'en' })).toBe('Analysis exported (DOCX)');
+    expect(i18n.t('admin:audit.actions.qa_exported', { lng: 'en' })).toBe('Questions and answers exported (DOCX)');
+  });
+
   it('every template action the server writes has a label in every interface language', async () => {
     // `template.*` of `backend/verdictum/api/templates.py`; `template.deleted` is the permanent delete (FU-25).
     for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {

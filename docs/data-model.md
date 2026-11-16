@@ -789,25 +789,27 @@ the usage row. The job (`services/budget_alerts.py`) updates the e-mail columns.
 | `details` | JSON, null | Sanitised (§7.10) |
 | `created_at` | timestamptz | Indexed together with `firm_id` |
 
-Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04, 2026-11-05 and 2026-11-12; the
-`firm.*` and `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with the
-UI audit of 2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
+Action names written by the code (2026-10-17, rechecked 2026-10-27, 2026-11-04, 2026-11-05, 2026-11-12 and 2026-11-16;
+the `firm.*` and `document.language_changed` actions came with the India legal profile, `auth.login.mfa_pending` with
+the UI audit of 2026-10-27, `auth.account.switched` with switching between signed-in accounts on 2026-11-04,
 `auth.mfa.recovery_codes_regenerated` with new recovery codes and `invitation.expired` with the CLI testing aid
-`expire-invitation` on 2026-11-05, `user.lock_expired` with the CLI testing aid `expire-lock` on 2026-11-12):
-`analysis.requested`, `audit.exported`, `auth.account.switched`,
-`auth.login.failure`, `auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`,
-`auth.mfa.disabled`, `auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`,
-`auth.mfa.verified`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`,
-`case.deleted`, `case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`, `document.deleted`,
+`expire-invitation` on 2026-11-05, `user.lock_expired` with the CLI testing aid `expire-lock` on 2026-11-12,
+`analysis.exported` and `qa.exported` with the Word export of analysis runs and questions and answers on 2026-11-16):
+`analysis.exported`, `analysis.requested`, `audit.exported`, `auth.account.switched`, `auth.login.failure`,
+`auth.login.locked`, `auth.login.mfa_pending`, `auth.login.success`, `auth.logout`, `auth.mfa.disabled`,
+`auth.mfa.enabled`, `auth.mfa.failure`, `auth.mfa.recovery_codes_regenerated`, `auth.mfa.verified`,
+`auth.password.changed`, `auth.password.failure`, `auth.session.revoked`, `case.created`, `case.deleted`,
+`case.member.added`, `case.member.removed`, `case.member.updated`, `case.updated`, `document.deleted`,
 `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`, `draft.deleted`,
 `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
 `firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02), `firm.ai_batch_drafting_changed`,
 `firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `invitation.accepted`,
 `invitation.expired` (a system event without actor, written by the CLI testing aid), `invitation.revoked`,
-`job.retried`, `qa.asked`, `seed.completed` (only the demo seed: one per demo set, the set's completion marker),
-`settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since 2026-11-12),
-`template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`, `user.reactivated`,
-`user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`, `user.updated`.
+`job.retried`, `qa.asked`, `qa.exported`, `seed.completed` (only the demo seed: one per demo set, the set's completion
+marker), `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.deleted` (since
+2026-11-12), `template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`,
+`user.reactivated`, `user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`,
+`user.updated`.
 
 The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
 in the same transaction as the change it describes.

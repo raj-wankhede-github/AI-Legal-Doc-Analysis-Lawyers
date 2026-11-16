@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), and FU-33 on 2026-11-13 (pull request #66); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,32 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-34: Export an analysis and the questions and answers to Word
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in a scan of the interface by hand on the Docker stack (see "Open").
-- **Area:** the *Analysis* and *Questions and answers* tabs; Word export.
-- **Priority:** Medium (lawyers notice it in the first week).
-- **Today:** only a draft version can be exported (`GET /api/drafts/{id}/versions/{n}/export.docx`,
-  `backend/verdictum/services/docx_export.py`, audited `draft.exported`). The results of the guided analysis (case
-  summary, parties, chronology, amounts, assertions, document overview, open questions, legal issues, evidence and
-  gaps) and the answers of *Questions and answers* exist only on screen: no export and no copy button
-  (`frontend/src/features/analysis/`, `frontend/src/features/qa/QAExchangeView.tsx`). Copying from the page loses the
-  sources and the support marks.
-- **Why it matters:** the analysis is the main working result before a draft. Lawyers keep it in the case file,
-  discuss it with a partner and build a client memo on it, which today means retyping it.
-- **Proposal:** `GET /api/analyses/{id}/export.docx`: one run with its sections, each statement with its sources
-  ("file · location") and support status, plus the model, prompt version, date and the "AI-generated content must be
-  reviewed by a lawyer" notice; an *Export to Word* button next to the run's footer (`RunFooter.tsx`). For Q&A, a
-  *Copy* button per answer that copies the text with its numbered sources (`CopyTextButton`), and optionally an
-  export of the case's exchanges. Reuse `docx_export.py` (plain runs, nothing evaluated as a template; security.md
-  LLM05), audit `analysis.exported`, allowed to every case member who can read the analysis.
-- **Size:** Medium.
-- **How to check it once done:** backend tests (the permission matrix, another firm's run gives 404, a run whose
-  source document was deleted, Hungarian and Devanagari text), Vitest cases for the buttons, and a journey that
-  downloads the file.
-- **Where it is referenced:** this file only.
 
 ### FU-35: Search the documents of all one's cases at once
 
@@ -437,6 +411,45 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-34: Export an analysis and the questions and answers to Word
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/analyses/{id}/export.docx` exports one succeeded
+  analysis run (facts, legal issues or evidence) and `GET /api/cases/{id}/qa/export.docx` all questions and answers
+  of a case, oldest first, built by the new `backend/verdictum/services/docx_export_results.py` on the plain-run
+  helpers of `docx_export.py`: the title block, the "must be reviewed by a lawyer" notice, the model and prompt
+  version, every section with each statement's sources ("file · location") and support status, sources of a deleted
+  document marked, and the answers' numbered sources. Headings follow the language the content was written in
+  (Hungarian profile Hungarian, India profile the case's language, English otherwise). Any case member may export
+  (viewer and up); a non-member administrator and another firm get 404, a run that did not succeed is refused, and the
+  exports are audited `analysis.exported` and `qa.exported`. The interface has *Export to Word* in an analysis run's
+  footer (at the bottom of a result) and on the *Questions and answers* tab, and *Copy* per answer (the text with its
+  numbered sources). Checked with the 35 tests of the new `backend/tests/test_docx_export_results.py` (content per
+  step, untrusted text, languages including Hindi and Marathi, file names, the permission matrix, audit, a demo run
+  end to end) and the new cases of `RunFooter.test.tsx`, `QATab.test.tsx`, `citations.test.ts` and
+  `AdminAuditPage.test.tsx`.
+- **Raised:** 2026-11-16, in a scan of the interface by hand on the Docker stack (see "Open").
+- **Area:** the *Analysis* and *Questions and answers* tabs; Word export.
+- **Priority:** Medium (lawyers notice it in the first week).
+- **Today:** only a draft version can be exported (`GET /api/drafts/{id}/versions/{n}/export.docx`,
+  `backend/verdictum/services/docx_export.py`, audited `draft.exported`). The results of the guided analysis (case
+  summary, parties, chronology, amounts, assertions, document overview, open questions, legal issues, evidence and
+  gaps) and the answers of *Questions and answers* exist only on screen: no export and no copy button
+  (`frontend/src/features/analysis/`, `frontend/src/features/qa/QAExchangeView.tsx`). Copying from the page loses the
+  sources and the support marks.
+- **Why it matters:** the analysis is the main working result before a draft. Lawyers keep it in the case file,
+  discuss it with a partner and build a client memo on it, which today means retyping it.
+- **Proposal:** `GET /api/analyses/{id}/export.docx`: one run with its sections, each statement with its sources
+  ("file · location") and support status, plus the model, prompt version, date and the "AI-generated content must be
+  reviewed by a lawyer" notice; an *Export to Word* button next to the run's footer (`RunFooter.tsx`). For Q&A, a
+  *Copy* button per answer that copies the text with its numbered sources (`CopyTextButton`), and optionally an
+  export of the case's exchanges. Reuse `docx_export.py` (plain runs, nothing evaluated as a template; security.md
+  LLM05), audit `analysis.exported`, allowed to every case member who can read the analysis.
+- **Size:** Medium.
+- **How to check it once done:** backend tests (the permission matrix, another firm's run gives 404, a run whose
+  source document was deleted, Hungarian and Devanagari text), Vitest cases for the buttons, and a journey that
+  downloads the file.
+- **Where it is referenced:** this file only.
 
 ### FU-33: Linux baselines of the key screens and a CI run
 

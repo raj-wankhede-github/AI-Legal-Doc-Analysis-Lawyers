@@ -81,6 +81,7 @@
   "document_not_ready": "The document is still being processed.",
   "generation_in_progress": "The draft is being generated. Please wait until it finishes.",
   "analysis_in_progress": "An analysis is already running for this step. Please wait until it finishes.",
+  "analysis_not_succeeded": "Only a successfully completed analysis can be exported.",
   "template_inactive": "The template is inactive and cannot be used.",
   "template_in_use": "Drafts were made from this template, so it cannot be deleted permanently. Deactivate it instead.",
   "invalid_template": "The template is invalid or incomplete.",

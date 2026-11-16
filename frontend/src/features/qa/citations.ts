@@ -66,6 +66,20 @@ export function splitTrailingWhitespace(text: string): { body: string; trailing:
   return { body, trailing: text.slice(body.length) };
 }
 
+/**
+ * The answer as plain text for the clipboard: each block's text with its citation numbers ("[1][2]") where the
+ * screen shows its chips, between the text and its trailing whitespace.
+ */
+export function answerPlainText(answer: NumberedAnswer): string {
+  return answer.blocks
+    .map((block) => {
+      const { body, trailing } = splitTrailingWhitespace(block.text);
+      return `${body}${block.citations.map(({ number }) => `[${number}]`).join('')}${trailing}`;
+    })
+    .join('')
+    .trim();
+}
+
 /** A quotation in answer text: „…” (Hungarian), “…”, "…" or «…». */
 const QUOTATION = /[„“"«]([^„“”"«»]+)[”“"»]/gu;
 

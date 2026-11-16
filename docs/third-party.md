@@ -96,7 +96,7 @@ version in the development virtualenv on 2026-10-17.
 | pypdfium2 | `>=5.14` | 5.14.0 | BSD-3-Clause, Apache-2.0, plus the licences of its bundled components | PDF text extraction and page rendering for OCR. It bundles a PDFium build. |
 | pillow | `>=13.0` | 13.0.0 | MIT-CMU | Image handling for OCR |
 | pytesseract | `>=0.3.13` | 0.3.13 | Apache-2.0 | Runs the `tesseract` program as a separate process |
-| python-docx | `>=1.2` | 1.2.0 | MIT | DOCX text extraction and the Word export (`backend/verdictum/services/docx_export.py`) |
+| python-docx | `>=1.2` | 1.2.0 | MIT | DOCX text extraction and the Word exports (`backend/verdictum/services/docx_export.py`, `docx_export_results.py`) |
 | rapidfuzz | `>=3.14` | 3.14.6 | MIT | Fuzzy quote matching in grounding verification (`backend/verdictum/ai/verification.py`) |
 
 **Components bundled in pypdfium2.** The wheel ships the licence texts of its PDFium build in its `dist-info`

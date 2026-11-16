@@ -23,6 +23,9 @@
   "sources": "Források",
   "source_line": "{{number}}. {{filename}} · {{page}}",
   "model": "Modell: {{model}}",
+  "export_docx": "Exportálás Word-be",
+  "export_hint": "Az ügy összes kérdésének és válaszának letöltése a forrásaikkal együtt szerkeszthető Word-dokumentumként (.docx).",
+  "copy_answer": "A válasz másolása a forrásaival",
   "truncated": "A válasz az ügy {{total}} iratszakaszából {{included}} szakasz alapján készült; a többi szakasz nem került a modell elé.",
   "empty": {
     "title": "Még nem tettek fel kérdést ebben az ügyben",
