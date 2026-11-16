@@ -8,7 +8,8 @@ Security properties (spec §4):
   4 h (``429 too_many_attempts`` + ``Retry-After``). Unknown e-mails get an equivalent per-address limit so
   lockout behaviour is not an account-existence oracle. Failed attempts are also limited per IP (20 / 15 min).
 * Sessions are rotated after MFA verification, MFA enrolment and password change; a password change or MFA
-  enrolment revokes all other sessions.
+  enrolment revokes all other sessions. A password change also revokes the user's calendar subscription link
+  (``services/hearing_feed.py``, FU-48).
 * TOTP codes are single use (``mfa_last_step``); recovery codes are single use. MFA attempts are limited per
   session (10 / 15 min) and per user (20 / 15 min) so new logins cannot reset the budget.
 * Wrong MFA codes / wrong current passwords return **400** (not 401) so the frontend does not treat them as an
@@ -126,7 +127,7 @@ from verdictum.security.sessions import (
     set_csrf_cookie,
     set_session_cookies,
 )
-from verdictum.services import audit, usage
+from verdictum.services import audit, hearing_feed, usage
 from verdictum.timeutils import utcnow
 
 router = APIRouter(tags=["auth"])
@@ -753,6 +754,8 @@ def change_password(
         request=request,
         details={"other_sessions_revoked": revoked},
     )
+    # Whoever held the old password may have made a subscription link: it stops working too.
+    hearing_feed.revoke_feed(db, user=user, actor=user, reason="password_changed", request=request)
     db.commit()
     response = Response(status_code=204)
     set_session_cookies(response, issued, settings)

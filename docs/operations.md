@@ -320,6 +320,8 @@ Other protections an operator may see in support requests (all answer `429` with
   password changes (5 per user in 15 minutes), MFA setup (10 per user in 15 minutes) and enabling or disabling
   MFA (counted against the 20 per user) answer `rate_limited`, because they lock nothing;
 - invitation links: 30 views and 10 acceptance attempts per IP address in 15 minutes (`rate_limited`);
+- calendar subscription feeds (India profile): 120 fetches per IP address in 15 minutes, and 10 new links per user
+  per hour (`rate_limited`);
 - uploads and changes of a document's language (one shared bucket): 100 per user per hour; AI requests: 30 per
   user per hour (`rate_limited`).
 

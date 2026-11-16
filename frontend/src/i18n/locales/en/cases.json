@@ -261,7 +261,28 @@
     "more": "+{{count}} more",
     "agenda": "Hearings in {{month}}",
     "empty": "No hearings in your cases this month.",
-    "today": "today"
+    "today": "today",
+    "feed": {
+      "title": "Subscribe in your calendar app",
+      "intro": "A private link that Google Calendar, Outlook or your phone fetches by itself, so hearings added, moved or deleted in Verdictum follow there within a few hours. It holds your upcoming hearings, like the download above.",
+      "create": "Create subscription link",
+      "shown_title": "Your subscription link (shown only now)",
+      "warning": "Anyone who has this link sees the case titles, courts and purposes of your upcoming hearings, without signing in. Keep it private and paste it only into your own calendar. Verdictum shows it this once; if you lose it, replace it.",
+      "link_label": "Subscription link",
+      "copy": "Copy link",
+      "how_to": "Google Calendar: Other calendars › From URL. Outlook: Add calendar › Subscribe from web. iPhone: Settings › Calendar › Accounts › Add account › Other › Add subscribed calendar.",
+      "done": "Done",
+      "active_since": "You have a subscription link since {{date}}.",
+      "last_used": "A calendar last fetched it on {{date}}.",
+      "never_used": "No calendar has fetched it yet.",
+      "replace": "Replace link",
+      "replace_title": "Replace the subscription link?",
+      "replace_message": "The current link stops working at once. Calendars subscribed to it stop updating until you subscribe them to the new link.",
+      "revoke": "Revoke link",
+      "revoke_title": "Revoke the subscription link?",
+      "revoke_message": "The link stops working at once. Calendars subscribed to it get no further updates.",
+      "revoked": "The subscription link was revoked."
+    }
   },
   "dashboard": {
     "greeting_morning": "Good morning, {{name}}!",

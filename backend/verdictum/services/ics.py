@@ -71,8 +71,8 @@ def _when(name: str, value: datetime | date) -> str:
     return f"{name};VALUE=DATE:{value.strftime('%Y%m%d')}"
 
 
-def _duration(value: timedelta) -> str:
-    """A negative RFC 5545 duration (``-P1D``, ``-PT18H``, ``-PT30M``) for a reminder before the start."""
+def _period(value: timedelta) -> str:
+    """An RFC 5545 duration (``P1D``, ``PT6H``, ``PT30M``); ``PT0S`` for nothing or less."""
     seconds = int(value.total_seconds())
     if seconds <= 0:
         return "PT0S"
@@ -81,7 +81,13 @@ def _duration(value: timedelta) -> str:
     minutes = rest // 60
     day_part = f"{days}D" if days else ""
     time_part = (f"{hours}H" if hours else "") + (f"{minutes}M" if minutes else "")
-    return f"-P{day_part}" + (f"T{time_part}" if time_part else "")
+    return f"P{day_part}" + (f"T{time_part}" if time_part else "")
+
+
+def _duration(value: timedelta) -> str:
+    """A negative RFC 5545 duration (``-P1D``, ``-PT18H``, ``-PT30M``) for a reminder before the start."""
+    period = _period(value)
+    return period if period == "PT0S" else f"-{period}"
 
 
 def _event_lines(event: CalendarEvent, stamp: datetime) -> list[str]:
@@ -111,8 +117,18 @@ def _event_lines(event: CalendarEvent, stamp: datetime) -> list[str]:
     return lines
 
 
-def build_calendar(events: Iterable[CalendarEvent], *, name: str, stamp: datetime) -> str:
-    """The text of an ``.ics`` file with ``events`` (``stamp``: the ``DTSTAMP`` of every event, UTC)."""
+def build_calendar(
+    events: Iterable[CalendarEvent],
+    *,
+    name: str,
+    stamp: datetime,
+    refresh_interval: timedelta | None = None,
+) -> str:
+    """The text of an ``.ics`` file with ``events`` (``stamp``: the ``DTSTAMP`` of every event, UTC).
+
+    ``refresh_interval`` (a subscribed feed): how often a calendar should fetch it again, written as
+    ``REFRESH-INTERVAL`` (RFC 7986) and ``X-PUBLISHED-TTL`` (Outlook); calendars may keep their own pace.
+    """
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -121,6 +137,9 @@ def build_calendar(events: Iterable[CalendarEvent], *, name: str, stamp: datetim
         "METHOD:PUBLISH",
         f"X-WR-CALNAME:{escape_text(name)}",
     ]
+    if refresh_interval is not None:
+        period = _period(refresh_interval)
+        lines += [f"REFRESH-INTERVAL;VALUE=DURATION:{period}", f"X-PUBLISHED-TTL:{period}"]
     for event in events:
         lines += _event_lines(event, stamp)
     lines.append("END:VCALENDAR")

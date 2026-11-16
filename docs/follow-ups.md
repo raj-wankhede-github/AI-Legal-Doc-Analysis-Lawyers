@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-44 and FU-46 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-44, FU-46 and FU-48 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -185,9 +185,24 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
 - **Where it is referenced:** this file only.
 
+## Done
+
 ### FU-48: A private calendar subscription link that stays up to date
 
-- **Status:** Open.
+- **Status:** Done (2026-11-16, pull request #71), at the product owner's request "also do the follow-ups FU-45 to
+  FU-48", which replaces the earlier "No subscription link" of the hearing-diary decision. Migration `0009` adds to
+  `users` the hash of a secret feed token (unique), its creation time and its last use. `POST /api/hearings/feed`
+  creates or replaces the link and shows it once, `GET` says whether one exists, `DELETE` revokes it; the public
+  `GET /api/calendar/{token}.ics` needs no session, finds the user by the token's SHA-256 (constant-time compare),
+  sets the tenant and serves that user's upcoming hearings of their member cases, with `Cache-Control: private,
+  no-store`, rate-limited per IP, and the same 404 for an unknown or revoked token, an inactive user or a firm without
+  the India profile. The token is kept out of the API and Caddy logs. A password change, an administrator's *Sign out
+  sessions* and deactivation revoke the link too; creation and revocation are audited `hearing.feed_created` and
+  `hearing.feed_revoked`. The *Calendar* page has a card to create, copy, replace and revoke the link, with a warning
+  that anyone with the link sees the hearings' case titles ([security.md](security.md), known gap 29). An independent
+  security review of the feed is still advised before production use. Checked with the new tests of the feed (token
+  hash only, revocation, another firm, rate limit, the RLS test as the application role), `test_migrations.py` for
+  `0009`, and `CalendarPage.test.tsx`; no real calendar app has subscribed yet.
 - **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
 - **Area:** the calendar (`GET /api/hearings/upcoming.ics`).
 - **Priority:** Low.
@@ -202,8 +217,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **How to check it once done:** backend tests of the token (hash only, revocation, another firm's token, rate limit)
   and a manual subscription in Google Calendar.
 - **Where it is referenced:** this file only.
-
-## Done
 
 ### FU-46: Let each user choose whether and when they get hearing reminders
 

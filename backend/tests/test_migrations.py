@@ -15,7 +15,9 @@ adds the boolean columns ``firms.ai_batch_drafting`` and ``ai_usage.batch`` (bat
 ``NOT NULL DEFAULT false``, and nothing else (no table, policy or grant). Revision 0007 adds the court
 details of a case and the tenant table ``hearings`` with RLS, its policy and grants. Revision 0008 adds the
 boolean column ``users.hearing_reminders`` (FU-46), ``NOT NULL DEFAULT true``, and nothing else; ``users``
-stays RLS-exempt.
+stays RLS-exempt. Revision 0009 adds the nullable columns of the calendar subscription link
+(``users.calendar_feed_token_hash`` with its unique constraint, ``calendar_feed_created_at`` and
+``calendar_feed_used_at``, FU-48), and nothing else.
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -51,7 +53,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0008"
+HEAD = "0009"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -89,6 +91,13 @@ COURT_COLUMNS = {
     "filing_date": "DATE",
     "opposing_advocate": "VARCHAR(300)",
 }
+# The calendar subscription link that revision 0009 adds to ``users`` (FU-48), with its PostgreSQL types.
+FEED_COLUMNS = {
+    "calendar_feed_token_hash": "VARCHAR(64)",
+    "calendar_feed_created_at": "TIMESTAMP WITH TIME ZONE",
+    "calendar_feed_used_at": "TIMESTAMP WITH TIME ZONE",
+}
+FEED_UNIQUE = "uq_users_calendar_feed_token_hash"
 FTS_INDEX = "ix_chunks_fts"
 FTS_EN = "ix_chunks_fts_en"
 FTS_DEVA = "ix_chunks_fts_deva"
@@ -620,6 +629,28 @@ def test_offline_sql_of_0008_adds_only_the_hearing_reminders_column() -> None:
     assert "UPDATE alembic_version SET version_num='0007'" in sql
 
 
+def test_offline_sql_of_0009_adds_only_the_calendar_feed_columns() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0008:0009", sql=True)
+    sql = offline_sql(cfg)
+    for column, sql_type in FEED_COLUMNS.items():
+        assert f"ALTER TABLE users ADD COLUMN {column} {sql_type};" in sql, column
+    assert f"ALTER TABLE users ADD CONSTRAINT {FEED_UNIQUE} UNIQUE (calendar_feed_token_hash);" in sql
+    assert sql.count("ALTER TABLE") == len(FEED_COLUMNS) + 1
+    for word in ("CREATE ", "GRANT", "POLICY", "ROW LEVEL SECURITY", "UPDATE users", "NOT NULL"):
+        assert word not in sql
+    assert "UPDATE alembic_version SET version_num='0009'" in sql
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.downgrade(cfg, "0009:0008", sql=True)
+    sql = offline_sql(cfg)
+    assert f"ALTER TABLE users DROP CONSTRAINT {FEED_UNIQUE};" in sql
+    for column in FEED_COLUMNS:
+        assert f"ALTER TABLE users DROP COLUMN {column};" in sql, column
+    assert sql.index("DROP CONSTRAINT") < sql.index("DROP COLUMN")
+    assert "REVOKE" not in sql and "DROP TABLE" not in sql
+    assert "UPDATE alembic_version SET version_num='0008'" in sql
+
+
 def test_offline_sql_downgrade_reverses_everything() -> None:
     cfg = alembic_config("postgresql+psycopg://user:pw@db.invalid/verdictum", app_role="app_role_x")
     command.downgrade(cfg, "head:base", sql=True)
@@ -996,6 +1027,56 @@ def test_sqlite_0008_round_trip_adds_the_reminder_choice_and_restores_the_0007_s
         engine.dispose()
 
 
+_SECOND_USER_SQL = (
+    "INSERT INTO users (id, firm_id, email, full_name, password_hash, role, locale, is_active, mfa_enabled, "
+    "failed_login_count, created_at, hearing_reminders, calendar_feed_token_hash) VALUES (:id, :firm, "
+    "'second@kovacs.example.hu', 'Second', 'x', 'lawyer', 'en', 1, 0, 0, '2026-11-16 09:00:00', 1, :h)"
+)
+
+
+def test_sqlite_0009_round_trip_adds_the_calendar_feed_and_restores_the_0008_schema(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0008.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0009.db")
+    try:
+        command.upgrade(reference_cfg, "0008")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "0009")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected)  # no new table
+            # the existing user has no link
+            row = conn.execute(text(f"SELECT {', '.join(FEED_COLUMNS)} FROM users")).one()  # noqa: S608
+            assert tuple(row) == (None, None, None)
+            users = schema_snapshot(conn)["users"]
+            assert (FEED_UNIQUE, ("calendar_feed_token_hash",)) in users["uniques"]
+            # the batch rebuild of users keeps its named CHECKs
+            assert [name for name, _ in users["checks"]] == ["ck_users_locale", "ck_users_role"]
+            conn.execute(text("UPDATE users SET calendar_feed_token_hash = :h"), {"h": "a" * 64})
+        with pytest.raises(DBAPIError), engine.begin() as conn:  # a hash belongs to one user only
+            conn.execute(
+                text(_SECOND_USER_SQL).bindparams(
+                    bindparam("id", type_=Uuid()), bindparam("firm", type_=Uuid())
+                ),
+                {"id": uuid.uuid4(), "firm": SEED_IDS["firm"], "h": "a" * 64},
+            )
+        command.downgrade(cfg, "0008")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            assert conn.execute(text("SELECT count(*) FROM users")).scalar_one() == 1
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert (
+                conn.execute(text("SELECT calendar_feed_token_hash FROM users")).scalar_one() is None
+            )  # lost
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
 def test_sqlite_check_constraints_reject_unknown_codes(tmp_path: Path) -> None:
     cfg, engine = _sqlite(tmp_path, "checks.db")
     try:
@@ -1250,6 +1331,7 @@ def test_postgres_downgrade_0002_restores_the_exact_0001_schema() -> None:
                     FTS_EN,
                     FTS_DEVA,
                     FTS_SIMPLE,
+                    FEED_UNIQUE,  # revision 0009: the unique index of users.calendar_feed_token_hash
                 }
         finally:
             reference.dispose()
@@ -1439,6 +1521,46 @@ def test_postgres_downgrade_0008_restores_the_exact_0007_schema() -> None:
                 catalog = pg_catalog_snapshot(conn, app.name)
                 assert ("users", False, False) in catalog["rls"]  # still RLS-exempt by design
             command.downgrade(cfg, "0007")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+                assert conn.execute(text("SELECT count(*) FROM users")).scalar_one() == 1
+            command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
+            command.check(cfg)
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0009_restores_the_exact_0008_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0008")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "0009")
+            with engine.begin() as conn:
+                columns = {col["name"]: col for col in inspect(conn).get_columns("users")}
+                for column in FEED_COLUMNS:
+                    assert columns[column]["nullable"] is True, column
+                uniques = {
+                    u["name"]: u["column_names"] for u in inspect(conn).get_unique_constraints("users")
+                }
+                assert uniques[FEED_UNIQUE] == ["calendar_feed_token_hash"]
+                assert conn.execute(text("SELECT calendar_feed_token_hash FROM users")).scalar_one() is None
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert ("users", False, False) in catalog["rls"]  # still RLS-exempt by design
+            command.downgrade(cfg, "0008")
             with reference.connect() as conn:
                 expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
             with engine.connect() as conn:

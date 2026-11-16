@@ -230,6 +230,8 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | `invite-view:ip` | 30 per 15 min | client IP | `GET /invitations/{token}` | `rate_limited` |
 | `invite-accept:ip` | 10 per 15 min | client IP | `POST /invitations/{token}/accept` | `rate_limited` |
 | `invite-create:user` | 30 per hour | admin | `POST /admin/invitations` | `rate_limited` |
+| `calendar-feed:ip` | 120 per 15 min (every fetch counts, unknown tokens included) | client IP | `GET /calendar/{token}.ics` | `rate_limited` |
+| `hearing-feed:user` | 10 per hour | user | `POST /hearings/feed` | `rate_limited` |
 | `audit-export:user` | 30 per hour | admin | `GET /admin/audit/export.csv` | `rate_limited` |
 | `usage-export:user` | 30 per hour | admin | `GET /admin/usage/export.csv` | `rate_limited` |
 
@@ -280,7 +282,7 @@ Service-level validation errors carry only `details.fields`, often with short ma
 | `Content-Security-Policy` | `default-src 'self'; …; frame-ancestors 'none'; object-src 'none'`. A relaxed policy applies to the dev-only Swagger UI. |
 | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | Hardened static values |
 | `Strict-Transport-Security` | Only when `VERDICTUM_COOKIE_SECURE=true` |
-| `Cache-Control: no-store`, `Pragma: no-cache` | On every `/api` response |
+| `Cache-Control: no-store`, `Pragma: no-cache` | On every `/api` response; `Cache-Control: private, no-store` on the calendar subscription feed `/api/calendar/…` |
 
 ### 1.10 Asynchronous operations
 
@@ -466,7 +468,7 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 - **Body:** `{current_password, new_password}`.
 - **Password policy** (`backend/verdictum/security/passwords.py`, NIST SP 800-63B style, no composition rules): 12–128 characters after NFKC normalisation; must not equal the e-mail address or contain its local part (local parts of 4+ characters); must not be on the bundled common-password list; must not be one repeated character; and must differ from the current password.
-- **Effects:** every other session is revoked and the current one is rotated.
+- **Effects:** every other session is revoked and the current one is rotated. A calendar subscription link of the user (India profile, [2.5.1](#251-hearing-diary-and-calendar-india-profile)) is revoked too.
 - **Errors:**
   - `400 invalid_current_password`.
   - `422 weak_password` with `details = {field, reasons}`. The possible `reasons` are `password_too_short`, `password_too_long`, `password_contains_email`, `password_too_common`, `password_repetitive` and `password_unchanged`.
@@ -676,6 +678,10 @@ Only firms whose legal profile keeps a hearing diary (India, `ProfileSpec.hearin
 | GET | `/api/cases/{case_id}/hearings/{hearing_id}/calendar.ics` | Full; any case role | — | — | 200 |
 | GET | `/api/hearings` | Full; the caller's member cases | — | — | 200 |
 | GET | `/api/hearings/upcoming.ics` | Full; the caller's member cases | — | — | 200 |
+| GET | `/api/hearings/feed` | Full; the caller's own link | — | — | 200 |
+| POST | `/api/hearings/feed` | Full; the caller's own link | yes | `hearing-feed:user` | 201 |
+| DELETE | `/api/hearings/feed` | Full; the caller's own link | yes | — | 204 |
+| GET | `/api/calendar/{token}.ics` | Public (the secret token) | — | `calendar-feed:ip` | 200 |
 
 A firm admin who is not a member of the case gets `404` (purposes and outcomes are case content, as documents are); the next hearing's day and time are in the case metadata (`next_hearing`) that they can read.
 
@@ -710,6 +716,31 @@ A firm admin who is not a member of the case gets `404` (purposes and outcomes a
 
 - **Returns:** `text/calendar; charset=utf-8` as an attachment (`hearing-<day>.ics`, `verdictum-hearings.ics`): one hearing, or every hearing of the caller's cases from today on. Each event is in the caller's interface language: *Hearing: <case title>*, the court and court hall as the location, the purpose, case number, CNR number, judge and a link to the case's hearings in the description, a one-hour slot at the court's time (in UTC) or an all-day event without a time, a display reminder one day before, and the stable `UID` `<hearing id>@verdictum`. The file names the case: the user decides where to import it.
 - **Audit:** `hearing.calendar_downloaded` (`{scope: "hearing" | "upcoming", hearings}`).
+
+**The calendar subscription link** (since 2026-11-16,
+[FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date);
+`backend/verdictum/services/hearing_feed.py`)
+
+One private link per user, `<VERDICTUM_PUBLIC_URL>/api/calendar/<token>.ics`, that Google Calendar, Outlook or a phone
+subscribes to and fetches by itself, so hearings added, moved or deleted later reach it without a new download.
+
+- **`GET /api/hearings/feed`** returns `{active, created_at, last_used_at}`: whether the caller has a link, since when,
+  and when a calendar last fetched it. Never the link.
+- **`POST /api/hearings/feed`** makes a new link and returns `201 {url, created_at}`, the only time the link is shown.
+  The token is `secrets.token_urlsafe(32)` (43 characters, 256 bits); only its SHA-256 is stored
+  (`users.calendar_feed_token_hash`, unique). An earlier link is replaced and stops working at once. Audit:
+  `hearing.feed_created` (`{replaced}`).
+- **`DELETE /api/hearings/feed`** revokes the link (`204`; without a link nothing happens). Audit:
+  `hearing.feed_revoked` (`{reason: "user"}`). A password change (`POST /api/auth/password`), an administrator's
+  `POST /api/admin/users/{id}/revoke-sessions` and deactivation revoke it as well (`reason` `password_changed`,
+  `signed_out_everywhere`, `deactivated`).
+- **`GET /api/calendar/{token}.ics`** (public: no session cookie, no CSRF token) returns `text/calendar; charset=utf-8`
+  inline (`verdictum-hearings.ics`) with the events of `GET /api/hearings/upcoming.ics` for the link's user, in their
+  interface language, plus `REFRESH-INTERVAL` and `X-PUBLISHED-TTL` of six hours (calendars may keep their own pace),
+  and `Cache-Control: private, no-store`. An unknown, malformed, replaced or revoked token, a deactivated user and a
+  firm without a hearing diary all answer the same `404 not_found`. Fetches are not audited (a calendar fetches every
+  few hours); `last_used_at` records the last one. The access logs of the API and of Caddy write the path as
+  `/api/calendar/[redacted]`.
 
 ### 2.6 Documents and search
 
@@ -1102,7 +1133,7 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
   - **Returns:** `[{id, email, full_name, role, locale, is_active, mfa_enabled, locked_until, failed_login_count, active_sessions, last_login_at, created_at}]`, covering active and inactive users.
 - **`PATCH /admin/users/{id}`**
   - **Body:** `{role?, is_active?, email?}`, at least one of them. `email` (since 2026-11-16, [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)) is the new sign-in address, trimmed, lower-cased and checked like an invitation's (`422 validation_error` otherwise).
-  - **Effects:** deactivating a user revokes all of their sessions. Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains. A new `email` replaces the address the user signs in with (the same address in another case is no change); it revokes all of the user's sessions, except the caller's current session when admins change their own address (as *Revoke sessions* does), and leaves the password, two-step verification, cases and work as they are. An open invitation to the address does not block it (as for invitations, only accounts count), but that invitation can then no longer be accepted (`409 email_taken`). When e-mail is configured (`VERDICTUM_SMTP_HOST`), two `email_change.notice` jobs are queued in the same transaction: a short notice in the user's interface language to the previous and to the new address ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)); a notice that cannot be sent never undoes the change. All fields of one request are applied together or not at all.
+  - **Effects:** deactivating a user revokes all of their sessions and their calendar subscription link (India profile). Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains. A new `email` replaces the address the user signs in with (the same address in another case is no change); it revokes all of the user's sessions, except the caller's current session when admins change their own address (as *Revoke sessions* does), and leaves the password, two-step verification, cases and work as they are. An open invitation to the address does not block it (as for invitations, only accounts count), but that invitation can then no longer be accepted (`409 email_taken`). When e-mail is configured (`VERDICTUM_SMTP_HOST`), two `email_change.notice` jobs are queued in the same transaction: a short notice in the user's interface language to the previous and to the new address ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)); a notice that cannot be sent never undoes the change. All fields of one request are applied together or not at all.
   - **Errors:** `409 cannot_modify_self` (deactivating yourself), `409 last_admin` (the change would leave the firm without an active admin), `409 email_in_use` (the address belongs to another account in *any* firm; the firm is not disclosed).
   - **Audit:** `user.updated`, `user.deactivated`, `user.reactivated`, `user.email_changed` (`{old_email, new_email, revoked_sessions, kept_current}`).
 - **`POST /admin/users/{id}/reset-mfa`**
@@ -1110,8 +1141,8 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
   - **Errors:** `409 cannot_modify_self`.
   - **Audit:** `user.mfa_reset`.
 - **`POST /admin/users/{id}/revoke-sessions`**
-  - **Effects:** signs the user out everywhere. For your own account, the current session is kept.
-  - **Audit:** `auth.session.revoked`.
+  - **Effects:** signs the user out everywhere and revokes their calendar subscription link (India profile). For your own account, the current session is kept.
+  - **Audit:** `auth.session.revoked`, and `hearing.feed_revoked` when a link existed.
 - **`POST /admin/users/{id}/unlock`**
   - **Effects:** clears `locked_until` and the failed-login counter.
   - **Audit:** `user.unlocked`.
@@ -1389,7 +1420,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.email_changed` (since 2026-11-16: the old and the new address) |
-| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded` (India profile) |
+| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded`, `hearing.feed_created`, `hearing.feed_revoked` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
@@ -1441,6 +1472,8 @@ holds the purpose or outcome text:
 | `case.hearing.updated` | `PATCH /api/cases/{case_id}/hearings/{hearing_id}` when something changed | `{fields, hearing_date}`, plus `old_hearing_date` when the day changed |
 | `case.hearing.deleted` | `DELETE /api/cases/{case_id}/hearings/{hearing_id}` | `{hearing_date}` |
 | `hearing.calendar_downloaded` | `GET …/hearings/{hearing_id}/calendar.ics` (`target_type` `hearing`, with the case) and `GET /api/hearings/upcoming.ics` (no target, no case) | `{scope, hearings}`: `hearing` or `upcoming`, and the number of events in the file |
+| `hearing.feed_created` | `POST /api/hearings/feed`; actor and target (`user`) the caller | `{replaced}`: whether an earlier link was replaced. Never the token or its hash |
+| `hearing.feed_revoked` | `DELETE /api/hearings/feed`, `POST /api/auth/password`, `POST /api/admin/users/{id}/revoke-sessions` and a deactivation through `PATCH /api/admin/users/{id}`, each only when the user had a link; target the user, actor the caller | `{reason}`: `user`, `password_changed`, `signed_out_everywhere` or `deactivated` |
 
 `case.updated` lists the court details among its `fields` when they change.
 

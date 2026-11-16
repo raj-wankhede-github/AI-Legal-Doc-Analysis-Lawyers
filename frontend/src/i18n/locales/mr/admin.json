@@ -369,6 +369,8 @@
       "draft_status_changed": "मसुद्याची स्थिती बदलली",
       "draft_deleted": "मसुदा हटवला",
       "hearing_calendar_downloaded": "कॅलेंडरसाठी सुनावण्या डाउनलोड केल्या (.ics)",
+      "hearing_feed_created": "कॅलेंडर सदस्यता दुवा तयार केला",
+      "hearing_feed_revoked": "कॅलेंडर सदस्यता दुवा रद्द केला",
       "template_created": "नमुना तयार केला",
       "template_updated": "नमुना अद्ययावत केला",
       "template_deactivated": "नमुना निष्क्रिय केला",

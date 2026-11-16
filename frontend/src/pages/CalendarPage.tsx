@@ -12,6 +12,7 @@ import { PageHeader } from '../components/PageHeader';
 import { DEFAULT_LANGUAGE, isLocale } from '../i18n';
 import { formatIsoMonth } from '../features/admin/adminUtils';
 import { casePath } from '../features/cases/caseUtils';
+import { CalendarFeedCard } from '../features/hearings/CalendarFeedCard';
 import { CalendarMonth } from '../features/hearings/CalendarMonth';
 import {
   addMonths,
@@ -62,8 +63,9 @@ function AgendaItem({ item }: { item: CalendarHearing }) {
 /**
  * `/calendar` — the hearings of the user's cases by month (India profile). Wider screens show a
  * month grid; every screen lists the month's hearings by day below it. *Add upcoming hearings to my
- * calendar* downloads one `.ics` file for Google Calendar, Outlook or a phone. The shown month is in
- * the URL (`?month=2026-11`), so the browser's back button and a shared link keep it.
+ * calendar* downloads one `.ics` file for Google Calendar, Outlook or a phone, and *Subscribe in your
+ * calendar app* makes the private link a calendar follows by itself ({@link CalendarFeedCard}). The
+ * shown month is in the URL (`?month=2026-11`), so the browser's back button and a shared link keep it.
  */
 export default function CalendarPage() {
   const { t, i18n } = useTranslation('cases');
@@ -179,6 +181,8 @@ export default function CalendarPage() {
             )}
           </Stack>
         )}
+
+        {enabled && <CalendarFeedCard />}
       </Stack>
     </>
   );

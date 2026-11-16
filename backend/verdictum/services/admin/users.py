@@ -26,7 +26,7 @@ from verdictum.errors import AppError, conflict, not_found
 from verdictum.models import AuthSession, User
 from verdictum.schemas.admin import AdminUser
 from verdictum.security.sessions import revoke_user_sessions
-from verdictum.services import audit, email_change_notices
+from verdictum.services import audit, email_change_notices, hearing_feed
 from verdictum.services.firm_lock import lock_firm
 from verdictum.timeutils import utcnow
 
@@ -177,6 +177,7 @@ def update_user(
                 request=request,
                 details={"revoked_sessions": revoked},
             )
+            hearing_feed.revoke_feed(db, user=user, actor=auth.user, reason="deactivated", request=request)
     if new_email is not None:
         previous_email = user.email
         user.email = new_email
@@ -240,10 +241,12 @@ def reset_mfa(db: Session, auth: AuthContext, user_id: uuid.UUID, *, request: Re
 def revoke_sessions(
     db: Session, auth: AuthContext, user_id: uuid.UUID, *, request: Request | None = None
 ) -> User:
-    """Revoke every session of a user. For the caller's own account the current session is kept."""
+    """Revoke every session of a user (*Sign out everywhere*) and their calendar subscription link
+    (FU-48). For the caller's own account the current session is kept."""
     user = get_firm_user(db, auth.firm_id, user_id)
     keep = auth.session.id if user.id == auth.user_id else None
     revoked = revoke_user_sessions(db, user.id, except_session_id=keep)
+    hearing_feed.revoke_feed(db, user=user, actor=auth.user, reason="signed_out_everywhere", request=request)
     audit.record(
         db,
         action="auth.session.revoked",

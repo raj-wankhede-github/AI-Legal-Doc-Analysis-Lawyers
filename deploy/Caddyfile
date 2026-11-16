@@ -70,8 +70,8 @@
 		format filter {
 			wrap json
 			fields {
-				# Invitation tokens travel in the path; never write them to logs.
-				request>uri regexp "^/(api/invitations|invite)/[^/?#]+" "/$1/[redacted]"
+				# Invitation and calendar subscription tokens travel in the path; never write them to logs.
+				request>uri regexp "^/(api/invitations|invite|api/calendar)/[^/?#]+" "/$1/[redacted]"
 				# The SPA sends same-origin Referers, e.g. https://host/invite/<token>.
 				request>headers>Referer delete
 				request>headers>X-Csrf-Token delete

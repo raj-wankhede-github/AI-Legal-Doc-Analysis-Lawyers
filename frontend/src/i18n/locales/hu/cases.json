@@ -261,7 +261,28 @@
     "more": "+{{count}} további",
     "agenda": "Tárgyalások: {{month}}",
     "empty": "Ebben a hónapban nincs tárgyalás az ügyeiben.",
-    "today": "ma"
+    "today": "ma",
+    "feed": {
+      "title": "Feliratkozás a naptáralkalmazásában",
+      "intro": "Egy privát hivatkozás, amelyet a Google Naptár, az Outlook vagy a telefonja magától lekér, így a Verdictumban felvett, áthelyezett vagy törölt tárgyalások néhány órán belül ott is megjelennek. A közelgő tárgyalásait tartalmazza, mint a fenti letöltés.",
+      "create": "Feliratkozási hivatkozás létrehozása",
+      "shown_title": "Az Ön feliratkozási hivatkozása (csak most látható)",
+      "warning": "Aki ismeri ezt a hivatkozást, bejelentkezés nélkül látja a közelgő tárgyalásai ügyeinek megnevezését, a bíróságot és a tárgyat. Kezelje bizalmasan, és csak a saját naptárába illessze be. A Verdictum csak most mutatja meg; ha elveszíti, cserélje le.",
+      "link_label": "Feliratkozási hivatkozás",
+      "copy": "Hivatkozás másolása",
+      "how_to": "Google Naptár: Egyéb naptárak › URL alapján. Outlook: Naptár hozzáadása › Feliratkozás a webről. iPhone: Beállítások › Naptár › Fiókok › Fiók hozzáadása › Egyéb › Előfizetett naptár hozzáadása.",
+      "done": "Kész",
+      "active_since": "Feliratkozási hivatkozása ekkor óta van: {{date}}.",
+      "last_used": "Egy naptár legutóbb ekkor kérte le: {{date}}.",
+      "never_used": "Még egy naptár sem kérte le.",
+      "replace": "Hivatkozás cseréje",
+      "replace_title": "Lecseréli a feliratkozási hivatkozást?",
+      "replace_message": "A jelenlegi hivatkozás azonnal megszűnik. Az arra feliratkozott naptárak addig nem frissülnek, amíg fel nem iratkoztatja őket az új hivatkozásra.",
+      "revoke": "Hivatkozás visszavonása",
+      "revoke_title": "Visszavonja a feliratkozási hivatkozást?",
+      "revoke_message": "A hivatkozás azonnal megszűnik. Az arra feliratkozott naptárak több frissítést nem kapnak.",
+      "revoked": "A feliratkozási hivatkozás visszavonva."
+    }
   },
   "dashboard": {
     "greeting_morning": "Jó reggelt, {{name}}!",

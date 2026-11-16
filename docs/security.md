@@ -383,7 +383,8 @@ Since 2026-11-02 the moment a firm first reaches 90% and 100% of its monthly AI 
 
 Since 2026-11-16 firms of the India legal profile keep the court details of a case and its hearings (table
 `hearings`, migration `0007`; [API §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile)), see them in a
-calendar, download them as `.ics` files and get an e-mail the evening before a hearing.
+calendar, download them as `.ics` files or subscribe to them with a private link, and get an e-mail the evening
+before a hearing.
 
 | Control | Code | Proving tests |
 |---|---|---|
@@ -395,6 +396,11 @@ calendar, download them as `.ics` files and get an e-mail the evening before a h
 | eCourts is a manual lookup: *Check on eCourts* copies the CNR number to the user's clipboard and opens the official case status page (`services.ecourts.gov.in`, `hcservices.ecourts.gov.in`) as a link in a new tab with `rel="noopener noreferrer"` (no opener, no referrer, so the eCourts page learns neither the Verdictum address nor the case URL). Neither the server nor the SPA sends a request to eCourts (the CSP's `connect-src 'self'` would block one from the SPA), and nothing is scraped or filled in; the CAPTCHA is the lawyer's | `frontend/src/features/hearings/EcourtsLookup.tsx` | Vitest `CaseDetailPage.test.tsx` (*offers a manual eCourts lookup next to the CNR number*: the links, `target` and `rel`, the copied number, no request beyond the app's own) |
 | `.ics` files: text values escaped (no injected properties or events), lines folded without splitting a character, served as an attachment with `nosniff`. The file names the case: the user downloads it for their own calendar and decides where it goes | `services/ics.py`, `services/hearing_calendar.py` | `test_ics.py::test_text_values_are_escaped`, `::test_long_lines_fold_at_75_octets_without_splitting_a_character` |
 | Reminder e-mails name no case, party or purpose (court, court hall, time and links only), go only to active members of open cases in the job's firm who have not switched them off (`users.hearing_reminders`, migration `0008`; also checked when the job sends), one e-mail per member and day; a hearing is claimed once (`UPDATE … RETURNING`), also with two workers; nothing private is logged | `services/hearing_reminders.py` | `test_hearing_reminders.py::test_each_member_gets_one_email_without_the_case_title`, `::test_tomorrows_hearings_of_open_cases_are_queued_once_per_member`, `::test_a_user_of_another_firm_in_the_payload_is_never_mailed`, `::test_a_member_who_switched_the_reminders_off_gets_no_job`, `::test_a_member_who_switches_them_off_after_queueing_gets_no_email`, `test_postgres_rls.py::test_hearing_reminders_are_queued_per_firm_as_the_app_role` |
+
+| Calendar subscription link ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)): a 256-bit token (`secrets.token_urlsafe(32)`), stored only as its SHA-256 (unique column, migration `0009`), shown once; looked up by the hash before the tenant is known (`users` has no RLS) and compared in constant time; the endpoint then sets the tenant to the user's firm and serves only that user's upcoming hearings of their member cases | `services/hearing_feed.py`, `api/hearings.calendar_feed` | `test_hearing_feed.py::test_a_link_is_shown_once_stored_hashed_and_fetched_without_a_session`, `::test_the_feed_follows_membership_not_the_firm_role`, `test_postgres_rls.py::test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_role` |
+| The feed answers one `404` for an unknown, malformed, replaced or revoked token, a deactivated user and a firm without a hearing diary; it is rate limited per IP (120 per 15 minutes); new links are limited to 10 per user and hour; `Cache-Control: private, no-store`; no session cookie or CSRF token is needed or accepted as a substitute (a safe `GET` that changes only the last-use time) | `api/hearings.py`, `security/middleware.py` | `test_hearing_feed.py::test_unknown_malformed_and_stale_tokens_all_answer_404_alike`, `::test_the_feed_stops_for_a_deactivated_user_and_a_firm_without_a_hearing_diary`, `::test_feed_fetches_are_rate_limited_per_ip`, `::test_making_links_is_rate_limited_per_user`, `test_middleware.py::test_the_calendar_feed_may_be_kept_by_no_cache_at_all` |
+| The token never reaches a log or the audit trail: the API's access log and Caddy's write `/api/calendar/[redacted]`; `hearing.feed_created` and `hearing.feed_revoked` hold `replaced` and `reason` only | `security/middleware.redact_path`, `deploy/Caddyfile`, `services/hearing_feed.py` | `test_hearing_feed.py::test_the_token_never_reaches_the_logs`, `test_middleware.py::test_redact_path` |
+| Revocation: by the user (*Revoke link*, or *Replace link*, which ends the old one), and with a password change, an administrator's *Revoke sessions* and deactivation (a reactivated user needs a new link) | `services/hearing_feed.revoke_feed`, `api/auth.change_password`, `services/admin/users.py` | `test_hearing_feed.py::test_a_new_link_replaces_the_old_one_and_revoking_ends_it`, `::test_a_password_change_sign_out_everywhere_and_deactivation_revoke_the_link` |
 
 The LLM controls are catalogued in [their own section](#llm-security-owasp-top-10-for-llm-applications-2025).
 
@@ -516,6 +522,7 @@ Cross-case search at scale would need a reviewed DBA decision.
 | MFA enable, disable and new recovery codes | Count against the per-user MFA limit (20 / 15 min) | `429 rate_limited` |
 | Password change | 5 / 15 min per user | `429 rate_limited` |
 | Invitation lookup / accept | 30 and 10 / 15 min per IP | `429 rate_limited` |
+| Calendar subscription feed (India profile) | 120 fetches / 15 min per IP; 10 new links / hour per user | `429 rate_limited` |
 | Invitation creation, audit CSV export | 30 / hour per admin | `429 rate_limited` |
 | AI endpoints (analysis, Q&A, draft create, revise) | 30 / hour per user (`rate_limit("ai", 30, 3600)`) | `429 rate_limited` |
 | Document upload and change of a document's language (shared) | 100 / hour per user | `429 rate_limited` |
@@ -679,6 +686,8 @@ only from the case role.
 | Create, copy, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…`, `POST /api/templates/{id}/copy` | Yes | No (403) | No (403) |
 | Directory, taxonomy, meta | `GET /api/users/directory`, `/api/taxonomy`, `/api/meta` | Yes | Yes | Yes |
 | Own account (profile, password, MFA, sessions) | `/api/auth/*` | Yes | Yes | Yes |
+| Own calendar and calendar subscription link (India profile; 404 elsewhere), of the user's member cases only | `GET /api/hearings`, `GET /api/hearings/upcoming.ics`, `GET/POST/DELETE /api/hearings/feed` | Yes | Yes | Yes |
+| Calendar subscription feed (public; whoever holds the link's secret token) | `GET /api/calendar/{token}.ics` | n/a | n/a | n/a |
 | Admin console: users, invitations, settings and budget, usage and its CSV, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
 
 The SPA mirrors these rules (`frontend/src/router.tsx`, `RequireRole`, `RoleGate`). The `/admin/*` screens
@@ -719,8 +728,9 @@ case.
 Notes:
 
 - A non-member who is not an admin gets `404` for **everything** in the case, including metadata.
-- The calendar (`GET /api/hearings`, `GET /api/hearings/upcoming.ics`) holds only the caller's member cases, for
-  every role.
+- The calendar (`GET /api/hearings`, `GET /api/hearings/upcoming.ics`) and the calendar subscription feed
+  (`GET /api/calendar/{token}.ics`, public, by the secret token of `POST /api/hearings/feed`) hold only the member
+  cases of the user concerned, for every role.
 - An admin who is a member gets their case role for content, and admin rights for metadata and members.
 - The last owner of a case cannot leave, be removed or be demoted (`409 last_owner`). The last active admin of
   a firm cannot be demoted or deactivated (`409 last_admin`). An admin cannot deactivate themselves.
@@ -1092,8 +1102,9 @@ rest is the firm's and the operator's part:
   `_` / `-` / `.` boundaries. `input_tokens` stays readable.
 - The SQLAlchemy engine runs with `hide_parameters=True`, so SQL errors never carry bound values (for example
   hashes) into logs.
-- Caddy's JSON access log redacts invitation tokens in the URI and drops `Referer`, `X-CSRF-Token`, `Cookie`,
-  `Authorization` and `Set-Cookie`.
+- Caddy's JSON access log redacts invitation tokens and calendar subscription tokens in the URI and drops
+  `Referer`, `X-CSRF-Token`, `Cookie`, `Authorization` and `Set-Cookie`; the API's own access log redacts both
+  tokens as well (`security/middleware.redact_path`).
 - Every API error response carries `request_id`, matching `X-Request-ID` and the log lines. JSON errors that
   Caddy itself generates for `/api` (413, 502–504 mapped to 503, unknown `/api`) carry Caddy's UUID request id.
 
@@ -1277,7 +1288,8 @@ against the real Claude API.
 ## Known gaps and residual risks
 
 Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added;
-items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-11-03; item 28 on 2026-11-04).
+items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-11-03; item 28 on 2026-11-04;
+item 29 on 2026-11-16).
 "Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
@@ -1310,6 +1322,7 @@ items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-
 | 26 | The Hindi and Marathi word lists behind quote verification (negations, negating prefixes) and the India prompts and starter templates are machine-written and not yet reviewed by native speakers or an Indian advocate | A fabricated quote with a negation the lists do not know could pass fuzzy verification; statutory references may be wrong | Fuzzy matches also need every number of the quote; "verify" markers, starter-template flags and lawyer review. Next: the planned native-speaker and advocate review |
 | 27 | Batch drafting sends drafting requests through the Message Batches API, which is not covered by zero data retention (29-day retention at Anthropic) and has no server-side refusal fallback (a declined section is written once more by a direct request with the fallback, at the normal price) | A firm relying on zero data retention would have case passages kept by Anthropic for up to 29 days | Off by default; only a firm administrator can switch it on, after a dialog that says so; not available on Bedrock; `VERDICTUM_AI_BATCH_ENABLED=false` forbids it for the deployment |
 | 28 | Several accounts can be signed in in one browser (up to three, since 2026-11-04), and *Sign out* ends only the current one; background accounts are kept alive while any account of the browser is used (the product owner's decisions of 2026-11-04) | On a shared or unattended computer, the next person can switch to an account that is still signed in in the background (the sign-in page lists them under "Continue as"); a background account outlives its own 30 idle minutes while the browser is in use, up to its 12-hour absolute expiry | The menu offers *Sign out of all accounts* once more than one account is signed in, and the sign-out message names the account that took over; the cookies are browser-session cookies (no `Max-Age`) and every session ends after 12 hours; a password change, deactivation or the admin's *revoke sessions* ends background sessions too. Users of shared computers should use *Sign out of all accounts*. Possible next step (not requested): a firm setting that forbids more than one account per browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)) |
+| 29 | The calendar subscription link (India profile, since 2026-11-16, [FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)) works without signing in: whoever holds it (a forwarded link, a shared or compromised calendar account, the calendar provider, which fetches and keeps it) sees the case titles, courts, case and CNR numbers, judges and purposes of the user's upcoming hearings, also from outside the firm and without MFA | Disclosure of case metadata of one user's cases to whoever has the URL | Made only by the user, shown once and only after a warning that says so; only the hash is stored; revocable (*Revoke link*, *Replace link*), and revoked by a password change, an administrator's *Revoke sessions* and deactivation; works only while the user is active and a member; rate limited per IP; never cached by shared caches or logged; creation and revocation audited. Next (not requested): a firm setting that forbids subscription links, an expiry, or a feed without case titles |
 
 ## Production hardening checklist
 

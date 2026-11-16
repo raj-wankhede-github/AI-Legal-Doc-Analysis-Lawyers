@@ -11,23 +11,42 @@ Authorization (spec §4, as for the other case content):
 * A firm administrator without membership gets 404, as for documents: purposes and outcomes are case content.
 * ``GET /hearings`` (the calendar, ``date_from`` to ``date_to``, at most 366 days) and
   ``GET /hearings/upcoming.ics``: the hearings of the cases the caller is a member of.
+* ``GET``, ``POST``, ``DELETE /hearings/feed``: the caller's own calendar subscription link (FU-48,
+  :mod:`verdictum.services.hearing_feed`): whether there is one, a new one (shown once, replacing the old one;
+  at most :data:`FEED_CREATE_LIMIT` per user and hour) and revoking it.
+* ``GET /calendar/{token}.ics`` (public, no session, no CSRF): the subscription feed, the same events as
+  ``upcoming.ics`` for the user whose link carries the token, rate limited per IP
+  (:data:`FEED_IP_LIMIT` per 15 minutes). An unknown or revoked token, a deactivated user and a firm without
+  a hearing diary all answer 404, alike. The access log redacts the token (``security/middleware.py``).
 * Another firm's case or hearing, or a hearing of another case → 404 ``not_found``.
 
-The ``.ics`` downloads are audited (``hearing.calendar_downloaded``, with the number of hearings).
+The ``.ics`` downloads are audited (``hearing.calendar_downloaded``, with the number of hearings), and so are
+made and revoked links (``hearing.feed_created``, ``hearing.feed_revoked``); the feed's fetches are not (a
+calendar fetches every few hours), ``users.calendar_feed_used_at`` keeps the last one.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from verdictum.api.cases import user_ref
-from verdictum.api.deps import AuthContext, get_auth, get_case_for_user, get_db, get_settings
-from verdictum.errors import validation_failed
-from verdictum.models import Case, Firm, Hearing
+from verdictum.api.deps import (
+    AuthContext,
+    client_ip,
+    enforce_rate_limit,
+    get_auth,
+    get_case_for_user,
+    get_db,
+    get_settings,
+    rate_limit,
+)
+from verdictum.db import set_tenant
+from verdictum.errors import not_found, validation_failed
+from verdictum.models import Case, Firm, Hearing, User
 from verdictum.schemas.cases import CaseRole
 from verdictum.schemas.common import UserRef
 from verdictum.schemas.hearings import (
@@ -37,11 +56,13 @@ from verdictum.schemas.hearings import (
     CalendarHearing,
     CalendarResponse,
     HearingCreate,
+    HearingFeedCreated,
+    HearingFeedStatus,
     HearingList,
     HearingOut,
     HearingUpdate,
 )
-from verdictum.services import audit
+from verdictum.services import audit, hearing_feed
 from verdictum.services import cases as case_service
 from verdictum.services import hearings as hearing_service
 from verdictum.services.hearing_calendar import hearings_ics
@@ -50,6 +71,15 @@ from verdictum.timeutils import utcnow
 router = APIRouter(tags=["hearings"])
 
 ICS_MEDIA_TYPE = "text/calendar; charset=utf-8"
+# New subscription links per user and hour (each one is audited and replaces the previous one).
+FEED_CREATE_LIMIT = 10
+FEED_CREATE_WINDOW_S = 3600
+# Fetches of subscription feeds per IP: generous, as the calendar services fetch every subscriber's feed from
+# a few addresses (Google Calendar, Outlook), and a fetch costs one small query.
+FEED_IP_LIMIT = 120
+FEED_IP_WINDOW_S = 15 * 60
+# How often a subscribed calendar is asked to fetch the feed again (calendars may keep their own pace).
+FEED_REFRESH = timedelta(hours=6)
 
 
 # --------------------------------------------------------------------------- presenters
@@ -263,3 +293,75 @@ def _audit_download(
         details={"scope": scope, "hearings": count},
     )
     db.commit()
+
+
+# --------------------------------------------------------------------------- the subscription link (FU-48)
+def _feed_status(user: User) -> HearingFeedStatus:
+    return HearingFeedStatus(
+        active=hearing_feed.has_feed(user),
+        created_at=user.calendar_feed_created_at,
+        last_used_at=user.calendar_feed_used_at,
+    )
+
+
+@router.get("/hearings/feed", response_model=HearingFeedStatus)
+def feed_status(auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)) -> HearingFeedStatus:
+    hearing_service.require_hearing_diary(db, auth.firm_id)
+    return _feed_status(auth.user)
+
+
+@router.post(
+    "/hearings/feed",
+    response_model=HearingFeedCreated,
+    status_code=201,
+    dependencies=[Depends(rate_limit("hearing-feed", FEED_CREATE_LIMIT, FEED_CREATE_WINDOW_S))],
+)
+def create_feed(
+    request: Request, auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)
+) -> HearingFeedCreated:
+    hearing_service.require_hearing_diary(db, auth.firm_id)
+    token, created_at = hearing_feed.create_feed(db, user=auth.user, request=request)
+    db.commit()
+    return HearingFeedCreated(url=hearing_feed.feed_url(get_settings(request), token), created_at=created_at)
+
+
+@router.delete("/hearings/feed", status_code=204, response_class=Response)
+def revoke_feed(
+    request: Request, auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)
+) -> Response:
+    """Revoke the caller's link (idempotent: without one, nothing happens and nothing is audited)."""
+    hearing_service.require_hearing_diary(db, auth.firm_id)
+    if hearing_feed.revoke_feed(db, user=auth.user, actor=auth.user, reason="user", request=request):
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/calendar/{token}.ics", response_class=Response)
+def calendar_feed(token: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    """The subscription feed of the user whose link carries ``token`` (module docstring)."""
+    enforce_rate_limit(request, f"calendar-feed:ip:{client_ip(request)}", FEED_IP_LIMIT, FEED_IP_WINDOW_S)
+    user = hearing_feed.feed_owner(db, token)
+    if user is None or not user.is_active:
+        raise not_found()
+    firm = db.get(Firm, user.firm_id)  # ``firms`` has no RLS either
+    if firm is None or not hearing_service.has_hearing_diary(firm):
+        raise not_found()
+    set_tenant(db, firm.id)  # the hearings and cases below are under RLS
+    pairs = hearing_service.member_hearings(
+        db, firm_id=firm.id, user_id=user.id, date_from=hearing_service.firm_today(firm)
+    )
+    now = utcnow()
+    text = hearings_ics(
+        pairs, firm=firm, user=user, settings=get_settings(request), stamp=now, refresh_interval=FEED_REFRESH
+    )
+    user.calendar_feed_used_at = now
+    db.commit()
+    return Response(
+        content=text.encode("utf-8"),
+        media_type=ICS_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": 'inline; filename="verdictum-hearings.ics"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -1406,3 +1406,73 @@ def test_hearing_reminders_are_queued_per_firm_as_the_app_role(rls_env: RlsEnv, 
             assert session.scalars(select(Hearing.reminder_queued_at)).all() == [None]
     finally:
         engine.dispose()
+
+
+# --------------------------------------------------------------------------- calendar subscription (FU-48)
+def test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_role(
+    rls_env: RlsEnv, tmp_path: Path
+) -> None:
+    """``GET /api/calendar/<token>.ics`` as the application role: no session, so no auth dependency sets the
+    tenant. ``users`` has no RLS, so the token's hash finds the user; the endpoint then scopes the session to
+    the user's firm, so their hearings are found (unscoped, RLS would hide them and the feed would be empty)
+    and no other firm's hearing can appear."""
+    from verdictum.services import hearing_feed
+
+    settings = build_test_settings(
+        tmp_path, database_url=rls_env.app_url.render_as_string(hide_password=False)
+    )
+    override_settings(settings)
+    app = create_app(settings)
+    factory: sessionmaker[Session] = app.state.session_factory
+    day = timeutils.utcnow().date() + timedelta(days=30)
+    try:
+        with factory() as session:
+            firm = Firm(
+                id=uuid.uuid4(),
+                name="Kale RLS Associates",
+                slug=f"kale-rls-{uuid.uuid4().hex[:6]}",
+                legal_profile="in",
+                default_content_language="en",
+            )
+            session.add(firm)
+            session.commit()
+            set_tenant(session, firm.id)
+            user = make_user(session, firm, role="lawyer", full_name="Adv. Neha Kale")
+            case = Case(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                title="Kale v. Shirke Feed Case",
+                case_type="civil",
+                procedural_stage="evidence",
+                content_language="en",
+                created_by_id=user.id,
+            )
+            session.add(case)
+            session.flush()
+            session.add(
+                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+            )
+            session.add(
+                Hearing(
+                    id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, hearing_date=day, created_by_id=user.id
+                )
+            )
+            token, _created = hearing_feed.create_feed(session, user=user)
+            session.commit()
+        client = ApiClient(app)  # no sign-in, no cookies
+        response = client.get(f"/api/calendar/{token}.ics")
+        assert response.status_code == 200, response.text
+        assert response.text.count("BEGIN:VEVENT") == 1
+        assert "Kale v. Shirke Feed Case" in response.text
+        assert client.get(f"/api/calendar/{token[:-1]}x.ics").status_code == 404
+        client.close()
+        with factory() as session:
+            stored = session.get(User, user.id)
+            assert stored is not None and stored.calendar_feed_used_at is not None
+            set_tenant(session, firm.id)
+            assert session.scalars(select(AuditEvent.action).where(AuditEvent.firm_id == firm.id)).all() == [
+                "hearing.feed_created"
+            ]
+    finally:
+        app.state.engine.dispose()
+        override_settings(None)

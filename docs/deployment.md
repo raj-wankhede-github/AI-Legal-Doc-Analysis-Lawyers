@@ -185,7 +185,7 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_PREVIOUS_MASTER_KEYS` | unset | empty | Retired keys, used for decryption only | `id:base64key[,id:base64key…]`. A malformed value blocks start-up in production |
 | `VERDICTUM_STORAGE_DIR` | `./data/storage` | `/data/storage` (fixed; `storage` volume) | Root of the encrypted file store | Not configurable through compose |
 | `VERDICTUM_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` | **required** | Browser origins allowed to send unsafe requests (Origin/Referer check) | Comma separated `scheme://host[:port]`, no path. Must match the address bar exactly. **Production: non-empty, all `https://`** |
-| `VERDICTUM_PUBLIC_URL` | `http://localhost:5173` | **required** | Base URL of invitation links | **Production: `https://`** |
+| `VERDICTUM_PUBLIC_URL` | `http://localhost:5173` | **required** | Base URL of invitation links, of the links in e-mails and of the calendar subscription links (`/api/calendar/<token>.ics`) | **Production: `https://`** |
 | `VERDICTUM_COOKIE_SECURE` | `false` | `true` | `Secure` flag on the session and CSRF cookies; when true the API also sends HSTS | **Production: `true`** |
 | `VERDICTUM_SESSION_IDLE_MINUTES` | `30` | `30` | Session idle timeout | 1–1440 |
 | `VERDICTUM_SESSION_ABSOLUTE_HOURS` | `12` | `12` | Absolute session lifetime | 1–168 |

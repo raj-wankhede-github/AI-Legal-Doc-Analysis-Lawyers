@@ -156,6 +156,16 @@ def test_access_log_includes_user_id_for_authenticated_requests(client, db, capl
 def test_redact_path():
     assert redact_path("/api/invitations/abc/accept") == "/api/invitations/[redacted]/accept"
     assert redact_path("/api/cases/123") == "/api/cases/123"
+    # the calendar subscription feed (FU-48)
+    assert redact_path("/api/calendar/abcDEF-_123.ics") == "/api/calendar/[redacted]"
+    assert redact_path("/api/hearings/upcoming.ics") == "/api/hearings/upcoming.ics"
+
+
+def test_the_calendar_feed_may_be_kept_by_no_cache_at_all(client):
+    response = client.get("/api/calendar/" + "A" * 43 + ".ics")
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "private, no-store"
+    assert client.get("/api/hearings/upcoming.ics").headers["cache-control"] == "no-store"
 
 
 def test_ready_and_health(client):

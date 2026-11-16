@@ -369,6 +369,8 @@
       "draft_status_changed": "Tervezet állapota módosítva",
       "draft_deleted": "Tervezet törölve",
       "hearing_calendar_downloaded": "Tárgyalások letöltve naptárhoz (.ics)",
+      "hearing_feed_created": "Naptár-feliratkozási hivatkozás létrehozva",
+      "hearing_feed_revoked": "Naptár-feliratkozási hivatkozás visszavonva",
       "template_created": "Sablon létrehozva",
       "template_updated": "Sablon módosítva",
       "template_deactivated": "Sablon inaktiválva",
