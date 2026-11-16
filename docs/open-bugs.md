@@ -46,47 +46,12 @@ Fields of an entry:
 OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
 PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
 the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
-five are of low severity: no user gets a wrong legal result. The add-on features found in the same scan are FU-34 to
-FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20, found on 2026-11-05 in the work on the functional
-browser journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)),
-were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no
-violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty; axe does not flag OB-22, whose buttons
-have names.
-
-### OB-22: Unnumbered source chips are named with the shortened file name, and chips of one passage look alike
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** the source chips (`frontend/src/components/SourceChip.tsx`; `shortenFilename` in
-  `frontend/src/components/sourceView.ts`) where they carry no number: the analysis results
-  (`frontend/src/features/analysis/SourcesLine.tsx`) and the draft paragraphs
-  (`frontend/src/features/drafts/ParagraphCard.tsx`). The numbered chips of answers (`features/qa/QAExchangeView.tsx`)
-  are named with the full file name.
-- **Severity:** Low.
-- **Description:** a chip without a number shows the file name shortened to 28 characters, and its accessible name is
-  built from the same text: "Open source: 01_vallalkozasi_szerzod….pdf · Page 1" instead of the full name
-  `01_vallalkozasi_szerzodes.pdf`, which numbered chips use (`source.open_numbered`). When a finding or a paragraph
-  cites several quotes of one passage, its chips have the same text and the same name. In the sample case's facts
-  analysis the first claim under *Assertions and claims of the parties* has two chips "05_fizetesi_felszolitas.pdf ·
-  Page 1" for two different quotes of one passage (ref `S28`, one chunk), and in the draft *Keresetlevél – vállalkozói
-  díj megfizetése* the paragraph *Felperes: Építő-Mester Kft. …* has four chips "01_vallalkozasi_szerzod….pdf · Page
-  1". The quote that tells such chips apart is shown only in the chip's tooltip, which opens on mouse hover (the
-  Mantine default; not on keyboard focus).
-- **Impact:** a screen reader reads a cut-off file name and several identical buttons; a keyboard user sees several
-  identical chips and has to open each drawer to find a quote. With a mouse the tooltip shows it. No source is cited
-  wrongly.
-- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example`, open the sample case
-  *Építő-Mester Kft. kontra Lakóház Beruházó Zrt.*, tab *Analysis*, section *Assertions and claims of the parties*
-  (or tab *Drafts*, *Keresetlevél*), and list the buttons in the browser's accessibility tree.
-- **Workaround:** open the chip: the drawer shows the whole file name and the quote.
-- **Where it is referenced:** this file only.
-- **Proposed fix:** name a chip with the full file name and the location, as `source.open_numbered` does; tell chips
-  of one passage apart (a running number such as "· Page 1 (2)", or the quote's first words in the accessible name);
-  let the tooltip open on focus as well (`events={{ hover: true, focus: true, touch: false }}`). Cases in
-  `components/__tests__/SourceChip.test.tsx`; journeys 47 and 48 must stay green. Merging the chips of one passage
-  into one chip is a fix only if its drawer then shows every quote.
-- **Revisit:** with the next accessibility work, at the latest before a formal WCAG audit
-  ([requirements-traceability.md](requirements-traceability.md) NF-21).
+five are of low severity: no user gets a wrong legal result. OB-22 was fixed the same day (under "Closed"). The
+add-on features found in the same scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20,
+found on 2026-11-05 in the work on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), were fixed on
+2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
+`ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 
 ### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
 
@@ -198,7 +163,55 @@ have names.
 OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
 on the functional browser journeys
 ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
-found in the same work, were fixed on 2026-11-12 (pull request #64).
+found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by
+hand (see "Open"); OB-22 was fixed the same day (pull request #70).
+
+### OB-22: Unnumbered source chips are named with the shortened file name, and chips of one passage look alike
+
+- **Status:** Fixed (2026-11-16, pull request #70). A chip keeps its accessible name, which holds the visible
+  chip text (WCAG 2.5.3, label in name), and gets an accessible description (`aria-description`, built in
+  `SourceChip.tsx` from the new keys `common:source.chip_description` and `chip_description_no_quote`): the whole
+  file name, the location, the check status (verified, unverified or document deleted) and the quote, cut to 160
+  characters. Chips that quote one passage now differ in their descriptions, and Q&A chips get the same description.
+  The tooltip with the quote opens on keyboard focus as well as on hover. `aria-description` and not a visually
+  hidden element, because a chip inside an answer would then be read twice in browse mode and copied with the answer
+  text (the case *renders answer blocks as text with inline numbered citation chips* of `QATab.test.tsx` showed the
+  extra text); Chrome and Edge expose it to screen readers, and where a browser does not, the name and the tooltip on
+  focus remain. The visible chips did not change, so the screenshot baselines stay valid. Checked with three new
+  cases in `components/__tests__/SourceDrawer.test.tsx` (the name of a chip with a shortened file name, three chips
+  of one passage with three descriptions, the tooltip on focus) and the tests of the analysis, drafts and Q&A
+  features.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the source chips (`frontend/src/components/SourceChip.tsx`; `shortenFilename` in
+  `frontend/src/components/sourceView.ts`) where they carry no number: the analysis results
+  (`frontend/src/features/analysis/SourcesLine.tsx`) and the draft paragraphs
+  (`frontend/src/features/drafts/ParagraphCard.tsx`). The numbered chips of answers (`features/qa/QAExchangeView.tsx`)
+  are named with the full file name.
+- **Severity:** Low.
+- **Description:** a chip without a number shows the file name shortened to 28 characters, and its accessible name is
+  built from the same text: "Open source: 01_vallalkozasi_szerzod….pdf · Page 1" instead of the full name
+  `01_vallalkozasi_szerzodes.pdf`, which numbered chips use (`source.open_numbered`). When a finding or a paragraph
+  cites several quotes of one passage, its chips have the same text and the same name. In the sample case's facts
+  analysis the first claim under *Assertions and claims of the parties* has two chips "05_fizetesi_felszolitas.pdf ·
+  Page 1" for two different quotes of one passage (ref `S28`, one chunk), and in the draft *Keresetlevél – vállalkozói
+  díj megfizetése* the paragraph *Felperes: Építő-Mester Kft. …* has four chips "01_vallalkozasi_szerzod….pdf · Page
+  1". The quote that tells such chips apart is shown only in the chip's tooltip, which opens on mouse hover (the
+  Mantine default; not on keyboard focus).
+- **Impact:** a screen reader reads a cut-off file name and several identical buttons; a keyboard user sees several
+  identical chips and has to open each drawer to find a quote. With a mouse the tooltip shows it. No source is cited
+  wrongly.
+- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example`, open the sample case
+  *Építő-Mester Kft. kontra Lakóház Beruházó Zrt.*, tab *Analysis*, section *Assertions and claims of the parties*
+  (or tab *Drafts*, *Keresetlevél*), and list the buttons in the browser's accessibility tree.
+- **Workaround:** open the chip: the drawer shows the whole file name and the quote.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** name a chip with the full file name and the location, as `source.open_numbered` does; tell chips
+  of one passage apart (a running number such as "· Page 1 (2)", or the quote's first words in the accessible name);
+  let the tooltip open on focus as well (`events={{ hover: true, focus: true, touch: false }}`). Cases in
+  `components/__tests__/SourceChip.test.tsx`; journeys 47 and 48 must stay green. Merging the chips of one passage
+  into one chip is a fix only if its drawer then shows every quote.
+- **Revisit:** with the next accessibility work, at the latest before a formal WCAG audit
+  ([requirements-traceability.md](requirements-traceability.md) NF-21).
 
 ### OB-20: An empty scanned page whose OCR run failed gets no explanation
 

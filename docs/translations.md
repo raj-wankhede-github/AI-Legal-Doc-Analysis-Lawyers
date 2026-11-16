@@ -50,7 +50,7 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 156 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
+| `common` | 158 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 98 | API error codes, password rules | MT, review pending | MT, review pending |
 | `cases` | 227 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
@@ -61,9 +61,9 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
 | `admin` | 484 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 89 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,704** | | | |
+| **Total** | **1,706** | | | |
 
-The 1,704 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,706 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -108,7 +108,8 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible
+description of a source chip). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -293,6 +294,13 @@ other e-mails. The `.ics` files of *Add to my calendar* carry their own labels f
 *Purpose*, *Case number*, *CNR number*, *Judge*, *Open in Verdictum*). The Hindi and Marathi texts of both are
 machine-written, **native review pending**; `backend/tests/test_hearing_reminders.py` checks that the Hindi e-mail
 ends its sentences with the danda and the Marathi one has none.
+
+The accessible description of a source chip of 2026-11-16 ([OB-22](open-bugs.md#ob-22-unnumbered-source-chips-are-named-with-the-shortened-file-name-and-chips-of-one-passage-look-alike))
+has two keys made only of placeholders and punctuation: `common:source.chip_description` ("{{source}}. {{status}}:
+{{quote}}") and `common:source.chip_description_no_quote` ("{{source}}. {{status}}."). The Hungarian and Marathi
+values are the English ones; the Hindi values end their sentences with the danda ("{{source}}। {{status}}: {{quote}}",
+"{{source}}। {{status}}।"). The words read out come from existing keys (`source.verified`, `source.not_verified`,
+`source.deleted_badge`, `source.quoted`).
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

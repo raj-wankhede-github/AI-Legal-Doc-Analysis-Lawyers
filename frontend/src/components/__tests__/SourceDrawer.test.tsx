@@ -271,6 +271,46 @@ describe('SourceChip', () => {
     expect(chip).toHaveAttribute('data-verified', 'false');
   });
 
+  it('names an unnumbered chip with its visible text and describes the whole file name, status and quote (OB-22)', async () => {
+    installFetchMock();
+    const longName = { ...verified, filename: '01_vallalkozasi_szerzodes.pdf' };
+    renderWithProviders(<SourceChip source={longName} />, { me: makeMe({ locale: 'en' }) });
+    const chip = await screen.findByRole('button', { name: 'Open source: 01_vallalkozasi_szerzod….pdf · Page 3' });
+    expect(chip).toHaveTextContent('01_vallalkozasi_szerzod….pdf · Page 3');
+    expect(chip).toHaveAccessibleDescription(
+      '01_vallalkozasi_szerzodes.pdf, Page 3. Verified quote: “köteles a vállalkozói díjat”',
+    );
+  });
+
+  it('tells apart chips that cite two quotes of one passage by their descriptions (OB-22)', async () => {
+    installFetchMock();
+    renderWithProviders(
+      <>
+        <SourceChip source={verified} />
+        <SourceChip source={{ ...verified, quote: '30 napon belül megfizetni', verified: false, score: 40 }} />
+        <SourceChip source={{ ...verified, quote: '' }} deleted />
+      </>,
+      { me: makeMe() },
+    );
+    const chips = await screen.findAllByRole('button', { name: /vallalkozasi_szerzodes\.pdf · 3\. oldal/ });
+    expect(chips).toHaveLength(3);
+    expect(chips[0]).toHaveAccessibleDescription(
+      'vallalkozasi_szerzodes.pdf, 3. oldal. Ellenőrzött idézet: „köteles a vállalkozói díjat”',
+    );
+    expect(chips[1]).toHaveAccessibleDescription(
+      'vallalkozasi_szerzodes.pdf, 3. oldal. Nem ellenőrzött idézet: „30 napon belül megfizetni”',
+    );
+    expect(chips[2]).toHaveAccessibleDescription('vallalkozasi_szerzodes.pdf, 3. oldal. Dokumentum törölve.');
+  });
+
+  it('shows the quote when the chip gets the keyboard focus (OB-22)', async () => {
+    installFetchMock();
+    const { user } = renderWithProviders(<SourceChip source={verified} documentLabel="D1" />, { me: makeMe() });
+    await screen.findByRole('button', { name: /D1 · 3\. oldal/ });
+    await user.tab();
+    expect(await screen.findByTestId('source-chip-quote')).toHaveTextContent('„köteles a vállalkozói díjat”');
+  });
+
   it('renders references to unknown passages as a disabled red chip', async () => {
     const api = installFetchMock();
     const { user } = renderWithProviders(

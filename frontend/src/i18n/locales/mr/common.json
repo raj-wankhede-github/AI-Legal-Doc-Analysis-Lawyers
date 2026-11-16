@@ -148,7 +148,9 @@
     "open_deleted_unnumbered": "स्रोत उघडा (दस्तऐवज हटवला): {{source}}",
     "document_deleted": "उद्धृत दस्तऐवज प्रकरणातून हटवला आहे. जतन केलेले उद्धरण दाखवले आहे.",
     "deleted_badge": "दस्तऐवज हटवला",
-    "whole_passage": "संपूर्ण उतारा उद्धृत आहे."
+    "whole_passage": "संपूर्ण उतारा उद्धृत आहे.",
+    "chip_description": "{{source}}. {{status}}: {{quote}}",
+    "chip_description_no_quote": "{{source}}. {{status}}."
   },
   "confirm": {
     "title": "आपली खात्री आहे का?",

@@ -148,7 +148,9 @@
     "open_deleted_unnumbered": "Forrás megnyitása (a dokumentumot törölték): {{source}}",
     "document_deleted": "A hivatkozott dokumentumot törölték az ügyből. A tárolt idézet látható.",
     "deleted_badge": "Dokumentum törölve",
-    "whole_passage": "A hivatkozás a teljes szakaszra vonatkozik."
+    "whole_passage": "A hivatkozás a teljes szakaszra vonatkozik.",
+    "chip_description": "{{source}}. {{status}}: {{quote}}",
+    "chip_description_no_quote": "{{source}}. {{status}}."
   },
   "confirm": {
     "title": "Biztosan folytatja?",
