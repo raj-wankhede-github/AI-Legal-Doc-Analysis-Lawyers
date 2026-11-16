@@ -1259,7 +1259,9 @@ Verdictum deliberately does **not**:
 
 - 78 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`, since
   2026-11-04 `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and `POST /api/auth/logout-all`).
-- About 2,800 backend tests (2,817 collected): on SQLite 2,735 passed and 82 skipped on 2026-11-13, after the
+- About 2,900 backend tests (2,884 collected): on SQLite 2,799 passed and 84 skipped on 2026-11-16, after the
+  hearing diary of the India profile (77 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 2,876 passed and
+  8 skipped in CI that day); on SQLite 2,735 passed and 82 skipped on 2026-11-13, after the
   follow-ups FU-25 to FU-32 (75 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 2,809 passed and 8
   skipped that day); on 2026-11-06 2,713 passed and 79 skipped, after the browser journeys of FU-23 (72
   PostgreSQL-only tests, all passing on PostgreSQL 17 that day); on 2026-11-04,
@@ -1272,7 +1274,7 @@ Verdictum deliberately does **not**:
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
   skipped, then the 66 PostgreSQL-only tests passed.
-- 1,187 frontend tests in 69 files (all passing on 2026-11-13), and 94 sample-document tests.
+- 1,219 frontend tests in 72 files (all passing on 2026-11-16), and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,
