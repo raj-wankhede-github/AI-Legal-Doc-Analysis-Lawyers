@@ -69,8 +69,14 @@ def test_list_jobs_filters_paginates_and_is_firm_scoped(world, frozen_time):
         "run_after",
         "created_at",
         "finished_at",
+        "case_title",
+        "subject",
+        "started_by",
     }
     assert item["last_error"] == "internal_error: RuntimeError"
+    # a payload that names no object: the subject cannot be found (FU-40)
+    assert item["subject"] == {"kind": "analysis", "id": None, "label": None, "deleted": True}
+    assert item["case_title"] is None and item["started_by"] is None
     assert "payload" not in item and "locked_by" not in item
 
     failed = world.admin_client.get("/api/admin/jobs?status=failed").json()
@@ -384,3 +390,163 @@ def test_retry_refuses_while_another_draft_job_is_active(world):
     )
     job = make_job(world.db, world.firm, kind="draft.generate", case=case, payload=payload)
     _assert_not_retryable(_retry(world, job), "busy")
+
+
+# --------------------------------------------------------------------------- names in the list (FU-40)
+def _ref(user) -> dict[str, str]:
+    return {"id": str(user.id), "full_name": user.full_name, "email": user.email}
+
+
+def _listed(world: World) -> dict[str, dict[str, Any]]:
+    response = world.admin_client.get("/api/admin/jobs?limit=100")
+    assert response.status_code == 200, response.text
+    return {item["id"]: item for item in response.json()["items"]}
+
+
+def test_jobs_name_their_case_subject_and_starting_user(world):
+    db = world.db
+    case = make_case(db, world.firm, world.lawyer, title="Kovács kontra Szabó – munkadíj")
+    document = make_document(db, case, world.assistant, filename="Számla 2026-03.pdf", status="failed")
+    run = _analysis_run(world, case, status="failed")
+    request = {"id": "req-7", "kind": "revise", "user_id": str(world.assistant.id)}
+    draft = _draft(world, case, state="failed", version=1, request=request)
+    jobs_ = {
+        "ingest": make_job(
+            db, world.firm, kind="document.ingest", case=case, payload={"document_id": str(document.id)}
+        ),
+        "analysis": make_job(
+            db, world.firm, kind="analysis.run", case=case, payload={"analysis_id": str(run.id)}
+        ),
+        "generate": make_job(
+            db,
+            world.firm,
+            kind="draft.generate",
+            case=case,
+            payload={"draft_id": str(draft.id), "request_id": "old"},
+        ),
+        "revise": make_job(
+            db,
+            world.firm,
+            kind="draft.revise",
+            case=case,
+            payload={"draft_id": str(draft.id), "request_id": "req-7"},
+        ),
+        "old_revise": make_job(
+            db,
+            world.firm,
+            kind="draft.revise",
+            case=case,
+            payload={"draft_id": str(draft.id), "request_id": "req-1"},
+        ),
+        "email": make_job(
+            db,
+            world.firm,
+            kind="draft.email",
+            case=case,
+            payload={"draft_id": str(draft.id), "user_id": str(world.lawyer.id), "outcome": "ready"},
+        ),
+        "alert": make_job(db, world.firm, kind="budget_alert.email", payload={"alert_id": str(uuid.uuid4())}),
+    }
+    listed = _listed(world)
+    by_name = {name: listed[str(job.id)] for name, job in jobs_.items()}
+
+    ingest = by_name["ingest"]
+    assert ingest["case_title"] == "Kovács kontra Szabó – munkadíj"
+    assert ingest["subject"] == {
+        "kind": "document",
+        "id": str(document.id),
+        "label": "Számla 2026-03.pdf",
+        "deleted": False,
+    }
+    assert ingest["started_by"] == _ref(world.assistant)  # the uploader
+    analysis = by_name["analysis"]
+    assert analysis["subject"] == {"kind": "analysis", "id": str(run.id), "label": "facts", "deleted": False}
+    assert analysis["started_by"] == _ref(world.lawyer)
+    for name in ("generate", "revise", "old_revise", "email"):
+        assert by_name[name]["subject"] == {
+            "kind": "draft",
+            "id": str(draft.id),
+            "label": "Felszólítás",
+            "deleted": False,
+        }
+    assert by_name["generate"]["started_by"] == _ref(world.lawyer)  # the draft's creator
+    assert by_name["revise"]["started_by"] == _ref(world.assistant)  # the pending revision's user
+    assert by_name["old_revise"]["started_by"] is None  # a revision whose request is gone: not known
+    assert by_name["email"]["started_by"] == _ref(world.lawyer)
+    alert = by_name["alert"]
+    assert (alert["case_title"], alert["subject"], alert["started_by"]) == (None, None, None)
+
+
+def test_a_deleted_subject_shows_as_deleted(world):
+    db = world.db
+    case = make_case(db, world.firm, world.lawyer, title="Törölt dokumentum ügye")
+    document = make_document(db, case, world.lawyer, filename="titkos-nev.pdf", status="failed")
+    job = make_job(
+        db, world.firm, kind="document.ingest", case=case, payload={"document_id": str(document.id)}
+    )
+    db.delete(db.get(Document, document.id))
+    db.commit()
+    response = world.admin_client.get("/api/admin/jobs")
+    item = _listed(world)[str(job.id)]
+    assert item["subject"] == {"kind": "document", "id": str(document.id), "label": None, "deleted": True}
+    assert item["case_title"] == "Törölt dokumentum ügye"
+    assert item["started_by"] is None
+    assert "titkos-nev.pdf" not in response.text
+
+
+def test_jobs_never_show_another_firms_names(world):
+    db = world.db
+    foreign_case = make_case(db, world.other_firm, world.other_admin, title="Idegen ügy címe")
+    foreign_doc = make_document(
+        db, foreign_case, world.other_admin, filename="idegen-fajl.pdf", status="failed"
+    )
+    # Jobs of OUR firm whose payload and case point into the other firm (defence in depth).
+    ingest = make_job(
+        db,
+        world.firm,
+        kind="document.ingest",
+        case=foreign_case,
+        payload={"document_id": str(foreign_doc.id)},
+    )
+    email = make_job(
+        db,
+        world.firm,
+        kind="draft.email",
+        payload={"draft_id": str(uuid.uuid4()), "user_id": str(world.other_admin.id)},
+    )
+    make_job(
+        db,
+        world.other_firm,
+        kind="document.ingest",
+        case=foreign_case,
+        payload={"document_id": str(foreign_doc.id)},
+    )
+    response = world.admin_client.get("/api/admin/jobs?limit=100")
+    assert response.status_code == 200
+    assert response.json()["total"] == 2
+    listed = {item["id"]: item for item in response.json()["items"]}
+    assert listed[str(ingest.id)]["case_title"] is None
+    assert listed[str(ingest.id)]["subject"]["deleted"] is True
+    assert listed[str(ingest.id)]["started_by"] is None
+    assert listed[str(email.id)]["subject"]["deleted"] is True
+    assert listed[str(email.id)]["started_by"] is None
+    for secret in (
+        "Idegen ügy címe",
+        "idegen-fajl.pdf",
+        world.other_admin.email,
+        world.other_admin.full_name,
+    ):
+        assert secret not in response.text
+
+
+def test_the_retried_job_comes_back_with_its_names(world):
+    case = make_case(world.db, world.firm, world.lawyer, title="Újrapróbált ügy")
+    document = make_document(world.db, case, world.lawyer, filename="beadvany.docx", status="failed")
+    job = make_job(
+        world.db, world.firm, kind="document.ingest", case=case, payload={"document_id": str(document.id)}
+    )
+    response = _retry(world, job)
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert (body["status"], body["case_title"]) == ("queued", "Újrapróbált ügy")
+    assert body["subject"]["label"] == "beadvany.docx" and body["started_by"] == _ref(world.lawyer)

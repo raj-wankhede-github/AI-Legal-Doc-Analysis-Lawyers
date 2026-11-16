@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-39 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-40 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,24 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-40: Name the case, the document or draft and the user in the Jobs list
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Jobs* (`frontend/src/features/admin/JobsTable.tsx`; `AdminJob` in `backend/verdictum/schemas/admin.py`).
-- **Priority:** Low.
-- **Today:** each row shows the job type, status, attempts, times, an *Open case* link and the error code. A job
-  carries only `case_id`: which document failed to process, which draft or analysis a job belongs to and who started
-  it are not shown, so a failed *Document processing* job has to be matched by its time.
-- **Why it matters:** an administrator who retries a failed job wants to know what it is before retrying it.
-- **Proposal:** add the case title, the subject (document file name, draft title or analysis step) and the starting
-  user to `AdminJob`, resolved in the firm's scope (a deleted subject shows as such); show them in the table instead
-  of the bare *Open case* link.
-- **Size:** Small.
-- **How to check it once done:** backend tests (another firm's names never appear, a deleted document), a Vitest
-  case, journey 27 (job monitor and retry) still green.
-- **Where it is referenced:** this file only.
 
 ### FU-41: Let an administrator change a user's e-mail address
 
@@ -311,6 +293,30 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-40: Name the case, the document or draft and the user in the Jobs list
+
+- **Status:** Done (2026-11-16, pull request #71). `AdminJob` (`GET /api/admin/jobs` and the retry response) carries
+  the case title, the subject (`kind`, `id`, `label`, `deleted`: the document's file name, the draft's title or the
+  analysis step) and the user who started the job, resolved in the administrator's firm only with a fixed number of
+  queries per page (`job_views` in `services/admin/jobs.py`). The *Jobs* table links the case by its title, shows the
+  subject under the job type and has a *Started by* column. Journey 27 checks the title link, the subject and the
+  starter. Checked with new cases of `test_admin_jobs.py` (another firm's names never appear, a deleted subject) and
+  `AdminJobsPage.test.tsx`.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Jobs* (`frontend/src/features/admin/JobsTable.tsx`; `AdminJob` in `backend/verdictum/schemas/admin.py`).
+- **Priority:** Low.
+- **Today:** each row shows the job type, status, attempts, times, an *Open case* link and the error code. A job
+  carries only `case_id`: which document failed to process, which draft or analysis a job belongs to and who started
+  it are not shown, so a failed *Document processing* job has to be matched by its time.
+- **Why it matters:** an administrator who retries a failed job wants to know what it is before retrying it.
+- **Proposal:** add the case title, the subject (document file name, draft title or analysis step) and the starting
+  user to `AdminJob`, resolved in the firm's scope (a deleted subject shows as such); show them in the table instead
+  of the bare *Open case* link.
+- **Size:** Small.
+- **How to check it once done:** backend tests (another firm's names never appear, a deleted document), a Vitest
+  case, journey 27 (job monitor and retry) still green.
+- **Where it is referenced:** this file only.
 
 ### FU-39: Sort the cases list and filter it by case type and stage
 

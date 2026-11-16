@@ -365,8 +365,9 @@ def list_jobs(
     auth: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Paginated[AdminJob]:
+    """The firm's jobs, newest first, each with its case title, subject and starting user (firm-scoped)."""
     jobs, total = service.list_jobs(db, auth.firm_id, status=status, kind=kind, page=page)
-    return Paginated[AdminJob](items=[AdminJob.model_validate(j) for j in jobs], total=total)
+    return Paginated[AdminJob](items=service.job_views(db, auth.firm_id, jobs), total=total)
 
 
 @router.post("/admin/jobs/{job_id}/retry", response_model=AdminJob, status_code=202)
@@ -377,7 +378,8 @@ def retry_job(
     db: Session = Depends(get_db),
 ) -> AdminJob:
     """Re-queue a failed job (409 ``job_not_retryable`` with ``details.reason`` otherwise)."""
-    return AdminJob.model_validate(service.retry_job(db, auth, job_id, request=request))
+    job = service.retry_job(db, auth, job_id, request=request)
+    return service.job_views(db, auth.firm_id, [job])[0]
 
 
 # =========================================================================== taxonomy

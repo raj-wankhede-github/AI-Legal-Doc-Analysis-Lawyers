@@ -410,6 +410,7 @@
       "created": "बनाया गया",
       "finished": "पूरा हुआ",
       "case": "मामला",
+      "started_by": "किसने शुरू किया",
       "error": "त्रुटि",
       "actions": "कार्रवाइयाँ"
     },
@@ -425,6 +426,14 @@
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "अगला रन: {{date}}",
     "open_case": "मामला खोलें",
+    "subject": {
+      "document": "दस्तावेज़: {{name}}",
+      "draft": "मसौदा: {{name}}",
+      "analysis": "विश्लेषण चरण: {{name}}",
+      "document_deleted": "दस्तावेज़ (हटाया गया)",
+      "draft_deleted": "मसौदा (हटाया गया)",
+      "analysis_deleted": "विश्लेषण (हटाया गया)"
+    },
     "retry": "दोबारा चलाएँ",
     "retry_label": "{{kind}} कार्य दोबारा चलाएँ",
     "retry_title": "कार्य दोबारा चलाएँ",

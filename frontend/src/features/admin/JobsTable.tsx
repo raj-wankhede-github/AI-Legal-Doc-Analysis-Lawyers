@@ -3,7 +3,7 @@ import { notifications } from '@mantine/notifications';
 import { IconAlertCircle, IconRefresh } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { useRetryJob, type AdminJob } from '../../api/admin';
+import { useRetryJob, type AdminJob, type AdminJobSubject } from '../../api/admin';
 import { hasErrorCode, isApiError } from '../../api/client';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { notifySuccess } from '../../components/notify';
@@ -19,6 +19,31 @@ function useJobKindLabel(): (kind: string) => string {
     const key = codeKey(kind);
     return key && i18n.exists(`admin:jobs.kinds.${key}`) ? t(`jobs.kinds.${key}`) : kind;
   };
+}
+
+const ANALYSIS_STEP_PATTERN = /^[a-z_]{1,20}$/;
+
+/** "Document: contract.pdf", "Draft: …", "Analysis step: 1. Facts and parties", or "Document (deleted)". */
+function JobSubject({ subject }: { subject: AdminJobSubject | null | undefined }) {
+  const { t, i18n } = useTranslation('admin');
+  if (!subject) return null;
+  if (subject.deleted || subject.label === null) {
+    return (
+      <Text size="xs" c="dimmed" fs="italic" data-testid="job-subject">
+        {t(`jobs.subject.${subject.kind}_deleted`)}
+      </Text>
+    );
+  }
+  let name = subject.label;
+  if (subject.kind === 'analysis' && ANALYSIS_STEP_PATTERN.test(name)) {
+    const key = `analysis:steps.${name}.label`;
+    if (i18n.exists(key)) name = t(key);
+  }
+  return (
+    <Text size="xs" c="dimmed" data-testid="job-subject" style={{ overflowWrap: 'anywhere' }}>
+      {t(`jobs.subject.${subject.kind}`, { name })}
+    </Text>
+  );
 }
 
 function JobError({ lastError }: { lastError: string | null }) {
@@ -43,7 +68,10 @@ function JobError({ lastError }: { lastError: string | null }) {
   );
 }
 
-/** Background jobs with status, attempts, error text and "retry" for failed jobs (confirmed). */
+/**
+ * Background jobs with their subject (document, draft or analysis), status, attempts, the case (its title as the
+ * link), the user who started them, the error text and "retry" for failed jobs (confirmed).
+ */
 export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
   const { t, i18n } = useTranslation('admin');
   const format = useFormatters();
@@ -83,7 +111,7 @@ export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
   };
 
   return (
-    <Table.ScrollContainer minWidth={1060}>
+    <Table.ScrollContainer minWidth={1200}>
       <Table verticalSpacing="xs" aria-label={t('jobs.table_label')}>
         <Table.Thead>
           <Table.Tr>
@@ -93,6 +121,7 @@ export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
             <Table.Th>{t('jobs.columns.created')}</Table.Th>
             <Table.Th>{t('jobs.columns.finished')}</Table.Th>
             <Table.Th>{t('jobs.columns.case')}</Table.Th>
+            <Table.Th>{t('jobs.columns.started_by')}</Table.Th>
             <Table.Th>{t('jobs.columns.error')}</Table.Th>
             <Table.Th ta="right">{t('jobs.columns.actions')}</Table.Th>
           </Table.Tr>
@@ -110,6 +139,7 @@ export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
                     <Code fz="xs" style={{ alignSelf: 'flex-start' }}>
                       {job.kind}
                     </Code>
+                    <JobSubject subject={job.subject} />
                   </Stack>
                 </Table.Td>
                 <Table.Td>
@@ -136,13 +166,36 @@ export function JobsTable({ jobs }: { jobs: AdminJob[] }) {
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td>
-                  {job.case_id ? (
+                <Table.Td maw={260}>
+                  {job.case_id && job.case_title ? (
+                    <Tooltip label={t('jobs.open_case')}>
+                      <Anchor
+                        component={Link}
+                        to={`/cases/${encodeURIComponent(job.case_id)}`}
+                        size="sm"
+                        lineClamp={2}
+                        data-testid="job-case"
+                      >
+                        {job.case_title}
+                      </Anchor>
+                    </Tooltip>
+                  ) : job.case_id ? (
                     <Tooltip label={job.case_id}>
                       <Anchor component={Link} to={`/cases/${encodeURIComponent(job.case_id)}`} size="sm">
                         {t('jobs.open_case')}
                       </Anchor>
                     </Tooltip>
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      –
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  {job.started_by ? (
+                    <Text size="sm" data-testid="job-started-by">
+                      {job.started_by.full_name}
+                    </Text>
                   ) : (
                     <Text size="sm" c="dimmed">
                       –

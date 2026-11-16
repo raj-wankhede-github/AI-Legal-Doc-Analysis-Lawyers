@@ -451,7 +451,9 @@ is used for development and tests and refused in production, the application lay
 | `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `audit_events`, `firm_budget_alerts` (migration `0005`), `hearings` (migration `0007`) | `firms`, `users`: login looks users up by e-mail, and session resolution loads user and firm before the tenant is known. `auth_sessions`: the session cookie is resolved before the tenant is known. `invitations`: the public link is resolved by token hash. `rate_limit_buckets`: has no `firm_id` (keyed by IP or account hash). `jobs`: the worker claims due jobs of all firms (`FOR UPDATE SKIP LOCKED`), then scopes the handler session to `job.firm_id`. |
 
 On the exempt tables the application filters by `firm_id` explicitly. Admin reads of `jobs` always do so
-(tested in `test_admin_jobs.py::test_list_jobs_filters_paginates_and_is_firm_scoped`).
+(tested in `test_admin_jobs.py::test_list_jobs_filters_paginates_and_is_firm_scoped`), and so do the lookups of the
+case title, the document, draft or analysis and the starting user that each listed job names since 2026-11-16, even
+for a payload that points into another firm (`::test_jobs_never_show_another_firms_names`).
 
 **`audit_events` insert policy.** There is a second policy, `audit_insert_untenanted` (`FOR INSERT`). It allows
 rows with `firm_id IS NULL`, for example a failed login for an unknown e-mail. While **no** tenant is set, it

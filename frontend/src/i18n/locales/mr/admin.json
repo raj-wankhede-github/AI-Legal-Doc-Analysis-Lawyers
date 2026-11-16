@@ -410,6 +410,7 @@
       "created": "तयार केले",
       "finished": "पूर्ण झाले",
       "case": "प्रकरण",
+      "started_by": "कोणी सुरू केले",
       "error": "त्रुटी",
       "actions": "क्रिया"
     },
@@ -425,6 +426,14 @@
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "पुढील प्रयत्न: {{date}}",
     "open_case": "प्रकरण उघडा",
+    "subject": {
+      "document": "दस्तऐवज: {{name}}",
+      "draft": "मसुदा: {{name}}",
+      "analysis": "विश्लेषण टप्पा: {{name}}",
+      "document_deleted": "दस्तऐवज (हटवला)",
+      "draft_deleted": "मसुदा (हटवला)",
+      "analysis_deleted": "विश्लेषण (हटवले)"
+    },
     "retry": "पुन्हा चालवा",
     "retry_label": "{{kind}} कार्य पुन्हा चालवा",
     "retry_title": "कार्य पुन्हा चालवा",

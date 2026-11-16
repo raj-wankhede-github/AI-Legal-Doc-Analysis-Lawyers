@@ -751,7 +751,7 @@ Sablonok (`/templates`, `/templates/:templateId`).
 
 ### 6.11 Monitor and retry background jobs
 
-Feladatok (`/admin/jobs`) lists the firm's jobs, newest first, with a status filter (the API also accepts a `kind` filter, which the page does not offer). The page refreshes every 5 seconds while the visible page contains queued or running jobs. Each row shows the attempts and `last_error` (a code and a short message, never document text).
+Feladatok (`/admin/jobs`) lists the firm's jobs, newest first, with a status filter (the API also accepts a `kind` filter, which the page does not offer). The page refreshes every 5 seconds while the visible page contains queued or running jobs. Each row shows the attempts and `last_error` (a code and a short message, never document text). Since 2026-11-16 a row also says what the job works on, under its type ("Document: contract.pdf", "Draft: …", "Analysis step: 1. Facts and parties", or "Document (deleted)" once it is gone), links the case by its title, and names the user who started it (the uploader, the requester of the analysis or draft, the reviser), so a failed *Document processing* job is recognised before it is retried.
 
 To retry a `failed` job, use `POST /api/admin/jobs/{id}/retry`. It re-queues the job with its attempts reset, and puts the affected object back into a pending state:
 

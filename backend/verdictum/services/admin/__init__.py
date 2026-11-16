@@ -63,7 +63,7 @@ from verdictum.services.admin.invitations import (
     list_pending_invitations,
     revoke_invitation,
 )
-from verdictum.services.admin.jobs import ACTIVE_JOB_STATUSES, list_jobs, retry_job
+from verdictum.services.admin.jobs import ACTIVE_JOB_STATUSES, job_views, list_jobs, retry_job
 from verdictum.services.admin.settings import firm_settings, install_defaults, update_settings
 from verdictum.services.admin.taxonomy import (
     TAXONOMY_KEY_RE,
@@ -136,6 +136,7 @@ __all__ = [
     "install_defaults",
     "iter_audit_csv",
     "iter_usage_csv",
+    "job_views",
     "list_audit",
     "list_jobs",
     "list_pending_invitations",

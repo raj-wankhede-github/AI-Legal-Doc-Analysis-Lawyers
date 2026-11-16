@@ -410,6 +410,7 @@
       "created": "Létrehozva",
       "finished": "Befejezve",
       "case": "Ügy",
+      "started_by": "Indította",
       "error": "Hibaüzenet",
       "actions": "Műveletek"
     },
@@ -425,6 +426,14 @@
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "Következő futás: {{date}}",
     "open_case": "Ügy megnyitása",
+    "subject": {
+      "document": "Dokumentum: {{name}}",
+      "draft": "Tervezet: {{name}}",
+      "analysis": "Elemzési lépés: {{name}}",
+      "document_deleted": "Dokumentum (törölve)",
+      "draft_deleted": "Tervezet (törölve)",
+      "analysis_deleted": "Elemzés (törölve)"
+    },
     "retry": "Újraindítás",
     "retry_label": "Újraindítás: {{kind}} feladat",
     "retry_title": "Feladat újraindítása",

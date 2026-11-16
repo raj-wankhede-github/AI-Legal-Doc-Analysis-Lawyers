@@ -410,6 +410,7 @@
       "created": "Created",
       "finished": "Finished",
       "case": "Case",
+      "started_by": "Started by",
       "error": "Error",
       "actions": "Actions"
     },
@@ -425,6 +426,14 @@
     "attempts": "{{attempts}} / {{max}}",
     "next_run": "Next run: {{date}}",
     "open_case": "Open case",
+    "subject": {
+      "document": "Document: {{name}}",
+      "draft": "Draft: {{name}}",
+      "analysis": "Analysis step: {{name}}",
+      "document_deleted": "Document (deleted)",
+      "draft_deleted": "Draft (deleted)",
+      "analysis_deleted": "Analysis (deleted)"
+    },
     "retry": "Retry",
     "retry_label": "Retry {{kind}} job",
     "retry_title": "Retry job",
