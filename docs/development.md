@@ -486,8 +486,11 @@ docker compose exec -T api python -m verdictum.cli expire-lock --email lawyer@ho
 
 `queue-hearing-reminders` (since 2026-11-16,
 [FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) claims and queues the
-e-mail reminders of the next day's hearings of one India-profile firm now, whatever the hour. The worker's own pass does
-the same only from `VERDICTUM_HEARING_REMINDER_HOUR` (default 18:00 in Kolkata) and about every ten minutes
+e-mail reminders of the next day's hearings of one India-profile firm now, whatever the hour; with `--morning` (since
+2026-11-16, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) the morning
+reminders of today's hearings that have not started yet. The worker's own pass does the same only from the firm's
+evening and morning hours (by default `VERDICTUM_HEARING_REMINDER_HOUR`, 18:00 in Kolkata, and
+`VERDICTUM_HEARING_MORNING_REMINDER_HOUR`, 08:00) and about every ten minutes
 (`backend/verdictum/services/hearing_reminders.py`), so without the command a browser journey would have to wait for the
 evening. It is how journey 51 reads the reminder e-mail in a mail catcher ([§8.3](#83-functional-browser-journeys)).
 Like the other testing aids it needs a shell on the server and works in every deployment: it sends the reminders that
@@ -500,18 +503,24 @@ cd backend
 .venv/Scripts/python.exe -m verdictum.cli queue-hearing-reminders --firm-slug deshpande-advocates
 # the compose stack:
 docker compose exec -T api python -m verdictum.cli queue-hearing-reminders --firm-slug deshpande-advocates
+# the morning reminders of today's hearings:
+docker compose exec -T api python -m verdictum.cli queue-hearing-reminders --firm-slug deshpande-advocates --morning
 ```
 
 - **Selection:** `--firm-slug` (required; trimmed and lower-cased), the firm's slug.
 - **Effect:** the hearings of tomorrow (in the firm's timezone) in its open cases that no pass has claimed yet are
-  claimed (`reminder_queued_at`), and one `hearing.reminder` job is queued per active member who has not switched the
+  claimed (`reminder_queued_at`), and one `hearing.reminder` job is queued per active member who has the case in their
+  own calendar ([FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)) and has not switched the
   reminders off ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)); the
-  worker then sends the e-mails. No audit row (the worker's pass writes none either); the log line
-  `hearing_reminder.queued` carries `via: "cli"`.
+  worker then sends the e-mails. With `--morning`: today's hearings that have not started yet (no time, or a time still
+  ahead) and no morning claim (`morning_reminder_queued_at`), for the members who have not switched the morning
+  reminder off. No audit row (the worker's pass writes none either); the log line `hearing_reminder.queued` carries
+  `via: "cli"` and the `reminder`.
 - **Output:** exit code 0 and one line (`Queued the reminders of <n> hearing(s) on <day> in firm <slug> (the worker
-  sends them; testing aid)`, `<n>` 0 when there was nothing left to claim); exit code 2 and `error: …` on standard
-  error for an unknown firm, a firm whose legal profile keeps no hearing diary, and while e-mail
-  (`VERDICTUM_SMTP_HOST`) or the reminders (`VERDICTUM_HEARING_REMINDERS_ENABLED`) are off.
+  sends them; testing aid)`, with `--morning` `Queued the morning reminders of …`, `<n>` 0 when there was nothing left
+  to claim); exit code 2 and `error: …` on standard error for an unknown firm, a firm whose legal profile keeps no
+  hearing diary, while e-mail (`VERDICTUM_SMTP_HOST`) or the reminders (`VERDICTUM_HEARING_REMINDERS_ENABLED`) are
+  off, and with `--morning` while the firm has switched the morning reminder off.
 - **Tests:** `backend/tests/test_hearing_reminders.py` (`test_the_cli_testing_aid_…`).
 
 ## 8. Trying it with the sample case

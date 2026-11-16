@@ -7,6 +7,11 @@
  * read the hearings, editors and owners change them. Days and times are the court's local ones
  * (Asia/Kolkata); `today` in the answers is that day, so the interface splits upcoming and past
  * hearings as the server does, whatever the browser's time zone.
+ *
+ * Each user keeps their own calendar (FU-50): the cases they added on a case's Hearings tab
+ * (`PUT`/`DELETE /api/cases/{id}/calendar`), and every case whose hearing they added. The Calendar
+ * page, the `.ics` file of upcoming hearings, the subscription link and the reminder e-mails hold
+ * the hearings of those cases only; the case's own views stay the same for every member.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { caseKeys, invalidateCase, type CaseStatus } from './cases';
@@ -36,6 +41,8 @@ export interface HearingList {
   /** Today in the firm's timezone. */
   today: IsoDate;
   next_hearing_id: Id | null;
+  /** Whether the caller put the case into their own calendar (FU-50). */
+  in_my_calendar: boolean;
 }
 
 export interface HearingRequest {
@@ -67,12 +74,17 @@ export interface CalendarHearing {
   case: CalendarCase;
 }
 
-/** `GET /api/hearings`: the caller's hearings by day and time (untimed ones first on a day). */
+/**
+ * `GET /api/hearings`: the hearings of the cases in the caller's own calendar, by day and time
+ * (untimed ones first on a day).
+ */
 export interface CalendarResponse {
   items: CalendarHearing[];
   today: IsoDate;
   date_from: IsoDate;
   date_to: IsoDate;
+  /** How many cases the caller put into their calendar (0: the calendar is empty, not just the month). */
+  calendar_cases: number;
 }
 
 /** `GET /api/hearings/feed`: whether the caller has a calendar subscription link (never the link itself). */
@@ -119,6 +131,8 @@ export const hearingsApi = {
   update: (caseId: string, hearingId: string, body: HearingUpdate) =>
     api.patch<Hearing>(apiPath`/api/cases/${caseId}/hearings/${hearingId}`, body),
   remove: (caseId: string, hearingId: string) => api.delete(apiPath`/api/cases/${caseId}/hearings/${hearingId}`),
+  addToMyCalendar: (caseId: string) => api.put(apiPath`/api/cases/${caseId}/calendar`),
+  removeFromMyCalendar: (caseId: string) => api.delete(apiPath`/api/cases/${caseId}/calendar`),
   calendar: (from: IsoDate, to: IsoDate, signal?: AbortSignal) =>
     api.get<CalendarResponse>('/api/hearings', { query: { date_from: from, date_to: to }, signal }),
   feedStatus: (signal?: AbortSignal) => api.get<HearingFeedStatus>('/api/hearings/feed', { signal }),
@@ -134,7 +148,7 @@ export function downloadHearingIcs(caseId: string, hearing: Pick<Hearing, 'id' |
   );
 }
 
-/** Downloads every upcoming hearing of the user's cases as one `.ics` file. */
+/** Downloads every upcoming hearing of the cases in the user's own calendar as one `.ics` file. */
 export function downloadUpcomingIcs(): Promise<void> {
   return downloadAndSave('/api/hearings/upcoming.ics', 'verdictum-hearings.ics');
 }
@@ -189,6 +203,22 @@ export function useDeleteHearing(caseId: string) {
   return useMutation({
     mutationFn: (hearingId: string) => hearingsApi.remove(caseId, hearingId),
     onSuccess: () => refreshAfterChange(queryClient, caseId),
+  });
+}
+
+/**
+ * Puts the case into the caller's own calendar (`true`) or takes it out (`false`), then refreshes the
+ * case's diary (its `in_my_calendar`) and every calendar view.
+ */
+export function useSetInMyCalendar(caseId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (value: boolean) => (value ? hearingsApi.addToMyCalendar(caseId) : hearingsApi.removeFromMyCalendar(caseId)),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: hearingKeys.forCase(caseId) }),
+        queryClient.invalidateQueries({ queryKey: hearingKeys.all }),
+      ]),
   });
 }
 

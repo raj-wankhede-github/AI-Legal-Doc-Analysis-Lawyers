@@ -95,6 +95,20 @@ export interface MeFirm {
    * until an administrator raises it (or the month ends). A hint only, without amounts; the server decides.
    */
   ai_available: boolean;
+  /**
+   * When the firm's hearing reminders are sent (FU-51): whole local hours in `timezone`, the firm's own or the
+   * deployment defaults. `null` (or missing) in a firm without a hearing diary (Hungary).
+   */
+  hearing_reminder_times?: HearingReminderTimes | null;
+}
+
+/** When a firm's hearing reminders are sent (`firm.hearing_reminder_times` of `GET /api/auth/me`). */
+export interface HearingReminderTimes {
+  timezone: string;
+  evening_hour: number;
+  /** `false` when the firm's administrator switched the morning reminder off. */
+  morning_enabled: boolean;
+  morning_hour: number;
 }
 
 export interface Me {
@@ -111,6 +125,8 @@ export interface Me {
    * on *Account security*). `null` in a firm without a hearing diary (Hungary).
    */
   hearing_reminders: boolean | null;
+  /** The same for the reminder on the morning of a hearing (FU-51); `null` in a firm without a hearing diary. */
+  hearing_reminders_morning?: boolean | null;
   firm: MeFirm;
 }
 
@@ -201,6 +217,8 @@ export interface UpdateMeRequest {
   locale?: Locale;
   /** India profile only (the server answers 422 `not_available` elsewhere). */
   hearing_reminders?: boolean;
+  /** The morning reminder (FU-51); India profile only, like `hearing_reminders`. */
+  hearing_reminders_morning?: boolean;
 }
 
 export interface ChangePasswordRequest {

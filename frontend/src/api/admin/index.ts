@@ -1,7 +1,8 @@
 /**
  * Firm administration endpoints (`/api/admin/*`, spec §5 "Admin") plus React Query hooks.
  *
- * One module per area (`users`, `settings`, `aiSettings`, `taxonomy`, `usage`, `audit`, `jobs`) and
+ * One module per area (`users`, `settings`, `aiSettings`, `hearingReminders`, `taxonomy`, `usage`, `audit`,
+ * `jobs`) and
  * `keys` for the query keys; this index re-exports them all, so `import … from '../api/admin'` keeps
  * working, and combines their endpoint functions into `adminApi`.
  *
@@ -18,6 +19,7 @@
  */
 import { aiSettingsApi } from './aiSettings';
 import { auditApi } from './audit';
+import { hearingRemindersApi } from './hearingReminders';
 import { jobsApi } from './jobs';
 import { settingsApi } from './settings';
 import { taxonomyApi } from './taxonomy';
@@ -27,6 +29,7 @@ import { usersApi } from './users';
 export * from './aiSettings';
 export * from './audit';
 export * from './csvExport';
+export * from './hearingReminders';
 export * from './jobs';
 export * from './keys';
 export * from './settings';
@@ -39,6 +42,7 @@ export const adminApi = {
   ...usersApi,
   ...settingsApi,
   ...aiSettingsApi,
+  ...hearingRemindersApi,
   ...usageApi,
   ...auditApi,
   ...jobsApi,

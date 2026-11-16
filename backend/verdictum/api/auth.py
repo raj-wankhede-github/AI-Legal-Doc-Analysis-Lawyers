@@ -46,6 +46,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from verdictum import config
 from verdictum.api.deps import (
     AuthContext,
     client_ip,
@@ -76,6 +77,7 @@ from verdictum.schemas.auth import (
     BrowserAccount,
     BrowserAccounts,
     FirmBrief,
+    HearingReminderTimes,
     LoginRequest,
     LoginResponse,
     Me,
@@ -127,7 +129,7 @@ from verdictum.security.sessions import (
     set_csrf_cookie,
     set_session_cookies,
 )
-from verdictum.services import audit, hearing_feed, usage
+from verdictum.services import audit, hearing_feed, hearing_reminders, usage
 from verdictum.timeutils import utcnow
 
 router = APIRouter(tags=["auth"])
@@ -164,6 +166,18 @@ def firm_brief(db: Session, firm: Firm) -> FirmBrief:
         output_languages=list(spec.output_languages),
         ocr_vision_fallback=bool(firm.ocr_vision_fallback),
         ai_available=not usage.budget_exceeded(db, firm),
+        hearing_reminder_times=_reminder_times(firm) if spec.hearing_diary else None,
+    )
+
+
+def _reminder_times(firm: Firm) -> HearingReminderTimes:
+    """When the firm's hearing reminders are sent (its own hours, else the deployment defaults; FU-51)."""
+    settings = config.get_settings()
+    return HearingReminderTimes(
+        timezone=profile_spec(firm.legal_profile).timezone,
+        evening_hour=hearing_reminders.evening_hour(firm, settings),
+        morning_enabled=bool(firm.hearing_morning_reminders),
+        morning_hour=hearing_reminders.morning_hour(firm, settings),
     )
 
 
@@ -181,6 +195,9 @@ def build_me(db: Session, user: User, firm: Firm, session: AuthSession) -> Me:
         mfa_enrollment_required=bool(firm.mfa_required and not user.mfa_enabled),
         hearing_reminders=(
             bool(user.hearing_reminders) if profile_spec(firm.legal_profile).hearing_diary else None
+        ),
+        hearing_reminders_morning=(
+            bool(user.hearing_reminders_morning) if profile_spec(firm.legal_profile).hearing_diary else None
         ),
         firm=firm_brief(db, firm),
     )
@@ -673,8 +690,14 @@ def update_me(
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> Me:
-    if body.hearing_reminders is not None and not profile_spec(auth.firm.legal_profile).hearing_diary:
-        raise validation_failed({"hearing_reminders": ["not_available"]})  # no hearings to remind (Hungary)
+    if not profile_spec(auth.firm.legal_profile).hearing_diary:
+        unavailable = [
+            name
+            for name in ("hearing_reminders", "hearing_reminders_morning")
+            if getattr(body, name) is not None
+        ]
+        if unavailable:  # no hearings to remind (Hungary)
+            raise validation_failed({name: ["not_available"] for name in unavailable})
     changed: list[str] = []
     if body.full_name is not None and body.full_name != auth.user.full_name:
         auth.user.full_name = body.full_name
@@ -685,6 +708,12 @@ def update_me(
     if body.hearing_reminders is not None and body.hearing_reminders != auth.user.hearing_reminders:
         auth.user.hearing_reminders = body.hearing_reminders
         changed.append("hearing_reminders")
+    if (
+        body.hearing_reminders_morning is not None
+        and body.hearing_reminders_morning != auth.user.hearing_reminders_morning
+    ):
+        auth.user.hearing_reminders_morning = body.hearing_reminders_morning
+        changed.append("hearing_reminders_morning")
     if changed:
         audit.record(
             db,

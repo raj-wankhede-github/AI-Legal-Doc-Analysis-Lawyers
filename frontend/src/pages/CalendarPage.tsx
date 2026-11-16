@@ -1,10 +1,11 @@
 import { ActionIcon, Anchor, Box, Button, Card, Group, Paper, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { IconCalendarDown, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
+import { IconCalendarDown, IconCalendarPlus, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { useFirm } from '../api/auth';
 import { downloadUpcomingIcs, hasHearingDiary, useCalendar, type CalendarHearing } from '../api/hearings';
+import { EmptyState } from '../components/EmptyState';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { LoadingState } from '../components/LoadingState';
 import { useNotifyError } from '../components/notify';
@@ -61,9 +62,11 @@ function AgendaItem({ item }: { item: CalendarHearing }) {
 }
 
 /**
- * `/calendar` — the hearings of the user's cases by month (India profile). Wider screens show a
- * month grid; every screen lists the month's hearings by day below it. *Add upcoming hearings to my
- * calendar* downloads one `.ics` file for Google Calendar, Outlook or a phone, and *Subscribe in your
+ * `/calendar` — the hearings of the cases in the user's own calendar by month (India profile; FU-50:
+ * the cases they added on a case's Hearings tab, and those whose hearing they added). Wider screens
+ * show a month grid; every screen lists the month's hearings by day below it. While the calendar
+ * holds no case at all, the agenda says how to add one. *Download upcoming hearings for my calendar
+ * app* downloads one `.ics` file for Google Calendar, Outlook or a phone, and *Subscribe in your
  * calendar app* makes the private link a calendar follows by itself ({@link CalendarFeedCard}). The
  * shown month is in the URL (`?month=2026-11`), so the browser's back button and a shared link keep it.
  */
@@ -162,7 +165,18 @@ export default function CalendarPage() {
             <Title order={2} size="h4" id="calendar-agenda">
               {t('calendar.agenda', { month: monthLabel })}
             </Title>
-            {monthDays.length === 0 ? (
+            {query.data.calendar_cases === 0 ? (
+              <EmptyState
+                title={t('calendar.no_cases_title')}
+                description={t('calendar.no_cases_text')}
+                icon={<IconCalendarPlus size={36} aria-hidden="true" />}
+                action={
+                  <Button component={Link} to="/cases" variant="light">
+                    {t('calendar.open_cases')}
+                  </Button>
+                }
+              />
+            ) : monthDays.length === 0 ? (
               <Text c="dimmed" data-testid="calendar-empty">
                 {t('calendar.empty')}
               </Text>

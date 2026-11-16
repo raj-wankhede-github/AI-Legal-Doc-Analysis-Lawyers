@@ -91,7 +91,9 @@ type SetLanguage = 'en' | 'hu';
 const inSet = (language: Language): SetLanguage => (language === 'hu' ? 'hu' : 'en');
 
 /** The page title (`PageHeader` renders it as the only level-2 heading). */
-const pageTitle = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 2, name });
+// Exact: the Cases page also has the heading of the search across cases (FU-35), *Search the documents of your
+// cases*, which a substring match of *Cases* would also find.
+const pageTitle = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 2, name, exact: true });
 
 /** Viewport height of the analysis and Q&A shots: case header, tabs and the first results fit. */
 const TALL = 1600;

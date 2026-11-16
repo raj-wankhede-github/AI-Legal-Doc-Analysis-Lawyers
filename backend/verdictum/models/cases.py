@@ -10,7 +10,8 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, time
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, String, Text, Time, UniqueConstraint
+import sqlalchemy as sa
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from verdictum.db import Base, utcnow_default
@@ -82,6 +83,10 @@ class CaseMember(Base):
     added_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
+    # The member put the case into their own calendar (India profile, migration 0010, FU-50): their Calendar
+    # page, upcoming-hearings ``.ics``, subscription link and hearing reminders hold its hearings. Adding a
+    # hearing sets it for the member who added it; leaving the case drops it with the membership.
+    in_calendar: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     case: Mapped[Case] = relationship(back_populates="members", lazy="select")
@@ -92,8 +97,9 @@ class Hearing(Base):
 
     ``hearing_date`` and ``hearing_time`` are the court's local day and time (the timezone of the firm's legal
     profile, Asia/Kolkata for India). ``reminder_queued_at`` is when the worker queued the e-mail reminder of
-    the day before (``services/hearing_reminders.py``); moving the hearing to another day or time clears it,
-    so the new day gets its own reminder.
+    the day before and ``morning_reminder_queued_at`` the one of the morning of the day (migration 0011,
+    FU-51; ``services/hearing_reminders.py``); moving the hearing to another day or time clears both, so the
+    new day gets its own reminders.
     """
 
     __tablename__ = "hearings"
@@ -107,6 +113,7 @@ class Hearing(Base):
     purpose: Mapped[str | None] = mapped_column(String(300), default=None)
     outcome: Mapped[str | None] = mapped_column(Text, default=None)
     reminder_queued_at: Mapped[datetime | None] = mapped_column(default=None)
+    morning_reminder_queued_at: Mapped[datetime | None] = mapped_column(default=None)
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow_default, onupdate=utcnow_default)

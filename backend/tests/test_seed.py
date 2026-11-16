@@ -930,6 +930,18 @@ def test_the_indian_demo_firm_contract(app: FastAPI, db: Session, settings: Sett
         None,
     )
     assert diary[(bail.id, timeline.day(9))].hearing_time is None
+    # each user's own calendar (FU-50): the author of a case's hearings has it, and the admin (whom the
+    # screenshots sign in as) has both diaries; the clerk, an editor of the bail case, added neither
+    people = {u.id: u.email for u in users_of(db, firm).values()}
+    in_calendar = {
+        (people[m.user_id], m.case_id)
+        for m in db.scalars(select(CaseMember).where(CaseMember.firm_id == firm.id, CaseMember.in_calendar))
+    }
+    assert in_calendar == {
+        (seed.ADMIN_C, bail.id),
+        (seed.ADMIN_C, consumer.id),
+        (seed.ADVOCATE_C, consumer.id),
+    }
 
     # documents in upload order, each in its own language (chunks too)
     manifest = json.loads((IN_SAMPLES / "manifest.json").read_text(encoding="utf-8"))
@@ -1030,6 +1042,7 @@ def test_the_indian_demo_firm_contract(app: FastAPI, db: Session, settings: Sett
         "case.created": 4,
         "case.member.added": 5,
         "case.hearing.added": 5,
+        "hearing.calendar_added": 3,
         "document.uploaded": 5,
         "analysis.requested": 3,
         "qa.asked": 4,

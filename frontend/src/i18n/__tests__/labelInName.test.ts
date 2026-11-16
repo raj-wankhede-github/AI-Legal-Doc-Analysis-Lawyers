@@ -57,6 +57,12 @@ const BUTTONS: LabelledButton[] = [
     name: 'account:sessions.revoke_label',
     values: { device: 'Firefox on Windows' },
   },
+  {
+    component: 'HearingsTab remove from my calendar',
+    visible: 'cases:hearings.my_calendar.remove',
+    name: 'cases:hearings.my_calendar.remove_label',
+    values: {},
+  },
 ];
 
 /** The text of `namespace:dotted.key` in `language`'s bundle. */

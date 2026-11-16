@@ -326,7 +326,7 @@ invites itself and deactivates at the end.
 | 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
 | 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
 | 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
-| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar; the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403); with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, read in the catcher | Firm C's admin, firm C's clerk (Hindi interface) |
+| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar (the case is in the admin's own calendar, FU-50); the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403) and the hearing not in their calendar until they choose *Add to my calendar*; with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, and the morning e-mail of a hearing of today (`--morning`, FU-51), read in the catcher; the *Hearing reminders* card of *Admin › Settings* and the two switches on *Account security*, read only | Firm C's admin, firm C's clerk (Hindi interface) |
 | 50 | *AI vision for low-confidence scans*: read-only while the deployment has it off (the rest skipped with the annotation `vision`); otherwise switched on in the page (audited), the Hindi and Marathi upload hints follow, a Hindi and a Marathi proof scan read by AI vision (the demo provider's simulated text, *AI transcription*, one $0 call each), switched off again (audited) and a third scan not read by it | Firm C's admin |
 
 ### The stack
@@ -404,8 +404,10 @@ the two-step policy, the AI model, batch drafting) and users' interface language
     advocate Marathi), not English. Journey 50 switches firm C's *AI vision for low-confidence scans* on
     for a while (only where the deployment has AI vision on) and back off, as the seed has it; journey 40
     reads that switch instead of assuming it. Journey 51 adds hearings (purposes starting `E2E 51`) to the
-    seeded case DA/2026/0121 and makes the clerk a viewer of it for a while; both are undone through
-    `deferCleanup`, and a run killed outright is repaired at the next start (the annotation `cleanup`).
+    seeded case DA/2026/0121 and makes the clerk a viewer of it for a while (who then adds the case to their
+    own calendar, which goes with the membership); both are undone through `deferCleanup`, and a run killed
+    outright is repaired at the next start (the annotation `cleanup`). The diary case stays in the admin's own
+    calendar, where the seed puts it; were it not there at the start, the clean-up takes it out again.
 - **Restores:** each journey changes as little as it can and puts back what it changes, with a soft
   check, so that a failed clean-up does not hide the error that stopped the journey. What it made (a
   case, a draft) it deletes at the end, in `finally` or through `deferCleanup`; firm-wide and
@@ -552,7 +554,12 @@ Journey 51 (since 2026-11-16) reads the hearing reminder e-mails, with `E2E_CLI`
 and day: the admin's English e-mail (the subject and the opening sentence of `TEXTS` in
 `backend/verdictum/services/hearing_reminders.py`, the time, court and court hall, the links to the case's hearings
 and to *Account security*, and none of the case's title, the client or the purposes), the clerk's Hindi one (a
-viewer of the case during the journey) and the advocate's, and deletes those, no others. Without one of the two
+viewer of the case during the journey, who added it to their own calendar; FU-50) and the advocate's (whose calendar
+holds the case as the author of its seeded hearings), and deletes those, no others. It then adds a hearing of today
+without a time, queues the morning reminders at once with `queue-hearing-reminders --morning` (FU-51), reads the
+admin's *Hearings today* e-mail (the opening sentence and closing line of `MORNING_TEXTS`, none of the case's title or
+purposes) and deletes it; while firm C's administrator has switched the morning reminder off, that part is skipped
+with an annotation. Without one of the two
 variables the step is skipped with its annotation.
 
 ### The scan journeys' branches
@@ -948,11 +955,12 @@ nothing.
   Magyar, Hindi and Marathi. It is captured at 2× in its own browser context
   (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
-  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-28
-  (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19. Both, and the
-  Indian set, predate the darker colours of 2026-11-05 (OB-15: the sign-out entries in `25`, the current
-  page's method in the viewers, the selected version in `15`) and the person icon of 2026-11-12 in the
-  user menu's avatar (OB-16: they show the initials); see
+  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured again on 2026-11-17
+  (all 26 shots, together with the Indian English set, from a freshly seeded Docker stack); the Hungarian
+  set is from 2026-10-19. The Hungarian set and the Hindi and Marathi images of 2026-10-28 predate the
+  darker colours of 2026-11-05 (OB-15: the sign-out entries in `25`, the current page's method in the
+  viewers, the selected version in `15`) and the person icon of 2026-11-12 in the user menu's avatar
+  (OB-16: they show the initials); see
   [docs/screenshots.md](../../docs/screenshots.md#screenshots).
 - `24` to `26` (English set only) show switching between signed-in accounts: `24-add-account.png` (the
   *Add another account* page), `25-account-switcher.png` (the open user menu with *Switch account*, a 2×
@@ -961,7 +969,8 @@ nothing.
   keeps it). They share one browser context of their own (`test.describe.serial`; the second account is
   added in `beforeAll`, so `--only 25` works too) and sign out of both accounts at the end. The second account
   is the Indian demo firm's admin, so these three shots need the India demo set of the seed. Added on
-  2026-11-04, captured from the local development stack.
+  2026-11-04, captured from the local development stack; since 2026-11-17 from the Docker stack with
+  the rest of the set.
 - `19` checks the amount format of the UI language (English in rupees, `₹4,797.50` for the demo budget of
   US$50.00 at the default rate; Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
@@ -1009,11 +1018,12 @@ nothing.
   needed for it. That includes the document viewer's serif page text (`04`, `05`), whose font stack
   lists Noto Sans Devanagari before the generic `serif` since 2026-10-27 (`fontStacks.test.ts`
   checks every stack); the committed shots were captured after that change.
-- The committed set was captured on 2026-10-28 (Playwright 1.64.1, its Chromium on Windows) from the Docker stack with
-  the demo seed; `14` (the *Hearings* tab of the bail application DA/2026/0129) and `15` (the *Calendar* page of the
-  month) were added to the spec on 2026-11-16
-  ([FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) and are
-  to be captured with the next run of the set; see
+- The committed English set was captured on 2026-11-17 (Playwright 1.64.1, its Chromium on Windows) from the Docker
+  stack with the demo seed and AI vision OCR switched off, with `14` (the *Hearings* tab of the bail application
+  DA/2026/0129) and `15` (the *Calendar* page of the month), added to the spec on 2026-11-16
+  ([FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)); so
+  were the Hindi `15` and the Marathi `14`, the other Hindi and Marathi shots on 2026-10-28. The pages' titles are
+  matched exactly, as the *Cases* page also has the heading of the search across cases; see
   [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
   (`03`), four Q&A exchanges (`09`), starter templates with their language (`10`), the legal

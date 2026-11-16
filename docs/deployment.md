@@ -220,8 +220,9 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_SMTP_USERNAME` / `VERDICTUM_SMTP_PASSWORD` | unset | empty | Sign-in at the mail server | Set both or neither. The password is a secret: keep it in `.env` only (compose has no default for it); it is never logged |
 | `VERDICTUM_SMTP_FROM` | empty | empty | Sender of every e-mail | Required when a host is set: an address, optionally with a name (`Verdictum <noreply@your.domain.tld>`) |
 | `VERDICTUM_SMTP_TIMEOUT_SECONDS` | `10` | `10` | Time-out of the connection and of each reply | > 0 and ≤ 120. A server that does not answer in time is tried again with the job queue's back-off |
-| `VERDICTUM_HEARING_REMINDERS_ENABLED` | `true` | `true` | E-mail reminders the day before a hearing to the members of its case (India firms only; `services/hearing_reminders.py`) | `true`/`false`. Sent only when e-mail is on (`VERDICTUM_SMTP_HOST`); while off, nothing is queued, so turning it on later still reminds the next day's hearings |
-| `VERDICTUM_HEARING_REMINDER_HOUR` | `18` | `18` | Local hour from which the worker queues the next day's reminders | 0 to 23, in the firm's timezone (Asia/Kolkata). The worker checks about every ten minutes; a hearing added later that evening is still reminded |
+| `VERDICTUM_HEARING_REMINDERS_ENABLED` | `true` | `true` | E-mail reminders the evening before a hearing and on its morning to the members of its case who have it in their own calendar (India firms only; `services/hearing_reminders.py`) | `true`/`false`. Sent only when e-mail is on (`VERDICTUM_SMTP_HOST`); while off, nothing is queued, so turning it on later still reminds the next day's hearings |
+| `VERDICTUM_HEARING_REMINDER_HOUR` | `18` | `18` | Default local hour from which the worker queues the next day's reminders; a firm administrator can set the firm's own (14 to 22, *Admin › Settings*) | 0 to 23, in the firm's timezone (Asia/Kolkata). The worker checks about every ten minutes; a hearing added later that evening is still reminded |
+| `VERDICTUM_HEARING_MORNING_REMINDER_HOUR` | `8` | `8` | Default local hour from which the worker queues the reminders of the day's hearings that have not started yet (since 2026-11-16, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)); a firm administrator can set the firm's own (5 to 11) or switch the morning reminder off | 0 to 23, in the firm's timezone (Asia/Kolkata). A timed hearing whose time has passed is left out |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
@@ -384,12 +385,17 @@ Verdictum sends four kinds of e-mail:
   (`VERDICTUM_PUBLIC_URL/cases/<id>/drafts/<id>`). It names no case and no draft title. Drafts generated the normal
   way send none.
 - **The hearing reminder** (since 2026-11-16, India-profile firms only). The evening before a hearing (from
-  `VERDICTUM_HEARING_REMINDER_HOUR`, default 18:00, in the firm's timezone, Asia/Kolkata) each active member of the
-  open case gets one e-mail listing their hearings of the next day: the time, the court and court hall and a link
-  to the case's hearings (`VERDICTUM_PUBLIC_URL/cases/<id>/hearings`) and to the calendar. It names no case, party
-  or purpose. The worker queues the reminders about every ten minutes (job `hearing.reminder`, one per member and
-  day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off for the whole deployment, and each user can switch
-  their own off on *Account security* (since 2026-11-16, FU-46). Each e-mail ends with that page's link.
+  `VERDICTUM_HEARING_REMINDER_HOUR`, default 18:00, in the firm's timezone, Asia/Kolkata) each active member of the open
+  case who has it in their own calendar (FU-50) gets one e-mail listing their hearings of the next day: the time, the
+  court and court hall and a link to the case's hearings (`VERDICTUM_PUBLIC_URL/cases/<id>/hearings`) and to the
+  calendar. It names no case, party or purpose. The worker queues the reminders about every ten minutes (job
+  `hearing.reminder`, one per member and day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off for the whole
+  deployment, and each user can switch their own off on *Account security* (since 2026-11-16, FU-46). Each e-mail ends
+  with that page's link. Since 2026-11-16
+  ([FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) a second e-mail
+  follows on the morning of the day (from `VERDICTUM_HEARING_MORNING_REMINDER_HOUR`, default 08:00), with the day's
+  hearings that have not started yet; each firm's administrator can set the firm's own hours of both and switch the
+  morning one off (*Admin › Settings*), and each user can switch each one off.
 - **The notice of a changed sign-in address** (since 2026-11-16). When an administrator changes a user's e-mail
   address (*Users* › *Change email address*), the previous and the new address each get a short notice in the
   user's interface language, with the new address and the sign-in link (`VERDICTUM_PUBLIC_URL/login`); one job

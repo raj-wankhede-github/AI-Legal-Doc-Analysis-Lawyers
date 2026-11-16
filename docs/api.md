@@ -454,15 +454,15 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`GET /api/auth/me`**
 
-- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, hearing_reminders, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. `hearing_reminders` (since 2026-11-16, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) says whether the user gets the hearing reminder e-mails of the India profile (`true` for every account until they switch them off); it is `null` in a firm whose legal profile keeps no hearing diary (Hungary). The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, hearing_reminders, hearing_reminders_morning, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available, hearing_reminder_times}`. `hearing_reminders` and `hearing_reminders_morning` are the user's switches of the reminder the evening before a hearing and of the one on its morning, and `hearing_reminder_times` = `{timezone, evening_hour, morning_enabled, morning_hour}` says when the firm sends them (its own hours, else the deployment defaults; [2.11](#211-administration-apiadmin), *Hearing reminders*); all three are `null` in a firm without a hearing diary (Hungary). `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. `hearing_reminders` (since 2026-11-16, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) says whether the user gets the hearing reminder e-mails of the India profile (`true` for every account until they switch them off); it is `null` in a firm whose legal profile keeps no hearing diary (Hungary). The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
 - **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`. While `firm.ai_available` is `false`, the case screens show a notice and disable *Send question*, *Run analysis* / *Run again*, *Generate draft* and *Start revision* ([ai-costs.md](ai-costs.md#when-the-firms-ai-budget-is-used-up)); a `402 ai_budget_exceeded` from any request makes the SPA reload `me`, so the screens follow without a page reload.
 - **CSRF cookie:** when the request's `vd_csrf` cookie is missing or does not match the session (a damaged cookie, or a master-key rotation), the response sets it again, with the attributes it gets at sign-in. Reloading the app therefore repairs `403 csrf_failed`. The token is the HMAC of the server-side session id and the cookie is readable by JavaScript anyway, so this hands out nothing new.
 
 **`PATCH /api/auth/me`**
 
-- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean}`. `hearing_reminders` switches the user's own hearing reminder e-mails off (`false`) or on again (`true`); the worker queues no reminder for a user who switched them off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
-- **Errors:** `422 validation_error`; `fields.hearing_reminders: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
-- **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale` or `hearing_reminders`).
+- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean, hearing_reminders_morning?: boolean}`. `hearing_reminders` switches the user's own reminder e-mail of the evening before a hearing off (`false`) or on again (`true`), `hearing_reminders_morning` (since 2026-11-16, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) the one on the morning of the day; the worker queues no reminder for a user who switched it off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
+- **Errors:** `422 validation_error`; `fields.hearing_reminders` or `fields.hearing_reminders_morning: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
+- **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale`, `hearing_reminders` or `hearing_reminders_morning`).
 
 **`POST /api/auth/password`**
 
@@ -676,8 +676,10 @@ Only firms whose legal profile keeps a hearing diary (India, `ProfileSpec.hearin
 | PATCH | `/api/cases/{case_id}/hearings/{hearing_id}` | Full; case `editor` or `owner` | yes | — | 200 |
 | DELETE | `/api/cases/{case_id}/hearings/{hearing_id}` | Full; case `editor` or `owner` | yes | — | 204 |
 | GET | `/api/cases/{case_id}/hearings/{hearing_id}/calendar.ics` | Full; any case role | — | — | 200 |
-| GET | `/api/hearings` | Full; the caller's member cases | — | — | 200 |
-| GET | `/api/hearings/upcoming.ics` | Full; the caller's member cases | — | — | 200 |
+| PUT | `/api/cases/{case_id}/calendar` | Full; any case role (the caller's own calendar) | yes | — | 204 |
+| DELETE | `/api/cases/{case_id}/calendar` | Full; any case role (the caller's own calendar) | yes | — | 204 |
+| GET | `/api/hearings` | Full; the cases in the caller's own calendar | — | — | 200 |
+| GET | `/api/hearings/upcoming.ics` | Full; the cases in the caller's own calendar | — | — | 200 |
 | GET | `/api/hearings/feed` | Full; the caller's own link | — | — | 200 |
 | POST | `/api/hearings/feed` | Full; the caller's own link | yes | `hearing-feed:user` | 201 |
 | DELETE | `/api/hearings/feed` | Full; the caller's own link | yes | — | 204 |
@@ -685,20 +687,22 @@ Only firms whose legal profile keeps a hearing diary (India, `ProfileSpec.hearin
 
 A firm admin who is not a member of the case gets `404` (purposes and outcomes are case content, as documents are); the next hearing's day and time are in the case metadata (`next_hearing`) that they can read.
 
+**Each user's own calendar** (since 2026-11-16, [FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings); the owner: "individual login should store in its own calendar. if another lawyer needs same case, he/she has to add it."): the Calendar page (`GET /api/hearings`), the file of upcoming hearings (`GET /api/hearings/upcoming.ics`), the subscription link (`GET /api/calendar/{token}.ics`) and the reminder e-mails hold the hearings of the cases the user put into their own calendar (`case_members.in_calendar`), not of every case they are a member of. Adding a hearing puts its case into the calendar of the member who added it; any member adds or removes a case with `PUT`/`DELETE /api/cases/{case_id}/calendar`. The flag belongs to the membership: leaving a case drops it, and someone added back starts without it. The case's own views (its hearings, `next_hearing` in the case list and detail) are the same for every member.
+
 **`GET /api/cases/{case_id}/hearings`**
 
-- **Returns:** `{items: [Hearing], today, next_hearing_id}`, latest day first. `Hearing` is `{id, case_id, hearing_date, hearing_time, purpose, outcome, created_by, created_at, updated_at}`; `hearing_time` is `HH:MM` or `null`. `today` is the day in the firm's timezone, so the interface splits upcoming (from `today` on) and past hearings as the server does; `next_hearing_id` is the first upcoming one (on one day, a hearing without a time comes first).
+- **Returns:** `{items: [Hearing], today, next_hearing_id, in_my_calendar}`, latest day first. `Hearing` is `{id, case_id, hearing_date, hearing_time, purpose, outcome, created_by, created_at, updated_at}`; `hearing_time` is `HH:MM` or `null`. `today` is the day in the firm's timezone, so the interface splits upcoming (from `today` on) and past hearings as the server does; `next_hearing_id` is the first upcoming one (on one day, a hearing without a time comes first). `in_my_calendar` says whether the caller put the case into their own calendar.
 
 **`POST /api/cases/{case_id}/hearings`**
 
 - **Body:** `hearing_date` (required, `YYYY-MM-DD`, 1950-01-01 to 2999-12-31), `hearing_time` (optional `HH:MM`, seconds dropped, no timezone), `purpose` (optional, one line, ≤ 300 characters), `outcome` (optional, ≤ 5,000 characters, newlines kept).
-- **Returns:** `Hearing`. The case's `updated_at` moves.
+- **Returns:** `Hearing`. The case's `updated_at` moves. The case goes into the caller's own calendar.
 - **Errors:** `403 forbidden` for viewers, `422 validation_error`.
-- **Audit:** `case.hearing.added` (`{hearing_date}`; never the purpose or outcome text).
+- **Audit:** `case.hearing.added` (`{hearing_date}`; never the purpose or outcome text), and `hearing.calendar_added` (`{via: "hearing_added"}`) when the case was not in the caller's calendar yet.
 
 **`PATCH /api/cases/{case_id}/hearings/{hearing_id}`**
 
-- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder. The reminder goes to every active member of the open case who has not switched the reminders off (`hearing_reminders` of `PATCH /api/auth/me`).
+- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claims, so the new day gets its own e-mail reminders: the evening before and, since 2026-11-16 ([FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)), on the morning of the day (from the firm's hours, [2.11](#211-administration-apiadmin); the morning one only while the hearing has not started). Each goes to every active member of the open case who has the case in their own calendar and has not switched that reminder off (`hearing_reminders` and `hearing_reminders_morning` of `PATCH /api/auth/me`).
 - **Errors:** `404` for a hearing of another case or firm.
 - **Audit:** `case.hearing.updated` (`{fields, hearing_date, old_hearing_date?}`); no event when nothing changed.
 
@@ -706,15 +710,21 @@ A firm admin who is not a member of the case gets `404` (purposes and outcomes a
 
 - **Audit:** `case.hearing.deleted` (`{hearing_date}`).
 
+**`PUT /api/cases/{case_id}/calendar` and `DELETE /api/cases/{case_id}/calendar`**
+
+- **Effects:** put the case into the caller's own calendar, or take it out (`204`, no body). Only the caller's calendar changes; every member, viewers included, decides for themselves. Repeating a request changes nothing.
+- **Errors:** `404 not_found` for a firm admin who is not a member, a case of another firm and a firm without a hearing diary.
+- **Audit:** `hearing.calendar_added` or `hearing.calendar_removed` (target the case, `{via: "user"}`), only when the calendar changes.
+
 **`GET /api/hearings`**
 
 - **Query:** `date_from`, `date_to` (both required `YYYY-MM-DD`; `date_to` not before `date_from`, at most 366 days).
-- **Returns:** `{items: [CalendarHearing], today, date_from, date_to}` by day and time. `CalendarHearing` is `{id, hearing_date, hearing_time, purpose, outcome, case: {id, title, reference_no, status, court_name, court_case_number, court_hall}}`. Only the cases the caller is a member of, firm admins included (as the dashboard).
+- **Returns:** `{items: [CalendarHearing], today, date_from, date_to, calendar_cases}` by day and time. `CalendarHearing` is `{id, hearing_date, hearing_time, purpose, outcome, case: {id, title, reference_no, status, court_name, court_case_number, court_hall}}`. Only the cases in the caller's own calendar, for firm admins too. `calendar_cases` is how many cases the caller put into their calendar (of any status), so that an empty calendar and an empty month read differently.
 - **Errors:** `422 validation_error` (`fields.date_to: ["before_date_from"]` or `["range_too_long"]`).
 
 **`GET …/calendar.ics` and `GET /api/hearings/upcoming.ics`**
 
-- **Returns:** `text/calendar; charset=utf-8` as an attachment (`hearing-<day>.ics`, `verdictum-hearings.ics`): one hearing, or every hearing of the caller's cases from today on. Each event is in the caller's interface language: *Hearing: <case title>*, the court and court hall as the location, the purpose, case number, CNR number, judge and a link to the case's hearings in the description, a one-hour slot at the court's time (in UTC) or an all-day event without a time, a display reminder one day before, and the stable `UID` `<hearing id>@verdictum`. The file names the case: the user decides where to import it.
+- **Returns:** `text/calendar; charset=utf-8` as an attachment (`hearing-<day>.ics`, `verdictum-hearings.ics`): one hearing (of any case the caller is a member of), or every hearing of the cases in the caller's own calendar from today on. Each event is in the caller's interface language: *Hearing: <case title>*, the court and court hall as the location, the purpose, case number, CNR number, judge and a link to the case's hearings in the description, a one-hour slot at the court's time (in UTC) or an all-day event without a time, a display reminder one day before, and the stable `UID` `<hearing id>@verdictum`. The file names the case: the user decides where to import it.
 - **Audit:** `hearing.calendar_downloaded` (`{scope: "hearing" | "upcoming", hearings}`).
 
 **The calendar subscription link** (since 2026-11-16,
@@ -1117,6 +1127,8 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 | POST | `/api/admin/settings/install-defaults` | yes | — | 200 |
 | GET | `/api/admin/ai-settings` | — | — | 200 |
 | PATCH | `/api/admin/ai-settings` | yes | — | 200 |
+| GET | `/api/admin/hearing-reminders` | — | — | 200 |
+| PATCH | `/api/admin/hearing-reminders` | yes | — | 200 |
 | GET | `/api/admin/usage` | — | — | 200 |
 | GET | `/api/admin/usage/export.csv` | — | `usage-export:user` | 200 |
 | GET | `/api/admin/audit` | — | — | 200 |
@@ -1193,6 +1205,21 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
   - **Returns:** the new state, as `GET`.
   - **Audit:** one `firm.ai_model_settings_changed` per feature whose stored choice changed, with `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` (`*_is_default`: that side is the deployment default); `firm.ai_batch_drafting_changed` with `{previous, new}` when batch drafting changed. Saving the same values again writes nothing.
 
+**Hearing reminders** (India profile, since 2026-11-16,
+[FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm);
+`backend/verdictum/services/admin/hearing_reminders.py`)
+
+When the firm's hearing reminders are sent ([2.5.1](#251-hearing-diary-and-calendar-india-profile)): the e-mail the evening before a hearing and the one on its morning, each at a whole local hour in the profile's timezone (Asia/Kolkata). A firm without a hearing diary (Hungary) gets `404 not_found`.
+
+- **`GET /admin/hearing-reminders`**
+  - **Returns:** `{timezone, deployment_enabled, email_enabled, evening: HearingReminderTime, morning_enabled, morning: HearingReminderTime}` with `HearingReminderTime` = `{hour, default_hour, override, min_hour, max_hour}`: the hour in use, the deployment default (`VERDICTUM_HEARING_REMINDER_HOUR`, 18, and `VERDICTUM_HEARING_MORNING_REMINDER_HOUR`, 8), the firm's own hour or `null`, and the bounds a firm may choose (evening 14 to 22, morning 5 to 11). `deployment_enabled` is `VERDICTUM_HEARING_REMINDERS_ENABLED`, `email_enabled` whether the deployment sends e-mail at all.
+- **`PATCH /admin/hearing-reminders`**
+  - **Body:** `{evening_hour?: integer | null, morning_enabled?: boolean, morning_hour?: integer | null}`, at least one; an hour is a whole number within its bounds, `null` returns it to the deployment default.
+  - **Errors:** `422 validation_error` with `fields.evening_hour` or `fields.morning_hour` = `["out_of_range"]`, and then nothing is stored; a malformed body (an empty one, a string or fractional hour, `morning_enabled: null`, unknown keys) is a plain `422 validation_error`.
+  - **Effects:** stored in `firms.hearing_reminder_hour`, `hearing_morning_reminder_hour` and `hearing_morning_reminders` (the firm row is locked). The worker's next pass uses them; a hearing already claimed is not claimed again. Every user of the firm sees the times on *Account security* (`firm.hearing_reminder_times` of `GET /api/auth/me`).
+  - **Returns:** the new state, as `GET`.
+  - **Audit:** `firm.hearing_reminders_changed` with `{fields, …}` and per changed field its `{previous, new}` (hours as the hour in use, with `previous_is_default` and `new_is_default`); saving the same values again writes nothing.
+
 **Usage and costs**
 
 - **`GET /admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD`**
@@ -1236,7 +1263,8 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
     - address-change notice (`email_change.notice`, since 2026-11-16) → nothing to reset; the job sends its one
       notice again
     - hearing reminder (`hearing.reminder`, India profile) → nothing to reset; the job sends the member the reminder
-      of the hearings of its day that are still due, unless the member switched reminders off meanwhile
+      of the hearings of its day that are still due, unless the member switched that reminder off meanwhile; a
+      morning reminder leaves out the hearings that have started by then and sends nothing once its day is over
   - **Errors:** `409 job_not_retryable` with `details.reason`:
 
     | Reason | Meaning |
@@ -1422,11 +1450,11 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
 | Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.email_changed` (since 2026-11-16: the old and the new address) |
-| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded`, `hearing.feed_created`, `hearing.feed_revoked` (India profile) |
+| Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_added`, `hearing.calendar_removed`, `hearing.calendar_downloaded`, `hearing.feed_created`, `hearing.feed_revoked` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `firm.hearing_reminders_changed` (India profile), `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
 The language, legal-profile, AI-model and AI-budget actions and their `details`:
@@ -1438,6 +1466,7 @@ The language, legal-profile, AI-model and AI-budget actions and their `details`:
 | `firm.defaults_installed` | `POST /api/admin/settings/install-defaults`, `create-admin --install-defaults` and the demo seed (India demo firm), only when something was added | `{legal_profile, taxonomy_keys, template_names}`, plus `via` (`"cli"` from the CLI, `"seed"` from the demo seed) |
 | `firm.ai_model_settings_changed` | `PATCH /api/admin/ai-settings`, once per feature whose stored model or effort changed | `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` |
 | `firm.ai_batch_drafting_changed` | `PATCH /api/admin/ai-settings` when `batch_drafting` changed | `{previous, new}` (booleans) |
+| `firm.hearing_reminders_changed` | `PATCH /api/admin/hearing-reminders` when something changed (since 2026-11-16, FU-51) | `{fields, evening_hour?, morning_enabled?, morning_hour?}`: per changed field `{previous, new}`, for an hour also `previous_is_default` and `new_is_default` |
 | `firm.ai_budget_threshold_reached` | No request of its own: the charged AI call (Q&A, analysis, drafting, revision, vision OCR) whose usage row first takes the firm's spend in a UTC month to 90% or 100% of a monthly budget above 0, once per threshold and month, in the same transaction as the usage row. `actor` is `null`, `target_type` `firm`. It also queues the job `budget_alert.email`, which e-mails the firm's active administrators when e-mail is configured | `{threshold, month, budget_usd, spent_usd, alert_id, usage_id}`: `threshold` 90 or 100, `month` `YYYY-MM` (UTC), amounts as decimal strings in US$ |
 
 Several accounts in one browser (since 2026-11-04, [2.2](#22-authentication-and-account-apiauth)). A request that ends
@@ -1473,6 +1502,7 @@ holds the purpose or outcome text:
 | `case.hearing.added` | `POST /api/cases/{case_id}/hearings`; `target_type` `hearing` | `{hearing_date}` |
 | `case.hearing.updated` | `PATCH /api/cases/{case_id}/hearings/{hearing_id}` when something changed | `{fields, hearing_date}`, plus `old_hearing_date` when the day changed |
 | `case.hearing.deleted` | `DELETE /api/cases/{case_id}/hearings/{hearing_id}` | `{hearing_date}` |
+| `hearing.calendar_added`, `hearing.calendar_removed` | `PUT` and `DELETE /api/cases/{case_id}/calendar`, and `POST /api/cases/{case_id}/hearings` for its author (`calendar_added` only); target the case | `{via}`: `user` (the endpoints) or `hearing_added` (adding a hearing put the case into its author's calendar); only when the calendar changes |
 | `hearing.calendar_downloaded` | `GET …/hearings/{hearing_id}/calendar.ics` (`target_type` `hearing`, with the case) and `GET /api/hearings/upcoming.ics` (no target, no case) | `{scope, hearings}`: `hearing` or `upcoming`, and the number of events in the file |
 | `hearing.feed_created` | `POST /api/hearings/feed`; actor and target (`user`) the caller | `{replaced}`: whether an earlier link was replaced. Never the token or its hash |
 | `hearing.feed_revoked` | `DELETE /api/hearings/feed`, `POST /api/auth/password`, `POST /api/admin/users/{id}/revoke-sessions` and a deactivation through `PATCH /api/admin/users/{id}`, each only when the user had a link; target the user, actor the caller | `{reason}`: `user`, `password_changed`, `signed_out_everywhere` or `deactivated` |

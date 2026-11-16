@@ -33,8 +33,8 @@ const LATER = hearing('h-later', '2026-12-01');
 const HELD = hearing('h-held', '2026-11-10', { hearing_time: '14:30', purpose: 'Say of the prosecution' });
 const DONE = hearing('h-done', '2026-10-05', { purpose: 'Admission', outcome: 'Complaint admitted.' });
 
-function list(items: Hearing[], nextId: string | null = NEXT.id): HearingList {
-  return { items, today: TODAY, next_hearing_id: nextId };
+function list(items: Hearing[], nextId: string | null = NEXT.id, inMyCalendar = false): HearingList {
+  return { items, today: TODAY, next_hearing_id: nextId, in_my_calendar: inMyCalendar };
 }
 
 function indiaCase(overrides: Partial<CaseDetail> = {}): CaseDetail {
@@ -49,8 +49,14 @@ function indiaCase(overrides: Partial<CaseDetail> = {}): CaseDetail {
   });
 }
 
-function setup(items: Hearing[] = [NEXT, LATER, HELD, DONE], nextId: string | null = NEXT.id): FetchMock {
-  return installFetchMock().on('GET', '/api/meta', makeMeta()).on('GET', BASE, () => jsonResponse(list(items, nextId)));
+function setup(
+  items: Hearing[] = [NEXT, LATER, HELD, DONE],
+  nextId: string | null = NEXT.id,
+  inMyCalendar = false,
+): FetchMock {
+  return installFetchMock()
+    .on('GET', '/api/meta', makeMeta())
+    .on('GET', BASE, () => jsonResponse(list(items, nextId, inMyCalendar)));
 }
 
 function render(caseData: CaseDetail = indiaCase()) {
@@ -87,7 +93,7 @@ describe('HearingsTab', () => {
     expect(within(past[1]!).queryByRole('button', { name: 'Record outcome' })).not.toBeInTheDocument();
   });
 
-  it('lets a viewer read the diary and add a coming hearing to their calendar, but change nothing', async () => {
+  it('lets a viewer read the diary and download a coming hearing for their calendar app, but change nothing', async () => {
     const api = setup().on('GET', `${BASE}/${NEXT.id}/calendar.ics`, () =>
       new Response('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', {
         status: 200,
@@ -99,9 +105,45 @@ describe('HearingsTab', () => {
     expect(screen.queryByRole('button', { name: 'Add hearing' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record outcome' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Edit the hearing/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Add the hearing of Fri, 20 Nov 2026 to my calendar' }));
+    await user.click(screen.getByRole('button', { name: 'Download the hearing of Fri, 20 Nov 2026 for my calendar app' }));
     await waitFor(() => expect(api.callsTo('GET', `${BASE}/${NEXT.id}/calendar.ics`)).toHaveLength(1));
     expect(URL.createObjectURL).toHaveBeenCalled();
+  });
+
+  it('adds the case to the own calendar and removes it again (FU-50), for any member', async () => {
+    let inCalendar = false;
+    const api = installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', BASE, () => jsonResponse(list([NEXT], NEXT.id, inCalendar)))
+      .on('PUT', `/api/cases/${CASE_ID}/calendar`, () => {
+        inCalendar = true;
+        return emptyResponse(204);
+      })
+      .on('DELETE', `/api/cases/${CASE_ID}/calendar`, () => {
+        inCalendar = false;
+        return emptyResponse(204);
+      });
+    const { user } = render(indiaCase({ my_role: 'viewer' }));
+    const control = await screen.findByTestId('my-calendar');
+    expect(control).toHaveTextContent('Your calendar shows only the cases you add');
+    expect(within(control).queryByTestId('my-calendar-badge')).not.toBeInTheDocument();
+    await user.click(within(control).getByRole('button', { name: 'Add to my calendar' }));
+    await waitFor(() => expect(api.callsTo('PUT', `/api/cases/${CASE_ID}/calendar`)).toHaveLength(1));
+    expect(await screen.findByText('The case was added to your calendar.')).toBeInTheDocument();
+    expect(await within(control).findByTestId('my-calendar-badge')).toHaveTextContent('In my calendar');
+    expect(control).toHaveTextContent("This case's hearings are on your Calendar page");
+
+    await user.click(within(control).getByRole('button', { name: 'Remove this case from my calendar' }));
+    await waitFor(() => expect(api.callsTo('DELETE', `/api/cases/${CASE_ID}/calendar`)).toHaveLength(1));
+    expect(await screen.findByText('The case was removed from your calendar.')).toBeInTheDocument();
+    expect(await within(control).findByRole('button', { name: 'Add to my calendar' })).toBeInTheDocument();
+  });
+
+  it('shows the calendar control on an empty diary too', async () => {
+    setup([], null, true);
+    render(indiaCase({ my_role: 'viewer' }));
+    expect(await screen.findByText('No hearings yet')).toBeInTheDocument();
+    expect(screen.getByTestId('my-calendar-badge')).toHaveTextContent('In my calendar');
   });
 
   it('explains an empty diary and offers to add the first hearing', async () => {

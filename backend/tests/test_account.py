@@ -82,16 +82,52 @@ def test_hearing_reminders_can_be_switched_off_and_on_in_an_india_firm(client, d
         assert client.patch("/api/auth/me", json={"hearing_reminders": bad}).status_code == 422, bad
 
 
+def test_the_morning_reminder_has_its_own_switch(client, db):
+    """FU-51: on for every account; switching it leaves the evening one alone, and the other way round."""
+    user = make_user(db, make_firm(db, legal_profile="in"))
+    login(client, user)
+    me = client.get("/api/auth/me").json()
+    assert (me["hearing_reminders"], me["hearing_reminders_morning"]) == (True, True)
+    response = client.patch("/api/auth/me", json={"hearing_reminders_morning": False})
+    assert response.status_code == 200, response.text
+    assert (response.json()["hearing_reminders"], response.json()["hearing_reminders_morning"]) == (
+        True,
+        False,
+    )
+    response = client.patch(
+        "/api/auth/me", json={"hearing_reminders": False, "hearing_reminders_morning": True}
+    )
+    assert (response.json()["hearing_reminders"], response.json()["hearing_reminders_morning"]) == (
+        False,
+        True,
+    )
+    db.expire_all()
+    stored = db.get(User, user.id)
+    assert (stored.hearing_reminders, stored.hearing_reminders_morning) == (False, True)
+    events = db.scalars(select(AuditEvent).where(AuditEvent.action == "user.updated")).all()
+    assert [e.details for e in events] == [
+        {"fields": ["hearing_reminders_morning"], "self_service": True},
+        {"fields": ["hearing_reminders", "hearing_reminders_morning"], "self_service": True},
+    ]
+    for bad in ("maybe", 2, [], {"on": True}):
+        assert client.patch("/api/auth/me", json={"hearing_reminders_morning": bad}).status_code == 422, bad
+
+
 def test_a_hungarian_firm_has_no_hearing_reminder_setting(client, db):
     user = make_user(db, make_firm(db))
     login(client, user)
-    assert client.get("/api/auth/me").json()["hearing_reminders"] is None
+    me = client.get("/api/auth/me").json()
+    assert (me["hearing_reminders"], me["hearing_reminders_morning"]) == (None, None)
+    assert me["firm"]["hearing_reminder_times"] is None
     response = client.patch("/api/auth/me", json={"full_name": "Dr. Új Név", "hearing_reminders": False})
     assert response.status_code == 422
     assert response.json()["error"]["details"]["fields"] == {"hearing_reminders": ["not_available"]}
+    response = client.patch("/api/auth/me", json={"hearing_reminders_morning": False})
+    assert response.json()["error"]["details"]["fields"] == {"hearing_reminders_morning": ["not_available"]}
     db.expire_all()
     stored = db.get(User, user.id)
     assert stored.hearing_reminders is True and stored.full_name != "Dr. Új Név"  # nothing was saved
+    assert stored.hearing_reminders_morning is True
     assert client.patch("/api/auth/me", json={"hearing_reminders": None}).status_code == 200  # no change
 
 

@@ -564,6 +564,7 @@ describe('AccountSecurityPage — hearing reminders (India profile)', () => {
   const advocate = (overrides: Partial<Me> = {}): Me => makeIndiaMe({ locale: 'en', ...overrides });
   // The switch's accessible name is its label followed by its description.
   const LABEL = /^E-mail me the evening before a hearing/;
+  const MORNING = /^E-mail me on the morning of a hearing/;
 
   it('shows the switch only to users of India-profile firms', async () => {
     setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
@@ -589,13 +590,47 @@ describe('AccountSecurityPage — hearing reminders (India profile)', () => {
     const toggle = await screen.findByRole('switch', { name: LABEL });
     await user.click(toggle);
     await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ hearing_reminders: false }));
-    expect(await screen.findByText('Hearing reminders are switched off.')).toBeInTheDocument();
+    expect(await screen.findByText('Evening reminders are switched off.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked());
 
     await user.click(screen.getByRole('switch', { name: LABEL }));
     await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')[1]?.body).toEqual({ hearing_reminders: true }));
-    expect(await screen.findByText('Hearing reminders are switched on.')).toBeInTheDocument();
+    expect(await screen.findByText('Evening reminders are switched on.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('switch', { name: LABEL })).toBeChecked());
+  });
+
+  it("names the firm's times and switches the morning reminder on its own (FU-51)", async () => {
+    const api = setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    api.on('PATCH', '/api/auth/me', (request) => jsonResponse({ ...advocate(), ...(request.body as object) }));
+    const firm = makeIndiaFirm({
+      hearing_reminder_times: { timezone: 'Asia/Kolkata', evening_hour: 20, morning_enabled: true, morning_hour: 7 },
+    });
+    const { user } = render(advocate({ firm }));
+    const card = await screen.findByTestId('hearing-reminders-card');
+    expect(within(card).getByRole('switch', { name: LABEL })).toHaveAccessibleDescription(/^At 20:00 India time/);
+    const morning = within(card).getByRole('switch', { name: MORNING });
+    expect(morning).toHaveAccessibleDescription(/^At 07:00 India time on the day of a hearing/);
+    expect(morning).toBeChecked();
+    expect(card).toHaveTextContent("Your firm's administrator sets these times.");
+    await user.click(morning);
+    await waitFor(() =>
+      expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ hearing_reminders_morning: false }),
+    );
+    expect(await screen.findByText('Morning reminders are switched off.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', { name: MORNING })).not.toBeChecked());
+    expect(screen.getByRole('switch', { name: LABEL })).toBeChecked(); // the evening one is untouched
+  });
+
+  it("disables the morning switch while the firm's administrator has switched it off", async () => {
+    setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    const firm = makeIndiaFirm({
+      hearing_reminder_times: { timezone: 'Asia/Kolkata', evening_hour: 18, morning_enabled: false, morning_hour: 8 },
+    });
+    render(advocate({ firm }));
+    const morning = await screen.findByRole('switch', { name: MORNING });
+    expect(morning).toBeDisabled();
+    expect(morning).not.toBeChecked();
+    expect(morning).toHaveAccessibleDescription("Your firm's administrator has switched the morning reminder off.");
   });
 
   it('shows a switched-off choice and keeps it when saving fails', async () => {
@@ -623,6 +658,9 @@ describe('AccountSecurityPage — hearing reminders (India profile)', () => {
     const t = i18n.getFixedT(language, 'account');
     const card = await screen.findByTestId('hearing-reminders-card');
     expect(await within(card).findByRole('switch', { name: (name) => name.startsWith(t('hearing_reminders.label')) })).toBeChecked();
+    expect(
+      within(card).getByRole('switch', { name: (name) => name.startsWith(t('hearing_reminders.label_morning')) }),
+    ).toBeChecked();
     expect(within(card).getByRole('heading', { name: t('hearing_reminders.title') })).toBeInTheDocument();
   });
 });

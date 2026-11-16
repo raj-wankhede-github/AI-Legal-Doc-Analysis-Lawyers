@@ -36,7 +36,7 @@ const NOVEMBER: CalendarHearing[] = [
 const NO_FEED: HearingFeedStatus = { active: false, created_at: null, last_used_at: null };
 const FEED_URL = 'http://localhost:5173/api/calendar/k3Y_secret-token-of-forty-three-characters0.ics';
 
-function setup(items: CalendarHearing[] = NOVEMBER): FetchMock {
+function setup(items: CalendarHearing[] = NOVEMBER, calendarCases = 3): FetchMock {
   return installFetchMock()
     .on('GET', '/api/meta', makeMeta())
     .on('GET', '/api/hearings/feed', NO_FEED)
@@ -48,6 +48,7 @@ function setup(items: CalendarHearing[] = NOVEMBER): FetchMock {
         today: '2026-11-16',
         date_from: from,
         date_to: to,
+        calendar_cases: calendarCases,
       };
       return jsonResponse(body);
     });
@@ -111,10 +112,20 @@ describe('CalendarPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next month' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'December 2026' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/calendar?month=2026-12');
-    expect(await screen.findByText('No hearings in your cases this month.')).toBeInTheDocument();
+    expect(await screen.findByText('No hearings of the cases in your calendar this month.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'This month' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'November 2026' })).toBeInTheDocument();
     expect(api.callsTo('GET', '/api/hearings').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('says how to add a case while the own calendar holds none (FU-50)', async () => {
+    setup([], 0);
+    render();
+    expect(await screen.findByText('Your calendar is empty')).toBeInTheDocument();
+    expect(screen.getByText(/Open a case, go to its Hearings tab and choose Add to my calendar/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open cases' })).toHaveAttribute('href', '/cases');
+    expect(screen.queryByTestId('calendar-empty')).not.toBeInTheDocument();
+    expect(screen.getByText('The hearings of the cases you added to your calendar, by month.')).toBeInTheDocument();
   });
 
   it('starts weeks on Sunday in Hindi and Marathi', async () => {
@@ -138,7 +149,7 @@ describe('CalendarPage', () => {
         }),
     );
     const { user } = render();
-    await user.click(await screen.findByRole('button', { name: 'Add upcoming hearings to my calendar' }));
+    await user.click(await screen.findByRole('button', { name: 'Download upcoming hearings for my calendar app' }));
     await waitFor(() => expect(api.callsTo('GET', '/api/hearings/upcoming.ics')).toHaveLength(1));
     expect(URL.createObjectURL).toHaveBeenCalled();
   });

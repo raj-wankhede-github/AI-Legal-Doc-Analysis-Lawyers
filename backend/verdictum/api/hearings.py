@@ -5,17 +5,23 @@ for a feature that does not exist there.
 
 Authorization (spec §4, as for the other case content):
 
-* ``GET /cases/{id}/hearings`` and the ``.ics`` file of one hearing: case members (viewer and up).
+* ``GET /cases/{id}/hearings`` and the ``.ics`` file of one hearing: case members (viewer and up). The list
+  also says whether the case is in the caller's own calendar (``in_my_calendar``).
+* ``PUT``, ``DELETE /cases/{id}/calendar``: any member (viewer and up) adds the case to, or removes it from,
+  their own calendar (FU-50; 204, idempotent, audited ``hearing.calendar_added`` and
+  ``hearing.calendar_removed`` when it changes). Adding a hearing puts its case into the calendar of the
+  member who added it.
 * ``POST``, ``PATCH``, ``DELETE /cases/{id}/hearings[/{hearing_id}]``: case editors and owners (a viewer gets
   403).
 * A firm administrator without membership gets 404, as for documents: purposes and outcomes are case content.
 * ``GET /hearings`` (the calendar, ``date_from`` to ``date_to``, at most 366 days) and
-  ``GET /hearings/upcoming.ics``: the hearings of the cases the caller is a member of.
+  ``GET /hearings/upcoming.ics``: the hearings of the cases in the caller's own calendar
+  (:func:`verdictum.services.hearings.calendar_hearings`).
 * ``GET``, ``POST``, ``DELETE /hearings/feed``: the caller's own calendar subscription link (FU-48,
   :mod:`verdictum.services.hearing_feed`): whether there is one, a new one (shown once, replacing the old one;
   at most :data:`FEED_CREATE_LIMIT` per user and hour) and revoking it.
 * ``GET /calendar/{token}.ics`` (public, no session, no CSRF): the subscription feed, the same events as
-  ``upcoming.ics`` for the user whose link carries the token, rate limited per IP
+  ``upcoming.ics`` (the user's own calendar) for the user whose link carries the token, rate limited per IP
   (:data:`FEED_IP_LIMIT` per 15 minutes). An unknown or revoked token, a deactivated user and a firm without
   a hearing diary all answer 404, alike. The access log redacts the token (``security/middleware.py``).
 * Another firm's case or hearing, or a hearing of another case → 404 ``not_found``.
@@ -161,6 +167,7 @@ def list_hearings(
         ],
         today=today,
         next_hearing_id=upcoming.id if upcoming else None,
+        in_my_calendar=hearing_service.in_calendar(db, case, auth.user_id),
     )
 
 
@@ -217,6 +224,35 @@ def delete_hearing(
     return Response(status_code=204)
 
 
+@router.put("/cases/{case_id}/calendar", status_code=204, response_class=Response)
+def add_to_calendar(
+    case_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Put the case into the caller's own calendar (any member; idempotent, audited only when it changes)."""
+    _firm, case = _diary_case(db, auth, case_id)
+    if hearing_service.set_in_calendar(db, case=case, actor=auth.user, value=True, request=request):
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/cases/{case_id}/calendar", status_code=204, response_class=Response)
+def remove_from_calendar(
+    case_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Take the case out of the caller's own calendar (any member; idempotent, audited only when it
+    changes)."""
+    _firm, case = _diary_case(db, auth, case_id)
+    if hearing_service.set_in_calendar(db, case=case, actor=auth.user, value=False, request=request):
+        db.commit()
+    return Response(status_code=204)
+
+
 @router.get("/cases/{case_id}/hearings/{hearing_id}/calendar.ics", response_class=Response)
 def hearing_ics(
     case_id: uuid.UUID,
@@ -247,7 +283,7 @@ def calendar(
         raise validation_failed({"date_to": ["before_date_from"]})
     if (date_to - date_from).days >= MAX_CALENDAR_DAYS:
         raise validation_failed({"date_to": ["range_too_long"]})
-    pairs = hearing_service.member_hearings(
+    pairs = hearing_service.calendar_hearings(
         db, firm_id=auth.firm_id, user_id=auth.user_id, date_from=date_from, date_to=date_to
     )
     return CalendarResponse(
@@ -255,6 +291,7 @@ def calendar(
         today=hearing_service.firm_today(firm),
         date_from=date_from,
         date_to=date_to,
+        calendar_cases=hearing_service.calendar_case_count(db, firm_id=auth.firm_id, user_id=auth.user_id),
     )
 
 
@@ -263,7 +300,7 @@ def upcoming_ics(
     request: Request, auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)
 ) -> Response:
     firm = hearing_service.require_hearing_diary(db, auth.firm_id)
-    pairs = hearing_service.member_hearings(
+    pairs = hearing_service.calendar_hearings(
         db, firm_id=auth.firm_id, user_id=auth.user_id, date_from=hearing_service.firm_today(firm)
     )
     text = hearings_ics(pairs, firm=firm, user=auth.user, settings=get_settings(request), stamp=utcnow())
@@ -347,7 +384,7 @@ def calendar_feed(token: str, request: Request, db: Session = Depends(get_db)) -
     if firm is None or not hearing_service.has_hearing_diary(firm):
         raise not_found()
     set_tenant(db, firm.id)  # the hearings and cases below are under RLS
-    pairs = hearing_service.member_hearings(
+    pairs = hearing_service.calendar_hearings(
         db, firm_id=firm.id, user_id=user.id, date_from=hearing_service.firm_today(firm)
     )
     now = utcnow()

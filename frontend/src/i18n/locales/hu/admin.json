@@ -369,6 +369,8 @@
       "draft_status_changed": "Tervezet állapota módosítva",
       "draft_deleted": "Tervezet törölve",
       "hearing_calendar_downloaded": "Tárgyalások letöltve naptárhoz (.ics)",
+      "hearing_calendar_added": "Ügy hozzáadva egy saját naptárhoz",
+      "hearing_calendar_removed": "Ügy eltávolítva egy saját naptárból",
       "hearing_feed_created": "Naptár-feliratkozási hivatkozás létrehozva",
       "hearing_feed_revoked": "Naptár-feliratkozási hivatkozás visszavonva",
       "template_created": "Sablon létrehozva",
@@ -380,6 +382,7 @@
       "firm_defaults_installed": "Alapértelmezett kategóriák és sablonok telepítve",
       "firm_ai_model_settings_changed": "MI-modell vagy alaposság módosítva",
       "firm_ai_batch_drafting_changed": "Kötegelt tervezetkészítés be- vagy kikapcsolva",
+      "firm_hearing_reminders_changed": "Tárgyalási emlékeztetők időpontjai módosítva",
       "firm_ai_budget_threshold_reached": "A havi MI-költségkeret 90%-a vagy 100%-a felhasználva",
       "job_retried": "Háttérfeladat újraindítva",
       "taxonomy_created": "Kategória létrehozva",
@@ -595,6 +598,20 @@
     "state_on": "be",
     "state_off": "ki",
     "audit_change": "Kötegelt tervezetkészítés: {{from}} → {{to}}"
+  },
+  "hearing_reminders": {
+    "title": "Tárgyalási emlékeztetők",
+    "intro": "A Verdictum egy ügy tárgyalásai előtt e-mailt küld az ügy minden olyan tagjának, akinek a naptárában szerepel az ügy: az előző estén és a tárgyalás napjának reggelén, az ügy és a felek megnevezése nélkül. Az időpontok az egész irodára vonatkoznak, indiai idő szerint; az egyes emlékeztetőket mindenki kikapcsolhatja a Fiók biztonsága oldalon.",
+    "evening_label": "A tárgyalás előtti estén",
+    "hours_hint": "Egész óra {{min}} és {{max}} között, indiai idő szerint.",
+    "morning_switch": "E-mail a tárgyalás napjának reggelén is",
+    "morning_switch_hint": "A reggeli e-mailből kimaradnak a már megkezdődött tárgyalások.",
+    "morning_label": "A tárgyalás napjának reggelén",
+    "default_option": "A telepítés alapértéke ({{time}})",
+    "saved": "A tárgyalási emlékeztetők időpontjai mentve.",
+    "email_off": "Ez a szerver jelenleg nem küld e-mailt, ezért emlékeztető sem megy ki. Az időpontok akkor lépnek életbe, amikor az e-mail-küldést beállítják.",
+    "disabled_by_deployment": "A tárgyalási emlékeztetők ebben a telepítésben ki vannak kapcsolva, ezért egy sem megy ki. Az időpontok a bekapcsolásukkor lépnek életbe.",
+    "load_error": "A tárgyalási emlékeztetők időpontjait nem sikerült betölteni."
   },
   "taxonomy": {
     "title": "Kategóriák",

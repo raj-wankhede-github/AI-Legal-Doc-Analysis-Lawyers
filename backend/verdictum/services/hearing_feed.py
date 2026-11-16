@@ -3,8 +3,9 @@
 A user of a firm with a hearing diary can make one secret link, ``<public URL>/api/calendar/<token>.ics``,
 and subscribe to it in Google Calendar, Outlook or a phone's calendar. The calendar app fetches it every few
 hours without a session cookie and so follows every hearing added, moved or deleted in Verdictum. It holds
-the same events as *Add upcoming hearings to my calendar* (``GET /api/hearings/upcoming.ics``): the user's
-hearings from today on, in the cases they are a member of, in their interface language.
+the same events as the download of upcoming hearings (``GET /api/hearings/upcoming.ics``): the user's
+hearings from today on, in the cases of their own calendar (the cases they added, FU-50), in their interface
+language.
 
 * **The token** is ``secrets.token_urlsafe(32)`` (256 bits). Only its SHA-256 is stored
   (``users.calendar_feed_token_hash``, unique); the link is shown once, when it is made. Making a new link

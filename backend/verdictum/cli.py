@@ -24,12 +24,13 @@ browser without waiting for a lock to run out. An administrator's *Unlock sign-i
 It audits ``user.lock_expired`` (``via: "cli"``) in the user's firm and exits 2 for an unknown address and for
 an account that is not locked (never locked, unlocked, or its lock has run out).
 
-``queue-hearing-reminders`` is the third testing aid (FU-45): it claims and queues the e-mail reminders of
-the next day's hearings of the firm ``--firm-slug`` now, whatever ``VERDICTUM_HEARING_REMINDER_HOUR``, as the
-worker's pass does from that hour on (``services/hearing_reminders.py``); the worker then sends them. A
-hearing already claimed is not queued twice. It writes no audit row (the worker's pass writes none) and exits
-2 for an unknown firm, a firm whose legal profile keeps no hearing diary, and while e-mail or the reminders
-are off.
+``queue-hearing-reminders`` is the third testing aid (FU-45): it claims and queues the e-mail reminders of the
+next day's hearings of the firm ``--firm-slug`` now, whatever the firm's evening hour, as the worker's pass
+does from that hour on (``services/hearing_reminders.py``); the worker then sends them. With ``--morning``
+(FU-51) it queues the morning reminders of today's hearings that have not started yet instead, whatever the
+firm's morning hour. A hearing already claimed is not queued twice. It writes no audit row (the worker's pass
+writes none) and exits 2 for an unknown firm, a firm whose legal profile keeps no hearing diary, while e-mail
+or the reminders are off, and with ``--morning`` while the firm has switched the morning reminder off.
 """
 
 from __future__ import annotations
@@ -264,10 +265,11 @@ def expire_lock(session_factory: sessionmaker[Session], *, email: str) -> tuple[
 
 
 def queue_hearing_reminders(
-    session_factory: sessionmaker[Session], settings: Settings, *, firm_slug: str
+    session_factory: sessionmaker[Session], settings: Settings, *, firm_slug: str, morning: bool = False
 ) -> tuple[Firm, date, int]:
-    """Queue the reminders of the next day's hearings of the firm ``firm_slug`` now (a testing aid); returns
-    the firm, the day and the hearings claimed (module docstring)."""
+    """Queue the reminders of the next day's hearings of the firm ``firm_slug`` now, or with ``morning`` the
+    morning reminders of today's (a testing aid); returns the firm, the day and the hearings claimed (module
+    docstring)."""
     if not settings.hearing_reminders_enabled:
         raise CLIError("hearing reminders are switched off (VERDICTUM_HEARING_REMINDERS_ENABLED=false)")
     if not settings.mail_enabled:
@@ -278,9 +280,11 @@ def queue_hearing_reminders(
             raise CLIError(f"no firm with the slug {firm_slug!r}")
         if not profile_spec(firm.legal_profile).hearing_diary:
             raise CLIError(f"the legal profile of firm {firm.slug} keeps no hearing diary")
+        if morning and not firm.hearing_morning_reminders:
+            raise CLIError(f"firm {firm.slug} has switched the morning reminder off (Admin > Settings)")
         # Row-level security: the hearings, cases, members and jobs are read and written in the firm's scope.
         set_tenant(db, firm.id)
-        day, claimed = queue_firm_reminders_now(db, firm)
+        day, claimed = queue_firm_reminders_now(db, firm, reminder="morning" if morning else "evening")
         db.commit()
         return firm, day, claimed
 
@@ -350,15 +354,20 @@ def build_parser() -> argparse.ArgumentParser:
     lock.add_argument("--email", required=True, help="the account's e-mail address")
     reminders = sub.add_parser(
         "queue-hearing-reminders",
-        help="testing aid: queue the next day's hearing reminders of a firm now",
+        help="testing aid: queue the next day's (or with --morning today's) hearing reminders of a firm now",
         description=(
             "Testing aid for the browser journeys: claim and queue the e-mail reminders of the next day's "
-            "hearings of an India-profile firm now, whatever VERDICTUM_HEARING_REMINDER_HOUR; the worker "
-            "sends them. Hearings already claimed are not queued again. Exits 2 for an unknown firm, a firm "
-            "without a hearing diary, and while e-mail or the reminders are off."
+            "hearings of an India-profile firm now, whatever the firm's evening hour; the worker sends "
+            "them. With --morning, the morning reminders of today's hearings that have not started yet, "
+            "whatever the firm's morning hour. Hearings already claimed are not queued again. Exits 2 for an "
+            "unknown firm, a firm without a hearing diary, while e-mail or the reminders are off, and with "
+            "--morning while the firm has switched the morning reminder off."
         ),
     )
     reminders.add_argument("--firm-slug", required=True, help="the firm's slug, e.g. deshpande-advocates")
+    reminders.add_argument(
+        "--morning", action="store_true", help="queue the morning reminders of today's hearings instead"
+    )
     return parser
 
 
@@ -422,9 +431,12 @@ def main(
             )
             return 0
         if args.command == "queue-hearing-reminders":
-            firm, day, claimed = queue_hearing_reminders(factory, s, firm_slug=args.firm_slug)
+            firm, day, claimed = queue_hearing_reminders(
+                factory, s, firm_slug=args.firm_slug, morning=args.morning
+            )
+            which = "morning reminders" if args.morning else "reminders"
             print(
-                f"Queued the reminders of {claimed} hearing(s) on {day.isoformat()} in firm {firm.slug} "
+                f"Queued the {which} of {claimed} hearing(s) on {day.isoformat()} in firm {firm.slug} "
                 "(the worker sends them; testing aid)",
                 file=out,
             )

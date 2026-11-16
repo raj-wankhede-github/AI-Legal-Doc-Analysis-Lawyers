@@ -64,9 +64,10 @@ class MfaRecoveryCodesRequest(StrictRequest):
 class UpdateMeRequest(StrictRequest):
     full_name: Annotated[FullName, AfterValidator(_non_empty)] | None = None
     locale: Locale | None = None
-    # The hearing reminder e-mails (India profile only: 422 ``not_available`` in a firm without a hearing
-    # diary; FU-46).
+    # The hearing reminder e-mails of the evening before (FU-46) and of the morning of the day (FU-51); India
+    # profile only: 422 ``not_available`` in a firm without a hearing diary.
     hearing_reminders: bool | None = None
+    hearing_reminders_morning: bool | None = None
 
 
 class PasswordChangeRequest(StrictRequest):
@@ -82,6 +83,16 @@ class InvitationAcceptRequest(StrictRequest):
 
 
 # --------------------------------------------------------------------------- responses
+class HearingReminderTimes(BaseModel):
+    """When the firm's hearing reminders are sent: whole local hours in ``timezone`` (the firm's own or the
+    deployment defaults), and whether the morning one is sent at all."""
+
+    timezone: str
+    evening_hour: int
+    morning_enabled: bool
+    morning_hour: int
+
+
 class FirmBrief(BaseModel):
     """The user's firm, with what its legal profile allows (upload, case and template language choices), and
     whether its AI features may run this month."""
@@ -98,6 +109,9 @@ class FirmBrief(BaseModel):
     # False once the firm's monthly AI budget is used up (new AI work gets 402 ai_budget_exceeded). A hint for
     # every role, without amounts; the server check stays authoritative.
     ai_available: bool
+    # When the firm's hearing reminders are sent (FU-51); ``None`` in a firm without a hearing diary
+    # (Hungary).
+    hearing_reminder_times: HearingReminderTimes | None = None
 
 
 class Me(BaseModel):
@@ -109,9 +123,11 @@ class Me(BaseModel):
     mfa_enabled: bool
     mfa_verified: bool
     mfa_enrollment_required: bool
-    # Whether the user gets the hearing reminder e-mails (FU-46); ``None`` in a firm whose legal profile keeps
-    # no hearing diary (Hungary), where there is nothing to remind.
+    # Whether the user gets the hearing reminder e-mails of the evening before (FU-46) and of the morning of
+    # the day (FU-51); ``None`` in a firm whose legal profile keeps no hearing diary (Hungary), where there is
+    # nothing to remind.
     hearing_reminders: bool | None = None
+    hearing_reminders_morning: bool | None = None
     firm: FirmBrief
 
 
@@ -190,6 +206,7 @@ __all__ = [
     "Email",
     "FirmBrief",
     "FirmRole",
+    "HearingReminderTimes",
     "InvitationAcceptRequest",
     "InvitationInfo",
     "Locale",

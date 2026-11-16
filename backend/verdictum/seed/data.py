@@ -86,6 +86,9 @@ class CaseSpec:
     fictional ISO day."""
     hearings: tuple[HearingSpec, ...] = ()
     """The hearing diary (India profile), oldest first."""
+    calendar: tuple[str, ...] = ()
+    """Members (e-mails) who also put the case into their own calendar (India profile, FU-50); the creator
+    of the hearings gets it by adding them."""
 
     def request(self) -> CaseCreate:
         """The ``POST /api/cases`` body (validated like a request)."""
@@ -319,6 +322,8 @@ FIRM_C: Final = FirmSpec(
             opened=(24, 5, 15),
             touched=(6, 8, 40),
             members=((ADMIN_C, "editor"),),
+            # The admin's calendar shows both diaries (the screenshots sign in as the admin).
+            calendar=(ADMIN_C,),
             court={
                 "court_name": "District Consumer Disputes Redressal Commission, Pune (fictional)",
                 "court_case_number": "CC/412/2026",

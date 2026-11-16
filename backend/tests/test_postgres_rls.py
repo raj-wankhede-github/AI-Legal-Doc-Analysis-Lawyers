@@ -1381,7 +1381,14 @@ def test_hearing_reminders_are_queued_per_firm_as_the_app_role(rls_env: RlsEnv, 
             session.add(case)
             session.flush()
             session.add(
-                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+                CaseMember(
+                    id=uuid.uuid4(),
+                    firm_id=firm.id,
+                    case_id=case.id,
+                    user_id=user.id,
+                    role="owner",
+                    in_calendar=True,  # the user's own calendar holds the case (FU-50)
+                )
             )
             hearing = Hearing(
                 id=uuid.uuid4(),
@@ -1404,6 +1411,100 @@ def test_hearing_reminders_are_queued_per_firm_as_the_app_role(rls_env: RlsEnv, 
             # the Hungarian firms' hearings were not touched
             set_tenant(session, rls_env.firm_a.firm_id)
             assert session.scalars(select(Hearing.reminder_queued_at)).all() == [None]
+    finally:
+        engine.dispose()
+
+
+def test_morning_hearing_reminders_are_queued_per_firm_as_the_app_role(
+    rls_env: RlsEnv, tmp_path: Path
+) -> None:
+    """The morning pass (FU-51) as the application role: from the firm's own morning hour (here 07:00) it
+    claims today's hearings that have not started (``morning_reminder_queued_at``) under the firm's tenant; a
+    hearing that has started is left alone, and so are the Hungarian firms."""
+    from datetime import time as clock  # ``time`` is the module here
+
+    from verdictum.services.hearing_reminders import HEARING_REMINDER_JOB, queue_due_reminders
+
+    settings = build_test_settings(
+        tmp_path,
+        database_url=rls_env.app_url.render_as_string(hide_password=False),
+        smtp_host="mail.example.invalid",
+        smtp_from="verdictum@example.invalid",
+    )
+    engine = make_engine(settings)
+    factory = make_session_factory(engine)
+    today = date(2026, 11, 17)
+    now = datetime(2026, 11, 17, 2, 0, tzinfo=UTC)  # 07:30 in Kolkata
+    try:
+        with factory() as session:
+            firm = Firm(
+                id=uuid.uuid4(),
+                name="Joshi RLS Morning Associates",
+                slug=f"joshi-rls-{uuid.uuid4().hex[:6]}",
+                legal_profile="in",
+                default_content_language="en",
+                hearing_morning_reminder_hour=7,
+            )
+            session.add(firm)
+            session.commit()
+            set_tenant(session, firm.id)
+            user = make_user(session, firm, role="lawyer", full_name="Adv. Leela Joshi")
+            case = Case(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                title="Joshi v. Pawar",
+                case_type="civil",
+                procedural_stage="evidence",
+                content_language="en",
+                created_by_id=user.id,
+            )
+            session.add(case)
+            session.flush()
+            session.add(
+                CaseMember(
+                    id=uuid.uuid4(),
+                    firm_id=firm.id,
+                    case_id=case.id,
+                    user_id=user.id,
+                    role="owner",
+                    in_calendar=True,
+                )
+            )
+            ahead = Hearing(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                case_id=case.id,
+                hearing_date=today,
+                hearing_time=clock(11, 0),
+                created_by_id=user.id,
+            )
+            started = Hearing(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                case_id=case.id,
+                hearing_date=today,
+                hearing_time=clock(7, 0),
+                created_by_id=user.id,
+            )
+            session.add_all([ahead, started])
+            session.commit()
+        assert queue_due_reminders(factory, settings, now=now) == 1
+        assert queue_due_reminders(factory, settings, now=now) == 0  # claimed once
+        with factory() as session:
+            set_tenant(session, firm.id)
+            claimed = session.get(Hearing, ahead.id)
+            left = session.get(Hearing, started.id)
+            assert claimed is not None and claimed.morning_reminder_queued_at is not None
+            assert claimed.reminder_queued_at is None  # the evening claim is its own
+            assert left is not None and left.morning_reminder_queued_at is None
+            queued = session.scalars(
+                select(Job).where(Job.kind == HEARING_REMINDER_JOB, Job.firm_id == firm.id)
+            ).all()
+            assert [(job.payload["reminder"], job.payload["hearing_ids"]) for job in queued] == [
+                ("morning", [str(ahead.id)])
+            ]
+            set_tenant(session, rls_env.firm_a.firm_id)
+            assert session.scalars(select(Hearing.morning_reminder_queued_at)).all() == [None]
     finally:
         engine.dispose()
 
@@ -1450,7 +1551,14 @@ def test_the_calendar_feed_finds_its_user_and_serves_only_that_firm_as_the_app_r
             session.add(case)
             session.flush()
             session.add(
-                CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+                CaseMember(
+                    id=uuid.uuid4(),
+                    firm_id=firm.id,
+                    case_id=case.id,
+                    user_id=user.id,
+                    role="owner",
+                    in_calendar=True,  # the user's own calendar holds the case (FU-50)
+                )
             )
             session.add(
                 Hearing(
@@ -1519,7 +1627,14 @@ def test_cli_queue_hearing_reminders_runs_as_the_app_role(rls_env: RlsEnv, tmp_p
         session.add(case)
         session.flush()
         session.add(
-            CaseMember(id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, user_id=user.id, role="owner")
+            CaseMember(
+                id=uuid.uuid4(),
+                firm_id=firm.id,
+                case_id=case.id,
+                user_id=user.id,
+                role="owner",
+                in_calendar=True,  # the user's own calendar holds the case (FU-50)
+            )
         )
         hearing = Hearing(
             id=uuid.uuid4(), firm_id=firm.id, case_id=case.id, hearing_date=tomorrow, created_by_id=user.id

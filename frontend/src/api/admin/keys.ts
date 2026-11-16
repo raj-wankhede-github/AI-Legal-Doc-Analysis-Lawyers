@@ -9,6 +9,7 @@ export const adminKeys = {
   invitations: ['admin', 'invitations'] as const,
   settings: ['admin', 'settings'] as const,
   aiSettings: ['admin', 'ai-settings'] as const,
+  hearingReminders: ['admin', 'hearing-reminders'] as const,
   usageAll: ['admin', 'usage'] as const,
   usage: (period: UsagePeriodParams) => ['admin', 'usage', { from: period.from, to: period.to }] as const,
   /** The report without a period: the current UTC month (dashboard tile, budget notice). */

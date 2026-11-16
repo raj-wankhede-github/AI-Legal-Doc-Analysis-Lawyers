@@ -44,6 +44,8 @@ FIRM_KEYS = {
     "output_languages",
     "ocr_vision_fallback",
     "ai_available",
+    # The hours of the hearing reminders (FU-51; null outside the India profile): no amount.
+    "hearing_reminder_times",
 }
 # Words that would give away an amount of the budget or the spend.
 AMOUNT_WORDS = ("budget", "spend", "spent", "usd", "cost", "remaining", "amount")

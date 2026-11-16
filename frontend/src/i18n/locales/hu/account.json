@@ -24,10 +24,16 @@
   "hearing_reminders": {
     "title": "Tárgyalási emlékeztetők",
     "label": "E-mailt kérek a tárgyalás előtti estén",
-    "description": "Ha valamelyik ügyében tárgyalás lesz, a Verdictum az előző estén e-mailben elküldi az időpontját, a bíróságot és a tárgyalótermet (az ügy megnevezése és a felek nélkül). Kapcsolja ki, ha nem kéri ezeket az e-maileket.",
+    "description": "Ha a naptárában lévő valamelyik ügyben tárgyalás lesz, a Verdictum az előző estén {{time}}-kor (indiai idő szerint) e-mailben elküldi az időpontját, a bíróságot és a tárgyalótermet (az ügy megnevezése és a felek nélkül).",
+    "label_morning": "E-mailt kérek a tárgyalás napjának reggelén",
+    "description_morning": "A tárgyalás napján {{time}}-kor (indiai idő szerint) a Verdictum ugyanígy elküldi a naptárában lévő ügyek aznapi, még meg nem kezdődött tárgyalásait.",
+    "morning_off_by_firm": "Az iroda adminisztrátora kikapcsolta a reggeli emlékeztetőt.",
+    "times_hint": "Az időpontokat az iroda adminisztrátora állítja be. Kapcsolja ki azt az emlékeztetőt, amelynek az e-mailjeit nem kéri.",
     "email_off": "Ez a szerver jelenleg nem küld e-mailt, ezért emlékeztető sem érkezik. A beállítása akkor lép életbe, amikor az e-mail-küldést beállítják.",
-    "saved_on": "A tárgyalási emlékeztetők bekapcsolva.",
-    "saved_off": "A tárgyalási emlékeztetők kikapcsolva."
+    "saved_on": "Az esti emlékeztetők bekapcsolva.",
+    "saved_off": "Az esti emlékeztetők kikapcsolva.",
+    "saved_morning_on": "A reggeli emlékeztetők bekapcsolva.",
+    "saved_morning_off": "A reggeli emlékeztetők kikapcsolva."
   },
   "password": {
     "title": "Jelszó módosítása",

@@ -1,7 +1,9 @@
 import { ActionIcon, Badge, Button, Card, Group, Paper, Stack, Text, Title, Tooltip } from '@mantine/core';
 import {
+  IconCalendarCheck,
   IconCalendarDown,
   IconCalendarEvent,
+  IconCalendarPlus,
   IconGavel,
   IconPencil,
   IconPlus,
@@ -11,7 +13,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { CaseDetail } from '../../api/cases';
-import { downloadHearingIcs, useCaseHearings, useDeleteHearing, type Hearing } from '../../api/hearings';
+import {
+  downloadHearingIcs,
+  useCaseHearings,
+  useDeleteHearing,
+  useSetInMyCalendar,
+  type Hearing,
+} from '../../api/hearings';
 import { caseRoleAtLeast } from '../../auth/context';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { EmptyState } from '../../components/EmptyState';
@@ -152,6 +160,64 @@ function NextHearingCard({ caseData, hearing }: { caseData: CaseDetail; hearing:
   );
 }
 
+/**
+ * *Add to my calendar* / *In my calendar · Remove* (FU-50): whether this case's hearings are in the
+ * user's own calendar (the Calendar page, the `.ics` file of upcoming hearings, the subscription
+ * link and the reminder e-mails). Any member switches it for themselves only.
+ */
+function MyCalendarControl({ caseId, inCalendar }: { caseId: string; inCalendar: boolean }) {
+  const { t, i18n } = useTranslation('cases');
+  const setInCalendar = useSetInMyCalendar(caseId);
+  const notifyError = useNotifyError();
+  const change = (value: boolean): void => {
+    setInCalendar.mutate(value, {
+      onSuccess: () => notifySuccess(i18n.t(value ? 'cases:hearings.my_calendar.added' : 'cases:hearings.my_calendar.removed')),
+      onError: (error: unknown) => notifyError(error),
+    });
+  };
+  return (
+    <Stack gap={4} data-testid="my-calendar">
+      <Group gap="xs" wrap="wrap">
+        {inCalendar ? (
+          <>
+            <Badge
+              size="lg"
+              variant="light"
+              color="teal"
+              leftSection={<IconCalendarCheck size={14} aria-hidden="true" />}
+              data-testid="my-calendar-badge"
+            >
+              {t('hearings.my_calendar.in')}
+            </Badge>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              color="gray"
+              loading={setInCalendar.isPending}
+              aria-label={t('hearings.my_calendar.remove_label')}
+              onClick={() => change(false)}
+            >
+              {t('hearings.my_calendar.remove')}
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="light"
+            leftSection={<IconCalendarPlus size={16} aria-hidden="true" />}
+            loading={setInCalendar.isPending}
+            onClick={() => change(true)}
+          >
+            {t('hearings.my_calendar.add')}
+          </Button>
+        )}
+      </Group>
+      <Text size="sm" c="dimmed" maw={640}>
+        {inCalendar ? t('hearings.my_calendar.hint_in') : t('hearings.my_calendar.hint_out')}
+      </Text>
+    </Stack>
+  );
+}
+
 export interface HearingsTabProps {
   caseData: CaseDetail;
 }
@@ -159,7 +225,8 @@ export interface HearingsTabProps {
 /**
  * The hearing diary of a case (India profile): the next hearing, the coming and the past hearings
  * with their outcomes. Editors and owners add, change and delete hearings and record outcomes;
- * every member can put a coming hearing into their own calendar (`.ics`).
+ * every member can put the case into their own calendar ({@link MyCalendarControl}) and download a
+ * coming hearing for their calendar app (`.ics`).
  */
 export function HearingsTab({ caseData }: HearingsTabProps) {
   const { t } = useTranslation('cases');
@@ -170,7 +237,7 @@ export function HearingsTab({ caseData }: HearingsTabProps) {
   if (query.isError) return <ErrorAlert error={query.error} onRetry={() => void query.refetch()} />;
   if (!query.data) return <LoadingState />;
 
-  const { items, today, next_hearing_id: nextId } = query.data;
+  const { items, today, next_hearing_id: nextId, in_my_calendar: inMyCalendar } = query.data;
   const { upcoming, past } = splitHearings(items, today);
   const next = items.find((item) => item.id === nextId);
   const addButton = canEdit ? (
@@ -192,6 +259,7 @@ export function HearingsTab({ caseData }: HearingsTabProps) {
           {items.length > 0 && addButton}
         </Group>
       </Group>
+      <MyCalendarControl caseId={caseData.id} inCalendar={inMyCalendar} />
 
       {items.length === 0 ? (
         <EmptyState

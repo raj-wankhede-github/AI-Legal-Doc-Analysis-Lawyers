@@ -24,13 +24,16 @@ Notable rules:
   ``firm.ai_model_settings_changed`` with the previous and the new model and effort. Batch drafting
   (``firms.ai_batch_drafting``, :mod:`verdictum.ai.batch`) is switched in the same place, only where the
   deployment allows it, and audited as ``firm.ai_batch_drafting_changed``.
+* The firm's hearing reminder times (India profile, FU-51): the hours of the evening-before and the morning
+  reminder and whether the morning one is sent, within fixed bounds; audited as
+  ``firm.hearing_reminders_changed``.
 * Taxonomy labels: Hungarian-profile firms need ``label_hu`` and ``label_en``; other profiles need
   ``label_en``, and ``label_hu`` mirrors it. ``label_hi``/``label_mr`` are optional everywhere.
 
 The package re-exports every public name of the former module ``services/admin.py``, so
 ``from verdictum.services import admin as service`` keeps working. Its modules: :mod:`.users`,
-:mod:`.invitations`, :mod:`.settings`, :mod:`.ai_settings`, :mod:`.usage`, :mod:`.audit`, :mod:`.jobs`,
-:mod:`.taxonomy` and :mod:`.common` (helpers they share); the firm row lock is
+:mod:`.invitations`, :mod:`.settings`, :mod:`.ai_settings`, :mod:`.hearing_reminders`, :mod:`.usage`,
+:mod:`.audit`, :mod:`.jobs`, :mod:`.taxonomy` and :mod:`.common` (helpers they share); the firm row lock is
 :func:`verdictum.services.firm_lock.lock_firm`. No module imports a name with a leading underscore from
 another.
 """
@@ -55,6 +58,10 @@ from verdictum.services.admin.audit import (
     record_audit_export,
 )
 from verdictum.services.admin.common import MAX_REPORT_DATE, MIN_REPORT_DATE, parse_date_param
+from verdictum.services.admin.hearing_reminders import (
+    hearing_reminder_settings,
+    update_hearing_reminder_settings,
+)
 from verdictum.services.admin.invitations import (
     INVITATION_TTL,
     INVITE_CREATE_LIMIT,
@@ -133,6 +140,7 @@ __all__ = [
     "csv_safe",
     "firm_settings",
     "get_firm_user",
+    "hearing_reminder_settings",
     "install_defaults",
     "iter_audit_csv",
     "iter_usage_csv",
@@ -154,6 +162,7 @@ __all__ = [
     "revoke_sessions",
     "unlock_user",
     "update_ai_settings",
+    "update_hearing_reminder_settings",
     "update_settings",
     "update_taxonomy_item",
     "update_user",

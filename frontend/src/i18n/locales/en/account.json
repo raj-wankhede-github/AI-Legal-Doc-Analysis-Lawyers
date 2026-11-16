@@ -24,10 +24,16 @@
   "hearing_reminders": {
     "title": "Hearing reminders",
     "label": "E-mail me the evening before a hearing",
-    "description": "The evening before a hearing of one of your cases, Verdictum e-mails you its time, court and court hall (without the case title or the parties). Switch it off if you do not want these e-mails.",
+    "description": "At {{time}} India time on the evening before a hearing of one of the cases in your calendar, Verdictum e-mails you its time, court and court hall (without the case title or the parties).",
+    "label_morning": "E-mail me on the morning of a hearing",
+    "description_morning": "At {{time}} India time on the day of a hearing, Verdictum e-mails you that day's hearings of the cases in your calendar that have not started yet, in the same way.",
+    "morning_off_by_firm": "Your firm's administrator has switched the morning reminder off.",
+    "times_hint": "Your firm's administrator sets these times. Switch a reminder off if you do not want its e-mails.",
     "email_off": "This server sends no e-mail at the moment, so no reminder reaches you. Your choice applies once e-mail is set up.",
-    "saved_on": "Hearing reminders are switched on.",
-    "saved_off": "Hearing reminders are switched off."
+    "saved_on": "Evening reminders are switched on.",
+    "saved_off": "Evening reminders are switched off.",
+    "saved_morning_on": "Morning reminders are switched on.",
+    "saved_morning_off": "Morning reminders are switched off."
   },
   "password": {
     "title": "Change password",
