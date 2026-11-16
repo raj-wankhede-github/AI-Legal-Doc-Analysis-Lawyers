@@ -27,10 +27,18 @@ export interface SourceChipProps {
   deleted?: boolean;
 }
 
+/** Longest quote read out in a chip's accessible description (the tooltip shows up to 280 characters). */
+const DESCRIPTION_QUOTE_MAX = 160;
+
 /**
- * Compact citation chip ("D1 · Page 3" / "D1 · 3. oldal"). Hover shows the quote; click opens the
- * {@link SourceDrawer} with the passage and the quote highlighted. Unverified quotes are
+ * Compact citation chip ("D1 · Page 3" / "D1 · 3. oldal"). Hover or keyboard focus shows the quote; click
+ * opens the {@link SourceDrawer} with the passage and the quote highlighted. Unverified quotes are
  * orange; sources of a deleted document grey; references to unknown passages are red and disabled.
+ *
+ * The accessible name keeps the visible chip text (WCAG 2.5.3), so an unnumbered chip is named with the
+ * shortened file name; the accessible description (`aria-description`, not text in the page, so a chip inside
+ * an answer is neither read twice nor copied with it) adds the full file name, the location, the check status
+ * and the quote, which tells apart chips that cite several quotes of one passage (OB-22).
  */
 export function SourceChip({ source, documentLabel, label, caseId, quote, deleted = false }: SourceChipProps) {
   const { t } = useTranslation();
@@ -73,6 +81,19 @@ export function SourceChip({ source, documentLabel, label, caseId, quote, delete
       ? t('source.open_deleted', { number: label, source: filename })
       : t('source.open_numbered', { number: label, source: page ? `${filename}, ${page}` : filename });
   }
+  const status = deleted
+    ? t('source.deleted_badge')
+    : view.verified
+      ? t('source.verified')
+      : t('source.not_verified');
+  const fullSource = page ? `${filename}, ${page}` : filename;
+  const description = shownQuote
+    ? t('source.chip_description', {
+        source: fullSource,
+        status,
+        quote: t('source.quoted', { text: truncateText(shownQuote, DESCRIPTION_QUOTE_MAX) }),
+      })
+    : t('source.chip_description_no_quote', { source: fullSource, status });
   const icon = deleted ? (
     <IconFileOff size={12} aria-hidden="true" />
   ) : view.verified ? (
@@ -84,6 +105,7 @@ export function SourceChip({ source, documentLabel, label, caseId, quote, delete
   return (
     <>
       <Tooltip
+        events={{ hover: true, focus: true, touch: false }}
         label={
           <Stack gap={2}>
             <Text size="xs" fw={600}>
@@ -114,6 +136,7 @@ export function SourceChip({ source, documentLabel, label, caseId, quote, delete
           leftSection={icon}
           onClick={() => setOpened(true)}
           aria-label={ariaLabel}
+          aria-description={description}
           data-verified={view.verified}
           data-deleted={deleted || undefined}
         >

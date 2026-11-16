@@ -39,22 +39,26 @@ export function QATab({ caseId, myRole }: QATabProps) {
   const [question, setQuestion] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const previousCount = useRef<number | null>(null);
+  const previousEntries = useRef<{ count: number; newestId: string | null } | null>(null);
 
   // The API returns newest first; the conversation reads top-down.
   const exchanges = useMemo(() => [...(history.data ?? [])].reverse(), [history.data]);
   const busy = pendingQuestions.length > 0;
   const entryCount = exchanges.length + pendingQuestions.length;
+  const newestId = exchanges.at(-1)?.id ?? null;
   const loaded = history.isSuccess;
 
-  // Scroll to the newest entry when a question is sent or answered (not on the initial load).
+  // Scroll to the newest entry when a question is sent or answered (not on the initial load). An answer replaces
+  // its pending question in the same render, so the number of entries stays the same and only the newest
+  // exchange changes (OB-23).
   useEffect(() => {
     if (!loaded) return;
-    if (previousCount.current !== null && entryCount > previousCount.current) {
+    const previous = previousEntries.current;
+    if (previous !== null && (entryCount > previous.count || (newestId !== null && newestId !== previous.newestId))) {
       endRef.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' });
     }
-    previousCount.current = entryCount;
-  }, [entryCount, loaded]);
+    previousEntries.current = { count: entryCount, newestId };
+  }, [entryCount, newestId, loaded]);
 
   const submit = (text: string) => {
     setQuestion('');

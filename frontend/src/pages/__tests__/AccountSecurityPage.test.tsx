@@ -487,6 +487,24 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(within(card).getByTestId('profile-legal-profile')).toHaveTextContent('India (IN)');
   });
 
+  it('says that e-mail addresses cannot be changed in the application yet, to lawyers and to administrators (OB-26)', async () => {
+    setup();
+    const { unmount } = render(makeMe({ locale: 'en' }));
+    expect(await screen.findByTestId('profile-email-hint')).toHaveTextContent(
+      'Email addresses cannot be changed in Verdictum yet. Your firm administrator can ask the operator of this ' +
+        'installation to change yours.',
+    );
+    unmount();
+
+    setup();
+    render(makeMe({ locale: 'en', role: 'admin' }));
+    const hint = await screen.findByTestId('profile-email-hint');
+    expect(hint).toHaveTextContent(
+      'Email addresses cannot be changed in Verdictum yet. The operator of this installation can change them.',
+    );
+    expect(hint).not.toHaveTextContent('Contact your firm administrator');
+  });
+
   it('saves Hindi as the interface language and switches the UI to Hindi', async () => {
     const api = setup();
     api.on('PATCH', '/api/auth/me', (request) => jsonResponse({ ...makeMe(), ...(request.body as object) }));

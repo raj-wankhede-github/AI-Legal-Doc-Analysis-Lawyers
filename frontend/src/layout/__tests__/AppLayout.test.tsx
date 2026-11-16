@@ -392,6 +392,31 @@ describe('AppLayout: several accounts in one browser', () => {
     await waitFor(() => expect(after.getByTestId('switch-account-item')).toHaveTextContent('Dr. Szabó Péter'));
   });
 
+  it("says who is signed in in the new account's interface language after a switch (OB-25)", async () => {
+    const english = makeIndiaMe({ locale: 'en' });
+    let active = ME;
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', () =>
+        jsonResponse(active === ME ? browser(ME, english) : browser(english, ME)),
+      )
+      .on('POST', '/api/auth/accounts/switch', () => {
+        active = english;
+        return jsonResponse({ user: english });
+      });
+    const { user } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    const menu = await openUserMenu(user);
+    await user.click((await menu.findAllByTestId('switch-account-item'))[0]!);
+
+    expect(await screen.findByText('HOME CONTENT')).toBeInTheDocument();
+    expect(
+      await screen.findByText('You are now signed in as Adv. Example Advocate (Example Legal LLP).'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Most ezzel a fiókkal van bejelentkezve/)).not.toBeInTheDocument();
+    expect(i18n.language).toBe('en');
+  });
+
   it('says so when the account cannot be switched to (gone meanwhile) and reloads the list', async () => {
     const api = installFetchMock()
       .on('GET', '/api/meta', makeMeta())
@@ -432,6 +457,26 @@ describe('AppLayout: several accounts in one browser', () => {
     expect(screen.queryByText('Sikeresen kijelentkezett.')).not.toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText(OTHER_NOTICE)).not.toBeInTheDocument();
+  });
+
+  it("names both accounts in the next account's interface language after a sign-out that hands over (OB-25)", async () => {
+    const english = makeIndiaMe({ locale: 'en' });
+    installFetchMock()
+      .on('GET', '/api/meta', makeMeta())
+      .on('GET', '/api/auth/accounts', browser(ME, english))
+      .on('POST', '/api/auth/logout', () => emptyResponse())
+      .on('GET', '/api/auth/me', english);
+    const { user } = renderLayout(ME, '/cases');
+    await screen.findByText('CASES CONTENT');
+    const menu = await openUserMenu(user);
+    await user.click(menu.getByRole('menuitem', { name: 'Kijelentkezés' }));
+
+    expect(
+      await screen.findByText(
+        'Signed out of Dr. Szabó Péter. You are now signed in as Adv. Example Advocate.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Kijelentkezett ebből a fiókból/)).not.toBeInTheDocument();
   });
 
   it('signs out of all accounts', async () => {

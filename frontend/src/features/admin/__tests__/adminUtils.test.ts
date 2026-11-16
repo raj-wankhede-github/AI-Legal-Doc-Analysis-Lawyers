@@ -16,6 +16,7 @@ import {
   fieldErrors,
   formatCost,
   formatDetails,
+  formatDisplayAmount,
   formatIsoDay,
   formatLatency,
   illustrativeModel,
@@ -33,6 +34,7 @@ import {
   sameAiChoice,
   suggestTaxonomyKey,
   TAXONOMY_KEY_PATTERN,
+  toDisplayAmount,
   validateDateRange,
 } from '../adminUtils';
 import { plain } from './adminFixtures';
@@ -120,6 +122,19 @@ describe('money and budget', () => {
     expect(formatCost(22.2883, EN, 2)).toBe('₹2,138.56');
     expect(formatCost(50, EN, 2)).toBe('₹4,797.50');
     expect(formatCost(0, EN, 2)).toBe('₹0.00');
+  });
+
+  it('gives charts their amounts in the currency shown, with whole-rupee axis steps (OB-24)', () => {
+    expect(toDisplayAmount(2.8, EN)).toBeCloseTo(268.66, 2);
+    expect(toDisplayAmount(2.8, HU)).toBe(2.8);
+    expect(toDisplayAmount(2.8, moneyDisplay('en', null))).toBe(2.8);
+    expect(formatDisplayAmount(75, EN, true)).toBe('₹75');
+    expect(formatDisplayAmount(300, EN, true)).toBe('₹300');
+    expect(formatDisplayAmount(0.25, EN, true)).toBe('₹0.25');
+    expect(formatDisplayAmount(268.66, EN)).toBe('₹268.66');
+    expect(formatDisplayAmount(75, EN)).toBe('₹75.00');
+    expect(plain(formatDisplayAmount(0.7, HU, true))).toBe('0,70 USD');
+    expect(plain(formatDisplayAmount(2.8, HU))).toBe('2,80 USD');
   });
 
   it('formats latency', () => {

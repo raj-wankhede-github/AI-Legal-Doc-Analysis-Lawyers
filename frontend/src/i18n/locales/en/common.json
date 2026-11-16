@@ -148,7 +148,9 @@
     "open_deleted_unnumbered": "Open source (document deleted): {{source}}",
     "document_deleted": "The cited document has been deleted from the case. The stored quote is shown.",
     "deleted_badge": "Document deleted",
-    "whole_passage": "The whole passage is cited."
+    "whole_passage": "The whole passage is cited.",
+    "chip_description": "{{source}}. {{status}}: {{quote}}",
+    "chip_description_no_quote": "{{source}}. {{status}}."
   },
   "confirm": {
     "title": "Are you sure?",

@@ -148,7 +148,9 @@
     "open_deleted_unnumbered": "स्रोत खोलें (दस्तावेज़ हटाया गया): {{source}}",
     "document_deleted": "उद्धृत दस्तावेज़ मामले से हटा दिया गया है। सहेजा गया उद्धरण दिखाया गया है।",
     "deleted_badge": "दस्तावेज़ हटाया गया",
-    "whole_passage": "पूरा अंश उद्धृत है।"
+    "whole_passage": "पूरा अंश उद्धृत है।",
+    "chip_description": "{{source}}। {{status}}: {{quote}}",
+    "chip_description_no_quote": "{{source}}। {{status}}।"
   },
   "confirm": {
     "title": "क्या आप निश्चित हैं?",

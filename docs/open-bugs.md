@@ -43,19 +43,164 @@ Fields of an entry:
 
 ## Open
 
-OB-22 to OB-26 were found on 2026-11-16 in a scan of the interface by hand: the Docker stack of `main` (`ed14add`;
-PostgreSQL 17, Tesseract, the demo provider, the demo seed, simulated AI vision) in Chrome on Windows, signed in as
-the Hungarian demo firm's administrator (English interface) and the Indian firm's advocate (Marathi interface). All
-five are of low severity: no user gets a wrong legal result. The add-on features found in the same scan are FU-34 to
-FU-44 in [follow-ups.md](follow-ups.md#open). OB-16 to OB-20, found on 2026-11-05 in the work on the functional
-browser journeys ([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)),
-were fixed on 2026-11-12 (under "Closed"). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no
-violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty; axe does not flag OB-22, whose buttons
-have names.
+None at the moment: every entry below is closed. OB-22 to OB-26, found on 2026-11-16 in a scan of the interface by
+hand (the Docker stack of `main` in Chrome), were fixed the same day (under "Closed"); the add-on features found in
+that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md). Since the fix of OB-19 the accessibility journeys 47
+and 48 accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+
+## Closed
+
+OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
+on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
+found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a
+scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
+#70).
+
+### OB-26: The profile says the administrator changes e-mail addresses, but no one can
+
+- **Status:** Fixed (2026-11-16, pull request #70) by making the hint true; the administrator's action itself is
+  [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address). The profile now says that e-mail
+  addresses cannot be changed in Verdictum yet: lawyers and assistants read that their firm administrator can ask the
+  operator of the installation (`account:profile.email_hint`, new value), administrators that the operator can change
+  them (`account:profile.email_hint_admin`, new). Checked with the new case *says that e-mail addresses cannot be
+  changed in the application yet, to lawyers and to administrators (OB-26)* of
+  `pages/__tests__/AccountSecurityPage.test.tsx` and the bundle parity tests.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Account security* › *Profile* (`frontend/src/features/account/ProfileCard.tsx`, the key
+  `profile.email_hint` of `frontend/src/i18n/locales/{en,hu,hi,mr}/account.json`); the users API
+  (`AdminUserUpdate` in `backend/verdictum/schemas/admin.py`); `backend/verdictum/cli.py`.
+- **Severity:** Low.
+- **Description:** the profile says "Contact your firm administrator to change your email address." (Hungarian: "Az
+  e-mail-cím módosításához forduljon az iroda adminisztrátorához."), to administrators as well. An administrator
+  cannot do it: the actions of the *Users* page are the role, deactivate or activate, reset two-step verification,
+  sign out the sessions and unlock, `PATCH /api/admin/users/{id}` accepts only `role` and `is_active`, and no CLI
+  command (`create-admin`, `expire-invitation`, `expire-lock`) changes an address. An invitation to the new address
+  makes a second account, without the case memberships of the first.
+- **Impact:** a user whose address changes (a new name, a new firm domain) is sent to an administrator who cannot
+  help; only a manual database change by the operator does.
+- **How to reproduce:** sign in with any demo account and open *Account security*; as `admin@kovacs-tarsai.example`,
+  open *Users* and a user's actions menu.
+- **Workaround:** the operator changes `users.email` in the database (lower case, unique), or the firm invites the
+  new address and adds the new account to the cases again.
+- **Where it is referenced:** [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address).
+- **Proposed fix:** make the hint true with FU-41, or, until then, change it in all four bundles to say that the
+  address cannot be changed in the application (and whom the administrator can ask). Not a fix: dropping the hint,
+  which leaves the user without an answer.
+- **Revisit:** with FU-41, or with the password reset of the roadmap (it also turns on the account's e-mail).
+
+### OB-25: The notice after a switch of accounts is in the previous account's interface language
+
+- **Status:** Fixed (2026-11-16, pull request #70). The notices of a switch (`useIdentityChangeWatcher`) and of a
+  sign-out that hands over to the next account (`useSignOut`) in `frontend/src/layout/AppLayout.tsx` now get small
+  components as their message (`SignedInAsNotice`, `SignedOutSwitchedNotice`) that translate when they render, so the
+  text follows the interface language once it has changed to the new account's. Checked with two new cases in
+  `layout/__tests__/AppLayout.test.tsx` (a switch from a Hungarian to an English account, and a sign-out of a
+  Hungarian account that hands over to an English one, each expecting the English notice and no Hungarian one), which
+  fail without the fix, and the rest of that file. The journey with the Indian advocate as the second account that
+  [testing.md §13](testing.md#13-gaps-and-next-steps) names is still to be written.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open"), in the gap "Switching accounts not driven
+  with an account of another interface language" of [testing.md §13](testing.md#13-gaps-and-next-steps).
+- **Area:** the account switcher (`frontend/src/layout/AppLayout.tsx`, `useIdentityChangeWatcher`;
+  `frontend/src/auth/AuthProvider.tsx`, which sets the account's language with `setLanguage` in an effect).
+- **Severity:** Low.
+- **Description:** after *Switch account* the dashboard opens in the new account's language, but the notice (shown
+  for 8 seconds) keeps the text it got in the language that was active when the account changed. Switching from
+  `advocate@deshpande-advocates.example` (Marathi) to `admin@kovacs-tarsai.example` (English) showed "आपण आता Dr.
+  Kovács Anna (Kovács & Társai Ügyvédi Iroda) म्हणून साइन इन आहात." on the English dashboard; switching back showed
+  "You are now signed in as Adv. Rohan Patil (Deshpande & Associates, Advocates)." on the Marathi one. The hand-over
+  notice of *Sign out* (`auth:logged_out_switched`, `useSignOut`) is made the same way and was not checked.
+- **Impact:** the message that confirms the switch is in a language the new user may not read. Accounts of one
+  language, such as those of the Hungarian firms, are not affected.
+- **How to reproduce:** on a seeded stack, sign in as `advocate@deshpande-advocates.example`, add
+  `admin@kovacs-tarsai.example` with *Add another account*, switch between the two in the user menu, and read the
+  notice at the top right.
+- **Workaround:** none needed: the notice closes by itself and only names the account.
+- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps) (the row on switching accounts).
+- **Proposed fix:** give the notice a small component as its `message` that translates with the current language
+  (so it follows the switch), or show it once the new account's language is active; the same for the hand-over
+  notice. A Vitest case in `layout/__tests__/` with two accounts of different locales, and the step the gap in
+  testing.md §13 already names: the Indian advocate as the second account in a journey, asserting the notice's
+  language.
+- **Revisit:** with that journey.
+
+### OB-24: The daily cost chart's rupee axis shows uneven amounts
+
+- **Status:** Fixed (2026-11-16, pull request #70). `CostByDayChart` now gets the daily costs in the currency it
+  shows (`toDisplayAmount` in `features/admin/adminUtils.ts`: rupees at `usd_inr_rate`, US$ in the Hungarian
+  interface and while the rate loads), so the chart chooses its axis steps in rupees; the axis shows whole-rupee steps
+  without paise (`formatDisplayAmount` with `axis`, through `yAxisProps.tickFormatter`) and the tooltip two decimals.
+  The Hungarian chart is unchanged (US$, steps of 0,70 USD in the scan's data). Amounts stay stored and sent in US$.
+  Checked with the new case *gives charts their amounts in the currency shown, with whole-rupee axis steps (OB-24)* of
+  `features/admin/__tests__/adminUtils.test.ts` and `pages/__tests__/AdminUsagePage.test.tsx`.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Usage and costs* (`frontend/src/features/admin/UsageCharts.tsx`, `CostByDayChart`;
+  `frontend/src/i18n/useMoney.ts`).
+- **Severity:** Low.
+- **Description:** the chart gets the daily costs in US$ and converts only the labels (`valueFormatter` →
+  `formatCost(value, money)`), so the axis steps are chosen in US$ and shown in rupees. For the Hungarian demo firm in
+  the English interface (period *This month*, 16 November 2026) the axis read ₹0.00, ₹67.16, ₹134.33, ₹201.50 and
+  ₹268.66, steps of US$0.70 at 95.95 rupees; in the Hungarian interface the same chart reads 0,00, 0,70, 1,40, 2,10
+  and 2,80 USD.
+- **Impact:** in the English, Hindi and Marathi interface the axis is hard to read; the bars and the tooltips are
+  right.
+- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example` (English) and open *Usage and
+  costs*; the axis of *Daily breakdown*.
+- **Workaround:** read the amounts from the tooltips.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** when `money.currency` is `INR`, hand the chart the amounts in rupees (US$ × `usd_inr_rate`) and
+  format them without a second conversion, whole rupees on the axis; a Vitest case on the data or ticks the chart
+  gets. Rounding the converted labels is no fix (the steps stay uneven). Amounts stay stored and sent in US$.
+- **Revisit:** with the next change to the usage page.
+
+### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
+
+- **Status:** Fixed (2026-11-16, pull request #70). `QATab.tsx` now also scrolls when the newest answered exchange
+  changes (its id), not only when the number of entries grows, so the page follows the answer that replaces a pending
+  question; the first load still does not scroll. Checked with the new case *scrolls to the end when a question is
+  sent and again when its answer arrives (OB-23)* of `features/qa/__tests__/QATab.test.tsx` (with `scrollIntoView`
+  replaced by a spy), which passes with the fix and fails without it (one call instead of two), and the rest of that
+  file.
+- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** the *Questions and answers* tab (`frontend/src/features/qa/QATab.tsx`, the effect on `entryCount`;
+  `frontend/src/api/qa.ts`, `useAskQuestion` and `usePendingQuestions`).
+- **Severity:** Low.
+- **Description:** the tab scrolls to its end when the number of entries grows (`entryCount` = answered exchanges +
+  questions still being answered; the code comment says "when a question is sent or answered"). Sending a question
+  adds a pending entry, so the page scrolls to it. When the answer comes, `onSuccess` puts the exchange into the
+  cached list while the request still counts as pending, and the pending entry goes in the same render, so the count
+  does not change and the page does not scroll. Measured on the sample case in a window of 1920 × 953 CSS pixels:
+  after the question "Ki a műszaki ellenőr?", `scrollIntoView` ran once (on sending), and with the answer shown the
+  page stood at `scrollY` 1767 of 2320, so 553 pixels with the answer and the question box were below the window.
+- **Impact:** with the demo provider the answer comes at once and the page seems not to react; with Claude (seconds
+  to a minute) the lawyer sees the pending entry and then has to scroll to read the answer and to reach the box for
+  the next question. Nothing is lost.
+- **How to reproduce:** on a seeded stack, open the sample case's *Questions and answers* tab, scroll to the box, ask
+  a question and wait for the answer: the window still ends with the question; `window.scrollY` stays below
+  `document.documentElement.scrollHeight - innerHeight`.
+- **Workaround:** scroll down, or press End.
+- **Where it is referenced:** this file only.
+- **Proposed fix:** scroll when the newest answer changes (its id, or a pending question that turned into an
+  answer), not only when the count grows; a Vitest case in `features/qa/__tests__/` with `scrollIntoView` mocked (no
+  test covers the scrolling today).
+- **Revisit:** with the next change to the tab, at the latest with streamed answers (roadmap, "Streaming Q&A answers
+  to the screen").
 
 ### OB-22: Unnumbered source chips are named with the shortened file name, and chips of one passage look alike
 
-- **Status:** Open.
+- **Status:** Fixed (2026-11-16, pull request #70). A chip keeps its accessible name, which holds the visible
+  chip text (WCAG 2.5.3, label in name), and gets an accessible description (`aria-description`, built in
+  `SourceChip.tsx` from the new keys `common:source.chip_description` and `chip_description_no_quote`): the whole
+  file name, the location, the check status (verified, unverified or document deleted) and the quote, cut to 160
+  characters. Chips that quote one passage now differ in their descriptions, and Q&A chips get the same description.
+  The tooltip with the quote opens on keyboard focus as well as on hover. `aria-description` and not a visually
+  hidden element, because a chip inside an answer would then be read twice in browse mode and copied with the answer
+  text (the case *renders answer blocks as text with inline numbered citation chips* of `QATab.test.tsx` showed the
+  extra text); Chrome and Edge expose it to screen readers, and where a browser does not, the name and the tooltip on
+  focus remain. The visible chips did not change, so the screenshot baselines stay valid. Checked with three new
+  cases in `components/__tests__/SourceDrawer.test.tsx` (the name of a chip with a shortened file name, three chips
+  of one passage with three descriptions, the tooltip on focus) and the tests of the analysis, drafts and Q&A
+  features.
 - **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
 - **Area:** the source chips (`frontend/src/components/SourceChip.tsx`; `shortenFilename` in
   `frontend/src/components/sourceView.ts`) where they carry no number: the analysis results
@@ -87,118 +232,6 @@ have names.
   into one chip is a fix only if its drawer then shows every quote.
 - **Revisit:** with the next accessibility work, at the latest before a formal WCAG audit
   ([requirements-traceability.md](requirements-traceability.md) NF-21).
-
-### OB-23: The questions-and-answers page does not scroll to an answer when it arrives
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** the *Questions and answers* tab (`frontend/src/features/qa/QATab.tsx`, the effect on `entryCount`;
-  `frontend/src/api/qa.ts`, `useAskQuestion` and `usePendingQuestions`).
-- **Severity:** Low.
-- **Description:** the tab scrolls to its end when the number of entries grows (`entryCount` = answered exchanges +
-  questions still being answered; the code comment says "when a question is sent or answered"). Sending a question
-  adds a pending entry, so the page scrolls to it. When the answer comes, `onSuccess` puts the exchange into the
-  cached list while the request still counts as pending, and the pending entry goes in the same render, so the count
-  does not change and the page does not scroll. Measured on the sample case in a window of 1920 × 953 CSS pixels:
-  after the question "Ki a műszaki ellenőr?", `scrollIntoView` ran once (on sending), and with the answer shown the
-  page stood at `scrollY` 1767 of 2320, so 553 pixels with the answer and the question box were below the window.
-- **Impact:** with the demo provider the answer comes at once and the page seems not to react; with Claude (seconds
-  to a minute) the lawyer sees the pending entry and then has to scroll to read the answer and to reach the box for
-  the next question. Nothing is lost.
-- **How to reproduce:** on a seeded stack, open the sample case's *Questions and answers* tab, scroll to the box, ask
-  a question and wait for the answer: the window still ends with the question; `window.scrollY` stays below
-  `document.documentElement.scrollHeight - innerHeight`.
-- **Workaround:** scroll down, or press End.
-- **Where it is referenced:** this file only.
-- **Proposed fix:** scroll when the newest answer changes (its id, or a pending question that turned into an
-  answer), not only when the count grows; a Vitest case in `features/qa/__tests__/` with `scrollIntoView` mocked (no
-  test covers the scrolling today).
-- **Revisit:** with the next change to the tab, at the latest with streamed answers (roadmap, "Streaming Q&A answers
-  to the screen").
-
-### OB-24: The daily cost chart's rupee axis shows uneven amounts
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Usage and costs* (`frontend/src/features/admin/UsageCharts.tsx`, `CostByDayChart`;
-  `frontend/src/i18n/useMoney.ts`).
-- **Severity:** Low.
-- **Description:** the chart gets the daily costs in US$ and converts only the labels (`valueFormatter` →
-  `formatCost(value, money)`), so the axis steps are chosen in US$ and shown in rupees. For the Hungarian demo firm in
-  the English interface (period *This month*, 16 November 2026) the axis read ₹0.00, ₹67.16, ₹134.33, ₹201.50 and
-  ₹268.66, steps of US$0.70 at 95.95 rupees; in the Hungarian interface the same chart reads 0,00, 0,70, 1,40, 2,10
-  and 2,80 USD.
-- **Impact:** in the English, Hindi and Marathi interface the axis is hard to read; the bars and the tooltips are
-  right.
-- **How to reproduce:** on a seeded stack, sign in as `admin@kovacs-tarsai.example` (English) and open *Usage and
-  costs*; the axis of *Daily breakdown*.
-- **Workaround:** read the amounts from the tooltips.
-- **Where it is referenced:** this file only.
-- **Proposed fix:** when `money.currency` is `INR`, hand the chart the amounts in rupees (US$ × `usd_inr_rate`) and
-  format them without a second conversion, whole rupees on the axis; a Vitest case on the data or ticks the chart
-  gets. Rounding the converted labels is no fix (the steps stay uneven). Amounts stay stored and sent in US$.
-- **Revisit:** with the next change to the usage page.
-
-### OB-25: The notice after a switch of accounts is in the previous account's interface language
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open"), in the gap "Switching accounts not driven
-  with an account of another interface language" of [testing.md §13](testing.md#13-gaps-and-next-steps).
-- **Area:** the account switcher (`frontend/src/layout/AppLayout.tsx`, `useIdentityChangeWatcher`;
-  `frontend/src/auth/AuthProvider.tsx`, which sets the account's language with `setLanguage` in an effect).
-- **Severity:** Low.
-- **Description:** after *Switch account* the dashboard opens in the new account's language, but the notice (shown
-  for 8 seconds) keeps the text it got in the language that was active when the account changed. Switching from
-  `advocate@deshpande-advocates.example` (Marathi) to `admin@kovacs-tarsai.example` (English) showed "आपण आता Dr.
-  Kovács Anna (Kovács & Társai Ügyvédi Iroda) म्हणून साइन इन आहात." on the English dashboard; switching back showed
-  "You are now signed in as Adv. Rohan Patil (Deshpande & Associates, Advocates)." on the Marathi one. The hand-over
-  notice of *Sign out* (`auth:logged_out_switched`, `useSignOut`) is made the same way and was not checked.
-- **Impact:** the message that confirms the switch is in a language the new user may not read. Accounts of one
-  language, such as those of the Hungarian firms, are not affected.
-- **How to reproduce:** on a seeded stack, sign in as `advocate@deshpande-advocates.example`, add
-  `admin@kovacs-tarsai.example` with *Add another account*, switch between the two in the user menu, and read the
-  notice at the top right.
-- **Workaround:** none needed: the notice closes by itself and only names the account.
-- **Where it is referenced:** [testing.md §13](testing.md#13-gaps-and-next-steps) (the row on switching accounts).
-- **Proposed fix:** give the notice a small component as its `message` that translates with the current language
-  (so it follows the switch), or show it once the new account's language is active; the same for the hand-over
-  notice. A Vitest case in `layout/__tests__/` with two accounts of different locales, and the step the gap in
-  testing.md §13 already names: the Indian advocate as the second account in a journey, asserting the notice's
-  language.
-- **Revisit:** with that journey.
-
-### OB-26: The profile says the administrator changes e-mail addresses, but no one can
-
-- **Status:** Open.
-- **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Account security* › *Profile* (`frontend/src/features/account/ProfileCard.tsx`, the key
-  `profile.email_hint` of `frontend/src/i18n/locales/{en,hu,hi,mr}/account.json`); the users API
-  (`AdminUserUpdate` in `backend/verdictum/schemas/admin.py`); `backend/verdictum/cli.py`.
-- **Severity:** Low.
-- **Description:** the profile says "Contact your firm administrator to change your email address." (Hungarian: "Az
-  e-mail-cím módosításához forduljon az iroda adminisztrátorához."), to administrators as well. An administrator
-  cannot do it: the actions of the *Users* page are the role, deactivate or activate, reset two-step verification,
-  sign out the sessions and unlock, `PATCH /api/admin/users/{id}` accepts only `role` and `is_active`, and no CLI
-  command (`create-admin`, `expire-invitation`, `expire-lock`) changes an address. An invitation to the new address
-  makes a second account, without the case memberships of the first.
-- **Impact:** a user whose address changes (a new name, a new firm domain) is sent to an administrator who cannot
-  help; only a manual database change by the operator does.
-- **How to reproduce:** sign in with any demo account and open *Account security*; as `admin@kovacs-tarsai.example`,
-  open *Users* and a user's actions menu.
-- **Workaround:** the operator changes `users.email` in the database (lower case, unique), or the firm invites the
-  new address and adds the new account to the cases again.
-- **Where it is referenced:** [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address).
-- **Proposed fix:** make the hint true with FU-41, or, until then, change it in all four bundles to say that the
-  address cannot be changed in the application (and whom the administrator can ask). Not a fix: dropping the hint,
-  which leaves the user without an answer.
-- **Revisit:** with FU-41, or with the password reset of the roadmap (it also turns on the account's e-mail).
-
-## Closed
-
-OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
-on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
-found in the same work, were fixed on 2026-11-12 (pull request #64).
 
 ### OB-20: An empty scanned page whose OCR run failed gets no explanation
 

@@ -96,8 +96,9 @@ export function ProfileCard({ me }: ProfileCardProps) {
               </Stack>
             )}
           </SimpleGrid>
-          <Text size="xs" c="dimmed">
-            {t('profile.email_hint')}
+          {/* Nobody can change an e-mail address in the application yet (OB-26). */}
+          <Text size="xs" c="dimmed" data-testid="profile-email-hint">
+            {t(me.role === 'admin' ? 'profile.email_hint_admin' : 'profile.email_hint')}
           </Text>
           <TextInput
             label={t('profile.full_name')}
