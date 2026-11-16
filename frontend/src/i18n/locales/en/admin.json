@@ -382,6 +382,7 @@
       "firm_defaults_installed": "Default categories and templates installed",
       "firm_ai_model_settings_changed": "AI model or effort changed",
       "firm_ai_batch_drafting_changed": "Batch drafting switched on or off",
+      "firm_hearing_reminders_changed": "Hearing reminder times changed",
       "firm_ai_budget_threshold_reached": "Monthly AI budget 90% or 100% used",
       "job_retried": "Background job retried",
       "taxonomy_created": "Category created",
@@ -597,6 +598,20 @@
     "state_on": "on",
     "state_off": "off",
     "audit_change": "Batch drafting: {{from}} → {{to}}"
+  },
+  "hearing_reminders": {
+    "title": "Hearing reminders",
+    "intro": "Verdictum e-mails each member of a case who has it in their own calendar before its hearings: the evening before and on the morning of the day, without naming the case or the parties. The times apply to the whole firm, in India time; each user can switch each reminder off on Account security.",
+    "evening_label": "Evening before a hearing",
+    "hours_hint": "A whole hour from {{min}} to {{max}}, India time.",
+    "morning_switch": "Also e-mail on the morning of a hearing",
+    "morning_switch_hint": "Hearings that have started by then are left out of the morning e-mail.",
+    "morning_label": "Morning of a hearing",
+    "default_option": "Default of this installation ({{time}})",
+    "saved": "The hearing reminder times were saved.",
+    "email_off": "This server sends no e-mail at the moment, so no reminder is sent. The times apply once e-mail is set up.",
+    "disabled_by_deployment": "Hearing reminders are switched off for this installation, so none is sent. The times apply once they are switched on.",
+    "load_error": "The hearing reminder times could not be loaded."
   },
   "taxonomy": {
     "title": "Categories",

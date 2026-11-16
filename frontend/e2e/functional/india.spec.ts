@@ -68,15 +68,18 @@
  *   choose *Add to my calendar* on the Hearings tab (each user's own calendar, FU-50). With `E2E_CLI` and
  *   `E2E_MAIL_API`, a hearing of tomorrow is reminded at once by the testing aid `queue-hearing-reminders`, and
  *   the reminder e-mails to the admin (English, no case title, party or purpose; the link to the hearings and
- *   to *Account security*), the clerk (Hindi) and the advocate are read in the catcher and deleted; without
- *   them that step is skipped with an annotation.
+ *   to *Account security*), the clerk (Hindi) and the advocate are read in the catcher and deleted; then a
+ *   hearing of today without a time gets the morning reminder at once (`queue-hearing-reminders --morning`,
+ *   FU-51), whose English e-mail to the admin is read and deleted too; without them those steps are skipped
+ *   with an annotation. The firm's reminder times are read on *Admin > Settings* and *Account security* (the
+ *   card and the two switches; nothing is changed).
  *
  * Data: 40, 41, 49 and 50 each create a case (unique title) with documents, 41 two questions, an analysis
  * run and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
  * effort, a soft failure), the cases of 49 and 50 also after a timeout (`deferCleanup`, run by the file's
  * `afterEach`). 42 changes nothing. 50 switches firm C's AI vision on for a while and puts it back off, as
  * the seed has it (also after a timeout), and leaves its AI vision usage rows (at $0 with the demo
- * provider). 51 adds two or three hearings (purposes starting `E2E 51`) to the seeded case DA/2026/0121 and
+ * provider). 51 adds two to four hearings (purposes starting `E2E 51`) to the seeded case DA/2026/0121 and
  * makes the clerk a viewer of it, and deletes and undoes both (also after a timeout, and at its next start
  * after a run killed outright); with the mail step it deletes the reminder e-mails it read, and its hearing of
  * tomorrow is claimed by the reminder pass before it is deleted. No account's language changes (the advocate
@@ -1918,6 +1921,68 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
         })
         .toBeGreaterThan(0);
       await deleteMessages([...messages, ...clerkMessages, ...ownerMessages].map((entry) => entry.id));
+    });
+
+    await test.step("the firm's reminder times on Admin > Settings and Account security (read only)", async () => {
+      // FU-51: the administrator's card with the evening and the morning hour, and every user's two switches.
+      await openAdminPage(page, 'settings', 'en');
+      const card = page.getByTestId('hearing-reminder-settings-form');
+      await expect(card).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(card.getByRole('heading', { name: tr('admin:hearing_reminders.title') })).toBeVisible();
+      await expect(card.getByTestId('hearing-reminder-evening-hour')).toBeVisible();
+      await page.goto('/account/security');
+      const reminders = page.getByTestId('hearing-reminders-card');
+      await expect(reminders).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await expect(reminders.getByTestId('hearing-reminders-switch')).toBeVisible();
+      await expect(reminders.getByTestId('hearing-reminders-morning-switch')).toBeVisible();
+    });
+
+    await test.step('the reminder e-mail on the morning of a hearing, in a mail catcher', async () => {
+      // FU-51: like the evening step, with `--morning`; a hearing of today without a time has not started.
+      if (!cliAvailable('the morning hearing reminder e-mail') || !mailCatcherAvailable('the morning hearing reminder e-mail')) {
+        return;
+      }
+      const times = await apiJson<{ morning_enabled: boolean }>(page, '/api/admin/hearing-reminders');
+      if (!times.morning_enabled) {
+        test.info().annotations.push({
+          type: 'skipped',
+          description: "the morning reminder e-mail: firm C's administrator has switched the morning reminder off",
+        });
+        return;
+      }
+      await checkMailCatcher();
+      test.setTimeout(test.info().timeout + MAIL_TIMEOUT);
+      const morningPurpose = `${DIARY_PURPOSE_PREFIX} morning ${RUN_STAMP}`;
+      const todayHearing = await api(page, `/api/cases/${caseId}/hearings`, {
+        method: 'POST',
+        json: { hearing_date: today, purpose: morningPurpose },
+      });
+      expect(todayHearing.status).toBe(201);
+      const queued = await runCli(['queue-hearing-reminders', '--firm-slug', FIRM_C_SLUG, '--morning']);
+      expect(queued.exitCode, queued.stderr).toBe(0);
+      // 0 when the worker's own morning pass (from 08:00 in Kolkata) claimed the hearing first.
+      expect(queued.stdout).toMatch(new RegExp(`^Queued the morning reminders of \\d+ hearing\\(s\\) on ${today} `));
+      // The texts of `MORNING_TEXTS` in backend/verdictum/services/hearing_reminders.py (English: the admin's).
+      const subject = `Verdictum: Hearings today, ${today} – ${DEMO_IN.firmName}`;
+      const line = `- time not set, ${DIARY_CASE.court}, court hall ${DIARY_CASE.courtHall}`;
+      const morningOf = (message: CaughtMessage): boolean => message.subject === subject && message.text.includes(line);
+      let messages: CaughtMessage[] = [];
+      await expect
+        .poll(async () => (messages = (await waitForMessagesTo(IN_ADMIN)).filter(morningOf)).length, {
+          message: `waiting for the morning reminder e-mail of ${today} to ${IN_ADMIN}`,
+          timeout: MAIL_TIMEOUT,
+        })
+        .toBeGreaterThan(0);
+      const [message] = messages;
+      if (!message) throw new Error('no morning reminder e-mail');
+      expect(message.text).toContain(`These hearings of your cases in Verdictum are today, ${today}:`);
+      expect(message.text).toContain('It is sent on the morning of a hearing.');
+      expect(message.text).toContain('/account/security');
+      for (const secret of [DIARY_CASE.title, DIARY_CASE.client, 'Namuna', morningPurpose]) {
+        expect(message.text, 'the e-mail names no case, party or purpose').not.toContain(secret);
+        expect(message.subject).not.toContain(secret);
+      }
+      await deleteMessages(messages.map((entry) => entry.id));
     });
 
     await test.step('clean-up: the journey hearings deleted, the clerk no member again', async () => {

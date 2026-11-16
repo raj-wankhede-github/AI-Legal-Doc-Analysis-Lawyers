@@ -13,6 +13,7 @@ export function makeFirm(overrides: Partial<MeFirm> = {}): MeFirm {
     output_languages: ['hu'],
     ocr_vision_fallback: true,
     ai_available: true,
+    hearing_reminder_times: null,
     ...overrides,
   };
 }
@@ -27,6 +28,7 @@ export function makeIndiaFirm(overrides: Partial<MeFirm> = {}): MeFirm {
     document_languages: ['en', 'hi', 'mr'],
     output_languages: ['en', 'hi', 'mr'],
     ocr_vision_fallback: false,
+    hearing_reminder_times: { timezone: 'Asia/Kolkata', evening_hour: 18, morning_enabled: true, morning_hour: 8 },
     ...overrides,
   });
 }
@@ -54,6 +56,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     mfa_enrollment_required: false,
     // `null`: the Hungarian firm keeps no hearing diary, so there are no hearing reminders to choose.
     hearing_reminders: null,
+    hearing_reminders_morning: null,
     firm: makeFirm(),
     ...overrides,
   };
@@ -84,6 +87,7 @@ export function makeIndiaMe(overrides: Partial<Me> = {}): Me {
     email: 'advocate@example-legal.in',
     full_name: 'Adv. Example Advocate',
     hearing_reminders: true,
+    hearing_reminders_morning: true,
     firm: makeIndiaFirm(),
     ...overrides,
   });

@@ -161,11 +161,16 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
 
-    # E-mail reminders the day before a hearing (India profile; services/hearing_reminders.py), sent to the
-    # members of the hearing's case when e-mail is on (smtp_host). The worker queues them once the local hour
-    # in the profile's timezone (Asia/Kolkata) has reached hearing_reminder_hour (0-23) on the day before.
+    # E-mail reminders of hearings (India profile; services/hearing_reminders.py), sent to the members of the
+    # hearing's case who have it in their own calendar, when e-mail is on (smtp_host). The worker queues the
+    # evening one once the local hour in the profile's timezone (Asia/Kolkata) has reached
+    # hearing_reminder_hour (0-23) on the day before, and the morning one from hearing_morning_reminder_hour
+    # (0-23) on the day itself (FU-51). These are the deployment defaults; a firm administrator can set the
+    # firm's own hours (Admin > Settings, firms.hearing_reminder_hour and hearing_morning_reminder_hour) and
+    # switch the morning one off.
     hearing_reminders_enabled: bool = True
     hearing_reminder_hour: int = Field(default=18, ge=0, le=23)
+    hearing_morning_reminder_hour: int = Field(default=8, ge=0, le=23)
 
     worker_embedded: bool = False
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=300)

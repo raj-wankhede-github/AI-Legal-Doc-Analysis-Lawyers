@@ -11,16 +11,19 @@ Hungarian behaviour, and a downgrade to 0001 leaves exactly the 0001 schema. Rev
 adds the nullable JSON column ``firms.ai_model_settings`` (model and effort per AI feature) and nothing else;
 ``firms`` stays RLS-exempt. Revision 0005 adds the tenant table ``firm_budget_alerts`` (AI budget alerts,
 FU-2) with RLS, its policy and grants, and a downgrade to 0004 leaves exactly the 0004 schema. Revision 0006
-adds the boolean columns ``firms.ai_batch_drafting`` and ``ai_usage.batch`` (batch drafting, FU-8), both
-``NOT NULL DEFAULT false``, and nothing else (no table, policy or grant). Revision 0007 adds the court
-details of a case and the tenant table ``hearings`` with RLS, its policy and grants. Revision 0008 adds the
-boolean column ``users.hearing_reminders`` (FU-46), ``NOT NULL DEFAULT true``, and nothing else; ``users``
-stays RLS-exempt. Revision 0009 adds the nullable columns of the calendar subscription link
-(``users.calendar_feed_token_hash`` with its unique constraint, ``calendar_feed_created_at`` and
-``calendar_feed_used_at``, FU-48), and nothing else. Revision 0010 adds the boolean column
-``case_members.in_calendar`` (each user's own calendar, FU-50), ``NOT NULL DEFAULT false``, backfilled true
-for the members who added a hearing of the case; on PostgreSQL the backfill goes through the RLS policies one
-firm at a time, so it works for a schema owner without ``BYPASSRLS``.
+adds the boolean columns ``firms.ai_batch_drafting`` and ``ai_usage.batch`` (batch drafting, FU-8), both ``NOT
+NULL DEFAULT false``, and nothing else (no table, policy or grant). Revision 0007 adds the court details of a
+case and the tenant table ``hearings`` with RLS, its policy and grants. Revision 0008 adds the boolean column
+``users.hearing_reminders`` (FU-46), ``NOT NULL DEFAULT true``, and nothing else; ``users`` stays RLS-exempt.
+Revision 0009 adds the nullable columns of the calendar subscription link (``users.calendar_feed_token_hash``
+with its unique constraint, ``calendar_feed_created_at`` and ``calendar_feed_used_at``, FU-48), and nothing
+else. Revision 0010 adds the boolean column ``case_members.in_calendar`` (each user's own calendar, FU-50),
+``NOT NULL DEFAULT false``, backfilled true for the members who added a hearing of the case; on PostgreSQL the
+backfill goes through the RLS policies one firm at a time, so it works for a schema owner without
+``BYPASSRLS``. Revision 0011 adds the hearing reminder times (FU-51): the nullable integers
+``firms.hearing_reminder_hour`` and ``hearing_morning_reminder_hour``, the booleans
+``firms.hearing_morning_reminders`` and ``users.hearing_reminders_morning`` (``NOT NULL DEFAULT true``) and
+the nullable ``hearings.morning_reminder_queued_at``, and nothing else.
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -56,7 +59,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0010"
+HEAD = "0011"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -103,6 +106,14 @@ FEED_COLUMNS = {
 FEED_UNIQUE = "uq_users_calendar_feed_token_hash"
 # The personal calendar flag that revision 0010 adds to ``case_members`` (FU-50).
 CALENDAR_COLUMN = "in_calendar"
+# The hearing reminder times that revision 0011 adds (FU-51): (table, column) -> the PostgreSQL DDL fragment.
+REMINDER_COLUMNS = {
+    ("firms", "hearing_reminder_hour"): "INTEGER",
+    ("firms", "hearing_morning_reminder_hour"): "INTEGER",
+    ("firms", "hearing_morning_reminders"): "BOOLEAN DEFAULT true NOT NULL",
+    ("hearings", "morning_reminder_queued_at"): "TIMESTAMP WITH TIME ZONE",
+    ("users", "hearing_reminders_morning"): "BOOLEAN DEFAULT true NOT NULL",
+}
 FTS_INDEX = "ix_chunks_fts"
 FTS_EN = "ix_chunks_fts_en"
 FTS_DEVA = "ix_chunks_fts_deva"
@@ -686,6 +697,27 @@ def test_offline_sql_of_0010_adds_the_calendar_flag_and_backfills_it_per_firm_un
     assert "UPDATE alembic_version SET version_num='0009'" in sql
 
 
+def test_offline_sql_of_0011_adds_only_the_reminder_time_columns() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0010:0011", sql=True)
+    sql = offline_sql(cfg)
+    for (table, column), ddl in REMINDER_COLUMNS.items():
+        assert f"ALTER TABLE {table} ADD COLUMN {column} {ddl};" in sql, column
+    assert sql.count("ALTER TABLE") == len(REMINDER_COLUMNS)
+    for word in ("CREATE ", "GRANT", "POLICY", "ROW LEVEL SECURITY", "UPDATE firms", "UPDATE users", "CHECK"):
+        assert word not in sql
+    assert "UPDATE alembic_version SET version_num='0011'" in sql
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.downgrade(cfg, "0011:0010", sql=True)
+    sql = offline_sql(cfg)
+    for table, column in REMINDER_COLUMNS:
+        assert f"ALTER TABLE {table} DROP COLUMN {column};" in sql, column
+    assert (
+        sql.count("ALTER TABLE") == len(REMINDER_COLUMNS) and "REVOKE" not in sql and "DROP TABLE" not in sql
+    )
+    assert "UPDATE alembic_version SET version_num='0010'" in sql
+
+
 def test_offline_sql_downgrade_reverses_everything() -> None:
     cfg = alembic_config("postgresql+psycopg://user:pw@db.invalid/verdictum", app_role="app_role_x")
     command.downgrade(cfg, "head:base", sql=True)
@@ -1191,6 +1223,56 @@ def test_sqlite_0010_round_trip_backfills_the_calendar_flag_and_restores_the_000
             assert _flatten(metadata_diffs(conn)) == []
             # the choices are lost; the backfill sets the hearing's author again
             assert _calendar_flags(conn) == {SEED_IDS["user"]: True, second: False}
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
+def test_sqlite_0011_round_trip_adds_the_reminder_times_and_restores_the_0010_schema(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0010.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0011.db")
+    try:
+        command.upgrade(reference_cfg, "0010")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "0010")
+        with engine.begin() as conn:
+            _insert_hearing(conn)
+        command.upgrade(cfg, "0011")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected)  # no new table
+            # the existing firm keeps the deployment's hours and gains the morning reminder; so does the user
+            row = conn.execute(
+                text(
+                    "SELECT hearing_reminder_hour, hearing_morning_reminder_hour, hearing_morning_reminders "
+                    "FROM firms"
+                )
+            ).one()
+            assert (row[0], row[1], bool(row[2])) == (None, None, True)
+            assert conn.execute(text("SELECT hearing_reminders_morning FROM users")).scalar_one() in (1, True)
+            assert conn.execute(text("SELECT morning_reminder_queued_at FROM hearings")).scalar_one() is None
+            snapshot = schema_snapshot(conn)
+            # the batch rebuilds keep the named CHECKs
+            assert [name for name, _ in snapshot["firms"]["checks"]] == [
+                "ck_firms_default_content_language",
+                "ck_firms_legal_profile",
+            ]
+            assert [name for name, _ in snapshot["users"]["checks"]] == ["ck_users_locale", "ck_users_role"]
+            conn.execute(text("UPDATE firms SET hearing_reminder_hour = 20, hearing_morning_reminders = 0"))
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(text("UPDATE users SET hearing_reminders_morning = NULL"))
+        command.downgrade(cfg, "0010")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            for table in ("firms", "users", "hearings"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert conn.execute(text("SELECT hearing_reminder_hour FROM firms")).scalar_one() is None  # lost
     finally:
         reference.dispose()
         engine.dispose()
@@ -1731,6 +1813,54 @@ def test_postgres_downgrade_0010_restores_the_exact_0009_schema_and_the_backfill
             with engine.connect() as conn:
                 assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
                 assert conn.execute(text("SELECT count(*) FROM case_members")).scalar_one() == 2
+            command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
+            command.check(cfg)
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0011_restores_the_exact_0010_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0010")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "0011")
+            with engine.begin() as conn:
+                inspector = inspect(conn)
+                columns = {
+                    (table, col["name"]): col
+                    for table in ("firms", "hearings", "users")
+                    for col in inspector.get_columns(table)
+                }
+                for key in (("firms", "hearing_reminder_hour"), ("firms", "hearing_morning_reminder_hour")):
+                    assert columns[key]["nullable"] is True, key
+                    assert type(columns[key]["type"]).__name__ == "INTEGER", key
+                assert columns[("hearings", "morning_reminder_queued_at")]["nullable"] is True
+                for key in (("firms", "hearing_morning_reminders"), ("users", "hearing_reminders_morning")):
+                    assert columns[key]["nullable"] is False, key
+                    assert columns[key]["default"] == "true", key
+                assert conn.execute(text("SELECT hearing_morning_reminders FROM firms")).scalar_one() is True
+                assert conn.execute(text("SELECT hearing_reminders_morning FROM users")).scalar_one() is True
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert ("users", False, False) in catalog["rls"] and ("firms", False, False) in catalog["rls"]
+                assert (HEARINGS, True, True) in catalog["rls"]  # unchanged
+            command.downgrade(cfg, "0010")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+                assert conn.execute(text("SELECT count(*) FROM firms")).scalar_one() == 1
             command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
             command.check(cfg)
         finally:

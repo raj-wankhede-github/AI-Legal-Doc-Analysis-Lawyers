@@ -326,7 +326,7 @@ invites itself and deactivates at the end.
 | 47 | Accessibility of the main pages in English, light and dark: axe-core and the journeys' own checks | Firm A's admin |
 | 48 | The same audit in Hungarian, Hindi and Marathi | Firm A's admin, firm C's clerk and advocate |
 | 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
-| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar (the case is in the admin's own calendar, FU-50); the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403) and the hearing not in their calendar until they choose *Add to my calendar*; with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, read in the catcher | Firm C's admin, firm C's clerk (Hindi interface) |
+| 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar (the case is in the admin's own calendar, FU-50); the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403) and the hearing not in their calendar until they choose *Add to my calendar*; with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, and the morning e-mail of a hearing of today (`--morning`, FU-51), read in the catcher; the *Hearing reminders* card of *Admin › Settings* and the two switches on *Account security*, read only | Firm C's admin, firm C's clerk (Hindi interface) |
 | 50 | *AI vision for low-confidence scans*: read-only while the deployment has it off (the rest skipped with the annotation `vision`); otherwise switched on in the page (audited), the Hindi and Marathi upload hints follow, a Hindi and a Marathi proof scan read by AI vision (the demo provider's simulated text, *AI transcription*, one $0 call each), switched off again (audited) and a third scan not read by it | Firm C's admin |
 
 ### The stack
@@ -555,7 +555,11 @@ and day: the admin's English e-mail (the subject and the opening sentence of `TE
 `backend/verdictum/services/hearing_reminders.py`, the time, court and court hall, the links to the case's hearings
 and to *Account security*, and none of the case's title, the client or the purposes), the clerk's Hindi one (a
 viewer of the case during the journey, who added it to their own calendar; FU-50) and the advocate's (whose calendar
-holds the case as the author of its seeded hearings), and deletes those, no others. Without one of the two
+holds the case as the author of its seeded hearings), and deletes those, no others. It then adds a hearing of today
+without a time, queues the morning reminders at once with `queue-hearing-reminders --morning` (FU-51), reads the
+admin's *Hearings today* e-mail (the opening sentence and closing line of `MORNING_TEXTS`, none of the case's title or
+purposes) and deletes it; while firm C's administrator has switched the morning reminder off, that part is skipped
+with an annotation. Without one of the two
 variables the step is skipped with its annotation.
 
 ### The scan journeys' branches

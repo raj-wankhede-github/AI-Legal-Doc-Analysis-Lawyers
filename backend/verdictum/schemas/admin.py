@@ -18,6 +18,8 @@ from pydantic import (
     BaseModel,
     Field,
     PlainSerializer,
+    StrictBool,
+    StrictInt,
     StringConstraints,
     model_validator,
 )
@@ -253,6 +255,54 @@ class AIModelSettings(BaseModel):
     batch_drafting: BatchDraftingSettings
 
 
+class HearingReminderTime(BaseModel):
+    """The local hour of one hearing reminder: the firm's own, the deployment default, the hour in use and the
+    hours a firm administrator may choose (whole hours, both bounds included)."""
+
+    hour: int = Field(description="The hour in use: the firm's own, else the deployment default (0-23).")
+    default_hour: int = Field(
+        description="The deployment default (VERDICTUM_HEARING_REMINDER_HOUR or "
+        "VERDICTUM_HEARING_MORNING_REMINDER_HOUR)."
+    )
+    override: int | None = Field(description="The firm's own hour; null = the deployment default.")
+    min_hour: int
+    max_hour: int
+
+
+class HearingReminderSettings(BaseModel):
+    """``GET/PATCH /api/admin/hearing-reminders``: the firm's hearing reminder times (India profile; firm
+    administrators only; follow-up FU-51)."""
+
+    timezone: str = Field(description="The timezone of the hours: the legal profile's (Asia/Kolkata).")
+    deployment_enabled: bool = Field(description="VERDICTUM_HEARING_REMINDERS_ENABLED: false sends none.")
+    email_enabled: bool = Field(
+        description="Whether this deployment sends e-mail at all (VERDICTUM_SMTP_HOST)."
+    )
+    evening: HearingReminderTime = Field(description="The reminder the evening before a hearing.")
+    morning_enabled: bool = Field(
+        description="Whether the firm sends the reminder on the morning of a hearing."
+    )
+    morning: HearingReminderTime = Field(description="The reminder on the morning of a hearing.")
+
+
+class HearingReminderSettingsUpdate(StrictRequest):
+    """Partial update: ``evening_hour`` and ``morning_hour`` take a whole local hour within their bounds, or
+    ``null`` (back to the deployment default); ``morning_enabled`` switches the morning reminder on or off. At
+    least one of the three."""
+
+    evening_hour: StrictInt | None = None
+    morning_enabled: StrictBool | None = None
+    morning_hour: StrictInt | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> HearingReminderSettingsUpdate:
+        if not self.model_fields_set:
+            raise ValueError("provide evening_hour, morning_enabled or morning_hour")
+        if "morning_enabled" in self.model_fields_set and self.morning_enabled is None:
+            raise ValueError("morning_enabled must not be null")
+        return self
+
+
 class AIChoiceIn(StrictRequest):
     model: str = Field(max_length=100)
     effort: str = Field(max_length=20)
@@ -482,6 +532,9 @@ __all__ = [
     "CaseRef",
     "FirmSettings",
     "FirmSettingsUpdate",
+    "HearingReminderSettings",
+    "HearingReminderSettingsUpdate",
+    "HearingReminderTime",
     "InstalledDefaultsOut",
     "InvitationCreate",
     "InvitationCreated",

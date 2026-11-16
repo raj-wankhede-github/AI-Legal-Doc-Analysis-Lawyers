@@ -286,17 +286,22 @@ def test_an_update_changes_only_the_given_fields_and_a_moved_hearing_is_reminded
     hearing = db.get(Hearing, uuid.UUID(created["id"]))
     assert hearing is not None
     hearing.reminder_queued_at = NOW
+    hearing.morning_reminder_queued_at = NOW  # the morning reminder's claim (FU-51)
     db.commit()
     url = f"/api/cases/{india.case.id}/hearings/{created['id']}"
     response = editor.patch(url, json={"outcome": "Adjourned at the request of the defendant."})
     assert response.status_code == 200
     assert (response.json()["hearing_time"], response.json()["purpose"]) == ("10:30", "Evidence")
     db.expire_all()
-    assert db.get(Hearing, hearing.id).reminder_queued_at is not None  # same day and time: still reminded
+    kept = db.get(Hearing, hearing.id)
+    assert kept.reminder_queued_at is not None  # same day and time: still reminded
+    assert kept.morning_reminder_queued_at is not None
     response = editor.patch(url, json={"hearing_time": None, "purpose": None})
     assert (response.json()["hearing_time"], response.json()["purpose"]) == (None, None)
     db.expire_all()
-    assert db.get(Hearing, hearing.id).reminder_queued_at is None  # moved: a new reminder is due
+    moved = db.get(Hearing, hearing.id)
+    assert moved.reminder_queued_at is None  # moved: a new reminder is due
+    assert moved.morning_reminder_queued_at is None  # and a new morning one
     assert editor.patch(url, json={}).status_code == 200  # nothing changes, nothing is audited
     events = _audit(db, "case.hearing.updated")
     assert [event.details["fields"] for event in events] == [["outcome"], ["hearing_time", "purpose"]]

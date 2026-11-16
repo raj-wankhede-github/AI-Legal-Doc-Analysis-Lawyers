@@ -4,11 +4,12 @@ import { PageHeader } from '../components/PageHeader';
 import { AiModelSettingsCard } from '../features/admin/AiModelSettingsCard';
 import { BatchDraftingCard } from '../features/admin/BatchDraftingCard';
 import { FirmSettingsCard } from '../features/admin/FirmSettingsCard';
+import { HearingReminderSettingsCard } from '../features/admin/HearingReminderSettingsCard';
 import { TaxonomyManager } from '../features/admin/TaxonomyManager';
 
 /**
- * `/admin/settings`: firm name, MFA policy, AI budget, AI model and effort per feature, batch drafting, and
- * taxonomy management.
+ * `/admin/settings`: firm name, MFA policy, AI budget, AI model and effort per feature, batch drafting, the
+ * hearing reminder times (India profile only), and taxonomy management.
  */
 export default function AdminSettingsPage() {
   const { t } = useTranslation('admin');
@@ -19,6 +20,7 @@ export default function AdminSettingsPage() {
         <FirmSettingsCard />
         <AiModelSettingsCard />
         <BatchDraftingCard />
+        <HearingReminderSettingsCard />
         <TaxonomyManager />
       </Stack>
     </>

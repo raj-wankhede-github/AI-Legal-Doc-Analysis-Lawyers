@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 517 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary and the users' own calendars), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
-| `account` | 96 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,805** | | | |
+| `admin` | 530 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary, the users' own calendars and the reminder times), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, the hearing reminder times (India profile), categories | MT, review pending | MT, review pending |
+| `account` | 102 | profile, password, two-step verification (with new recovery codes), sessions, hearing reminders (India profile) | MT, review pending | MT, review pending |
+| **Total** | **1,824** | | | |
 
-The 1,805 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,824 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -127,7 +127,8 @@ change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.acti
 `documents:viewer.flow_text_hint` (2026-11-16, FU-43: the viewer's *Flow text*), plus the 6
 `account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the
 same day (FU-47, listed below), plus the 21 keys of the calendar subscription link of the same day (FU-48, listed
-below), plus the 13 keys of each user's own calendar of the same day (FU-50, listed below). Both translations were
+below), plus the 13 keys of each user's own calendar of the same day (FU-50, listed below), plus the 19 keys of the
+morning reminder and the firm's reminder times of the same day (FU-51, listed below). Both translations were
 machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21 for the English
 default (placeholder examples, missing-data marker hints, the illustrative label) were machine-written that day, and so
 were the Hindi and Marathi texts of the 2026-10-27 keys, of `drafts:review.deleted_sources` (2026-10-28; native review
@@ -404,23 +405,45 @@ day 7 texts changed with them, so that *Add to my calendar* means only the new c
 cases in the user's calendar. Their Hindi and Marathi texts are machine-written, **native review pending**; the
 Hungarian ones were written with the English ones. *My calendar* is मेरा कैलेंडर in Hindi, माझे कॅलेंडर in Marathi and
 *a naptáram* in Hungarian; *calendar app* is कैलेंडर ऐप, कॅलेंडर ॲप and *naptáralkalmazás*. The Marathi texts use the
-formal आपण, आपला and आपल्या (`cases:calendar.description` and `empty`, which had तुमच्या, were rewritten with आपल्या).
-The Hungarian `remove_label` puts the visible *Eltávolítás* first ("Eltávolítás a naptáramból: ez az ügy"), as
+formal आपण, आपला and आपल्या, as the bundles do since OB-27. The Hungarian `remove_label` puts the visible *Eltávolítás* first ("Eltávolítás a naptáramból: ez az ügy"), as
 `labelInName.test.ts` requires.
 
-**Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
-sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
-`backend/verdictum/services/hearing_reminders.py` (`TEXTS`, one `ReminderTexts` per language): the subject (Hindi
-"कल की सुनवाइयाँ, {date}", Marathi "उद्याच्या सुनावण्या, {date}", Hungarian "Holnapi tárgyalások, {date}"), the opening
+The 19 keys of the morning reminder and the firm's reminder times of 2026-11-16
+([FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) are the 12
+`admin:hearing_reminders.*` keys of the card in *Admin › Settings* (`title`, `intro`, `evening_label`, `hours_hint`,
+`morning_switch`, `morning_switch_hint`, `morning_label`, `default_option`, `saved`, `email_off`,
+`disabled_by_deployment`, `load_error`), the audit label `admin:audit.actions.firm_hearing_reminders_changed`, and the 6
+new `account:hearing_reminders.*` keys of the second switch on *Account security* (`label_morning`,
+`description_morning`, `morning_off_by_firm`, `times_hint`, `saved_morning_on`, `saved_morning_off`). The same day 3
+texts of that card changed: `account:hearing_reminders.description` names the firm's evening time (`{{time}}`), and
+`saved_on` and `saved_off` say *Evening reminders* now that there are two. Their Hindi and Marathi texts are
+machine-written, **native review pending**; the Hungarian ones were written with the English ones. *Evening* and
+*morning* are शाम and सुबह in Hindi, संध्याकाळ and सकाळ in Marathi, *esti* and *reggeli* in Hungarian; *India time* is
+भारतीय समय, भारतीय वेळेनुसार and *indiai idő szerint*. The time (`{{time}}`, `{{min}}`, `{{max}}`) is written by the
+interface (`formatReminderHour`: 18:00 in English and Hungarian, 06:00 pm in Hindi and Marathi), so the Hindi and
+Marathi texts put it in brackets after the words for India time instead of before बजे or वाजता. The Marathi texts use
+the formal आपण, आपला, आपल्या and आपल्याला.
+
+**Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker sends
+the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
+`backend/verdictum/services/hearing_reminders.py` (`TEXTS`, one `ReminderTexts` per language): the subject (Hindi "कल की
+सुनवाइयाँ, {date}", Marathi "उद्याच्या सुनावण्या, {date}", Hungarian "Holnapi tárgyalások, {date}"), the opening
 sentence, *time not set*, *court hall*, the labels *Open the case's hearings*, *Firm* and *Your calendar*, a
 confidentiality note (the e-mail names no case and no party), the closing line and, since FU-46, where to switch the
 reminders off (Hindi "आप Verdictum में खाता सुरक्षा पृष्ठ पर ये अनुस्मारक ई-मेल बंद कर सकते हैं।", Marathi "आपण
-Verdictum मधील खात्याची सुरक्षा या पृष्ठावर हे स्मरण ई-मेल बंद करू शकता.", Hungarian "Az emlékeztetőket a Verdictum
-Fiók biztonsága oldalán kapcsolhatja ki.", followed by the page's link); the greetings are those of the other
-e-mails. The `.ics` files of *Download for my calendar app* and of the subscription link carry their own labels from
-`backend/verdictum/services/hearing_calendar.py` (`TEXTS`: the calendar name, *Hearing: <title>*, *Court hall*,
-*Purpose*, *Case number*, *CNR number*, *Judge*, *Open in Verdictum*). The Hindi and Marathi texts of both are
-machine-written, **native review pending**; `backend/tests/test_hearing_reminders.py` checks that the Hindi e-mail
+Verdictum मधील खात्याची सुरक्षा या पृष्ठावर हे स्मरण ई-मेल बंद करू शकता.", Hungarian "Az emlékeztetőket a Verdictum Fiók
+biztonsága oldalán kapcsolhatja ki.", followed by the page's link); the greetings are those of the other e-mails. The
+e-mail on the morning of a hearing (2026-11-16,
+[FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) takes three texts of
+its own from `MORNING_TEXTS` in the same file: the subject (Hindi "आज की सुनवाइयाँ, {date}", Marathi "आजच्या सुनावण्या,
+{date}", Hungarian "Mai tárgyalások, {date}"), the opening sentence (*today* instead of *tomorrow*) and the closing
+line, which says it is sent on the morning of a hearing (the evening one's says the evening before); the rest it shares
+with the evening e-mail. Its own Marathi texts address the reader with the formal आपण and आपल्याला; the texts it shares
+with the evening e-mail (*Your calendar*, how to switch the reminders off) read as the evening e-mail's do (OB-27 in
+[open-bugs.md](open-bugs.md)). The `.ics` files of *Download for my calendar app* and of the subscription link carry
+their own labels from `backend/verdictum/services/hearing_calendar.py` (`TEXTS`: the calendar name, *Hearing: <title>*,
+*Court hall*, *Purpose*, *Case number*, *CNR number*, *Judge*, *Open in Verdictum*). The Hindi and Marathi texts of both
+are machine-written, **native review pending**; `backend/tests/test_hearing_reminders.py` checks that the Hindi e-mail
 ends its sentences with the danda and the Marathi one has none.
 
 The accessible description of a source chip of 2026-11-16 ([OB-22](open-bugs.md#ob-22-unnumbered-source-chips-are-named-with-the-shortened-file-name-and-chips-of-one-passage-look-alike))

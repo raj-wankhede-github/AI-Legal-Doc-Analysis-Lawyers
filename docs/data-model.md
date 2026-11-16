@@ -5,7 +5,7 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting), `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) `0008_user_hearing_reminders.py` (revision `0008`, each user's choice of the hearing reminders), `0009_user_calendar_feed.py` (revision `0009`, the private calendar subscription link) and `0010_case_member_calendar.py` (revision `0010`, each user's own calendar of hearings) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting), `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) `0008_user_hearing_reminders.py` (revision `0008`, each user's choice of the hearing reminders), `0009_user_calendar_feed.py` (revision `0009`, the private calendar subscription link), `0010_case_member_calendar.py` (revision `0010`, each user's own calendar of hearings) and `0011_hearing_reminder_times.py` (revision `0011`, the morning reminder and each firm's reminder times) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 20 application tables, plus Alembic's own `alembic_version` |
 | **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03; the court details of `cases` and the table `hearings` (migration `0007`, India profile) `users.hearing_reminders` (migration `0008`) and the calendar subscription columns of `users` (migration `0009`) added on 2026-11-16 |
@@ -113,6 +113,9 @@ erDiagram
         bool ocr_vision_fallback
         json ai_model_settings "null means deployment defaults"
         bool ai_batch_drafting "batch drafting, off by default"
+        int hearing_reminder_hour "null means the deployment default"
+        int hearing_morning_reminder_hour "null means the deployment default"
+        bool hearing_morning_reminders "on by default"
     }
     users {
         uuid id PK
@@ -187,6 +190,7 @@ erDiagram
         string purpose
         text outcome
         timestamptz reminder_queued_at
+        timestamptz morning_reminder_queued_at
     }
     case_members {
         uuid id PK
@@ -362,6 +366,8 @@ before a tenant is known)
 | `ocr_vision_fallback` | boolean | Per-firm switch for the AI vision OCR fallback (the deployment setting stays the master switch). Existing firms were backfilled `true` by migration `0002`; a new row gets its profile's default (`true` for `hu`, `false` for `in`). Ingestion uses vision only when both switches are on (with the demo provider the reading is simulated, a fixed demo text at $0, since 2026-11-12, [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) |
 | `ai_model_settings` | json (JSONB on PostgreSQL), null | The Claude model and effort per AI feature chosen by a firm administrator (migration `0004`): `{"qa": {"model": "claude-sonnet-5-5", "effort": "medium"}, …}` with the features `analysis`, `draft`, `revise`, `qa`, `ocr`. A missing feature, or `NULL` (every existing firm), runs on the deployment default. Validated by the application against an allow-list (`ai/model_choice.py`), not by the database; an entry that fails the check is ignored. Written only by `PATCH /api/admin/ai-settings` (§7.10 for its audit event) |
 | `ai_batch_drafting` | boolean, default false | Batch drafting (migration `0006`, follow-up FU-8): new drafts of the firm are generated through the Message Batches API at half price. Existing and new firms get `false`. Written only by `PATCH /api/admin/ai-settings` (`batch_drafting`, audited as `firm.ai_batch_drafting_changed`); it can be switched on only where the deployment allows batches (not on Bedrock, not with `VERDICTUM_AI_BATCH_ENABLED=false`) |
+| `hearing_reminder_hour`, `hearing_morning_reminder_hour` | integer, null | The firm's local hour of the hearing reminder the evening before a hearing and of the one on its morning (India profile, migration `0011`, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)); `NULL` is the deployment default (`VERDICTUM_HEARING_REMINDER_HOUR`, 18, and `VERDICTUM_HEARING_MORNING_REMINDER_HOUR`, 8). Written only by `PATCH /api/admin/hearing-reminders` (audited as `firm.hearing_reminders_changed`), which keeps them within 14 to 22 and 5 to 11 (the application checks the bounds, not the database). Never read in a firm without a hearing diary |
+| `hearing_morning_reminders` | boolean, default true | Whether the firm sends the reminder on the morning of a hearing (migration `0011`); existing and new firms get `true`. Written by `PATCH /api/admin/hearing-reminders` (`morning_enabled`) |
 | `created_at` | timestamptz | |
 
 #### `users`: firm members
@@ -389,6 +395,7 @@ application always filters by `firm_id`.
 | `last_login_at` | timestamptz, null | Last completed sign-in; for an MFA user only after the second factor (a correct password alone is `auth.login.mfa_pending`) |
 | `password_changed_at`, `created_at` | timestamptz | |
 | `hearing_reminders` | boolean, default true | Whether the user gets the hearing reminder e-mails of the India profile (migration `0008`, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). Existing and new accounts get `true`; the user switches it on *Account security* (`PATCH /api/auth/me`, audited as `user.updated`). The reminder pass queues no job for a user with `false`, and a job queued before sends nothing. Never read in a firm without a hearing diary (`GET /api/auth/me` returns `null` there) |
+| `hearing_reminders_morning` | boolean, default true | The same for the reminder on the morning of a hearing (migration `0011`, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)): existing and new accounts get `true`; `PATCH /api/auth/me` (`hearing_reminders_morning`) switches it. `hearing_reminders` keeps meaning the evening one |
 | `calendar_feed_token_hash` | varchar(64), null, **unique** (`uq_users_calendar_feed_token_hash`) | The SHA-256 (hex) of the secret token of the user's calendar subscription link `/api/calendar/<token>.ics` (migration `0009`, [FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)); the token itself is stored nowhere. `NULL`: no link. Set by `POST /api/hearings/feed` (a new link replaces the old one); cleared by `DELETE /api/hearings/feed`, a password change, an administrator's *Revoke sessions* and deactivation. The public feed finds the user by it before the tenant is known (this table has no RLS) |
 | `calendar_feed_created_at`, `calendar_feed_used_at` | timestamptz, null | When the current link was made, and when a calendar last fetched it (both cleared with the link) |
 
@@ -496,6 +503,7 @@ sessions".
 | `purpose` | varchar(300), null | What the hearing is for (*Evidence of the plaintiff*) |
 | `outcome` | text, null | What happened, ≤ 5,000 characters; never written to the audit log or to e-mails |
 | `reminder_queued_at` | timestamptz, null | When the worker queued the e-mail reminder of the day before (`services/hearing_reminders.py`; claimed with `UPDATE … RETURNING`, so a hearing is reminded once). Moving the hearing to another day or time clears it |
+| `morning_reminder_queued_at` | timestamptz, null | The same for the reminder on the morning of the day (migration `0011`, FU-51): claimed only while the hearing has not started (no time, or a time still ahead). Moving the hearing clears it too |
 | `created_by_id` | uuid | FK → `users` (NO ACTION) |
 | `created_at`, `updated_at` | timestamptz | |
 
@@ -809,7 +817,9 @@ the UI audit of 2026-10-27, `auth.account.switched` with switching between signe
 `document.downloaded`, `document.language_changed`, `document.uploaded`, `draft.created`, `draft.deleted`,
 `draft.edited`, `draft.exported`, `draft.revised`, `draft.status_changed`, `draft.updated`,
 `firm.ai_budget_threshold_reached` (a system event without actor, since 2026-11-02), `firm.ai_batch_drafting_changed`,
-`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.legal_profile_changed`, `hearing.calendar_added`
+`firm.ai_model_settings_changed`, `firm.defaults_installed`, `firm.hearing_reminders_changed` (since 2026-11-16: the
+firm's hearing reminder times, `{fields, …}` with `{previous, new}` per changed field), `firm.legal_profile_changed`,
+`hearing.calendar_added`
 and `hearing.calendar_removed` (since 2026-11-16: a case put into or taken out of a user's own calendar, target the
 case, `{via: "user" | "hearing_added"}`), `hearing.calendar_downloaded`, `hearing.feed_created`,
 `hearing.feed_revoked`, `invitation.accepted`,
@@ -1195,7 +1205,7 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 | `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
 | `draft.email` | `{"draft_id": "uuid", "user_id": "uuid", "outcome": "ready" \| "failed"}` | `services/draft_emails.send_draft_email` |
 | `email_change.notice` | `{"audit_event_id": "uuid", "to": "old" \| "new"}`: the `user.email_changed` event holds the two addresses, so none is in the queue (since 2026-11-16) | `services/email_change_notices.send_email_change_notice` |
-| `hearing.reminder` | `{"date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day (of the cases in their own calendar), at most 50 ids per job; it sends only the hearings whose `reminder_queued_at` is still its `queued_at` | `services/hearing_reminders.send_hearing_reminder` |
+| `hearing.reminder` | `{"reminder": "evening" \| "morning", "date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day (of the cases in their own calendar), at most 50 ids per job; it sends only the hearings whose claim (`reminder_queued_at`, or `morning_reminder_queued_at` for the morning reminder) is still its `queued_at`. A payload without `reminder` (queued before 2026-11-16, FU-51) is an evening one | `services/hearing_reminders.send_hearing_reminder` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
 
@@ -1340,7 +1350,7 @@ These are listed as considerations for the firm's data-protection assessment, no
 | No default data unless installed | The demo seed (`python -m verdictum.seed`) creates taxonomy items and templates only for its three fictional demo firms (two Hungarian, one Indian). A firm created with `python -m verdictum.cli create-admin` starts with **no taxonomy items and no templates** unless `--install-defaults` is given, or an admin calls `POST /api/admin/settings/install-defaults` (a profile switch installs the new profile's defaults too). That installs the legal profile's taxonomy and default templates (`services/legal_profiles.py`): for `hu` 14 taxonomy items and the four default Hungarian templates of `services/template_library.DEFAULT_TEMPLATES` (fizetési felszólítás, keresetlevél, írásbeli ellenkérelem, munkajogi jogi vélemény), for `in` 24 taxonomy items and nine starter templates (`legal_content/`). Without them an administrator must create taxonomy items (Admin → Settings) before cases can be created |
 | Template snapshots | Drafts record `template_version` but do not copy the template's sections. A job uses the template as it is when the job runs, and a revision uses the current instructions for each section key |
 | Taxonomy keys are not FKs | Deactivating a taxonomy item does not touch existing cases or templates. Validation happens only on write |
-| Ten migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts), `0006` (batch drafting), `0007` (court details and hearings), `0008` (the users' hearing reminder choice), `0009` (the calendar subscription link) and `0010` (each user's own calendar), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
+| Eleven migrations | The schema is revision `0001` plus `0002` (languages and legal profile), `0003` (a full-text index on PostgreSQL), `0004` (the firm's AI model settings), `0005` (the AI budget alerts), `0006` (batch drafting), `0007` (court details and hearings), `0008` (the users' hearing reminder choice), `0009` (the calendar subscription link), `0010` (each user's own calendar) and `0011` (the hearing reminder times), §12. Every later change must be a new revision. Do not edit a revision that may already be applied |
 | Starter templates need review | The India starter templates are marked `is_starter`; their statutory references are hints marked "verify" and their Hindi and Marathi text is machine-written. An Indian advocate must review them before any non-demo use, and the UI and the DOCX export say so. The database cannot enforce that review |
 
 ---
@@ -1363,6 +1373,7 @@ behind an advisory lock (§1), so a failed upgrade leaves the schema as it was. 
 | `0008_user_hearing_reminders.py` (`0008`, revises `0007`) | 2026-11-16 | The boolean column `users.hearing_reminders`, `NOT NULL DEFAULT true`, so every existing user is reminded as before ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)). No table, policy or grant change (`users` stays RLS-exempt). Its downgrade drops the column (the choices are lost, and every member is reminded again) |
 | `0009_user_calendar_feed.py` (`0009`, revises `0008`) | 2026-11-16 | The nullable columns `users.calendar_feed_token_hash` (with the unique constraint `uq_users_calendar_feed_token_hash`), `calendar_feed_created_at` and `calendar_feed_used_at` ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)); existing users get `NULL`, so nobody has a link. No table, policy or grant change (`users` stays RLS-exempt). Its downgrade drops the constraint and the columns (every subscription link stops working) |
 | `0010_case_member_calendar.py` (`0010`, revises `0009`) | 2026-11-16 | The boolean column `case_members.in_calendar`, `NOT NULL DEFAULT false` (each user's own calendar, [FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)), backfilled true for each membership whose user added a hearing of the case, so whoever kept a diary keeps seeing it; every other member adds the case themselves. On PostgreSQL the backfill runs one firm at a time under that firm's tenant in one `DO` block (`FORCE` RLS binds the schema owner too). No table, policy or grant change. Its downgrade drops the column (every user's calendar choices are lost, and the personal views hold every member case again) |
+| `0011_hearing_reminder_times.py` (`0011`, revises `0010`) | 2026-11-16 | The morning reminder and each firm's reminder times ([FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)): the nullable integers `firms.hearing_reminder_hour` and `hearing_morning_reminder_hour` (`NULL`: the deployment defaults), the booleans `firms.hearing_morning_reminders` and `users.hearing_reminders_morning` (`NOT NULL DEFAULT true`, so every firm and user gets the morning reminder at 08:00) and the nullable `hearings.morning_reminder_queued_at`. No table, policy, grant or CHECK (the bounds of the hours are the application's). Its downgrade drops the five columns (the firms' hours and the morning choices are lost; the evening reminder stays, at the deployment's hour) |
 
 ### 12.1 What migration `0002` changes
 

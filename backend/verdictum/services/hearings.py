@@ -16,8 +16,8 @@ Days and times are the court's local ones: ``today`` is the day in the profile's
 upcoming, an earlier one is past. Hearings of one day are ordered with the ones without a time first (like the
 all-day events of a calendar), then by time.
 
-Moving a hearing to another day or time clears ``reminder_queued_at``, so the new day gets its own e-mail
-reminder (``services/hearing_reminders.py``).
+Moving a hearing to another day or time clears ``reminder_queued_at`` and ``morning_reminder_queued_at``, so
+the new day gets its own e-mail reminders (``services/hearing_reminders.py``).
 
 **Each user's own calendar** (FU-50; the owner, 2026-11-16: "individual login should store in its own
 calendar. if another lawyer needs same case, he/she has to add it."): a member puts a case into their calendar
@@ -292,6 +292,7 @@ def update_hearing(
         setattr(hearing, name, changes[name])
     if {"hearing_date", "hearing_time"} & set(changed):
         hearing.reminder_queued_at = None
+        hearing.morning_reminder_queued_at = None
     now = utcnow()
     hearing.updated_at = now
     case.updated_at = now

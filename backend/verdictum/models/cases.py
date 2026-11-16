@@ -97,8 +97,9 @@ class Hearing(Base):
 
     ``hearing_date`` and ``hearing_time`` are the court's local day and time (the timezone of the firm's legal
     profile, Asia/Kolkata for India). ``reminder_queued_at`` is when the worker queued the e-mail reminder of
-    the day before (``services/hearing_reminders.py``); moving the hearing to another day or time clears it,
-    so the new day gets its own reminder.
+    the day before and ``morning_reminder_queued_at`` the one of the morning of the day (migration 0011,
+    FU-51; ``services/hearing_reminders.py``); moving the hearing to another day or time clears both, so the
+    new day gets its own reminders.
     """
 
     __tablename__ = "hearings"
@@ -112,6 +113,7 @@ class Hearing(Base):
     purpose: Mapped[str | None] = mapped_column(String(300), default=None)
     outcome: Mapped[str | None] = mapped_column(Text, default=None)
     reminder_queued_at: Mapped[datetime | None] = mapped_column(default=None)
+    morning_reminder_queued_at: Mapped[datetime | None] = mapped_column(default=None)
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow_default, onupdate=utcnow_default)

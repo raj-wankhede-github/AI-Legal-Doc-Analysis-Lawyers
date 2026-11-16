@@ -454,15 +454,15 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`GET /api/auth/me`**
 
-- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, hearing_reminders, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. `hearing_reminders` (since 2026-11-16, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) says whether the user gets the hearing reminder e-mails of the India profile (`true` for every account until they switch them off); it is `null` in a firm whose legal profile keeps no hearing diary (Hungary). The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, hearing_reminders, hearing_reminders_morning, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available, hearing_reminder_times}`. `hearing_reminders` and `hearing_reminders_morning` are the user's switches of the reminder the evening before a hearing and of the one on its morning, and `hearing_reminder_times` = `{timezone, evening_hour, morning_enabled, morning_hour}` says when the firm sends them (its own hours, else the deployment defaults; [2.11](#211-administration-apiadmin), *Hearing reminders*); all three are `null` in a firm without a hearing diary (Hungary). `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. `hearing_reminders` (since 2026-11-16, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) says whether the user gets the hearing reminder e-mails of the India profile (`true` for every account until they switch them off); it is `null` in a firm whose legal profile keeps no hearing diary (Hungary). The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
 - **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`. While `firm.ai_available` is `false`, the case screens show a notice and disable *Send question*, *Run analysis* / *Run again*, *Generate draft* and *Start revision* ([ai-costs.md](ai-costs.md#when-the-firms-ai-budget-is-used-up)); a `402 ai_budget_exceeded` from any request makes the SPA reload `me`, so the screens follow without a page reload.
 - **CSRF cookie:** when the request's `vd_csrf` cookie is missing or does not match the session (a damaged cookie, or a master-key rotation), the response sets it again, with the attributes it gets at sign-in. Reloading the app therefore repairs `403 csrf_failed`. The token is the HMAC of the server-side session id and the cookie is readable by JavaScript anyway, so this hands out nothing new.
 
 **`PATCH /api/auth/me`**
 
-- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean}`. `hearing_reminders` switches the user's own hearing reminder e-mails off (`false`) or on again (`true`); the worker queues no reminder for a user who switched them off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
-- **Errors:** `422 validation_error`; `fields.hearing_reminders: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
-- **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale` or `hearing_reminders`).
+- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean, hearing_reminders_morning?: boolean}`. `hearing_reminders` switches the user's own reminder e-mail of the evening before a hearing off (`false`) or on again (`true`), `hearing_reminders_morning` (since 2026-11-16, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) the one on the morning of the day; the worker queues no reminder for a user who switched it off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
+- **Errors:** `422 validation_error`; `fields.hearing_reminders` or `fields.hearing_reminders_morning: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
+- **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale`, `hearing_reminders` or `hearing_reminders_morning`).
 
 **`POST /api/auth/password`**
 
@@ -702,7 +702,7 @@ A firm admin who is not a member of the case gets `404` (purposes and outcomes a
 
 **`PATCH /api/cases/{case_id}/hearings/{hearing_id}`**
 
-- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder. The reminder goes to every active member of the open case who has the case in their own calendar and has not switched the reminders off (`hearing_reminders` of `PATCH /api/auth/me`).
+- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claims, so the new day gets its own e-mail reminders: the evening before and, since 2026-11-16 ([FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)), on the morning of the day (from the firm's hours, [2.11](#211-administration-apiadmin); the morning one only while the hearing has not started). Each goes to every active member of the open case who has the case in their own calendar and has not switched that reminder off (`hearing_reminders` and `hearing_reminders_morning` of `PATCH /api/auth/me`).
 - **Errors:** `404` for a hearing of another case or firm.
 - **Audit:** `case.hearing.updated` (`{fields, hearing_date, old_hearing_date?}`); no event when nothing changed.
 
@@ -1127,6 +1127,8 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 | POST | `/api/admin/settings/install-defaults` | yes | — | 200 |
 | GET | `/api/admin/ai-settings` | — | — | 200 |
 | PATCH | `/api/admin/ai-settings` | yes | — | 200 |
+| GET | `/api/admin/hearing-reminders` | — | — | 200 |
+| PATCH | `/api/admin/hearing-reminders` | yes | — | 200 |
 | GET | `/api/admin/usage` | — | — | 200 |
 | GET | `/api/admin/usage/export.csv` | — | `usage-export:user` | 200 |
 | GET | `/api/admin/audit` | — | — | 200 |
@@ -1203,6 +1205,21 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
   - **Returns:** the new state, as `GET`.
   - **Audit:** one `firm.ai_model_settings_changed` per feature whose stored choice changed, with `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` (`*_is_default`: that side is the deployment default); `firm.ai_batch_drafting_changed` with `{previous, new}` when batch drafting changed. Saving the same values again writes nothing.
 
+**Hearing reminders** (India profile, since 2026-11-16,
+[FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm);
+`backend/verdictum/services/admin/hearing_reminders.py`)
+
+When the firm's hearing reminders are sent ([2.5.1](#251-hearing-diary-and-calendar-india-profile)): the e-mail the evening before a hearing and the one on its morning, each at a whole local hour in the profile's timezone (Asia/Kolkata). A firm without a hearing diary (Hungary) gets `404 not_found`.
+
+- **`GET /admin/hearing-reminders`**
+  - **Returns:** `{timezone, deployment_enabled, email_enabled, evening: HearingReminderTime, morning_enabled, morning: HearingReminderTime}` with `HearingReminderTime` = `{hour, default_hour, override, min_hour, max_hour}`: the hour in use, the deployment default (`VERDICTUM_HEARING_REMINDER_HOUR`, 18, and `VERDICTUM_HEARING_MORNING_REMINDER_HOUR`, 8), the firm's own hour or `null`, and the bounds a firm may choose (evening 14 to 22, morning 5 to 11). `deployment_enabled` is `VERDICTUM_HEARING_REMINDERS_ENABLED`, `email_enabled` whether the deployment sends e-mail at all.
+- **`PATCH /admin/hearing-reminders`**
+  - **Body:** `{evening_hour?: integer | null, morning_enabled?: boolean, morning_hour?: integer | null}`, at least one; an hour is a whole number within its bounds, `null` returns it to the deployment default.
+  - **Errors:** `422 validation_error` with `fields.evening_hour` or `fields.morning_hour` = `["out_of_range"]`, and then nothing is stored; a malformed body (an empty one, a string or fractional hour, `morning_enabled: null`, unknown keys) is a plain `422 validation_error`.
+  - **Effects:** stored in `firms.hearing_reminder_hour`, `hearing_morning_reminder_hour` and `hearing_morning_reminders` (the firm row is locked). The worker's next pass uses them; a hearing already claimed is not claimed again. Every user of the firm sees the times on *Account security* (`firm.hearing_reminder_times` of `GET /api/auth/me`).
+  - **Returns:** the new state, as `GET`.
+  - **Audit:** `firm.hearing_reminders_changed` with `{fields, …}` and per changed field its `{previous, new}` (hours as the hour in use, with `previous_is_default` and `new_is_default`); saving the same values again writes nothing.
+
 **Usage and costs**
 
 - **`GET /admin/usage?from=YYYY-MM-DD&to=YYYY-MM-DD`**
@@ -1246,7 +1263,8 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
     - address-change notice (`email_change.notice`, since 2026-11-16) → nothing to reset; the job sends its one
       notice again
     - hearing reminder (`hearing.reminder`, India profile) → nothing to reset; the job sends the member the reminder
-      of the hearings of its day that are still due, unless the member switched reminders off meanwhile
+      of the hearings of its day that are still due, unless the member switched that reminder off meanwhile; a
+      morning reminder leaves out the hearings that have started by then and sends nothing once its day is over
   - **Errors:** `409 job_not_retryable` with `details.reason`:
 
     | Reason | Meaning |
@@ -1436,7 +1454,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `firm.hearing_reminders_changed` (India profile), `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
 The language, legal-profile, AI-model and AI-budget actions and their `details`:
@@ -1448,6 +1466,7 @@ The language, legal-profile, AI-model and AI-budget actions and their `details`:
 | `firm.defaults_installed` | `POST /api/admin/settings/install-defaults`, `create-admin --install-defaults` and the demo seed (India demo firm), only when something was added | `{legal_profile, taxonomy_keys, template_names}`, plus `via` (`"cli"` from the CLI, `"seed"` from the demo seed) |
 | `firm.ai_model_settings_changed` | `PATCH /api/admin/ai-settings`, once per feature whose stored model or effort changed | `{feature, previous_model, previous_effort, previous_is_default, new_model, new_effort, new_is_default}` |
 | `firm.ai_batch_drafting_changed` | `PATCH /api/admin/ai-settings` when `batch_drafting` changed | `{previous, new}` (booleans) |
+| `firm.hearing_reminders_changed` | `PATCH /api/admin/hearing-reminders` when something changed (since 2026-11-16, FU-51) | `{fields, evening_hour?, morning_enabled?, morning_hour?}`: per changed field `{previous, new}`, for an hour also `previous_is_default` and `new_is_default` |
 | `firm.ai_budget_threshold_reached` | No request of its own: the charged AI call (Q&A, analysis, drafting, revision, vision OCR) whose usage row first takes the firm's spend in a UTC month to 90% or 100% of a monthly budget above 0, once per threshold and month, in the same transaction as the usage row. `actor` is `null`, `target_type` `firm`. It also queues the job `budget_alert.email`, which e-mails the firm's active administrators when e-mail is configured | `{threshold, month, budget_usd, spent_usd, alert_id, usage_id}`: `threshold` 90 or 100, `month` `YYYY-MM` (UTC), amounts as decimal strings in US$ |
 
 Several accounts in one browser (since 2026-11-04, [2.2](#22-authentication-and-account-apiauth)). A request that ends

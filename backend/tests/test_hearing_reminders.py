@@ -1,10 +1,14 @@
-"""E-mail reminders the day before a hearing (``services/hearing_reminders.py``; India profile).
+"""E-mail reminders of hearings, the evening before and the morning of the day
+(``services/hearing_reminders.py``; India profile).
 
 When the worker queues them (from the reminder hour in Kolkata, for the next day, open cases only, India firms
 only, never twice, again after a hearing moves), whom it mails (each active member who has the case in their
 own calendar, FU-50, one e-mail per member and day), what the e-mail holds (time, court and court hall, links;
 no case title, party or purpose), and how e-mail off, moved or deleted hearings and mail errors are handled.
-The mail server is the fake ``smtplib`` of ``tests/test_budget_alerts.py`` (never a real server).
+The morning reminder (FU-51): from the firm's morning hour, today's hearings that have not started yet, its
+own claim, switch and texts, the firm's own hours and switch, late and retried jobs and the CLI's
+``--morning``. The mail server is the fake ``smtplib`` of ``tests/test_budget_alerts.py`` (never a real
+server).
 """
 
 from __future__ import annotations
@@ -28,7 +32,9 @@ from verdictum.services import hearing_reminders
 from verdictum.services.hearing_reminders import (
     HEARING_REMINDER_JOB,
     MAX_HEARINGS_PER_JOB,
+    MORNING_TEXTS,
     TEXTS,
+    morning_reminder_day,
     queue_due_reminders,
     reminder_day,
 )
@@ -102,10 +108,14 @@ def test_the_reminder_day_is_tomorrow_in_kolkata_from_the_reminder_hour_on(now, 
 
 
 def test_tomorrows_hearings_of_open_cases_are_queued_once_per_member(db, app, india, mail_on):
+    # The evening pass alone: today's hearing below would get the morning reminder (FU-51, tested further
+    # down).
+    india.firm.hearing_morning_reminders = False
+    db.commit()
     first = _hearing(db, india.case, at=time(10, 30))
     second = _hearing(db, india.case)
     _hearing(db, india.case, date(2026, 11, 18))  # the day after: not yet
-    _hearing(db, india.case, date(2026, 11, 16))  # today: no reminder
+    _hearing(db, india.case, date(2026, 11, 16))  # today: no evening reminder
     closed = make_case(db, india.firm, india.owner, status="closed")
     _hearing(db, closed, TOMORROW)
     india.viewer.is_active = False  # a deactivated member is not mailed
@@ -373,6 +383,7 @@ def test_a_malformed_payload_fails_the_job(db, app, india, mail_on, mail_server)
         {**valid, "user_id": "x", "hearing_ids": [str(india.case.id)]},
         {**valid, "hearing_ids": ["x"]},
         {**valid, "queued_at": "yesterday", "hearing_ids": [str(india.case.id)]},
+        {**valid, "reminder": "noon", "hearing_ids": [str(india.case.id)]},
     ):
         jobs.enqueue(db, firm_id=india.firm.id, kind=HEARING_REMINDER_JOB, payload=payload, max_attempts=1)
     db.commit()
@@ -465,3 +476,267 @@ def test_the_cli_testing_aid_refuses_what_would_send_nothing(db, app, india, mai
     with pytest.raises(SystemExit) as excinfo:  # the slug is required (argparse, exit status 2 as well)
         cli.main(["queue-hearing-reminders"], settings=mail_on)
     assert excinfo.value.code == 2
+
+
+# --------------------------------------------------------------------------- the morning of the day (FU-51)
+# 02:30 UTC = 08:00 in Kolkata on 2026-11-17: the morning reminders of that day are due.
+MORNING = datetime(2026, 11, 17, 2, 30, tzinfo=UTC)
+
+
+def _morning_jobs(db) -> list[Job]:
+    return [job for job in _jobs(db) if job.payload.get("reminder") == "morning"]
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        (datetime(2026, 11, 17, 2, 29, tzinfo=UTC), None),  # 07:59 in Kolkata
+        (datetime(2026, 11, 17, 2, 30, tzinfo=UTC), TOMORROW),  # 08:00
+        (datetime(2026, 11, 17, 18, 29, tzinfo=UTC), TOMORROW),  # 23:59: still that day
+        (datetime(2026, 11, 17, 18, 30, tzinfo=UTC), None),  # 00:00 of the 18th: too early for the 18th
+    ],
+)
+def test_the_morning_reminder_day_is_today_in_kolkata_from_the_morning_hour_on(now, expected):
+    assert morning_reminder_day("in", now, 8) == expected
+
+
+def test_todays_hearings_that_have_not_started_get_the_morning_reminder(db, app, india, mail_on, frozen_time):
+    frozen_time.set(MORNING)
+    untimed = _hearing(db, india.case)
+    later = _hearing(db, india.case, at=time(10, 30), reminder_queued_at=DUE)  # reminded the evening before
+    started = _hearing(db, india.case, at=time(7, 45))  # began before the morning pass
+    _hearing(db, india.case, at=time(8, 0))  # begins right now: started as well
+    _hearing(db, india.case, date(2026, 11, 18))  # tomorrow: the evening pass's
+    closed = make_case(db, india.firm, india.owner, status="closed")
+    put_in_calendar(db, closed, india.owner)
+    _hearing(db, closed, TOMORROW)
+    assert _queue(app, mail_on, MORNING.replace(minute=29)) == 0  # 07:59: too early
+    assert _queue(app, mail_on, MORNING) == 2
+    queued = _morning_jobs(db)
+    assert sorted(job.payload["user_id"] for job in queued) == sorted(
+        str(user.id) for user in (india.owner, india.editor, india.viewer)
+    )
+    for job in queued:
+        assert (job.payload["date"], job.payload["queued_at"]) == ("2026-11-17", MORNING.isoformat())
+        assert sorted(job.payload["hearing_ids"]) == sorted([str(untimed.id), str(later.id)])
+    db.expire_all()
+    assert db.get(Hearing, started.id).morning_reminder_queued_at is None  # never claimed
+    assert db.get(Hearing, later.id).reminder_queued_at is not None  # the evening claim is its own
+    assert _queue(app, mail_on, MORNING.replace(hour=4)) == 0  # later passes: nothing new
+    # a hearing added later in the morning that has not started yet is picked up by the next pass
+    noon = _hearing(db, india.case, at=time(12, 0))
+    assert _queue(app, mail_on, MORNING.replace(hour=5)) == 1  # 10:30 in Kolkata
+    assert [job.payload["hearing_ids"] for job in _morning_jobs(db)[3:]] == [[str(noon.id)]] * 3
+
+
+def test_the_morning_email_lists_the_days_hearings_without_the_case_title(
+    db, app, india, mail_on, mail_server, frozen_time
+):
+    frozen_time.set(MORNING)
+    _hearing(db, india.case, at=time(10, 30), purpose="Cross-examination of PW-2 Suresh Shinde")
+    _queue(app, mail_on, MORNING)
+    assert run_jobs(app) == 3
+    [message] = [m for m in mail_server.sent if str(m["To"]) == india.owner.email]
+    assert str(message["Subject"]) == f"Verdictum: Hearings today, 2026-11-17 – {india.firm.name}"
+    body = message.get_content()
+    assert "These hearings of your cases in Verdictum are today, 2026-11-17:" in body
+    assert "- 10:30, Civil Judge Senior Division, Pune, court hall 4" in body
+    assert MORNING_TEXTS["en"].footer in body and TEXTS["en"].footer not in body
+    assert body.splitlines()[-2:] == [TEXTS["en"].opt_out, f"{mail_on.public_url}/account/security"]
+    for private in ("Shinde", "Kulkarni", "Cross-examination", india.case.title):
+        assert private not in body and private not in str(message["Subject"])
+
+
+@pytest.mark.parametrize(
+    ("locale", "subject", "fragment"),
+    [
+        ("hu", "Mai tárgyalások, 2026-11-17", "ma, 2026-11-17 napon"),
+        ("hi", "आज की सुनवाइयाँ, 2026-11-17", "आज, 2026-11-17 को"),
+        ("mr", "आजच्या सुनावण्या, 2026-11-17", "आज, 2026-11-17 रोजी"),
+    ],
+)
+def test_the_morning_email_is_written_in_the_members_language(
+    db, app, india, mail_on, mail_server, frozen_time, locale, subject, fragment
+):
+    for user in (india.owner, india.editor, india.viewer):
+        user.locale = locale
+    db.commit()
+    frozen_time.set(MORNING)
+    _hearing(db, india.case, at=time(10, 30))
+    _queue(app, mail_on, MORNING)
+    run_jobs(app)
+    message = mail_server.sent[0]
+    assert str(message["Subject"]).startswith(f"Verdictum: {subject}")
+    body = message.get_content()
+    assert fragment in body and MORNING_TEXTS[locale].footer in body
+    assert TEXTS[locale].footer not in body  # the evening footer ("the evening before") is not true here
+
+
+def test_the_evening_email_keeps_its_own_texts():
+    """The evening footer says the evening before; the morning one says the morning of the hearing."""
+    assert "evening before" in TEXTS["en"].footer and "morning of a hearing" in MORNING_TEXTS["en"].footer
+    assert "Hearings tomorrow" in TEXTS["en"].subject and "Hearings today" in MORNING_TEXTS["en"].subject
+
+
+def test_every_morning_text_has_its_language_and_full_stop() -> None:
+    assert set(MORNING_TEXTS) == set(TEXTS) == {"en", "hu", "hi", "mr"}
+    assert MORNING_TEXTS["hi"].footer.endswith("।")
+    marathi = "".join(vars(MORNING_TEXTS["mr"]).values())
+    assert MORNING_TEXTS["mr"].footer.endswith(".") and "।" not in marathi
+    # the formal address (आपण, आपल्या, आपल्याला), never तुम्ही or तू
+    assert "आपल्या" in marathi and not any(word in marathi for word in ("तुम्ही", "तुमच", "तुम्हाला", "तू "))
+
+
+def test_the_firms_own_hours_decide_and_the_morning_reminder_can_be_switched_off(db, app, india, mail_on):
+    india.firm.hearing_reminder_hour = 20
+    india.firm.hearing_morning_reminder_hour = 6
+    db.commit()
+    _hearing(db, india.case)  # tomorrow (the 17th)
+    assert _queue(app, mail_on, DUE) == 0  # 18:00 < the firm's 20:00
+    assert _queue(app, mail_on, DUE.replace(hour=14, minute=30)) == 1  # 20:00
+    # the morning of the 17th: from the firm's 06:00, not the deployment's 08:00
+    assert _queue(app, mail_on, datetime(2026, 11, 17, 0, 29, tzinfo=UTC)) == 0  # 05:59
+    assert _queue(app, mail_on, datetime(2026, 11, 17, 0, 30, tzinfo=UTC)) == 1  # 06:00
+    assert len(_morning_jobs(db)) == 3
+    # switched off for the firm: the next day's hearing gets the evening reminder only
+    india.firm.hearing_morning_reminders = False
+    db.commit()
+    _hearing(db, india.case, date(2026, 11, 18))
+    assert _queue(app, mail_on, datetime(2026, 11, 17, 14, 30, tzinfo=UTC)) == 1  # 20:00 on the 17th
+    assert _queue(app, mail_on, datetime(2026, 11, 18, 2, 30, tzinfo=UTC)) == 0  # 08:00 on the 18th
+    assert len(_morning_jobs(db)) == 3
+
+
+def test_each_reminder_follows_its_own_switch(db, app, india, mail_on, mail_server, frozen_time, caplog):
+    """The morning switch (``users.hearing_reminders_morning``) and the evening one are independent; one
+    switched off after the job was queued sends nothing."""
+    india.owner.hearing_reminders = False  # evening off: the morning one still comes
+    india.editor.hearing_reminders_morning = False
+    db.commit()
+    frozen_time.set(MORNING)
+    _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on, MORNING) == 1
+    assert sorted(job.payload["user_id"] for job in _morning_jobs(db)) == sorted(
+        [str(india.owner.id), str(india.viewer.id)]
+    )
+    india.viewer.hearing_reminders_morning = False  # after queueing
+    db.commit()
+    with caplog.at_level(logging.INFO):
+        assert run_jobs(app) == 2
+    assert mail_server.recipients() == [india.owner.email]
+    [skipped] = [r for r in caplog.records if r.getMessage() == "hearing_reminder.switched_off"]
+    assert (skipped.user_id, skipped.reminder) == (str(india.viewer.id), "morning")
+
+
+def test_a_morning_job_leaves_out_what_has_started_and_sends_nothing_on_another_day(
+    db, app, india, mail_on, mail_server, frozen_time, caplog
+):
+    """A morning job that runs late (the mail server was down, a retry) sends only the hearings still ahead,
+    and nothing once the day is over; the firm switching the morning reminder off stops it too."""
+    frozen_time.set(MORNING)
+    _hearing(db, india.case)
+    _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on, MORNING) == 2
+    mail_server.connect_error = smtplib.SMTPConnectError(421, b"busy")
+    run_jobs(app)
+    mail_server.connect_error = None
+    frozen_time.set(MORNING.replace(hour=6))  # 11:30 in Kolkata: the 10:30 hearing has started
+    for job in _jobs(db):
+        job.run_after = MORNING
+    db.commit()
+    assert run_jobs(app) == 3
+    assert len(mail_server.sent) == 3
+    assert all("10:30" not in m.get_content() and "time not set" in m.get_content() for m in mail_server.sent)
+    # the next day nothing of the 17th is sent any more
+    _hearing(db, india.case, at=time(15, 0))
+    assert _queue(app, mail_on, MORNING.replace(hour=6)) == 1
+    frozen_time.set(datetime(2026, 11, 17, 18, 45, tzinfo=UTC))  # 00:15 on the 18th
+    with caplog.at_level(logging.INFO):
+        run_jobs(app)
+    assert len(mail_server.sent) == 3
+    assert "hearing_reminder.nothing_left" in caplog.text
+    # switched off by the firm after queueing: nothing is sent
+    frozen_time.set(MORNING.replace(hour=7))
+    _hearing(db, india.case, at=time(16, 0))
+    assert _queue(app, mail_on, MORNING.replace(hour=7)) == 1
+    india.firm.hearing_morning_reminders = False
+    db.commit()
+    with caplog.at_level(logging.INFO):
+        run_jobs(app)
+    assert len(mail_server.sent) == 3
+    assert "hearing_reminder.switched_off_by_firm" in caplog.text
+
+
+def test_a_failed_morning_job_is_retried_by_an_administrator(
+    db, app, india, mail_on, mail_server, frozen_time, make_client
+):
+    """``POST /api/admin/jobs/{id}/retry`` re-queues a reminder job unchanged (nothing to reset); a morning
+    job then sends what is still ahead."""
+    from tests.factories import login
+
+    frozen_time.set(MORNING)
+    _hearing(db, india.case, at=time(10, 30))
+    _queue(app, mail_on, MORNING)
+    mail_server.refuse = {india.owner.email}
+    run_jobs(app)
+    [failed] = [job for job in _morning_jobs(db) if job.status == "failed"]
+    assert failed.payload["user_id"] == str(india.owner.id)
+    mail_server.refuse = set()
+    admin = make_client()
+    login(admin, india.admin)
+    response = admin.post(f"/api/admin/jobs/{failed.id}/retry")
+    assert response.status_code == 202, response.text
+    assert run_jobs(app) == 1
+    assert mail_server.recipients()[-1] == india.owner.email
+    assert "Hearings today, 2026-11-17" in str(mail_server.sent[-1]["Subject"])
+
+
+def test_a_payload_without_a_reminder_is_an_evening_one(db, app, india, mail_on, mail_server):
+    """Jobs queued before the morning reminder existed carry no ``reminder``: they stay evening reminders."""
+    hearing = _hearing(db, india.case, at=time(10, 30))
+    hearing.reminder_queued_at = DUE
+    db.commit()
+    jobs.enqueue(
+        db,
+        firm_id=india.firm.id,
+        kind=HEARING_REMINDER_JOB,
+        payload={
+            "date": "2026-11-17",
+            "user_id": str(india.owner.id),
+            "queued_at": DUE.isoformat(),
+            "hearing_ids": [str(hearing.id)],
+        },
+    )
+    db.commit()
+    run_jobs(app)
+    [message] = mail_server.sent
+    assert "Hearings tomorrow, 2026-11-17" in str(message["Subject"])
+
+
+def test_the_cli_testing_aid_queues_the_morning_reminders_now(
+    db, app, india, mail_on, mail_server, frozen_time, make_settings
+):
+    """``queue-hearing-reminders --morning``: today's hearings that have not started, before the morning hour;
+    refused while the firm has switched the morning reminder off."""
+    early = datetime(
+        2026, 11, 17, 1, 0, tzinfo=UTC
+    )  # 06:30 in Kolkata: the worker's morning pass still waits
+    frozen_time.set(early)
+    _hearing(db, india.case, at=time(10, 30))
+    _hearing(db, india.case, at=time(6, 0))  # started already
+    _hearing(db, india.case, date(2026, 11, 18))  # tomorrow: not with --morning
+    assert _queue(app, mail_on, early) == 0
+    code, out, err = _run_cli(mail_on, "queue-hearing-reminders", "--firm-slug", india.firm.slug, "--morning")
+    assert (code, err) == (0, "")
+    assert out == (
+        f"Queued the morning reminders of 1 hearing(s) on 2026-11-17 in firm {india.firm.slug} "
+        "(the worker sends them; testing aid)\n"
+    )
+    assert len(_morning_jobs(db)) == 3 and len(_jobs(db)) == 3
+    assert run_jobs(app) == 3 and len(mail_server.sent) == 3
+    assert _queue(app, mail_on, MORNING) == 0  # claimed once: the worker's own pass at 08:00 adds nothing
+    india.firm.hearing_morning_reminders = False
+    db.commit()
+    code, out, err = _run_cli(mail_on, "queue-hearing-reminders", "--firm-slug", india.firm.slug, "--morning")
+    assert (code, out) == (2, "")
+    assert err == f"error: firm {india.firm.slug} has switched the morning reminder off (Admin > Settings)\n"

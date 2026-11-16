@@ -40,6 +40,7 @@ def test_login_success_sets_hardened_cookies_and_returns_me(client, db):
         "output_languages": ["hu"],
         "ocr_vision_fallback": True,
         "ai_available": True,  # no monthly AI budget: unlimited
+        "hearing_reminder_times": None,  # no hearing diary (FU-51)
     }
 
     set_cookies = response.headers.get_list("set-cookie")
@@ -80,6 +81,13 @@ def test_me_describes_an_india_profile_firm(client, db):
         "output_languages": ["en", "hi", "mr"],
         "ocr_vision_fallback": False,  # off for new India-profile firms
         "ai_available": True,
+        # the deployment defaults until a firm administrator sets the firm's own hours (FU-51)
+        "hearing_reminder_times": {
+            "timezone": "Asia/Kolkata",
+            "evening_hour": 18,
+            "morning_enabled": True,
+            "morning_hour": 8,
+        },
     }
     assert client.get("/api/auth/me").json()["firm"] == body["user"]["firm"]
 

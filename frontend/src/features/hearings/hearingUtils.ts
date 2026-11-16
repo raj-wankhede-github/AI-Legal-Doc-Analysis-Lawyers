@@ -68,6 +68,11 @@ export function formatHearingTime(value: string | null | undefined, language?: s
   }).format(new Date(Date.UTC(2000, 0, 1, hour, minute)));
 }
 
+/** A whole local hour of the hearing reminders (`18`) as a time of the interface (`18:00`, `6:00 pm`). */
+export function formatReminderHour(hour: number, language?: string): string {
+  return formatHearingTime(`${String(hour).padStart(2, '0')}:00`, language);
+}
+
 /** The court and court hall of a case as one line (`Civil Court, Pune · Court hall 4`), or an empty text. */
 export function courtLine(
   court: { court_name: string | null; court_hall: string | null },

@@ -34,6 +34,8 @@ from verdictum.schemas.admin import (
     AuditEntry,
     FirmSettings,
     FirmSettingsUpdate,
+    HearingReminderSettings,
+    HearingReminderSettingsUpdate,
     InstalledDefaultsOut,
     InvitationCreate,
     InvitationCreated,
@@ -233,6 +235,31 @@ def update_ai_settings(
     settings = get_settings(request)
     firm = service.update_ai_settings(db, auth, body, settings, request=request)
     return service.ai_model_settings(firm, settings)
+
+
+# =========================================================================== hearing reminders
+@router.get("/admin/hearing-reminders", response_model=HearingReminderSettings)
+def get_hearing_reminder_settings(
+    request: Request, auth: AuthContext = Depends(require_admin)
+) -> HearingReminderSettings:
+    """The firm's hearing reminder times (India profile; 404 elsewhere): the evening-before and the morning
+    reminder, each with the firm's own hour, the deployment default and the bounds (FU-51)."""
+    return service.hearing_reminder_settings(auth.firm, get_settings(request))
+
+
+@router.patch("/admin/hearing-reminders", response_model=HearingReminderSettings)
+def update_hearing_reminder_settings(
+    body: HearingReminderSettingsUpdate,
+    request: Request,
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> HearingReminderSettings:
+    """Set ``evening_hour`` (14-22) and ``morning_hour`` (5-11), whole local hours, or ``null`` (the
+    deployment default), and switch the morning reminder (``morning_enabled``). 422 ``validation_error``
+    (``out_of_range``); audited as ``firm.hearing_reminders_changed``."""
+    settings = get_settings(request)
+    firm = service.update_hearing_reminder_settings(db, auth, body, settings, request=request)
+    return service.hearing_reminder_settings(firm, settings)
 
 
 # =========================================================================== usage

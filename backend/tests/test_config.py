@@ -233,21 +233,35 @@ def test_batch_drafting_settings_default_and_env(monkeypatch):
 
 
 def test_hearing_reminder_settings_default_and_env(monkeypatch):
-    """Hearing reminders (India): on by default (they need e-mail), queued from 18:00 local time."""
+    """Hearing reminders (India): on by default (they need e-mail), queued from 18:00 local time the evening
+    before and from 08:00 on the morning of the day (FU-51)."""
     s = Settings(_env_file=None)
-    assert (s.hearing_reminders_enabled, s.hearing_reminder_hour) == (True, 18)
+    assert (s.hearing_reminders_enabled, s.hearing_reminder_hour, s.hearing_morning_reminder_hour) == (
+        True,
+        18,
+        8,
+    )
     monkeypatch.setenv("VERDICTUM_HEARING_REMINDERS_ENABLED", "false")
     monkeypatch.setenv("VERDICTUM_HEARING_REMINDER_HOUR", "7")
+    monkeypatch.setenv("VERDICTUM_HEARING_MORNING_REMINDER_HOUR", "6")
     s = Settings(_env_file=None)
-    assert (s.hearing_reminders_enabled, s.hearing_reminder_hour) == (False, 7)
+    assert (s.hearing_reminders_enabled, s.hearing_reminder_hour, s.hearing_morning_reminder_hour) == (
+        False,
+        7,
+        6,
+    )
     env = _compose_env()
     assert env["VERDICTUM_HEARING_REMINDERS_ENABLED"] == "${VERDICTUM_HEARING_REMINDERS_ENABLED:-true}"
     assert env["VERDICTUM_HEARING_REMINDER_HOUR"] == "${VERDICTUM_HEARING_REMINDER_HOUR:-18}"
+    assert env["VERDICTUM_HEARING_MORNING_REMINDER_HOUR"] == "${VERDICTUM_HEARING_MORNING_REMINDER_HOUR:-8}"
 
 
 @pytest.mark.parametrize("hour", ["-1", "24", "6pm"])
-def test_invalid_hearing_reminder_hour_is_rejected(monkeypatch, hour):
-    monkeypatch.setenv("VERDICTUM_HEARING_REMINDER_HOUR", hour)
+@pytest.mark.parametrize(
+    "name", ["VERDICTUM_HEARING_REMINDER_HOUR", "VERDICTUM_HEARING_MORNING_REMINDER_HOUR"]
+)
+def test_invalid_hearing_reminder_hour_is_rejected(monkeypatch, name, hour):
+    monkeypatch.setenv(name, hour)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
 

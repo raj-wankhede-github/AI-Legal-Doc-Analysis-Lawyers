@@ -84,6 +84,13 @@ class Firm(Base):
     # Draft generation through the Message Batches API at half price (verdictum.ai.batch, migration 0006),
     # switched on by a firm administrator only. Off for existing and new firms.
     ai_batch_drafting: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
+    # The hearing reminders of the India profile (services/hearing_reminders.py, migration 0011, FU-51), set
+    # by a firm administrator: the local hour of the evening-before reminder and of the morning one (NULL =
+    # the deployment default, VERDICTUM_HEARING_REMINDER_HOUR and VERDICTUM_HEARING_MORNING_REMINDER_HOUR; the
+    # bounds are checked by services/admin/hearing_reminders.py), and whether the morning one is sent at all.
+    hearing_reminder_hour: Mapped[int | None] = mapped_column(Integer, default=None)
+    hearing_morning_reminder_hour: Mapped[int | None] = mapped_column(Integer, default=None)
+    hearing_morning_reminders: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa.true())
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     def __repr__(self) -> str:
@@ -114,9 +121,11 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(default=None)
     last_login_at: Mapped[datetime | None] = mapped_column(default=None)
     password_changed_at: Mapped[datetime | None] = mapped_column(default=None)
-    # The hearing reminder e-mails of the India profile (services/hearing_reminders.py, migration 0008): on
-    # for every account until the user switches them off on *Account security* (FU-46).
+    # The hearing reminder e-mails of the India profile (services/hearing_reminders.py): the one of the
+    # evening before (migration 0008, FU-46) and the one of the morning of the day (migration 0011, FU-51),
+    # each on for every account until the user switches it off on *Account security*.
     hearing_reminders: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa.true())
+    hearing_reminders_morning: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa.true())
     # The private calendar subscription link of the India profile (services/hearing_feed.py, migration
     # 0009, FU-48): only the SHA-256 of its secret token is stored; NULL when the user has no link.
     calendar_feed_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, default=None)
