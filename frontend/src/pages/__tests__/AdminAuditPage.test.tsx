@@ -337,6 +337,15 @@ describe('AdminAuditPage', () => {
     expect(i18n.t('admin:audit.actions.template_deleted', { lng: 'en' })).toBe('Template deleted permanently');
   });
 
+  it('labels the e-mail change and its notice job in every interface language (FU-41)', async () => {
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      expect(i18n.exists('admin:audit.actions.user_email_changed', { lng: locale }), locale).toBe(true);
+      expect(i18n.exists('admin:jobs.kinds.email_change_notice', { lng: locale }), locale).toBe(true);
+    }
+    expect(i18n.t('admin:audit.actions.user_email_changed', { lng: 'en' })).toBe('Email address changed');
+  });
+
   it('labels the AI usage export, its target and its action prefix in every interface language (FU-37)', async () => {
     for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
       await ensureLanguageLoaded(locale);

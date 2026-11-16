@@ -65,7 +65,8 @@ scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed t
   operator of the installation (`account:profile.email_hint`, new value), administrators that the operator can change
   them (`account:profile.email_hint_admin`, new). Checked with the new case *says that e-mail addresses cannot be
   changed in the application yet, to lawyers and to administrators (OB-26)* of
-  `pages/__tests__/AccountSecurityPage.test.tsx` and the bundle parity tests.
+  `pages/__tests__/AccountSecurityPage.test.tsx` and the bundle parity tests. Later the same day FU-41 (pull request #71) added the
+  administrators' action and gave both hints their final texts.
 - **Found:** 2026-11-16, in the scan of the interface by hand (see "Open").
 - **Area:** *Account security* › *Profile* (`frontend/src/features/account/ProfileCard.tsx`, the key
   `profile.email_hint` of `frontend/src/i18n/locales/{en,hu,hi,mr}/account.json`); the users API

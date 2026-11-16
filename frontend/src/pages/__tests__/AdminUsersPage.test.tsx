@@ -167,6 +167,71 @@ describe('AdminUsersPage — users', () => {
     await waitFor(() => expect(api.callsTo('POST', `/api/admin/users/${LAWYER_ID}/reset-mfa`)).toHaveLength(1));
     await waitFor(() => expect(within(row('Dr. Szabó Péter')).getByText('Nincs beállítva')).toBeInTheDocument());
   });
+
+  it("changes a user's e-mail address after checking it locally (FU-41)", async () => {
+    const api = setup();
+    api.on('PATCH', `/api/admin/users/${LAWYER_ID}`, (request) => {
+      const updated = makeAdminUser({
+        id: LAWYER_ID,
+        full_name: 'Dr. Szabó Péter',
+        email: (request.body as { email: string }).email,
+        role: 'lawyer',
+        active_sessions: 0,
+      });
+      api.on('GET', '/api/admin/users', [makeUsers()[0]!, updated, makeUsers()[2]!]);
+      return jsonResponse(updated);
+    });
+    const { user } = render();
+    await screen.findAllByTestId('user-row');
+    await user.click(screen.getByRole('button', { name: 'Dr. Szabó Péter – műveletek' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'E-mail-cím módosítása' }));
+    const dialog = await screen.findByRole('dialog', { name: 'E-mail-cím módosítása' });
+    expect(within(dialog).getByText('Jelenlegi cím: lawyer@kovacs-tarsai.hu')).toBeInTheDocument();
+    expect(within(dialog).getByText(/minden eszközön kijelentkeztetjük/)).toBeInTheDocument();
+    const field = within(dialog).getByLabelText('Új e-mail-cím');
+    const submit = within(dialog).getByRole('button', { name: 'Cím módosítása' });
+
+    await user.click(submit);
+    expect(await within(dialog).findByText('Adja meg az új e-mail-címet.')).toBeInTheDocument();
+    await enterText(user, field, 'nem-cim');
+    expect(await within(dialog).findByText('Érvénytelen e-mail-cím.')).toBeInTheDocument();
+    await user.clear(field);
+    await enterText(user, field, 'LAWYER@kovacs-tarsai.hu');
+    expect(await within(dialog).findByText('Ez már a felhasználó címe.')).toBeInTheDocument();
+    expect(api.callsTo('PATCH', `/api/admin/users/${LAWYER_ID}`)).toHaveLength(0);
+
+    await user.clear(field);
+    await enterText(user, field, ' szabo.peter@uj-iroda.hu ');
+    await user.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo('PATCH', `/api/admin/users/${LAWYER_ID}`)[0]?.body).toEqual({ email: 'szabo.peter@uj-iroda.hu' });
+    expect(await screen.findByText('Dr. Szabó Péter e-mail-címe módosult: szabo.peter@uj-iroda.hu.')).toBeInTheDocument();
+    await waitFor(() => expect(within(row('Dr. Szabó Péter')).getByText('szabo.peter@uj-iroda.hu')).toBeInTheDocument());
+  });
+
+  it('keeps the e-mail dialog open with the translated email_in_use error', async () => {
+    const api = setup();
+    api.on('PATCH', `/api/admin/users/${LAWYER_ID}`, () => errorResponse(409, 'email_in_use'));
+    const { user } = render();
+    await screen.findAllByTestId('user-row');
+    await user.click(screen.getByRole('button', { name: 'Dr. Szabó Péter – műveletek' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'E-mail-cím módosítása' }));
+    const dialog = await screen.findByRole('dialog');
+    await enterText(user, within(dialog).getByLabelText('Új e-mail-cím'), 'foglalt@example.hu');
+    await user.click(within(dialog).getByRole('button', { name: 'Cím módosítása' }));
+    expect(await within(dialog).findByText('Ezzel az e-mail-címmel már létezik felhasználói fiók.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('[en] lets an admin change their own address and says that this session stays', async () => {
+    setup();
+    const { user } = renderWithProviders(<AdminUsersPage />, { me: makeAdmin({ id: ADMIN_ID, locale: 'en' }) });
+    await screen.findAllByTestId('user-row');
+    await user.click(screen.getByRole('button', { name: 'Dr. Kovács Anna – actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Change email address' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change email address' });
+    expect(within(dialog).getByText(/This session stays signed in; your other sessions end\./)).toBeInTheDocument();
+  });
 });
 
 describe('AdminUsersPage — invitations', () => {

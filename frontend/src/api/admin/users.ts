@@ -31,6 +31,8 @@ export interface AdminUser {
 export interface UpdateAdminUserRequest {
   role?: FirmRole;
   is_active?: boolean;
+  /** The new sign-in address (409 `email_in_use` when an account of any firm has it). */
+  email?: string;
 }
 
 /** A pending invitation (never contains the token). */

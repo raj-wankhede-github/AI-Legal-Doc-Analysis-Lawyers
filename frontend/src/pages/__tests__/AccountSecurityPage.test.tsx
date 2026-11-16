@@ -471,6 +471,26 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(await screen.findByText(/^(A profil elmentve\.|Your profile was saved\.)$/)).toBeInTheDocument();
   });
 
+  it('tells lawyers and assistants who changes their address, and administrators where (FU-41)', async () => {
+    setup();
+    const { unmount } = render();
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('Az e-mail-címét az iroda adminisztrátora módosíthatja.');
+    unmount();
+
+    setup();
+    const second = render(makeMe({ role: 'assistant', locale: 'en' }));
+    expect(await screen.findByTestId('profile-card')).toHaveTextContent(
+      'Your firm administrator can change your email address.',
+    );
+    second.unmount();
+
+    setup();
+    render(makeMe({ role: 'admin', locale: 'en' }));
+    const card = await screen.findByTestId('profile-card');
+    expect(card).toHaveTextContent('You can change email addresses, your own included, under Administration › Users.');
+    expect(card).not.toHaveTextContent('Your firm administrator can change your email address.');
+  });
+
   it('shows the legal profile of the firm next to the firm and role', async () => {
     setup();
     const { unmount } = render();
@@ -487,12 +507,11 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     expect(within(card).getByTestId('profile-legal-profile')).toHaveTextContent('India (IN)');
   });
 
-  it('says that e-mail addresses cannot be changed in the application yet, to lawyers and to administrators (OB-26)', async () => {
+  it('says who can change an e-mail address, to lawyers and to administrators (OB-26, FU-41)', async () => {
     setup();
     const { unmount } = render(makeMe({ locale: 'en' }));
     expect(await screen.findByTestId('profile-email-hint')).toHaveTextContent(
-      'Email addresses cannot be changed in Verdictum yet. Your firm administrator can ask the operator of this ' +
-        'installation to change yours.',
+      'Your firm administrator can change your email address.',
     );
     unmount();
 
@@ -500,7 +519,7 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     render(makeMe({ locale: 'en', role: 'admin' }));
     const hint = await screen.findByTestId('profile-email-hint');
     expect(hint).toHaveTextContent(
-      'Email addresses cannot be changed in Verdictum yet. The operator of this installation can change them.',
+      'You can change email addresses, your own included, under Administration › Users.',
     );
     expect(hint).not.toHaveTextContent('Contact your firm administrator');
   });

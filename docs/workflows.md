@@ -424,7 +424,7 @@ stateDiagram-v2
 
 ### 3.5 Background job
 
-`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email` and `draft.email` (the e-mail about a batch draft).
+`jobs.status` ∈ `queued`, `running`, `succeeded`, `failed` (`backend/verdictum/jobs.py`). The job kinds are `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` (the e-mail about a batch draft) and `email_change.notice` (the notice of a changed sign-in address).
 
 ```mermaid
 stateDiagram-v2
@@ -665,11 +665,12 @@ sequenceDiagram
 - **Existing accounts.** An address that already has an account (in any firm) cannot be invited (`409 email_in_use`).
 - **Pending list.** Pending invitations are listed and can be revoked (`DELETE /api/admin/invitations/{id}`).
 
-### 6.3 Change a role, deactivate or reactivate
+### 6.3 Change a role, the e-mail address, deactivate or reactivate
 
-`PATCH /api/admin/users/{id}` `{role?, is_active?}`
+`PATCH /api/admin/users/{id}` `{role?, is_active?, email?}`
 
 - **Deactivation** signs the user out everywhere immediately. Users are never deleted, so authorship in cases, drafts and the audit log stays intact.
+- **E-mail address** (since 2026-11-16): *Change email address* in the user's actions menu asks for the new address, which becomes the address the user signs in with; their password, two-step verification, cases and work stay. The address must not belong to another account in any firm (`409 email_in_use`, shown in the dialog). The user is signed out everywhere; an admin may change their own address and stays signed in in the current session. Audited as `user.email_changed` with both addresses; when Verdictum is set up to send e-mail, the previous and the new address each get a notice in the user's language. The profile on *Account security* says who changes the address: the firm administrator for lawyers and assistants, *Administration › Users* for administrators.
 - **Self-protection.** An admin cannot deactivate themselves (`409 cannot_modify_self`), and the firm must keep at least one active admin (`409 last_admin`).
 
 ### 6.4 Reset a user's MFA

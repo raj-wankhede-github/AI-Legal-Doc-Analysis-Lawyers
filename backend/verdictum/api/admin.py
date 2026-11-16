@@ -70,9 +70,20 @@ def update_user(
     auth: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AdminUser:
-    """Change role / active flag. 409 ``last_admin``, 409 ``cannot_modify_self`` (self-deactivation)."""
-    user = service.update_user(db, auth, user_id, role=body.role, is_active=body.is_active, request=request)
-    return service.user_view(db, user, get_settings(request))
+    """Change role, active flag and/or sign-in address. 409 ``last_admin``, 409 ``cannot_modify_self``
+    (self-deactivation), 409 ``email_in_use`` (the address has an account in any firm)."""
+    settings = get_settings(request)
+    user = service.update_user(
+        db,
+        auth,
+        user_id,
+        role=body.role,
+        is_active=body.is_active,
+        email=body.email,
+        settings=settings,
+        request=request,
+    )
+    return service.user_view(db, user, settings)
 
 
 @router.post("/admin/users/{user_id}/reset-mfa", response_model=AdminUser)

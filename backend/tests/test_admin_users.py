@@ -121,7 +121,9 @@ def test_noop_update_writes_no_audit_event(world):
         {"role": "superadmin"},
         {"role": None, "is_active": None},
         {"is_active": "maybe"},
-        {"email": "x@y.hu"},
+        # ``email`` is a field since FU-41 (test_admin_user_email.py); alone and empty it is still nothing
+        {"email": None},
+        {"full_name": "Új Név"},
     ],
 )
 def test_update_validation(world, body):

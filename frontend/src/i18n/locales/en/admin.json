@@ -72,6 +72,18 @@
         "message": "The account of {{name}} is temporarily locked after too many failed sign-in attempts. After unlocking they can sign in again immediately.",
         "confirm": "Unlock",
         "success": "The account of {{name}} was unlocked."
+      },
+      "change_email": {
+        "menu": "Change email address",
+        "title": "Change email address",
+        "current": "Current address: {{email}}",
+        "label": "New email address",
+        "message": "From now on {{name}} signs in with the new address and is signed out on every device. Their password, two-step verification, cases and work stay as they are. When Verdictum is set up to send email, both addresses receive a notice.",
+        "self_message": "From now on you sign in with the new address. This session stays signed in; your other sessions end. When Verdictum is set up to send email, both addresses receive a notice.",
+        "required": "Enter the new email address.",
+        "same": "This is already the user's address.",
+        "confirm": "Change address",
+        "success": "The email address of {{name}} was changed to {{email}}."
       }
     }
   },
@@ -328,6 +340,7 @@
       "user_reactivated": "User reactivated",
       "user_mfa_reset": "Two-step verification reset",
       "user_unlocked": "Sign-in lock removed",
+      "user_email_changed": "Email address changed",
       "user_lock_expired": "Sign-in lock ended (testing command)",
       "invitation_accepted": "Invitation accepted",
       "invitation_revoked": "Invitation revoked",
@@ -421,6 +434,7 @@
       "draft_revise": "Draft revision",
       "budget_alert_email": "AI budget alert e-mail",
       "draft_email": "Draft e-mail",
+      "email_change_notice": "Email address change notice",
       "hearing_reminder": "Hearing reminder e-mail"
     },
     "attempts": "{{attempts}} / {{max}}",

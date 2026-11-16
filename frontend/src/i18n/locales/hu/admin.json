@@ -72,6 +72,18 @@
         "message": "{{name}} fiókja túl sok sikertelen bejelentkezési kísérlet miatt ideiglenesen zárolva van. A feloldás után azonnal újra bejelentkezhet.",
         "confirm": "Feloldás",
         "success": "{{name}} fiókjának zárolása feloldva."
+      },
+      "change_email": {
+        "menu": "E-mail-cím módosítása",
+        "title": "E-mail-cím módosítása",
+        "current": "Jelenlegi cím: {{email}}",
+        "label": "Új e-mail-cím",
+        "message": "{{name}} ettől kezdve az új címmel jelentkezik be, és minden eszközön kijelentkeztetjük. Jelszava, kétlépcsős azonosítása, ügyei és munkája változatlan marad. Ha a Verdictum e-mail-küldése be van állítva, mindkét cím értesítést kap.",
+        "self_message": "Ettől kezdve az új címmel jelentkezik be. Ez a munkamenet megmarad, a többi munkamenete megszűnik. Ha a Verdictum e-mail-küldése be van állítva, mindkét cím értesítést kap.",
+        "required": "Adja meg az új e-mail-címet.",
+        "same": "Ez már a felhasználó címe.",
+        "confirm": "Cím módosítása",
+        "success": "{{name}} e-mail-címe módosult: {{email}}."
       }
     }
   },
@@ -328,6 +340,7 @@
       "user_reactivated": "Felhasználó újraaktiválva",
       "user_mfa_reset": "Kétlépcsős azonosítás visszaállítva",
       "user_unlocked": "Bejelentkezési zárolás feloldva",
+      "user_email_changed": "E-mail-cím módosítva",
       "user_lock_expired": "Bejelentkezési zárolás lejárttá téve (tesztparancs)",
       "invitation_accepted": "Meghívó elfogadva",
       "invitation_revoked": "Meghívó visszavonva",
@@ -421,6 +434,7 @@
       "draft_revise": "Tervezet átdolgozása",
       "budget_alert_email": "MI-költségkeret értesítő e-mail",
       "draft_email": "Tervezet e-mail",
+      "email_change_notice": "Értesítés az e-mail-cím módosításáról",
       "hearing_reminder": "Tárgyalási emlékeztető e-mail"
     },
     "attempts": "{{attempts}} / {{max}}",

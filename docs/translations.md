@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 501 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 513 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,744** | | | |
+| **Total** | **1,756** | | | |
 
-The 1,744 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,756 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -108,7 +108,7 @@ of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_
 and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
 `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
 77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
-keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+keys, listed below), plus the 2 `common:source.chip_description*` keys of 2026-11-16 (OB-22: the accessible description of a source chip), plus `account:profile.email_hint_admin` of 2026-11-16 (OB-26: the e-mail hint of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`), plus 3 keys of the copy of a template of 2026-11-16 (FU-38: `templates:editor.copy`, `editor.copy_suffix` and `editor.copied`), plus the 4 `cases:list.*` keys of the case list's case type and stage filters (2026-11-16, FU-39), plus 7 keys of the jobs list of 2026-11-16 (FU-40: `admin:jobs.columns.started_by` and the 6 `admin:jobs.subject.*` keys), plus 12 keys of the change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.action.change_email.*` keys, `admin:audit.actions.user_email_changed` and `admin:jobs.kinds.email_change_notice`; it gave `account:profile.email_hint` and `email_hint_admin` of OB-26 their final values). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
@@ -313,6 +313,36 @@ Hungarian "Indította"; the subjects name the object with `{{name}}`, for exampl
 lépés: {{name}}"; *deleted* is हटाया गया in Hindi and हटवला / हटवले in Marathi, as in `common:source.deleted_badge`, and
 *törölve* in Hungarian ("Dokumentum (törölve)").
 
+The Hindi and Marathi texts of the 13 keys of the change of a user's e-mail address of 2026-11-16
+([FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)) are machine-written, **native
+review pending**; the Hungarian ones were written with the English ones. *Email address* is ईमेल पता in Hindi and
+ईमेल पत्ता in Marathi, as in `account:profile.email`, and *e-mail-cím* in Hungarian; *two-step verification*,
+*session* and *device* follow the existing keys (द्वि-चरणीय सत्यापन, सत्र, डिवाइस; द्वि-स्तरीय पडताळणी, सत्र, डिव्हाइस;
+*kétlépcsős azonosítás*, *munkamenet*, *eszköz*), and *Administration › Users* is written with the navigation
+labels (प्रशासन › उपयोगकर्ता, प्रशासन › वापरकर्ते, Adminisztráció › Felhasználók). For example
+`admin:users.action.change_email.menu` Hindi "ईमेल पता बदलें", Marathi "ईमेल पत्ता बदला", Hungarian "E-mail-cím
+módosítása"; the audit label `admin:audit.actions.user_email_changed` ("Email address changed", without a sentence
+end) Hindi "ईमेल पता बदला गया", Marathi "ईमेल पत्ता बदलला", Hungarian "E-mail-cím módosítva"; and the new
+`account:profile.email_hint_admin` ("You can change email addresses, your own included, under Administration ›
+Users.") Hindi "आप प्रशासन › उपयोगकर्ता में ईमेल पते बदल सकते हैं, अपना भी।", Marathi "आपण प्रशासन › वापरकर्ते
+येथे ईमेल पत्ते बदलू शकता, आपलाही.", Hungarian "Az e-mail-címeket – a sajátját is – az Adminisztráció ›
+Felhasználók oldalon módosíthatja.". The same day the existing `account:profile.email_hint`, which lawyers and
+assistants see, changed its value from "Contact your firm administrator to change your email address." to "Your
+firm administrator can change your email address." (Hungarian "Az e-mail-címét az iroda adminisztrátora
+módosíthatja.", Hindi "आपकी फ़र्म के प्रशासक आपका ईमेल पता बदल सकते हैं।", Marathi "आपल्या फर्मचे प्रशासक आपला ईमेल
+पत्ता बदलू शकतात."; machine-written, **native review pending**).
+
+**Texts outside the interface bundles: the notice of a changed sign-in address.** The e-mail to the previous and to
+the new address when an administrator changes a user's sign-in address (2026-11-16, FU-41) is written in the user's
+interface language from `backend/verdictum/services/email_change_notices.py` (`TEXTS`, one `NoticeTexts` per
+language): the title (Hindi "आपका साइन-इन ईमेल पता बदल दिया गया", Marathi "तुमचा साइन इन ईमेल पत्ता बदलला", Hungarian
+"Megváltozott a bejelentkezési e-mail-címe"), one sentence pair for the previous and one for the new address, the
+note to contact the firm's administrator about an unexpected change, the labels *Firm* and *Sign in* and the
+closing line; the greetings are those of the other e-mails, and the Marathi text addresses the reader with तुम्ही as
+the other Marathi e-mails do. The Hindi and Marathi texts are machine-written, **native review pending**;
+`backend/tests/test_admin_user_email.py` checks that the Hindi sentences end with the danda and that the Marathi
+ones have none.
+
 **Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
 sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
 `backend/verdictum/services/hearing_reminders.py` (`TEXTS`, one `ReminderTexts` per language): the subject (Hindi
@@ -344,7 +374,8 @@ az Ön címének módosítását." and "… A telepítés üzemeltetője tudja m
 फर्मचे प्रशासक या इंस्टॉलेशनच्या संचालकाकडून आपला पत्ता बदलून घेऊ शकतात." and "… या इंस्टॉलेशनचा संचालक ते बदलू
 शकतो.". *Operator of this installation* follows `admin:batch_drafting.unavailable_disabled_by_deployment` (इस
 इंस्टॉलेशन के संचालक, या इंस्टॉलेशनच्या संचालक, *a telepítés üzemeltetője*). The Hindi and Marathi texts are
-machine-written, **native review pending**; the Hungarian ones were written with the English ones.
+machine-written, **native review pending**; the Hungarian ones were written with the English ones. Later the same day [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)
+let administrators change addresses and gave both keys their final values (below).
 
 The Hindi and Marathi texts of the 8 keys of the Word export of analysis runs and of the questions and answers of
 2026-11-16 (FU-34) are machine-written, **native review pending**; the Hungarian ones were written with the English

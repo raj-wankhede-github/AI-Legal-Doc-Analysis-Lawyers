@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-40 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-41 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,27 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-41: Let an administrator change a user's e-mail address
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open"), with
-  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
-- **Area:** *Users* (`frontend/src/features/admin/UsersPanel.tsx`, `UserActionModal.tsx`); `PATCH
-  /api/admin/users/{id}` (`AdminUserUpdate`: `role` and `is_active` only).
-- **Priority:** Low (Medium once a firm uses the product in earnest: addresses change).
-- **Today:** no one can change an account's e-mail address in the application or with the CLI; since the fix of
-  OB-26 the profile says so (an administrator can ask the operator of the installation).
-- **Why it matters:** the e-mail is the sign-in name; a changed firm domain or name otherwise needs a database
-  change by the operator or a second account without the first one's cases.
-- **Proposal:** an action *Change e-mail address* for administrators: the new address normalised and unique across
-  firms (`409 email_in_use`), the user's sessions signed out, an audit event with the old and new address
-  (`user.email_changed`), and an e-mail to both addresses when e-mail is configured. Then OB-26's hint is true.
-- **Size:** Small to Medium.
-- **How to check it once done:** backend tests (admin only, another firm's user gives 404, a taken address, the
-  sessions ended, the audit event), a Vitest case and a journey step that signs in with the new address.
-- **Where it is referenced:**
-  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
 
 ### FU-42: Keep the last owner of a case from being demoted or removed in the interface
 
@@ -293,6 +272,38 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-41: Let an administrator change a user's e-mail address
+
+- **Status:** Done (2026-11-16, pull request #71). `PATCH /api/admin/users/{id}` accepts `email` (alone or with the
+  role and the active flag, applied together or not at all): normalised with the invitations' `Email` type and unique
+  across all firms (`409 email_in_use`). A change ends the user's sessions (an administrator who changes their own
+  address keeps the current one), is audited `user.email_changed` with the old and the new address, and, when SMTP is
+  configured, queues one `email_change.notice` job per address (`services/email_change_notices.py`), each in the
+  user's language; a failed e-mail fails only its job. *Change email address* is in a user's actions menu on the
+  *Users* page, and the profile's hint is true now: lawyers and assistants read that their firm administrator can
+  change their address, administrators that they can change addresses, their own included, under *Administration*
+  › *Users* (this replaces the interim text of
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can)). Checked
+  with the new `test_admin_user_email.py`, `test_admin_users.py`, `test_jobs.py`, `test_audit.py`, and the Vitest
+  cases of the users and account security pages.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open"), with
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
+- **Area:** *Users* (`frontend/src/features/admin/UsersPanel.tsx`, `UserActionModal.tsx`); `PATCH
+  /api/admin/users/{id}` (`AdminUserUpdate`: `role` and `is_active` only).
+- **Priority:** Low (Medium once a firm uses the product in earnest: addresses change).
+- **Today:** no one can change an account's e-mail address in the application or with the CLI; since the fix of
+  OB-26 the profile says so (an administrator can ask the operator of the installation).
+- **Why it matters:** the e-mail is the sign-in name; a changed firm domain or name otherwise needs a database
+  change by the operator or a second account without the first one's cases.
+- **Proposal:** an action *Change e-mail address* for administrators: the new address normalised and unique across
+  firms (`409 email_in_use`), the user's sessions signed out, an audit event with the old and new address
+  (`user.email_changed`), and an e-mail to both addresses when e-mail is configured. Then OB-26's hint is true.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests (admin only, another firm's user gives 404, a taken address, the
+  sessions ended, the audit event), a Vitest case and a journey step that signs in with the new address.
+- **Where it is referenced:**
+  [OB-26](open-bugs.md#ob-26-the-profile-says-the-administrator-changes-e-mail-addresses-but-no-one-can).
 
 ### FU-40: Name the case, the document or draft and the user in the Jobs list
 

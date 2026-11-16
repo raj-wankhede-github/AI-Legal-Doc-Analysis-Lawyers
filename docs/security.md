@@ -217,6 +217,7 @@ paths are under `backend/tests/` and use `file::test_name`.
 | Rotation and revocation (a plain login still revokes the browser's previous active session; "Add another account" is in [its own section](#several-accounts-in-one-browser)) | `security/sessions.py`, `api/auth.py` | `test_sessions_csrf.py::test_create_resolve_touch_and_rotate`, `test_account.py::test_password_change_rotates_session_and_revokes_others`, `test_auth_login.py::test_new_login_revokes_previous_browser_session`, `::test_logout_revokes_session_and_clears_cookies`, `test_sessions_csrf.py::test_list_and_revoke_sessions` |
 | Deactivated users lose access immediately | `api/deps.py::_resolve_auth`, `services/admin/users.py` | `test_sessions_csrf.py::test_deactivated_user_session_stops_working`, `test_admin_users.py::test_deactivation_revokes_sessions_and_blocks_login` |
 | Admin can sign a user out everywhere (`POST /api/admin/users/{user_id}/revoke-sessions`) | `services/admin/users.py::revoke_sessions` | `test_admin_users.py::test_revoke_sessions_signs_user_out_everywhere` |
+| Admin changes a user's sign-in address (`PATCH /api/admin/users/{user_id}` with `email`, since 2026-11-16): normalised like an invitation, refused while another account of any firm has it (`409 email_in_use`, no firm named), every session of the user ended (an admin's own current one kept), audited with both addresses, a notice to both addresses through the job queue (ids only in the payload) | `services/admin/users.py::update_user`, `services/email_change_notices.py` | `test_admin_user_email.py::test_an_admin_changes_a_users_address_and_ends_their_sessions`, `::test_an_address_of_another_account_in_any_firm_is_refused`, `::test_only_an_admin_of_the_same_firm_changes_an_address`, `::test_both_addresses_get_a_notice_in_the_users_language` |
 | Expired and revoked sessions purged after 30 days; old rate-limit buckets purged | `worker.py::run_maintenance` | `test_cli_worker.py::test_run_maintenance_purges_expired_state` |
 | Bootstrap CLI never takes a password on the command line (`getpass`, or `--password-stdin`) and applies the password policy | `cli.py` | `test_cli_worker.py::test_create_admin_bootstraps_firm_and_admin`, `::test_create_admin_refuses_duplicates_and_weak_passwords`, `::test_create_admin_interactive_password_mismatch` |
 
@@ -650,9 +651,9 @@ There is no CORS middleware: the API is same-origin only. `index.html` sets
   deployment (the product owner's answer "19a" of 2026-11-05): it only ends a pending invitation, which is less than
   an administrator's *Revoke*.
 - **Not implemented:** e-mail delivery of invitations (the admin passes the link on; Verdictum e-mails only the
-  AI budget alerts to administrators and the batch-draft e-mail to the lawyer who started a draft in batch mode, see
-  [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow, either self-service or by an admin. See
-  [known gaps](#known-gaps-and-residual-risks).
+  AI budget alerts to administrators, the batch-draft e-mail to the lawyer who started a draft in batch mode and
+  the notice of a changed sign-in address, see [Outgoing e-mail](#outgoing-e-mail)), and any password-reset flow,
+  either self-service or by an admin. See [known gaps](#known-gaps-and-residual-risks).
 
 ## Authorization matrix
 
@@ -946,7 +947,7 @@ behaviour was exercised through the offline demo provider and fake clients.
 | Invitations | Invited e-mail, firm role, inviting admin | `invitations` |
 | Security telemetry | IP address and user agent per session and per audit event | `auth_sessions`, `audit_events`, Caddy access logs |
 | Case metadata | Client name, opposing party, reference number, description | `cases` |
-| Audit details | Case titles (`case.created`, `case.deleted`), document filenames (`document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed`), the invited e-mail (`user.invited`) | `audit_events.details` |
+| Audit details | Case titles (`case.created`, `case.deleted`), document filenames (`document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed`), the invited e-mail (`user.invited`), the previous and the new sign-in address (`user.email_changed`) | `audit_events.details` |
 | Case content | Anything in uploaded documents: possibly special-category data (GDPR Art. 9) or data on criminal offences (Art. 10) | Encrypted blobs; extracted text in `document_pages` and `chunks` |
 | AI-derived content | Analyses, Q&A, drafts | `analysis_runs`, `qa_exchanges`, `draft_versions` |
 | Usage | User id, case id, tokens, cost per AI call; the administrators' CSV export of a period adds the user's name and e-mail and the case's title, reference number and client | `ai_usage`; the downloaded file |
@@ -1104,7 +1105,7 @@ items, depth 4). Recorded actions:
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated` (since 2026-11-05, counts only), `auth.password.changed`, `auth.password.failure`, `auth.session.revoked`. For a user with MFA, the correct password alone is `auth.login.mfa_pending`; `auth.login.success` (and the user's last sign-in) follows only the second factor. Since 2026-11-04: `auth.account.switched` (a switch, or a sign-out that handed the browser to the next account, `reason: "sign_out"`) is written in the firm of the account switched to, with only the number of accounts signed in, never the other accounts; an added account's sign-in carries `add_account: true`; *Sign out of all accounts* writes one `auth.logout` with `all_accounts: true` per account, each in its own firm |
-| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`) |
+| Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`), `user.email_changed` (since 2026-11-16: the old and the new address, the number of sessions ended) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported`, `usage.exported` (since 2026-11-16: the period and the number of rows) |
@@ -1124,11 +1125,14 @@ table) or a superuser could, so the owner credentials stay out of the running ap
 
 ### Outgoing e-mail
 
-Verdictum sends two kinds of e-mail ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)), both off unless
+Verdictum sends these kinds of e-mail ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)), all off unless
 `VERDICTUM_SMTP_HOST` is set: the AI budget alert to a firm's active administrators (once per threshold, 90% and
 100%, and UTC month), and, since 2026-11-03, the batch-draft e-mail to the lawyer who started a draft in batch mode
-(once, when the draft is ready or could not be finished; drafts generated the normal way send none). Only the
-background jobs `budget_alert.email` and `draft.email` send them (`services/mail.py`, standard library `smtplib`),
+(once, when the draft is ready or could not be finished; drafts generated the normal way send none), since
+2026-11-16 the hearing reminders of India-profile firms
+([Hearing diary](#hearing-diary-calendar-files-and-hearing-reminders-india-profile)) and the notice of a changed
+sign-in address (below). Only the background jobs `budget_alert.email`, `draft.email`, `hearing.reminder` and
+`email_change.notice` send them (`services/mail.py`, standard library `smtplib`),
 in the `worker` container; no API request opens an SMTP connection (in the development-only embedded-worker mode
 the job runs inside the API process).
 
@@ -1139,6 +1143,13 @@ the job runs inside the API process).
   document content, case data or sign-in link in either. Plain text, marked `Auto-Submitted: auto-generated`.
 - **Recipient of a batch-draft e-mail:** the user who started the draft, else the draft's creator, only if the
   account is active in the draft's firm (`services/draft_emails.py::recipient`); otherwise nothing is sent.
+- **The notice of a changed sign-in address** (since 2026-11-16, `services/email_change_notices.py`): when an
+  administrator changes a user's address, one job `email_change.notice` per address (the previous and the new one)
+  sends a short notice in the user's interface language with the user's and the firm's name, the day (UTC), the new
+  address and the sign-in link; nothing about cases or documents. The job's payload holds the id of the
+  `user.email_changed` audit event and which address, never the addresses: the job reads them from the event, only
+  in its own firm. No job is queued while e-mail is off; a notice that fails never undoes the change. Its log lines
+  (`email_change_notice.sent`, `.mail_unavailable`, `.mail_refused`) carry the job and event ids and `old` or `new`.
 - **Secret:** `VERDICTUM_SMTP_PASSWORD` comes from `.env` (compose has no default for it), is a `SecretStr`, and is
   only handed to `smtplib.SMTP.login`. Production refuses it with `VERDICTUM_SMTP_SECURITY=none`.
 - **Logs and job errors:** ids, the threshold, counts and error codes only (`budget_alert.sent`,

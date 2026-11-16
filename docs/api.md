@@ -183,7 +183,7 @@ Case content is governed by case roles. Any firm role can hold any case role.
   - `PATCH /api/admin/settings`: `monthly_ai_budget_usd: null` removes the budget (unlimited); `null` on `name`, `mfa_required`, `legal_profile`, `default_content_language` or `ocr_vision_fallback` returns `422`, and so does an empty body.
   - `PATCH /api/documents/{id}` takes exactly one field, `content_language`, and it is required.
   - `PATCH /api/auth/me` and `PATCH /api/drafts/{id}`: `null` means "leave unchanged"; a body that changes nothing is rejected only by the drafts endpoint (`empty_update`).
-  - `PATCH /api/admin/users/{id}` needs `role` and/or `is_active` (`null` = unchanged); `PATCH /api/admin/taxonomy/{id}` needs at least one field and rejects `null` values (`422`).
+  - `PATCH /api/admin/users/{id}` needs at least one of `role`, `is_active` and `email` (`null` = unchanged); `PATCH /api/admin/taxonomy/{id}` needs at least one field and rejects `null` values (`422`).
 
 **Size limits**, enforced on both the declared `Content-Length` and the bytes actually streamed (chunked bodies cannot bypass them):
 
@@ -1099,10 +1099,10 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 - **`GET /admin/users`**
   - **Returns:** `[{id, email, full_name, role, locale, is_active, mfa_enabled, locked_until, failed_login_count, active_sessions, last_login_at, created_at}]`, covering active and inactive users.
 - **`PATCH /admin/users/{id}`**
-  - **Body:** `{role?, is_active?}`, at least one of them.
-  - **Effects:** deactivating a user revokes all of their sessions. Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains.
-  - **Errors:** `409 cannot_modify_self` (deactivating yourself), `409 last_admin` (the change would leave the firm without an active admin).
-  - **Audit:** `user.updated`, `user.deactivated`, `user.reactivated`.
+  - **Body:** `{role?, is_active?, email?}`, at least one of them. `email` (since 2026-11-16, [FU-41](follow-ups.md#fu-41-let-an-administrator-change-a-users-e-mail-address)) is the new sign-in address, trimmed, lower-cased and checked like an invitation's (`422 validation_error` otherwise).
+  - **Effects:** deactivating a user revokes all of their sessions. Users are deactivated, never deleted. An admin may change their own role as long as another active admin remains. A new `email` replaces the address the user signs in with (the same address in another case is no change); it revokes all of the user's sessions, except the caller's current session when admins change their own address (as *Revoke sessions* does), and leaves the password, two-step verification, cases and work as they are. An open invitation to the address does not block it (as for invitations, only accounts count), but that invitation can then no longer be accepted (`409 email_taken`). When e-mail is configured (`VERDICTUM_SMTP_HOST`), two `email_change.notice` jobs are queued in the same transaction: a short notice in the user's interface language to the previous and to the new address ([Deployment §5.10](deployment.md#510-outgoing-e-mail-smtp)); a notice that cannot be sent never undoes the change. All fields of one request are applied together or not at all.
+  - **Errors:** `409 cannot_modify_self` (deactivating yourself), `409 last_admin` (the change would leave the firm without an active admin), `409 email_in_use` (the address belongs to another account in *any* firm; the firm is not disclosed).
+  - **Audit:** `user.updated`, `user.deactivated`, `user.reactivated`, `user.email_changed` (`{old_email, new_email, revoked_sessions, kept_current}`).
 - **`POST /admin/users/{id}/reset-mfa`**
   - **Effects:** clears the user's MFA secret, pending secret and recovery codes, and revokes their sessions.
   - **Errors:** `409 cannot_modify_self`.
@@ -1188,7 +1188,7 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
 **Jobs**
 
 - **`GET /admin/jobs`**
-  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email` or `draft.email`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
+  - **Query:** `status` (`queued` | `running` | `succeeded` | `failed`), `kind` (`document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `budget_alert.email`, `draft.email` or `email_change.notice`; a malformed value gives `422 validation_error` with `invalid_kind`), `limit`, `offset`. Newest first.
   - **Returns:** `{items: [{id, kind, status, attempts, max_attempts, last_error, case_id, run_after, created_at, finished_at, case_title, subject, started_by}], total}`. `last_error` is a code plus a short message that never contains document text. Since 2026-11-16 ([FU-40](follow-ups.md#fu-40-name-the-case-the-document-or-draft-and-the-user-in-the-jobs-list)) each job also names, looked up in the admin's firm only: `case_title` (`null` without a case); `subject` = `{kind, id, label, deleted}` from the job's payload, `kind` `document` (`label` the file name; `document.ingest`), `analysis` (`label` the step `facts`, `issues` or `evidence`; `analysis.run`) or `draft` (`label` the title; `draft.generate`, `draft.revise`, `draft.email`), with `deleted: true` and `label: null` when the object no longer exists in the firm, and `subject: null` for a job without one (`budget_alert.email`); `started_by` = `{id, full_name, email}` or `null`: the document's uploader (also when a language change processes it again), the analysis run's or the draft's creator, the user of a revision while the draft's pending request is the job's, the lawyer a batch-draft e-mail goes to; `null` for a budget alert, a finished revision or a user who is not in the firm. Nothing of another firm is ever named.
 - **`POST /admin/jobs/{id}/retry`** (returns the job as in the list, with its names)
   - **Effects:** re-queues a *failed* job (attempts reset, due now) and resets its domain object:
@@ -1200,6 +1200,8 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
     - AI budget alert e-mail (`budget_alert.email`) → nothing to reset; the job e-mails only the administrators
       who have not got the e-mail yet
     - batch-draft e-mail (`draft.email`) → nothing to reset; the job sends the e-mail about the draft again
+    - address-change notice (`email_change.notice`, since 2026-11-16) → nothing to reset; the job sends its one
+      notice again
   - **Errors:** `409 job_not_retryable` with `details.reason`:
 
     | Reason | Meaning |
@@ -1384,7 +1386,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.success`, `auth.login.mfa_pending`, `auth.login.failure`, `auth.login.locked`, `auth.logout`, `auth.account.switched`, `auth.mfa.verified`, `auth.mfa.failure`, `auth.mfa.enabled`, `auth.mfa.disabled`, `auth.mfa.recovery_codes_regenerated`, `auth.password.changed`, `auth.password.failure`, `auth.session.revoked` |
-| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked` |
+| Users and invitations | `user.created` (CLI), `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (the test-only CLI command `expire-invitation`, no actor), `user.lock_expired` (the test-only CLI command `expire-lock`, no actor; since 2026-11-12), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.email_changed` (since 2026-11-16: the old and the new address) |
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_downloaded` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |

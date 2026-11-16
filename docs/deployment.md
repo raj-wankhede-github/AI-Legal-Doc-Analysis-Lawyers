@@ -370,7 +370,7 @@ clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.m
 
 ### 5.10 Outgoing e-mail (SMTP)
 
-Verdictum sends three kinds of e-mail:
+Verdictum sends four kinds of e-mail:
 
 - **The AI budget alert.** When a firm first reaches 90% and 100% of its monthly AI budget in a UTC month, each
   active administrator of the firm gets one e-mail per threshold, in their own interface language, with the spend
@@ -389,6 +389,10 @@ Verdictum sends three kinds of e-mail:
   to the case's hearings (`VERDICTUM_PUBLIC_URL/cases/<id>/hearings`) and to the calendar. It names no case, party
   or purpose. The worker queues the reminders about every ten minutes (job `hearing.reminder`, one per member and
   day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off.
+- **The notice of a changed sign-in address** (since 2026-11-16). When an administrator changes a user's e-mail
+  address (*Users* › *Change email address*), the previous and the new address each get a short notice in the
+  user's interface language, with the new address and the sign-in link (`VERDICTUM_PUBLIC_URL/login`); one job
+  `email_change.notice` per address. With e-mail off nothing is queued and the change still applies.
 
 Invitation links are still copied by hand, and there is no password reset by e-mail.
 
@@ -410,11 +414,12 @@ VERDICTUM_SMTP_FROM=Verdictum <noreply@your.domain.tld>
 - The `worker` container sends the e-mail (it is on the `egress` network); the `api` container never does. The
   host's firewall must let the worker reach the mail server's port.
 - The sender domain needs SPF and DKIM records for the mail server you use, or the e-mails may land in spam.
-- One connection per alert or draft; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
+- One connection per alert, draft or notice; messages are plain text, UTF-8, marked `Auto-Submitted: auto-generated`.
 - A server that cannot be reached, times out or answers `4xx` is tried again with the job queue's back-off (five
   attempts over about 15 minutes). A refused sign-in, a TLS failure or a refused address fails the job; it shows
-  under Admin → Jobs as *AI budget alert e-mail* (*Retry* e-mails only the administrators who did not get it) or
-  *Draft e-mail* (*Retry* sends it again). A failed e-mail never changes the draft.
+  under Admin → Jobs as *AI budget alert e-mail* (*Retry* e-mails only the administrators who did not get it),
+  *Draft e-mail* (*Retry* sends it again) or *Email address change notice* (*Retry* sends that one notice again).
+  A failed e-mail never changes the draft or the changed address.
 - Logs name the alert, the threshold and the number of recipients, or the draft, the user and the outcome, never
   an address, a subject, a body, an amount or the password ([Security](security.md#outgoing-e-mail)).
 

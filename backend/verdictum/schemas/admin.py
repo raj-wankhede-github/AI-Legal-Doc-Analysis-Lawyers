@@ -87,13 +87,17 @@ class AdminUser(BaseModel):
 
 
 class AdminUserUpdate(StrictRequest):
+    """Body of ``PATCH /admin/users/{id}``: at least one of ``role``, ``is_active`` and ``email`` (the new
+    sign-in address, normalized like an invitation's)."""
+
     role: FirmRole | None = None
     is_active: bool | None = None
+    email: Email | None = None
 
     @model_validator(mode="after")
     def _at_least_one(self) -> AdminUserUpdate:
-        if self.role is None and self.is_active is None:
-            raise ValueError("provide role and/or is_active")
+        if self.role is None and self.is_active is None and self.email is None:
+            raise ValueError("provide role, is_active and/or email")
         return self
 
 

@@ -711,7 +711,7 @@ session to `job.firm_id`)
 |---|---|---|
 | `id` | uuid | PK |
 | `firm_id` | uuid | FK → `firms` (CASCADE), indexed |
-| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` · `draft.email` |
+| `kind` | varchar(64) | `document.ingest` · `analysis.run` · `draft.generate` · `draft.revise` · `budget_alert.email` · `draft.email` · `email_change.notice` |
 | `payload` | JSON | Ids only, never document text. At most 4 KB (`jobs.MAX_PAYLOAD_BYTES`). See §7.8 |
 | `status` | varchar(20) | `queued` · `running` · `succeeded` · `failed` |
 | `attempts`, `max_attempts` | integer | `max_attempts` defaults to 3. Retries back off `30 s × 2^attempts`. A run that only waits (a draft job waiting for its Message Batches result, `jobs.JobDeferred`) goes back to `queued` with a later `run_after` and does not count as an attempt |
@@ -810,7 +810,9 @@ marker), `settings.updated`, `taxonomy.created`, `taxonomy.updated`, `template.c
 2026-11-12), `template.updated`, `user.created`, `user.deactivated`, `user.invited`, `user.mfa_reset`,
 `user.reactivated`, `user.lock_expired` (a system event without actor, written by the CLI testing aid), `user.unlocked`,
 `user.updated`, `usage.exported` (since 2026-11-16: the AI usage CSV export, `{period: {from, to},
-rows}`).
+rows}`), `user.email_changed`(since 2026-11-16: an administrator changed the sign-in address, `{old_email, new_email, revoked_sessions,
+kept_current}`).
+
 
 The only write API is `services/audit.record`. It adds the event to the caller's session, so the event commits
 in the same transaction as the change it describes.
@@ -1181,6 +1183,7 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 | `draft.revise` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_revision` |
 | `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
 | `draft.email` | `{"draft_id": "uuid", "user_id": "uuid", "outcome": "ready" \| "failed"}` | `services/draft_emails.send_draft_email` |
+| `email_change.notice` | `{"audit_event_id": "uuid", "to": "old" \| "new"}`: the `user.email_changed` event holds the two addresses, so none is in the queue (since 2026-11-16) | `services/email_change_notices.send_email_change_notice` |
 | `hearing.reminder` | `{"date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day, at most 50 ids per job; it sends only the hearings whose `reminder_queued_at` is still its `queued_at` | `services/hearing_reminders.send_hearing_reminder` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
